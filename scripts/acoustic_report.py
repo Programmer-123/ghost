@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services"))
 
 from acoustic.audio import load_audio  # noqa: E402
+from acoustic.clip_truth import IMG_5341_DRIVES_S, IMG_5341_FEED, IMG_5341_FEED_BOUNCES_S, TOL_S, is_drive  # noqa: E402
+from acoustic.events import flight_window  # noqa: E402
+from acoustic.geometry import ASSUMED  # noqa: E402
 from acoustic.onsets import bandpass  # noqa: E402
 from acoustic.run import analyse  # noqa: E402
 from acoustic.slowed import SLOWED_THRESHOLD_DB, impact_high_vs_mid_db  # noqa: E402
@@ -35,8 +38,6 @@ IMG = ROOT / "docs" / "showcase" / "img"
 OUT = ROOT / "docs" / "showcase" / "acoustic-report.md"
 CACHE = ROOT / "data" / "processed" / "acoustic"
 ORANGE, CYAN, GREY = "#FF8A3D", "#5BE7F0", "#888888"
-LOUD_HITS_S = [11.0, 19.1, 56.0, 76.7, 121.5, 137.5, 159.8, 166.9, 187.2, 203.8, 210.9,
-               226.5, 234.6, 247.6, 261.9, 270.5, 277.7, 292.1, 376.2]
 
 
 def level_trace(audio, t0: float, before: float = 0.05, after: float = 0.25, step: float = 0.001):
@@ -53,20 +54,35 @@ def main() -> None:
     IMG.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     src = MOV if MOV.exists() else AUDIO / "IMG_5341.wav"
-    result = analyse(src, assumed=True)
+    # 14 Nov has no session.yaml: the feed comes from the video (taps before every drive).
+    result = analyse(src, assumed=True, feed=IMG_5341_FEED)
     (CACHE / "IMG_5341.report.json").write_text(json.dumps(result, indent=1))
     audio = load_audio(src)
     hits = [h for h in result["hits"] if h["gap_ms"] is not None]
 
-    # The plan's 19 loud hits: which have a second sound now?
+    # The 47 drives on the video: are they hits, and which have a second sound?
     def nearest(t):
         return min(result["hits"], key=lambda h: abs(h["t_racket_s"] - t))
 
-    loud = [nearest(t) for t in LOUD_HITS_S]
-    loud_with = [h for h in loud if h["gap_ms"] is not None]
+    drives = [nearest(t) for t in IMG_5341_DRIVES_S]
+    drives = [h for h, t in zip(drives, IMG_5341_DRIVES_S) if abs(h["t_racket_s"] - t) < TOL_S]
+    drives_with = [h for h in drives if h["gap_ms"] is not None]
+    clean = [h for h in result["hits"] if h["clean"]]
+    clean_others = [h for h in clean if not is_drive(h["t_racket_s"])]
+    flagged = [h for h in result["hits"] if not h["clean"]]
+    feeds = [r for r in result["feeds"] if r["label"] == "feed"]
+    events = result["events"]
+
+    def event_near(t):
+        return min(events, key=lambda e: abs(e["t"] - t))
+
+    bounces = [event_near(t) for t in IMG_5341_FEED_BOUNCES_S]
+    bounce_feeds = sum(e["label"] == "feed" for e in bounces)
+    bounce_flagged = sum(e["label"] == "racket" and bool(e.get("info", {}).get("possible_feed")) for e in bounces)
+    lo_ms, hi_ms = (1000 * x for x in flight_window(ASSUMED))
 
     # 1. Ten real hits.
-    ten = sorted(loud_with, key=lambda h: h["t_racket_s"])[:10]
+    ten = sorted(drives_with, key=lambda h: h["t_racket_s"])[:10]
     fig, axes = plt.subplots(5, 2, figsize=(10, 11), sharex=True, sharey=True)
     for ax, h in zip(axes.flat, ten):
         t, lv = level_trace(audio, h["t_racket_s"])
@@ -80,7 +96,7 @@ def main() -> None:
         ax.set_xlabel("ms after the racket onset")
     for ax in axes[:, 0]:
         ax.set_ylabel("band level, dB")
-    fig.suptitle(f"Ten loud hits from {src.name} ({audio.rate} Hz), 1.5 to 7.5 kHz band, 1 ms steps", fontsize=11)
+    fig.suptitle(f"Ten drives from {src.name} ({audio.rate} Hz), 1.5 to 7.5 kHz band, 1 ms steps", fontsize=11)
     fig.tight_layout()
     fig.savefig(IMG / "acoustic-ten-hits.png", dpi=110)
     plt.close(fig)
@@ -88,9 +104,9 @@ def main() -> None:
     # 2. Gap histogram.
     gaps = np.array([h["gap_ms"] for h in hits])
     fig, ax = plt.subplots(figsize=(8, 3.6))
-    ax.hist(gaps, bins=np.arange(60, 260, 10), color=GREY, edgecolor="white", label="all racket-wall pairs")
-    ax.hist([h["gap_ms"] for h in loud_with], bins=np.arange(60, 260, 10), color=ORANGE, edgecolor="white",
-            label="the 19 loud hits")
+    ax.hist(gaps, bins=np.arange(60, 330, 10), color=GREY, edgecolor="white", label="all racket-wall pairs")
+    ax.hist([h["gap_ms"] for h in drives_with], bins=np.arange(60, 330, 10), color=ORANGE, edgecolor="white",
+            label="drives (checked on the video)")
     ax.axvline(np.median(gaps), color="k", ls="--", lw=1)
     ax.set_xlabel("gap from racket sound to second sound, ms")
     ax.set_ylabel("hits")
@@ -116,7 +132,9 @@ def main() -> None:
     fig.savefig(IMG / "acoustic-slowed-check.png", dpi=110)
     plt.close(fig)
 
-    speeds = np.array([h["speed_launch_mps"] for h in loud_with if h.get("speed_launch_mps")])
+    speeds = np.array([h["speed_launch_mps"] for h in drives_with if h.get("speed_launch_mps")])
+    shortest = min(h["gap_ms"] for h in drives_with)
+    others_s = ", ".join(f"{h['t_racket_s']:.1f}" for h in clean_others)
     lines = [
         "# Timing from sound: first report",
         "",
@@ -136,12 +154,23 @@ def main() -> None:
         "",
         "Synthetic hits with a 0.3 ms attack, a reverberant tail and background noise: every onset is recovered within 0.2 ms at 48 kHz and at 16 kHz (the test allows 0.5 ms).",
         "",
+        "## IMG_5341: what counts as a hit",
+        "",
+        f"Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). {len(IMG_5341_DRIVES_S)} are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed with taps: the ball bounced on the strings, a higher tap, a floor bounce, then the drive. An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.",
+        "",
+        f"Labelled with `feed: tap` and the same ASSUMED positions as the speeds below (racket-to-wall window {lo_ms:.0f} to {hi_ms:.0f} ms):",
+        "",
+        f"- {len(result['hits'])} racket sounds are kept as hits. {len(drives)} of the {len(IMG_5341_DRIVES_S)} drives are among them, and {sum(h['clean'] for h in drives)} of those carry no flag.",
+        f"- {len(clean_others)} hits with no flag are not drives ({others_s} s). On the video they are the ball being fetched or bounced by hand and the camera being handled at the start and the end. The sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.",
+        f"- {len(flagged)} hits are kept but flagged for a person or the watch: {result['counts']['possible_feeds']} possible feeds and {result['counts']['unconfirmed']} unconfirmed (no wall sound and no feed before them).",
+        f"- {len(feeds)} sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. Of the {len(IMG_5341_FEED_BOUNCES_S)} floor bounces just before a drive, {bounce_feeds} labelled feed and {bounce_flagged} flagged as possible feeds: none is a hit without a flag.",
+        "",
         "## IMG_5341: the second sound",
         "",
         f"- Racket-wall pairs found in the whole file: {len(hits)}. Median gap {np.median(gaps):.1f} ms, middle half {np.percentile(gaps, 25):.0f} to {np.percentile(gaps, 75):.0f} ms.",
-        f"- Of the 19 loud hits from the earlier analysis, {len(loud_with)} have a second sound (the earlier analysis found 17). Median gap {np.median([h['gap_ms'] for h in loud_with]):.1f} ms (earlier: 122 ms).",
-        f"- Timing uncertainty, median over those pairs: racket {np.median([h['t_racket_unc_ms'] for h in loud_with]):.2f} ms, second sound {np.median([h['t_wall_unc_ms'] for h in loud_with]):.2f} ms (90th percentile {np.percentile([h['t_wall_unc_ms'] for h in loud_with], 90):.1f} ms).",
-        f"- The volume dip is real and common: {sum('dip' in h for h in hits)} of the {len(hits)} pairs have a drop of 15 dB or more within 30 ms of the second onset (median depth {np.median([h['dip']['depth_db'] for h in hits if 'dip' in h]):.0f} dB). Where the dip sits between two candidate onsets, the code widens that hit's uncertainty to cover both. That is why the second sound's uncertainty is about 10 ms on the loud hits, and with that much timing error the 5% speed target (claim C2) is out of reach on audio like this. You can see the dip in most panels below. If it is the device's automatic gain, GhostCapture's raw sound should remove it; the pilot's recording 6 tests that, and C2 depends on it.",
+        f"- Of the {len(IMG_5341_DRIVES_S)} drives, {len(drives_with)} have a second sound. Median gap {np.median([h['gap_ms'] for h in drives_with]):.1f} ms (the earlier analysis: 122 ms).",
+        f"- Timing uncertainty, median over those drives: racket {np.median([h['t_racket_unc_ms'] for h in drives_with]):.2f} ms, second sound {np.median([h['t_wall_unc_ms'] for h in drives_with]):.2f} ms (90th percentile {np.percentile([h['t_wall_unc_ms'] for h in drives_with], 90):.1f} ms).",
+        f"- The volume dip is real and common: {sum('dip' in h for h in hits)} of the {len(hits)} pairs have a drop of 15 dB or more within 30 ms of the second onset (median depth {np.median([h['dip']['depth_db'] for h in hits if 'dip' in h]):.0f} dB). Where the dip sits between two candidate onsets, the code widens that hit's uncertainty to cover both. That is why the second sound's uncertainty is about 10 ms on the drives, and with that much timing error the 5% speed target (claim C2) is out of reach on audio like this. You can see the dip in most panels below. If it is the device's automatic gain, GhostCapture's raw sound should remove it; the pilot's recording 6 tests that, and C2 depends on it.",
         "",
         "![ten hits](img/acoustic-ten-hits.png)",
         "",
@@ -149,13 +178,13 @@ def main() -> None:
         "",
         "### Speeds with ASSUMED geometry (not measured)",
         "",
-        f"Nobody measured where the phone and the player were on 14 Nov. With the plan's example positions (phone at the back wall centre, 1.3 m high; contact 5.0 m from the front wall, 1.0 m from the right wall; ball to the service-line target), the loud hits come out at a median of {3.6 * np.median(speeds):.0f} km/h, range {3.6 * speeds.min():.0f} to {3.6 * speeds.max():.0f} km/h. The middle of that range is plausible for a hard drive. The top of it (from the shortest gaps, near 78 ms) is not, so on those hits either the player stood closer to the front wall than assumed or the second sound is something else. This proves nothing either way: with assumed positions each speed is uncertain by about {np.median([h['speed_unc_pct'] for h in loud_with if h.get('speed_unc_pct')]):.0f}%, and settling it is the pilot's job.",
+        f"Nobody measured where the phone and the player were on 14 Nov. With the plan's example positions (phone at the back wall centre, 1.3 m high; contact 5.0 m from the front wall, 1.0 m from the right wall; ball to the service-line target), the drives with a second sound come out at a median of {3.6 * np.median(speeds):.0f} km/h, range {3.6 * speeds.min():.0f} to {3.6 * speeds.max():.0f} km/h. The middle of that range is plausible for a hard drive. The top of it (from the shortest gaps, near {shortest:.0f} ms) is not, so on those hits either the player stood closer to the front wall than assumed or the second sound is something else. This proves nothing either way: with assumed positions each speed is uncertain by about {np.median([h['speed_unc_pct'] for h in drives_with if h.get('speed_unc_pct')]):.0f}%, and settling it is the pilot's job.",
         "",
         "## Does the video show the ball at the wall? (the 15-minute check)",
         "",
         "The original `IMG_5341.MOV` is on this Mac (read only, nothing changed). It was filmed on an iPad at 60 fps from low down, looking along a side wall. **The front wall is not in the frame**, so the second sound cannot be checked against the ball reaching the wall from this video. That question stays for Thursday's pilot (recording 3: soft, medium, hard).",
         "",
-        "What the video does show: at three loud hits (121.5 s, 203.8 s, 292.1 s) the frame before the racket sound shows the ball on the strings and the frame nearest the racket sound shows the racket past the ball. So the racket onset falls on contact, to within one 60 fps frame (16.7 ms), on all three.",
+        "What the video does show: at three drives (121.5 s, 203.8 s, 292.1 s) the frame before the racket sound shows the ball on the strings and the frame nearest the racket sound shows the racket past the ball. So the racket onset falls on contact, to within one 60 fps frame (16.7 ms), on all three.",
         "",
         "![contact](img/acoustic-contact-292.jpg)",
         "",
@@ -180,8 +209,9 @@ def main() -> None:
         "## Confirmed, and still needs the court",
         "",
         "Confirmed on old audio:",
+        f"- All {len(IMG_5341_DRIVES_S)} drives on IMG_5341's video are found as hits, and no drive is ever labelled a feed.",
         "- The racket sound is a sharp, timeable step. On synthetic hits the detector is within 0.2 ms; on real hits the racket uncertainty is under 1 ms at the median.",
-        "- A second sound follows most loud hits at a gap that fits a front-wall impact for a drive.",
+        f"- A second sound follows {len(drives_with)} of the {len(drives)} drives at a gap that fits a front-wall impact. On the other {len(drives) - len(drives_with)} no second sound was found, even with the lower-threshold search, so on audio like this most drives get no speed from sound.",
         "- The racket sound falls on the contact frame in the three hits checked on video.",
         "- Slowed renders are detectable and refused.",
         "",

@@ -16,12 +16,23 @@ Written by `scripts/acoustic_report.py` from the 14 Nov 2026 hackathon audio. So
 
 Synthetic hits with a 0.3 ms attack, a reverberant tail and background noise: every onset is recovered within 0.2 ms at 48 kHz and at 16 kHz (the test allows 0.5 ms).
 
+## IMG_5341: what counts as a hit
+
+Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). 47 are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed with taps: the ball bounced on the strings, a higher tap, a floor bounce, then the drive. An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.
+
+Labelled with `feed: tap` and the same ASSUMED positions as the speeds below (racket-to-wall window 72 to 319 ms):
+
+- 90 racket sounds are kept as hits. 47 of the 47 drives are among them, and 47 of those carry no flag.
+- 10 hits with no flag are not drives (5.7, 124.6, 178.2, 230.6, 238.6, 243.3, 309.6, 372.0, 383.1, 554.3 s). On the video they are the ball being fetched or bounced by hand and the camera being handled at the start and the end. The sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.
+- 33 hits are kept but flagged for a person or the watch: 16 possible feeds and 17 unconfirmed (no wall sound and no feed before them).
+- 146 sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. Of the 10 floor bounces just before a drive, 1 labelled feed and 9 flagged as possible feeds: none is a hit without a flag.
+
 ## IMG_5341: the second sound
 
-- Racket-wall pairs found in the whole file: 33. Median gap 119.0 ms, middle half 102 to 154 ms.
-- Of the 19 loud hits from the earlier analysis, 15 have a second sound (the earlier analysis found 17). Median gap 121.2 ms (earlier: 122 ms).
-- Timing uncertainty, median over those pairs: racket 0.50 ms, second sound 11.00 ms (90th percentile 16.6 ms).
-- The volume dip is real and common: 14 of the 33 pairs have a drop of 15 dB or more within 30 ms of the second onset (median depth 21 dB). Where the dip sits between two candidate onsets, the code widens that hit's uncertainty to cover both. That is why the second sound's uncertainty is about 10 ms on the loud hits, and with that much timing error the 5% speed target (claim C2) is out of reach on audio like this. You can see the dip in most panels below. If it is the device's automatic gain, GhostCapture's raw sound should remove it; the pilot's recording 6 tests that, and C2 depends on it.
+- Racket-wall pairs found in the whole file: 25. Median gap 121.9 ms, middle half 105 to 154 ms.
+- Of the 47 drives, 19 have a second sound. Median gap 121.2 ms (the earlier analysis: 122 ms).
+- Timing uncertainty, median over those drives: racket 0.50 ms, second sound 10.00 ms (90th percentile 16.2 ms).
+- The volume dip is real and common: 14 of the 25 pairs have a drop of 15 dB or more within 30 ms of the second onset (median depth 21 dB). Where the dip sits between two candidate onsets, the code widens that hit's uncertainty to cover both. That is why the second sound's uncertainty is about 10 ms on the drives, and with that much timing error the 5% speed target (claim C2) is out of reach on audio like this. You can see the dip in most panels below. If it is the device's automatic gain, GhostCapture's raw sound should remove it; the pilot's recording 6 tests that, and C2 depends on it.
 
 ![ten hits](img/acoustic-ten-hits.png)
 
@@ -29,13 +40,13 @@ Synthetic hits with a 0.3 ms attack, a reverberant tail and background noise: ev
 
 ### Speeds with ASSUMED geometry (not measured)
 
-Nobody measured where the phone and the player were on 14 Nov. With the plan's example positions (phone at the back wall centre, 1.3 m high; contact 5.0 m from the front wall, 1.0 m from the right wall; ball to the service-line target), the loud hits come out at a median of 180 km/h, range 119 to 299 km/h. The middle of that range is plausible for a hard drive. The top of it (from the shortest gaps, near 78 ms) is not, so on those hits either the player stood closer to the front wall than assumed or the second sound is something else. This proves nothing either way: with assumed positions each speed is uncertain by about 18%, and settling it is the pilot's job.
+Nobody measured where the phone and the player were on 14 Nov. With the plan's example positions (phone at the back wall centre, 1.3 m high; contact 5.0 m from the front wall, 1.0 m from the right wall; ball to the service-line target), the drives with a second sound come out at a median of 180 km/h, range 119 to 299 km/h. The middle of that range is plausible for a hard drive. The top of it (from the shortest gaps, near 78 ms) is not, so on those hits either the player stood closer to the front wall than assumed or the second sound is something else. This proves nothing either way: with assumed positions each speed is uncertain by about 16%, and settling it is the pilot's job.
 
 ## Does the video show the ball at the wall? (the 15-minute check)
 
 The original `IMG_5341.MOV` is on this Mac (read only, nothing changed). It was filmed on an iPad at 60 fps from low down, looking along a side wall. **The front wall is not in the frame**, so the second sound cannot be checked against the ball reaching the wall from this video. That question stays for Thursday's pilot (recording 3: soft, medium, hard).
 
-What the video does show: at three loud hits (121.5 s, 203.8 s, 292.1 s) the frame before the racket sound shows the ball on the strings and the frame nearest the racket sound shows the racket past the ball. So the racket onset falls on contact, to within one 60 fps frame (16.7 ms), on all three.
+What the video does show: at three drives (121.5 s, 203.8 s, 292.1 s) the frame before the racket sound shows the ball on the strings and the frame nearest the racket sound shows the racket past the ball. So the racket onset falls on contact, to within one 60 fps frame (16.7 ms), on all three.
 
 ![contact](img/acoustic-contact-292.jpg)
 
@@ -68,8 +79,9 @@ The plan said IMG_2115 and IMG_2116 have nothing above about 5 kHz. Over the who
 ## Confirmed, and still needs the court
 
 Confirmed on old audio:
+- All 47 drives on IMG_5341's video are found as hits, and no drive is ever labelled a feed.
 - The racket sound is a sharp, timeable step. On synthetic hits the detector is within 0.2 ms; on real hits the racket uncertainty is under 1 ms at the median.
-- A second sound follows most loud hits at a gap that fits a front-wall impact for a drive.
+- A second sound follows 19 of the 47 drives at a gap that fits a front-wall impact. On the other 28 no second sound was found, even with the lower-threshold search, so on audio like this most drives get no speed from sound.
 - The racket sound falls on the contact frame in the three hits checked on video.
 - Slowed renders are detectable and refused.
 

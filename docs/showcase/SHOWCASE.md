@@ -20,11 +20,11 @@ Forehand straight drive only. One player. One court.
 
 These are targets set before the data exists, not results. A miss is reported as a miss. The status of each claim is in `CLAIMS.md`, and every number lives in `results.json`.
 
-- **C1 The ghost was right.** 20 blind trials on court. Direction correct in 14 or more. Report the mean absolute error.
+- **C1 The ghost was right.** 20 blind trials on court, four each of late contact, early contact, open face, closed face and play normally. The agent names the injected fault in 8 or more of the 16 fault trials (picking at random gets there 2.7% of the time), and a decline counts as a miss. The miss-shrank count and the mean absolute error against the naive guess are reported beside it, never instead of it.
 - **C2 Measured, not assumed.** Ball speed and wall point come from each hit's own sound and video. Sound and video flight times agree within one frame. A taped cross on the wall maps within 5 cm. Speed uncertainty under 5%.
 - **C3 Three sensors, one moment.** Watch-to-phone timing error of 3 ms or less, and prediction error shown with and without the watch.
 - **C4 It learned from my swings.** Train on Sat 5 Dec, test on Sun 6 Dec. Beats predict-the-average and the hackathon's assumed physics. 80% ranges cover about 80%.
-- **C5 Claude runs the session.** 0 unsourced numbers over 20 or more recorded agent turns. The agent declines when the range includes zero.
+- **C5 Claude runs the session.** Over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number, reported with how often the number checker sent the first draft back. The agent declines unless a 5-ball retest could see the predicted gain.
 - **C6 It works every time.** 36 of 40 consecutive clips or better (the hackathon live test was 18 of 43).
 
 ## Data layout (all git-ignored)
@@ -72,7 +72,7 @@ What some of them mean:
 
 The same list is in code at `services/coach/hit_table.py` (`HIT_TABLE_COLUMNS`, with the allowed values in `ALLOWED_VALUES`). A test checks that this table and that list agree, and the loader refuses a table with a missing column or a value the contract does not allow.
 
-Which sounds become rows: only racket hits. The tap-ups before a drive and the fed ball's bounces are labelled `feed` by the sound analysis (`services/acoustic/events.py`) and get no row. They go in their own list (`feeds` in the sound analysis's output) with their numbers, so they can be checked. A hit the sound alone flags as a possible feed, or one the watch says had no swing (`not_swinging`), is never `clean`. Once the clocks are fitted, the measuring step labels the sounds with the watch's turning speed (`label_events(..., watch_turn_dps=turn_dps_at(fit, recording))` from `services/sync/interp.py`). The feed rule only relabels sounds, so it never removes a swing the watch found.
+Which sounds become rows: only racket hits. The tap-ups before a drive and the fed ball's bounces are labelled `feed` by the sound analysis (`services/acoustic/events.py`) and get no row. They go in their own list (`feeds` in the sound analysis's output) with their numbers, so they can be checked. session.yaml's `feed:` (and `feeds:` for one block or clip) says whether a session is fed by taps, drops or not at all; with `none` no sound is ever a feed. A hit the sound alone flags as a possible feed, or as unconfirmed (a tap or drop session, no wall sound and no feed before it), or one the watch says had no swing (`not_swinging`), is never `clean`. A sound with the arm still, no wall sound and no swing after it is not a hit at all. Once the clocks are fitted, the measuring step labels the sounds with the watch's turning speed (`label_events(..., watch_turn_dps=turn_dps_at(fit, recording))` from `services/sync/interp.py`). The feed rule only relabels sounds, so it never removes a swing the watch found.
 
 ## Conventions
 

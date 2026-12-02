@@ -1,12 +1,13 @@
 """Regression on the 14 Nov court audio IMG_5341 (skipped when the file is not here).
 
-An earlier analysis found 19 loud hits in this file; in 17 of them a second sound of
-similar loudness followed 78 to 147 ms later (median 122 ms). The detector must find
-most of those again.
+The truth comes from the clip's video (acoustic/clip_truth.py): 47 drives, each fed with
+taps, so the feed type is "tap". An earlier list of "19 loud hits" held only some of the
+drives, and its 166.9 s is the bounce before the drive at 167.3 s, not a drive.
 
-aryan taps the ball up to himself before most drives in this session (about three softer
-sounds over 2 s, rising in loudness, then the drive). Those taps must come out as feeds
-and never take a drive with them.
+From the sound alone, all 47 drives are clean hits and no drive is ever a feed. Some ball
+handling still sounds like a drive with no wall sound and a feed before it. Only the watch
+(the arm isn't swinging) or the video can take those out, so the count of clean hits that
+are not drives is held to a ceiling here, not to zero.
 """
 
 from __future__ import annotations
@@ -17,54 +18,78 @@ import numpy as np
 import pytest
 
 from acoustic.audio import load_audio
+from acoustic.clip_truth import IMG_5341_DRIVES_S, IMG_5341_FEED_BOUNCES_S, TOL_S, is_drive
 from acoustic.events import hits_from_events, label_events
 from acoustic.onsets import onsets
 
 WAV = Path(__file__).resolve().parents[3] / "data" / "raw" / "audio" / "IMG_5341.wav"
-LOUD_HITS_S = [11.0, 19.1, 56.0, 76.7, 121.5, 137.5, 159.8, 166.9, 187.2, 203.8, 210.9,
-               226.5, 234.6, 247.6, 261.9, 270.5, 277.7, 292.1, 376.2]
+DRIVES_S = list(IMG_5341_DRIVES_S)
+FEED_BOUNCES_S = list(IMG_5341_FEED_BOUNCES_S)
+MAX_CLEAN_NOT_DRIVES = 9  # tap session, sound only: ball handling the sound can't tell from a drive
+FLAGS = ("possible_feed", "unconfirmed", "not_swinging")
 
 
 @pytest.fixture(scope="module")
-def events():
+def audio():
     if not WAV.exists():
         pytest.skip("IMG_5341.wav not in data/raw/audio")
-    audio = load_audio(WAV)
-    return label_events(onsets(audio), audio=audio)
+    return load_audio(WAV)
 
 
-@pytest.fixture(scope="module")
-def hits(events):
-    return hits_from_events(events)
+@pytest.fixture(scope="module", params=["tap", None], ids=["feed tap", "feed not given"])
+def events(request, audio):
+    return label_events(onsets(audio), audio=audio, feed=request.param)
 
 
-def _nearest(hits, t):
-    return min(hits, key=lambda h: abs(h.racket.t - t))
+def _near(items, t):
+    return min(items, key=lambda e: abs(e.t - t))
 
 
-def test_finds_the_loud_hits(hits):
-    near = [_nearest(hits, t) for t in LOUD_HITS_S]
-    assert all(abs(h.racket.t - t) < 0.06 for h, t in zip(near, LOUD_HITS_S))
+def _clean(hit) -> bool:
+    return not any(hit.racket.info.get(k) for k in FLAGS)
 
 
-def test_most_loud_hits_have_a_second_sound(hits):
-    gaps = [_nearest(hits, t).gap_s for t in LOUD_HITS_S]
+def test_there_are_47_drives_on_the_video():
+    assert len(DRIVES_S) == 47 and np.all(np.diff(DRIVES_S) > 6.0)
+
+
+def test_every_drive_is_a_clean_hit(events):
+    hits = hits_from_events(events)
+    for t in DRIVES_S:
+        h = min(hits, key=lambda h: abs(h.racket.t - t))
+        assert abs(h.racket.t - t) < TOL_S, t
+        assert _clean(h), (t, h.racket.basis)
+
+
+def test_no_feed_is_a_drive(events):
+    feeds = [e for e in events if e.label == "feed"]
+    assert len(feeds) >= 100
+    assert not any(is_drive(e.t) for e in feeds)
+
+
+def test_the_bounce_before_a_drive_is_never_a_clean_hit(events):
+    for t in FEED_BOUNCES_S:
+        e = _near(events, t)
+        assert abs(e.t - t) < TOL_S
+        assert e.label == "feed" or (e.label == "racket" and e.info.get("possible_feed")), (t, e.label, e.basis)
+
+
+def test_clean_hits_that_are_not_drives_stay_few(audio):
+    events = label_events(onsets(audio), audio=audio, feed="tap")
+    clean = [h for h in hits_from_events(events) if _clean(h)]
+    others = [round(h.racket.t, 2) for h in clean if not is_drive(h.racket.t)]
+    assert len(clean) - len(others) == 47
+    assert len(others) <= MAX_CLEAN_NOT_DRIVES, others
+
+
+def test_drives_with_a_second_sound(events):
+    hits = hits_from_events(events)
+    gaps = [min(hits, key=lambda h: abs(h.racket.t - t)).gap_s for t in DRIVES_S]
     found = [g for g in gaps if g is not None]
-    assert len(found) >= 14
+    assert len(found) >= 18
     assert 0.100 <= float(np.median(found)) <= 0.140
 
 
-def test_hit_at_4min52_gap(hits):
-    assert 1000 * _nearest(hits, 292.1).gap_s == pytest.approx(122.0, abs=2.0)
-
-
-def test_the_feed_taps_never_take_a_loud_hit(events):
-    racket = [e for e in events if e.label == "racket"]
-    near = {t: min(racket, key=lambda e: abs(e.t - t)) for t in LOUD_HITS_S}
-    assert all(abs(e.t - t) < 0.06 for t, e in near.items())
-    # 166.9 s is flagged, not dropped: the sound 0.4 s after it is 4.9 dB louder and no wall sound was found.
-    flagged = {t for t, e in near.items() if e.info.get("possible_feed")}
-    assert flagged <= {166.9}
-    feeds = [e for e in events if e.label == "feed"]
-    assert len(feeds) >= 100
-    assert all(e.info["quieter_by_db"] >= 6.0 and e.info["rule"] == "sound" for e in feeds)
+def test_hit_at_4min52_gap(events):
+    h = min(hits_from_events(events), key=lambda h: abs(h.racket.t - 292.1))
+    assert 1000 * h.gap_s == pytest.approx(122.0, abs=2.0)

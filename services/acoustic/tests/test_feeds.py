@@ -81,7 +81,7 @@ def test_with_the_watch_the_arm_decides() -> None:
 
 
 def test_nothing_is_a_feed_without_a_drive_after_it() -> None:
-    """A tap he caught, or a session with no feeds at all: nothing is relabelled."""
+    """A tap that was caught, or a session with no feeds at all: nothing is relabelled."""
     lone = court_audio([4.0], [0.05], duration_s=6.0, seed=6)
     assert not any(e.label == "feed" for e in label_events(onsets(lone), audio=lone, watch_turn_dps=lambda t: 50.0))
     plain = court_audio([d for d in DRIVES for d in (d, d + 0.12)], [0.4, 0.3] * len(DRIVES), duration_s=37.0, seed=7)
@@ -100,11 +100,12 @@ def test_the_acoustic_report_lists_the_feeds(tmp_path) -> None:
 
 
 def test_with_the_watch_a_feed_needs_a_swing_after_it() -> None:
-    """Taps followed only by more taps (he caught the ball): no feed, and the racket-like one is flagged."""
+    """Taps followed only by more taps (the ball was caught): no feed, and no hit either, since the arm never swung."""
     audio = court_audio([3.0, 3.6], [0.08, 0.2], duration_s=6.0, seed=12)
+    sound_only = [e for e in label_events(onsets(audio), audio=audio) if e.label in ("racket", "feed")]
     events = label_events(onsets(audio), audio=audio, watch_turn_dps=lambda t: 40.0)
     assert not any(e.label == "feed" for e in events)
+    assert sound_only and not hits_from_events(events)  # racket-like sounds, but not drives
     flagged = [r for r in feed_log(events) if r.get("not_swinging")]
-    racket = [e for e in events if e.label == "racket"]
-    assert racket and len(flagged) == len(racket)  # with the watch, a racket sound without a swing is never clean
+    assert len(flagged) == len(sound_only) == 2 and all(r["label"] == "unknown" for r in flagged)
     assert all(r["turn_dps"] == 40.0 for r in flagged)

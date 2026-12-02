@@ -1,10 +1,14 @@
 """Find racket and wall sounds in one recording and turn them into flight times and ball speeds.
 
-    python -m acoustic.run <clip.mov or sound.wav> --geometry <session.yaml> [--json out.json]
+    python -m acoustic.run <clip.mov or sound.wav> --geometry <session.yaml> [--feed tap] [--json out.json]
 
 Without --geometry the gaps are still printed. Speeds then need --assume-geometry, which
 uses the plan's worked-example court positions, and every speed is labelled
-ASSUMED GEOMETRY (never MEASURED). Slowed-down slow-motion audio is refused.
+ASSUMED GEOMETRY (never MEASURED). The labels and the speeds use the same geometry
+(audit L6). Slowed-down slow-motion audio is refused.
+
+--feed (tap, drop or none) says how the ball reached the player; without it, session.yaml's
+feed for this clip is used (acoustic.geometry.feed_type).
 """
 
 from __future__ import annotations
@@ -19,23 +23,32 @@ import numpy as np
 from acoustic.audio import SlowedAudioError, assert_real_time, load_audio
 from acoustic.events import events_to_dicts, feed_log, hits_from_events, label_events
 from acoustic.flight import estimate_flight
-from acoustic.geometry import ASSUMED, Geometry, load_geometry
+from acoustic.geometry import ASSUMED, Geometry, feed_type, load_geometry
 from acoustic.onsets import dip_near, onsets
 
 
+# Event.info flags that keep a racket sound a hit but say it may not be a drive.
+HIT_FLAGS = (("possible_feed", "possible feed"), ("unconfirmed", "unconfirmed"), ("not_swinging", "not swinging"))
+
+
 def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = False,
-            watch_impacts: list[float] | None = None) -> dict:
+            watch_impacts: list[float] | None = None, feed: str | None = None) -> dict:
     audio = load_audio(path, check_slowed=False)
     ratio = assert_real_time(audio)
     found = onsets(audio)
     geo = geometry if geometry is not None else (ASSUMED if assumed else None)
-    events = label_events(found, watch_impacts=watch_impacts, audio=audio, geometry=geometry)
+    if feed is None and geometry is not None:
+        feed = feed_type(geometry, path)
+    events = label_events(found, watch_impacts=watch_impacts, audio=audio, geometry=geo, feed=feed)
     hits = hits_from_events(events)
     label = "MEASURED" if geometry is not None else ("ASSUMED GEOMETRY" if assumed else None)
     rows = []
     for i, h in enumerate(hits):
+        flags = [name for key, name in HIT_FLAGS if h.racket.info.get(key)]
         row: dict = {
             "hit": i + 1,
+            "clean": not flags,  # a drive by the rules; a flagged hit needs a person or the watch
+            "flags": flags,
             "t_racket_s": round(h.racket.t, 5),
             "t_racket_unc_ms": round(1000 * h.racket.onset.unc_s, 2),
             "racket_basis": h.racket.basis,
@@ -69,6 +82,7 @@ def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = 
         "sample_rate_hz": audio.rate,
         "duration_s": round(audio.duration_s, 3),
         "high_vs_mid_db": round(ratio, 1),
+        "feed_type": feed,
         "geometry": None if geo is None else {
             "label": label,
             "phone_xyz_m": geo.phone.round(3).tolist(),
@@ -80,7 +94,10 @@ def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = 
             "onsets": len(events),
             **{lab: sum(e.label == lab for e in events) for lab in ("racket", "wall", "floor", "clap", "feed", "unknown")},
             "hits_with_wall": sum(h.wall is not None for h in hits),
+            "clean_hits": sum(r["clean"] for r in rows),
             "possible_feeds": sum(bool(e.info.get("possible_feed")) for e in events),
+            "unconfirmed": sum(bool(e.info.get("unconfirmed")) for e in events),
+            "not_swinging": sum(bool(e.info.get("not_swinging")) for e in events),
         },
         "feeds": feed_log(events),
         "gap_ms_median": None if not gaps else round(float(np.median(gaps)), 2),
@@ -98,7 +115,7 @@ def format_table(result: dict) -> str:
     geo = result["geometry"]
     if geo:
         lines.append(f"geometry: {geo['label']}, sound speed {geo['sound_speed_mps']} m/s")
-    lines.append(f"{'hit':>4} {'racket s':>10} {'wall s':>10} {'gap ms':>8} {'flight ms':>10} {'speed km/h':>16}")
+    lines.append(f"{'hit':>4} {'racket s':>10} {'wall s':>10} {'gap ms':>8} {'flight ms':>10} {'speed km/h':>16}  flag")
     for r in result["hits"]:
         sp = ""
         if r.get("speed_launch_mps"):
@@ -106,14 +123,18 @@ def format_table(result: dict) -> str:
         fl = f"{1000 * r['flight_time_s']:.1f}" if r.get("flight_time_s") else ""
         wall = "" if r["t_wall_s"] is None else f"{r['t_wall_s']:.4f}"
         gap = "" if r["gap_ms"] is None else f"{r['gap_ms']:.1f}"
-        lines.append(f"{r['hit']:>4} {r['t_racket_s']:>10.4f} {wall:>10} {gap:>8} {fl:>10} {sp:>16}")
+        flag = ", ".join(r.get("flags") or [])
+        lines.append(f"{r['hit']:>4} {r['t_racket_s']:>10.4f} {wall:>10} {gap:>8} {fl:>10} {sp:>16}  {flag}".rstrip())
     if result["gap_ms_median"] is not None:
         lines.append(f"median racket-to-wall gap: {result['gap_ms_median']} ms")
+    lines.append(f"feed: {result.get('feed_type') or 'not given (judged like tap, never unconfirmed)'}")
     if result.get("feeds"):
         n_feed = sum(r["label"] == "feed" for r in result["feeds"])
-        n_maybe = len(result["feeds"]) - n_feed
+        n_maybe = sum(bool(r.get("possible_feed")) for r in result["feeds"])
+        n_unc = sum(bool(r.get("unconfirmed")) for r in result["feeds"])
         lines.append(f"left out as feeds (the taps and bounces before a drive): {n_feed}; "
-                     f"kept but flagged as possible feeds: {n_maybe} (listed under feeds in the JSON)")
+                     f"kept but flagged as possible feeds: {n_maybe}; kept but unconfirmed: {n_unc} "
+                     f"(listed under feeds in the JSON)")
     if geo and geo["label"] != "MEASURED":
         lines.append("Speeds use ASSUMED court positions, not tape-measured ones. They are not MEASURED.")
     return "\n".join(lines)
@@ -125,11 +146,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--geometry", help="session.yaml with the phone, hitting spot and target positions")
     ap.add_argument("--assume-geometry", action="store_true",
                     help="no session.yaml: use the plan's example positions and label speeds ASSUMED GEOMETRY")
+    ap.add_argument("--feed", choices=("tap", "drop", "none"),
+                    help="how the ball reached the player (default: session.yaml's feed for this clip)")
     ap.add_argument("--json", help="write the full result here (default: print the table only)")
     args = ap.parse_args(argv)
     geometry = load_geometry(args.geometry) if args.geometry else None
     try:
-        result = analyse(args.path, geometry, assumed=args.assume_geometry)
+        result = analyse(args.path, geometry, assumed=args.assume_geometry, feed=args.feed)
     except SlowedAudioError as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
