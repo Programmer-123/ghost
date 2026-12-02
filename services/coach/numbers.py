@@ -47,6 +47,7 @@ A number in Claude's text matches a fact when all of these hold:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from collections.abc import Iterable
@@ -509,8 +510,25 @@ class AllowedNumbers:
     values: list[float] = field(default_factory=list)
     facts: list[Fact] = field(default_factory=list)
 
-    def add_result(self, result: Any) -> None:
-        self.facts.extend(facts_from_tools([result]))
+    def add_result(self, result: Any, source: str = "") -> None:
+        """Add a tool result's facts. source (e.g. "run 3fa2c1d09b7e" for a run_analysis result) is put in
+        front of each fact's where, so a quoted number can show which run vouches for it."""
+        facts = facts_from_tools([result])
+        if source:
+            facts = [dataclasses.replace(f, where=f"{source}: {f.where}" if f.where else source) for f in facts]
+        self.facts.extend(facts)
+
+    def run_sources(self, text: str, prefix: str = "run ") -> list[tuple[Found, list[str]]]:
+        """Each number in text that the checker accepts, with the sources (e.g. "run 3fa2c1d09b7e") of the run
+        results that hold it; an empty list when only other tools vouch for it. Numbers it refuses are left out."""
+        out = []
+        for f in numbers_in(text):
+            if self.problem(f) is not None:
+                continue
+            srcs = sorted({x.where.split(":", 1)[0] for x in self.facts
+                           if x.where.startswith(prefix) and _kind_fits(f, x) and abs(abs(x.value) - f.value) <= f.tol})
+            out.append((f, srcs))
+        return out
 
     def problem(self, f: Found) -> str | None:
         """None when a fact vouches for f; else what to tell Claude: the number as written, plus why when
