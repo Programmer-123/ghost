@@ -1,0 +1,138 @@
+"""Find racket and wall sounds in one recording and turn them into flight times and ball speeds.
+
+    python -m acoustic.run <clip.mov or sound.wav> --geometry <session.yaml> [--json out.json]
+
+Without --geometry the gaps are still printed. Speeds then need --assume-geometry, which
+uses the plan's worked-example court positions, and every speed is labelled
+ASSUMED GEOMETRY (never MEASURED). Slowed-down slow-motion audio is refused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from acoustic.audio import SlowedAudioError, assert_real_time, load_audio
+from acoustic.events import events_to_dicts, hits_from_events, label_events
+from acoustic.flight import estimate_flight
+from acoustic.geometry import ASSUMED, Geometry, load_geometry
+from acoustic.onsets import dip_near, onsets
+
+
+def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = False,
+            watch_impacts: list[float] | None = None) -> dict:
+    audio = load_audio(path, check_slowed=False)
+    ratio = assert_real_time(audio)
+    found = onsets(audio)
+    geo = geometry if geometry is not None else (ASSUMED if assumed else None)
+    events = label_events(found, watch_impacts=watch_impacts, audio=audio, geometry=geometry)
+    hits = hits_from_events(events)
+    label = "MEASURED" if geometry is not None else ("ASSUMED GEOMETRY" if assumed else None)
+    rows = []
+    for i, h in enumerate(hits):
+        row: dict = {
+            "hit": i + 1,
+            "t_racket_s": round(h.racket.t, 5),
+            "t_racket_unc_ms": round(1000 * h.racket.onset.unc_s, 2),
+            "racket_basis": h.racket.basis,
+            "t_wall_s": None if h.wall is None else round(h.wall.t, 5),
+            "t_wall_unc_ms": None if h.wall is None else round(1000 * h.wall.onset.unc_s, 2),
+            "gap_ms": None if h.gap_s is None else round(1000 * h.gap_s, 2),
+            "t_floor_s": None if h.floor is None else round(h.floor.t, 4),
+            "notes": list(h.notes),
+        }
+        wall_unc_s = None if h.wall is None else h.wall.onset.unc_s
+        if h.wall is not None:
+            dip = dip_near(audio, h.wall.t)
+            if dip is not None:
+                row["dip"] = {k: (None if v is None else round(v, 5)) for k, v in dip.items()}
+                if dip["t_after_s"] is not None:
+                    # The sound may really start just after the dip: widen the uncertainty to cover it.
+                    wall_unc_s = max(wall_unc_s, abs(dip["t_after_s"] - h.wall.t))
+                    row["t_wall_unc_ms"] = round(1000 * wall_unc_s, 2)
+                row["notes"].append(f"level dip {dip['depth_db']:.0f} dB next to the second sound: onset ambiguous")
+        if geo is not None and h.wall is not None:
+            try:
+                est = estimate_flight(h.racket.t, h.wall.t, geo, h.racket.onset.unc_s, wall_unc_s)
+                row.update(est.to_dict())
+                row["label"] = label
+            except ValueError as exc:
+                row["notes"].append(f"no speed: {exc}")
+        rows.append(row)
+    gaps = [r["gap_ms"] for r in rows if r["gap_ms"] is not None]
+    return {
+        "source": str(path),
+        "sample_rate_hz": audio.rate,
+        "duration_s": round(audio.duration_s, 3),
+        "high_vs_mid_db": round(ratio, 1),
+        "geometry": None if geo is None else {
+            "label": label,
+            "phone_xyz_m": geo.phone.round(3).tolist(),
+            "contact_xyz_m": geo.contact.round(3).tolist(),
+            "target_xyz_m": geo.target.round(3).tolist(),
+            "sound_speed_mps": round(geo.c, 2),
+        },
+        "counts": {
+            "onsets": len(events),
+            **{lab: sum(e.label == lab for e in events) for lab in ("racket", "wall", "floor", "clap", "unknown")},
+            "hits_with_wall": sum(h.wall is not None for h in hits),
+        },
+        "gap_ms_median": None if not gaps else round(float(np.median(gaps)), 2),
+        "hits": rows,
+        "events": events_to_dicts(events),
+    }
+
+
+def format_table(result: dict) -> str:
+    lines = [
+        f"{Path(result['source']).name}: {result['duration_s']} s at {result['sample_rate_hz']} Hz, "
+        f"high/mid {result['high_vs_mid_db']} dB (real-time audio)",
+        "counts: " + ", ".join(f"{k} {v}" for k, v in result["counts"].items()),
+    ]
+    geo = result["geometry"]
+    if geo:
+        lines.append(f"geometry: {geo['label']}, sound speed {geo['sound_speed_mps']} m/s")
+    lines.append(f"{'hit':>4} {'racket s':>10} {'wall s':>10} {'gap ms':>8} {'flight ms':>10} {'speed km/h':>16}")
+    for r in result["hits"]:
+        sp = ""
+        if r.get("speed_launch_mps"):
+            sp = f"{3.6 * r['speed_launch_mps']:.0f} +/- {3.6 * r['speed_launch_unc_mps']:.0f}"
+        fl = f"{1000 * r['flight_time_s']:.1f}" if r.get("flight_time_s") else ""
+        wall = "" if r["t_wall_s"] is None else f"{r['t_wall_s']:.4f}"
+        gap = "" if r["gap_ms"] is None else f"{r['gap_ms']:.1f}"
+        lines.append(f"{r['hit']:>4} {r['t_racket_s']:>10.4f} {wall:>10} {gap:>8} {fl:>10} {sp:>16}")
+    if result["gap_ms_median"] is not None:
+        lines.append(f"median racket-to-wall gap: {result['gap_ms_median']} ms")
+    if geo and geo["label"] != "MEASURED":
+        lines.append("Speeds use ASSUMED court positions, not tape-measured ones. They are not MEASURED.")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m acoustic.run", description=__doc__.split("\n\n")[0])
+    ap.add_argument("path", help=".wav, or a phone clip (.mov / .mp4) whose sound is decoded at its own rate")
+    ap.add_argument("--geometry", help="session.yaml with the phone, hitting spot and target positions")
+    ap.add_argument("--assume-geometry", action="store_true",
+                    help="no session.yaml: use the plan's example positions and label speeds ASSUMED GEOMETRY")
+    ap.add_argument("--json", help="write the full result here (default: print the table only)")
+    args = ap.parse_args(argv)
+    geometry = load_geometry(args.geometry) if args.geometry else None
+    try:
+        result = analyse(args.path, geometry, assumed=args.assume_geometry)
+    except SlowedAudioError as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
+    print(format_table(result))
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(json.dumps(result, indent=1), encoding="utf-8")
+        print(f"wrote {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

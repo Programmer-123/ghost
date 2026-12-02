@@ -12,3 +12,5 @@ python-dotenv>=1.0
 certifi>=2024.2  # CA bundle for the ElevenLabs HTTPS call (coach/voice.py)
 anthropic>=2.8
 pytest>=8
+PyYAML>=6.0  # session.yaml (acoustic/geometry.py)
+matplotlib>=3.8  # report plots (scripts/*_report.py)
