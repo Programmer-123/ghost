@@ -24,7 +24,8 @@ Claude runs a coaching turn by calling nine tools: `get_session`, `get_swing`, `
 - `coach/numbers.py`: the number checker. A number must match a tool's number by size, unit and direction: "84 cm further away" does not quote a gain of 84 cm closer, 0.84 m does not quote 84 cm, and ids, dates and counts never vouch for a measurement. Numbers that point a way go out with a `direction` word ("closer", "behind", "more"). `coach/tests/test_numbers_red_team.py` holds 44 made-up sentences it must stop.
 - `coach/agent_api.py`: `GET /agent/status` and `POST /agent/turn` (Server-Sent Events) on the local service. The page reaches them through `app/api/[...path]`.
 - `coach/hits.py`: reads the newest `data/processed/sessions/*/hits.parquet`, or the 24-hit MOCK table in `coach/tests/fixtures/` when there is none. Set `GHOST_SESSION=<folder>` to pick a session.
-- `coach/trial_log.py`: predictions are appended to `data/processed/trials/predictions.jsonl`, each line chained to the last by its hash. Practice on the MOCK table writes to `data/processed/mock/` instead.
+- `coach/trial_log.py`: predictions, a blind trial's declines and retests are appended to `data/processed/trials/predictions.jsonl`, each line chained to the last by its hash. Practice on the MOCK table writes to `data/processed/mock/` instead.
+- `coach/trial_score.py`: C1's scoring rules (named the injected fault against 1 in 4, declines count as misses, the bar for any number of trials), used by `scripts/trial_report.py`.
 
 Run it on your Mac (it needs `ANTHROPIC_API_KEY` in `.env.local` at the repo root):
 
@@ -57,6 +58,14 @@ python -m coach.trial_log anchor
 ```
 
 Put the line it prints somewhere with a time stamp you don't control, for example a commit pushed to a private GitHub repo.
+
+On each retest, keep doing the trial's fault and change only what the cue says. A trial gets one answer: the coach's first prediction or decline in the trial log is the one scored, and it can't log a second. After the trials, score them:
+
+```
+python ../scripts/trial_report.py
+```
+
+It checks the log's chain, reads the secret order (`data/processed/trials/order.json`, written before the trials), and writes `c1` in `docs/showcase/results.json`. The main result is how often the coach named the fault you were secretly given, against 1 in 4 by chance (8 of 16 needed). A decline on a fault trial counts as a miss, and so does a trial with balls in the hit table but no answer. The rules are in `coach/trial_score.py` and `docs/showcase/CLAIMS.md`, written before any trial.
 
 ## Sync: three clocks, one moment (claim C3)
 
