@@ -45,10 +45,15 @@ def extract_raw(
     end_s: float | None = None,
     model_path: str = DEFAULT_MODEL,
     max_width: int = 1280,
+    step: int = 1,
 ) -> dict:
-    """Run pose on [start_s, end_s) of a clip. Returns numpy arrays (see module doc)."""
-    if not np.isfinite(start_s) or start_s < 0 or max_width <= 0:
-        raise ValueError("Invalid extraction start or max_width")
+    """Run pose on [start_s, end_s) of a clip. Returns numpy arrays (see module doc).
+
+    step > 1 runs pose on every step-th frame only (the others are still grabbed, so the
+    frame numbers stay in step); `t` then holds the times of the frames that were posed.
+    """
+    if not np.isfinite(start_s) or start_s < 0 or max_width <= 0 or step < 1:
+        raise ValueError("Invalid extraction start, max_width or step")
     if end_s is not None and (not np.isfinite(end_s) or end_s <= start_s):
         raise ValueError("Invalid extraction end")
     cap = cv2.VideoCapture(video_path)
@@ -71,6 +76,10 @@ def extract_raw(
         scale = min(1.0, max_width / w)
         with _landmarker(model_path) as lm:
             for i in range(f0, f1):
+                if (i - f0) % step:
+                    if not cap.grab():
+                        break
+                    continue
                 ok, frame = cap.read()
                 if not ok:
                     break

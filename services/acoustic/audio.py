@@ -1,7 +1,9 @@
 """Load the phone's sound at its original sample rate, and refuse slowed-down audio.
 
 A .wav is read directly. A .mov / .mp4 / .m4a is decoded with ffmpeg at the sample
-rate the file was recorded at (usually 48 kHz from an iPhone), mixed to mono.
+rate the file was recorded at (usually 48 kHz from an iPhone), mixed to mono. Recent
+iPhone Camera clips put a spatial-audio track (apple_apac) first, which ffmpeg can't
+decode, with an ordinary AAC track after it: the first track ffmpeg can decode is used.
 
 Slowed-down audio is refused. When the Photos app or AirDrop exports a slow-motion
 clip as a "render", the sound is stretched 4x or 8x in time. A racket hit then rises
@@ -24,6 +26,7 @@ import numpy as np
 VIDEO_SUFFIXES = {".mov", ".mp4", ".m4v", ".m4a", ".aac", ".caf"}
 
 MIN_SAMPLE_RATE_HZ = 16000
+UNDECODABLE_AUDIO = {"apple_apac"}  # Apple's spatial-audio track: ffmpeg has no decoder for it
 
 
 class SlowedAudioError(ValueError):
@@ -64,26 +67,30 @@ def _read_wav(path: Path) -> tuple[np.ndarray, int]:
     return x, rate
 
 
-def _ffprobe_audio_rate(path: Path) -> int:
+def audio_track(path: Path) -> tuple[int, int, str]:
+    """(index among the sound tracks, sample rate, codec) of the first track ffmpeg can decode."""
     if shutil.which("ffprobe") is None:
         raise RuntimeError("ffprobe is not installed. On a Mac: brew install ffmpeg")
     out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=sample_rate,codec_name",
          "-of", "json", str(path)],
         capture_output=True, text=True, check=True,
     ).stdout
     streams = json.loads(out).get("streams") or []
     if not streams:
         raise ValueError(f"{path.name} has no audio track")
-    return int(streams[0]["sample_rate"])
+    for i, st in enumerate(streams):
+        if st.get("codec_name") not in UNDECODABLE_AUDIO:
+            return i, int(st["sample_rate"]), str(st.get("codec_name"))
+    raise ValueError(f"{path.name}: its only sound is {streams[0].get('codec_name')}, which ffmpeg can't decode")
 
 
 def _read_with_ffmpeg(path: Path) -> tuple[np.ndarray, int]:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg is not installed. On a Mac: brew install ffmpeg")
-    rate = _ffprobe_audio_rate(path)
+    index, rate, _ = audio_track(path)
     proc = subprocess.run(
-        ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-ac", "1",
+        ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", f"0:a:{index}", "-ac", "1",
          "-ar", str(rate), "-f", "f32le", "-acodec", "pcm_f32le", "-"],
         capture_output=True, check=True,
     )
