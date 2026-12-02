@@ -7,6 +7,7 @@ One Python environment for everything in this folder. Run every command from ins
 | `pipeline/` | Dev | Slow-mo clip in, MediaPipe pose plus racket tape tracking, skeleton JSON out. Runs the local API server. |
 | `physics/` | aryan | Metrics, fault library, ghost skeleton edits, predicted ball flight. Pure functions with tests. |
 | `coach/` | aryan and Dev | The Claude coach: picks one fix from the metrics, calls the physics tools, runs the retest loop. |
+| `sync/` | aryan | Puts the watch on the phone's clock: matches knocks to sounds, fits offset and drift, writes `sync.json`. |
 
 Setup and run commands for Mac and Windows are in the root `CLAUDE.md`.
 
@@ -43,3 +44,24 @@ python ../scripts/agent_eval.py --live --blocks late
 ```
 
 Only turns that went to the real API on a real hit table count toward C5. Runs from the tests' stub client are marked `live_api: false` and MOCK runs are reported apart. The tests (`coach/tests/test_*agent*.py`, `test_numbers.py`, `test_hits.py`) use a stubbed client and never call the API.
+
+## Sync: three clocks, one moment (claim C3)
+
+The phone's audio clock is the master (48 kHz). The video frames share its container timeline. The watch (about 100 Hz) runs on its own clock, with an offset and a drift of tens of ppm. `sync/` maps watch time onto phone time:
+
+    watch_s = offset_s + (1 + drift_ppm / 1e6) * phone_s
+
+- `sync/watch.py`: knocks in the watch's acceleration (racket impacts with the arm turning fast, claps with it still), each timed where its rise crosses half its height, interpolated between samples.
+- `sync/clocks.py`: the coarse match (slide the watch's knocks against the phone's sounds within +-3 s of the clock-time guess and count what lines up; a close runner-up is flagged as ambiguous), then a robust line (Theil-Sen, then least squares on the pairs within max(5 x MAD, 10 ms)). Under 8 pairs or 60 s, the drift is held, not fitted, and the output says so.
+- `sync/fallback.py`: no knocks (shadow swings)? The watch's turning speed is lined up with the forearm's from the video pose. Coarser, and labelled so.
+- `sync/clap_check.py`: the video check. Each clap's sound, minus its travel time, against the moment the hands meet on the video, in frames.
+- `sync/interp.py`: `watch_at(phone_t, fit, t_watch, values)` gives any watch quantity at any phone time, with an uncertainty that grows with the sync error and with how fast the quantity changes.
+- `sync/run.py`: the command line. It writes `sync.json` (offset, drift, rms_ms, worst_ms, n_impacts, method, sound_delay_ms, and every matched and rejected pair).
+
+```
+python -m sync.run ../data/raw/<clip>.mov ../data/raw/<watch export> --distance-m 4.0 --json ../data/processed/<session>/sync.json
+```
+
+`--distance-m` (or `--geometry session.yaml`) takes the sound's travel time off each phone event, about 2.9 ms per metre. Without it the offset still includes that delay, and `sync.json` says so. The offset also includes the watch's own lag (its sensor filter and the knock's rise); the clap video check is how that is measured.
+
+The bench number for C3 comes from `python ../scripts/sync_report.py --distance-m <phone to where you clapped>` after the bench recording is in `data/raw/bench/`. It writes `data/processed/bench/sync.json` and `c3` in `docs/showcase/results.json`, and never writes results from MOCK input. The tests (`sync/tests/`) are synthetic: 30 ppm drift, 2 ms timing noise, missing and false events on both sides.

@@ -17,7 +17,7 @@ Six claims, each one a number a script prints into `docs/showcase/results.json`.
 ## C3 Three sensors, one moment
 
 - Target: watch-to-phone timing error of 3 ms or less. Prediction error shown with and without the watch.
-- Script: `services/sync` with `scripts/sync_report.py` (Prompt 4) for the timing error, and `services/model` ablation (Prompt 10) for the with/without number. Writes `c3` in `results.json`.
+- Script: `services/sync` with `scripts/sync_report.py` (Prompt 4) for the timing error: the rms and worst gap between the watch's knocks and the phone's sounds over the bench test's ten claps, written as `c3.sync_rms_ms_bench`. `services/model` ablation (Prompt 10) gives the with/without number. Both write into `c3` in `results.json`.
 - Result: not measured yet
 
 ## C4 It learned from my swings
