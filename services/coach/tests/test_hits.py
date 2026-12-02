@@ -72,6 +72,40 @@ def test_a_table_missing_contract_columns_is_refused(tmp_path: Path, monkeypatch
         load_table(sessions_dir=tmp_path)
 
 
+def test_only_the_session_players_rows_are_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A reference player's swings in the same table must never enter player1's range or folds.
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    rows = mock_rows()
+    ref = [dict(r, player_id="ref1", hit_id=f"ref-{i}", hit_no=100 + i, shoulder_turn_deg=90.0)
+           for i, r in enumerate(rows[:3])]
+    write_parquet(tmp_path / "2026-12-05-data1", rows + ref)
+    table = load_table(sessions_dir=tmp_path)
+    assert table.player == "player1" and len(table.rows) == 24
+    assert {r["player_id"] for r in table.rows} == {"player1"}
+    assert table.own_range("shoulder_turn_deg")[1] < 90.0
+    other = load_table(sessions_dir=tmp_path, player="ref1")
+    assert other.player == "ref1" and [r["hit_id"] for r in other.rows] == ["ref-0", "ref-1", "ref-2"]
+
+
+def test_a_table_with_none_of_the_players_rows_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    write_parquet(tmp_path / "2026-12-05-data1", [dict(r, player_id="ref1") for r in mock_rows()])
+    with pytest.raises(HitTableError, match="no hits for player 'player1'"):
+        load_table(sessions_dir=tmp_path)
+
+
+def test_values_the_contract_does_not_allow_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    rows = mock_rows()
+    rows[2]["feed"] = "bounce"
+    write_parquet(tmp_path / "2026-12-05-data1", rows)
+    with pytest.raises(HitTableError, match="feed='bounce'"):
+        load_table(sessions_dir=tmp_path)
+    rows[2]["feed"] = None  # not measured is always allowed
+    write_parquet(tmp_path / "2026-12-05-data1", rows)
+    assert len(load_table(sessions_dir=tmp_path).rows) == 24
+
+
 def test_unknown_hit_ids_name_the_last_hits() -> None:
     table = load_mock()
     with pytest.raises(HitTableError, match="mock-2026-12-05-024"):

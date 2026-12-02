@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from coach.hit_table import (
+    ALLOWED_VALUES,
     FEATURE_COLUMNS,
     GROUPS,
     HIT_TABLE_COLUMNS,
@@ -54,3 +55,24 @@ def test_units_from_names():
     assert unit_of("flight_time_s") == "s"
     assert unit_of("hit_id") is None
     assert unit_of("clean") is None
+    assert unit_of("fps_real") == "fps"
+    assert unit_of("minutes_since_warmup") == "min"
+    assert unit_of("contact_z_m") == "m"
+
+
+def test_the_columns_the_audit_asked_for_are_there():
+    # Audit H9: who, how it was filmed and fed, where contact was, and the side-wall flag.
+    for col in ("player_id", "fps_real", "event", "feed", "contact_x_m", "contact_z_m", "side_wall_first",
+                "cam_spot", "scale_source", "minutes_since_warmup"):
+        assert col in HIT_TABLE_COLUMNS, col
+    # Audit H4: a Series 4 has no compass, so an absolute heading would act as a block label.
+    assert "heading_deg" not in HIT_TABLE_COLUMNS
+    assert "heading_change_deg" in FEATURE_COLUMNS
+
+
+def test_allowed_values_are_for_contract_columns_and_written_in_showcase():
+    text = SHOWCASE.read_text(encoding="utf-8").split("## Hit table contract", 1)[1].split("\n## ", 1)[0]
+    assert set(ALLOWED_VALUES) <= set(HIT_TABLE_COLUMNS)
+    for col, values in ALLOWED_VALUES.items():
+        for v in values:
+            assert f"`{v}`" in text, (col, v)

@@ -46,16 +46,32 @@ data/processed/sessions/<date>-<name>/hits.parquet
 
 | Group | Columns |
 |---|---|
-| identity | `hit_id`, `session`, `block`, `hit_no`, `clip`, `contact_frame` |
+| identity | `hit_id`, `session`, `player_id`, `block`, `hit_no`, `event`, `clip`, `contact_frame` |
+| recording | `fps_real`, `cam_spot`, `feed`, `scale_source`, `minutes_since_warmup` |
 | timing | `t_contact_s`, `t_wall_s`, `flight_time_s` |
 | ball | `speed_launch_mps`, `speed_launch_unc_mps`, `speed_wall_mps`, `wall_x_m` (from the side wall on my forehand side), `wall_y_m` (above the floor), `wall_unc_m`, `miss_m`, `launch_elev_deg`, `launch_dir_deg` |
-| body at contact | `elbow_deg`, `shoulder_turn_deg`, `stance_deg`, `hand_vs_front_foot_m`, `hand_speed_mps`, `contact_height_m` |
-| watch at contact | `forearm_roll_deg`, `roll_rate_dps`, `heading_deg`, `peak_rot_dps`, `sync_unc_ms` |
-| quality | `src_contact`, `src_wall_time`, `src_wall_point` (each one of `auto`, `hand`, `failed`), and `clean` (true only when everything the model needs is present) |
+| body at contact | `elbow_deg`, `shoulder_turn_deg`, `stance_deg`, `hand_vs_front_foot_m`, `hand_speed_mps`, `contact_height_m`, `contact_x_m` (from the side wall on my forehand side), `contact_z_m` (from the front wall) |
+| watch at contact | `forearm_roll_deg`, `roll_rate_dps`, `heading_change_deg`, `peak_rot_dps`, `sync_unc_ms` |
+| quality | `src_contact`, `src_wall_time`, `src_wall_point` (each one of `auto`, `hand`, `failed`), `side_wall_first`, and `clean` (true only when everything the model needs is present) |
 
-The same list is in code at `services/coach/hit_table.py` (`HIT_TABLE_COLUMNS`). A test checks that this table and that list agree.
+What some of them mean:
 
-Which sounds become rows: only racket hits. The tap-ups before a drive and the fed ball's bounces are labelled `feed` by the sound analysis (`services/acoustic/events.py`) and get no row. A hit the sound alone flags as a possible feed, or one the watch says had no swing (`not_swinging`), is never `clean`. Once the clocks are fitted, the measuring step labels the sounds with the watch's turning speed (`label_events(..., watch_turn_dps=turn_dps_at(fit, recording))` from `services/sync/interp.py`). The feed rule only relabels sounds, so it never removes a swing the watch found.
+- `player_id` is a short id, never a name (`player1` is me). Every loader keeps one player's rows (`services/coach/hits.py` reads only the session's player and refuses a table with none), so a reference player's swings never enter my range, my test folds or my notebook.
+- `hit_no` counts drives only, in time order. Feeds and other sounds never take a number. `event` is `drive` for a racket hit on a real ball, or `shadow` for a swing with no ball (home rehearsals), timed by the watch or the video.
+- `feed` is how the ball reached me for that hit: `tap`, `drop`, or `none` (continuous drives, shadow swings). It comes from session.yaml, one per block.
+- `fps_real` is the clip's real capture rate, from its frame timestamps or the GhostCapture sidecar, not the container's nominal rate (an exported slow-motion clip says 30). Frame times come from those timestamps, never from frame number divided by frame rate: one dropped frame would shift every later contact.
+- `cam_spot` is the phone's spot from session.yaml (`A` back wall centre, `B` back corner on my hitting side).
+- `scale_source` is what set the skeleton's size: `height` (my tape-measured height in session.yaml), `court` (court markings in the frame) or `assumed` (the old guessed 0.5 m torso).
+- `minutes_since_warmup` runs from the end of the warm-up to contact, so warm-up and tiredness can be told apart from the block conditions.
+- `contact_x_m` and `contact_z_m` place each contact on the floor from video (front foot plus hand), and that hit's speed uses them. The taped hitting spot is only the fallback, and a hit that uses it says so.
+- `heading_change_deg` is the change in the watch's heading from the top of the backswing to contact. A Series 4 has no compass, so its absolute heading starts from an arbitrary zero in each recording, drifts, and would act as a hidden block label.
+- `forearm_roll_deg` is zeroed on the block's calibration pose: forearm level, palm down, held for 2 seconds at the start and at the end of every block. The end pose catches a strap that slipped. A block with no pose leaves it empty.
+- `peak_rot_dps` is a lower bound: at 100 samples a second a short peak can fall between samples.
+- `side_wall_first` is true when the ball reached the side wall before the front wall (two impact sounds within about 60 ms after contact, or a track that bends). The hit keeps its front-wall point as the outcome, but is left out of speed and launch-angle solving.
+
+The same list is in code at `services/coach/hit_table.py` (`HIT_TABLE_COLUMNS`, with the allowed values in `ALLOWED_VALUES`). A test checks that this table and that list agree, and the loader refuses a table with a missing column or a value the contract does not allow.
+
+Which sounds become rows: only racket hits. The tap-ups before a drive and the fed ball's bounces are labelled `feed` by the sound analysis (`services/acoustic/events.py`) and get no row. They go in their own list (`feeds` in the sound analysis's output) with their numbers, so they can be checked. A hit the sound alone flags as a possible feed, or one the watch says had no swing (`not_swinging`), is never `clean`. Once the clocks are fitted, the measuring step labels the sounds with the watch's turning speed (`label_events(..., watch_turn_dps=turn_dps_at(fit, recording))` from `services/sync/interp.py`). The feed rule only relabels sounds, so it never removes a swing the watch found.
 
 ## Conventions
 

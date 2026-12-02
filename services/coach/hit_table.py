@@ -11,7 +11,8 @@ pull request.
 
 from __future__ import annotations
 
-IDENTITY = ("hit_id", "session", "block", "hit_no", "clip", "contact_frame")
+IDENTITY = ("hit_id", "session", "player_id", "block", "hit_no", "event", "clip", "contact_frame")
+RECORDING = ("fps_real", "cam_spot", "feed", "scale_source", "minutes_since_warmup")
 TIMING = ("t_contact_s", "t_wall_s", "flight_time_s")
 BALL = (
     "speed_launch_mps",
@@ -31,12 +32,22 @@ BODY = (
     "hand_vs_front_foot_m",
     "hand_speed_mps",
     "contact_height_m",
+    "contact_x_m",  # where contact happened: from the side wall on the player's forehand side
+    "contact_z_m",  # and from the front wall
 )
-WATCH = ("forearm_roll_deg", "roll_rate_dps", "heading_deg", "peak_rot_dps", "sync_unc_ms")
-QUALITY = ("src_contact", "src_wall_time", "src_wall_point", "clean")
+# heading_change_deg, not a heading: a Series 4 has no compass, so its heading starts from an
+# arbitrary zero in every recording and drifts. The change from the top of the backswing to
+# contact (about half a second) barely drifts. forearm_roll_deg is zeroed on the block's
+# calibration pose. peak_rot_dps is a lower bound: 100 samples a second can miss a short peak.
+WATCH = ("forearm_roll_deg", "roll_rate_dps", "heading_change_deg", "peak_rot_dps", "sync_unc_ms")
+# side_wall_first: True when the ball reached the side wall before the front wall (two impact
+# sounds close together after contact, or a track that bends). Such a hit keeps its front-wall
+# point as the outcome but is left out of speed and launch-angle solving.
+QUALITY = ("src_contact", "src_wall_time", "src_wall_point", "side_wall_first", "clean")
 
 GROUPS: dict[str, tuple[str, ...]] = {
     "identity": IDENTITY,
+    "recording": RECORDING,
     "timing": TIMING,
     "ball": BALL,
     "body at contact": BODY,
@@ -49,6 +60,33 @@ HIT_TABLE_COLUMNS: tuple[str, ...] = tuple(c for cols in GROUPS.values() for c i
 # Allowed values of the three src_* flags.
 SOURCE_VALUES = ("auto", "hand", "failed")
 
+# The player a row belongs to: a short id, never a name (it ends up in recordings and logs).
+# Every loader keeps one player's rows, so a reference player's swings never enter yours.
+DEFAULT_PLAYER_ID = "player1"
+
+# event: what made the row. Only racket hits on a real ball become "drive" rows; the tap-ups
+# and bounces of a feed never get a row. "shadow" is a swing with no ball, timed by the
+# watch or the video (home rehearsals).
+EVENT_VALUES = ("drive", "shadow")
+
+# feed: how the ball reached the player for this hit, from session.yaml (one per block).
+FEED_VALUES = ("tap", "drop", "none")
+
+# scale_source: what set the skeleton's size. "height" = the player's tape-measured standing
+# height in session.yaml, "court" = court markings in the frame, "assumed" = the old guessed
+# 0.5 m torso.
+SCALE_SOURCE_VALUES = ("height", "court", "assumed")
+
+# Values each labelled column may take (None is always allowed: not measured).
+ALLOWED_VALUES: dict[str, tuple[str, ...]] = {
+    "src_contact": SOURCE_VALUES,
+    "src_wall_time": SOURCE_VALUES,
+    "src_wall_point": SOURCE_VALUES,
+    "event": EVENT_VALUES,
+    "feed": FEED_VALUES,
+    "scale_source": SCALE_SOURCE_VALUES,
+}
+
 # Columns whose numbers describe the ball and therefore carry a MEASURED label when the
 # measurement code produced them for that hit.
 BALL_COLUMNS = TIMING + BALL
@@ -57,7 +95,7 @@ BALL_COLUMNS = TIMING + BALL
 FEATURE_COLUMNS: tuple[str, ...] = (
     "forearm_roll_deg",
     "roll_rate_dps",
-    "heading_deg",
+    "heading_change_deg",
     "elbow_deg",
     "shoulder_turn_deg",
     "stance_deg",
@@ -70,8 +108,14 @@ FEATURE_COLUMNS: tuple[str, ...] = (
 OUTCOME_COLUMNS: tuple[str, ...] = ("speed_launch_mps", "wall_y_m", "wall_x_m")
 
 
+# Columns whose unit is not in a name suffix.
+NAMED_UNITS = {"fps_real": "fps", "minutes_since_warmup": "min"}
+
+
 def unit_of(column: str) -> str | None:
     """The unit a column name ends in, or None for ids, labels and flags."""
+    if column in NAMED_UNITS:
+        return NAMED_UNITS[column]
     for suffix, unit in (
         ("_mps", "m/s"),
         ("_dps", "deg/s"),

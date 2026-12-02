@@ -76,10 +76,18 @@ def main() -> None:
             row = {
                 "hit_id": f"{SESSION['session']}-{hit_no:03d}",
                 "session": SESSION["session"],
+                "player_id": SESSION["player"],
                 "block": block,
                 "hit_no": hit_no,
+                "event": "drive",
                 "clip": f"MOCK_{(hit_no - 1) // 4 + 1:04d}.MOV",
                 "contact_frame": int(240 * (t_contact % 30)),
+                # The recording columns need no random draws, so every other value stays as it was.
+                "fps_real": 240.0,
+                "cam_spot": "A",
+                "feed": "tap",
+                "scale_source": "height",
+                "minutes_since_warmup": round(2.0 + t_contact / 60.0, 2),
                 "t_contact_s": round(t_contact, 4),
                 "t_wall_s": round(t_contact + flight + 0.0138, 4),
                 "flight_time_s": round(flight, 4),
@@ -98,17 +106,21 @@ def main() -> None:
                 "hand_vs_front_foot_m": round(float(rng.normal(0.20, 0.06)), 3),
                 "hand_speed_mps": round(float(rng.normal(11.0, 0.8)), 2),
                 "contact_height_m": round(height, 3),
+                "contact_x_m": round(float(COURT_WIDTH_M - contact[0]), 3),  # from the forehand side wall
+                "contact_z_m": round(float(contact[2]), 3),  # from the front wall
                 "forearm_roll_deg": round(float(rng.normal(138.0, 7.0)), 1),
                 "roll_rate_dps": round(float(rng.normal(1400.0, 150.0)), 0),
-                "heading_deg": round(float(rng.normal(0.0, 4.0)), 1),
+                # One draw, as heading_deg had, so the rest of the made-up numbers do not move.
+                "heading_change_deg": round(float(rng.normal(110.0, 4.0)), 1),
                 "peak_rot_dps": round(float(rng.normal(2100.0, 200.0)), 0),
                 "sync_unc_ms": round(float(rng.uniform(1.0, 2.8)), 2),
                 "src_contact": "auto",
                 "src_wall_time": "auto",
                 "src_wall_point": "auto",
+                "side_wall_first": False,
                 "clean": True,
             }
-            rows.append(row)
+            rows.append({c: row[c] for c in HIT_TABLE_COLUMNS})
     # A few rows the way real sessions look: one hand-clicked wall point, one hand-moved
     # contact, and one hit whose wall sound was not found (no flight time, no speed).
     rows[4]["src_wall_point"] = "hand"

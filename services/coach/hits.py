@@ -12,7 +12,9 @@ The court facts (hand, hitting spot, target) come from that session's
 data/raw/sessions/<session>/session.yaml when it exists (acoustic/geometry.py reads it),
 else from the fixture, else the plan's example positions labelled ASSUMED.
 
-Columns are the hit table contract (coach/hit_table.py, docs/showcase/SHOWCASE.md).
+Columns are the hit table contract (coach/hit_table.py, docs/showcase/SHOWCASE.md). Only
+one player's rows are read: the session's player from session.yaml (else player1), so a
+reference player's swings never enter your range, folds or notebook.
 """
 
 from __future__ import annotations
@@ -25,13 +27,13 @@ from pathlib import Path
 from typing import Any
 
 from acoustic.geometry import ASSUMED, Geometry, geometry_from_dict, load_geometry
-from coach.hit_table import FEATURE_COLUMNS, HIT_TABLE_COLUMNS
+from coach.hit_table import ALLOWED_VALUES, DEFAULT_PLAYER_ID, FEATURE_COLUMNS, HIT_TABLE_COLUMNS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROCESSED_SESSIONS = REPO_ROOT / "data" / "processed" / "sessions"
 RAW_SESSIONS = REPO_ROOT / "data" / "raw" / "sessions"
 MOCK_FIXTURE = Path(__file__).resolve().parent / "tests" / "fixtures" / "mock_hits.json"
-DEFAULT_PLAYER = "player1"  # a short id, never a name: it ends up in recordings
+DEFAULT_PLAYER = DEFAULT_PLAYER_ID  # a short id, never a name: it ends up in recordings
 
 # The player's own range: the 10th to 90th percentile of what they actually did. A change
 # is only offered inside it (the plan's smallest-fix rule), and only with this many hits.
@@ -120,6 +122,20 @@ def check_columns(rows: list[dict[str, Any]], source: str) -> None:
     missing = [c for c in HIT_TABLE_COLUMNS if c not in rows[0]]
     if missing:
         raise HitTableError(f"{source}: missing contract columns {missing} (see docs/showcase/SHOWCASE.md)")
+    bad = sorted({f"{c}={r.get(c)!r}" for r in rows for c, allowed in ALLOWED_VALUES.items()
+                  if r.get(c) is not None and r.get(c) not in allowed})
+    if bad:
+        raise HitTableError(f"{source}: values the contract does not allow: {', '.join(bad[:6])} "
+                            "(see docs/showcase/SHOWCASE.md)")
+
+
+def for_player(rows: list[dict[str, Any]], player: str, source: str) -> list[dict[str, Any]]:
+    """Only this player's rows. A table with none of them is refused, never read as someone else's."""
+    mine = [r for r in rows if str(r.get("player_id")) == player]
+    if not mine:
+        found = sorted({str(r.get("player_id")) for r in rows})
+        raise HitTableError(f"{source}: no hits for player {player!r} (the table has {found})")
+    return mine
 
 
 def read_parquet(path: Path) -> list[dict[str, Any]]:
@@ -155,39 +171,45 @@ def newest_session(sessions_dir: Path = PROCESSED_SESSIONS) -> str | None:
     return found[-1] if found else None
 
 
-def load_mock(path: Path = MOCK_FIXTURE) -> HitTable:
+def load_mock(path: Path = MOCK_FIXTURE, player: str | None = None) -> HitTable:
     data = json.loads(path.read_text(encoding="utf-8"))
+    info = data["session"]
+    player = player or str(info.get("player") or DEFAULT_PLAYER)
     rows = _order(data["rows"])
     check_columns(rows, str(path))
-    info = data["session"]
     return HitTable(
         session=str(info["session"]),
-        rows=rows,
+        rows=for_player(rows, player, str(path)),
         source=str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path),
         mock=True,
         geometry=geometry_from_dict(info),
         geometry_label="MOCK",
-        player=str(info.get("player") or DEFAULT_PLAYER),
+        player=player,
     )
 
 
-def load_table(session: str | None = None, sessions_dir: Path | None = None) -> HitTable:
-    """The hit table the agent works on (see the module docstring for the search order)."""
+def load_table(session: str | None = None, sessions_dir: Path | None = None,
+               player: str | None = None) -> HitTable:
+    """The hit table the agent works on (see the module docstring for the search order).
+
+    player: whose rows to read; by default the session's player from session.yaml, else player1.
+    """
     sessions_dir = PROCESSED_SESSIONS if sessions_dir is None else sessions_dir
     session = session or os.environ.get("GHOST_SESSION") or newest_session(sessions_dir)
     if session is None:
-        return load_mock()
+        return load_mock(player=player)
     path = sessions_dir / session / "hits.parquet"
     if not path.is_file():
         raise HitTableError(f"no hits.parquet for session {session!r} in {sessions_dir}")
     rows = _order(read_parquet(path))
     check_columns(rows, str(path))
-    geo, label, player = _session_geometry(session)
-    return HitTable(session=session, rows=rows, source=str(path), mock=False,
+    geo, label, session_player = _session_geometry(session)
+    player = player or session_player
+    return HitTable(session=session, rows=for_player(rows, player, str(path)), source=str(path), mock=False,
                     geometry=geo, geometry_label=label, player=player)
 
 
 __all__ = [
     "FEATURE_COLUMNS", "HitTable", "HitTableError", "OWN_RANGE_MIN_HITS", "check_columns", "finite",
-    "load_mock", "load_table", "newest_session", "percentile",
+    "for_player", "load_mock", "load_table", "newest_session", "percentile",
 ]
