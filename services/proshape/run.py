@@ -1,0 +1,237 @@
+"""The whole pro shape pipeline in one command, from services/:
+
+    python -m proshape.run                       # fetch, pose, swings, template, report
+    python -m proshape.run --skip-fetch          # use clips already on disk
+    python -m proshape.run --player ../data/processed/hit_0012.json   # also compare one of your swings
+    python -m proshape.court <id>                # once per match clip, before its pose (shots=mixed)
+
+Only straight forehand drives go into the template: from clips whose source says
+so (shots=straight-drive), or from match play where the next ball says so
+(rally.py). --intent any keeps every forehand, for comparison only.
+
+Outputs, all in data/processed/pro_shape/ (git-ignored):
+  pro_template.json   the PRO SHAPE template for all pros (derived skeletons and numbers, source links)
+  pro_template_men.json, pro_template_women.json   the same for men's and women's pros
+  swings.json         every swing found, accepted or not, with reasons
+  report.md           the curation report: what each clip gave and why swings were dropped
+  compare.json/.png   with --player: you over the pro shape
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from proshape import LABEL
+from proshape import court as court_mod
+from proshape.extract import OUT_DIR, RAW_DIR, court_path, extract_clip, raw_path
+from proshape.fetch import CLIP_DIR, RISK, fetch, local_file
+from proshape.manifest import MANIFEST_PATH, Clip, load
+from proshape.shape import load_sensitivity
+from proshape.skeleton import load_raw
+from proshape.match import analyse_match, set_intent, wanted
+from proshape.pose2 import is_two
+from proshape.rally import DRIVE
+from proshape.swings import analyse
+from proshape.template import MIN_GROUP_SWINGS, MIN_SAFE, build, swing_record, template_path
+
+SHOT = "forehand"
+
+
+def _clean(obj):
+    if isinstance(obj, dict):
+        return {k: _clean(v) for k, v in obj.items() if not k.startswith("_")}
+    if isinstance(obj, list):
+        return [_clean(v) for v in obj]
+    if isinstance(obj, float) and not np.isfinite(obj):
+        return None
+    if isinstance(obj, (np.floating, np.integer)):
+        return obj.item()
+    return obj
+
+
+def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str = DRIVE,
+            court_for=court_path, labels: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
+    """Analyse every clip with saved pose. Returns (clip summaries, accepted template records).
+    labels: your hand labels (label.py), which override the clip list and the rule."""
+    summaries, records = [], []
+    labels = labels or {}
+    for clip in clips:
+        path = raw_dir / f"{clip.id}.npz"
+        if not path.exists():
+            summaries.append({"clip": clip.id, "player": clip.player, "status": "no pose yet", "swings": []})
+            continue
+        raw = load_raw(path)
+        meta = raw.get("meta", {})
+        fps_unique = (meta.get("frames") or {}).get("fps_unique")
+        try:
+            if is_two(raw):
+                cp = court_for(clip.id)
+                if not Path(cp).exists():
+                    raise ValueError(f"no court corners (python -m proshape.court {clip.id})")
+                res = analyse_match(raw, sens, court_mod.load(cp), clip.id, fps_unique=fps_unique)
+            else:
+                res = analyse(raw, sens, hand=clip.hand, slowdown=clip.slowdown, fps_unique=fps_unique,
+                              clip_id=clip.id)
+        except ValueError as exc:
+            summaries.append({"clip": clip.id, "player": clip.player, "status": f"failed: {exc}", "swings": []})
+            continue
+        source = dict(meta.get("source") or {}, id=clip.id, url=clip.url, player=clip.player, group=clip.group,
+                      credit=clip.credit or (meta.get("source") or {}).get("channel"))
+        accepted, played = 0, {}
+        for s in res["swings"]:
+            set_intent(s, clip.shots)
+            if s["id"] in labels:
+                s["intent"], s["intent_from"] = labels[s["id"]], "your label"
+            if s.get("ok") and s.get("shot") == SHOT:
+                played[s["intent"]] = played.get(s["intent"], 0) + 1
+            keep, why = wanted(s, intent)
+            s["accepted"] = keep
+            if keep:
+                records.append(swing_record(s, source))
+                accepted += 1
+            elif why:
+                s.setdefault("reasons", []).append(why)
+        what = "straight forehand drives" if intent == DRIVE else f"{SHOT}s"
+        res.update(player=clip.player, view=clip.view, people=clip.people, url=clip.url, group=clip.group,
+                   shots=clip.shots, played=played, licence=(meta.get("source") or {}).get("license"),
+                   status=f"{accepted} {what} accepted of {len(res['swings'])} swings")
+        summaries.append(res)
+    return summaries, records
+
+
+def report(summaries: list[dict], template: dict | None, groups: dict[str, int] | None = None) -> str:
+    out = ["# Pro shape curation report", "",
+           f"{LABEL}. Derived skeletons only; clips stay on this computer.", ""]
+    if template:
+        out.append(f"Template: {template['n_swings']} {template.get('intent', 'forehand')} swings from "
+                   f"{template['n_clips']} clips. "
+                   f"Distinct frames per real second: {', '.join(f'{f:g}' for f in template['fps_real'])}.")
+        if groups:
+            out.append("By group: " + ", ".join(
+                f"{g} {n}" + ("" if n >= MIN_GROUP_SWINGS else f" (below {MIN_GROUP_SWINGS}: falls back to all)")
+                for g, n in groups.items()) + ". Clips with group unknown count only towards all.")
+        out.append("")
+        out.append("| Phase | Measurable features (n swings) | Not measurable from these clips |")
+        out.append("|---|---|---|")
+        for p, d in template["phases"].items():
+            yes = [f"{f} ({v['n']})" for f, v in d["features"].items() if v["measurable"]]
+            no = [f for f, v in d["features"].items() if not v["measurable"]]
+            out.append(f"| {p} | {', '.join(yes) or 'none'} | {', '.join(no) or 'none'} |")
+        out.append("")
+    out += ["| Clip | Player | Group | fps file / distinct | Slowdown | Result |", "|---|---|---|---|---|---|"]
+    for s in summaries:
+        fps = (f"{s['fps_file']:g} / {s['fps_unique']:.0f}" if "fps_file" in s else "-")
+        slow = (f"{s['slowdown']:g}" + (" guessed" if s.get("slowdown_guessed") else "")) if "slowdown" in s else "-"
+        out.append(f"| {s['clip']} | {s.get('player', '')} | {s.get('group', '')} | {fps} | {slow} | {s['status']} |")
+    out.append("")
+    played: dict[str, int] = {}
+    for s in summaries:
+        for k, v in (s.get("played") or {}).items():
+            played[k] = played.get(k, 0) + v
+    score_path = OUT_DIR / "label_score.json"
+    if score_path.exists():
+        sc = json.loads(score_path.read_text())
+        if sc.get("drive_precision") is not None:
+            out.append(f"Hand-label check: of {sc['rule_called_drive']} swings the rule called a straight drive, "
+                       f"you agreed on {sc['drive_precision']:.0%} "
+                       + ("(trusted)." if sc.get("trusted") else f"(not trusted yet: need {sc['trust_min']:.0%} on 20 or more)."))
+            out.append("")
+    elif any(s.get("shots") == "mixed" for s in summaries):
+        out.append("Shot labels from match play are not hand-checked yet: run python -m proshape.label --n 50, "
+                   "then --score.")
+        out.append("")
+    if played:
+        out.append("Usable forehands by the shot actually played (how we know: the clip list, or the next "
+                   "ball in match play): " + ", ".join(f"{k} {v}" for k, v in sorted(played.items(), key=lambda kv: -kv[1]))
+                   + ". Only straight drives go into the template.")
+        out.append("")
+    for s in summaries:
+        if "main_view_share" in s:
+            why: dict[str, int] = {}
+            for w in s.get("swings", []):
+                o = w.get("outcome") or {}
+                if o.get("label") == "unknown":
+                    key = "next hit too soon or too late" if o.get("why", "").startswith("next hit") else o.get("why", "")
+                    why[key] = why.get(key, 0) + 1
+            out.append(f"- {s['clip']}: main camera {s['main_view_share']:.0%} of frames, "
+                       f"{s.get('replays_dropped', 0)} replays dropped; shot unknown for "
+                       + (", ".join(f"{v} ({k})" for k, v in sorted(why.items(), key=lambda kv: -kv[1])) or "none"))
+    for s in summaries:
+        for w in s.get("swings", []):
+            why = "accepted" if w.get("accepted") else "; ".join(w.get("reasons") or ["rejected"])
+            shot = w.get("shot", "?") + (f", {w['intent']}" if w.get("intent") not in (None, "unknown") else "")
+            out.append(f"- {w['id']} at {w['t_clip']:.2f} s: {shot}, {w['fps_real']:.0f} fps real, {why}")
+    return "\n".join(out) + "\n"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--manifest", default=str(MANIFEST_PATH))
+    ap.add_argument("--ids", nargs="*")
+    ap.add_argument("--skip-fetch", action="store_true")
+    ap.add_argument("--model", default=None, help="pose_landmarker_heavy.task path")
+    ap.add_argument("--min-safe", type=int, default=MIN_SAFE)
+    ap.add_argument("--player", help="also compare this swing of yours")
+    ap.add_argument("--group", default="all", choices=("all", "men", "women"),
+                    help="compare --player with all pros, men's pros or women's pros")
+    ap.add_argument("--intent", default=DRIVE, choices=(DRIVE, "any"),
+                    help="which pro swings form the template (any = every forehand, for comparison only)")
+    a = ap.parse_args()
+    clips = [c for c in load(a.manifest) if not a.ids or c.id in a.ids]
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if not a.skip_fetch:
+        print(RISK)
+        for cid, s in fetch(clips).items():
+            print(f"fetch   {cid:28s} {s}")
+    for clip in clips:
+        video = local_file(clip, CLIP_DIR)
+        if video and clip.shots == "mixed" and not court_path(clip.id).exists():
+            print(f"pose    {clip.id:28s} waiting: click the court corners first "
+                  f"(python -m proshape.court {clip.id})")
+            continue
+        if video and not raw_path(clip).exists():
+            try:
+                kwargs = {"model_path": a.model} if a.model else {}
+                extract_clip(clip, video, **kwargs)
+                print(f"pose    {clip.id:28s} saved")
+            except Exception as exc:  # keep going: one bad clip must not stop the batch
+                print(f"pose    {clip.id:28s} failed: {exc}")
+    sens = load_sensitivity()
+    from proshape.label import hand_labels
+    summaries, records = process(clips, sens, intent=a.intent, labels=hand_labels(OUT_DIR / "labels.csv"))
+    (OUT_DIR / "swings.json").write_text(json.dumps(_clean(summaries), indent=1))
+    template, groups = None, {}
+    all_path = OUT_DIR / "pro_template.json"
+    if records:
+        template = build(records, min_safe=a.min_safe, sens=sens, intent=a.intent)
+        all_path.write_text(json.dumps(_clean(template), indent=1))
+        for g in ("men", "women"):
+            mine = [r for r in records if r.get("group") == g]
+            groups[g] = len(mine)
+            path = template_path(all_path, g)
+            if mine:
+                path.write_text(json.dumps(_clean(build(mine, min_safe=a.min_safe, group=g, sens=sens, intent=a.intent)), indent=1))
+            elif path.exists():
+                path.unlink()   # stale from an earlier run
+    (OUT_DIR / "report.md").write_text(report(summaries, template, groups))
+    print(f"\n{len(records)} pro swings accepted ({a.intent}). Report: data/processed/pro_shape/report.md")
+    if a.player and template:
+        from proshape.compare import compare, table
+        from proshape.render import draw
+        from proshape.skeleton import load as load_track
+        from proshape.template import choose
+        track = load_track(a.player)
+        chosen, note = choose(all_path, a.group)
+        result = compare(track, chosen, sens, note=note)
+        template = chosen
+        (OUT_DIR / "compare.json").write_text(json.dumps(_clean(result), indent=1))
+        draw(track, template, result, str(OUT_DIR / "compare.png"))
+        print(table(result))
+
+
+if __name__ == "__main__":
+    main()
