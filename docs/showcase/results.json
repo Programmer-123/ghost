@@ -1,1 +1,59 @@
-{}
+{
+ "c5": {
+  "claim": "C5 Claude runs the session",
+  "target": "0 unsourced numbers over 20 or more recorded agent turns; no fix offered when every candidate's range includes no change",
+  "result": "not measured yet",
+  "counted": "turns that went to the real API on a real hit table (not MOCK, not the test stub)",
+  "turns": 0,
+  "tool_calls_per_turn": {
+   "median": null,
+   "mean": null,
+   "max": null
+  },
+  "unsourced_numbers": {
+   "shown": 0,
+   "shown_examples": [],
+   "caught_before_showing": 0,
+   "turns_rewritten": 0
+  },
+  "declines": {
+   "declined": 0,
+   "nothing_cleared_zero": 0,
+   "declined_when_nothing_cleared_zero": 0
+  },
+  "cue_rule_breaks": 0,
+  "turns_failed": 0,
+  "predictions_logged": 0,
+  "median_seconds_per_turn": null,
+  "tokens": {
+   "input": 0,
+   "cache_write": 0,
+   "cache_read": 0,
+   "output": 0,
+   "median_per_turn": null
+  },
+  "not_counted": {
+   "mock": {
+    "turns": 0,
+    "unsourced_shown": 0,
+    "caught_before_showing": 0,
+    "declines": 0
+   },
+   "stub": {
+    "turns": 0,
+    "unsourced_shown": 0,
+    "caught_before_showing": 0,
+    "declines": 0
+   },
+   "unknown": {
+    "turns": 0,
+    "unsourced_shown": 0,
+    "caught_before_showing": 0,
+    "declines": 0
+   }
+  },
+  "runs": [],
+  "scored_at": "2026-12-02T09:42:50+00:00",
+  "script": "scripts/agent_eval.py"
+ }
+}

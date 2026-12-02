@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { AgentPanel } from "./agent-panel";
 import { GhostDemoFromUrl } from "./ghost-demo";
 
 export const metadata: Metadata = {
@@ -42,6 +43,8 @@ export default function GhostPage() {
         >
           <GhostDemoFromUrl />
         </Suspense>
+        {/* Claude runs a coaching session with tools (services/coach/session_agent.py); recorded runs replay without a key. */}
+        <AgentPanel />
       </div>
     </main>
   );

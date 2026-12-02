@@ -57,7 +57,8 @@ async function forward(request: Request, context: ProxyContext): Promise<Respons
         },
       }));
     }
-    timeoutSignal = AbortSignal.timeout(path[0] === "process" ? 10 * 60_000 : 30_000);
+    // Clip processing can take minutes; an agent turn streams for up to the 300-second platform cap.
+    timeoutSignal = AbortSignal.timeout(path[0] === "process" ? 10 * 60_000 : path[0] === "agent" ? 300_000 : 30_000);
     upstreamSignal = AbortSignal.any([request.signal, timeoutSignal]);
     const init: RequestInit & { duplex: "half" } = {
       method: request.method,

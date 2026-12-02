@@ -1,0 +1,651 @@
+"""The Claude coach agent: Claude runs the coaching session by calling the nine tools. Claim C5.
+
+Code measures, Claude decides and explains. The loop is the Anthropic SDK's tool runner on
+the Messages API, streamed, hosted inside the local FastAPI service because the tools read
+local files. One turn = one message from the player (or the trial script) and everything
+Claude does until it stops calling tools.
+
+What reaches the screen, and when (run_turn yields these events):
+
+    session      once, first: which hit table, MOCK or not
+    turn         the turn starts
+    tool_call    Claude has started a tool call (name only, as it streams)
+    tool_result  the tool ran: its input and its JSON result (or tool_error)
+    show         the show tool put the ghost / wall panel / caption on screen
+    text         one sentence of Claude's reply that passed the number checker
+    retract      take back this turn's text (a retry is coming)
+    cue          the spoken cue, after every check has passed
+    error        something the player must see: failed checks, API trouble
+    done         the turn is over: seconds, tokens, tool calls, declined or not
+
+The number checker sits between Claude and the screen. Every sentence is checked against
+the numbers this turn's tools returned before it is shown, so an unchecked sentence never
+appears. After the first sentence that fails, nothing more from that pass is shown; at the
+end of the turn Claude is asked once to write its reply again with the offending numbers
+named. If the second reply fails too, the player sees an error instead of a reply. The
+cue line ("Cue: ...") is held back until the end and must be at most 12 words with no
+numbers, and it is only allowed when a prediction was logged in the same turn.
+
+Every turn is recorded to public/agent-runs/<run_id>.json (no keys, no names) so the web
+page can replay it, labelled RECORDED.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+import anthropic
+from anthropic import beta_tool
+from anthropic.lib.tools import ToolError
+
+from coach.hits import REPO_ROOT
+from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
+from coach.tools import CoachTools, ToolContext, ToolInputError
+
+MODEL = "claude-opus-5-5"
+EFFORT = "high"  # several tool calls and one judgement per turn; high keeps it careful
+MAX_TOKENS = 16000
+MAX_ITERATIONS = 16  # assistant replies per pass, a safety stop for a looping turn
+BETAS = ["server-side-fallback-2026-07-01"]  # the refusal fallback settings cue.py uses
+FALLBACKS = "default"
+MAX_JSON_RESTARTS = 2  # a tool call whose streamed input is not valid JSON: start that reply again
+RUNS_DIR = REPO_ROOT / "public" / "agent-runs"
+
+SYSTEM_PROMPT = """\
+You coach one squash player through a practice session of forehand straight drives. You are an \
+experimenter, not a commentator. The code is your instrument: it measures every hit (ball speed \
+from the racket and wall sounds, where the ball struck the front wall, the swing at contact from \
+video and the watch) and it predicts what a single change would do. You decide what to test and \
+you explain it in plain words.
+
+Each coaching turn, work like this:
+1. Look at the measurements for the hits in question (get_history, get_swing). get_session says \
+which measurements to trust today; check it once per session.
+2. Form one hypothesis about what is costing the player accuracy.
+3. Ask the code for the smallest fix (find_smallest_fix on those hits) and check the fix you pick \
+with simulate on one of the hits.
+4. Write the prediction down with log_prediction before the player swings again. It is locked \
+once written, and it is what the next swings will test.
+5. Put the ghost and the wall panel on screen with show, with a short caption.
+6. End your reply with the spoken cue on its own last line, written "Cue: " and then the cue. The \
+cue is one sentence of plain words, at most twelve words, with no numbers. The player hears it \
+between swings.
+
+If find_smallest_fix finds no change whose predicted gain has a low end above zero, say plainly \
+that you have no fix you can back, log nothing, and give no cue. Declining when the measurements \
+do not support a fix is a correct answer, not a failure.
+
+When the player has hit the retest balls, score the logged prediction with compare_retest and \
+say whether it held. Use remember for at most one short line worth keeping for next session.
+
+Numbers: you may only state a number that a tool returned in this turn. Quote it as the tool \
+gave it, or rounded, with its unit. Never work a number out yourself: no differences, sums, \
+averages, conversions or percentages of your own. If you need one, call the tool that gives it. \
+Write counts in words ("three of the eight hits"). A checker compares every number in your reply \
+with this turn's tool results, and a reply that fails is not shown to the player.
+
+Labels: MEASURED numbers come from the measuring code and PREDICTED ones from the model; ASSUMED \
+ones are standards or assumptions. If a result says "mock": true, the hits are made up for \
+testing: say so once. The fix finder today is "RULES, not learned": its gains come from simple \
+aim physics, so present them as predictions with their range, never as promises.
+
+Keep the reply short: a few sentences on what you saw, what you are testing and what you \
+expect, then the cue.\
+"""
+
+Event = dict[str, Any]
+
+_SENTENCE_END = re.compile(r"[.!?][\"”')\]*_]*\s+")
+_CUE_LINE = re.compile(r"^\s*(?:[-*•>]\s+)?(?:\*\*|__)?\s*cue\s*(?:\*\*|__)?\s*:", re.IGNORECASE)
+_PARTIAL_PREFIX = re.compile(r"^\s*(?:[-*•>]\s+)?(?:\*\*|__)?\s*")
+_REDACT = (
+    (re.compile(r"sk-ant-[A-Za-z0-9_\-]+"), "[key removed]"),
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[email removed]"),
+)
+
+
+# ---- the gate between Claude's text and the screen -----------------------------------
+
+
+def _could_become_cue(line: str) -> bool:
+    rest = _PARTIAL_PREFIX.sub("", line).lower()
+    return len(rest) < 4 and "cue:".startswith(rest)
+
+
+def _cue_text(line: str) -> str:
+    text = re.sub(r"^\s*(?:[-*•>]\s+)?", "", line)
+    return CUE_PREFIX.sub("", text).strip().strip("*_").strip().strip('"“”').strip()
+
+
+class TextGate:
+    """Lets Claude's text through one checked sentence at a time and holds back the cue line."""
+
+    def __init__(self, allowed: AllowedNumbers) -> None:
+        self.allowed = allowed
+        self.buf = ""
+        self.failed = False  # after the first unsourced number, nothing more from this pass is shown
+        self.unsourced: list[str] = []
+        self.cues: list[str] = []
+        self.shown: list[str] = []
+
+    def feed(self, delta: str) -> list[str]:
+        self.buf += delta
+        return self._drain(final=False)
+
+    def end_block(self) -> list[str]:
+        """The text block ended: whatever is left is a whole sentence or line."""
+        out = self._drain(final=True)
+        if self.shown and not self.failed and not self.shown[-1].endswith("\n"):
+            self.shown.append("\n")
+            out.append("\n")
+        return out
+
+    def _check(self, piece: str) -> list[str]:
+        if not piece.strip():
+            if self.failed or not self.shown:
+                return []
+            self.shown.append(piece)
+            return [piece]
+        bad = self.allowed.unsourced(piece)
+        if bad:
+            self.unsourced.extend(bad)
+            self.failed = True
+        if self.failed:
+            return []
+        self.shown.append(piece)
+        return [piece]
+
+    def _drain(self, final: bool) -> list[str]:
+        out: list[str] = []
+        while self.buf:
+            nl = self.buf.find("\n")
+            line = self.buf if nl < 0 else self.buf[:nl]
+            line_done = nl >= 0
+            if _CUE_LINE.match(line) or (not line_done and not final and _could_become_cue(line)):
+                if not (line_done or final):
+                    break  # wait for the rest of the cue line
+                if _CUE_LINE.match(line):
+                    self.cues.append(_cue_text(line))
+                    self.buf = self.buf[nl + 1:] if line_done else ""
+                    continue
+            m = _SENTENCE_END.search(line)
+            if m:
+                piece, self.buf = self.buf[: m.end()], self.buf[m.end():]
+            elif line_done:
+                piece, self.buf = self.buf[: nl + 1], self.buf[nl + 1:]
+            elif final:
+                piece, self.buf = self.buf, ""
+            else:
+                break
+            out.extend(self._check(piece))
+        return out
+
+    @property
+    def cue(self) -> str | None:
+        return self.cues[-1] if self.cues else None
+
+
+# ---- the tools as Claude sees them -----------------------------------------------------
+
+
+def build_tools(impl: CoachTools) -> list[Any]:
+    """The nine tools, wrapped for the SDK's tool runner. Each returns its result as JSON text.
+
+    A result's numbers join this turn's allowed numbers as soon as the tool returns, so a
+    later caption, hypothesis or reply may quote them. Bad input comes back to Claude as a
+    tool error it can correct.
+    """
+    allowed = impl.ctx.allowed
+
+    def run(call: Callable[[], dict[str, Any]]) -> str:
+        try:
+            result = call()
+        except ToolInputError as exc:
+            raise ToolError(str(exc)) from None
+        allowed.add_result(result)
+        return json.dumps(result, ensure_ascii=False)
+
+    @beta_tool(eager_input_streaming=True)
+    def get_session() -> str:
+        """Who is playing, where, and which measurements to trust today.
+
+        Returns hand, stroke, court lines, the phone spot, the hitting spot and the target on the front
+        wall, the blocks of hits so far with their first and last hit ids, and how many contact times,
+        wall times and wall points were found automatically, by hand or not at all, with the median
+        speed and watch-sync uncertainty.
+        """
+        return run(impl.get_session)
+
+    @beta_tool(eager_input_streaming=True)
+    def get_swing(hit_id: str) -> str:
+        """One hit's measured row, every number with a unit and a label.
+
+        Timing; the ball (launch speed with its uncertainty, speed at the wall, where it struck the
+        front wall, miss distance from the target, launch angles); the body at contact (elbow, shoulder
+        turn held at contact, stance, hand position, hand speed, contact height); the watch at contact;
+        quality flags; and a list of what could not be measured.
+
+        Args:
+            hit_id: A hit id from get_session or get_history, for example mock-2026-12-05-009.
+        """
+        return run(lambda: impl.get_swing(hit_id))
+
+    @beta_tool(eager_input_streaming=True)
+    def get_history(n: int = 8) -> str:
+        """The player's last n hits, simple trends over them, and their notebook.
+
+        Each hit has its id, block, speed, wall point, miss, shoulder turn and launch direction. Trends
+        give the mean, the spread and the first half against the second half. The notebook holds the
+        lines saved with remember in earlier sessions.
+
+        Args:
+            n: How many of the most recent hits to return, 1 to 200.
+        """
+        return run(lambda: impl.get_history(n))
+
+    @beta_tool(eager_input_streaming=True)
+    def find_smallest_fix(hit_ids: list[str]) -> str:
+        """Single changes to the swing, ranked by the low end of their PREDICTED gain.
+
+        Each change stays inside the player's own range (10th to 90th percentile of what they did). The
+        gain is how many cm closer to the target the ball lands, with a low and a high end. Returns the
+        recommended change (the first whose low end is above zero), or a decline when none clears zero,
+        and the fault rules it could not check, with the reason. Today this is "RULES, not learned".
+
+        Args:
+            hit_ids: The hits to fix, usually the last block (up to 30 hit ids).
+        """
+        return run(lambda: impl.find_smallest_fix(hit_ids))
+
+    @beta_tool(eager_input_streaming=True)
+    def simulate(hit_id: str, change: str, size: float) -> str:
+        """The PREDICTED ball for one change on one hit.
+
+        Returns the changed column before and after (and whether the after value is inside the player's
+        own range), the wall point and the miss now and after, and the gain in cm with its low and high
+        ends.
+
+        Args:
+            hit_id: The hit to change.
+            change: The fix: turn_shoulders_more, turn_shoulders_less, bend_elbow, straighten_elbow,
+                close_stance or firm_wrist.
+            size: How big a change, in the column's unit (degrees for every fix today), above zero.
+        """
+        return run(lambda: impl.simulate(hit_id, change, size))
+
+    @beta_tool(eager_input_streaming=True)
+    def show(view: Literal["ghost", "wall", "both"], hit_id: str, caption: str, fix: str | None = None,
+             size: float | None = None) -> str:
+        """Put the ghost and/or the front-wall panel on screen for one hit, with a caption.
+
+        With fix and size, the ghost makes that change and the wall panel adds the PREDICTED landing
+        point next to the measured ones and the target.
+
+        Args:
+            view: "ghost" for the 3D ghost, "wall" for the front-wall panel, "both" for both.
+            hit_id: The hit to show.
+            caption: One short line, at most 160 characters. Any number in it must come from a tool
+                result in this turn.
+            fix: Optional fix to show, as in simulate.
+            size: The fix's size, required with fix.
+        """
+        return run(lambda: impl.show(view, hit_id, caption, fix, size))
+
+    @beta_tool(eager_input_streaming=True)
+    def log_prediction(hit_ids: list[str], fix: str, size: float, hypothesis: str) -> str:
+        """Write the prediction down before the retest, so it cannot be changed later.
+
+        The code recomputes the PREDICTED gain for these hits itself and appends it to the trial log
+        with a time stamp and a hash chained to the line before. One prediction per turn, and only for
+        a change whose predicted gain has a low end above zero. Returns the prediction_id that
+        compare_retest needs.
+
+        Args:
+            hit_ids: The hits the prediction is about (the ones given to find_smallest_fix).
+            fix: The fix, as in simulate.
+            size: Its size, as in simulate.
+            hypothesis: One line, at most 200 characters: what you expect and why. Any number in it
+                must come from a tool result in this turn.
+        """
+        return run(lambda: impl.log_prediction(hit_ids, fix, size, hypothesis))
+
+    @beta_tool(eager_input_streaming=True)
+    def compare_retest(prediction_id: str, hit_ids: list[str]) -> str:
+        """Score a logged prediction against the retest hits.
+
+        Returns the MEASURED gain with an 80% range, the miss before and after, how much of the
+        asked-for change the player actually made, whether the predicted direction was right and
+        whether the result fell inside the predicted range. The score is added to the trial log.
+
+        Args:
+            prediction_id: The id log_prediction returned.
+            hit_ids: The new hits played after the prediction (not the ones it was made on).
+        """
+        return run(lambda: impl.compare_retest(prediction_id, hit_ids))
+
+    @beta_tool(eager_input_streaming=True)
+    def remember(note: str) -> str:
+        """Save one line to the player's notebook for next session.
+
+        Args:
+            note: The line to keep, at most 200 characters. Any number in it must come from a tool
+                result in this turn.
+        """
+        return run(lambda: impl.remember(note))
+
+    return [get_session, get_swing, get_history, find_smallest_fix, simulate, show, log_prediction,
+            compare_retest, remember]
+
+
+# ---- the session -----------------------------------------------------------------------
+
+
+def _redact(x: Any) -> Any:
+    if isinstance(x, str):
+        for pattern, repl in _REDACT:
+            x = pattern.sub(repl, x)
+        return x
+    if isinstance(x, dict):
+        return {k: _redact(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_redact(v) for v in x]
+    return x
+
+
+def _usage_add(total: dict[str, int], usage: Any) -> None:
+    for key in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+        v = getattr(usage, key, None) if usage is not None else None
+        if isinstance(v, int):
+            total[key] = total.get(key, 0) + v
+
+
+def _content_json(content: Any) -> Any:
+    """A tool result's content back as JSON when it is JSON, else as text."""
+    if isinstance(content, list):
+        content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
+    if isinstance(content, str):
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            return content
+    return content
+
+
+class AgentError(RuntimeError):
+    """The turn cannot go on (no key, API trouble, a refusal)."""
+
+
+class SessionAgent:
+    """One coaching session: the conversation, the tools' shared state, and the recording."""
+
+    def __init__(self, ctx: ToolContext | None = None, client: Any = None, record: bool = True,
+                 runs_dir: Path = RUNS_DIR, clock: Callable[[], float] = time.monotonic) -> None:
+        self.ctx = ctx if ctx is not None else ToolContext.from_files()
+        self.impl = CoachTools(self.ctx)
+        self.tools = build_tools(self.impl)
+        self.messages: list[dict[str, Any]] = []
+        self.client = client
+        # True when this agent builds its own client, so every turn goes to the real API. An
+        # injected client (the tests' stub) is marked in the recording, and the C5 score skips it.
+        self.live_api = client is None
+        self.record = record
+        self.runs_dir = runs_dir
+        self.clock = clock
+        now = datetime.now(timezone.utc)
+        self.run_id = f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+        self.started_at = now.isoformat(timespec="seconds")
+        self.turns: list[dict[str, Any]] = []
+
+    # ---- public --------------------------------------------------------------------------
+
+    def session_event(self) -> Event:
+        t = self.ctx.table
+        return {"type": "session", "run_id": self.run_id, "session": t.session, "mock": t.mock,
+                "hit_table": t.source, "player": t.player, "model": MODEL, "fix_finder": "RULES, not learned"}
+
+    def run_turn(self, user_text: str) -> Iterator[Event]:
+        """One turn: yields events while Claude works, ending with a "done" event."""
+        start = self.clock()
+        turn_no = len(self.turns) + 1
+        recorded: list[Event] = []
+
+        def emit(event: Event) -> Event:
+            recorded.append({**event, "t": round(self.clock() - start, 2)})
+            return event
+
+        if turn_no == 1:
+            yield emit(self.session_event())
+        yield emit({"type": "turn", "turn": turn_no, "user": _redact(user_text)})
+
+        self.ctx.new_turn()
+        history_at_start = len(self.messages)
+        last_before = dict(self.messages[-1]) if self.messages else None  # may be merged into below
+        self._add_user_text(user_text)
+        stats: dict[str, Any] = {"usage": {}, "tool_calls": 0, "served_models": []}
+        caught: list[str] = []
+        ok, retried, cue, problems = False, False, None, []
+        finished = False
+        try:
+            for attempt in (1, 2):
+                gate = TextGate(self.ctx.allowed)
+                for event in self._pass(gate, stats):
+                    yield emit(event)
+                problems = self._problems(gate)
+                caught.extend(gate.unsourced)
+                if not problems:
+                    ok, cue = True, gate.cue
+                    break
+                if attempt == 1:
+                    retried = True
+                    yield emit({"type": "retract", "scope": "turn",
+                                "reason": "The reply failed the number check, so Claude is writing it again."})
+                    self._add_user_text(self._retry_message(problems))
+            if ok and cue:
+                yield emit({"type": "cue", "cue": cue})
+            elif not ok:
+                yield emit({"type": "error", "kind": "checks_failed",
+                            "message": "The coach's reply failed the checks twice, so it is not shown.",
+                            "problems": problems})
+            finished = True
+        except AgentError as exc:
+            self._rollback(history_at_start, last_before)  # leave no half turn in the history
+            yield emit({"type": "error", "kind": "api", "message": str(exc)})
+            finished = True
+        finally:
+            if not finished:  # the browser went away mid-turn: forget the half turn
+                self._rollback(history_at_start, last_before)
+
+        searched = self.ctx.fix_search_this_turn is not None
+        done = {
+            "type": "done", "turn": turn_no, "ok": ok, "seconds": round(self.clock() - start, 2),
+            "usage": stats["usage"], "tool_calls": stats["tool_calls"], "retried": retried,
+            "caught_unsourced": list(dict.fromkeys(caught)), "cue": cue if ok else None,
+            "prediction_ids": list(self.ctx.logged_this_turn),
+            "declined": (ok and searched and not self.ctx.logged_this_turn) if searched else None,
+            "served_models": stats["served_models"],
+        }
+        yield emit(done)
+        self.turns.append({"turn": turn_no, "user": _redact(user_text), "events": recorded})
+        if self.record:
+            self.save()
+
+    def _rollback(self, length: int, last_before: dict[str, Any] | None) -> None:
+        del self.messages[length:]
+        if last_before is not None and length > 0:
+            self.messages[length - 1] = last_before
+
+    def save(self) -> Path:
+        """Write the run to public/agent-runs/<run_id>.json and list it in index.json."""
+        t = self.ctx.table
+        run = _redact({
+            "label": "RECORDED", "run_id": self.run_id, "recorded_at": self.started_at, "model": MODEL,
+            "live_api": self.live_api,
+            "session": t.session, "mock": t.mock, "hit_table": t.source, "player": t.player,
+            "fix_finder": "RULES, not learned", "turns": self.turns,
+        })
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        path = self.runs_dir / f"{self.run_id}.json"
+        path.write_text(json.dumps(run, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        index_path = self.runs_dir / "index.json"
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            runs = [r for r in index.get("runs", []) if isinstance(r, dict) and r.get("run_id") != self.run_id]
+        except (FileNotFoundError, json.JSONDecodeError):
+            runs = []
+        runs.insert(0, {"run_id": self.run_id, "file": path.name, "recorded_at": self.started_at,
+                        "session": t.session, "mock": t.mock, "live_api": self.live_api, "turns": len(self.turns)})
+        index_path.write_text(json.dumps({"runs": runs}, indent=1) + "\n", encoding="utf-8")
+        return path
+
+    # ---- one pass of the tool runner -----------------------------------------------------
+
+    def _client(self) -> Any:
+        if self.client is None:
+            # The service loads .env.local at start (coach/env.py). Check here so a missing key is a
+            # clear message, not an SDK error halfway through a turn. The key itself is never read here.
+            if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+                raise AgentError("ANTHROPIC_API_KEY is not set. Add it to .env.local at the repo root and "
+                                 "restart the service.")
+            self.client = anthropic.Anthropic()
+        return self.client
+
+    def _runner(self) -> Any:
+        return self._client().beta.messages.tool_runner(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=SYSTEM_PROMPT,
+            messages=list(self.messages),
+            tools=self.tools,
+            stream=True,
+            thread=False,  # send the whole (short) history each time: one code path, easy to replay
+            betas=BETAS,
+            fallbacks=FALLBACKS,
+            output_config={"effort": EFFORT},
+            cache_control={"type": "ephemeral"},
+            max_iterations=MAX_ITERATIONS,
+        )
+
+    def _pass(self, gate: TextGate, stats: dict[str, Any]) -> Iterator[Event]:
+        """Run the tool runner until Claude stops calling tools, yielding events as they happen."""
+        restarts = 0
+        msg_no = 0
+        while True:
+            try:
+                runner = self._runner()
+                for stream in runner:
+                    msg_no += 1
+                    for ev in stream:
+                        if ev.type == "text":
+                            for piece in gate.feed(ev.text):
+                                yield {"type": "text", "text": piece, "msg": msg_no}
+                        elif ev.type == "content_block_start" and ev.content_block.type == "tool_use":
+                            yield {"type": "tool_call", "id": ev.content_block.id, "name": ev.content_block.name}
+                        elif ev.type == "content_block_stop" and ev.content_block.type == "text":
+                            for piece in gate.end_block():
+                                yield {"type": "text", "text": piece, "msg": msg_no}
+                    message = stream.get_final_message()
+                    for piece in gate.end_block():
+                        yield {"type": "text", "text": piece, "msg": msg_no}
+                    _usage_add(stats["usage"], getattr(message, "usage", None))
+                    served = getattr(message, "model", None)
+                    if served and served not in stats["served_models"]:
+                        stats["served_models"].append(served)
+                    if message.stop_reason == "refusal":
+                        raise AgentError("Claude declined to answer this turn.")
+                    if message.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+                        raise AgentError("Claude's reply was cut off before it finished; try a shorter turn.")
+                    self.messages.append({"role": "assistant", "content": message.content})
+                    if message.stop_reason != "tool_use":
+                        return
+                    response = runner.generate_tool_call_response()  # runs the tools; the runner reuses it
+                    if response is None:
+                        return
+                    self.messages.append(response)
+                    yield from self._tool_events(message, response, stats)
+                return  # the runner stopped by itself (for example at max_iterations)
+            except ValueError:
+                # The SDK could not parse a streamed tool input (eager input streaming). The
+                # history holds every finished reply, so ask for the broken one again.
+                if restarts >= MAX_JSON_RESTARTS:
+                    raise AgentError("Claude's tool call arrived broken twice; try the turn again.") from None
+                restarts += 1
+                gate.buf = ""
+                yield {"type": "retract", "scope": "message", "msg": msg_no,
+                       "reason": "A tool call arrived broken, so Claude is asking for it again."}
+            except anthropic.AuthenticationError as exc:
+                raise AgentError("The API key was rejected. Check ANTHROPIC_API_KEY in .env.local.") from exc
+            except anthropic.RateLimitError as exc:
+                raise AgentError("The API is rate limiting us. Wait a minute and try again.") from exc
+            except anthropic.APIConnectionError as exc:
+                raise AgentError("Could not reach the Claude API. Check the internet connection.") from exc
+            except anthropic.APIStatusError as exc:
+                raise AgentError(f"The Claude API returned an error ({exc.status_code}).") from exc
+
+    def _add_user_text(self, text: str) -> None:
+        """Add text from the player (or a retry request) without two user messages in a row."""
+        if self.messages and self.messages[-1]["role"] == "user":
+            last = self.messages[-1]
+            content = last["content"]
+            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+            last["content"] = [*blocks, {"type": "text", "text": text}]
+        else:
+            self.messages.append({"role": "user", "content": text})
+
+    def _tool_events(self, message: Any, response: dict[str, Any], stats: dict[str, Any]) -> Iterator[Event]:
+        calls = {b.id: b for b in message.content if getattr(b, "type", None) == "tool_use"}
+        for block in response.get("content", []):
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            call = calls.get(block.get("tool_use_id"))
+            name = getattr(call, "name", "?")
+            tool_input = dict(getattr(call, "input", {}) or {})
+            stats["tool_calls"] += 1
+            content = _content_json(block.get("content"))
+            if block.get("is_error"):
+                yield {"type": "tool_error", "id": block.get("tool_use_id"), "name": name, "input": tool_input,
+                       "error": content if isinstance(content, str) else json.dumps(content)}
+                continue
+            yield {"type": "tool_result", "id": block.get("tool_use_id"), "name": name, "input": tool_input,
+                   "result": content}
+            if name == "show" and isinstance(content, dict) and content.get("display"):
+                yield {"type": "show", "display": content["display"]}
+
+    # ---- checks at the end of a pass -----------------------------------------------------
+
+    def _problems(self, gate: TextGate) -> list[str]:
+        problems = []
+        if gate.unsourced:
+            problems.append("these numbers are in no tool result from this turn: "
+                            + ", ".join(dict.fromkeys(gate.unsourced)))
+        if len(gate.cues) > 1:
+            problems.append("there is more than one cue line; give exactly one")
+        cue = gate.cue
+        if cue is not None:
+            problems.extend(cue_problems(cue))
+            if not self.ctx.logged_this_turn:
+                problems.append("there is a cue but no prediction was logged this turn: log the prediction "
+                                "first, or decline and give no cue")
+        elif self.ctx.logged_this_turn:
+            problems.append("a prediction was logged, so the reply must end with one line starting 'Cue: '")
+        return problems
+
+    def _retry_message(self, problems: list[str]) -> str:
+        logged = self.ctx.logged_this_turn
+        lines = ["Your reply was not shown to the player, because:"]
+        lines += [f"- {p}" for p in problems]
+        lines.append("Write your whole reply for this turn again. Use only numbers that appear in this turn's "
+                     "tool results, with their units, or no numbers at all.")
+        if logged:
+            lines.append(f"Do not call log_prediction again: prediction {logged[-1]} is already logged.")
+        return "\n".join(lines)
+
+
+__all__ = ["AgentError", "BETAS", "EFFORT", "MODEL", "SYSTEM_PROMPT", "SessionAgent", "TextGate", "build_tools"]

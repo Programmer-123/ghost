@@ -1,0 +1,193 @@
+"""The hit table as the coach agent reads it: the real hits.parquet when one exists, else a MOCK fixture.
+
+Where it looks (no code change needed when real data arrives):
+
+1. GHOST_SESSION (a session name such as 2026-12-05-data1), if set.
+2. Otherwise the newest folder in data/processed/sessions/ that holds a hits.parquet
+   (folder names start with the date, so the newest sorts last).
+3. Otherwise the MOCK fixture in coach/tests/fixtures/mock_hits.json. Every number read
+   from it is labelled MOCK, and every tool result says "mock": true.
+
+The court facts (hand, hitting spot, target) come from that session's
+data/raw/sessions/<session>/session.yaml when it exists (acoustic/geometry.py reads it),
+else from the fixture, else the plan's example positions labelled ASSUMED.
+
+Columns are the hit table contract (coach/hit_table.py, docs/showcase/SHOWCASE.md).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from acoustic.geometry import ASSUMED, Geometry, geometry_from_dict, load_geometry
+from coach.hit_table import FEATURE_COLUMNS, HIT_TABLE_COLUMNS
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PROCESSED_SESSIONS = REPO_ROOT / "data" / "processed" / "sessions"
+RAW_SESSIONS = REPO_ROOT / "data" / "raw" / "sessions"
+MOCK_FIXTURE = Path(__file__).resolve().parent / "tests" / "fixtures" / "mock_hits.json"
+DEFAULT_PLAYER = "player1"  # a short id, never a name: it ends up in recordings
+
+# The player's own range: the 10th to 90th percentile of what they actually did. A change
+# is only offered inside it (the plan's smallest-fix rule), and only with this many hits.
+OWN_RANGE_PCT = (10.0, 90.0)
+OWN_RANGE_MIN_HITS = 10
+
+
+class HitTableError(ValueError):
+    """The hit table is missing, unreadable or does not follow the contract."""
+
+
+@dataclass
+class HitTable:
+    session: str
+    rows: list[dict[str, Any]]  # one dict per hit, keyed by HIT_TABLE_COLUMNS, in hit order
+    source: str  # the file it came from
+    mock: bool  # True for the fixture: every number is MOCK
+    geometry: Geometry  # hand, hitting spot and target, court coordinates
+    geometry_label: str  # "MEASURED" (tape-measured session.yaml), "MOCK" or "ASSUMED"
+    player: str = DEFAULT_PLAYER
+    _by_id: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        self._by_id = {str(r["hit_id"]): r for r in self.rows}
+
+    @property
+    def data_label(self) -> str:
+        """The label every number read from the table carries."""
+        return "MOCK" if self.mock else "MEASURED"
+
+    def row(self, hit_id: str) -> dict[str, Any]:
+        try:
+            return self._by_id[str(hit_id)]
+        except KeyError:
+            near = ", ".join(str(r["hit_id"]) for r in self.rows[-3:])
+            raise HitTableError(f"no hit {hit_id!r} in session {self.session}; the last hits are {near}") from None
+
+    def ids(self) -> list[str]:
+        return [str(r["hit_id"]) for r in self.rows]
+
+    def last(self, n: int) -> list[dict[str, Any]]:
+        return self.rows[-max(1, int(n)):]
+
+    def own_range(self, column: str) -> tuple[float, float] | None:
+        """(p10, p90) of a column over this session's clean hits, or None with too few."""
+        vals = sorted(v for v in (finite(r.get(column)) for r in self.rows if r.get("clean")) if v is not None)
+        if len(vals) < OWN_RANGE_MIN_HITS:
+            return None
+        return percentile(vals, OWN_RANGE_PCT[0]), percentile(vals, OWN_RANGE_PCT[1])
+
+
+def finite(x: Any) -> float | None:
+    """x as a float when it is a real finite number, else None (NaN, None, text, bools)."""
+    if isinstance(x, bool) or x is None:
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def percentile(sorted_vals: list[float], pct: float) -> float:
+    """Linear-interpolation percentile of an already sorted list (numpy's default method)."""
+    if not sorted_vals:
+        raise ValueError("no values")
+    k = (len(sorted_vals) - 1) * pct / 100.0
+    lo, hi = math.floor(k), math.ceil(k)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (k - lo)
+
+
+def _clean_value(v: Any) -> Any:
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if hasattr(v, "item") and not isinstance(v, (str, bytes)):  # numpy scalars from parquet
+        try:
+            return _clean_value(v.item())
+        except (AttributeError, ValueError):
+            return v
+    return v
+
+
+def check_columns(rows: list[dict[str, Any]], source: str) -> None:
+    if not rows:
+        raise HitTableError(f"{source}: the hit table has no rows")
+    missing = [c for c in HIT_TABLE_COLUMNS if c not in rows[0]]
+    if missing:
+        raise HitTableError(f"{source}: missing contract columns {missing} (see docs/showcase/SHOWCASE.md)")
+
+
+def read_parquet(path: Path) -> list[dict[str, Any]]:
+    try:
+        import pyarrow.parquet as pq
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise HitTableError("reading hits.parquet needs pyarrow: pip install -r requirements.txt") from exc
+    rows = pq.read_table(path).to_pylist()
+    return [{k: _clean_value(v) for k, v in r.items()} for r in rows]
+
+
+def _order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def key(r: dict[str, Any]) -> tuple:
+        t = finite(r.get("t_contact_s"))
+        n = finite(r.get("hit_no"))
+        return (n if n is not None else math.inf, t if t is not None else math.inf, str(r.get("hit_id")))
+    return sorted(rows, key=key)
+
+
+def _session_geometry(session: str) -> tuple[Geometry, str, str]:
+    """(geometry, label, player) from data/raw/sessions/<session>/session.yaml, else ASSUMED."""
+    path = RAW_SESSIONS / session / "session.yaml"
+    if path.is_file():
+        geo = load_geometry(path)
+        return geo, "MEASURED", str(geo.raw.get("player") or DEFAULT_PLAYER)
+    return ASSUMED, "ASSUMED", DEFAULT_PLAYER
+
+
+def newest_session(sessions_dir: Path = PROCESSED_SESSIONS) -> str | None:
+    if not sessions_dir.is_dir():
+        return None
+    found = sorted(p.name for p in sessions_dir.iterdir() if (p / "hits.parquet").is_file())
+    return found[-1] if found else None
+
+
+def load_mock(path: Path = MOCK_FIXTURE) -> HitTable:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = _order(data["rows"])
+    check_columns(rows, str(path))
+    info = data["session"]
+    return HitTable(
+        session=str(info["session"]),
+        rows=rows,
+        source=str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path),
+        mock=True,
+        geometry=geometry_from_dict(info),
+        geometry_label="MOCK",
+        player=str(info.get("player") or DEFAULT_PLAYER),
+    )
+
+
+def load_table(session: str | None = None, sessions_dir: Path | None = None) -> HitTable:
+    """The hit table the agent works on (see the module docstring for the search order)."""
+    sessions_dir = PROCESSED_SESSIONS if sessions_dir is None else sessions_dir
+    session = session or os.environ.get("GHOST_SESSION") or newest_session(sessions_dir)
+    if session is None:
+        return load_mock()
+    path = sessions_dir / session / "hits.parquet"
+    if not path.is_file():
+        raise HitTableError(f"no hits.parquet for session {session!r} in {sessions_dir}")
+    rows = _order(read_parquet(path))
+    check_columns(rows, str(path))
+    geo, label, player = _session_geometry(session)
+    return HitTable(session=session, rows=rows, source=str(path), mock=False,
+                    geometry=geo, geometry_label=label, player=player)
+
+
+__all__ = [
+    "FEATURE_COLUMNS", "HitTable", "HitTableError", "OWN_RANGE_MIN_HITS", "check_columns", "finite",
+    "load_mock", "load_table", "newest_session", "percentile",
+]

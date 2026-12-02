@@ -29,7 +29,7 @@ Six claims, each one a number a script prints into `docs/showcase/results.json`.
 ## C5 Claude runs the session
 
 - Target: 0 unsourced numbers over 20 or more recorded agent turns. The agent says it has no fix it can back when every candidate's range includes no change.
-- Script: `scripts/agent_eval.py` (Prompt 9). Writes `c5` in `results.json`.
+- Script: `scripts/agent_eval.py` (Prompt 9). Writes `c5` in `results.json`. It re-checks each recorded turn from the recording alone, and counts only turns that went to the real API on a real hit table (not the MOCK table, not the tests' stub).
 - Result: not measured yet
 
 ## C6 It works every time

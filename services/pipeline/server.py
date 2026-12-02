@@ -21,6 +21,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from coach import ask_agent
+from coach.agent_api import router as agent_router
 from coach.agent import coach_swing
 from coach.live_voice import voice_for_swing
 from physics.compare import GuessedFixError, compare
@@ -64,6 +65,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.include_router(agent_router)  # the Claude coach agent: /agent/status, /agent/turn
 
 
 class CompareRequest(BaseModel):

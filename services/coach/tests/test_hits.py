@@ -1,0 +1,92 @@
+"""Reading the hit table: the real hits.parquet when there is one, else the MOCK fixture."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from coach.hit_table import HIT_TABLE_COLUMNS
+from coach.hits import MOCK_FIXTURE, HitTableError, load_mock, load_table, newest_session, percentile
+
+pa = pytest.importorskip("pyarrow")
+pq = pytest.importorskip("pyarrow.parquet")
+
+
+def mock_rows() -> list[dict]:
+    return json.loads(MOCK_FIXTURE.read_text(encoding="utf-8"))["rows"]
+
+
+def write_parquet(folder: Path, rows: list[dict]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "hits.parquet"
+    pq.write_table(pa.Table.from_pylist(rows), path)
+    return path
+
+
+def test_without_a_real_table_the_mock_fixture_is_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    table = load_table(sessions_dir=tmp_path / "none")
+    assert table.mock and table.data_label == "MOCK" and table.geometry_label == "MOCK"
+    assert len(table.rows) == 24
+    assert all(tuple(r) == HIT_TABLE_COLUMNS for r in table.rows)
+
+
+def test_a_real_parquet_is_read_with_no_code_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    rows = mock_rows()
+    for r in rows:
+        r["session"] = "2026-12-05-data1"
+    rows[3]["miss_m"] = float("nan")  # parquet NaN becomes None
+    write_parquet(tmp_path / "2026-12-03-pilot", rows[:5])
+    write_parquet(tmp_path / "2026-12-05-data1", list(reversed(rows)))  # out of order on disk
+    (tmp_path / "2026-12-06-empty").mkdir()  # a folder without hits.parquet is skipped
+
+    assert newest_session(tmp_path) == "2026-12-05-data1"
+    table = load_table(sessions_dir=tmp_path)
+    assert not table.mock and table.data_label == "MEASURED"
+    assert table.session == "2026-12-05-data1"
+    assert table.geometry_label == "ASSUMED"  # no session.yaml in data/raw for this test session
+    assert [r["hit_no"] for r in table.rows] == sorted(r["hit_no"] for r in rows)  # put back in hit order
+    assert table.row(rows[3]["hit_id"])["miss_m"] is None
+    assert isinstance(table.rows[0]["speed_launch_mps"], float)
+
+
+def test_ghost_session_picks_a_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_parquet(tmp_path / "2026-12-03-pilot", mock_rows()[:5])
+    write_parquet(tmp_path / "2026-12-05-data1", mock_rows())
+    monkeypatch.setenv("GHOST_SESSION", "2026-12-03-pilot")
+    assert len(load_table(sessions_dir=tmp_path).rows) == 5
+    monkeypatch.setenv("GHOST_SESSION", "2026-12-09-missing")
+    with pytest.raises(HitTableError, match="no hits.parquet"):
+        load_table(sessions_dir=tmp_path)
+
+
+def test_a_table_missing_contract_columns_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    rows = [{k: v for k, v in r.items() if k != "miss_m"} for r in mock_rows()]
+    write_parquet(tmp_path / "2026-12-05-data1", rows)
+    with pytest.raises(HitTableError, match="miss_m"):
+        load_table(sessions_dir=tmp_path)
+
+
+def test_unknown_hit_ids_name_the_last_hits() -> None:
+    table = load_mock()
+    with pytest.raises(HitTableError, match="mock-2026-12-05-024"):
+        table.row("h99")
+
+
+def test_own_range_is_the_10th_to_90th_percentile_of_clean_hits() -> None:
+    table = load_mock()
+    vals = sorted(r["shoulder_turn_deg"] for r in table.rows if r["clean"])
+    lo, hi = table.own_range("shoulder_turn_deg")
+    assert lo == pytest.approx(percentile(vals, 10)) and hi == pytest.approx(percentile(vals, 90))
+    assert table.own_range("not_a_column") is None
+
+
+def test_percentile_matches_linear_interpolation() -> None:
+    assert percentile([1.0, 2.0, 3.0, 4.0], 50) == 2.5
+    assert percentile([5.0], 90) == 5.0
+    assert math.isclose(percentile([0.0, 10.0], 10), 1.0)
