@@ -54,7 +54,7 @@ import anthropic
 from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
-from coach import trial_log
+from coach import trial_log, vision_check
 from coach.hits import REPO_ROOT, HitTableError
 from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
 from coach.tools import CONDITION_WORDS, CoachTools, ToolContext, ToolInputError, source_label
@@ -114,6 +114,16 @@ aim and height physics, so present them as predictions with their range, never a
 
 Keep the reply short: a few sentences on what you saw, what you are testing and what you \
 expect, then the cue.\
+"""
+
+# Added to the system prompt only when the tracking check is offered (the session has overlays).
+VISION_PROMPT = """
+
+Tracking check: before you rely on a hit's numbers (the hits you give find_smallest_fix, simulate \
+or log_prediction), look at its tracking with check_tracking and answer with record_tracking_check. \
+You may check several hits at once. Look only: never read a number off the picture. If a check says \
+the hit is left out of this turn, don't use it. If check_tracking says there is no picture for a hit, \
+rely on its quality flags instead.\
 """
 
 Event = dict[str, Any]
@@ -361,6 +371,48 @@ def build_tools(impl: CoachTools) -> list[Any]:
         """
         return run(lambda: impl.compare_retest(prediction_id, hit_ids))
 
+    def run_with_picture(hit_id: str) -> list[dict[str, Any]]:
+        """check_tracking: the JSON result as text, then the picture as an image block."""
+        text = run(lambda: impl.check_tracking(hit_id))
+        data = impl.ctx.vision_images.pop(str(json.loads(text).get("hit_id", hit_id)), None)
+        blocks: list[dict[str, Any]] = [{"type": "text", "text": text}]
+        if data is not None:
+            blocks.append(vision_check.image_block(data))
+        return blocks
+
+    @beta_tool(eager_input_streaming=True)
+    def check_tracking(hit_id: str) -> Any:
+        """Look at one hit's automatic tracking: a picture of the contact frame and the wall frame side by side.
+
+        Drawn on it: the tracked skeleton (orange), the racket line (white), the ball mark (yellow circle) and
+        where the code put the ball on the front wall (magenta cross). Look only, never measure from it. Then
+        answer with record_tracking_check.
+
+        Args:
+            hit_id: The hit to look at.
+        """
+        return run_with_picture(hit_id)
+
+    @beta_tool(eager_input_streaming=True)
+    def record_tracking_check(hit_id: str, skeleton_on_body: bool, hitting_arm_tracked: bool,
+                              ball_mark_on_ball: bool) -> str:
+        """Your three yes-or-no answers about a hit's tracking picture (from check_tracking).
+
+        A "no" (false) to any of them marks the hit unclean: once the check has been scored and shown to catch
+        bad tracking, the hit is left out of this turn; until then it stays in and the result says so. Answer
+        false when you can't tell.
+
+        Args:
+            hit_id: The hit you looked at with check_tracking.
+            skeleton_on_body: Is the orange skeleton on the player's body in both frames?
+            hitting_arm_tracked: Are the hitting shoulder, elbow, wrist and the racket line on the real arm and
+                racket in the contact frame?
+            ball_mark_on_ball: Is the yellow ball mark on the ball in both frames, with the magenta cross where
+                the ball meets the front wall?
+        """
+        return run(lambda: impl.record_tracking_check(hit_id, skeleton_on_body, hitting_arm_tracked,
+                                                      ball_mark_on_ball))
+
     @beta_tool(eager_input_streaming=True)
     def remember(note: str) -> str:
         """Save one line to the player's notebook for next session. Off in a trial session.
@@ -371,8 +423,16 @@ def build_tools(impl: CoachTools) -> list[Any]:
         """
         return run(lambda: impl.remember(note))
 
-    return [get_session, get_swing, get_history, find_smallest_fix, simulate, show, log_prediction,
-            compare_retest, remember]
+    tools = [get_session, get_swing, get_history, find_smallest_fix, simulate, show, log_prediction,
+             compare_retest, remember]
+    if impl.ctx.vision:  # only when the session has tracking overlays (coach/vision_check.py)
+        tools += [check_tracking, record_tracking_check]
+    return tools
+
+
+def system_prompt(ctx: ToolContext) -> str:
+    """The system prompt for this session: the tracking-check paragraph only when that tool is offered."""
+    return SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "")
 
 
 # ---- the session -----------------------------------------------------------------------
@@ -596,7 +656,7 @@ class SessionAgent:
         return self._client().beta.messages.tool_runner(
             model=MODEL,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
+            system=system_prompt(self.ctx),
             messages=list(self.messages),
             tools=self.tools,
             stream=True,
@@ -724,4 +784,5 @@ class SessionAgent:
         return "\n".join(lines)
 
 
-__all__ = ["AgentError", "BETAS", "EFFORT", "MODEL", "SYSTEM_PROMPT", "SessionAgent", "TextGate", "build_tools"]
+__all__ = ["AgentError", "BETAS", "EFFORT", "MODEL", "SYSTEM_PROMPT", "SessionAgent", "TextGate", "build_tools",
+           "system_prompt"]

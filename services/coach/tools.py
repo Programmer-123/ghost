@@ -16,6 +16,11 @@ assumption, never measured). Results from the fixture also say "mock": true at t
     compare_retest(prediction_id)        the next 5 drives, picked by the code, against the logged prediction
     remember(note)                       one line in data/processed/players/<player>.json
 
+Offered only when the session has tracking overlays (coach/vision_check.py, showcase add-on 3):
+
+    check_tracking(hit_id)               a picture of one hit's tracking: contact frame | wall frame
+    record_tracking_check(hit_id, ...)   Claude's three yes-or-no answers; a "no" leaves the hit out this turn
+
 Text Claude passes in (a caption, a hypothesis, a note) goes through the number checker
 first: it may only hold numbers a tool returned in this turn.
 
@@ -50,6 +55,7 @@ This module has no Anthropic SDK code. coach/session_agent.py wraps these method
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import os
@@ -65,7 +71,7 @@ from typing import Any
 from acoustic.geometry import SERVICE_LINE_M
 from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 
-from coach import trial_log
+from coach import trial_log, vision_check
 from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
 from coach.baseline import for_table as baseline_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
@@ -106,6 +112,8 @@ CHANGE_SENSE = {
 
 TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "simulate", "show",
               "log_prediction", "compare_retest", "remember")
+VISION_TOOL_NAMES = ("check_tracking", "record_tracking_check")
+VISION_LOG = "vision_checks.jsonl"
 
 
 class ToolInputError(ValueError):
@@ -252,6 +260,15 @@ class ToolContext:
     baseline: Baseline | None | str = AUTO  # AUTO finds it; None means no baseline
     blind: bool | str = AUTO  # AUTO: blind when the table is a trial session (is_blind_table)
     trial_block: str | None = None  # a blind conversation's one trial (see pin_trial)
+    # The tracking check (coach/vision_check.py). AUTO: offered when the session has overlay files, or on the
+    # MOCK table when GHOST_VISION_QA=1. vision_mode AUTO: "exclude" only once results.json shows the check
+    # catches at least half of the hand-fixed hits, else "advise" (it reports and leaves every hit in).
+    vision: bool | str = AUTO
+    vision_mode: str = AUTO
+    vision_shown: dict[str, str] = field(default_factory=dict)  # hit_id -> sha256 of the picture Claude was shown
+    vision_unclean: dict[str, list[str]] = field(default_factory=dict)  # hit_id -> failed questions, this turn
+    vision_images: dict[str, bytes] = field(default_factory=dict)  # pictures waiting for the tool wrapper
+    vision_left_out: list[str] = field(default_factory=list)  # hits the last multi-hit tool left out
 
     def __post_init__(self) -> None:
         if self.baseline == AUTO:
@@ -261,6 +278,14 @@ class ToolContext:
         self.blind = bool(self.blind)
         if self.blind:
             check_blind_table(self.table, self.baseline)
+        if self.vision == AUTO:
+            on_mock = os.environ.get(vision_check.VISION_ENV, "").strip().lower() in ("1", "true", "yes")
+            self.vision = (self.table.mock and on_mock) or vision_check.has_overlays(self.table)
+        self.vision = bool(self.vision)
+        if self.vision_mode == AUTO:
+            self.vision_mode = vision_check.vision_mode()
+        if self.vision_mode not in ("exclude", "advise"):
+            raise ValueError(f"vision_mode must be 'exclude' or 'advise', not {self.vision_mode!r}")
 
     def pin_trial(self, block: str | None = None) -> str | None:
         """A blind conversation's trial: the block named (from the first message), else the table's last
@@ -310,6 +335,9 @@ class ToolContext:
         self.allowed.clear()
         self.logged_this_turn = []
         self.fix_search_this_turn = None
+        self.vision_unclean = {}  # a "no" leaves a hit out for the turn it was given in
+        self.vision_images = {}
+        self.vision_left_out = []
 
 
 class CoachTools:
@@ -362,6 +390,10 @@ class CoachTools:
         except HitTableError as exc:
             raise ToolInputError(str(exc)) from None
         self._pin([row])
+        failed = self.ctx.vision_unclean.get(str(row["hit_id"]))
+        if failed:
+            raise ToolInputError(f"hit {row['hit_id']} failed the tracking check this turn ({', '.join(failed)}), so "
+                                 "it is unclean and left out of this turn. Use another hit.")
         return row
 
     def _rows(self, hit_ids: list[str]) -> list[dict[str, Any]]:
@@ -375,7 +407,19 @@ class CoachTools:
         except HitTableError as exc:
             raise ToolInputError(str(exc)) from None
         self._pin(rows)
+        self.ctx.vision_left_out = [str(r["hit_id"]) for r in rows if str(r["hit_id"]) in self.ctx.vision_unclean]
+        if self.ctx.vision_left_out:
+            rows = [r for r in rows if str(r["hit_id"]) not in self.ctx.vision_unclean]
+            if not rows:
+                raise ToolInputError("every one of these hits failed the tracking check this turn, so none can be "
+                                     "used. Use other hits.")
         return rows
+
+    def _left_out(self) -> dict[str, Any]:
+        """What the last multi-hit call left out because the tracking check said no (empty when nothing)."""
+        if not self.ctx.vision_left_out:
+            return {}
+        return {"left_out_by_tracking_check": list(self.ctx.vision_left_out)}
 
     def _trial_rows(self) -> list[dict[str, Any]]:
         """The rows this conversation may see: one trial's in a blind trial, else the whole table."""
@@ -646,6 +690,7 @@ class CoachTools:
                 "No change is backed: none has a PREDICTED gain whose low end beats what a retest can detect, on a "
                 "swing near ones the player has played. Say there is no fix you can back, and give no fix and no cue."),
             "not_checked": found["not_checked"],
+            **self._left_out(),
         }
         self.ctx.fix_search_this_turn = result
         return result
@@ -821,6 +866,7 @@ class CoachTools:
             "miss_before": q(pred["miss_now_m"], "m", self.label),
             "miss_after": q(pred["miss_after_m"], "m", "PREDICTED"),
             "note": "locked: every later line chains to this line's hash, so it cannot be edited",
+            **self._left_out(),
         }
 
     # ---- 8. compare_retest -------------------------------------------------------------
@@ -999,6 +1045,82 @@ class CoachTools:
         path.write_text(json.dumps(book, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         return {**self._head(), "saved": True, "player": self.t.player, "notes_in_notebook": len(book["notes"])}
 
+    # ---- 10. check_tracking (offered only with overlays: coach/vision_check.py) -----------------
+
+    @_guarded
+    def check_tracking(self, hit_id: str) -> dict[str, Any]:
+        """Render one hit's tracking picture. The picture itself goes to Claude beside this result (the tool
+        wrapper takes it from ctx.vision_images); this result holds no number to quote."""
+        if not self.ctx.vision:
+            raise ToolInputError("the tracking check is off: this session has no tracking overlays yet")
+        try:
+            row = self.t.row(hit_id)
+        except HitTableError as exc:
+            raise ToolInputError(str(exc)) from None
+        self._pin([row])
+        try:
+            data = vision_check.jpeg(vision_check.render(vision_check.load_overlay(self.t, str(row["hit_id"]))))
+        except vision_check.VisionCheckError as exc:
+            raise ToolInputError(f"no tracking picture for hit {row['hit_id']}: {exc}. Rely on its quality flags "
+                                 "instead.") from None
+        hid = str(row["hit_id"])
+        self.ctx.vision_shown[hid] = hashlib.sha256(data).hexdigest()
+        self.ctx.vision_images[hid] = data
+        return {
+            **self._head(), "hit_id": hid, "picture": "attached: contact frame on the left, wall frame on the right",
+            "drawn": {"orange": "tracked skeleton", "white line": "tracked racket", "yellow circle": "tracked ball",
+                      "magenta cross": "where the code put the ball on the front wall"},
+            "answer_with": "record_tracking_check: skeleton_on_body, hitting_arm_tracked, ball_mark_on_ball "
+                           "(true or false; false when you can't tell)",
+            "rule": "look only: never read a number off the picture. Every number still comes from the tools.",
+            "mode": self.ctx.vision_mode,
+        }
+
+    # ---- 11. record_tracking_check -------------------------------------------------------------------
+
+    @_guarded
+    def record_tracking_check(self, hit_id: str, skeleton_on_body: bool, hitting_arm_tracked: bool,
+                              ball_mark_on_ball: bool) -> dict[str, Any]:
+        if not self.ctx.vision:
+            raise ToolInputError("the tracking check is off: this session has no tracking overlays yet")
+        try:
+            row = self.t.row(hit_id)
+        except HitTableError as exc:
+            raise ToolInputError(str(exc)) from None
+        self._pin([row])
+        hid = str(row["hit_id"])
+        if hid not in self.ctx.vision_shown:
+            raise ToolInputError(f"look first: call check_tracking on hit {hid} before answering for it")
+        try:
+            v = vision_check.verdict_from(hid, {"skeleton_on_body": skeleton_on_body,
+                                                "hitting_arm_tracked": hitting_arm_tracked,
+                                                "ball_mark_on_ball": ball_mark_on_ball},
+                                          self.ctx.vision_shown[hid])
+        except vision_check.VisionCheckError as exc:
+            raise ToolInputError(str(exc)) from None
+        excluded = (not v.clean) and self.ctx.vision_mode == "exclude"
+        if excluded:
+            self.ctx.vision_unclean[hid] = v.failed
+        else:
+            self.ctx.vision_unclean.pop(hid, None)
+        line = {"time": self.ctx.clock().isoformat(timespec="seconds"), "session": self.t.session, "mock": self.t.mock,
+                "hit_id": hid, "image_sha256": v.image_sha256, "skeleton_on_body": v.skeleton_on_body,
+                "hitting_arm_tracked": v.hitting_arm_tracked, "ball_mark_on_ball": v.ball_mark_on_ball,
+                "mode": self.ctx.vision_mode, "excluded": excluded}
+        path = self.ctx.trials_dir / VISION_LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+        if v.clean:
+            meaning = "the tracking looks right: the hit's numbers can be used"
+        elif excluded:
+            meaning = "the hit is unclean and left out of this turn: don't use its numbers"
+        else:
+            meaning = ("the check advises only (it has not yet been shown to catch half of the hand-fixed hits), so "
+                       "the hit stays in; say that its tracking looked wrong")
+        return {**self._head(), "hit_id": hid, "tracking_ok": v.clean, "failed": v.failed,
+                "mode": self.ctx.vision_mode, "left_out_this_turn": excluded, "meaning": meaning}
+
     # ---- the notebook ------------------------------------------------------------------
 
     def _notebook_path(self) -> Path:
@@ -1018,5 +1140,5 @@ class CoachTools:
 
 
 __all__ = ["BlindTrialError", "CHANGE_SENSE", "CONDITION_WORDS", "CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES",
-           "ToolContext", "ToolInputError", "VALUE_SENSE", "VIEWS", "change_sense", "check_blind_table",
+           "VISION_TOOL_NAMES", "ToolContext", "ToolInputError", "VALUE_SENSE", "VIEWS", "change_sense", "check_blind_table",
            "is_blind_table", "q", "source_label"]
