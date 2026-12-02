@@ -9,6 +9,7 @@ import { Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { AgentPanel } from "./agent-panel";
 import { GhostDemoFromUrl } from "./ghost-demo";
+import { WatchBothPanel } from "./watch-both-panel";
 
 export const metadata: Metadata = {
   title: "Ghost · Swing coach",
@@ -45,6 +46,8 @@ export default function GhostPage() {
         </Suspense>
         {/* Claude runs a coaching session with tools (services/coach/session_agent.py); recorded runs replay without a key. */}
         <AgentPanel />
+        {/* Claude looks at a hit beside a reference hit; the code checks each difference it names (services/coach/watch_both.py). */}
+        <WatchBothPanel />
       </div>
     </main>
   );

@@ -32,6 +32,7 @@ def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(agent_api, "_new_agent", new_agent)
     monkeypatch.setattr(agent_api, "load_env", lambda: None)  # tests never load the real .env.local
+    monkeypatch.setattr(agent_api, "load_table", lambda: load_mock())  # nor a real session's hit table
     agent_api._sessions.clear()
     yield TestClient(app), client
     agent_api._sessions.clear()
@@ -44,6 +45,16 @@ def test_status_names_the_table_and_never_a_key(api, monkeypatch: pytest.MonkeyP
     assert body["available"] is True and body["mock"] is True and body["hits"] == 24
     assert body["fix_finder"] == "RULES, not learned"
     assert "sk-ant" not in json.dumps(body)
+
+
+def test_hits_lists_the_players_hits_for_the_pickers_and_no_numbers(api) -> None:
+    http, _ = api
+    body = http.get("/agent/hits").json()
+    table = load_mock()
+    assert body["mock"] is True and body["session"] == table.session
+    assert [h["hit_id"] for h in body["hits"]] == [str(r["hit_id"]) for r in table.rows]
+    assert all(set(h) == {"hit_id", "block", "clean"} for h in body["hits"])
+    assert {h["clean"] for h in body["hits"]} <= {True, False}
 
 
 def test_a_turn_streams_server_sent_events(api) -> None:

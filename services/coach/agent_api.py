@@ -1,6 +1,7 @@
 """HTTP routes for the Claude coach agent (coach/session_agent.py), mounted by pipeline/server.py.
 
     GET  /agent/status   which hit table the agent will use, MOCK or not, and whether a key is set
+    GET  /agent/hits     the player's hits for the page's pickers: id, block, clean (no measurements)
     POST /agent/turn     {"message": "...", "session_id": "...", "pro_group": "all"} -> a text/event-stream
                          of the turn (pro_group: the player's "compare me with" setting for PRO SHAPE)
     POST /agent/watch_both  {"hit_id": "...", "hit_ids": [...], "ref_hit_id": null, "pro_group": "all"} ->
@@ -109,6 +110,22 @@ def status() -> dict[str, Any]:
         "blocks": list(dict.fromkeys(str(r.get("block")) for r in table.rows)),
         "fix_finder": "RULES, not learned",
         "watch_both": _watch_both_available(table),
+    }
+
+
+@router.get("/hits")
+def hits() -> dict[str, Any]:
+    """The player's hits in table order, for the page's pickers (the watch-both panel): each hit's id, block and
+    whether it is clean. The reference player's rows are never in it (load_table reads the player's only)."""
+    try:
+        table = load_table()
+    except HitTableError as exc:
+        raise HTTPException(503, f"The hit table cannot be read: {exc}") from None
+    return {
+        "session": table.session,
+        "mock": table.mock,
+        "hits": [{"hit_id": str(r.get("hit_id")), "block": str(r.get("block")), "clean": r.get("clean") is True}
+                 for r in table.rows],
     }
 
 

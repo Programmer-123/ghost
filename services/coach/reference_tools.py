@@ -64,7 +64,7 @@ from reference.difference import (AGAINST, DIRECTIONS, NOT_SUPPORTED, REFERENCE_
 from reference.features import BY_NAME, FEATURE_NAMES, FEATURES
 from reference.normalise import NormaliseError, load_skeleton, normalise_row, skeleton_path
 from reference.rows import ReferenceSet, load_reference, mock_reference, mock_swing_for, reference_sets
-from reference.template import build_template, load_template
+from reference.template import REFERENCE, build_template, load_template, template_swing
 
 REFERENCE_ENV = "GHOST_REFERENCE"
 SESSION_ENV = "GHOST_REFERENCE_SESSION"
@@ -203,6 +203,55 @@ def reference_available(table: HitTable, sessions_dir: Path = PROCESSED_SESSIONS
         return find_template(sessions_dir) is not None
     except HitTableError:
         return False
+
+
+def stroke_of(swing: dict) -> str | None:
+    """The stroke a swing file is labelled with ("forehand" or "backhand": its stroke or side, as physics reads
+    it), or None."""
+    meta = swing.get("metadata") if isinstance(swing.get("metadata"), dict) else {}
+    for value in (swing.get("stroke"), swing.get("side"), meta.get("stroke"), meta.get("side")):
+        if value in ("forehand", "backhand"):
+            return str(value)
+    return None
+
+
+class ReferenceUnavailable(LookupError):
+    """No reference to show: no template on file (and GHOST_REFERENCE is not 1), or GHOST_REFERENCE=0."""
+
+
+def view_source(sessions_dir: Path = PROCESSED_SESSIONS, raw_dir: Path = RAW_SESSIONS) -> ReferenceSource:
+    """The reference for the Ghost 3D view, which shows one swing and no hit table: the template on file, else the
+    MOCK set when GHOST_REFERENCE=1. Raises ReferenceUnavailable otherwise (and when GHOST_REFERENCE=0)."""
+    choice = _env_choice()
+    if choice == "off":
+        raise ReferenceUnavailable("the reference is turned off (GHOST_REFERENCE=0)")
+    try:
+        source = ReferenceSource.on_file(sessions_dir, raw_dir)
+    except (HitTableError, ValueError, OSError) as exc:
+        raise ReferenceUnavailable(f"the reference template on file can't be read: {exc}") from None
+    if source is not None:
+        return source
+    if choice == "on":
+        return ReferenceSource.mock_set()
+    raise ReferenceUnavailable("no reference template on file yet (python -m reference.template <session> makes it)")
+
+
+def reference_swing_for(swing: dict, sessions_dir: Path = PROCESSED_SESSIONS, raw_dir: Path = RAW_SESSIONS) -> dict:
+    """The reference drawn beside this swing for the Ghost 3D view (reference/template.py template_swing): the
+    swing's own frames and coordinates, its bone lengths, the reference player's median bone directions at each
+    frame's phase time. Raises ReferenceUnavailable, or ValueError when the swing can't be lined up with it."""
+    if stroke_of(swing) == "backhand":
+        raise ValueError("the reference is a forehand drive and this swing is labelled a backhand")
+    source = view_source(sessions_dir, raw_dir)
+    drawn = template_swing(source.template, swing)
+    meta = drawn.get("metadata") or {}
+    return {
+        "label": REFERENCE, "data_label": "MOCK" if source.mock else "MEASURED", "mock": source.mock,
+        "shown_as": f"{REFERENCE} · {'MOCK' if source.mock else 'MEASURED'}",
+        "player_id": source.ref.player, "session": source.ref.session,
+        "clean_hits": source.template.get("clean_hits"), "how": meta.get("how"),
+        "held_frames": meta.get("held_frames"), "swing": drawn,
+    }
 
 
 def find_sheet(sheet_id: str, sessions_dir: Path = PROCESSED_SESSIONS) -> Path | None:
@@ -595,6 +644,29 @@ class ReferenceTools:
             result["toward_reference"] = "withheld in a blind trial"
         return result
 
+    # ---- the reference's wall points, on the front-wall panel ---------------------------------------------
+
+    def annotate_show(self, result: dict[str, Any]) -> dict[str, Any]:
+        """Add the reference's measured wall points to a show result's front-wall panel (display.wall.reference),
+        drawn as violet dots labelled REFERENCE · MEASURED (MOCK for the MOCK set). Their clean hits only, in
+        the same units as the player's points: metres from the forehand side wall, which is the left wall for a
+        left-hander (reference/mirror.py keeps wall_x_m as it is). Copied, as annotate_fixes is."""
+        wall = (result.get("display") or {}).get("wall") if isinstance(result, dict) else None
+        if not isinstance(wall, dict):
+            return result
+        points = []
+        for r in self.source.ref.rows:
+            x, y = finite(r.get("wall_x_m")), finite(r.get("wall_y_m"))
+            if r.get("clean") is True and x is not None and y is not None:
+                points.append({"hit_id": str(r["hit_id"]), "wall_x_m": round(x, 3), "wall_y_m": round(y, 3)})
+        added = {"points": points, "label": self.ref_label, "shown_as": f"REFERENCE · {self.ref_label}",
+                 "player_id": self.source.ref.player, "x_from": "forehand side wall"}
+        if self.ctx.blind and CONDITION_WORDS.search(json.dumps(added, ensure_ascii=False)):
+            return result
+        result = copy.deepcopy(result)
+        result["display"]["wall"]["reference"] = added
+        return result
+
     # ---- PRO SHAPE's tools ------------------------------------------------------------------------------
 
     def _pro_out(self, result: dict[str, Any]) -> dict[str, Any]:
@@ -840,6 +912,6 @@ def reference_tools_for(ctx: ToolContext, impl: CoachTools, asked: bool = False,
 
 
 __all__ = ["CANNOT", "CHECK_DESCRIPTION", "LOOK_ONLY", "NOT_SUPPORTED", "ON_SCREEN", "PRO_SHAPE_PROMPT",
-           "PRO_TOOL_NAMES", "REFERENCE_PROMPT", "ReferenceSource", "ReferenceTools", "SUPPORTED", "TOOL_NAMES",
-           "build_reference_tools", "find_sheet", "find_template", "prompt_for", "reference_available",
-           "reference_tools_for", "source_for"]
+           "PRO_TOOL_NAMES", "REFERENCE_PROMPT", "ReferenceSource", "ReferenceTools", "ReferenceUnavailable",
+           "SUPPORTED", "TOOL_NAMES", "build_reference_tools", "find_sheet", "find_template", "prompt_for",
+           "reference_available", "reference_swing_for", "reference_tools_for", "source_for", "view_source"]

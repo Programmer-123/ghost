@@ -187,3 +187,13 @@ python -m coach.watch_both tally --write
 ```
 
 The tally counts only live looks at real hits and writes `c5.vision` to results.json (`scripts/agent_eval.py` keeps it when it rewrites `c5`). The routes: `POST /agent/watch_both` (`{"hit_id": "...", "hit_ids": [...], "ref_hit_id": null, "pro_group": "all"}`, a text/event-stream like `/agent/turn`) and `GET /agent/reference/sheets/<sheet_id>` (the sheet's PNG).
+
+### In the Ghost page (Prompt 14, part 3)
+
+Three more routes on the local service, for `/ghost` (through `app/api/[...path]`):
+
+- `GET /reference/swing/<id>`: the reference drawn beside a swing in the catalogue (`coach.reference_tools.reference_swing_for`): `{"label": "REFERENCE", "shown_as": "REFERENCE · MEASURED" or "REFERENCE · MOCK", "player_id", "session", "clean_hits", "held_frames", "swing": {...}}`, the swing in that file's own axes with its frames' times. 404 with the reason when no template is on file (the MOCK set only with `GHOST_REFERENCE=1`) or `GHOST_REFERENCE=0`; 422 for a swing labelled a backhand.
+- `GET /pro_shape/<id>?group=all|men|women`: PRO SHAPE's pose at each phase mark on that swing (`proshape.overlay.overlay`), placed on the swing's hips at the mark's frame, with `group_note` when the group fell back to all pros, and the template's sources (https links only). It uses `data/processed/pro_shape/pro_template.json`, or without it a `compare.json` made for that swing. The swing file can be y down or y up (the pipeline's): PRO SHAPE reads it the right way up and the pose comes back in the file's own axes. 404 without either, or when the pose doesn't stand the way the player stands (upside down, or facing the other way: a `compare.json` made from another copy of the swing); 422 for a backhand or a group that isn't all, men or women.
+- `GET /agent/hits`: the player's hits for the page's pickers: `hit_id`, `block` and `clean`, never a measurement and never a reference row.
+
+The show tool's front-wall panel also carries the reference's clean hits (`display.wall.reference`: their measured wall points, from the forehand side wall) when the reference tools are on.

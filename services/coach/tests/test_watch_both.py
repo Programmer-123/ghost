@@ -322,6 +322,7 @@ def http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expected: dict[str, An
 
     monkeypatch.setattr(agent_api, "_new_look_agent", new_look_agent)
     monkeypatch.setattr(agent_api, "load_env", lambda: None)
+    monkeypatch.setattr(agent_api, "load_table", lambda: load_mock())  # never a real session on this computer
     yield TestClient(app), made
 
 
