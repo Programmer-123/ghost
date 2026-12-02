@@ -98,7 +98,7 @@ GhostCaptureWatch records the wrist itself, so Sensor Logger is not needed. Unti
 9. Files: in Finder, `<clip>_watch` and `<clip>.watchclock.json` sit beside the clip. The Share button sends them too (the folder as a zip). Check one:
 
    ```bash
-   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app ../data/raw/bench/<clip>_watch --clip ../data/raw/bench/<clip>.mov
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app ../data/raw/bench-watch/<clip>_watch --clip ../data/raw/bench-watch/<clip>.mov
    ```
 
 - If signing fails on HealthKit, add the line `GHOST_WATCH_ENTITLEMENTS =` to `Local.xcconfig`, run `xcodegen generate` again and press Run. The watch then uses the one-hour session instead of a workout.
@@ -113,10 +113,10 @@ Once the app is on the watch, record 5 bench clips. The rule needs every one of 
 2. Record. Clap 3 times, about half a second apart.
 3. Stand still for 20 seconds, then do shadow swings, so the two sets of claps are at least 90 seconds apart. The clap fit needs 60 seconds or more between them to measure the drift.
 4. Clap 3 times again, then stop.
-5. Copy each clip, its `.json`, its `.watchclock.json` and its `_watch` folder to `~/ghost/data/raw/bench/`. For each clip run:
+5. Copy each clip, its `.json`, its `.watchclock.json` and its `_watch` folder to `~/ghost/data/raw/bench-watch/`. Keep them out of `data/raw/bench/`, because the C3 bench script there takes the first clip and watch export it finds. For each clip run:
 
    ```bash
-   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare ../data/raw/bench/<clip>.json ../data/raw/bench/<clip>_watch --distance-m 1.5
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare ../data/raw/bench-watch/<clip>.json ../data/raw/bench-watch/<clip>_watch --distance-m 1.5
    ```
 
 It prints the pings' offset and drift next to the clap fit's (`sync.run` on the claps alone), then **handshake minus claps** in milliseconds at each clap. The deciding number is the worst of those, on the VERDICT line:
