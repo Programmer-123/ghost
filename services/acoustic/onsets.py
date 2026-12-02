@@ -137,6 +137,8 @@ def onsets(
     if t_range is not None:
         a, b = (max(0, int(t * rate)) for t in t_range)
         x, offset = x[a:b], a
+    if x.size < int(0.010 * rate):  # a slice cut short by the end of the file: too little to filter
+        return []
     y = bandpass(x, rate, band)
     power = y**2
     # Fine timing uses a causal high-pass (forward filter only): the zero-phase band-pass

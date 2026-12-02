@@ -36,13 +36,14 @@ from typing import Any, Callable
 import numpy as np
 
 from acoustic.audio import Audio, SlowedAudioError, assert_real_time, load_audio
-from acoustic.events import RACKET_MIN_SCORE_DB, label_events
+from acoustic.events import LABELS, RACKET_MIN_SCORE_DB, feed_log, label_events
 from acoustic.geometry import DEFAULT_SOUND_SPEED, Geometry, load_geometry
 from acoustic.onsets import onsets
 from acoustic.slowed import MIN_IMPACTS, impact_high_vs_mid_db
 from sync.clap_check import clap_check
 from sync.clocks import COARSE_WINDOW_S, SyncFitError, fit_clocks
 from sync.fallback import FallbackError, forearm_speed_dps, motion_offset
+from sync.interp import turn_dps_at
 from sync.watch import export_start_unix_s, watch_events
 from wrist.load import Recording, load_recording
 
@@ -109,11 +110,19 @@ def sound_delay(geometry: Geometry | None, distance_m: float | None) -> tuple[fl
     return 0.0, None, "no distance given: the offset includes the sound's travel time (about 2.9 ms per metre)"
 
 
-def phone_events(audio: Audio, kind: str, geometry: Geometry | None) -> tuple[list[float], dict[str, Any], list[float]]:
-    """Onset times (audio clock) of the sounds the watch should also have felt, plus label counts and clap times."""
-    found = onsets(audio)
+def _label_counts(events: list) -> dict[str, int]:
+    return {lab: sum(e.label == lab for e in events) for lab in LABELS}
+
+
+def phone_events(audio: Audio, kind: str, geometry: Geometry | None,
+                 found: list | None = None) -> tuple[list[float], dict[str, Any], list[float]]:
+    """Onset times (audio clock) of the sounds the watch should also have felt, plus label counts and clap times.
+
+    impacts: racket hits only (drives, not feeds). claps: claps only. any: every strong
+    onset. auto: racket hits, feeds and claps, since the watch can feel all three.
+    """
+    found = onsets(audio) if found is None else found
     events = label_events(found, audio=audio, geometry=geometry)
-    counts = {lab: sum(e.label == lab for e in events) for lab in ("racket", "wall", "floor", "clap", "unknown")}
     claps = [e.t for e in events if e.label == "clap"]
     if kind == "impacts":
         chosen = [e.t for e in events if e.label == "racket"]
@@ -122,8 +131,8 @@ def phone_events(audio: Audio, kind: str, geometry: Geometry | None) -> tuple[li
     elif kind == "any":
         chosen = [o.t for o in found if o.score_db >= RACKET_MIN_SCORE_DB]
     else:
-        chosen = [e.t for e in events if e.label in ("racket", "clap")]
-    return sorted(chosen), {"onsets": len(found), **counts}, claps
+        chosen = [e.t for e in events if e.label in ("racket", "feed", "clap")]
+    return sorted(chosen), {"onsets": len(found), **_label_counts(events)}, claps
 
 
 def _clap_runs(times: list[float]) -> list[list[float]]:
@@ -176,7 +185,8 @@ def sync_files(clip: str | Path, watch: str | Path, *, geometry: Geometry | None
     rec = recording if recording is not None else load_recording(watch)
     mock = bool(rec.mock) or "synthetic" in audio.source.lower() or "mock" in audio.source.lower()
     delay, dist, delay_basis = sound_delay(geometry, distance_m)
-    heard, counts, claps = phone_events(audio, events, geometry)
+    found = onsets(audio)
+    heard, counts, claps = phone_events(audio, events, geometry, found)
     phone_t = [t - delay for t in heard]
     w_kinds = ("swing",) if events == "impacts" else ("swing", "still")
     wev = watch_events(rec, kinds=w_kinds)
@@ -250,6 +260,10 @@ def sync_files(clip: str | Path, watch: str | Path, *, geometry: Geometry | None
         if not f.drift_fitted:
             out["drift_note"] = (f"held at {drift_ppm:g} ppm (+-{f.drift_prior_unc_ppm:g} ppm in the uncertainty): "
                                  "fewer than 8 matched events or under 60 s between the first and last")
+        # With the clocks lined up, the watch's turning speed tells feeds from drives. Logged, not used for the fit.
+        relabelled = label_events(found, audio=audio, geometry=geometry, watch_turn_dps=turn_dps_at(f, rec))
+        out["events"]["phone_labels_with_watch"] = _label_counts(relabelled)
+        out["feeds"] = feed_log(relabelled)
     elif fallback:
         out.update(_fallback(clip, rec, guess, window, hand or (geometry.hand if geometry else "right"), drift_ppm,
                              pose_fn or _default_pose_fn(), info, errors))

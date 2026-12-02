@@ -3,6 +3,10 @@
 An earlier analysis found 19 loud hits in this file; in 17 of them a second sound of
 similar loudness followed 78 to 147 ms later (median 122 ms). The detector must find
 most of those again.
+
+aryan taps the ball up to himself before most drives in this session (about three softer
+sounds over 2 s, rising in loudness, then the drive). Those taps must come out as feeds
+and never take a drive with them.
 """
 
 from __future__ import annotations
@@ -22,11 +26,16 @@ LOUD_HITS_S = [11.0, 19.1, 56.0, 76.7, 121.5, 137.5, 159.8, 166.9, 187.2, 203.8,
 
 
 @pytest.fixture(scope="module")
-def hits():
+def events():
     if not WAV.exists():
         pytest.skip("IMG_5341.wav not in data/raw/audio")
     audio = load_audio(WAV)
-    return hits_from_events(label_events(onsets(audio), audio=audio))
+    return label_events(onsets(audio), audio=audio)
+
+
+@pytest.fixture(scope="module")
+def hits(events):
+    return hits_from_events(events)
 
 
 def _nearest(hits, t):
@@ -47,3 +56,15 @@ def test_most_loud_hits_have_a_second_sound(hits):
 
 def test_hit_at_4min52_gap(hits):
     assert 1000 * _nearest(hits, 292.1).gap_s == pytest.approx(122.0, abs=2.0)
+
+
+def test_the_feed_taps_never_take_a_loud_hit(events):
+    racket = [e for e in events if e.label == "racket"]
+    near = {t: min(racket, key=lambda e: abs(e.t - t)) for t in LOUD_HITS_S}
+    assert all(abs(e.t - t) < 0.06 for t, e in near.items())
+    # 166.9 s is flagged, not dropped: the sound 0.4 s after it is 4.9 dB louder and no wall sound was found.
+    flagged = {t for t, e in near.items() if e.info.get("possible_feed")}
+    assert flagged <= {166.9}
+    feeds = [e for e in events if e.label == "feed"]
+    assert len(feeds) >= 100
+    assert all(e.info["quieter_by_db"] >= 6.0 and e.info["rule"] == "sound" for e in feeds)

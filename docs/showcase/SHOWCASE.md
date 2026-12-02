@@ -55,6 +55,8 @@ data/processed/sessions/<date>-<name>/hits.parquet
 
 The same list is in code at `services/coach/hit_table.py` (`HIT_TABLE_COLUMNS`). A test checks that this table and that list agree.
 
+Which sounds become rows: only racket hits. The tap-ups before a drive and the fed ball's bounces are labelled `feed` by the sound analysis (`services/acoustic/events.py`) and get no row. A hit the sound alone flags as a possible feed, or one the watch says had no swing (`not_swinging`), is never `clean`. Once the clocks are fitted, the measuring step labels the sounds with the watch's turning speed (`label_events(..., watch_turn_dps=turn_dps_at(fit, recording))` from `services/sync/interp.py`). The feed rule only relabels sounds, so it never removes a swing the watch found.
+
 ## Conventions
 
 - SI units everywhere. Column names end in their unit (`_s`, `_m`, `_mps`, `_deg`, `_dps`, `_ms`).
