@@ -90,6 +90,19 @@ python -m sync.run ../data/raw/<clip>.mov ../data/raw/<watch export> --distance-
 
 The bench number for C3 comes from `python ../scripts/sync_report.py --distance-m <phone to where you clapped>` after the bench recording is in `data/raw/bench/`. It writes `data/processed/bench/sync.json` and `c3` in `docs/showcase/results.json`, and never writes results from MOCK input. The tests (`sync/tests/`) are synthetic: 30 ppm drift, 2 ms timing noise, missing and false events on both sides.
 
+## The hit table: `python -m measure.build` (Plan Prompt 8, part 1)
+
+```
+python -m measure.build ../data/raw/sessions/2026-12-03-pilot
+python -m measure.build ../data/raw/sessions/2026-12-03-pilot --only GC_20261203-101500_A1
+```
+
+It reads the session's `session.yaml`, every clip in `phone/` with its GhostCapture sidecar, and the watch files. `measure/session.py` lists the `session.yaml` keys it adds: `player`, `players`, `blocks`, `player_height_m`, `phone.spot` and `warmup_end`. With a sidecar, the clip's own frame time stamps and frame rate are used, and a slow-motion factor is never guessed.
+
+Each racket hit becomes one row of `data/processed/sessions/<name>/hits.parquet`, in the contract's columns plus `flags`. `summary.json` beside it counts the hits, the clean hits and the top reasons a hit isn't clean, and the same summary and the first ten rows are printed. A number it can't measure stays empty, with a reason in `flags`.
+
+So far it measures the identity and recording columns, the contact and wall times from the sound, and the flight time and ball speed. Until the video gives the contact point and the wall point, the speed uses the taped hitting spot and the session's target, and says so in `flags`. The watch, body and wall-point numbers are still to come, and they stay empty with a "not measured yet" flag. `--only` prints some clips' rows without writing anything.
+
 ## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
 
 `python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit, from the measuring code's automatic values and before any hand fix. Both files go in `data/processed/sessions/<session>/`:

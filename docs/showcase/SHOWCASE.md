@@ -36,6 +36,7 @@ data/raw/sessions/<date>-<name>/session.yaml  court facts for that session
 data/raw/sessions/<date>-<name>/phone/        .mov files and their .json sidecars
 data/raw/sessions/<date>-<name>/watch/        watch exports
 data/processed/sessions/<date>-<name>/hits.parquet
+data/processed/sessions/<date>-<name>/summary.json  what measure.build found: hits, clean hits, top reasons
 data/processed/sessions/<date>-<name>/overlays/  each hit's tracking overlay (measure/hit_files.py)
 data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hit_files.py)
 ```
@@ -70,6 +71,7 @@ What some of them mean:
 - `forearm_roll_deg` is zeroed on the block's calibration pose: forearm level, palm down, held for 2 seconds at the start and at the end of every block. The end pose catches a strap that slipped. A block with no pose leaves it empty. It grows with pronation (the palm turning down, which closes a forehand face), whichever wrist and crown side the watch is worn on: the measuring code reads those from session.yaml to get the sign right, and `services/coach/rules_fix.py` relies on it.
 - `hand_vs_front_foot_m` is the hitting wrist minus the front ankle at contact, along the floor towards the front wall, in metres, + = in front (`physics.metrics.hand_vs_front_foot`). The front foot is the ankle nearer the front wall; ankles level within 1 cm count as the foot opposite the hitting hand.
 - `peak_rot_dps` is a lower bound: at 100 samples a second a short peak can fall between samples.
+- `flags` is written by the measuring step beside these columns (`EXTRA_COLUMNS` in `services/coach/hit_table.py`; the loaders don't require it). It says why a hit isn't clean, as short reasons separated by "; ", the same words every time, so a session's summary can count them: "no wall sound", "possible feed", "watch not measured yet".
 - `side_wall_first` is true when the ball reached the side wall before the front wall (two impact sounds within about 60 ms after contact, or a track that bends). The hit keeps its front-wall point as the outcome, but is left out of speed and launch-angle solving.
 
 The same list is in code at `services/coach/hit_table.py` (`HIT_TABLE_COLUMNS`, with the allowed values in `ALLOWED_VALUES`). A test checks that this table and that list agree, and the loader refuses a table with a missing column or a value the contract does not allow.
