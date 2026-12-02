@@ -40,3 +40,4 @@ One line per decision, newest last. Say what was decided and why.
 - 2 Dec 2026: survey with the sound alone (hits, feeds, possible feeds): IMG_2108 136/26/15, IMG_5339 25/22/6, IMG_5340 17/11/2, IMG_5341 93/141/16, IMG_5342 141/120/33. All 19 known loud drives in IMG_5341 stay hits.
 - 2 Dec 2026: IMG_2110 is left out of every sound check. It is a 4x slow-motion export that passes the slowed-sound check (-21 dB), but its racket sound comes about 0.2 s after the contact the video shows. The capture app records real time, so new clips don't have this problem.
 - 2 Dec 2026: acoustic.onsets returns nothing for a slice under 10 ms (the end of a file) instead of failing in the band-pass filter.
+- 2 Dec 2026: scripts/review_pack.py puts the sound labels on each clip's video so a person can mark them right or wrong. It writes only to data/processed/review/ and reads the originals without changing them.
