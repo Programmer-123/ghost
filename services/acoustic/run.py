@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from acoustic.audio import SlowedAudioError, assert_real_time, load_audio
-from acoustic.events import events_to_dicts, hits_from_events, label_events
+from acoustic.events import events_to_dicts, feed_log, hits_from_events, label_events
 from acoustic.flight import estimate_flight
 from acoustic.geometry import ASSUMED, Geometry, load_geometry
 from acoustic.onsets import dip_near, onsets
@@ -78,9 +78,11 @@ def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = 
         },
         "counts": {
             "onsets": len(events),
-            **{lab: sum(e.label == lab for e in events) for lab in ("racket", "wall", "floor", "clap", "unknown")},
+            **{lab: sum(e.label == lab for e in events) for lab in ("racket", "wall", "floor", "clap", "feed", "unknown")},
             "hits_with_wall": sum(h.wall is not None for h in hits),
+            "possible_feeds": sum(bool(e.info.get("possible_feed")) for e in events),
         },
+        "feeds": feed_log(events),
         "gap_ms_median": None if not gaps else round(float(np.median(gaps)), 2),
         "hits": rows,
         "events": events_to_dicts(events),
@@ -107,6 +109,11 @@ def format_table(result: dict) -> str:
         lines.append(f"{r['hit']:>4} {r['t_racket_s']:>10.4f} {wall:>10} {gap:>8} {fl:>10} {sp:>16}")
     if result["gap_ms_median"] is not None:
         lines.append(f"median racket-to-wall gap: {result['gap_ms_median']} ms")
+    if result.get("feeds"):
+        n_feed = sum(r["label"] == "feed" for r in result["feeds"])
+        n_maybe = len(result["feeds"]) - n_feed
+        lines.append(f"left out as feeds (the taps and bounces before a drive): {n_feed}; "
+                     f"kept but flagged as possible feeds: {n_maybe} (listed under feeds in the JSON)")
     if geo and geo["label"] != "MEASURED":
         lines.append("Speeds use ASSUMED court positions, not tape-measured ones. They are not MEASURED.")
     return "\n".join(lines)

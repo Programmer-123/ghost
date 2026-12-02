@@ -20,10 +20,12 @@ The two add in quadrature. Times outside the watch recording come back as NaN.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 
 from sync.clocks import ClockFit
+from wrist.load import Recording
 
 
 @dataclass
@@ -68,3 +70,22 @@ def watch_at(phone_t: float | np.ndarray, fit: ClockFit, t_watch: np.ndarray, va
     if one_d:
         out_v, out_u = out_v[:, 0], out_u[:, 0]
     return WatchValue(value=out_v, unc=out_u, watch_t=wt, time_unc_s=tu)
+
+
+def turn_dps_at(fit: ClockFit, rec: Recording, window_s: float = 0.15) -> Callable[[float], float | None]:
+    """A function: phone time -> the forearm's fastest turn (deg/s) within window_s on the watch; None outside it.
+
+    This is what acoustic.events.label_events(watch_turn_dps=...) uses to tell a feed (arm
+    slow) from a drive (arm swinging).
+    """
+    t = np.asarray(rec.t, float)
+    speed = np.degrees(np.linalg.norm(np.asarray(rec.gyro, float), axis=1))
+
+    def at(phone_t: float) -> float | None:
+        w = float(fit.to_watch(phone_t))
+        if w < t[0] - window_s or w > t[-1] + window_s:
+            return None
+        a, b = np.searchsorted(t, [w - window_s, w + window_s])
+        return float(speed[a:b].max()) if b > a else None
+
+    return at
