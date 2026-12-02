@@ -48,9 +48,8 @@ from physics.wrist_face import FACE_PER_ROLL_DEG
 RULES_BASIS = "RULES, not learned"
 STROKE = "forehand"  # scope: forehand straight drive only
 
-# forearm_roll_deg grows as the forearm rolls over (pronates) from the block's calibration pose.
-# For a forehand drive that tilts the racket face down (closes it). The measuring step must
-# sign the column this way; if it is ever signed the other way, flip this one constant.
+# +1: forearm_roll_deg grows as the face closes, the sign the SHOWCASE contract gives it
+# (docs/showcase/SHOWCASE.md). If the contract's sign ever changes, flip this one constant.
 ROLL_CLOSES = +1.0
 
 # fix -> (hit-table column it changes, sign of the column change for a positive size)
