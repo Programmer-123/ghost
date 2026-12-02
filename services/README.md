@@ -101,7 +101,11 @@ It reads the session's `session.yaml`, every clip in `phone/` with its GhostCapt
 
 Each racket hit becomes one row of `data/processed/sessions/<name>/hits.parquet`, in the contract's columns plus `flags`. `summary.json` beside it counts the hits, the clean hits and the top reasons a hit isn't clean, and the same summary and the first ten rows are printed. A number it can't measure stays empty, with a reason in `flags`.
 
-So far it measures the identity and recording columns, the contact and wall times from the sound, and the flight time and ball speed. Until the video gives the contact point and the wall point, the speed uses the taped hitting spot and the session's target, and says so in `flags`. The watch, body and wall-point numbers are still to come, and they stay empty with a "not measured yet" flag. `--only` prints some clips' rows without writing anything.
+So far it measures the identity and recording columns, the contact and wall times from the sound, and the flight time and ball speed. Until the video gives the contact point and the wall point, the speed uses the taped hitting spot and the session's target, and says so in `flags`.
+
+The watch numbers come from `measure/watch.py`. The clip's watch file (the GhostCapture `<clip>_watch` folder beside the clip, or the session's one watch export) goes on the clip's clock by fitting the watch's knocks to the clip's sounds (`sync.run`), and `sync_unc_ms` says how far that clock could be off at each contact. `forearm_roll_deg` is measured from the block's calibration pose (forearm level, palm down, still for 2 s at the start and the end). When the two poses differ by more than 10 degrees about the forearm, the hit is flagged that the strap may have slipped. `roll_rate_dps`, `peak_rot_dps` and `heading_change_deg` (from the top of the backswing to contact) come from the watch too. Once the clock is fitted, the sound is labelled a second time with the watch's turning speed, so a racket sound with the arm still is flagged not swinging. A clip with no watch file, or one that can't be put on the clock, leaves the watch columns empty and says why.
+
+The body and wall-point numbers are still to come, and they stay empty with a "not measured yet" flag. `--only` prints some clips' rows without writing anything.
 
 ## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
 

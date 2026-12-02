@@ -4,6 +4,7 @@
     calibration_poses(t, gyro, rots, t0, t1)                         still, forearm-level, palm-down holds
     roll_zero(track, start_pose, end_pose)                           the block's zero for forearm roll
     watch_numbers(track, t_contact_s, zero)                          the hit table's watch columns for one hit
+    sync_unc_s(track, t)                                             how far the clock mapping could be off at t
 
 The clock fit is sync.run.sync_files (the watch's knocks matched to the clip's sounds); its line
 maps any phone time to the watch's clock (sync.clocks.ClockFit), and sync.interp.time_unc_s says
@@ -19,9 +20,10 @@ The columns (docs/showcase/SHOWCASE.md, "Hit table contract"):
   a forearm held near level. A block with no pose leaves it empty. When the start and end poses
   differ by more than SLIP_DEG about the forearm, the strap may have slipped, and the hit says so.
 - roll_rate_dps: the turn rate about the watch's x axis at contact, + = pronating.
-- heading_change_deg: the forearm's turn about the vertical from the top of the backswing (the last
-  moment before contact when that turn rate crossed zero, within BACKSWING_S) to contact,
-  + = anticlockwise seen from above, so a right-hander's forehand swing is +.
+- heading_change_deg: the forearm's turn about the vertical from the top of the backswing to contact,
+  + = anticlockwise seen from above, so a right-hander's forehand swing is +. The top is where that
+  turn changed from backwards to forwards, after turning backwards faster than TOP_MIN_DPS, within
+  BACKSWING_S before contact. A hit with no backswing leaves it empty.
 - peak_rot_dps: the fastest turn (any axis) from 150 ms before contact to 100 ms after, as
   wrist.metrics does. At 100 samples a second a short peak can fall between samples, so it is a
   lower bound.
@@ -46,6 +48,7 @@ POSE_TILT_DEG = 20.0  # palm down and forearm level: the watch face within this 
 POSE_SEARCH_S = 30.0  # a pose is looked for in the first and last 30 s of each clip
 SLIP_DEG = 10.0  # start and end poses further apart than this about the forearm: the strap may have slipped
 BACKSWING_S = 1.0  # the top of the backswing is looked for in the second before contact
+TOP_MIN_DPS = 15.0  # a backswing turns back faster than this; slower is noise about zero, not a backswing
 PEAK_WINDOW_S = (-0.150, 0.100)  # wrist.metrics.WINDOW_MS
 X_AXIS = np.array([1.0, 0.0, 0.0])  # along the forearm (reference/watch.py)
 UP = np.array([0.0, 0.0, 1.0])  # the watch's world frame has z vertical (Core Motion's xArbitraryZVertical)
@@ -209,24 +212,49 @@ def _interp(t: np.ndarray, v: np.ndarray, at: float) -> float:
 
 
 def backswing_top(t: np.ndarray, yaw_rate: np.ndarray, t_contact_w: float) -> float | None:
-    """The last time before contact (within BACKSWING_S) when the turn about the vertical changed sign."""
+    """The top of the backswing: where the turn about the vertical changed from backwards to forwards.
+
+    Forwards is the way the forearm turns at contact. The top is the first zero crossing after the last
+    moment within BACKSWING_S before contact that the forearm turned backwards faster than TOP_MIN_DPS,
+    so sensor noise around zero (an arm held still, or rounding) never counts as a backswing. None when
+    there was no such backswing.
+    """
     sel = (t >= t_contact_w - BACKSWING_S) & (t <= t_contact_w)
     idx = np.flatnonzero(sel)
     if idx.size < 3:
         return None
-    s = np.sign(yaw_rate[idx])
-    flips = np.flatnonzero(s[1:] * s[:-1] < 0)
-    if flips.size == 0:
+    forward = float(np.sign(np.interp(t_contact_w, t, yaw_rate)))
+    if forward == 0.0:
         return None
-    i = idx[flips[-1]]
-    t0, t1, y0, y1 = t[i], t[i + 1], yaw_rate[i], yaw_rate[i + 1]
-    return float(t0 + (t1 - t0) * (y0 / (y0 - y1)))  # where the line between the two samples crosses zero
+    y = forward * yaw_rate[idx]  # + = turning forwards
+    back = np.flatnonzero(y <= -TOP_MIN_DPS)
+    if back.size == 0:
+        return None
+    k = int(back[-1])
+    ahead = np.flatnonzero(y[k:] >= 0.0)  # an exact 0 counts as the crossing
+    if ahead.size == 0:
+        return None
+    i0, i1 = idx[k + int(ahead[0]) - 1], idx[k + int(ahead[0])]
+    y0, y1 = yaw_rate[i0], yaw_rate[i1]
+    return float(t[i0] + (t[i1] - t[i0]) * (y0 / (y0 - y1)))  # where the line between the two samples crosses zero
+
+
+def sync_unc_s(track: Track, phone_t: float) -> float:
+    """How far the clock mapping could be off at phone_t.
+
+    From matched knocks: the fitted line's uncertainty plus the knocks' scatter about it
+    (sync.interp.time_unc_s). The motion fallback has no scatter of its own, only its offset's
+    uncertainty (growing with the drift prior away from the middle), so that is used alone.
+    """
+    from sync.interp import time_unc_s
+
+    if track.sync.get("pairs"):
+        return float(time_unc_s(track.fit, phone_t)[0])
+    return float(track.fit.line_unc_s(phone_t))
 
 
 def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[str, Any], list[str]]:
     """The watch columns for one hit, and the reasons any of them is empty."""
-    from sync.interp import time_unc_s
-
     rec = track.rec
     tw = float(track.fit.to_watch(t_contact_s))
     out: dict[str, Any] = {}
@@ -234,7 +262,7 @@ def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[st
     lo, hi = tw + PEAK_WINDOW_S[0], tw + PEAK_WINDOW_S[1]
     if lo < rec.t[0] or hi > rec.t[-1]:
         return out, ["contact outside the watch recording"]
-    out["sync_unc_ms"] = round(1000.0 * float(time_unc_s(track.fit, t_contact_s)[0]), 3)
+    out["sync_unc_ms"] = round(1000.0 * sync_unc_s(track, t_contact_s), 3)
     gx = np.degrees(rec.gyro[:, 0])
     out["roll_rate_dps"] = round(track.sign * _interp(rec.t, gx, tw), 2)
     win = (rec.t >= lo) & (rec.t <= hi)
