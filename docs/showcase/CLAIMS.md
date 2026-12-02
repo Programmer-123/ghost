@@ -28,8 +28,9 @@ Six claims, each one a number a script prints into `docs/showcase/results.json`.
 
 ## C5 Claude runs the session
 
-- Target: 0 unsourced numbers over 20 or more recorded agent turns. The agent says it has no fix it can back when every candidate's range includes no change.
-- Script: `scripts/agent_eval.py` (Prompt 9). Writes `c5` in `results.json`. It re-checks each recorded turn from the recording alone, and counts only turns that went to the real API on a real hit table (not the MOCK table, not the tests' stub).
+- Target: over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number (one no tool gave that turn, or the right number in another unit, with the wrong sign or direction, or used for the wrong thing). The first-draft catch rate, how often the number checker sent Claude's first draft back, is reported with it. The agent says it has no fix it can back unless a change's predicted gain is one a 5-ball retest could see.
+- Changed on 2 Dec 2026, before any recorded turn: the old target, 0 unsourced numbers shown, could not fail, because the live checker never shows a number it can't match (audit H6).
+- Script: `scripts/agent_eval.py` (Prompt 9). Writes `c5` in `results.json`. It scores each recorded turn from the recording alone, counts only turns that went to the real API on a real hit table (not the MOCK table, not the tests' stub), and writes the 50 sentences to `data/processed/agent-eval/blind_check.csv` for the hand check.
 - Result: not measured yet
 
 ## C6 It works every time

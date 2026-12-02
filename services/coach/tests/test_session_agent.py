@@ -240,7 +240,19 @@ def test_an_unsourced_number_is_never_shown_and_one_retry_fixes_it(tmp_path: Pat
     assert "73.25" in retry_msg and "Do not call log_prediction again" in retry_msg
     done = events[-1]
     assert done["ok"] and done["retried"] and done["caught_unsourced"] == ["73.25"]
+    assert done["first_draft_unsourced"] == ["73.25"]
     assert kinds(events).count("cue") == 1
+
+
+def test_a_number_said_the_wrong_way_round_is_sent_back_with_the_tools_word(tmp_path: Path) -> None:
+    bad = GOOD_FINAL.replace("84 cm closer", "84 cm further away")
+    client = FakeClient(coaching_pass(bad), [reply(text(GOOD_FINAL))])
+    events = run(make_agent(tmp_path, client))
+    assert "further away" not in shown_text(events) and "84 cm closer" in shown_text(events)
+    retry_msg = client.calls[1]["messages"][-1]["content"]
+    assert "84 cm (the tool says closer)" in retry_msg and "direction word" in retry_msg
+    done = events[-1]
+    assert done["ok"] and done["first_draft_unsourced"] == ["84 cm (the tool says closer)"]
 
 
 def test_a_second_failure_shows_an_error_not_the_reply(tmp_path: Path) -> None:

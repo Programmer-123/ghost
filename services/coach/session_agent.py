@@ -18,11 +18,12 @@ What reaches the screen, and when (run_turn yields these events):
     error        something the player must see: failed checks, API trouble
     done         the turn is over: seconds, tokens, tool calls, declined or not
 
-The number checker sits between Claude and the screen. Every sentence is checked against
-the numbers this turn's tools returned before it is shown, so an unchecked sentence never
-appears. After the first sentence that fails, nothing more from that pass is shown; at the
-end of the turn Claude is asked once to write its reply again with the offending numbers
-named. If the second reply fails too, the player sees an error instead of a reply. The
+The number checker (coach/numbers.py) sits between Claude and the screen. Every sentence is
+checked against the numbers this turn's tools returned, by size, unit and direction word,
+before it is shown, so an unchecked sentence never appears. After the first sentence that
+fails, nothing more from that pass is shown; at the end of the turn Claude is asked once to
+write its reply again with the offending numbers named. If the second reply fails too, the
+player sees an error instead of a reply. The
 cue line ("Cue: ...") is held back until the end and must be at most 12 words with no
 numbers, and it is only allowed when a prediction was logged in the same turn.
 
@@ -96,10 +97,12 @@ picks the retest balls itself) and say whether it held. Use remember for at most
 keeping for next session.
 
 Numbers: you may only state a number that a tool returned in this turn. Quote it as the tool \
-gave it, or rounded, with its unit. Never work a number out yourself: no differences, sums, \
-averages, conversions or percentages of your own. If you need one, call the tool that gives it. \
-Write counts in words ("three of the eight hits"). A checker compares every number in your reply \
-with this turn's tool results, and a reply that fails is not shown to the player.
+gave it, or rounded, in the tool's unit. When a number has a "direction" ("closer", "further away", \
+"behind", "more", "less" and so on), say it that way round. Never work a number out yourself: no \
+differences, sums, averages, unit conversions or percentages of your own. If you need one, call the \
+tool that gives it. Write counts in words ("three of the eight hits"). A checker compares every \
+number in your reply with this turn's tool results, by size, unit and direction, and a reply that \
+fails is not shown to the player.
 
 Labels: MEASURED numbers come from the measuring code and PREDICTED ones from the model; ASSUMED \
 ones are standards or assumptions. If a result says "mock": true, the hits are made up for \
@@ -452,7 +455,8 @@ class SessionAgent:
         if refused is not None:
             yield emit({"type": "error", "kind": refused[0], "message": refused[1]})
             yield emit({"type": "done", "turn": turn_no, "ok": False, "seconds": round(self.clock() - start, 2),
-                        "usage": {}, "tool_calls": 0, "retried": False, "caught_unsourced": [], "cue": None,
+                        "usage": {}, "tool_calls": 0, "retried": False, "caught_unsourced": [],
+                        "first_draft_unsourced": [], "cue": None,
                         "prediction_ids": [], "declined": None, "served_models": []})
             self.turns.append({"turn": turn_no, "user": _redact(user_text), "events": recorded})
             if self.record:
@@ -465,6 +469,7 @@ class SessionAgent:
         self._add_user_text(user_text)
         stats: dict[str, Any] = {"usage": {}, "tool_calls": 0, "served_models": []}
         caught: list[str] = []
+        first_draft: list[str] = []  # what the number check stopped in Claude's first draft (C5)
         ok, retried, cue, problems = False, False, None, []
         finished = False
         try:
@@ -474,6 +479,8 @@ class SessionAgent:
                     yield emit(event)
                 problems = self._problems(gate)
                 caught.extend(gate.unsourced)
+                if attempt == 1:
+                    first_draft = list(dict.fromkeys(gate.unsourced))
                 if not problems:
                     ok, cue = True, gate.cue
                     break
@@ -501,7 +508,8 @@ class SessionAgent:
         done = {
             "type": "done", "turn": turn_no, "ok": ok, "seconds": round(self.clock() - start, 2),
             "usage": stats["usage"], "tool_calls": stats["tool_calls"], "retried": retried,
-            "caught_unsourced": list(dict.fromkeys(caught)), "cue": cue if ok else None,
+            "caught_unsourced": list(dict.fromkeys(caught)), "first_draft_unsourced": first_draft,
+            "cue": cue if ok else None,
             "prediction_ids": list(self.ctx.logged_this_turn),
             "declined": (ok and searched and not self.ctx.logged_this_turn) if searched else None,
             "served_models": stats["served_models"],
@@ -677,8 +685,8 @@ class SessionAgent:
     def _problems(self, gate: TextGate) -> list[str]:
         problems = []
         if gate.unsourced:
-            problems.append("these numbers are in no tool result from this turn: "
-                            + ", ".join(dict.fromkeys(gate.unsourced)))
+            problems.append("these numbers match no number from this turn's tool results, with the same unit and "
+                            "direction: " + "; ".join(dict.fromkeys(gate.unsourced)))
         if len(gate.cues) > 1:
             problems.append("there is more than one cue line; give exactly one")
         cue = gate.cue
@@ -695,8 +703,9 @@ class SessionAgent:
         logged = self.ctx.logged_this_turn
         lines = ["Your reply was not shown to the player, because:"]
         lines += [f"- {p}" for p in problems]
-        lines.append("Write your whole reply for this turn again. Use only numbers that appear in this turn's "
-                     "tool results, with their units, or no numbers at all.")
+        lines.append("Write your whole reply for this turn again. Quote only numbers from this turn's tool "
+                     "results, in the tool's unit and with its direction word when it has one, or use no numbers. "
+                     "Don't work out differences or convert units yourself.")
         if logged:
             lines.append(f"Do not call log_prediction again: prediction {logged[-1]} is already logged.")
         return "\n".join(lines)
