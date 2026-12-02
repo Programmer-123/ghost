@@ -151,23 +151,25 @@ def shown_text(events: list[dict[str, Any]]) -> str:
     return "".join(e["text"] for e in shown)
 
 
-# The scripted coaching turn. Its numbers are ones the tools return for the MOCK late block.
-GOOD_FINAL = ("In the late block you held less shoulder turn at contact, so the ball drifted across. "
-              "Holding 12.5 degrees more should land it 96 cm closer, between 41 and 101 cm. "
+# The scripted coaching turn. Its numbers are ones the tools return for the MOCK late block: the
+# change back to the Normal block's shoulder turn, its PREDICTED gain and its 5-ball retest range.
+GOOD_FINAL = ("In the late block you turned your shoulders less at contact than in your Normal block, so the "
+              "ball drifted across. Turning 10.4 degrees more, back to your Normal, should land it 84 cm closer: "
+              "between 39 and 110 cm on a 5-ball retest. "
               "These hits are MOCK data.\nCue: Keep your chest turned to the side wall through contact.")
 
 
 def coaching_pass(final: str = GOOD_FINAL, log: bool = True) -> list[dict[str, Any]]:
     steps = [
         reply(text("Let me look at the late block."), tool("find_smallest_fix", hit_ids=LATE)),
-        reply(tool("simulate", hit_id=LATE[1], change="turn_shoulders_more", size=12.5)),
+        reply(tool("simulate", hit_id=LATE[1], change="turn_shoulders_more", size=10.4)),
     ]
     if log:
-        steps.append(reply(tool("log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=12.5,
-                                hypothesis="Holding the turn should bring the ball 96 cm closer")))
+        steps.append(reply(tool("log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.4,
+                                hypothesis="Turning back to Normal should bring the ball 84 cm closer")))
     steps += [
         reply(tool("show", view="both", hit_id=LATE[1], caption="Hold the turn through contact",
-                   fix="turn_shoulders_more", size=12.5)),
+                   fix="turn_shoulders_more", size=10.4)),
         reply(text(final)),
     ]
     return steps
@@ -188,7 +190,7 @@ def test_a_coaching_turn_streams_tools_text_and_cue(tmp_path: Path) -> None:
     assert show["display"]["wall"]["predicted"]["label"] == "PREDICTED"
     assert next(e for e in events if e["type"] == "cue")["cue"] == "Keep your chest turned to the side wall through contact."
     assert "Cue:" not in shown_text(events)  # the cue is never shown as reply text
-    assert "Holding 12.5 degrees more" in shown_text(events)
+    assert "Turning 10.4 degrees more" in shown_text(events)
     done = events[-1]
     assert done["type"] == "done" and done["ok"] and not done["retried"] and done["declined"] is False
     assert done["tool_calls"] == 4 and len(done["prediction_ids"]) == 1
@@ -225,7 +227,7 @@ def test_history_carries_over_to_the_next_turn(tmp_path: Path) -> None:
 # ---- the number checker -----------------------------------------------------------------------
 
 def test_an_unsourced_number_is_never_shown_and_one_retry_fixes_it(tmp_path: Path) -> None:
-    bad = GOOD_FINAL.replace("96 cm closer", "73.25 cm closer")
+    bad = GOOD_FINAL.replace("84 cm closer", "73.25 cm closer")
     retry = [reply(text(GOOD_FINAL))]
     client = FakeClient(coaching_pass(bad), retry)
     events = run(make_agent(tmp_path, client))
@@ -233,7 +235,7 @@ def test_an_unsourced_number_is_never_shown_and_one_retry_fixes_it(tmp_path: Pat
     first_pass = [e for e in events[: kinds(events).index("retract")] if e["type"] == "text"]
     assert not any("73.25" in e["text"] for e in first_pass)
     assert not any("MOCK data" in e["text"] for e in first_pass)  # nothing after the failing sentence
-    assert "73.25" not in shown_text(events) and "96 cm closer" in shown_text(events)
+    assert "73.25" not in shown_text(events) and "84 cm closer" in shown_text(events)
     retry_msg = client.calls[1]["messages"][-1]["content"]
     assert "73.25" in retry_msg and "Do not call log_prediction again" in retry_msg
     done = events[-1]
@@ -242,7 +244,7 @@ def test_an_unsourced_number_is_never_shown_and_one_retry_fixes_it(tmp_path: Pat
 
 
 def test_a_second_failure_shows_an_error_not_the_reply(tmp_path: Path) -> None:
-    bad = GOOD_FINAL.replace("96 cm closer", "73.25 cm closer")
+    bad = GOOD_FINAL.replace("84 cm closer", "73.25 cm closer")
     client = FakeClient(coaching_pass(bad), [reply(text(bad))])
     events = run(make_agent(tmp_path, client))
     err = next(e for e in events if e["type"] == "error")
@@ -279,7 +281,8 @@ def test_declining_is_a_finished_turn_with_no_cue(tmp_path: Path, monkeypatch: p
     import coach.tools as tools_module
 
     monkeypatch.setattr(tools_module, "smallest_fix",
-                        lambda table, rows: {"candidates": [], "recommended": None, "not_checked": {}})
+                        lambda table, rows, **kw: {"candidates": [], "recommended": None, "not_checked": {},
+                                                   "noise": kw["noise"]})
     client = FakeClient([reply(tool("find_smallest_fix", hit_ids=LATE)),
                          reply(text("No change has a predicted gain clear of zero, so I have no fix I can back."))])
     events = run(make_agent(tmp_path, client))

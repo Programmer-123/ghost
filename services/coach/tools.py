@@ -9,7 +9,7 @@ assumption, never measured). Results from the fixture also say "mock": true at t
     get_session()                        who, where, and which measurements to trust today
     get_swing(hit_id)                    one row of the hit table
     get_history(n)                       the last n hits, simple trends, the player's notebook
-    find_smallest_fix(hit_ids)           single changes ranked by the low end of the PREDICTED gain
+    find_smallest_fix(hit_ids)           single changes, the backed ones first (a change from Normal first)
     simulate(hit_id, change, size)       the PREDICTED ball for one change
     show(view, hit_id, caption, ...)     put the ghost, the wall panel and a caption on screen
     log_prediction(hit_ids, fix, ...)    write the prediction down, chained (coach/trial_log.py)
@@ -18,6 +18,10 @@ assumption, never measured). Results from the fixture also say "mock": true at t
 
 Text Claude passes in (a caption, a hypothesis, a note) goes through the number checker
 first: it may only hold numbers a tool returned in this turn.
+
+The player's frozen baseline (coach/baseline.py) sets the own range, the Normal block a change is
+measured from, and one ball's miss spread. A change is backed only when the low end of its
+PREDICTED gain beats what a 5-ball retest can detect, near swings the player has played.
 
 This module has no Anthropic SDK code. coach/session_agent.py wraps these methods as tools.
 """
@@ -38,10 +42,15 @@ from acoustic.geometry import SERVICE_LINE_M
 from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 
 from coach import trial_log
+from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
+from coach.baseline import for_table as baseline_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
 from coach.hits import REPO_ROOT, HitTable, HitTableError, finite, load_table
 from coach.numbers import AllowedNumbers
-from coach.rules_fix import FIX_COLUMNS, RULES_BASIS, FixError, change_for, hit_prediction, predict_change, smallest_fix
+from coach.rules_fix import (
+    FIX_COLUMNS, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change, smallest_fix,
+)
+from coach.trial_design import RETEST_BALLS
 
 TRIALS_DIR = REPO_ROOT / "data" / "processed" / "trials"
 PLAYERS_DIR = REPO_ROOT / "data" / "processed" / "players"
@@ -53,7 +62,7 @@ MAX_NOTE_CHARS = 200
 MAX_CAPTION_CHARS = 160
 MAX_HITS_PER_CALL = 30
 VIEWS = ("ghost", "wall", "both")
-Z80 = 1.2816  # half-width of a two-sided 80% normal range, in standard errors
+AUTO = "auto"  # ToolContext.baseline: find it (the MOCK table's own, or the player's saved one)
 
 TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "simulate", "show",
               "log_prediction", "compare_retest", "remember")
@@ -97,6 +106,12 @@ class ToolContext:
     clock: Callable[[], datetime] = _utc_now
     logged_this_turn: list[str] = field(default_factory=list)  # prediction ids written this turn
     fix_search_this_turn: dict[str, Any] | None = None  # the last find_smallest_fix result this turn
+    baselines_dir: Path = BASELINES_DIR
+    baseline: Baseline | None | str = AUTO  # AUTO finds it; None means no baseline
+
+    def __post_init__(self) -> None:
+        if self.baseline == AUTO:
+            self.baseline = baseline_for_table(self.table, self.baselines_dir)
 
     @classmethod
     def for_table(cls, table: HitTable, **kwargs: Any) -> "ToolContext":
@@ -132,6 +147,27 @@ class CoachTools:
     def label(self) -> str:
         """The label of every number read from the hit table."""
         return self.t.data_label
+
+    @property
+    def b(self) -> Baseline | None:
+        return self.ctx.baseline if isinstance(self.ctx.baseline, Baseline) else None
+
+    @property
+    def noise(self) -> Noise:
+        return noise_for(self.b)
+
+    def _baseline_info(self) -> dict[str, Any]:
+        b = self.b
+        if b is None:
+            return {"frozen": False, "note": "no baseline built yet: own ranges come from today's session, there is "
+                                             "no Normal block to compare with, and the miss spread is ASSUMED"}
+        return {"frozen": not b.mock, "label": b.label, "sessions": list(b.sessions), "clean_drives": b.drives,
+                "note": "built from the MOCK table itself" if b.mock else
+                        "frozen from the training sessions: own ranges, the Normal block and the miss spread"}
+
+    def _noise_info(self) -> dict[str, Any]:
+        n = self.noise
+        return {"miss_spread": q(100 * n.sd_m, "cm", n.label, note=n.source), "retest_balls": RETEST_BALLS}
 
     def _head(self) -> dict[str, Any]:
         head: dict[str, Any] = {"session": self.t.session, "mock": self.t.mock}
@@ -238,6 +274,8 @@ class CoachTools:
                                                    self.label),
             },
             "fix_finder": RULES_BASIS,
+            "baseline": self._baseline_info(),
+            "retest_noise": self._noise_info(),
         }
 
     # ---- 2. get_swing ------------------------------------------------------------------
@@ -308,7 +346,8 @@ class CoachTools:
 
     def find_smallest_fix(self, hit_ids: list[str]) -> dict[str, Any]:
         rows = self._rows(hit_ids)
-        found = smallest_fix(self.t, rows)
+        found = smallest_fix(self.t, rows, baseline=self.b, noise=self.noise)
+        noise: Noise = found["noise"]
         cands = []
         for i, c in enumerate(found["candidates"], start=1):
             unit = unit_of(c["column"]) or ""
@@ -329,23 +368,46 @@ class CoachTools:
             if c.get("rule"):
                 item["rule"] = {"threshold": q(c["rule"]["threshold"], "deg", "ASSUMED"),
                                 "target": q(c["rule"]["target"], "deg", "ASSUMED")}
+            if c.get("deviation"):
+                d, bl = c["deviation"], self.b.label if self.b else self.label
+                item["change_from_normal"] = {
+                    "now": q(d["now"], unit, self.label, note="median of these hits"),
+                    "normal": q(d["normal"], unit, bl, note="median of the player's Normal block"),
+                    "spreads_from_normal": q(d["z"], "sd", bl, note="(now - Normal median) / the Normal block's spread"),
+                }
             if c["gain"]:
                 g = c["gain"]
                 item["gain"] = self._gain(g["mid"], g["low"], g["high"], hits_used=g["hits"])
                 item["model"] = c["basis"]
+                lo, hi = c["measured_range"]
+                item["retest"] = {
+                    "detectable": q(c["detectable_cm"], "cm", noise.label,
+                                    note="the smallest gain a retest can tell from the noise of the balls"),
+                    "beats_noise": c["beats_noise"],
+                    "measured_range": {"low": q(lo, "cm", "PREDICTED"), "high": q(hi, "cm", "PREDICTED"),
+                                       "note": "80% range of the gain the retest should measure, the noise of "
+                                               "the balls included"},
+                    "balls_before": c["balls_before"], "balls_after": c["balls_after"],
+                }
             else:
                 item["gain"] = None
                 item["why_no_gain"] = c.get("why_no_gain")
+            item["near_swings"] = None if c["near_hits"] is None else {
+                "training_drives_near": c["near_hits"], "needed": NEAR_K,
+                "note": "training drives near the changed swing; with fewer, the changed swing is one the player "
+                        "never played"}
             item["clears_zero"] = c["clears_zero"]
+            item["backed"] = c["backed"]
             cands.append(item)
-        rec = next((c for c in cands if c["clears_zero"]), None)
+        rec = next((c for c in cands if c["backed"]), None)
         result = {
             **self._head(), "basis": RULES_BASIS, "label": "PREDICTED", "hit_ids": [r["hit_id"] for r in rows],
+            "baseline": self._baseline_info(), "retest_noise": self._noise_info(),
             "candidates": cands,
             "recommended": None if rec is None else {"fix": rec["fix"], "size": rec["size"], "rank": rec["rank"]},
             "decline": None if rec is not None else (
-                "No change has a PREDICTED gain whose low end is above zero. Say there is no fix you can back, "
-                "and give no fix and no cue."),
+                "No change is backed: none has a PREDICTED gain whose low end beats what a retest can detect, on a "
+                "swing near ones the player has played. Say there is no fix you can back, and give no fix and no cue."),
             "not_checked": found["not_checked"],
         }
         self.ctx.fix_search_this_turn = result
@@ -362,7 +424,7 @@ class CoachTools:
         unit = unit_of(ch.column) or ""
         now = finite(row.get(ch.column))
         after = None if now is None else now + ch.delta
-        own = self.t.own_range(ch.column)
+        own = own_range(self.t, ch.column, self.b)
         result: dict[str, Any] = {
             **self._head(), "basis": RULES_BASIS, "hit_id": row["hit_id"],
             "change": {"fix": ch.fix, "column": ch.column, "size": q(ch.size, unit, "PREDICTED"),
@@ -446,7 +508,7 @@ class CoachTools:
         hypothesis = self._check_text(hypothesis, "hypothesis", MAX_NOTE_CHARS)
         try:
             ch = change_for(fix, size)
-            pred = predict_change(self.t, rows, ch)
+            pred = predict_change(self.t, rows, ch, baseline=self.b, noise=self.noise)
         except FixError as exc:
             raise ToolInputError(str(exc)) from None
         g = pred["gain"]
@@ -454,7 +516,18 @@ class CoachTools:
             raise ToolInputError(
                 f"not logged: the PREDICTED gain for {ch.fix} on these hits has a low end of {g['low']:.0f} cm, "
                 "so it could make things worse. Pick a change whose low end is above zero, or decline.")
+        if not pred["beats_noise"]:
+            raise ToolInputError(
+                f"not logged: the PREDICTED gain for {ch.fix} has a low end of {g['low']:.0f} cm, and a retest of "
+                f"{pred['balls_after']} balls can only tell {pred['detectable_cm']:.0f} cm from noise. Pick a backed "
+                "change, or decline.")
+        if pred["off_manifold"]:
+            raise ToolInputError(
+                f"not logged: only {pred['near_hits']} of the player's training drives are near the changed swing "
+                f"(at least {NEAR_K} needed), so it is a swing they have never played. Pick another change, or decline.")
         unit = unit_of(ch.column) or ""
+        noise: Noise = pred["noise"]
+        lo, hi = pred["measured_range"]
         pid = f"pred-{uuid.uuid4().hex[:10]}"
         entry = {
             "kind": "prediction", "id": pid, "time": self.ctx.clock().isoformat(timespec="seconds"),
@@ -464,6 +537,13 @@ class CoachTools:
             "column_before": None if pred["column_now"] is None else round(pred["column_now"], 2),
             "miss_before_m": round(pred["miss_now_m"], 3), "miss_after_m": round(pred["miss_after_m"], 3),
             "gain_cm": {"middle": round(g["mid"], 1), "low": round(g["low"], 1), "high": round(g["high"], 1)},
+            "retest_gain_cm": {"low": round(lo, 1), "high": round(hi, 1)},
+            "noise": {"miss_sd_m": round(noise.sd_m, 3), "label": noise.label, "source": noise.source,
+                      "balls_before": pred["balls_before"], "balls_after": pred["balls_after"],
+                      "se_cm": round(pred["se_cm"], 1), "detectable_cm": round(pred["detectable_cm"], 1)},
+            "near_hits": pred["near_hits"],
+            "baseline": None if self.b is None else {"sessions": list(self.b.sessions), "built": self.b.built,
+                                                     "mock": self.b.mock},
             "speed_change_mps": None,
             "speed_note": "the RULES model changes aim or launch angle only; it predicts no change in speed",
             "hypothesis": hypothesis, "model": pred["basis"],
@@ -478,6 +558,9 @@ class CoachTools:
             "hash": written["hash"][:12], "basis": RULES_BASIS,
             "fix": ch.fix, "size": q(ch.size, unit, "PREDICTED"),
             "predicted_gain": self._gain(g["mid"], g["low"], g["high"], hits_used=g["hits"]),
+            "retest_range": {"low": q(lo, "cm", "PREDICTED"), "high": q(hi, "cm", "PREDICTED"),
+                             "note": "80% range of the gain the retest should measure, the noise of the balls included"},
+            "detectable": q(pred["detectable_cm"], "cm", noise.label),
             "miss_before": q(pred["miss_now_m"], "m", self.label),
             "miss_after": q(pred["miss_after_m"], "m", "PREDICTED"),
             "note": "locked: every later line chains to this line's hash, so it cannot be edited",
@@ -514,9 +597,11 @@ class CoachTools:
         made = statistics.mean(ca) - statistics.mean(cb) if (ca and cb) else None
         asked = FIX_COLUMNS[pred["fix"]][1] * pred["size"]
         g = pred["gain_cm"]
+        rg = pred.get("retest_gain_cm") or {"low": g["low"], "high": g["high"]}  # older lines: the model's range
         verdict = {
             "direction_correct": (gain > 0) == (g["middle"] > 0),
-            "inside_predicted_range": g["low"] <= gain <= g["high"],
+            "inside_predicted_range": rg["low"] <= gain <= rg["high"],
+            "inside_model_range": g["low"] <= gain <= g["high"],
             "change_made_share": None if made is None or asked == 0 else round(made / asked, 2),
         }
         unit = pred["size_unit"]
@@ -525,6 +610,7 @@ class CoachTools:
             "logged": {"fix": pred["fix"], "size": q(pred["size"], unit, "PREDICTED"),
                        "gain": {"middle": q(g["middle"], "cm", "PREDICTED"), "low": q(g["low"], "cm", "PREDICTED"),
                                 "high": q(g["high"], "cm", "PREDICTED")},
+                       "retest_range": {"low": q(rg["low"], "cm", "PREDICTED"), "high": q(rg["high"], "cm", "PREDICTED")},
                        "time": pred["time"]},
             "measured": {
                 "gain": q(gain, "cm", self.label, unc=Z80 * se, note="80% range is value plus or minus unc"),
