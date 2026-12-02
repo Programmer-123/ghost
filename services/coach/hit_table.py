@@ -38,7 +38,9 @@ BODY = (
 # heading_change_deg, not a heading: a Series 4 has no compass, so its heading starts from an
 # arbitrary zero in every recording and drifts. The change from the top of the backswing to
 # contact (about half a second) barely drifts. forearm_roll_deg is zeroed on the block's
-# calibration pose. peak_rot_dps is a lower bound: 100 samples a second can miss a short peak.
+# calibration pose and grows with pronation (closing a forehand face) on either wrist;
+# coach/rules_fix.py relies on that sign. peak_rot_dps is a lower bound: 100 samples a
+# second can miss a short peak.
 WATCH = ("forearm_roll_deg", "roll_rate_dps", "heading_change_deg", "peak_rot_dps", "sync_unc_ms")
 # side_wall_first: True when the ball reached the side wall before the front wall (two impact
 # sounds close together after contact, or a track that bends). Such a hit keeps its front-wall
