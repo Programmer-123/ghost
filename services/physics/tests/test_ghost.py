@@ -149,9 +149,11 @@ def test_stance_can_only_close_to_side_on_and_open_to_square(good):
 
 def test_every_fix_is_labelled_with_its_edit(good):
     for fix, (edit, sign) in FIXES.items():
-        out = apply_fix(good, fix, 5)
+        amount = 0.05 if EDITS[edit]["unit"] == "m" else 5  # contact fixes are in metres
+        out = apply_fix(good, fix, amount)
         assert out["synthetic"] is True
-        assert out["edits"] == [{"id": edit, "size": sign * 5, "unit": EDITS[edit]["unit"]}]
+        entry = {k: v for k, v in out["edits"][0].items() if k != "timeShiftMs"}  # contact_shift also says its time shift
+        assert len(out["edits"]) == 1 and entry == {"id": edit, "size": sign * amount, "unit": EDITS[edit]["unit"]}
 
 
 def test_input_is_never_mutated(good):

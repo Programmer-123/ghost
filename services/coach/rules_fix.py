@@ -1,23 +1,25 @@
 """The smallest fix and its PREDICTED ball, before the learned model exists: RULES, not learned.
 
 Until Prompt 10's model is trained on the player's own hits, the agent's fix finder is the
-hackathon coach: the fault rules in coach/faults.py plus the aim physics of
-physics/compare.py, with ball.py carrying the ball to the front wall. Everything it returns
-is marked "RULES, not learned", and every change is a single change to one hit-table column.
+hackathon coach: the fault rules in coach/faults.py plus simple aim and height physics, with
+ball.py carrying the ball to the front wall. Everything it returns is marked "RULES, not
+learned", and every change is a single change to one hit-table column.
 
 Candidates
 - Fault rules (faults.py, forehand) whose measurement means the same as a hit-table column.
   Today that is straight_arm on elbow_deg (the elbow at contact). The others read numbers
   the hit table does not have, or the same name measured at a different moment; they are
   listed under not_checked with the reason, never passed.
-- The aim rule (physics/compare.py's TARGET hold): the ghost holds whatever shoulder turn at
-  contact puts the launch direction on the line to the target. The same aim error can also
-  be met by a firmer wrist (physics/wrist_face.py's face model).
+- The aim rule (physics/compare.py's TARGET hold): the change that puts the median launch
+  direction on the line to the target, met by a shoulder turn held at contact or by meeting
+  the ball further in front or further back (contact_forward, contact_back).
+- The height rule: the change that puts the median hit at the target's height on the front
+  wall, met by the racket face (close_face, open_face: the forearm's roll at contact).
 
 PREDICTED ball for a change
-- Only aim changes have a ball model here. A change of Delta in the column turns the launch
-  direction by side * k * Delta degrees (side = +1 for a right-hander: + is towards the
-  forehand wall), with k from the ASSUMED models in AIM_MODELS.
+- A change of Delta in the column turns the launch direction by side * k * Delta degrees
+  (side = +1 for a right-hander: + is towards the forehand wall), with k from the ASSUMED
+  models in AIM_MODELS, or tilts the launch angle by k * Delta degrees (ELEV_MODELS).
 - The ball is flown from the session's hitting spot (contact height from the hit) with the
   hit's MEASURED launch speed and angles, once as hit and once changed. The change in wall
   point is added to the MEASURED wall point, so the model's own bias cancels.
@@ -46,6 +48,10 @@ from physics.wrist_face import FACE_PER_ROLL_DEG
 RULES_BASIS = "RULES, not learned"
 STROKE = "forehand"  # scope: forehand straight drive only
 
+# +1: forearm_roll_deg grows as the face closes, the sign the SHOWCASE contract gives it
+# (docs/showcase/SHOWCASE.md). If the contract's sign ever changes, flip this one constant.
+ROLL_CLOSES = +1.0
+
 # fix -> (hit-table column it changes, sign of the column change for a positive size)
 FIX_COLUMNS: dict[str, tuple[str | None, float]] = {
     "turn_shoulders_more": ("shoulder_turn_deg", +1.0),
@@ -53,10 +59,20 @@ FIX_COLUMNS: dict[str, tuple[str | None, float]] = {
     "bend_elbow": ("elbow_deg", -1.0),  # bending the elbow lowers its angle (180 = straight)
     "straighten_elbow": ("elbow_deg", +1.0),
     "close_stance": ("stance_deg", -1.0),
-    "firm_wrist": ("forearm_roll_deg", -1.0),
+    "firm_wrist": ("forearm_roll_deg", -ROLL_CLOSES),  # the hackathon's name for less roll (as open_face)
     "hold_wrist_cock": (None, 0.0),  # the hit table has no wrist-cock column
+    "contact_forward": ("hand_vs_front_foot_m", +1.0),  # meet the ball further in front: fixes late contact
+    "contact_back": ("hand_vs_front_foot_m", -1.0),  # let it come further back: fixes early contact
+    "close_face": ("forearm_roll_deg", +ROLL_CLOSES),  # face tilted down: fixes an open face
+    "open_face": ("forearm_roll_deg", -ROLL_CLOSES),  # face tilted up: fixes a closed face
 }
 assert set(FIX_COLUMNS) == set(FIXES), "every ghost fix needs a hit-table column (or None)"
+
+# ASSUMED, not measured: degrees the launch direction turns per metre the contact point moves
+# along the floor towards the front wall. The racket turns round the body as it swings (the hand's
+# arc has a radius of about 0.7 m), so meeting the ball 10 cm further in front turns the face about
+# 8 degrees further round, and the ball leaves along about 70% of that.
+CONTACT_AIM_DEG_PER_M = 60.0
 
 # column -> (k: degrees of aim per unit of the column, towards the forehand wall; basis)
 AIM_MODELS: dict[str, tuple[float, str]] = {
@@ -65,13 +81,25 @@ AIM_MODELS: dict[str, tuple[float, str]] = {
         "ASSUMED: the racket line turns with the trunk, so each degree of shoulder turn held at "
         "contact turns the aim one degree towards the forehand wall (physics/compare.py)",
     ),
-    "forearm_roll_deg": (
-        -FACE_PER_ROLL_DEG,
-        f"ASSUMED face model (physics/wrist_face.py): each degree of extra forearm roll turns the "
-        f"face {FACE_PER_ROLL_DEG} degrees cross-court; only the change in roll is used",
+    "hand_vs_front_foot_m": (
+        -CONTACT_AIM_DEG_PER_M,
+        f"ASSUMED: the racket turns round the body as it swings, so meeting the ball 10 cm further in "
+        f"front turns the launch {CONTACT_AIM_DEG_PER_M / 10:g} degrees cross-court (away from the forehand "
+        f"wall), and 10 cm further back turns it towards the forehand wall",
     ),
 }
-AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range: an assumption, not a measurement
+# column -> (k: degrees of launch angle per unit of the column, + = higher; basis)
+ELEV_MODELS: dict[str, tuple[float, str]] = {
+    "forearm_roll_deg": (
+        -ROLL_CLOSES * FACE_PER_ROLL_DEG,
+        f"ASSUMED face model: each degree the forearm rolls over at contact tilts a forehand's face down "
+        f"and lowers the launch {FACE_PER_ROLL_DEG} degrees (the hackathon's face ratio, put on height: the "
+        f"plan's Open and Closed blocks are face tilt); only the change in roll is used",
+    ),
+}
+AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range (aim and height alike): an assumption, not a measurement
+# The smallest column change a rule bothers to offer, by unit.
+MIN_RULE_CHANGE = {"deg": 0.5, "m": 0.01}
 
 # Fault rules whose measurement is a hit-table column with the same meaning.
 RULE_COLUMNS = {"elbow_at_contact_deg": "elbow_deg"}
@@ -150,30 +178,44 @@ def miss_m(table: HitTable, wall: np.ndarray) -> float:
     return float(math.hypot(wall[0] - t[0], wall[1] - t[1]))
 
 
+def ball_model(column: str) -> tuple[float, float, str] | None:
+    """(degrees of aim per unit, degrees of launch angle per unit, basis) for a column, or None."""
+    if column in AIM_MODELS:
+        k, basis = AIM_MODELS[column]
+        return k, 0.0, basis
+    if column in ELEV_MODELS:
+        k, basis = ELEV_MODELS[column]
+        return 0.0, k, basis
+    return None
+
+
 def hit_prediction(table: HitTable, row: dict[str, Any], change: Change) -> dict[str, Any]:
     """PREDICTED wall point and gain for one hit and one change, at the low, middle and high k.
 
     Returns {"available": False, "why": ...} when there is no ball model for this change or
     the hit lacks a measured launch or wall point.
     """
-    if change.column not in AIM_MODELS:
+    model = ball_model(change.column)
+    if model is None:
         return {"available": False,
                 "why": f"no ball model for {change.column} under {RULES_BASIS}; the learned model adds one"}
     speed, elev, az = (finite(row.get(c)) for c in ("speed_launch_mps", "launch_elev_deg", "launch_dir_deg"))
     wall = measured_wall_point(table, row)
     if speed is None or elev is None or az is None or wall is None:
         return {"available": False, "why": "this hit has no measured launch speed, angles or wall point"}
-    k0, basis = AIM_MODELS[change.column]
+    k_aim, k_elev, basis = model
     p0 = contact_point(table, row)
     base = fly_to_front_wall(p0, speed, elev, az)
     miss_now = miss_m(table, wall)
     out: dict[str, Any] = {"available": True, "basis": basis, "miss_now_m": miss_now, "wall_now": wall,
-                           "launch_dir_now_deg": az}
-    for name, k in (("low_k", k0 * (1 - AIM_K_SPREAD)), ("mid_k", k0), ("high_k", k0 * (1 + AIM_K_SPREAD))):
-        az_new = az + side_of(table) * k * change.delta
-        moved = fly_to_front_wall(p0, speed, elev, az_new) - base
+                           "launch_dir_now_deg": az, "launch_elev_now_deg": elev}
+    for name, scale in (("low_k", 1 - AIM_K_SPREAD), ("mid_k", 1.0), ("high_k", 1 + AIM_K_SPREAD)):
+        az_new = az + side_of(table) * k_aim * scale * change.delta
+        elev_new = elev + k_elev * scale * change.delta
+        moved = fly_to_front_wall(p0, speed, elev_new, az_new) - base
         after = wall + moved
-        out[name] = {"k": k, "launch_dir_deg": az_new, "wall": after, "miss_m": miss_m(table, after),
+        out[name] = {"k": (k_aim or k_elev) * scale, "launch_dir_deg": az_new, "launch_elev_deg": elev_new,
+                     "wall": after, "miss_m": miss_m(table, after),
                      "gain_cm": 100.0 * (miss_now - miss_m(table, after))}
     return out
 
@@ -251,6 +293,12 @@ def _aim_error_deg(table: HitTable, row: dict[str, Any]) -> float | None:
     return az - az_target
 
 
+def _fix_for(column: str, delta: float, choices: tuple[str, ...]) -> str | None:
+    """The fix among `choices` that moves `column` in the direction of `delta`."""
+    want = 1.0 if delta > 0 else -1.0
+    return next((f for f in choices if FIX_COLUMNS[f] == (column, want)), None)
+
+
 def _aim_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     errors = [e for e in (_aim_error_deg(table, r) for r in rows) if e is not None]
     if not errors:
@@ -259,17 +307,15 @@ def _aim_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict[st
     side = side_of(table)
     out = []
     for column, fixes in (("shoulder_turn_deg", ("turn_shoulders_more", "turn_shoulders_less")),
-                          ("forearm_roll_deg", ("firm_wrist", None))):
+                          ("hand_vs_front_foot_m", ("contact_forward", "contact_back"))):
         k0, _ = AIM_MODELS[column]
         delta = -err / (side * k0)  # the column change that cancels the median aim error
-        fix = fixes[0] if delta > 0 else fixes[1]
-        if column == "forearm_roll_deg":
-            fix = "firm_wrist" if delta < 0 else None  # no fix adds roll
-        if fix is None or abs(delta) < 0.5:
+        fix = _fix_for(column, delta, fixes)
+        if fix is None or abs(delta) < MIN_RULE_CHANGE[EDITS[FIXES[fix][0]]["unit"]]:
             continue
         out.append({
             "fix": fix, "column": column,
-            "source": "aim rule: physics/compare.py holds the change that puts the launch direction on the target line",
+            "source": "aim rule: the change that puts the median launch direction on the line to the target",
             "size": abs(delta),
             "fires_on": f"{len(errors)} of {len(rows)} hits have a measured launch direction",
             "aim_error_deg": err,
@@ -277,10 +323,49 @@ def _aim_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict[st
     return out
 
 
+def _height_error_deg(table: HitTable, row: dict[str, Any]) -> float | None:
+    """How many degrees too high this hit was launched to reach the target's height on the front
+    wall (negative = too low): one Newton step on ball.py's flight from the measured launch."""
+    speed, elev, az = (finite(row.get(c)) for c in ("speed_launch_mps", "launch_elev_deg", "launch_dir_deg"))
+    wall = measured_wall_point(table, row)
+    if speed is None or elev is None or az is None or wall is None:
+        return None
+    p0 = contact_point(table, row)
+    try:
+        slope = fly_to_front_wall(p0, speed, elev + 1.0, az)[1] - fly_to_front_wall(p0, speed, elev, az)[1]
+    except FixError:
+        return None
+    if abs(slope) < 1e-6:
+        return None
+    return float((wall[1] - table.geometry.target[1]) / slope)
+
+
+def _height_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    errors = [e for e in (_height_error_deg(table, r) for r in rows) if e is not None]
+    if not errors:
+        return []
+    err = statistics.median(errors)
+    out = []
+    for column, fixes in (("forearm_roll_deg", ("close_face", "open_face")),):
+        k0, _ = ELEV_MODELS[column]
+        delta = -err / k0  # the column change that cancels the median height error
+        fix = _fix_for(column, delta, fixes)
+        if fix is None or abs(delta) < MIN_RULE_CHANGE[EDITS[FIXES[fix][0]]["unit"]]:
+            continue
+        out.append({
+            "fix": fix, "column": column,
+            "source": "height rule: the racket-face change that puts the median hit at the target's height",
+            "size": abs(delta),
+            "fires_on": f"{len(errors)} of {len(rows)} hits have a measured launch and wall point",
+            "height_error_deg": err,
+        })
+    return out
+
+
 def smallest_fix(table: HitTable, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Every single change the rules suggest for these hits, ranked by the low end of the gain."""
     rule_cands, not_checked = _rules_candidates(rows)
-    cands = rule_cands + _aim_candidates(table, rows)
+    cands = rule_cands + _aim_candidates(table, rows) + _height_candidates(table, rows)
     ranked = []
     for c in cands:
         column, sign = FIX_COLUMNS[c["fix"]]
@@ -323,6 +408,6 @@ def predict_change(table: HitTable, rows: list[dict[str, Any]], change: Change) 
 
 
 __all__ = [
-    "AIM_MODELS", "Change", "FIX_COLUMNS", "FixError", "RULES_BASIS", "change_for", "hit_prediction",
-    "predict_change", "smallest_fix",
+    "AIM_MODELS", "Change", "ELEV_MODELS", "FIX_COLUMNS", "FixError", "ROLL_CLOSES", "RULES_BASIS", "ball_model",
+    "change_for", "hit_prediction", "predict_change", "smallest_fix",
 ]

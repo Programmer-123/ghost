@@ -22,6 +22,11 @@ RELEASE_WINDOW_MS = (250.0, 50.0)
 # MediaPipe hand points are noisy (they blur near contact); smoothing doesn't move a
 # genuine time shift, so injected wrist timing still re-measures correctly.
 WRIST_SMOOTH_MS = 25.0
+# "In front" for hand_vs_front_foot: towards the front wall. Pipeline swings arrive facing +z
+# (physics/skeleton.py), so it is the skeleton's +z laid flat on the floor.
+FRONT_AXIS = np.array([0.0, 0.0, 1.0])
+# Ankles closer than this along the front direction count as level.
+LEVEL_FEET_M = 0.01
 
 
 def _smooth(x: np.ndarray, win: int) -> np.ndarray:
@@ -136,6 +141,49 @@ def stance_angle(P: np.ndarray, hand: str, contact: int, up: np.ndarray) -> floa
         return float("nan")
     diff = np.degrees(np.arctan2(f2[1], f2[0]) - np.arctan2(d2[1], d2[0]))
     return float((diff + 90.0) % 180.0 - 90.0)
+
+
+def front_direction(up: np.ndarray, front: np.ndarray = FRONT_AXIS) -> np.ndarray:
+    """Unit vector along the floor towards the front wall: `front` with its vertical part removed."""
+    f = np.asarray(front, dtype=float)
+    f = f - (f @ up) * up
+    n = np.linalg.norm(f)
+    if not np.isfinite(n) or n < 1e-9:
+        raise ValueError("the front direction is vertical, so it has no direction along the floor")
+    return f / n
+
+
+def front_foot(P: np.ndarray, hand: str, contact: int, up: np.ndarray, front: np.ndarray = FRONT_AXIS) -> int:
+    """The ankle further towards the front wall at contact: L_ANKLE or R_ANKLE.
+
+    Ankles level to within LEVEL_FEET_M go to the foot opposite the hitting hand, the usual
+    front foot for a forehand drive. With one ankle missing, the other one.
+    """
+    f = front_direction(up, front)
+    usual = L_ANKLE if hand == "R" else R_ANKLE
+    other = R_ANKLE if usual == L_ANKLE else L_ANKLE
+    a, b = P[contact, usual], P[contact, other]
+    if not np.isfinite(a).all():
+        return other
+    if not np.isfinite(b).all():
+        return usual
+    return other if float((b - a) @ f) > LEVEL_FEET_M else usual
+
+
+def hand_vs_front_foot(P: np.ndarray, hand: str, contact: int, up: np.ndarray,
+                       front: np.ndarray = FRONT_AXIS, foot: int | None = None) -> float:
+    """How far the hitting wrist is in front of the front ankle at contact, metres along the floor.
+
+    + = the hand meets the ball in front of the front foot (towards the front wall), - = behind
+    it. The hit table's hand_vs_front_foot_m is this function (the SHOWCASE contract), and
+    physics/ghost.py's contact_shift edit (the contact_forward and contact_back fixes) changes
+    exactly this number. NaN if the wrist or the ankle is missing.
+    foot: the ankle to measure from; default front_foot at this contact.
+    """
+    f = front_direction(up, front)
+    foot = front_foot(P, hand, contact, up, front) if foot is None else foot
+    v = float((P[contact, ARM[hand]["wr"]] - P[contact, foot]) @ f)
+    return v if np.isfinite(v) else float("nan")
 
 
 def wrist_release_ms(P: np.ndarray, hand: str, contact: int, fps: float) -> float:

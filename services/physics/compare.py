@@ -60,13 +60,14 @@ Where the ball model's inputs come from (physics/ball.py):
   roll timed at the gyro peak), both aims come from the racket face instead (wrist_face.py):
   your stated straight drive, turned cross-court by FACE_PER_ROLL_DEG (an ASSUMPTION) per
   degree of forearm roll above the stroke's good median, capped at FACE_CAP_DEG. The ghost's
-  face comes from its roll, which only the firm_wrist fix changes (it lowers the roll by its
-  amount; no joint moves), so at the coach's amount the ghost's face is square and its ball
-  goes straight. The camera's aims (yours from the wrist, the ghost's from the racket line)
-  stay as cameraAim, a cross-check, and no shoulder turn is held for the TARGET (assumptions.aim
-  says why). firm_wrist without such data raises GuessedFixError. A real roll timed from the
-  impact or a double tap keeps everything above (the camera's aims, the TARGET hold), and both
-  azimuths' method and assumptions.face (applied false) say why.
+  face comes from its roll, which only the forearm-roll fixes change (firm_wrist and open_face
+  lower the roll by their amount, close_face raises it; no joint moves), so at the coach's
+  firm_wrist amount the ghost's face is square and its ball goes straight. The camera's aims
+  (yours from the wrist, the ghost's from the racket line) stay as cameraAim, a cross-check, and
+  no shoulder turn is held for the TARGET (assumptions.aim says why). A forearm-roll fix without
+  such data raises GuessedFixError. A real roll timed from the impact or a double tap keeps
+  everything above (the camera's aims, the TARGET hold), and both azimuths' method and
+  assumptions.face (applied false) say why.
 - Elevation (launch angle) is ASSUMED: DEFAULT_ELEVATION_DEG for the stroke (12 forehand,
   3 backhand) unless you pass one for the swing. A swing's path at contact is too noisy to
   give the launch angle, and the face angle needs racket tracking.
@@ -97,7 +98,7 @@ from physics.wrist_face import (
     FACE_CAP_DEG, FACE_PER_ROLL_DEG, INTENT, INTENT_AZIMUTH_DEG, aim_roll, cross_court_wall, face_aim, face_note,
     good_roll,
 )
-from physics.metrics import contact_frame, measure, real_fps, shoulder_coil, shoulder_yaw
+from physics.metrics import contact_frame, hand_vs_front_foot, measure, real_fps, shoulder_coil, shoulder_yaw
 from physics.skeleton import (
     ARM, L_HIP, R_HIP, RACKET_HEAD_M, court_axes, court_shift, from_array, mid, racket_head, speed, swing_hand,
     to_array, up_vector,
@@ -701,7 +702,18 @@ FIX_WORDS = {
     "turn_shoulders_less": "turns its shoulders {a:g}° less in the backswing",
     "hold_wrist_cock": "holds its wrist cock {a:g} ms longer",
     "close_stance": "closes its stance {a:g}°",
+    "contact_forward": "meets the ball {a:g} m further in front",
+    "contact_back": "lets the ball come {a:g} m further back",
 }
+# The contact fixes' measurement (physics/metrics.py hand_vs_front_foot) is not a measure() metric,
+# so compare() reads it on both swings itself and explain_fix quotes it.
+CONTACT_FIXES = tuple(f for f, (edit, _) in FIXES.items() if edit == "contact_shift")
+
+
+def _foot_words(v: float) -> str:
+    return f"{abs(v):.2f} m {'in front of' if v >= 0 else 'behind'} your front foot"
+
+
 OUTCOME_WORDS = {"tin": "hits the tin", "out": "goes out", "down": "never reaches the front wall"}
 
 
@@ -743,7 +755,7 @@ def _ball_words(ball: dict) -> str:
 
 def explain_fix(fix_name: str, amount: float, stroke: str, you: dict, ghost: dict, you_launch: dict,
                 ghost_launch: dict, aim: dict | None, elevation: float, spot_measured: bool,
-                racket_note: dict) -> str:
+                racket_note: dict, contact_m: tuple[float, float] | None = None) -> str:
     """fix.explain: the chain from body to ball for this fix, in plain words.
 
     Quotes only numbers compare() measured or solved, each with its label: the fix's measurement
@@ -758,7 +770,12 @@ def explain_fix(fix_name: str, amount: float, stroke: str, you: dict, ghost: dic
         u = "°" if unit == "deg" else f" {unit}"
         mine, theirs = you["metrics"].get(metric), ghost["metrics"].get(metric)
         body = f"Your {words} was {mine:g}{u} (measured)" if mine is not None else f"Your {words} couldn't be measured"
-    else:  # firm_wrist without a roll the coach can judge: compare allows only amount 0 here
+    elif contact_m is not None:  # contact_forward / contact_back: the hand against the front foot at contact
+        metric, u = "hand_vs_front_foot_m", " m"
+        mine, theirs = (_num(v, 2) for v in contact_m)
+        body = (f"Your hand met the ball {_foot_words(mine)} (measured)" if mine is not None
+                else "Where your hand met the ball against your front foot couldn't be measured")
+    else:  # a forearm-roll fix without a roll the coach can judge: compare allows only amount 0 here
         metric, u, mine, theirs = None, "", None, None
         body = "Your forearm roll wasn't measured (no wrist-sensor roll the coach can judge)"
     if you_az["label"] == "ASSUMED":
@@ -794,7 +811,7 @@ def _face_words(face_deg: float, cross: str) -> str:
 
 def explain_face_fix(fix_name: str, amount: float, stroke: str, you: dict, ghost: dict, you_launch: dict,
                      ghost_launch: dict, face: dict, elevation: float, spot_measured: bool,
-                     racket_note: dict) -> str:
+                     racket_note: dict, contact_m: tuple[float, float] | None = None) -> str:
     """fix.explain when the racket face aims both balls (assumptions.face applied): the chain from
     the forearm roll to the ball. Same rules as explain_fix: only numbers compare() measured or
     computed, each with its label; the face model is ASSUMED, the balls PREDICTED, mock data MOCK."""
@@ -809,13 +826,18 @@ def explain_face_fix(fix_name: str, amount: float, stroke: str, you: dict, ghost
     if amount == 0:
         text += " The ghost is your swing unchanged."
     else:
-        if fix_name == "firm_wrist":
-            change = f"rolls its forearm {abs(amount):g}° less through contact ({roll:g}° → {g_roll:g}°)"
+        if FIXES[fix_name][0] == "wrist_roll":
+            more = "more" if FIXES[fix_name][1] > 0 else "less"
+            change = f"rolls its forearm {abs(amount):g}° {more} through contact ({roll:g}° → {g_roll:g}°)"
         else:
-            metric = FIX_TARGETS[fix_name][0]
-            unit, _ = METRICS[metric]
-            u = "°" if unit == "deg" else f" {unit}"
-            mine, theirs = you["metrics"].get(metric), ghost["metrics"].get(metric)
+            if contact_m is not None:
+                u = " m"
+                mine, theirs = (_num(v, 2) for v in contact_m)
+            else:
+                metric = FIX_TARGETS[fix_name][0]
+                unit, _ = METRICS[metric]
+                u = "°" if unit == "deg" else f" {unit}"
+                mine, theirs = you["metrics"].get(metric), ghost["metrics"].get(metric)
             change = FIX_WORDS[fix_name].format(a=abs(amount))
             if mine is not None and theirs is not None:
                 change += f" ({mine:g}{u} → {theirs:g}{u})"
@@ -925,7 +947,7 @@ def compare(swing: dict, fix_name: str, amount: float, fps_real: float | None = 
     edit, sign = FIXES[fix_name]
     roll, aim_skip = aim_roll(swing)
     if edit == "wrist_roll" and roll is None and float(amount) != 0.0:
-        raise GuessedFixError("Not available on this swing: a firm-wrist ghost needs the forearm roll from a "
+        raise GuessedFixError("Not available on this swing: a forearm-roll ghost needs the forearm roll from a "
                               + (f"wrist sensor timed as the coach judges it. {aim_skip}" if aim_skip else
                                  "wrist sensor, and this swing has no usable wrist-sensor data."))
     Pc = court_axes(P)
@@ -946,7 +968,8 @@ def compare(swing: dict, fix_name: str, amount: float, fps_real: float | None = 
     ghost_swing.pop("wrist", None)  # your forearm phone's data isn't the ghost's: nothing may coach it
 
     # Wrist sensor: both balls are aimed by the racket face from the forearm roll (wrist_face.py).
-    # Only the wrist_roll edit (firm_wrist) changes the ghost's roll. No sensor data: as before.
+    # Only the wrist_roll edit (firm_wrist, open_face, close_face) changes the ghost's roll.
+    # No sensor data: as before.
     you_face = ghost_face = face = None
     if roll is not None:
         good = good_roll(stroke, roll["mock"])
@@ -992,12 +1015,17 @@ def compare(swing: dict, fix_name: str, amount: float, fps_real: float | None = 
     if aim is not None and aim["applied"]:
         note += _intent_note(aim)
         fix["aiming"] = aim["intent"]  # for the ghost legend: "turn shoulders less · aiming: straight drive"
+    contact_m = None
+    if fix_name in CONTACT_FIXES:
+        up = up_vector(P)
+        contact_m = (hand_vs_front_foot(P, hand, contact, up),
+                     hand_vs_front_foot(to_array(ghost_swing), hand, contact, up))
     if face is not None and face["applied"]:
         fix["explain"] = explain_face_fix(fix_name, float(amount), stroke, you, ghost, you_launch, ghost_launch,
-                                          face, elevation, spot is not None, racket_note)
+                                          face, elevation, spot is not None, racket_note, contact_m)
     else:
         fix["explain"] = explain_fix(fix_name, float(amount), stroke, you, ghost, you_launch, ghost_launch,
-                                     aim, elevation, spot is not None, racket_note)
+                                     aim, elevation, spot is not None, racket_note, contact_m)
     validation = None if tracked is None else _validation(swing, you["ball"], you_launch["azimuth"], tracked)
     out = {
         "fix": fix,

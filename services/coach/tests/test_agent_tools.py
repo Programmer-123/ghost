@@ -42,11 +42,14 @@ def call(tools: CoachTools, name: str, **kwargs: Any) -> dict[str, Any]:
 
 
 def on_target_table() -> HitTable:
-    """The late block with every launch aimed exactly at the target: nothing for the aim rule to fix."""
+    """Every launch aimed exactly at the target and every wall point at the target's height: nothing
+    for the aim rule or the height rule to fix."""
     table = copy.deepcopy(load_mock())
     for r in table.rows:
         if r["launch_dir_deg"] is not None:
             r["launch_dir_deg"] -= _aim_error_deg(table, r)
+        if r["wall_y_m"] is not None:
+            r["wall_y_m"] = float(table.geometry.target[1])
         r["elbow_deg"] = 150.0
     return HitTable(session=table.session, rows=table.rows, source=table.source, mock=True,
                     geometry=table.geometry, geometry_label=table.geometry_label, player=table.player)

@@ -172,9 +172,26 @@ def test_bad_inputs_give_clear_errors(good):
 def test_every_fix_runs_through_compare(good):
     sensor = {**good, "wrist": {"usable": True, "mock": True, "roll_change_abs_deg": 60.0,   # a complete entry
                                 "peak_roll_rate_abs_dps": 480.0, "peak_angular_speed_dps": 1300.0}}
-    for fix in FIXES:
-        r = compare(sensor if fix == "firm_wrist" else good, fix, 10)  # firm_wrist needs wrist-sensor roll
+    for fix, (edit, _) in FIXES.items():
+        roll = edit == "wrist_roll"  # firm_wrist, open_face and close_face need wrist-sensor roll
+        amount = 0.1 if edit == "contact_shift" else 10  # the contact fixes are in metres
+        r = compare(sensor if roll else good, fix, amount)
         assert r["fix"]["id"] == fix and r["ghost"]["swing"]["synthetic"] is True
+
+
+@pytest.mark.parametrize("fix,word", [("contact_forward", "further in front"), ("contact_back", "further back")])
+def test_contact_fixes_explain_the_hand_against_the_front_foot(good, fix, word):
+    r = compare(good, fix, 0.1)
+    assert word in r["fix"]["explain"] and "front foot (measured)" in r["fix"]["explain"]
+    assert r["fix"]["unit"] == "m"
+
+
+@pytest.mark.parametrize("fix,word", [("close_face", "more"), ("open_face", "less"), ("firm_wrist", "less")])
+def test_forearm_roll_fixes_say_which_way_the_forearm_rolls(good, fix, word):
+    sensor = {**good, "wrist": {"usable": True, "mock": True, "roll_change_abs_deg": 60.0,
+                                "peak_roll_rate_abs_dps": 480.0, "peak_angular_speed_dps": 1300.0}}
+    r = compare(sensor, fix, 10)
+    assert f"rolls its forearm 10° {word} through contact" in r["fix"]["explain"]
 
 
 def test_cli_prints_the_json(good, tmp_path, capsys):

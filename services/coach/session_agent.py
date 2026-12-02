@@ -95,7 +95,7 @@ with this turn's tool results, and a reply that fails is not shown to the player
 Labels: MEASURED numbers come from the measuring code and PREDICTED ones from the model; ASSUMED \
 ones are standards or assumptions. If a result says "mock": true, the hits are made up for \
 testing: say so once. The fix finder today is "RULES, not learned": its gains come from simple \
-aim physics, so present them as predictions with their range, never as promises.
+aim and height physics, so present them as predictions with their range, never as promises.
 
 Keep the reply short: a few sentences on what you saw, what you are testing and what you \
 expect, then the cue.\
@@ -276,8 +276,10 @@ def build_tools(impl: CoachTools) -> list[Any]:
         Args:
             hit_id: The hit to change.
             change: The fix: turn_shoulders_more, turn_shoulders_less, bend_elbow, straighten_elbow,
-                close_stance or firm_wrist.
-            size: How big a change, in the column's unit (degrees for every fix today), above zero.
+                close_stance, contact_forward (meet the ball further in front), contact_back (let it come
+                further back), close_face (face tilted down), open_face (face tilted up) or firm_wrist.
+            size: How big a change, in the column's unit, above zero: metres for contact_forward and
+                contact_back, degrees for the others.
         """
         return run(lambda: impl.simulate(hit_id, change, size))
 

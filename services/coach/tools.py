@@ -323,6 +323,9 @@ class CoachTools:
             if c.get("aim_error_deg") is not None:
                 item["aim_error"] = q(c["aim_error_deg"], "deg", self.label,
                                       note="median launch direction minus the line to the target")
+            if c.get("height_error_deg") is not None:
+                item["height_error"] = q(c["height_error_deg"], "deg", self.label,
+                                         note="median launch angle minus the angle that reaches the target's height")
             if c.get("rule"):
                 item["rule"] = {"threshold": q(c["rule"]["threshold"], "deg", "ASSUMED"),
                                 "target": q(c["rule"]["target"], "deg", "ASSUMED")}
@@ -462,7 +465,7 @@ class CoachTools:
             "miss_before_m": round(pred["miss_now_m"], 3), "miss_after_m": round(pred["miss_after_m"], 3),
             "gain_cm": {"middle": round(g["mid"], 1), "low": round(g["low"], 1), "high": round(g["high"], 1)},
             "speed_change_mps": None,
-            "speed_note": "the RULES model changes aim only; it predicts no change in speed",
+            "speed_note": "the RULES model changes aim or launch angle only; it predicts no change in speed",
             "hypothesis": hypothesis, "model": pred["basis"],
         }
         try:
