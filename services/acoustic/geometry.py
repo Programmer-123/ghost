@@ -31,6 +31,9 @@ Example session.yaml (all distances in metres):
     cross:                     # optional taped cross for the wall-mapping check
       from_forehand_wall_m: 1.50
       height_m: 1.00
+    feed: tap                  # how the ball reached me: tap, drop or none (audit C1)
+    feeds:                     # optional: a different feed for one block or clip
+      B03: none                # a block name, or a clip's file name with or without its extension
 """
 
 from __future__ import annotations
@@ -135,6 +138,9 @@ def geometry_from_dict(d: dict) -> Geometry:
     for name, p in (("phone", phone), ("hitting_spot", contact)):
         if not (0 <= p[0] <= COURT_WIDTH_M and 0 <= p[2] <= COURT_LENGTH_M + 1.0 and 0 <= p[1] <= 4.0):
             raise ValueError(f"session.yaml: {name} is outside the court: {p.round(2).tolist()} (court x, y, z)")
+    feed_type(d)  # a bad feed: or feeds: entry fails here, when session.yaml is read
+    for k, v in (d.get("feeds") or {}).items():
+        _feed_value(v, f"feeds.{k}")
     temp = d.get("temperature_c")
     return Geometry(
         hand=hand,
@@ -147,6 +153,38 @@ def geometry_from_dict(d: dict) -> Geometry:
         session=str(d.get("session", "")),
         raw=d,
     )
+
+
+FEED_TYPES = ("tap", "drop", "none")  # the same list as acoustic.events.FEED_TYPES
+
+
+def _feed_value(v, where: str) -> str:
+    f = str(v).strip().lower()
+    if f not in FEED_TYPES:
+        raise ValueError(f"session.yaml: {where} must be tap, drop or none, not {v!r}")
+    return f
+
+
+def feed_type(session: Geometry | dict | None, clip: str | Path | None = None) -> str | None:
+    """How the ball reached the player in one recording: tap, drop or none. None when session.yaml doesn't say.
+
+    feed: gives one for the whole session; feeds: can name another for one block or clip.
+    """
+    raw = session.raw if isinstance(session, Geometry) else (session or {})
+    per = raw.get("feeds") or {}
+    if not isinstance(per, dict):
+        raise ValueError("session.yaml: feeds must map a block or clip name to tap, drop or none")
+    if clip is not None:
+        stem = Path(str(clip)).stem.lower()
+        for k, v in per.items():  # the clip's file name, with or without its extension, any case
+            if Path(str(k)).stem.lower() == stem:
+                return _feed_value(v, f"feeds.{k}")
+        for k, v in per.items():  # a block name inside the clip's name (GhostCapture writes GC_<time>_<block>.mov)
+            if stem.endswith("_" + str(k).lower()):
+                return _feed_value(v, f"feeds.{k}")
+    if raw.get("feed") is None:
+        return None
+    return _feed_value(raw["feed"], "feed")
 
 
 def load_geometry(path: str | Path) -> Geometry:

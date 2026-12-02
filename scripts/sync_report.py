@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "services"))
 
 from sync.clocks import SyncFitError  # noqa: E402
 from sync.run import summary, sync_files, write_sync_json  # noqa: E402
+from wrist.watch_export import is_sensor_export  # noqa: E402
 
 BENCH = ROOT / "data" / "raw" / "bench"
 OUT = ROOT / "data" / "processed" / "bench" / "sync.json"
@@ -47,10 +48,7 @@ def find_bench(folder: Path) -> tuple[Path | None, Path | None]:
     if not folder.is_dir():
         return None, None
     clips = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in CLIP_SUFFIXES)
-    exports = sorted(p for p in folder.iterdir()
-                     if (p.is_dir() and any(q.stem.lower() in ("accelerometer", "totalacceleration")
-                                            or "accelerometer" in q.stem.lower() for q in p.rglob("*.csv")))
-                     or (p.is_file() and p.suffix.lower() == ".zip"))
+    exports = sorted(p for p in folder.iterdir() if is_sensor_export(p))  # phone or watch layout, folder or .zip
     return (clips[0] if clips else None), (exports[0] if exports else None)
 
 

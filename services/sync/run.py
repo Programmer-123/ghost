@@ -12,7 +12,7 @@ onto phone time. See sync/clocks.py for the fit and sync/watch.py for the knock 
   knocks happen) or --geometry (the session's contact-to-phone distance). Without either,
   it is left in, and the offset then includes about 2.9 ms per metre; sync.json says so.
 - The first guess for the offset comes from the clocks: the clip's start (the GhostCapture
-  sidecar's first_audio_sample_utc_ms, or the file's creation time) minus the watch
+  sidecar's clock.first_audio_sample_utc_ms, or the file's creation time) minus the watch
   export's start. The match searches +-3 s around it, and the whole recording when there
   is no guess or nothing lines up near it.
 - --video-check compares each clap's sound with the frame where the hands meet (pose).
@@ -37,9 +37,10 @@ import numpy as np
 
 from acoustic.audio import Audio, SlowedAudioError, assert_real_time, load_audio
 from acoustic.events import LABELS, RACKET_MIN_SCORE_DB, feed_log, label_events
-from acoustic.geometry import DEFAULT_SOUND_SPEED, Geometry, load_geometry
+from acoustic.geometry import DEFAULT_SOUND_SPEED, Geometry, feed_type, load_geometry
 from acoustic.onsets import onsets
 from acoustic.slowed import MIN_IMPACTS, impact_high_vs_mid_db
+from capture.sidecar import first_audio_utc_ms
 from sync.clap_check import clap_check
 from sync.clocks import COARSE_WINDOW_S, SyncFitError, fit_clocks
 from sync.fallback import FallbackError, forearm_speed_dps, motion_offset
@@ -90,7 +91,9 @@ def phone_start_unix_s(clip: Path, info: dict[str, Any]) -> tuple[float | None, 
     sidecar = clip.with_suffix(".json")
     if sidecar.exists():
         try:
-            ms = json.loads(sidecar.read_text(encoding="utf-8")).get("first_audio_sample_utc_ms")
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            # GhostCapture writes it under "clock"; a flat key is read too.
+            ms = first_audio_utc_ms(data) or data.get("first_audio_sample_utc_ms")
             if ms is not None:
                 return float(ms) / 1000.0, f"GhostCapture sidecar {sidecar.name}"
         except (OSError, ValueError, AttributeError):
@@ -115,14 +118,15 @@ def _label_counts(events: list) -> dict[str, int]:
 
 
 def phone_events(audio: Audio, kind: str, geometry: Geometry | None,
-                 found: list | None = None) -> tuple[list[float], dict[str, Any], list[float]]:
+                 found: list | None = None, feed: str | None = None) -> tuple[list[float], dict[str, Any], list[float]]:
     """Onset times (audio clock) of the sounds the watch should also have felt, plus label counts and clap times.
 
     impacts: racket hits only (drives, not feeds). claps: claps only. any: every strong
     onset. auto: racket hits, feeds and claps, since the watch can feel all three.
+    feed: session.yaml's feed for this clip (tap, drop or none), passed to the labelling.
     """
     found = onsets(audio) if found is None else found
-    events = label_events(found, audio=audio, geometry=geometry)
+    events = label_events(found, audio=audio, geometry=geometry, feed=feed)
     claps = [e.t for e in events if e.label == "clap"]
     if kind == "impacts":
         chosen = [e.t for e in events if e.label == "racket"]
@@ -186,7 +190,8 @@ def sync_files(clip: str | Path, watch: str | Path, *, geometry: Geometry | None
     mock = bool(rec.mock) or "synthetic" in audio.source.lower() or "mock" in audio.source.lower()
     delay, dist, delay_basis = sound_delay(geometry, distance_m)
     found = onsets(audio)
-    heard, counts, claps = phone_events(audio, events, geometry, found)
+    feed = feed_type(geometry, clip) if geometry is not None else None
+    heard, counts, claps = phone_events(audio, events, geometry, found, feed)
     phone_t = [t - delay for t in heard]
     w_kinds = ("swing",) if events == "impacts" else ("swing", "still")
     wev = watch_events(rec, kinds=w_kinds)
@@ -259,9 +264,10 @@ def sync_files(clip: str | Path, watch: str | Path, *, geometry: Geometry | None
         out["coarse"]["offset_s"] = round(fit_result["coarse"]["offset_s"], 4)
         if not f.drift_fitted:
             out["drift_note"] = (f"held at {drift_ppm:g} ppm (+-{f.drift_prior_unc_ppm:g} ppm in the uncertainty): "
-                                 "fewer than 8 matched events or under 60 s between the first and last")
+                                 "fewer than 8 matched events (and not 3 near each end) or under 60 s between "
+                                 "the first and last")
         # With the clocks lined up, the watch's turning speed tells feeds from drives. Logged, not used for the fit.
-        relabelled = label_events(found, audio=audio, geometry=geometry, watch_turn_dps=turn_dps_at(f, rec))
+        relabelled = label_events(found, audio=audio, geometry=geometry, watch_turn_dps=turn_dps_at(f, rec), feed=feed)
         out["events"]["phone_labels_with_watch"] = _label_counts(relabelled)
         out["feeds"] = feed_log(relabelled)
     elif fallback:
