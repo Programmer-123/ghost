@@ -59,6 +59,11 @@ GROUPS: dict[str, tuple[str, ...]] = {
 
 HIT_TABLE_COLUMNS: tuple[str, ...] = tuple(c for cols in GROUPS.values() for c in cols)
 
+# Written by measure.build beside the contract's columns; the loaders don't require it.
+# flags: why a row isn't clean, as short reasons separated by "; ", the same words every time
+# so a session's summary can count them ("no wall sound", "possible feed", ...).
+EXTRA_COLUMNS: tuple[str, ...] = ("flags",)
+
 # Allowed values of the three src_* flags.
 SOURCE_VALUES = ("auto", "hand", "failed")
 

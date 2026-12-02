@@ -15,7 +15,7 @@ import pytest
 from coach import own_swing
 from coach.hits import MOCK_FIXTURE, HitTable, load_mock
 from measure import hit_files as hf
-from physics.skeleton import to_array
+from physics.skeleton import to_array, up_vector
 
 cv2 = pytest.importorskip("cv2")
 
@@ -46,9 +46,10 @@ def frame_times(n: int, drop_after: int | None = 40) -> np.ndarray:
 
 
 def world_joints(t: np.ndarray, t_contact: float) -> np.ndarray:
-    """A body standing still with the hips 0.2 m apart and the right wrist swinging through contact."""
+    """MediaPipe world landmarks, y down (the head has the lowest y): a body standing still with the hips
+    0.2 m apart and the right wrist swinging through contact."""
     n = len(t)
-    base = np.array([[0.01 * (j % 5) - 0.02, -0.03 * j + 0.5, 0.005 * j] for j in range(33)], dtype=float)
+    base = np.array([[0.01 * (j % 5) - 0.02, 0.03 * j - 0.5, 0.005 * j] for j in range(33)], dtype=float)
     base[hf.L_HIP] = [-0.1, 0.0, 0.0]
     base[hf.R_HIP] = [0.1, 0.0, 0.0]
     P = np.repeat(base[None], n, axis=0)
@@ -163,7 +164,9 @@ def test_a_swing_reads_back_through_own_swing(tmp_path: Path) -> None:
     mid = int(np.argmin(np.abs(own_swing.tau())))  # tau = 0, the contact
     hips = (Q[mid, hf.L_HIP] + Q[mid, hf.R_HIP]) / 2
     assert np.allclose(hips, 0.0, atol=1e-6)  # hip-centred
-    assert Q[mid, 16, 0] == pytest.approx(world_joints(np.array([tc]), tc)[0, 16, 0] - 0.3, abs=1e-4)
+    # y up like the pipeline's swings: MediaPipe's x and y change sign (a half-turn about z)
+    assert Q[mid, 16, 0] == pytest.approx(-(world_joints(np.array([tc]), tc)[0, 16, 0] - 0.3), abs=1e-4)
+    assert up_vector(Q).tolist() == [0.0, 1.0, 0.0]
 
     A = to_array(swing)
     lost = [i for i, f in enumerate(swing["frames"]) if abs(f["t"] - t[155]) < 1e-9]
@@ -184,7 +187,42 @@ def test_lost_joints_are_zeros_and_lost_racket_points_are_left_out() -> None:
     assert frames[i50]["joints"][7] == [0.0, 0.0, 0.0]
     assert all(j == [0.0, 0.0, 0.0] for j in frames[i50 + 1]["joints"])
     assert "racketTip" not in frames[i50] and "racketTip" not in frames[i50 + 1]
-    assert frames[i50 - 1]["racketTip"] == pytest.approx([0.5 - 0.3, -0.5 + 0.1, 0.2 - 0.2], abs=1e-5)
+    # hip-centred, then turned y up like the joints
+    assert frames[i50 - 1]["racketTip"] == pytest.approx([-(0.5 - 0.3), -(-0.5 + 0.1), 0.2 - 0.2], abs=1e-5)
+
+
+def test_a_swing_file_is_y_up_with_clip_frames_and_pixels() -> None:
+    """The Prompt 14 contract: y up like the pipeline's swings, "clipFrame" on every frame and "px" when the
+    pixel landmarks are given (reference/contact_sheet.py draws its video panels from those two)."""
+    t = frame_times(120, drop_after=None)
+    P = world_joints(t, float(t[60]))
+    px = np.repeat(skeleton_px()[None], len(t), axis=0)
+    px[60, 3] = np.nan  # a lost pixel landmark
+    px[60, 4, :2] = 0.0  # written as zeros by some trackers
+    rec = hf.swing_record("h1", t, P, t_contact_s=float(t[60]), frame_offset=500, px=px)
+    json.dumps(rec, allow_nan=False)
+    assert rec["metadata"]["coordinateSystem"] == "hip-centred-y-up-metres"
+    A = to_array(rec)
+    assert up_vector(A).tolist() == [0.0, 1.0, 0.0]  # MediaPipe's y-down body comes out head up
+    k = rec["contactFrame"]
+    head, feet = A[k, 0, 1], A[k, [27, 28], 1].mean()
+    assert head > 0 > feet  # the nose above the hips, the ankles below
+    first = rec["metadata"]["first_frame"]
+    assert [f["clipFrame"] for f in rec["frames"]] == list(range(first, first + len(rec["frames"])))
+    assert rec["frames"][k]["clipFrame"] == 500 + 60
+    contact_px = rec["frames"][k]["px"]
+    assert len(contact_px) == 33 and contact_px[3] is None and contact_px[4] is None
+    assert contact_px[0] == [300.0, 200.0]  # x, y only: the z column is dropped
+
+    kept = hf.swing_record("h1", t, P * [-1.0, -1.0, 1.0], t_contact_s=float(t[60]), axes="y-up")
+    same = hf.swing_record("h1", t, P, t_contact_s=float(t[60]))
+    assert kept["frames"][k]["joints"] == same["frames"][k]["joints"]  # already y up: left as it is
+    assert "px" not in same["frames"][k]  # no pixels given, none written
+
+    with pytest.raises(hf.HitFileError, match="axes"):
+        hf.swing_record("h1", t, P, t_contact_s=float(t[60]), axes="z-up")
+    with pytest.raises(hf.HitFileError, match="px must have shape"):
+        hf.swing_record("h1", t, P, t_contact_s=float(t[60]), px=px[:, :32])
 
 
 def test_without_a_sound_contact_the_frame_is_used_and_said() -> None:

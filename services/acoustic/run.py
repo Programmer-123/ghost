@@ -32,14 +32,18 @@ HIT_FLAGS = (("possible_feed", "possible feed"), ("not_swinging", "not swinging"
 
 
 def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = False,
-            watch_impacts: list[float] | None = None, feed: str | None = None) -> dict:
+            watch_impacts: list[float] | None = None, feed: str | None = None,
+            watch_turn_dps=None) -> dict:
+    """watch_turn_dps: phone time -> the forearm's fastest turn nearby (sync.interp.turn_dps_at), once the
+    watch clock is fitted; it labels a racket sound with the arm barely turning as not swinging."""
     audio = load_audio(path, check_slowed=False)
     ratio = assert_real_time(audio)
     found = onsets(audio)
     geo = geometry if geometry is not None else (ASSUMED if assumed else None)
     if feed is None and geometry is not None:
         feed = feed_type(geometry, path)
-    events = label_events(found, watch_impacts=watch_impacts, audio=audio, geometry=geo, feed=feed)
+    events = label_events(found, watch_impacts=watch_impacts, audio=audio, geometry=geo, feed=feed,
+                          watch_turn_dps=watch_turn_dps)
     hits = hits_from_events(events)
     label = "MEASURED" if geometry is not None else ("ASSUMED GEOMETRY" if assumed else None)
     rows = []

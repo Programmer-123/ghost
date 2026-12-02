@@ -236,14 +236,28 @@ def test_the_command_writes_only_left_handers_copies(tmp_path, capsys):
 # measuring path loads this package.
 DOOR = Path("coach/reference_tools.py")
 DOOR_USERS = {Path("coach/watch_both.py")}  # the watch-both mode, itself imported only when asked
+# The measuring step's one exception (DECISIONS.md, 2 Dec): it reads the hand rules, which give a right-hander's
+# data back unchanged, and only from inside its functions. Its tests may import them at the top.
+HAND_RULES = {"reference.hands", "reference.watch"}
 
 
 def test_nothing_in_the_right_hand_path_imports_this_package():
-    importer = re.compile(r"^\s*(from|import)\s+reference\b", re.M)
-    users = [p.relative_to(SERVICES) for p in SERVICES.rglob("*.py")
-             if "reference" not in p.relative_to(SERVICES).parts and ".venv" not in p.parts
-             and importer.search(p.read_text(encoding="utf-8", errors="replace"))]
-    assert users == [DOOR]
+    importer = re.compile(r"^([ \t]*)(?:from|import)[ \t]+(reference(?:\.\w+)*)\b", re.M)
+    users = {}
+    for p in SERVICES.rglob("*.py"):
+        rel = p.relative_to(SERVICES)
+        if "reference" in rel.parts or ".venv" in p.parts:
+            continue
+        found = importer.findall(p.read_text(encoding="utf-8", errors="replace"))
+        if found:
+            users[rel] = found
+    assert sorted(rel for rel in users if rel.parts[0] != "measure") == [DOOR]
+    for rel, found in users.items():
+        if rel.parts[0] != "measure":
+            continue
+        for indent, module in found:
+            assert module in HAND_RULES, (rel, module)
+            assert indent or "tests" in rel.parts, (rel, module)  # inside a function, except in its tests
     # Everyone else reaches the door only from inside a function: an indented import, never a top-level one.
     top_level = re.compile(r"^(from|import)\s+(coach\.reference_tools|coach\.watch_both)\b", re.M)
     openers = [p.relative_to(SERVICES) for p in SERVICES.rglob("*.py")
