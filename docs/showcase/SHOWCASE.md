@@ -56,7 +56,7 @@ data/processed/sessions/<date>-<name>/hits.parquet
 
 What some of them mean:
 
-- `player_id` is a short id, never a name (`player1` is me). Every loader keeps one player's rows (`services/coach/hits.py` reads only the session's player and refuses a table with none), so a reference player's swings never enter my range, my test folds or my notebook.
+- `player_id` is a short id, never a name (`player1` is me). Every loader keeps one player's rows (`services/coach/hits.py` reads only the session's player and refuses a table with none), so a reference player's swings never enter my range, my test folds or my notebook. A reference player's blocks are named `REF-1`, `REF-L1` and so on, and their rows carry that player's own id. A `REF` block is never `player1`'s, even when a row there says `player1` by mistake. Everything that reads the hit table, Prompt 10's model included, reads it through `hits.load_table`, so none of it trains on or quotes a reference swing.
 - `hit_no` counts drives only, in time order. Feeds and other sounds never take a number. `event` is `drive` for a racket hit on a real ball, or `shadow` for a swing with no ball (home rehearsals), timed by the watch or the video.
 - `feed` is how the ball reached me for that hit: `tap`, `drop`, or `none` (continuous drives, shadow swings). It comes from session.yaml, one per block.
 - `fps_real` is the clip's real capture rate, from its frame timestamps or the GhostCapture sidecar, not the container's nominal rate (an exported slow-motion clip says 30). Frame times come from those timestamps, never from frame number divided by frame rate: one dropped frame would shift every later contact.
