@@ -16,9 +16,6 @@ with the arm turning fast is a "swing" knock (a racket impact); with the arm sti
 
 from __future__ import annotations
 
-import csv
-import io
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +24,7 @@ import numpy as np
 from wrist.impact import G
 from wrist.load import Recording
 from wrist.sync import MIN_SWING_DPS, SPIKE_K, find_spikes, spike_signal
+from wrist.watch_export import start_unix_s
 
 RISE_FRACTION = 0.5
 FLOOR_WINDOW_S = (0.15, 0.03)  # the local floor: median of the signal this long before the peak
@@ -79,36 +77,13 @@ def watch_events(rec: Recording, kinds: tuple[str, ...] = ("swing", "still"), k:
 
 
 def export_start_unix_s(path: str | Path) -> float | None:
-    """The Unix time of the export's seconds_elapsed = 0, from the accelerometer's first row; None if unknown.
+    """The Unix time of the export's seconds_elapsed = 0; None if unknown.
 
     Sensor Logger writes both `time` (Unix nanoseconds, the watch's wall clock) and
-    `seconds_elapsed`. The sync uses it only for a first guess, so None just widens the search.
+    `seconds_elapsed`. It is read from the stream load_recording() uses: the watch's
+    WristMotion.csv when the export has one, else the phone's accelerometer
+    (wrist.watch_export.start_unix_s). The sync uses it only for a first guess, so None just
+    widens the search.
     """
-    path = Path(path)
-    text = None
-    try:
-        if path.is_dir():
-            for p in sorted(path.rglob("*.csv")):
-                if p.stem.lower() in ("accelerometer", "totalacceleration"):
-                    text = p.read_text(encoding="utf-8-sig")
-                    break
-        elif path.suffix.lower() == ".zip":
-            with zipfile.ZipFile(path) as z:
-                for n in z.namelist():
-                    if Path(n).stem.lower() in ("accelerometer", "totalacceleration"):
-                        text = z.read(n).decode("utf-8-sig")
-                        break
-    except (OSError, zipfile.BadZipFile):
-        return None
-    if not text:
-        return None
-    rows = csv.DictReader(io.StringIO(text))
-    for row in rows:
-        row = {(k or "").strip().lower(): v for k, v in row.items()}
-        try:
-            unix = float(row["time"]) / 1e9
-            elapsed = float(row.get("seconds_elapsed") or 0.0)
-        except (KeyError, TypeError, ValueError):
-            return None
-        return unix - elapsed if unix > 1e9 else None  # a real Unix time, not a relative one
-    return None
+    return start_unix_s(path)
+

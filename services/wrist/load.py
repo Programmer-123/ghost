@@ -21,6 +21,9 @@ says which was used, and metrics.gyro_convention() checks it against the gyro an
 Without Orientation.csv, quat is None (orientation "none") and metrics integrates the gyro
 instead (orient.py).
 
+An Apple Watch export (WristMotion.csv) is read by watch_export.py; load_recording() picks
+it automatically when it is there.
+
 Never commit real exports: put them in data/raw/ (git-ignored).
 """
 
@@ -57,6 +60,8 @@ class Recording:
     orientation: str     # "quaternion", "euler (assumed ZXY)" or "none" (no Orientation.csv)
     mock: bool           # True for synthetic exports: say so on screen
     source: str
+    device: str = "phone"  # "phone" (Accelerometer.csv ...) or "watch" (WristMotion.csv, see watch_export.py)
+    notes: tuple[str, ...] = ()  # how units were decided, for the watch layout
 
 
 def _read_table(text: str, name: str) -> dict[str, np.ndarray]:
@@ -142,8 +147,21 @@ def _interp(t_new: np.ndarray, t: np.ndarray, v: np.ndarray) -> np.ndarray:
     return np.column_stack([np.interp(t_new, t, v[:, k]) for k in range(v.shape[1])])
 
 
-def load_recording(path: str | Path) -> Recording:
-    """Load accelerometer, gyroscope and (if exported) orientation onto one uniform time grid."""
+def load_recording(path: str | Path, device: str = "auto") -> Recording:
+    """Load accelerometer, gyroscope and (if exported) orientation onto one uniform time grid.
+
+    device: "auto" takes the watch's motion file when the export has one (watch_export.py),
+    else the phone layout; "phone" or "watch" asks for one and refuses the other.
+    """
+    if device not in ("auto", "phone", "watch"):
+        raise ValueError("device must be 'auto', 'phone' or 'watch'")
+    if device != "phone":
+        from wrist.watch_export import load_watch, watch_layout  # here, because watch_export imports this module
+
+        if watch_layout(path):
+            return load_watch(path)
+        if device == "watch":
+            raise LoadError(f"{path}: no watch motion file (WristMotion.csv or WatchAccelerometer.csv) in the export")
     src = _Source(Path(path))
     streams = {}
     for key, stems in (("acc", ACCEL_FILES), ("gyro", GYRO_FILES), ("orient", ORIENT_FILES)):
