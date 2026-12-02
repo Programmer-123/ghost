@@ -9,6 +9,7 @@ One Python environment for everything in this folder. Run every command from ins
 | `coach/` | aryan and Dev | The Claude coach: picks one fix from the metrics, calls the physics tools, runs the retest loop. |
 | `sync/` | aryan | Puts the watch on the phone's clock: matches knocks to sounds, fits offset and drift, writes `sync.json`. |
 | `reference/` | aryan | Another player's swings next to yours: the reference template and comparison, the virtual watch, and a left-hander's swings, balls and hit rows mirrored into right-hand space. |
+| `measure/` | aryan | The measuring step: from a session's clips and watch files to `hits.parquet` and the files each hit gets (tracking overlays and skeletons). |
 
 Setup and run commands for Mac and Windows are in the root `CLAUDE.md`.
 
@@ -88,6 +89,19 @@ python -m sync.run ../data/raw/<clip>.mov ../data/raw/<watch export> --distance-
 `--distance-m` (or `--geometry session.yaml`) takes the sound's travel time off each phone event, about 2.9 ms per metre. Without it the offset still includes that delay, and `sync.json` says so. The offset also includes the watch's own lag (its sensor filter and the knock's rise); the clap video check is how that is measured.
 
 The bench number for C3 comes from `python ../scripts/sync_report.py --distance-m <phone to where you clapped>` after the bench recording is in `data/raw/bench/`. It writes `data/processed/bench/sync.json` and `c3` in `docs/showcase/results.json`, and never writes results from MOCK input. The tests (`sync/tests/`) are synthetic: 30 ppm drift, 2 ms timing noise, missing and false events on both sides.
+
+## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
+
+`python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit, from the measuring code's automatic values and before any hand fix. Both files go in `data/processed/sessions/<session>/`:
+
+- `overlays/<hit_id>.json` (`overlay_record` and `write_overlay`), read by `coach/vision_check.py`. It holds the contact and wall frame numbers, the skeleton, racket line and ball mark in pixels, and the mapped wall point. Pass the two decoded frames and they are saved as `<hit_id>-contact.jpg` and `<hit_id>-wall.jpg` beside it, so the check never has to seek a 240 fps clip by frame number. A point that wasn't found is null.
+- `swings/<hit_id>.json` (`swing_record` and `write_swing`), read by `coach/own_swing.py` and the web app. It is a Swing as in `lib/ghost/types.ts`: 0.6 s before contact to 0.4 s after, metres, hip-centred, a lost joint written as `[0, 0, 0]`. Frame times are on the phone's audio clock (`frame_times_on_audio_clock(sidecar, video_minus_audio_s)`, from the phone's own frame time stamps), and `contactFrame` is the frame nearest the hit's `t_contact_s`.
+
+```
+python -m measure.hit_files check 2026-12-05-sat
+```
+
+reads every file back the way the coach does (through `vision_check.load_overlay` and `own_swing.align` when there is a `hits.parquet`), checks each skeleton's contact against `t_contact_s`, and lists hits with no file. It exits 1 when a file has a problem.
 
 ## The bench: what do the watch and the phone really give? (Plan Prompt 2)
 

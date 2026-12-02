@@ -36,6 +36,8 @@ data/raw/sessions/<date>-<name>/session.yaml  court facts for that session
 data/raw/sessions/<date>-<name>/phone/        .mov files and their .json sidecars
 data/raw/sessions/<date>-<name>/watch/        watch exports
 data/processed/sessions/<date>-<name>/hits.parquet
+data/processed/sessions/<date>-<name>/overlays/  each hit's tracking overlay (measure/hit_files.py)
+data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hit_files.py)
 ```
 
 `<date>` is `YYYY-MM-DD`, for example `data/raw/sessions/2026-12-03-pilot/`.
