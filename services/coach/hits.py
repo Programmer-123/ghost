@@ -14,7 +14,10 @@ else from the fixture, else the plan's example positions labelled ASSUMED.
 
 Columns are the hit table contract (coach/hit_table.py, docs/showcase/SHOWCASE.md). Only
 one player's rows are read: the session's player from session.yaml (else player1), so a
-reference player's swings never enter your range, folds or notebook.
+reference player's swings never enter your range, folds or notebook. Blocks named REF...
+(REF-1, REF-L1) hold a reference player's swings, so they are never player1's rows, even
+when a row there carries player1's id by mistake. Everything that reads the hit table (the
+coach, the baseline, the trial report, and Prompt 10's model) reads it through load_table.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ PROCESSED_SESSIONS = REPO_ROOT / "data" / "processed" / "sessions"
 RAW_SESSIONS = REPO_ROOT / "data" / "raw" / "sessions"
 MOCK_FIXTURE = Path(__file__).resolve().parent / "tests" / "fixtures" / "mock_hits.json"
 DEFAULT_PLAYER = DEFAULT_PLAYER_ID  # a short id, never a name: it ends up in recordings
+REFERENCE_BLOCK_PREFIX = "REF"  # REF-1, REF-2, REF-L1: a reference player's blocks, never player1's
 
 # The player's own range: the 10th to 90th percentile of what they actually did. A change
 # is only offered inside it (the plan's smallest-fix rule), and only with this many hits.
@@ -129,12 +133,24 @@ def check_columns(rows: list[dict[str, Any]], source: str) -> None:
                             "(see docs/showcase/SHOWCASE.md)")
 
 
+def is_reference_block(block: Any) -> bool:
+    """True for a reference player's block: its name starts with REF (REF-1, REF-L2), in any case."""
+    return isinstance(block, str) and block.strip().upper().startswith(REFERENCE_BLOCK_PREFIX)
+
+
 def for_player(rows: list[dict[str, Any]], player: str, source: str) -> list[dict[str, Any]]:
-    """Only this player's rows. A table with none of them is refused, never read as someone else's."""
-    mine = [r for r in rows if str(r.get("player_id")) == player]
+    """Only this player's rows. A table with none of them is refused, never read as someone else's.
+
+    player1's rows never include a reference block (REF...), even a row there labelled player1 by
+    mistake, so a reference swing can't enter their range, folds, model or notebook. A reference
+    player's own rows (their player_id) keep their REF blocks.
+    """
+    theirs = [r for r in rows if str(r.get("player_id")) == player]
+    mine = [r for r in theirs if not (player == DEFAULT_PLAYER and is_reference_block(r.get("block")))]
     if not mine:
         found = sorted({str(r.get("player_id")) for r in rows})
-        raise HitTableError(f"{source}: no hits for player {player!r} (the table has {found})")
+        why = " (only in REF blocks, which are a reference player's)" if theirs else ""
+        raise HitTableError(f"{source}: no hits for player {player!r}{why} (the table has {found})")
     return mine
 
 
@@ -211,5 +227,5 @@ def load_table(session: str | None = None, sessions_dir: Path | None = None,
 
 __all__ = [
     "FEATURE_COLUMNS", "HitTable", "HitTableError", "OWN_RANGE_MIN_HITS", "check_columns", "finite",
-    "for_player", "load_mock", "load_table", "newest_session", "percentile",
+    "for_player", "is_reference_block", "load_mock", "load_table", "newest_session", "percentile",
 ]
