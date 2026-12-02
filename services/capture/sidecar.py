@@ -7,6 +7,7 @@
                                   compressed sound, automatic gain, dropped frames, ...
     frame_times_s(sidecar)        each frame's time after the first frame, seconds
     utc_of_frame(sidecar, i)      wall-clock time of frame i, ms since 1970 (UTC)
+    first_audio_utc_ms(sidecar)   wall-clock time of the first sound sample, ms since 1970 (UTC)
 
 A clip's frame times come from the phone, never from frame number / fps (audit H3): one
 dropped frame would otherwise shift every later frame by a whole frame period.
@@ -102,6 +103,12 @@ def utc_of_frame(sidecar: dict[str, Any], index: int) -> float:
     """Wall-clock time of frame `index` (0 = the first frame), ms since 1970 UTC."""
     t = frame_times_s(sidecar)
     return float(_get(sidecar, "clock.first_video_frame_utc_ms")) + 1000.0 * float(t[index])
+
+
+def first_audio_utc_ms(sidecar: dict[str, Any]) -> float | None:
+    """Wall-clock time of the first sound sample, ms since 1970 (UTC); None if the sidecar lacks it."""
+    v = _get(sidecar, "clock.first_audio_sample_utc_ms")
+    return float(v) if isinstance(v, (int, float)) else None
 
 
 def audio_lead_ms(sidecar: dict[str, Any]) -> float | None:

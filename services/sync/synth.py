@@ -168,3 +168,68 @@ def clap_pose(meets_s: list[float] | np.ndarray, duration_s: float, fps: float =
         img[:, i, 1] = 600 + rng.normal(0, jitter_px, t.size)
         img[:, i, 2] = 0.0
     return {"fps": fps, "t": t, "img": img, "world": np.full((t.size, 33, 3), np.nan), "vis": np.ones((t.size, 33))}
+
+
+def integrate_attitude(t: np.ndarray, gyro: np.ndarray, lag_s: float = 0.0) -> np.ndarray:
+    """Unit quaternions (x, y, z, w) from body rotation rates, optionally lagging them by lag_s (a filter's delay)."""
+    from scipy.spatial.transform import Rotation
+
+    g = gyro if lag_s == 0.0 else np.column_stack([np.interp(t - lag_s, t, gyro[:, k]) for k in range(3)])
+    rot = Rotation.identity()
+    out = np.empty((t.size, 4))
+    out[0] = rot.as_quat()
+    for i in range(1, t.size):  # the mean rate over each step, so a step's turn belongs to its midpoint
+        rot = rot * Rotation.from_rotvec(0.5 * (g[i - 1] + g[i]) * (t[i] - t[i - 1]))
+        out[i] = rot.as_quat()
+    return out
+
+
+def write_watch_export(folder: Path, rec: Recording, start_unix_s: float | None = None, units: str = "g",
+                       combined: bool = False, attitude_lag_s: float = 0.0, battery: tuple[float, float] | None = None,
+                       phone_files: bool = False) -> Path:
+    """Write rec as a Sensor Logger Apple Watch export: one WristMotion.csv (MOCK).
+
+    rec.acc includes gravity on +z, as watch_recording() makes it; the file gets user
+    acceleration and a gravity column, in g (Core Motion's unit) or m/s^2. combined=True
+    writes the combined-CSV style (wristMotion_ prefixes, secondsElapsed, no Unix time).
+    attitude_lag_s delays the quaternions behind the rotation rate. battery=(start, end)
+    adds a WatchBattery.csv. phone_files=True also writes the phone's own Accelerometer.csv
+    and Gyroscope.csv (all zeros), as when both devices log at once.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    start_ns = EPOCH_NS if start_unix_s is None else int(round(start_unix_s * 1e9))
+    scale = 1.0 / G if units == "g" else 1.0
+    gravity = np.zeros_like(rec.acc)
+    gravity[:, 2] = -G
+    user = rec.acc - np.array([0.0, 0.0, G])
+    quat = integrate_attitude(rec.t, rec.gyro, attitude_lag_s)
+    names = ["rotationRateX", "rotationRateY", "rotationRateZ", "gravityX", "gravityY", "gravityZ",
+             "accelerationX", "accelerationY", "accelerationZ", "quaternionW", "quaternionX", "quaternionY", "quaternionZ"]
+    if combined:
+        header = ["secondsElapsed"] + [f"wristMotion_{n}" for n in names]
+    else:
+        header = ["time", "seconds_elapsed"] + names
+    with (folder / "WristMotion.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        for i, ti in enumerate(rec.t):
+            vals = [*rec.gyro[i], *(gravity[i] * scale), *(user[i] * scale), quat[i, 3], *quat[i, :3]]
+            row = [f"{v:.6f}" for v in vals]
+            lead = [f"{ti:.6f}"] if combined else [start_ns + int(round(ti * 1e9)), f"{ti:.6f}"]
+            w.writerow(lead + row)
+    if battery is not None:
+        with (folder / "WatchBattery.csv").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["time", "seconds_elapsed", "batteryLevel", "batteryState"])
+            for ti, lv in ((rec.t[0], battery[0]), (rec.t[-1], battery[1])):
+                w.writerow([start_ns + int(round(ti * 1e9)), f"{ti:.6f}", f"{lv:.2f}", "unplugged"])
+    if phone_files:
+        for name in ("Accelerometer", "Gyroscope"):
+            with (folder / f"{name}.csv").open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["time", "seconds_elapsed", "z", "y", "x"])
+                for ti in rec.t:
+                    w.writerow([start_ns + int(round(ti * 1e9)), f"{ti:.6f}", "0", "0", "0"])
+    (folder / "Metadata.csv").write_text("version,device name,platform,standardisation,mock\n"
+                                         "3,SYNTHETIC Apple Watch (mock),ios,false,true\n")
+    return folder

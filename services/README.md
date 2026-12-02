@@ -52,7 +52,7 @@ The phone's audio clock is the master (48 kHz). The video frames share its conta
     watch_s = offset_s + (1 + drift_ppm / 1e6) * phone_s
 
 - `sync/watch.py`: knocks in the watch's acceleration (racket impacts with the arm turning fast, claps with it still), each timed where its rise crosses half its height, interpolated between samples.
-- `sync/clocks.py`: the coarse match (slide the watch's knocks against the phone's sounds within +-3 s of the clock-time guess and count what lines up; a close runner-up is flagged as ambiguous), then a robust line (Theil-Sen, then least squares on the pairs within max(5 x MAD, 10 ms)). Under 8 pairs or 60 s, the drift is held, not fitted, and the output says so.
+- `sync/clocks.py`: the coarse match (slide the watch's knocks against the phone's sounds within +-3 s of the clock-time guess and count what lines up; a close runner-up is flagged as ambiguous), then a robust line (Theil-Sen, then least squares on the pairs within max(5 x MAD, 10 ms)). The drift is fitted with 8 or more pairs over 60 s or more, or with 3 or more in each end quarter of a span of 60 s or more (claps at the start and end of a block, audit M11). Otherwise it is held, not fitted, and the output says so.
 - `sync/fallback.py`: no knocks (shadow swings)? The watch's turning speed is lined up with the forearm's from the video pose. Coarser, and labelled so.
 - `sync/clap_check.py`: the video check. Each clap's sound, minus its travel time, against the moment the hands meet on the video, in frames.
 - `sync/interp.py`: `watch_at(phone_t, fit, t_watch, values)` gives any watch quantity at any phone time, with an uncertainty that grows with the sync error and with how fast the quantity changes.
@@ -65,3 +65,15 @@ python -m sync.run ../data/raw/<clip>.mov ../data/raw/<watch export> --distance-
 `--distance-m` (or `--geometry session.yaml`) takes the sound's travel time off each phone event, about 2.9 ms per metre. Without it the offset still includes that delay, and `sync.json` says so. The offset also includes the watch's own lag (its sensor filter and the knock's rise); the clap video check is how that is measured.
 
 The bench number for C3 comes from `python ../scripts/sync_report.py --distance-m <phone to where you clapped>` after the bench recording is in `data/raw/bench/`. It writes `data/processed/bench/sync.json` and `c3` in `docs/showcase/results.json`, and never writes results from MOCK input. The tests (`sync/tests/`) are synthetic: 30 ppm drift, 2 ms timing noise, missing and false events on both sides.
+
+## The bench: what do the watch and the phone really give? (Plan Prompt 2)
+
+```
+python ../scripts/bench_report.py ../data/raw/bench --distance-m 1.5 [--light-hz 100]
+```
+
+It reads every clip and Sensor Logger export in the folder and writes `docs/showcase/bench-report.md`, with its plots in `docs/showcase/img/bench-*.png`. It never writes into `data/`, and MOCK input makes the whole report MOCK. It ends with the yes or no lines: watch sample rate, whether the turn rate flat-tops in fast swings, original 240 fps, real-time 48 kHz sound, how well the claps line up, the GhostCapture check, the attitude lag and the shutter readout.
+
+- `wrist/watch_export.py`: reads a Sensor Logger export in the watch layout (one `WristMotion.csv`, or split `WatchAccelerometer` / `WatchGyroscope` / `WatchOrientation` files, columns with or without a `wristMotion_` prefix). Acceleration units come from the gravity columns' length (about 1 is g, about 9.8 is m/s²). `wrist.load.load_recording` reads the watch when an export holds both, unless `device="phone"`.
+- `wrist/stream_lag.py` (audit H4): how far the watch's attitude lags its turn rate, from the fast swings.
+- `capture/readout.py` (audit M10): the camera's rolling-shutter readout from a clip of a flickering light (`python -m capture.readout <clip> --light-hz 100`). `row_delay_s` turns a spot's height in the frame into its delay.

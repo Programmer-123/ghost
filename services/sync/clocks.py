@@ -13,7 +13,9 @@ that sound delay before it is fitted.
 2. Fine fit: pair each phone event with the nearest watch event under the current model,
    fit a robust line (Theil-Sen), drop pairs further from it than max(5 x MAD, 10 ms),
    then refit the kept pairs by least squares, twice. Short recordings (under 8 pairs or
-   60 s) fit the offset only and keep a given drift (0 ppm unless told), and say so.
+   60 s) fit the offset only and keep a given drift (0 ppm unless told), and say so. Claps
+   at both ends of a block also fit the drift: 3 or more matched events in each end quarter
+   of a span of 60 s or more pin both ends of the line (audit M11).
 3. The fit's residuals give rms_ms and worst_ms. Pairs dropped in step 2 are listed with
    their residuals, never hidden.
 """
@@ -34,6 +36,8 @@ KEEP_FLOOR_S = 0.010  # never drop a pair closer than one watch sample to the li
 MIN_PAIRS = 3
 MIN_DRIFT_PAIRS = 8
 MIN_DRIFT_SPAN_S = 60.0
+MIN_END_RUN = 3  # claps at both ends of a block: this many matched in each end quarter fits the drift (audit M11)
+END_SHARE = 0.25
 
 
 class SyncFitError(ValueError):
@@ -141,6 +145,19 @@ def pair_events(phone_t: np.ndarray, watch_t: np.ndarray, model: ClockFit | None
     return sorted(out)
 
 
+def ends_pinned(x: np.ndarray) -> bool:
+    """MIN_END_RUN or more events in each end quarter of a span of MIN_DRIFT_SPAN_S or more (claps at both ends)."""
+    x = np.asarray(x, float)
+    if x.size < 2 * MIN_END_RUN:
+        return False
+    span = float(np.ptp(x))
+    if span < MIN_DRIFT_SPAN_S:
+        return False
+    first = int((x <= x.min() + END_SHARE * span).sum())
+    last = int((x >= x.max() - END_SHARE * span).sum())
+    return first >= MIN_END_RUN and last >= MIN_END_RUN
+
+
 def _fit_line(x: np.ndarray, y: np.ndarray, fit_drift: bool, drift_ppm: float, drift_prior_unc_ppm: float,
               robust: bool) -> ClockFit:
     if fit_drift:
@@ -176,7 +193,7 @@ def fit_clocks(phone_t: list[float] | np.ndarray, watch_t: list[float] | np.ndar
     for robust in (True, False, False):
         x = np.array([p[i] for i, _, _ in kept])
         y = np.array([w[j] for _, j, _ in kept])
-        drift_ok = bool(x.size >= MIN_DRIFT_PAIRS and np.ptp(x) >= MIN_DRIFT_SPAN_S)
+        drift_ok = bool((x.size >= MIN_DRIFT_PAIRS and np.ptp(x) >= MIN_DRIFT_SPAN_S) or ends_pinned(x))
         use_drift = drift_ok if fit_drift is None else bool(fit_drift and x.size >= MIN_PAIRS + 1)
         model = _fit_line(x, y, use_drift, drift_ppm, drift_prior_unc_ppm, robust)
         res = model.residuals_s()
