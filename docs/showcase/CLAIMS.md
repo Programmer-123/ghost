@@ -2,15 +2,39 @@
 
 Six claims, each one a number a script prints into `docs/showcase/results.json`. Targets were set on 29 Nov 2026, before any showcase data existed. None of them is a result yet. A miss is reported as a miss.
 
+Every claim is about one player's self-fed forehand straight drives, on one court. The model never sees a rally ball (audit L2).
+
 ## C1 The ghost was right
 
-- Target: 20 blind trials on court on Wed 9 Dec. Predicted direction correct in 14 of 20 or more. Report the mean absolute error of the predicted change in cm and km/h.
-- Script: `scripts/trial_report.py` (Prompt 12), reading `data/processed/trials/predictions.jsonl`. Writes `c1` in `results.json`.
+- The test: 20 blind trials of self-fed straight drives on court on Wed 9 Dec. There are four each of late contact, early contact, open face, closed face and "play normally", in a random order the agent never sees. In each trial I hit 5 balls with the secret condition. The agent then names one fix and logs its prediction, or declines, and I hit 5 more.
+- Main result: named the injected fault. On a fault trial the agent is right when the fix it logs is one of that fault's fixes in the map written before the trials (`services/coach/trial_design.py`):
+  - late contact: `contact_forward`
+  - early contact: `contact_back`
+  - open face: `close_face`
+  - closed face: `open_face` or `firm_wrist`
+- Target: 8 or more of the 16 fault trials. Picking at random names the fault 1 time in 4, and reaches 8 of 16 only 2.7% of the time.
+- A decline on a fault trial counts as a miss, and so does a trial I played that has no answer. A trial gets one answer: its first prediction or decline in the trial log is the one scored, and the coach can't log a second.
+- On the retest I keep doing the injected fault and change only what the cue says. Then the measured change is the cue's effect, not my return to normal.
+- Reported beside the main result, never instead of it:
+  - Miss shrank: fault trials where the agent named a fix and my 5 retest balls missed by less on average than the 5 before. With the fault kept, a cue that does nothing manages this half the time, so the bar is 12 of 16. Declines count as misses.
+  - Error: the mean absolute error of the predicted change in miss distance, in cm. It sits next to the naive guess "the miss returns to my usual swing's average". Both guesses are written in the trial log before the retest, and the error is claimed only if it beats the naive guess. Speed is scored in km/h only if the model predicts it, and RULES predicts no change in speed.
+  - Play normally: declining is the right answer, and a fix offered there is a false alarm.
+- All trials come first. Results on compliant trials only (my retest swing moved toward the ghost) come second, because they are picked after the result is known.
+- All 20 trials are run unless time runs out. They are never stopped early because the count looks good. If fewer are run, the bar is the one in this table for the number of fault trials played: the fewest right answers chance reaches less than 5% of the time.
+
+| Fault trials played | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|---|---|---|---|---|---|---|---|---|---|
+| Named the fault (chance 1 in 4) | 5 | 5 | 6 | 6 | 7 | 7 | 7 | 8 | 8 |
+| Miss shrank (chance 1 in 2) | 7 | 8 | 9 | 9 | 10 | 10 | 11 | 12 | 12 |
+
+- If no learned model beats predict-the-average on the held-out day (C4) by Sun 6 Dec 21:30, the trials still run, on RULES, and C1 is labelled "RULES baseline". The video then leads with C2, C3 and C5 (audit H8). A learned fallback, such as the nearest of my own swings, replaces RULES only if it passes the same held-out test.
+- Changed on 2 Dec 2026, before any trial (audit C2). The old target was "predicted direction correct in 14 of 20". A coach that does nothing useful could pass it: every logged prediction says the miss will shrink, and the miss shrinks whenever I stop doing the fault. 14 of 20 also happens by luck 5.8% of the time.
+- Script: `scripts/trial_report.py`, with the rules in `services/coach/trial_score.py`. It checks the trial log's chain, reads the secret order and `data/processed/trials/predictions.jsonl`, counts every trial with balls in the hit table, and writes `c1` in `results.json`. Prompt 12 adds the scatter and the intervals.
 - Result: not measured yet
 
 ## C2 Measured, not assumed
 
-- Target: ball speed and wall point come from each hit's own sound and video. Sound and video flight times agree within one frame (4.2 ms at 240 fps). A taped cross on the front wall maps within 5 cm. Speed uncertainty under 5%.
+- Target: ball speed and wall point come from each self-fed straight drive's own sound and video. Sound and video flight times agree within one frame (4.2 ms at 240 fps). A taped cross on the front wall maps within 5 cm. Speed uncertainty under 5%.
 - Script: `services/acoustic` (`python -m acoustic.run`, Prompt 3) for flight time and speed, then the pilot report and `python -m measure.build` (Prompts 7 and 8) for the video check and wall mapping. Writes `c2` in `results.json`.
 - Result: not measured yet
 
@@ -22,7 +46,7 @@ Six claims, each one a number a script prints into `docs/showcase/results.json`.
 
 ## C4 It learned from my swings
 
-- Target: train on Sat 5 Dec, test on Sun 6 Dec. Beats predict-the-average and the hackathon's assumed physics on the held-out day. 80% ranges hold about 80% of real results.
+- Target: train on Saturday 5 Dec's self-fed straight drives, test on Sunday 6 Dec's. Beats predict-the-average and the hackathon's assumed physics on the held-out day. 80% ranges hold about 80% of real results.
 - Script: `services/model` with `scripts/model_report.py` (Prompt 10). Writes `c4` in `results.json`.
 - Result: not measured yet
 

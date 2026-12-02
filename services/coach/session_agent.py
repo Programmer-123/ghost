@@ -23,9 +23,9 @@ checked against the numbers this turn's tools returned, by size, unit and direct
 before it is shown, so an unchecked sentence never appears. After the first sentence that
 fails, nothing more from that pass is shown; at the end of the turn Claude is asked once to
 write its reply again with the offending numbers named. If the second reply fails too, the
-player sees an error instead of a reply. The
-cue line ("Cue: ...") is held back until the end and must be at most 12 words with no
-numbers, and it is only allowed when a prediction was logged in the same turn.
+player sees an error instead of a reply. The cue line ("Cue: ...") is held back until the end
+and must be at most 12 words with no numbers, and it is only allowed when a prediction was
+logged in the same turn.
 
 Every turn is recorded to public/agent-runs/<run_id>.json (no keys, no names) so the web
 page can replay it, labelled RECORDED.
@@ -33,7 +33,9 @@ page can replay it, labelled RECORDED.
 Each turn first reads the hit table again, so hits measured since the last turn (the retest
 balls) appear. In a blind trial (coach/tools.py) a message that holds a condition word is
 refused before Claude sees it, the trial named in a message (T05) becomes the conversation's
-one trial, and a tool that fails for an unexpected reason returns no error text to Claude.
+one trial, and a tool that fails for an unexpected reason returns no error text to Claude. A
+trial turn whose reply was shown after a fix search, with no prediction logged, writes a
+"decline" line to the trial log, so the decline counts in C1 (coach/trial_score.py).
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ import anthropic
 from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
+from coach import trial_log
 from coach.hits import REPO_ROOT, HitTableError
 from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
 from coach.tools import CONDITION_WORDS, CoachTools, ToolContext, ToolInputError, source_label
@@ -457,7 +460,7 @@ class SessionAgent:
             yield emit({"type": "done", "turn": turn_no, "ok": False, "seconds": round(self.clock() - start, 2),
                         "usage": {}, "tool_calls": 0, "retried": False, "caught_unsourced": [],
                         "first_draft_unsourced": [], "cue": None,
-                        "prediction_ids": [], "declined": None, "served_models": []})
+                        "prediction_ids": [], "declined": None, "decline_id": None, "served_models": []})
             self.turns.append({"turn": turn_no, "user": _redact(user_text), "events": recorded})
             if self.record:
                 self.save()
@@ -505,13 +508,23 @@ class SessionAgent:
                 self._rollback(history_at_start, last_before)
 
         searched = self.ctx.fix_search_this_turn is not None
+        declined = (ok and searched and not self.ctx.logged_this_turn) if searched else None
+        decline_id = None
+        if declined:  # a blind trial's decline goes into the trial log, where C1 counts it (audit C2)
+            try:
+                line = self.impl.log_decline()
+            except trial_log.TrialLogError as exc:
+                yield emit({"type": "error", "kind": "trial_log",
+                            "message": f"The decline was not written to the trial log: {exc}"})
+            else:
+                decline_id = None if line is None else line["id"]
         done = {
             "type": "done", "turn": turn_no, "ok": ok, "seconds": round(self.clock() - start, 2),
             "usage": stats["usage"], "tool_calls": stats["tool_calls"], "retried": retried,
             "caught_unsourced": list(dict.fromkeys(caught)), "first_draft_unsourced": first_draft,
             "cue": cue if ok else None,
             "prediction_ids": list(self.ctx.logged_this_turn),
-            "declined": (ok and searched and not self.ctx.logged_this_turn) if searched else None,
+            "declined": declined, "decline_id": decline_id,
             "served_models": stats["served_models"],
         }
         yield emit(done)

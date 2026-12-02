@@ -38,6 +38,9 @@ assert all(f in FIXES for fixes in FAULT_FIXES.values() for f in fixes), "every 
 
 FAULT_CONDITIONS: tuple[str, ...] = tuple(c for c in CONDITIONS if FAULT_FIXES[c])  # late, early, open, closed
 CHANCE_NAMED = 1 / len(FAULT_CONDITIONS)  # naming one of the four faults at random: 1 in 4
+# The naive guess C1's prediction error must beat (audit C2). log_prediction writes it into every prediction
+# line from the frozen baseline's usual miss, so it is fixed before the retest like the prediction itself.
+NAIVE_GUESS = "the miss returns to the usual swing's average"
 
 
 def named_fault(condition: str, fix: str | None) -> bool:
@@ -53,6 +56,6 @@ def condition_for_fix(fix: str) -> str | None:
 
 
 __all__ = [
-    "BASELINE_BALLS", "CHANCE_NAMED", "CONDITIONS", "FAULT_CONDITIONS", "FAULT_FIXES", "RETEST_BALLS", "TRIALS",
-    "TRIALS_PER_CONDITION", "condition_for_fix", "named_fault",
+    "BASELINE_BALLS", "CHANCE_NAMED", "CONDITIONS", "FAULT_CONDITIONS", "FAULT_FIXES", "NAIVE_GUESS", "RETEST_BALLS",
+    "TRIALS", "TRIALS_PER_CONDITION", "condition_for_fix", "named_fault",
 ]

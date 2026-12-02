@@ -13,6 +13,9 @@ against itself, because a trial session holds the injected faults.
   the noise that matters, and faulted blocks scatter more than Normal. Two 5-ball means differ by
   sqrt(1/5 + 1/5) = 0.63 times this spread from noise alone, so a PREDICTED gain whose low end is
   under twice that can't be seen in a 5-ball retest, and the coach declines.
+- Usual miss (audit C2): the mean miss over the Normal block(s). The blind trial's naive guess is
+  "the miss returns to the usual swing's average", and its error is the bar C1's prediction error
+  must beat (coach/trial_score.py).
 - Near swings (M7): a one-column fix can make a body position the player never played, because
   each block moves several columns at once. A changed swing is offered only when at least NEAR_K
   training drives lie within NEAR_RADIUS of it, the distance inside which 95% of training drives
@@ -89,6 +92,7 @@ class Baseline:
     near_scale: dict[str, float] = field(default_factory=dict)  # column -> spread used to scale it
     near_radius: float | None = None
     near_vectors: tuple[tuple[float | None, ...], ...] = ()  # each training drive's near_columns values
+    normal_miss_m: float | None = None  # mean miss over the Normal block(s): the blind trial's naive guess
 
     @property
     def label(self) -> str:
@@ -147,6 +151,7 @@ class Baseline:
             near_columns=tuple(d.get("near_columns", ())), near_scale={k: float(v) for k, v in d.get("near_scale", {}).items()},
             near_radius=d.get("near_radius"),
             near_vectors=tuple(tuple(None if x is None else float(x) for x in v) for v in d.get("near_vectors", ())),
+            normal_miss_m=None if d.get("normal_miss_m") is None else float(d["normal_miss_m"]),
         )
 
 
@@ -211,12 +216,14 @@ def build(rows: list[dict[str, Any]], *, player: str, sessions: Iterable[str], m
             normal[c] = {"median": statistics.median(vals), "sd": statistics.stdev(vals), "hits": float(len(vals))}
     miss_sd, blocks = pooled_within_block_sd(drives)
     normal_miss_sd, _ = pooled_within_block_sd(normal_rows)
+    normal_misses = _values(normal_rows, "miss_m")
+    normal_miss = statistics.mean(normal_misses) if len(normal_misses) >= MIN_NORMAL_HITS else None
     cols, scale, radius, vectors = _near(FEATURE_COLUMNS, drives)
     now = (clock or (lambda: datetime.now(timezone.utc)))()
     return Baseline(player=player, sessions=tuple(sessions), mock=mock, built=now.isoformat(timespec="seconds"),
                     drives=len(drives), own_ranges=own, normal=normal, miss_sd_m=miss_sd, miss_blocks=blocks,
                     normal_miss_sd_m=normal_miss_sd, near_columns=cols, near_scale=scale, near_radius=radius,
-                    near_vectors=vectors)
+                    near_vectors=vectors, normal_miss_m=normal_miss)
 
 
 def path_for(player: str, baselines_dir: Path = BASELINES_DIR) -> Path:
@@ -325,7 +332,8 @@ def main(argv: list[str] | None = None) -> int:
     b = build(rows, player=player, sessions=args.sessions, mock=False)
     path = save(b, args.out)
     spread = "unknown" if b.miss_sd_m is None else f"{100 * b.miss_sd_m:.0f} cm over {b.miss_blocks} blocks"
-    print(f"wrote {path}: {b.drives} clean drives, miss spread {spread}, "
+    usual = "unknown" if b.normal_miss_m is None else f"{100 * b.normal_miss_m:.0f} cm"
+    print(f"wrote {path}: {b.drives} clean drives, miss spread {spread}, usual miss {usual}, "
           f"{len(b.own_ranges)} own ranges, {len(b.normal)} Normal columns")
     return 0
 

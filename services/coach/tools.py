@@ -75,7 +75,7 @@ from coach.rules_fix import (
     FIX_COLUMNS, ROLL_CLOSES, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change,
     smallest_fix,
 )
-from coach.trial_design import RETEST_BALLS
+from coach.trial_design import NAIVE_GUESS, RETEST_BALLS
 
 TRIALS_DIR = REPO_ROOT / "data" / "processed" / "trials"
 PLAYERS_DIR = REPO_ROOT / "data" / "processed" / "players"
@@ -755,6 +755,7 @@ class CoachTools:
             raise ToolInputError(f"the hit table can't be used right now, so nothing was logged: {exc}") from None
         rows = self._rows(hit_ids)
         self._straight_only(rows)
+        self._one_decision_per_trial()
         hypothesis = self._check_text(hypothesis, "hypothesis", MAX_NOTE_CHARS)
         try:
             ch = change_for(fix, size)
@@ -800,6 +801,7 @@ class CoachTools:
             "last_hit_at_log": self._trial_rows()[-1]["hit_id"], "hits_in_table_at_log": len(self.t.rows),
             "speed_change_mps": None,
             "speed_note": "the RULES model changes aim or launch angle only; it predicts no change in speed",
+            "naive": self._naive(rows),
             "hypothesis": hypothesis, "model": pred["basis"],
         }
         try:
@@ -855,11 +857,14 @@ class CoachTools:
         asked = FIX_COLUMNS[pred["fix"]][1] * pred["size"]
         g = pred["gain_cm"]
         rg = pred.get("retest_gain_cm") or {"low": g["low"], "high": g["high"]}  # older lines: the model's range
+        naive = (pred.get("naive") or {}).get("gain_cm")
         verdict = {
             "direction_correct": (gain > 0) == (g["middle"] > 0),
             "inside_predicted_range": rg["low"] <= gain <= rg["high"],
             "inside_model_range": g["low"] <= gain <= g["high"],
             "change_made_share": None if made is None or asked == 0 else round(made / asked, 2),
+            # C1 claims the prediction's error only where it beats the naive guess (audit C2)
+            "beats_naive": None if naive is None else abs(g["middle"] - gain) < abs(naive - gain),
         }
         unit, cs = pred["size_unit"], change_sense(col)
 
@@ -883,6 +888,7 @@ class CoachTools:
             },
             "retest_hits": {"hit_ids": [r["hit_id"] for r in after], "picked_by": "code", "after_hit": anchor,
                             "note": anchor_note, "skipped_no_wall_point": skipped},
+            "naive": None if naive is None else {"gain": gain_q(naive), "note": NAIVE_GUESS},
             "verdict": verdict,
         }
         try:
@@ -893,10 +899,54 @@ class CoachTools:
                                     "retest_hit_ids": [r["hit_id"] for r in after], "picked_by": "code",
                                     "after_hit": anchor, "skipped_no_wall_point": skipped,
                                     "measured_gain_cm": round(gain, 1), "measured_gain_se_cm": round(se, 1),
+                                    "miss_before_m": round(statistics.mean(mb), 3),
+                                    "miss_after_m": round(statistics.mean(ma), 3),
                                     "change_made": None if made is None else round(made, 2), **verdict})
         except trial_log.TrialLogError as exc:
             raise ToolInputError(f"the trial log is broken, so the retest was not written: {exc}") from None
         return result
+
+    def log_decline(self) -> dict[str, Any] | None:
+        """In a blind trial, write a "decline" line for a finished turn that searched for a fix and logged
+        none, so the decline counts in C1 (a miss on a fault trial, audit C2) and the trial can't get a
+        prediction later. The agent loop calls it at the end of a turn whose reply was shown. Returns the
+        line, or None when nothing was written. Raises trial_log.TrialLogError when the log is broken."""
+        search = self.ctx.fix_search_this_turn
+        trial = self.ctx.trial_block
+        if not self.ctx.blind or trial is None or search is None or self.ctx.logged_this_turn:
+            return None
+        path = self.ctx.trials_dir / PREDICTIONS_FILE
+        if trial_log.decided(path, self.t.session, trial) is not None:
+            return None
+        rec = search.get("recommended")
+        return trial_log.append(path, {
+            "kind": "decline", "id": f"decline-{uuid.uuid4().hex[:10]}",
+            "time": self.ctx.clock().isoformat(timespec="seconds"), "session": self.t.session,
+            "player": self.t.player, "mock": self.t.mock, "basis": search.get("basis", RULES_BASIS), "trial": trial,
+            "hit_ids": list(search.get("hit_ids", [])), "code_recommended": None if rec is None else rec["fix"],
+            "why": "the code backed no change" if search.get("decline") else "Claude logged none of the changes",
+        })
+
+    def _one_decision_per_trial(self) -> None:
+        """A blind trial gets one decision (audit C2): its first prediction or decline is the one C1 scores."""
+        if not self.ctx.blind or self.ctx.trial_block is None:
+            return
+        first = trial_log.decided(self.ctx.trials_dir / PREDICTIONS_FILE, self.t.session, self.ctx.trial_block)
+        if first is not None:
+            raise ToolInputError(
+                f"not logged: trial {self.ctx.trial_block} already has its {first['kind']}, {first['id']} at "
+                f"{first['time']}. A trial gets one, and the first one is the one scored.")
+
+    def _naive(self, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """C1's naive guess for these balls (audit C2): the miss returns to the usual swing's average. None
+        when the baseline has no usual miss."""
+        usual = None if self.b is None else self.b.normal_miss_m
+        misses = [v for v in (finite(r.get("miss_m")) for r in rows) if v is not None]
+        if usual is None or not misses:
+            return None
+        before = statistics.mean(misses)
+        return {"miss_before_m": round(before, 3), "miss_after_m": round(usual, 3),
+                "gain_cm": round(100 * (before - usual), 1), "basis": NAIVE_GUESS, "label": self.b.label}
 
     def _retest_rows(self, pred: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str], str, str]:
         """The retest the code picks (audit H7): the next RETEST_BALLS drives with a measured wall point

@@ -1,4 +1,66 @@
 {
+ "c1": {
+  "claim": "C1",
+  "result": "not measured yet",
+  "why": "no trial order yet: scripts/blind_trial.py (Prompt 12) writes order.json before the trials",
+  "label": null,
+  "rules": "docs/showcase/CLAIMS.md (C1) and services/coach/trial_score.py, written before any trial",
+  "target": {
+   "named_fault": {
+    "bar": 8,
+    "of": 16,
+    "chance": 0.25,
+    "p_value_at_bar": 0.0271
+   },
+   "miss_shrank": {
+    "bar": 12,
+    "of": 16,
+    "chance": 0.5,
+    "p_value_at_bar": 0.0384
+   },
+   "bars_by_fault_trials_played": {
+    "named_fault": {
+     "1": null,
+     "2": null,
+     "3": 3,
+     "4": 4,
+     "5": 4,
+     "6": 4,
+     "7": 5,
+     "8": 5,
+     "9": 5,
+     "10": 6,
+     "11": 6,
+     "12": 7,
+     "13": 7,
+     "14": 7,
+     "15": 8,
+     "16": 8
+    },
+    "miss_shrank": {
+     "1": null,
+     "2": null,
+     "3": null,
+     "4": null,
+     "5": 5,
+     "6": 6,
+     "7": 7,
+     "8": 7,
+     "9": 8,
+     "10": 9,
+     "11": 9,
+     "12": 10,
+     "13": 10,
+     "14": 11,
+     "15": 12,
+     "16": 12
+    }
+   },
+   "rule": "the bar is the fewest right answers that chance reaches less than 5% of the time"
+  },
+  "trials_planned": 20,
+  "trials_played": 0
+ },
  "c5": {
   "claim": "C5 Claude runs the session",
   "target": "over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number, with the first-draft catch rate reported; no fix offered when no change is backed (no predicted gain a 5-ball retest could see)",
