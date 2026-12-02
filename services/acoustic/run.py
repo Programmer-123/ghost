@@ -28,7 +28,7 @@ from acoustic.onsets import dip_near, onsets
 
 
 # Event.info flags that keep a racket sound a hit but say it may not be a drive.
-HIT_FLAGS = (("possible_feed", "possible feed"), ("unconfirmed", "unconfirmed"), ("not_swinging", "not swinging"))
+HIT_FLAGS = (("possible_feed", "possible feed"), ("not_swinging", "not swinging"))
 
 
 def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = False,
@@ -96,7 +96,7 @@ def analyse(path: str | Path, geometry: Geometry | None = None, assumed: bool = 
             "hits_with_wall": sum(h.wall is not None for h in hits),
             "clean_hits": sum(r["clean"] for r in rows),
             "possible_feeds": sum(bool(e.info.get("possible_feed")) for e in events),
-            "unconfirmed": sum(bool(e.info.get("unconfirmed")) for e in events),
+            "not_fed": sum(bool(e.info.get("not_fed")) for e in events),
             "not_swinging": sum(bool(e.info.get("not_swinging")) for e in events),
         },
         "feeds": feed_log(events),
@@ -127,14 +127,15 @@ def format_table(result: dict) -> str:
         lines.append(f"{r['hit']:>4} {r['t_racket_s']:>10.4f} {wall:>10} {gap:>8} {fl:>10} {sp:>16}  {flag}".rstrip())
     if result["gap_ms_median"] is not None:
         lines.append(f"median racket-to-wall gap: {result['gap_ms_median']} ms")
-    lines.append(f"feed: {result.get('feed_type') or 'not given (judged like tap, never unconfirmed)'}")
+    lines.append(f"feed: {result.get('feed_type') or 'not given (judged like tap, nothing rejected as not fed)'}")
     if result.get("feeds"):
         n_feed = sum(r["label"] == "feed" for r in result["feeds"])
         n_maybe = sum(bool(r.get("possible_feed")) for r in result["feeds"])
-        n_unc = sum(bool(r.get("unconfirmed")) for r in result["feeds"])
-        lines.append(f"left out as feeds (the taps and bounces before a drive): {n_feed}; "
-                     f"kept but flagged as possible feeds: {n_maybe}; kept but unconfirmed: {n_unc} "
-                     f"(listed under feeds in the JSON)")
+        n_seq = sum(r.get("rule") == "feed sequence" and r["label"] in ("wall", "floor") for r in result["feeds"])
+        n_unfed = sum(bool(r.get("not_fed")) for r in result["feeds"])
+        lines.append(f"left out as feeds (the taps before a drive): {n_feed}; the fed ball's wall and floor "
+                     f"sounds: {n_seq}; left out as not fed (no wall sound, no feed or bounce before it): {n_unfed}; "
+                     f"kept but flagged as possible feeds: {n_maybe} (all listed under feeds in the JSON)")
     if geo and geo["label"] != "MEASURED":
         lines.append("Speeds use ASSUMED court positions, not tape-measured ones. They are not MEASURED.")
     return "\n".join(lines)

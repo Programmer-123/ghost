@@ -77,8 +77,11 @@ def main() -> None:
         return min(events, key=lambda e: abs(e["t"] - t))
 
     bounces = [event_near(t) for t in IMG_5341_FEED_BOUNCES_S]
+    bounce_floors = sum(e["label"] == "floor" and e.get("info", {}).get("rule") == "feed sequence" for e in bounces)
     bounce_feeds = sum(e["label"] == "feed" for e in bounces)
     bounce_flagged = sum(e["label"] == "racket" and bool(e.get("info", {}).get("possible_feed")) for e in bounces)
+    sequences = sum(e.get("info", {}).get("part") == "tap" and e.get("info", {}).get("rule") == "feed sequence" for e in events)
+    not_fed = [e for e in events if e.get("info", {}).get("not_fed")]
     lo_ms, hi_ms = (1000 * x for x in flight_window(ASSUMED))
 
     # 1. Ten real hits.
@@ -156,14 +159,19 @@ def main() -> None:
         "",
         "## IMG_5341: what counts as a hit",
         "",
-        f"Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). {len(IMG_5341_DRIVES_S)} are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed with taps: the ball bounced on the strings, a higher tap, a floor bounce, then the drive. An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.",
+        f"Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). {len(IMG_5341_DRIVES_S)} are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed the same way: a tap that sends the ball to the front wall, the ball on the front wall, its floor bounce, then the drive (aryan's description, and their marks on the first minute). An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.",
         "",
         f"Labelled with `feed: tap` and the same ASSUMED positions as the speeds below (racket-to-wall window {lo_ms:.0f} to {hi_ms:.0f} ms):",
         "",
         f"- {len(result['hits'])} racket sounds are kept as hits. {len(drives)} of the {len(IMG_5341_DRIVES_S)} drives are among them, and {sum(h['clean'] for h in drives)} of those carry no flag.",
-        f"- {len(clean_others)} hits with no flag are not drives ({others_s} s). On the video they are the ball being fetched or bounced by hand and the camera being handled at the start and the end. The sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.",
-        f"- {len(flagged)} hits are kept but flagged for a person or the watch: {result['counts']['possible_feeds']} possible feeds and {result['counts']['unconfirmed']} unconfirmed (no wall sound and no feed before them).",
-        f"- {len(feeds)} sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. Of the {len(IMG_5341_FEED_BOUNCES_S)} floor bounces just before a drive, {bounce_feeds} labelled feed and {bounce_flagged} flagged as possible feeds: none is a hit without a flag.",
+        f"- {len(clean_others)} hits with no flag are not drives ({others_s} s). On the video they are the ball being picked up or bounced by hand, and the camera being handled at the end. Each has a second sound like a wall sound, so the sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.",
+        f"- {len(not_fed)} sounds that sound like a hit are not hits, because nothing fed them: no wall sound came after them, and there was no feed or no bounce before them. In aryan's marks on the first minute these are the ball flicked off a wall to pick it up, the clap that starts the clip and an ankle click. Every one that the old labelling kept as a hit with no flag was checked on the video, and none is a drive.",
+    ] + ([f"- {len(flagged)} hits are kept but flagged for a person or the watch ({result['counts']['possible_feeds']} possible feeds)."]
+         if flagged else ["- No hit is left flagged for a person or the watch."]) + [
+        f"- {len(feeds)} sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. For {sequences} of the {len(IMG_5341_DRIVES_S)} drives all three sounds of the feed are found: the tap is the feed, and the fed ball's front wall and floor sounds are labelled wall and floor. "
+        + (f"All {len(bounces)} floor bounces just before a drive that were checked on the video are labelled as the fed ball's bounce."
+           if bounce_floors == len(bounces) else
+           f"Of the {len(bounces)} floor bounces just before a drive checked on the video, {bounce_floors} are labelled as the fed ball's bounce, {bounce_feeds} feed and {bounce_flagged} flagged as possible feeds: none is a hit{' without a flag' if bounce_flagged else ''}."),
         "",
         "## IMG_5341: the second sound",
         "",

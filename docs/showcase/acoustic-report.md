@@ -18,14 +18,15 @@ Synthetic hits with a 0.3 ms attack, a reverberant tail and background noise: ev
 
 ## IMG_5341: what counts as a hit
 
-Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). 47 are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed with taps: the ball bounced on the strings, a higher tap, a floor bounce, then the drive. An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.
+Every sound the labelling called a racket hit was checked on the video (2 Dec 2026). 47 are drives: a full swing that hits the ball, about every 7 s from 11 s to 376 s (the list is in `services/acoustic/clip_truth.py`). Each one is fed the same way: a tap that sends the ball to the front wall, the ball on the front wall, its floor bounce, then the drive (aryan's description, and their marks on the first minute). An earlier list of 19 loud hits held only some of these drives, and its 166.9 s is the floor bounce before the drive at 167.3 s.
 
 Labelled with `feed: tap` and the same ASSUMED positions as the speeds below (racket-to-wall window 72 to 319 ms):
 
-- 90 racket sounds are kept as hits. 47 of the 47 drives are among them, and 47 of those carry no flag.
-- 10 hits with no flag are not drives (5.7, 124.6, 178.2, 230.6, 238.6, 243.3, 309.6, 372.0, 383.1, 554.3 s). On the video they are the ball being fetched or bounced by hand and the camera being handled at the start and the end. The sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.
-- 33 hits are kept but flagged for a person or the watch: 16 possible feeds and 17 unconfirmed (no wall sound and no feed before them).
-- 146 sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. Of the 10 floor bounces just before a drive, 1 labelled feed and 9 flagged as possible feeds: none is a hit without a flag.
+- 54 racket sounds are kept as hits. 47 of the 47 drives are among them, and 47 of those carry no flag.
+- 7 hits with no flag are not drives (124.6, 178.2, 238.6, 243.3, 309.6, 372.0, 554.3 s). On the video they are the ball being picked up or bounced by hand, and the camera being handled at the end. Each has a second sound like a wall sound, so the sound can't tell them from a drive; the watch can (the arm isn't swinging), and so can the video.
+- 26 sounds that sound like a hit are not hits, because nothing fed them: no wall sound came after them, and there was no feed or no bounce before them. In aryan's marks on the first minute these are the ball flicked off a wall to pick it up, the clap that starts the clip and an ankle click. Every one that the old labelling kept as a hit with no flag was checked on the video, and none is a drive.
+- No hit is left flagged for a person or the watch.
+- 59 sounds are feeds, left out of the hits and logged with the numbers behind each one. None of them is a drive. For 47 of the 47 drives all three sounds of the feed are found: the tap is the feed, and the fed ball's front wall and floor sounds are labelled wall and floor. All 10 floor bounces just before a drive that were checked on the video are labelled as the fed ball's bounce.
 
 ## IMG_5341: the second sound
 

@@ -18,8 +18,8 @@ With the watch (impact times already on the phone clock, see services/sync), an 
 within 20 ms of a watch impact is a racket hit. That is the reliable signal, and the
 basis says "watch".
 
-Feeds: before a drive the player taps the ball up or drops it, and the fed ball bounces
-before the drive. Those sounds are labelled "feed" and never become hits. session.yaml
+Feeds: before a drive the player taps the ball to the front wall or drops it, and the fed
+ball bounces before the drive. The feed is labelled "feed" and never becomes a hit. session.yaml
 says which feed a session uses (feed: tap, drop or none; see feed_type in
 acoustic/geometry.py). With "none" (continuous drives, shadow swings) no sound is ever a
 feed, though the watch can still say a sound had no swing. Otherwise a feed is only ever
@@ -49,9 +49,24 @@ all, is never touched:
   watch) to decide. In a drop-feed session that short case is the drop's bounce and
   becomes a feed. A drive's own bounce or back-wall crash could be louder than the
   drive, which is why it is a flag and not a drop.
-- In a tap or drop session, from the sound alone, a racket sound with no wall sound and
-  no feed in the 2.5 s before it is flagged "unconfirmed". A fed drive has its feed
-  before it; the ball handling between drives (fetching the ball, catching it) does not.
+- A tapped feed makes three sounds before the drive: the tap on the strings, the fed ball
+  on the front wall, and its floor bounce (aryan's marks on IMG_5341, 2 Dec 2026). In a tap
+  session, or when the feed is not given, the tap stays "feed" and the other two become
+  "wall" and "floor", found by their timing: the bounce 0.25 to 0.8 s before the drive, the
+  wall sound 0.55 to 1.15 s before the bounce, the tap 0.3 to 0.9 s before the wall sound
+  (0.34 to 0.70, 0.64 to 0.96 and 0.43 to 0.72 s on all 47 IMG_5341 drives). That includes
+  a bounce loud enough to be flagged a possible feed. Nothing is relabelled unless all three
+  are found. Another "feed" between the tap and the drive becomes "unknown".
+- In a tap or drop session, from the sound alone, a racket sound with no wall sound is a
+  drive only when it was fed: a feed in the 2.5 s before it, and after a tap a separate
+  sound 0.25 to 0.8 s before it (the bounce; after a drop the feed is the bounce). Otherwise
+  it becomes "unknown", flagged "not_fed", and is listed with the feeds. On IMG_5341 those
+  are the ball flicked off a wall to pick it up, the clap that starts the clip and an ankle
+  click (aryan's marks). A feed whose drive was not fed becomes "unknown" too. A racket
+  sound with its wall sound is left alone: when the player keeps driving the ball back off
+  the front wall (IMG_2108, IMG_5342), the drives after the first have no feed. The limit:
+  a soft drive with no wall sound whose feed is too faint to hear reads as not fed, and
+  only the watch keeps it.
 Each feed and flag carries the numbers behind the decision in Event.info, so thresholds
 can be checked against real recordings.
 
@@ -84,10 +99,12 @@ FEED_QUIETER_DB = 6.0  # sound only: a feed is at least this much quieter than t
 FEED_MAX_TURN_DPS = 360.0  # with the watch: slower than a swing (wrist.sync.MIN_SWING_DPS)
 FEED_BOUNCE_S = (0.25, 0.80)  # the fed ball's floor bounce before the drive (0.34 to 0.55 s on IMG_5341)
 FEED_BOUNCE_MAX_DROP_DB = 3.0  # ...with the drive after it at most this much quieter
+FEED_WALL_TO_FLOOR_S = (0.55, 1.15)  # a tapped feed: its front wall sound before its bounce (0.64 to 0.96 s on IMG_5341)
+FEED_TAP_TO_WALL_S = (0.30, 0.90)  # ...and the tap before that wall sound (0.43 to 0.72 s)
 DROP_BOUNCE_S = (0.10, 0.80)  # a dropped ball bounces this long before contact
 BOUNCE_MIN_RISE_DB = 10.0  # a "wall" this much louder than its racket sound may be the drive itself
 DROP_BOUNCE_MIN_RISE_DB = 6.0  # ...in a drop-feed session, where a bounce comes before every drive
-UNCONFIRMED_LOOKBACK_S = 2.5  # tap or drop session: a drive has a feed within this long before it
+FEED_LOOKBACK_S = 2.5  # tap or drop session: a drive has a feed within this long before it
 FEED_TYPES = ("tap", "drop", "none")
 
 LABELS = ("racket", "wall", "floor", "clap", "feed", "unknown")
@@ -189,13 +206,13 @@ def _search_missing_walls(events: list[Event], audio, window: tuple[float, float
 
 def _find_floors(events: list[Event]) -> None:
     for i, e in enumerate(events):
-        if e.label != "wall":
+        if e.label != "wall" or e.info.get("rule") == "feed sequence":
             continue
         for f in events[i + 1 :]:
             gap = f.t - e.t
             if gap > FLOOR_WINDOW_S[1]:
                 break
-            if gap < FLOOR_WINDOW_S[0] or f.label != "unknown":
+            if gap < FLOOR_WINDOW_S[0] or f.label != "unknown" or f.info:  # info: already decided (not fed, ...)
                 continue
             if f.onset.level_db <= e.onset.level_db - FLOOR_MIN_LEVEL_DROP_DB:
                 f.label, f.basis, f.partner = "floor", f"guess: quieter sound {1000 * gap:.0f} ms after the wall", e
@@ -369,18 +386,84 @@ def _mark_feeds(events: list[Event], watch_turn_dps: Callable[[float], float | N
             e.info = info | {"rule": "sound (possible feed)", "possible_feed": True}
 
 
-def _flag_unconfirmed(events: list[Event], feed: str | None) -> None:
-    """Tap or drop session, sound only: a racket sound with no wall sound and no feed before it is not confirmed."""
+def _mark_feed_sequences(events: list[Event], feed: str | None) -> None:
+    """A tapped feed's three sounds: the tap stays "feed", the fed ball's wall and floor sounds get their own labels."""
+    if feed not in ("tap", None):
+        return
+    drives = [e for e in events if e.label == "racket"
+              and not e.info.get("possible_feed") and not e.info.get("not_swinging")]
+    used: set[int] = set()
+
+    def found(window: tuple[float, float], ref: float, unknown_too: bool) -> list[Event]:
+        near = [e for e in events if id(e) not in used and window[0] <= ref - e.t <= window[1]]
+        out = [e for e in near if not e.basis.startswith("watch")
+               and (e.label == "feed" or (e.label == "racket" and e.info.get("possible_feed")))]
+        if not out and unknown_too:  # a faint tap or bounce that only passed the onset detector
+            out = [e for e in near if e.label == "unknown" and not e.info]
+        return out
+
+    for d in drives:
+        bounces = found(FEED_BOUNCE_S, d.t, unknown_too=True)
+        if not bounces:
+            continue
+        floor = bounces[-1]
+        walls = found(FEED_WALL_TO_FLOOR_S, floor.t, unknown_too=False)
+        if not walls:
+            continue
+        wall = max(walls, key=lambda e: e.onset.level_db)
+        taps = found(FEED_TAP_TO_WALL_S, wall.t, unknown_too=True)
+        if not taps:
+            continue
+        tap = max(taps, key=lambda e: e.onset.level_db)
+        drive_s = round(d.t, 5)
+        tap.label, tap.partner = "feed", None
+        tap.basis = f"feed: the tap to the front wall, {d.t - tap.t:.2f} s before a drive"
+        tap.info = {"rule": "feed sequence", "part": "tap", "drive_s": drive_s, "lead_s": round(d.t - tap.t, 3),
+                    "quieter_by_db": round(d.onset.level_db - tap.onset.level_db, 1),
+                    "turn_dps": tap.info.get("turn_dps")}
+        wall.label, wall.partner = "wall", None
+        wall.basis = f"the fed ball on the front wall, {wall.t - tap.t:.2f} s after the feed"
+        wall.info = {"rule": "feed sequence", "part": "wall", "drive_s": drive_s, "lead_s": round(d.t - wall.t, 3)}
+        floor.label, floor.partner = "floor", None
+        floor.basis = f"the fed ball's bounce, {d.t - floor.t:.2f} s before the drive"
+        floor.info = {"rule": "feed sequence", "part": "floor", "drive_s": drive_s, "lead_s": round(d.t - floor.t, 3)}
+        used.update(id(x) for x in (tap, wall, floor))
+        for e in events:
+            if tap.t < e.t < d.t and e.label == "feed" and id(e) not in used:
+                e.label = "unknown"
+                e.basis = f"between a feed and its drive: not the tap, the wall sound or the bounce"
+                e.info = {"rule": "feed sequence", "part": "other", "drive_s": drive_s}
+
+
+def _reject_unfed(events: list[Event], feed: str | None) -> None:
+    """Tap or drop session, sound only: a racket sound with no wall sound is a drive only when it was fed."""
     if feed not in ("tap", "drop"):
         return
-    fed = [e.t for e in events if e.label == "feed" or (e.label == "racket" and e.info.get("possible_feed"))]
+    feeds = [e for e in events if e.label == "feed" or (e.label == "racket" and e.info.get("possible_feed"))]
+    sequenced = {e.info["drive_s"] for e in events if e.info.get("rule") == "feed sequence" and e.info.get("part") == "tap"}
+    bounce = DROP_BOUNCE_S if feed == "drop" else FEED_BOUNCE_S
+    gone: set[float] = set()
     for e in events:
-        if e.label != "racket" or e.partner is not None or e.info.get("possible_feed") or e.basis.startswith("watch"):
+        if e.label != "racket" or e.partner is not None or e.basis.startswith("watch") or round(e.t, 5) in sequenced:
             continue
-        if any(DROP_BOUNCE_S[0] <= e.t - t <= UNCONFIRMED_LOOKBACK_S for t in fed):
+        before = [f for f in feeds if f is not e and DROP_BOUNCE_S[0] <= e.t - f.t <= FEED_LOOKBACK_S]
+        # The fed ball bounces just before the drive: after a tap that is a sound of its own, after a
+        # drop the bounce is the feed itself.
+        bounced = any(x is not e and bounce[0] <= e.t - x.t <= bounce[1]
+                      and (feed == "drop" or any(f.t < x.t for f in before)) for x in events)
+        if before and bounced:
             continue
-        e.basis += "; unconfirmed: no wall sound and no feed before it"
-        e.info = e.info | {"rule": e.info.get("rule", "sound"), "unconfirmed": True}
+        missing = "bounce" if before else "feed"
+        e.label = "unknown"
+        e.basis += (f"; not a hit: no wall sound and no {'bounce just before it' if before else 'feed in the 2.5 s before it'}"
+                    " (a pickup off the wall, a clap or another sound)")
+        e.info = e.info | {"rule": e.info.get("rule", "sound"), "not_fed": True, "missing": missing, "possible_feed": False}
+        gone.add(round(e.t, 5))
+    for e in events:
+        if e.label == "feed" and e.info.get("drive_s") in gone:
+            e.label = "unknown"
+            e.basis += "; the sound after it was not a hit"
+            e.info = e.info | {"orphan": True}
 
 
 def _clear_possible_feeds(events: list[Event], tol_s: float = 0.030) -> None:
@@ -419,7 +502,7 @@ def label_events(
     where the watch has no data (sync.interp.turn_dps_at). It decides feeds when given.
     feed: how the ball reached the player, from session.yaml (geometry.feed_type): "tap",
     "drop" or "none". None when nobody said, which judges feeds like "tap" but never
-    flags a hit "unconfirmed".
+    rejects a hit as not fed.
     """
     if feed is not None and feed not in FEED_TYPES:
         raise ValueError(f"feed must be one of {', '.join(FEED_TYPES)} (or None), not {feed!r}")
@@ -440,11 +523,12 @@ def label_events(
     # Feeds before the targeted wall search: its lower threshold must not hand a feed a wall.
     _split_feed_pairs(events, watch_turn_dps, feed)
     _mark_feeds(events, watch_turn_dps, racket_min_score_db, feed)
+    _mark_feed_sequences(events, feed)
     if audio is not None:
         events = sorted(events + _search_missing_walls(events, audio, window), key=lambda e: e.t)
         _clear_possible_feeds(events)
     if watch_turn_dps is None:
-        _flag_unconfirmed(events, feed)
+        _reject_unfed(events, feed)
     _find_floors(events)
     for e in events:
         if e.label == "racket" and e.partner is None:
@@ -486,11 +570,12 @@ __all__ = ["Event", "FEED_TYPES", "Hit", "LABELS", "flight_window", "label_event
 
 
 def feed_log(events: list[Event]) -> list[dict]:
-    """One row per feed, bounce before contact, possible feed, unconfirmed hit and sound the watch says had no swing."""
+    """One row per feed and the fed ball's other sounds, bounce before contact, possible feed, sound that was
+    not fed, and sound the watch says had no swing."""
     rows = []
     for e in events:
-        if e.label == "feed" or any(e.info.get(k) for k in ("possible_feed", "not_swinging", "unconfirmed")) \
-                or e.info.get("rule") == "bounce before contact":
+        if e.label == "feed" or any(e.info.get(k) for k in ("possible_feed", "not_swinging", "not_fed", "orphan")) \
+                or e.info.get("rule") in ("bounce before contact", "feed sequence"):
             rows.append({"t_s": round(e.t, 5), "label": e.label, "level_db": round(e.onset.level_db, 1),
                          "score_db": round(e.onset.score_db, 1), **e.info})
     return rows

@@ -1,4 +1,5 @@
-"""Feeds: the taps and bounces before a drive are labelled "feed" and never become hits. MOCK audio only."""
+"""Feeds: the sounds before a drive are never hits. The tap that feeds the ball is labelled "feed", and the fed ball's
+front wall and floor sounds "wall" and "floor". MOCK audio only."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from acoustic.tests.test_run import _write_wav
 
 DRIVES = [3.0, 7.5, 12.0, 16.4, 21.0, 25.6, 30.1, 34.8]
 FED = {0, 1, 3, 4, 6}  # drives 3, 6 and 8 have no feed: a feed is never assumed
-RUN_UP = [(-1.90, 0.04), (-1.40, 0.08), (-0.55, 0.16)]  # (seconds before the drive, level): tap, bounce, bounce
+RUN_UP = [(-1.90, 0.04), (-1.40, 0.08), (-0.55, 0.16)]  # (s before the drive, level): the tap, the fed ball's wall, its bounce
 
 
 def session(extra: list[tuple[float, float]] = ()) -> tuple[object, list[float]]:
@@ -43,14 +44,28 @@ def test_run_up_sounds_are_feeds_and_every_drive_stays_a_hit() -> None:
     hits = hits_from_events(events)
     assert [round(h.racket.t, 1) for h in hits] == [round(d, 1) for d in DRIVES]
     assert all(h.wall is not None for h in hits)
-    for t in run_up:
+    for t, label in zip(run_up, ["feed", "wall", "floor"] * len(FED)):
         e = near(events, t)
-        assert abs(e.t - t) < 0.01 and e.label in ("feed", "unknown"), (t, e.label, e.basis)
+        assert abs(e.t - t) < 0.01 and e.label == label and e.info["rule"] == "feed sequence", (t, e.label, e.basis)
     feeds = [r for r in feed_log(events) if r["label"] == "feed"]
-    assert len(feeds) >= 12  # the quietest taps may not even pass as racket-like sounds
+    assert len(feeds) == len(FED)  # one tap per fed drive
     for r in feeds:
-        assert r["rule"] == "sound" and r["quieter_by_db"] >= 6.0 and 0.3 <= r["lead_s"] <= 2.5
+        assert r["part"] == "tap" and r["quieter_by_db"] >= 6.0 and 1.5 <= r["lead_s"] <= 2.5
         assert any(abs(r["drive_s"] - d) < 0.01 for d in DRIVES)
+
+
+def test_a_feed_without_all_three_sounds_is_still_a_feed() -> None:
+    """Two sounds before each drive (a toss and a bounce): no tapped feed to find, so both are feeds by their loudness."""
+    times, levels = [], []
+    for d in (3.0, 9.0):
+        times += [d - 1.40, d - 0.55, d, d + 0.12]
+        levels += [0.08, 0.16, 0.4, 0.3]
+    audio = court_audio(times, levels, duration_s=11.0, seed=8)
+    events = label_events(onsets(audio), audio=audio)
+    assert [round(h.racket.t, 1) for h in hits_from_events(events)] == [3.0, 9.0]
+    for t in (1.6, 2.45, 7.6, 8.45):
+        e = near(events, t)
+        assert e.label == "feed" and e.info["rule"] == "sound" and e.info["quieter_by_db"] >= 6.0, (t, e.label, e.basis)
 
 
 def test_a_drive_with_a_louder_sound_after_it_is_kept_and_flagged() -> None:
@@ -94,9 +109,9 @@ def test_the_acoustic_report_lists_the_feeds(tmp_path) -> None:
     path = tmp_path / "fed.wav"
     _write_wav(path, audio.samples / np.abs(audio.samples).max() * 0.9, audio.rate)
     result = analyse(path)
-    assert result["counts"]["feed"] >= 12 and len(result["hits"]) == len(DRIVES)
-    assert all(r["label"] == "feed" or r.get("possible_feed") for r in result["feeds"])
-    assert any(e.get("info", {}).get("rule") == "sound" for e in result["events"])
+    assert result["counts"]["feed"] == len(FED) and len(result["hits"]) == len(DRIVES)
+    assert all(r["label"] == "feed" or r.get("possible_feed") or r.get("rule") == "feed sequence" for r in result["feeds"])
+    assert sum(r.get("part") in ("wall", "floor") for r in result["feeds"]) == 2 * len(FED)
 
 
 def test_with_the_watch_a_feed_needs_a_swing_after_it() -> None:

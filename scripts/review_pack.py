@@ -34,11 +34,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services"))
 
 from acoustic.audio import SlowedAudioError  # noqa: E402
+from acoustic.clip_truth import IMG_5341_FEED  # noqa: E402
 from acoustic.run import analyse  # noqa: E402
 
 AUDIO = ROOT / "data" / "raw" / "audio"
 OUT = ROOT / "data" / "processed" / "review"
 VIDEO_SUFFIXES = (".mov", ".mp4", ".m4v")
+# How the ball was fed in each clip (acoustic.geometry.feed_type). IMG_5341's comes from its
+# video and aryan's marks (a tap to the front wall before every drive); the drives checked on
+# IMG_2108's video are dropped and bounced. Every other clip gets --feed (tap unless told otherwise).
+FEEDS = {"IMG_5341": IMG_5341_FEED, "IMG_2108": "drop"}
 # Clips the sound check lets through but whose sound is not real time (checked by eye on the video).
 NOT_REAL_TIME = {
     "IMG_2110": ("a 4x slow-motion export (a 30 fps render of a 120 fps clip). Its sound passes the slowed-sound "
@@ -107,10 +112,13 @@ def mmss(t: float) -> str:
 
 
 def shown(event: dict[str, Any]) -> str:
-    """The label the page shows: hit, maybe (a hit that might be a feed), feed, wall, floor, clap or other."""
+    """The label the page shows: hit, maybe (a hit that might be a feed), notfed (sounded like a hit, but nothing
+    fed it), feed, wall, floor, clap or other."""
     info = event.get("info") or {}
     if event["label"] == "racket":
         return "maybe" if info.get("possible_feed") or info.get("not_swinging") else "hit"
+    if event["label"] == "unknown" and info.get("not_fed"):
+        return "notfed"
     return {"unknown": "other"}.get(event["label"], event["label"])
 
 
@@ -122,6 +130,12 @@ def numbers(event: dict[str, Any], partner: dict[str, Any] | None) -> str:
         return (f"{info['lead_s']:.2f} s before the hit at {mmss(info['drive_s'])}, "
                 f"{info['quieter_by_db']:.0f} dB quieter" + (f", arm turning {info['turn_dps']:.0f} deg/s"
                                                               if info.get("turn_dps") is not None else ""))
+    if kind == "notfed":
+        return "no wall sound, and no " + ("bounce just before it" if info.get("missing") == "bounce"
+                                           else "feed in the 2.5 s before it")
+    if kind in ("wall", "floor") and info.get("rule") == "feed sequence":
+        what = "the fed ball on the front wall" if kind == "wall" else "the fed ball's bounce"
+        return f"{what}, {info['lead_s']:.2f} s before the hit at {mmss(info['drive_s'])}"
     if kind == "maybe" and info.get("not_swinging"):
         return f"the watch says the arm was turning only {info['turn_dps']:.0f} deg/s"
     if kind == "maybe":
@@ -177,8 +191,9 @@ def write_csv(path: Path, result: dict[str, Any]) -> None:
 def clip_entry(stem: str, result: dict[str, Any], video: str | None, info: dict[str, Any]) -> dict[str, Any]:
     counts = result["counts"]
     return {"id": stem, "video": video, "device": info.get("device"), "fps": info.get("fps"),
-            "duration_s": result["duration_s"], "filmed": info.get("filmed"),
-            "counts": {k: counts.get(k, 0) for k in ("racket", "feed", "possible_feeds", "wall", "floor", "unknown")},
+            "duration_s": result["duration_s"], "filmed": info.get("filmed"), "feed_type": result.get("feed_type"),
+            "counts": {k: counts.get(k, 0)
+                       for k in ("racket", "feed", "possible_feeds", "not_fed", "wall", "floor", "unknown")},
             "events": page_events(result)}
 
 
@@ -195,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clips", nargs="*", help="clip names (default: every .wav in --audio)")
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--no-video", action="store_true", help="page and CSVs only, no video copies")
+    ap.add_argument("--feed", choices=("tap", "drop", "none"), default="tap",
+                    help="how the ball was fed, for clips not in FEEDS (default tap)")
     args = ap.parse_args(argv)
 
     wavs = sorted(args.audio.glob("*.wav")) if args.audio.is_dir() else []
@@ -213,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{stem}: skipped, {NOT_REAL_TIME[stem]}")
             continue
         try:
-            result = analyse(wav)
+            result = analyse(wav, feed=FEEDS.get(stem, args.feed))
         except SlowedAudioError as exc:
             db = re.search(r"\((-?\d+(?:\.\d+)?) dB", str(exc))
             skipped.append({"id": stem, "group": "slowed-down slow-motion exports",
@@ -238,7 +255,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{stem}: no original video found" + (f" in {videos}" if videos else " (pass --videos)"))
         clips.append(clip_entry(stem, result, rel, info))
         c = result["counts"]
-        print(f"{stem}: {c['racket']} hits ({c['possible_feeds']} maybe feeds), {c['feed']} feeds, {c['wall']} walls")
+        print(f"{stem} (feed: {result['feed_type']}): {c['racket']} hits ({c['possible_feeds']} maybe feeds), "
+              f"{c['feed']} feeds, {c['not_fed']} not hits (nothing fed them), {c['wall']} walls")
     args.out.mkdir(parents=True, exist_ok=True)
     made_at = datetime.now().strftime("%d %b %Y %H:%M")
     page = args.out / "index.html"
@@ -256,7 +274,7 @@ PAGE = r"""<!doctype html>
 <style>
 :root {
   --bg: #0f1012; --panel: #17181b; --panel2: #1e2024; --line: #2a2d33; --text: #ececee; --muted: #a2a5ad; --dim: #6f737c;
-  --hit: #FF8A3D; --maybe: #F5C542; --feed: #7AA2FF; --wall: #E6E6E6; --floor: #A6A6A6; --clap: #C79BFF; --other: #7C7F88;
+  --hit: #FF8A3D; --maybe: #F5C542; --notfed: #E58FB0; --feed: #7AA2FF; --wall: #E6E6E6; --floor: #A6A6A6; --clap: #C79BFF; --other: #7C7F88;
   --ok: #4ADE80; --bad: #F87171; --focus: #FFD27A;
 }
 * { box-sizing: border-box; }
@@ -336,14 +354,17 @@ dialog textarea { width: 100%; height: 260px; background: #111214; color: var(--
 </header>
 <details class="help" id="help" open>
   <summary>What to check (about 20 minutes)</summary>
+  <p>The labels changed after your marks on the first minute of IMG_5341 (2 Dec). That minute now matches your marks exactly, so start that clip at 1:00.</p>
   <ol>
-    <li>Pick <b>IMG_5341</b> and play from the start with the sound on. Each real drive should get an orange <b>HIT</b> as the racket meets the ball. If a drive gets no orange label, press <kbd>M</kbd> right then to mark a missed hit.</li>
-    <li>Your little tap-ups before a drive should show as blue <b>FEED</b>, never as orange HIT. If a real drive shows as FEED, mark it wrong and pick "a hit".</li>
-    <li>If an orange HIT sits on something that isn't you hitting the ball (the front wall, the floor, the back wall, a footstep), mark it wrong and say what it was.</li>
-    <li>Yellow <b>HIT?</b> labels are the ones the sound alone couldn't decide. Say which they are: a hit or a feed.</li>
+    <li>Pick <b>IMG_5341</b> and play from 1:00 with the sound on. Each real drive should get an orange <b>HIT</b> as the racket meets the ball. If a drive gets no orange label, press <kbd>M</kbd> right then to mark a missed hit.</li>
+    <li>Only the tap that feeds the ball is blue <b>FEED</b> now. The fed ball on the front wall and then on the floor are <b>WALL</b> and <b>FLOOR</b>, hidden at first: turn them on above the list to check them. If a real drive shows as FEED, mark it wrong and pick "a hit".</li>
+    <li>Pink <b>NOT A HIT</b> sounded like a hit, but no wall sound came after it and nothing fed the ball before it, so it is left out of the hits (picking the ball up off a wall, the clap at the start). If one is really a drive, mark it wrong and pick "a hit".</li>
+    <li>If an orange HIT sits on something that isn't you hitting the ball (the front wall, the floor, the back wall, a footstep, picking the ball up), mark it wrong and say what it was.</li>
+    <li>Yellow <b>HIT?</b> labels are the ones the sound alone couldn't decide. Say which they are: a drive, a feed, or something else such as fetching the ball or handling the camera.</li>
     <li>Then a minute or two of each other clip. Walls, floors and other sounds are hidden at first; turn them on above the list if you want to check those too.</li>
     <li>Click <b>Download my marks</b> (it saves a CSV, usually to Downloads) and tell me in the thread, or click <b>Copy a summary</b> and paste it there.</li>
   </ol>
+  <p id="oldMarks" hidden>The marks you made on the earlier page are still saved in this browser. <button id="oldDownload" type="button">Download the earlier marks</button></p>
   <p>Not in this check: forehand or backhand (sound can't tell; the watch will) and shadow swings (no ball, so no ball sounds for these rules to act on). Your marks stay in this browser until you download them.</p>
   <div class="legend" id="legend"></div>
 </details>
@@ -382,19 +403,21 @@ dialog textarea { width: 100%; height: 260px; background: #111214; color: var(--
   const KINDS = {
     hit:   {name: "HIT",   color: "var(--hit)",   hex: "#FF8A3D", desc: "counted as a hit"},
     maybe: {name: "HIT?",  color: "var(--maybe)", hex: "#F5C542", desc: "counted as a hit, might be a feed"},
-    feed:  {name: "FEED",  color: "var(--feed)",  hex: "#7AA2FF", desc: "a tap-up or a fed ball's bounce, kept out of the hits"},
-    wall:  {name: "WALL",  color: "var(--wall)",  hex: "#E6E6E6", desc: "the ball reaching the front wall"},
-    floor: {name: "FLOOR", color: "var(--floor)", hex: "#A6A6A6", desc: "the ball on the floor"},
+    notfed: {name: "NOT A HIT", color: "var(--notfed)", hex: "#E58FB0", desc: "sounded like a hit, but nothing fed the ball and no wall sound came after it: left out"},
+    feed:  {name: "FEED",  color: "var(--feed)",  hex: "#7AA2FF", desc: "the tap that feeds the ball before a drive, kept out of the hits"},
+    wall:  {name: "WALL",  color: "var(--wall)",  hex: "#E6E6E6", desc: "the ball on the front wall, after a hit or a feed"},
+    floor: {name: "FLOOR", color: "var(--floor)", hex: "#A6A6A6", desc: "the ball on the floor, such as a fed ball's bounce"},
     clap:  {name: "CLAP",  color: "var(--clap)",  hex: "#C79BFF", desc: "a clap"},
     other: {name: "OTHER", color: "var(--other)", hex: "#7C7F88", desc: "a sharp sound not used"},
   };
   const REALLY = [["", "It is really..."], ["hit", "a hit"], ["feed", "a feed tap"], ["wall", "the front wall"], ["floor", "the floor"],
-                  ["ball", "another ball sound"], ["noise", "not a ball sound"], ["time", "right label, wrong time"], ["other", "something else"]];
+                  ["pickup", "picking the ball up"], ["ball", "another ball sound"], ["noise", "not a ball sound"], ["time", "right label, wrong time"], ["other", "something else"]];
   const SPEEDS = [1, 0.5, 0.25];
-  const STORE = "ghost-hit-check:v1";
+  const STORE = "ghost-hit-check:v2";  // v1: the page before the labels changed on 2 Dec
+  const OLD_STORE = "ghost-hit-check:v1";
   const $ = (id) => document.getElementById(id);
   const video = $("video"), list = $("list"), strip = $("strip"), zoom = $("zoom");
-  let marks = load(), clip = null, shownKinds = new Set(["hit", "maybe", "feed"]), cur = -1, stopAt = null, speedIx = 0, lastRowCur = -1;
+  let marks = load(), clip = null, shownKinds = new Set(["hit", "maybe", "notfed", "feed"]), cur = -1, stopAt = null, speedIx = 0, lastRowCur = -1;
   let pin = null, ourSeek = false;  // pin: the row jumped to stays current until the playhead reaches it
 
   function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } }
@@ -419,7 +442,7 @@ dialog textarea { width: 100%; height: 260px; background: #111214; color: var(--
       const m = marks[c.id] || {};
       const done = Object.keys(m).filter((k) => !k.startsWith("missed:")).length;
       b.innerHTML = `<span><b>${c.id}</b></span><small>${c.device || "unknown device"}${c.fps ? ", " + Math.round(c.fps) + " fps" : ""}, ${fmt(c.duration_s).replace(/\.\d+$/, "")}</small>` +
-        `<small>${c.counts.racket} hits, ${c.counts.feed} feeds${done ? ", " + done + " checked" : ""}</small>`;
+        `<small>${c.counts.racket} hits, ${c.counts.feed} feeds${c.feed_type ? " (feed: " + c.feed_type + ")" : ""}${done ? ", " + done + " checked" : ""}</small>`;
       b.onclick = () => pick(c.id);
       box.appendChild(b);
     });
@@ -451,7 +474,7 @@ dialog textarea { width: 100%; height: 260px; background: #111214; color: var(--
 
   function drawProgress() {
     const m = clipMarks();
-    const parts = ["hit", "maybe", "feed"].map((k) => {
+    const parts = ["hit", "maybe", "notfed", "feed"].map((k) => {
       const all = clip.events.filter((e) => e.kind === k);
       if (!all.length) return null;
       return `${all.filter((e) => m[key(e)]).length} of ${all.length} ${KINDS[k].name}`;
@@ -660,19 +683,39 @@ dialog textarea { width: 100%; height: 260px; background: #111214; color: var(--
     });
     return out.sort((a, b) => a.clip.localeCompare(b.clip) || a.t - b.t);
   }
+  const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  function saveCSV(lines, name) {
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], {type: "text/csv"}));
+    a.download = `${name}-${stamp}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   $("download").onclick = () => {
     const r = rows();
     if (!r.length) { toast("No marks yet"); return; }
-    const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-    const csv = ["clip,time_s,time,shown,verdict,really,note,numbers,why"].concat(
-      r.map((x) => [x.clip, x.t.toFixed(3), fmt(x.t), x.shown, x.verdict, x.really, x.note, x.numbers, x.why].map(q).join(","))).join("\n");
-    const a = document.createElement("a");
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-    a.href = URL.createObjectURL(new Blob([csv + "\n"], {type: "text/csv"}));
-    a.download = `ghost-hit-check-marks-${stamp}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
+    saveCSV(["clip,time_s,time,shown,verdict,really,note,numbers,why"].concat(
+      r.map((x) => [x.clip, x.t.toFixed(3), fmt(x.t), x.shown, x.verdict, x.really, x.note, x.numbers, x.why].map(q).join(","))),
+      "ghost-hit-check-marks");
     toast(`Saved ${r.length} marks`);
   };
+  // Marks made on the page before the labels changed stay in this browser under the old key; they can still be saved.
+  const OLD_NAMES = {hit: "HIT", maybe: "HIT?", feed: "FEED", wall: "WALL", floor: "FLOOR", clap: "CLAP", other: "OTHER"};
+  let oldRows = [];
+  try {
+    const old = JSON.parse(localStorage.getItem(OLD_STORE)) || {};
+    oldRows = Object.entries(old).flatMap(([c, m]) => Object.values(m || {}).map((v) => Object.assign({clip: c}, v)))
+      .filter((x) => typeof x.t === "number").sort((a, b) => a.clip.localeCompare(b.clip) || a.t - b.t);
+  } catch (e) { oldRows = []; }
+  if (oldRows.length) {
+    $("oldMarks").hidden = false;
+    $("oldDownload").onclick = () => {
+      saveCSV(["clip,time_s,time,shown_then,verdict,really,note"].concat(oldRows.map((x) =>
+        [x.clip, x.t.toFixed(3), fmt(x.t), x.verdict === "missed" ? "(none)" : OLD_NAMES[x.kind] || x.kind || "", x.verdict,
+         x.really || "", x.note || ""].map(q).join(","))), "ghost-hit-check-earlier-marks");
+      toast(`Saved ${oldRows.length} earlier marks`);
+    };
+  }
   $("copy").onclick = async () => {
     const r = rows();
     if (!r.length) { toast("No marks yet"); return; }

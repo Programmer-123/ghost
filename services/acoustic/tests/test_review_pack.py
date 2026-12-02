@@ -62,6 +62,39 @@ def test_the_page_lists_every_label_and_leaves_out_slowed_clips(pack, tmp_path: 
     assert rows[0].startswith("time_s,time,shown,label") and len(rows) == 1 + len(kinds)
 
 
+def _tapped_wav(path: Path) -> Path:
+    """Four drives, each fed by a tap to the front wall (the tap, the ball on the wall, its bounce), and a pickup at 6 s."""
+    times, levels = [6.0], [0.3]
+    for d in (3.0, 9.0, 15.0, 21.0):
+        times += [d - 1.9, d - 1.4, d - 0.55, d, d + 0.12]
+        levels += [0.04, 0.08, 0.16, 0.4, 0.3]
+    order = np.argsort(times)
+    audio = court_audio(list(np.array(times)[order]), list(np.array(levels)[order]), duration_s=23.0, seed=9)
+    _write_wav(path, audio.samples / np.abs(audio.samples).max() * 0.9, audio.rate)
+    return path
+
+
+def test_the_page_shows_the_feed_and_the_sounds_nothing_fed(pack, tmp_path: Path) -> None:
+    audio = tmp_path / "audio"
+    audio.mkdir()
+    _tapped_wav(audio / "IMG_9002.wav")
+    out = tmp_path / "review"
+    assert pack.main(["--audio", str(audio), "--out", str(out), "--no-video"]) == 0  # --feed tap is the default
+    page = (out / "index.html").read_text(encoding="utf-8")
+    clip = _page_data(page)["clips"][0]
+    assert clip["feed_type"] == "tap" and clip["counts"]["not_fed"] == 1
+
+    def kind(k: str) -> list[dict]:
+        return [e for e in clip["events"] if e["kind"] == k]
+
+    assert len(kind("hit")) == 4 and len(kind("feed")) == 4
+    (pickup,) = kind("notfed")
+    assert pickup["t"] == pytest.approx(6.0, abs=0.01) and pickup["nums"] == "no wall sound, and no feed in the 2.5 s before it"
+    assert sum(e["nums"].startswith("the fed ball on the front wall, ") for e in kind("wall")) == 4
+    assert sum(e["nums"].startswith("the fed ball's bounce, ") for e in kind("floor")) == 4
+    assert '"NOT A HIT"' in page and '"ghost-hit-check:v2"' in page
+
+
 def test_nothing_is_written_without_sound_files(pack, tmp_path: Path) -> None:
     assert pack.main(["--audio", str(tmp_path / "none"), "--out", str(tmp_path / "review")]) == 2
     assert not (tmp_path / "review").exists()
