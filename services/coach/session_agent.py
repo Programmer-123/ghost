@@ -28,6 +28,11 @@ numbers, and it is only allowed when a prediction was logged in the same turn.
 
 Every turn is recorded to public/agent-runs/<run_id>.json (no keys, no names) so the web
 page can replay it, labelled RECORDED.
+
+Each turn first reads the hit table again, so hits measured since the last turn (the retest
+balls) appear. In a blind trial (coach/tools.py) a message that holds a condition word is
+refused before Claude sees it, the trial named in a message (T05) becomes the conversation's
+one trial, and a tool that fails for an unexpected reason returns no error text to Claude.
 """
 
 from __future__ import annotations
@@ -46,9 +51,9 @@ import anthropic
 from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
-from coach.hits import REPO_ROOT
+from coach.hits import REPO_ROOT, HitTableError
 from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
-from coach.tools import CoachTools, ToolContext, ToolInputError
+from coach.tools import CONDITION_WORDS, CoachTools, ToolContext, ToolInputError, source_label
 
 MODEL = "claude-opus-5-5"
 EFFORT = "high"  # several tool calls and one judgement per turn; high keeps it careful
@@ -71,8 +76,8 @@ Each coaching turn, work like this:
 which measurements to trust today; check it once per session.
 2. Form one hypothesis about what is costing the player accuracy.
 3. Ask the code for the smallest fix (find_smallest_fix on those hits) and check the fix you pick \
-with simulate on one of the hits. When a change has change_from_normal, these hits moved away from \
-the player's Normal block in that column: that is what changed, so say so.
+with simulate on one of the hits. When a change has change_from_usual, these hits moved away from \
+the player's usual swing in that column: that is what changed, so say so.
 4. Write the prediction down with log_prediction before the player swings again. It is locked \
 once written, and it is what the next swings will test.
 5. Put the ghost and the wall panel on screen with show, with a short caption.
@@ -86,8 +91,9 @@ Then say plainly that you have no fix you can back, log nothing, and give no cue
 the measurements do not support a fix is a correct answer, not a failure. When you do predict, \
 quote the retest range: it is what the next balls will be scored against.
 
-When the player has hit the retest balls, score the logged prediction with compare_retest and \
-say whether it held. Use remember for at most one short line worth keeping for next session.
+When the player has hit the retest balls, score the logged prediction with compare_retest (the code \
+picks the retest balls itself) and say whether it held. Use remember for at most one short line worth \
+keeping for next session.
 
 Numbers: you may only state a number that a tool returned in this turn. Quote it as the tool \
 gave it, or rounded, with its unit. Never work a number out yourself: no differences, sums, \
@@ -213,6 +219,12 @@ def build_tools(impl: CoachTools) -> list[Any]:
             result = call()
         except ToolInputError as exc:
             raise ToolError(str(exc)) from None
+        except Exception as exc:
+            if not impl.ctx.blind:
+                raise
+            # A blind trial hands Claude no unexpected error text: it could hold anything.
+            raise ToolError(f"the tool failed ({type(exc).__name__}). Tell the player the trial needs "
+                            "checking.") from None
         allowed.add_result(result)
         return json.dumps(result, ensure_ascii=False)
 
@@ -247,7 +259,8 @@ def build_tools(impl: CoachTools) -> list[Any]:
 
         Each hit has its id, block, speed, wall point, miss, shoulder turn and launch direction. Trends
         give the mean, the spread and the first half against the second half. The notebook holds the
-        lines saved with remember in earlier sessions.
+        lines saved with remember in earlier sessions. In a trial session only that trial's hits are
+        shown and the notebook is off.
 
         Args:
             n: How many of the most recent hits to return, 1 to 200.
@@ -262,8 +275,8 @@ def build_tools(impl: CoachTools) -> list[Any]:
         training days). The gain is how many cm closer to the target the ball lands, with a low and a high
         end. A change is backed when the low end beats what the retest balls can tell from noise
         (retest.detectable) and the changed swing is near ones the player has played (near_swings).
-        Among backed changes, one that moves a column back to the player's Normal block
-        (change_from_normal) comes first. Returns the recommended change (the first backed one) with its
+        Among backed changes, one that moves a column back to the player's usual swing
+        (change_from_usual) comes first. Returns the recommended change (the first backed one) with its
         retest range, or a decline when none is backed, and the fault rules it could not check, with the
         reason. Today this is "RULES, not learned".
 
@@ -327,22 +340,24 @@ def build_tools(impl: CoachTools) -> list[Any]:
         return run(lambda: impl.log_prediction(hit_ids, fix, size, hypothesis))
 
     @beta_tool(eager_input_streaming=True)
-    def compare_retest(prediction_id: str, hit_ids: list[str]) -> str:
-        """Score a logged prediction against the retest hits.
+    def compare_retest(prediction_id: str, hit_ids: list[str] | None = None) -> str:
+        """Score a logged prediction against the retest hits, which the code picks itself.
 
-        Returns the MEASURED gain with an 80% range, the miss before and after, how much of the
-        asked-for change the player actually made, whether the predicted direction was right and
-        whether the result fell inside the predicted range. The score is added to the trial log.
+        The retest is the next drives with a measured wall point after the prediction (the ones played
+        after it was logged); any other set is refused. Returns the MEASURED gain with an 80% range, the
+        miss before and after, how much of the asked-for change the player actually made, whether the
+        predicted direction was right and whether the result fell inside the predicted range. The score
+        is added to the trial log.
 
         Args:
             prediction_id: The id log_prediction returned.
-            hit_ids: The new hits played after the prediction (not the ones it was made on).
+            hit_ids: Leave it out. If given, it must be exactly the hits the code picks.
         """
         return run(lambda: impl.compare_retest(prediction_id, hit_ids))
 
     @beta_tool(eager_input_streaming=True)
     def remember(note: str) -> str:
-        """Save one line to the player's notebook for next session.
+        """Save one line to the player's notebook for next session. Off in a trial session.
 
         Args:
             note: The line to keep, at most 200 characters. Any number in it must come from a tool
@@ -418,7 +433,7 @@ class SessionAgent:
     def session_event(self) -> Event:
         t = self.ctx.table
         return {"type": "session", "run_id": self.run_id, "session": t.session, "mock": t.mock,
-                "hit_table": t.source, "player": t.player, "model": MODEL, "fix_finder": "RULES, not learned"}
+                "hit_table": source_label(t), "player": t.player, "model": MODEL, "fix_finder": "RULES, not learned"}
 
     def run_turn(self, user_text: str) -> Iterator[Event]:
         """One turn: yields events while Claude works, ending with a "done" event."""
@@ -433,6 +448,16 @@ class SessionAgent:
         if turn_no == 1:
             yield emit(self.session_event())
         yield emit({"type": "turn", "turn": turn_no, "user": _redact(user_text)})
+        refused = self._start_turn(user_text)
+        if refused is not None:
+            yield emit({"type": "error", "kind": refused[0], "message": refused[1]})
+            yield emit({"type": "done", "turn": turn_no, "ok": False, "seconds": round(self.clock() - start, 2),
+                        "usage": {}, "tool_calls": 0, "retried": False, "caught_unsourced": [], "cue": None,
+                        "prediction_ids": [], "declined": None, "served_models": []})
+            self.turns.append({"turn": turn_no, "user": _redact(user_text), "events": recorded})
+            if self.record:
+                self.save()
+            return
 
         self.ctx.new_turn()
         history_at_start = len(self.messages)
@@ -486,6 +511,26 @@ class SessionAgent:
         if self.record:
             self.save()
 
+    def _start_turn(self, user_text: str) -> tuple[str, str] | None:
+        """Before Claude sees a message: read the hit table again (the retest balls), and in a blind trial
+        refuse a message that could name the condition and fix the conversation's trial. Returns
+        (error kind, message for the player) when the turn must not go on."""
+        try:
+            self.ctx.refresh()
+        except HitTableError as exc:
+            return "hit_table", f"The hit table can't be used for this trial: {exc}"
+        if not self.ctx.blind:
+            return None
+        if CONDITION_WORDS.search(user_text):
+            return ("blind_trial", "Blind trial: this message holds a word that could tell the coach the "
+                                   "condition (late, early, open, closed or normal), so it was not sent. Send it "
+                                   "again without it.")
+        if self.ctx.trial_block is None:
+            named = {m.upper() for m in re.findall(r"\bT\d{2}\b", user_text, re.IGNORECASE)}
+            if len(named) == 1:
+                self.ctx.pin_trial(named.pop())
+        return None
+
     def _rollback(self, length: int, last_before: dict[str, Any] | None) -> None:
         del self.messages[length:]
         if last_before is not None and length > 0:
@@ -497,7 +542,7 @@ class SessionAgent:
         run = _redact({
             "label": "RECORDED", "run_id": self.run_id, "recorded_at": self.started_at, "model": MODEL,
             "live_api": self.live_api,
-            "session": t.session, "mock": t.mock, "hit_table": t.source, "player": t.player,
+            "session": t.session, "mock": t.mock, "hit_table": source_label(t), "player": t.player,
             "fix_finder": "RULES, not learned", "turns": self.turns,
         })
         self.runs_dir.mkdir(parents=True, exist_ok=True)

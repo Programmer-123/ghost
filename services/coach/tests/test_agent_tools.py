@@ -162,9 +162,9 @@ def test_the_late_block_gets_a_backed_fix(tmp_path: Path) -> None:
     top = f["candidates"][0]
     assert top["size"]["label"] == "PREDICTED" and top["own_range"]["p90"]["label"] == "MOCK"
     # The late block turned less than the Normal block, so the change back to Normal comes first...
-    assert top["change_from_normal"]["spreads_from_normal"]["value"] < -2
-    assert top["size"]["value"] == pytest.approx(top["change_from_normal"]["normal"]["value"]
-                                                 - top["change_from_normal"]["now"]["value"], abs=0.1)
+    assert top["change_from_usual"]["spreads_from_usual"]["value"] < -2
+    assert top["size"]["value"] == pytest.approx(top["change_from_usual"]["usual"]["value"]
+                                                 - top["change_from_usual"]["now"]["value"], abs=0.1)
     # ...because its gain beats what 5 retest balls can see.
     r = top["retest"]
     assert top["backed"] and r["beats_noise"] and r["balls_after"] == 5
@@ -193,7 +193,7 @@ def test_without_a_baseline_the_miss_spread_is_assumed(tmp_path: Path) -> None:
     f = call(CoachTools(ctx), "find_smallest_fix", hit_ids=LATE)
     assert f["baseline"]["frozen"] is False and f["retest_noise"]["miss_spread"] == {
         "value": 30, "unit": "cm", "label": "ASSUMED", "note": f["retest_noise"]["miss_spread"]["note"]}
-    assert all("change_from_normal" not in c for c in f["candidates"])  # no Normal block to compare with
+    assert all("change_from_usual" not in c for c in f["candidates"])  # no usual swing to compare with
     assert f["recommended"]["fix"] == "turn_shoulders_more"
 
 
@@ -355,11 +355,11 @@ def test_compare_retest_scores_the_logged_prediction(tmp_path: Path) -> None:
     assert entries[1]["prediction_id"] == pid and entries[1]["prev_hash"] == entries[0]["hash"]
 
 
-def test_compare_retest_needs_new_hits_and_a_known_prediction(tmp_path: Path) -> None:
+def test_compare_retest_takes_only_the_retest_the_code_picks_and_a_known_prediction(tmp_path: Path) -> None:
     tools = make_tools(tmp_path)
     pid = call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=12.5,
                hypothesis="hold it")["prediction_id"]
-    with pytest.raises(ToolInputError, match="must be new hits"):
+    with pytest.raises(ToolInputError, match="picked by the code"):
         call(tools, "compare_retest", prediction_id=pid, hit_ids=LATE[:3])
     with pytest.raises(ToolInputError, match="no prediction"):
         call(tools, "compare_retest", prediction_id="pred-0000", hit_ids=RETEST)
