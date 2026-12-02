@@ -333,13 +333,17 @@ def c5(runs: list[dict[str, Any]], blind_path: Path | None = None, write_blind_f
 
 
 def write_results(path: Path, entry: dict[str, Any]) -> None:
-    """Set results["c5"], keeping every other claim's entry as it is."""
+    """Set results["c5"], keeping every other claim's entry as it is, and c5's "vision" entry, which
+    python -m coach.watch_both tally writes."""
     try:
         results = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(results, dict):
             raise ValueError("results.json is not an object")
     except FileNotFoundError:
         results = {}
+    old = results.get("c5")
+    if isinstance(old, dict) and "vision" in old and "vision" not in entry:
+        entry = {**entry, "vision": old["vision"]}
     results["c5"] = entry
     path.write_text(json.dumps(results, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 

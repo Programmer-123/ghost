@@ -22,8 +22,13 @@ The reference template and comparison (Prompt 14):
   watch (scripts/virtual_watch_check.py writes c3.virtual_watch).
 - speed_split.py: how much of a ball-speed gap goes with the forearm's turn rate.
 - compare.py: your hits beside the template, feature by feature, and whether a fix moves you toward it.
+- contact_sheet.py: your five phase frames above the reference's, orange over violet, for Claude to look at.
+- difference.py: check_difference's verdicts: what Claude saw on a sheet, measured on the same hits.
 - synth.py: made-up forehands and the MOCK reference set, for the tests and the MOCK demo.
 
+The coach reaches this package through one door, coach/reference_tools.py (the agent's tools), which it
+imports only when the reference tools are on; coach/watch_both.py is the watch-both mode.
+
 Nothing in the right-hand path imports this package, and a right-hander's swings, rows and geometry
-come back from every function here unchanged (the tests check it).
+come back from every function here unchanged (the tests check both).
 """
