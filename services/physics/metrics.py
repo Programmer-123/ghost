@@ -175,9 +175,9 @@ def hand_vs_front_foot(P: np.ndarray, hand: str, contact: int, up: np.ndarray,
     """How far the hitting wrist is in front of the front ankle at contact, metres along the floor.
 
     + = the hand meets the ball in front of the front foot (towards the front wall), - = behind
-    it. This is the hit table's hand_vs_front_foot_m: physics/ghost.py's contact_shift edit (the
-    contact_forward and contact_back fixes) changes exactly this number, so the measuring step
-    should compute the column with this function. NaN if the wrist or the ankle is missing.
+    it. The hit table's hand_vs_front_foot_m is this function (the SHOWCASE contract), and
+    physics/ghost.py's contact_shift edit (the contact_forward and contact_back fixes) changes
+    exactly this number. NaN if the wrist or the ankle is missing.
     foot: the ankle to measure from; default front_foot at this contact.
     """
     f = front_direction(up, front)
