@@ -15,6 +15,7 @@ import statistics
 
 import pytest
 
+from coach.baseline import Noise
 from coach.hits import HitTable, finite, load_mock
 from coach.rules_fix import (
     AIM_MODELS, CONTACT_AIM_DEG_PER_M, ELEV_MODELS, FIX_COLUMNS, ROLL_CLOSES, FixError, _aim_error_deg,
@@ -121,7 +122,7 @@ def test_a_ball_aimed_cross_court_gets_a_fix_towards_the_forehand_wall():
 @pytest.mark.parametrize("height,fix", [(+0.3, "close_face"), (-0.3, "open_face")])
 def test_a_ball_hit_too_high_gets_the_face_closed_and_too_low_gets_it_opened(height, fix):
     table = shaped_table(0.0, height)
-    out = smallest_fix(table, table.rows)
+    out = smallest_fix(table, table.rows, noise=Noise(0.05, "ASSUMED", "a quiet player, for the test"))
     assert fixes_offered(out) == {fix}  # on line, so no aim fix
     c = out["candidates"][0]
     assert math.copysign(1, c["height_error_deg"]) == math.copysign(1, height)

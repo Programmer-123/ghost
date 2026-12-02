@@ -74,8 +74,8 @@ def test_the_recheck_catches_a_number_the_page_showed(ev, tmp_path: Path) -> Non
 
 def test_retracted_text_and_caught_numbers_are_not_counted_as_shown(ev, tmp_path: Path) -> None:
     bad = coaching_pass().copy()
-    bad[-1] = reply(text("Holding 12.5 degrees more should land it 93 cm closer.\nCue: Keep your chest turned."))
-    good = [reply(text("Holding 12.5 degrees more should land it 96 cm closer, between 41 and 101 cm.\n"
+    bad[-1] = reply(text("Turning 10.4 degrees more should land it 93 cm closer.\nCue: Keep your chest turned."))
+    good = [reply(text("Turning 10.4 degrees more should land it 84 cm closer, between 43 and 102 cm.\n"
                        "Cue: Keep your chest turned to the side wall through contact."))]
     entry = ev.c5([as_real(recorded(tmp_path, bad, good))])
     assert entry["unsourced_numbers"]["shown"] == 0
@@ -93,7 +93,8 @@ def test_declines_are_checked_against_the_fix_finder(ev, tmp_path: Path, monkeyp
     import coach.tools as tools_module
 
     monkeypatch.setattr(tools_module, "smallest_fix",
-                        lambda table, rows: {"candidates": [], "recommended": None, "not_checked": {}})
+                        lambda table, rows, **kw: {"candidates": [], "recommended": None, "not_checked": {},
+                                                   "noise": kw["noise"]})
     rec = as_real(recorded(tmp_path, [reply(tool("find_smallest_fix", hit_ids=LATE)),
                                       reply(text("No change clears zero, so I have no fix I can back."))]))
     entry = ev.c5([rec])

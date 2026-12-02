@@ -15,19 +15,30 @@ Candidates
   the ball further in front or further back (contact_forward, contact_back).
 - The height rule: the change that puts the median hit at the target's height on the front
   wall, met by the racket face (close_face, open_face: the forearm's roll at contact).
+- The change-from-Normal rule (with a baseline, coach/baseline.py): a body column whose median
+  over these hits is DEVIATION_Z or more of the player's Normal spreads from their Normal median
+  has changed, and the change that moves it back to the Normal median is offered. The blind
+  trial asks the coach to name what changed, so a backed change from Normal ranks first.
 
 PREDICTED ball for a change
 - A change of Delta in the column turns the launch direction by side * k * Delta degrees
   (side = +1 for a right-hander: + is towards the forehand wall), with k from the ASSUMED
   models in AIM_MODELS, or tilts the launch angle by k * Delta degrees (ELEV_MODELS).
-- The ball is flown from the session's hitting spot (contact height from the hit) with the
-  hit's MEASURED launch speed and angles, once as hit and once changed. The change in wall
-  point is added to the MEASURED wall point, so the model's own bias cancels.
+- The ball is flown from the hit's own contact point (contact_x_m, contact_z_m and
+  contact_height_m; the session's hitting spot for any that is missing) with the hit's
+  MEASURED launch speed and angles, once as hit and once changed. The change in wall point is
+  added to the MEASURED wall point, so the model's own bias cancels.
 - The range: k is ASSUMED, so it is varied by AIM_K_SPREAD either way; over several hits the
   range is the 10th to 90th percentile of every (hit, k) gain. Gain = how much closer to
-  the target, in cm. A change is offered only when the low end is above zero.
-- Sizes stay inside the player's own range (10th to 90th percentile of the column over the
-  session's clean hits) when there are enough hits to know it.
+  the target, in cm.
+- What a retest can see (audit H5): two 5-ball means differ from noise alone by the standard
+  error sqrt(1/n_before + 1/5) times one ball's miss spread (the baseline's, else ASSUMED). A
+  change is backed only when the low end of its gain beats twice that, and its range for the
+  retest (measured_range) widens the model's range by the noise of the balls, in quadrature.
+- A change is also refused when fewer than NEAR_K of the player's training drives lie near the
+  changed swing (audit M7, coach/baseline.py).
+- Sizes stay inside the player's own range: the baseline's frozen one (audit M8), else the
+  10th to 90th percentile of the column over today's clean hits when there are enough of them.
 """
 
 from __future__ import annotations
@@ -39,9 +50,11 @@ from typing import Any
 
 import numpy as np
 
+from coach.baseline import DETECT_SE, DEVIATION_Z, NEAR_K, Z80, Baseline, Noise, deviations, median_swing, noise_for
 from coach.faults import NOT_GYRO_PEAK, THRESHOLDS, severity
 from coach.hits import HitTable, finite, percentile
-from physics.ball import _rk4, launch_direction
+from coach.trial_design import RETEST_BALLS
+from physics.ball import COURT_LENGTH_M, COURT_WIDTH_M, _rk4, launch_direction
 from physics.ghost import EDITS, FIXES
 from physics.wrist_face import FACE_PER_ROLL_DEG
 
@@ -102,6 +115,15 @@ AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range (aim and height alike):
 # The smallest column change a rule bothers to offer, by unit.
 MIN_RULE_CHANGE = {"deg": 0.5, "m": 0.01}
 
+# The change-from-Normal rule: column -> the fixes that move it (one each way where both exist).
+DEVIATION_FIXES: dict[str, tuple[str, ...]] = {
+    "hand_vs_front_foot_m": ("contact_forward", "contact_back"),
+    "forearm_roll_deg": ("close_face", "open_face"),
+    "shoulder_turn_deg": ("turn_shoulders_more", "turn_shoulders_less"),
+    "elbow_deg": ("straighten_elbow", "bend_elbow"),
+    "stance_deg": ("close_stance",),
+}
+
 # Fault rules whose measurement is a hit-table column with the same meaning.
 RULE_COLUMNS = {"elbow_at_contact_deg": "elbow_deg"}
 NOT_CHECKED_WHY = {
@@ -148,7 +170,12 @@ def side_of(table: HitTable) -> float:
 
 
 def contact_point(table: HitTable, row: dict[str, Any]) -> np.ndarray:
+    """Where this hit was struck (court xyz): its own contact_x_m, contact_z_m and contact_height_m,
+    each falling back to the session's hitting spot when missing or off the court."""
     p = table.geometry.contact.astype(float).copy()
+    cx, cz = finite(row.get("contact_x_m")), finite(row.get("contact_z_m"))
+    if cx is not None and cz is not None and 0.0 <= cx <= COURT_WIDTH_M and 0.5 <= cz <= COURT_LENGTH_M:
+        p[0], p[2] = table.geometry.x_from_forehand(cx), cz
     h = finite(row.get("contact_height_m"))
     if h is not None and 0.1 <= h <= 2.5:
         p[1] = h
@@ -236,12 +263,17 @@ def gain_summary(preds: list[dict[str, Any]]) -> dict[str, float] | None:
     return {"mid": statistics.median(mids), "low": lo, "high": hi, "hits": len(ok)}
 
 
+def own_range(table: HitTable, column: str, baseline: Baseline | None = None) -> tuple[float, float] | None:
+    """The player's own range for a column: the baseline's frozen one, else today's session's."""
+    return baseline.own_range(column) if baseline is not None else table.own_range(column)
+
+
 def capped_size(table: HitTable, rows: list[dict[str, Any]], column: str, sign: float, size: float,
-                fix: str) -> tuple[float, bool, tuple[float, float] | None]:
+                fix: str, baseline: Baseline | None = None) -> tuple[float, bool, tuple[float, float] | None]:
     """(size, capped, own range): the size shrunk so the changed column stays in the player's own range."""
     limit = EDITS[FIXES[fix][0]]["max_abs"]
     size = min(size, limit)
-    own = table.own_range(column)
+    own = own_range(table, column, baseline)
     vals = [v for v in (finite(r.get(column)) for r in rows) if v is not None]
     if own is None or not vals:
         return size, False, own
@@ -363,52 +395,105 @@ def _height_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict
     return out
 
 
-def smallest_fix(table: HitTable, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Every single change the rules suggest for these hits, ranked by the low end of the gain."""
+def _deviation_candidates(baseline: Baseline | None, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for d in deviations(baseline, rows, DEVIATION_FIXES):
+        delta = d["normal"] - d["now"]  # the change that moves the median back to Normal
+        fix = _fix_for(d["column"], delta, DEVIATION_FIXES[d["column"]])
+        if abs(d["z"]) < DEVIATION_Z or fix is None:
+            continue
+        out.append({
+            "fix": fix, "column": d["column"],
+            "source": "change from Normal: these hits' median is far from the player's Normal block, and this "
+                      "moves it back to the Normal median",
+            "size": abs(delta),
+            "fires_on": f"the median of {d['hits']} of {len(rows)} hits",
+            "deviation": d,
+        })
+    return out
+
+
+def judge(table: HitTable, rows: list[dict[str, Any]], change: Change, *, baseline: Baseline | None = None,
+          noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
+    """Whether a change is backed: its PREDICTED gain, what a retest of balls_after balls could see
+    (H5), and whether the changed swing is near the player's training drives (M7)."""
+    preds = [hit_prediction(table, r, change) for r in rows]
+    gain = gain_summary(preds)
+    out: dict[str, Any] = {"preds": preds, "gain": gain, "near_hits": None, "off_manifold": False}
+    if baseline is not None and change.column in baseline.near_columns:
+        swing = median_swing(rows, baseline.near_columns)
+        if swing[change.column] is not None:
+            swing[change.column] += change.delta
+            out["near_hits"] = baseline.near_count(swing)
+    out["off_manifold"] = out["near_hits"] is not None and out["near_hits"] < NEAR_K
+    if gain is None:
+        out.update(why_no_gain=next((p["why"] for p in preds if not p.get("available")), "no prediction"),
+                   beats_noise=False, backed=False)
+        return out
+    noise = noise or noise_for(baseline)
+    se = noise.se_cm(gain["hits"], balls_after)
+    half = Z80 * se
+    out.update(
+        basis=next(p["basis"] for p in preds if p.get("available")),
+        noise=noise, se_cm=se, detectable_cm=DETECT_SE * se, balls_before=gain["hits"], balls_after=balls_after,
+        measured_range=(gain["mid"] - math.hypot(gain["mid"] - gain["low"], half),
+                        gain["mid"] + math.hypot(gain["high"] - gain["mid"], half)),
+    )
+    out["beats_noise"] = gain["low"] > out["detectable_cm"]
+    out["backed"] = out["beats_noise"] and not out["off_manifold"]
+    return out
+
+
+def _rank(c: dict[str, Any]) -> tuple:
+    """Backed changes first; among them a change from Normal first (the largest first), then the
+    highest low end of the gain."""
+    g, dev = c["gain"], c.get("deviation")
+    return (not c["backed"], g is None, dev is None, -abs(dev["z"]) if dev else 0.0, -(g["low"] if g else 0.0))
+
+
+def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline | None = None,
+                 noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
+    """Every single change the rules suggest for these hits, the backed ones first (see _rank)."""
+    noise = noise or noise_for(baseline)
     rule_cands, not_checked = _rules_candidates(rows)
-    cands = rule_cands + _aim_candidates(table, rows) + _height_candidates(table, rows)
+    cands = (_deviation_candidates(baseline, rows) + rule_cands + _aim_candidates(table, rows)
+             + _height_candidates(table, rows))
     ranked = []
     for c in cands:
         column, sign = FIX_COLUMNS[c["fix"]]
-        size, capped, own = capped_size(table, rows, column, sign, c["size"], c["fix"])
+        size, capped, own = capped_size(table, rows, column, sign, c["size"], c["fix"], baseline)
         c.update(size=size, capped_by_own_range=capped, own_range=own)
         if size <= 0:
-            c["gain"] = None
-            c["why_no_gain"] = "no room: the change would leave the player's own range"
+            c.update(gain=None, why_no_gain="no room: the change would leave the player's own range",
+                     beats_noise=False, backed=False, near_hits=None, off_manifold=False)
         else:
-            ch = Change(fix=c["fix"], column=column, sign=sign, size=size)
-            preds = [hit_prediction(table, r, ch) for r in rows]
-            c["gain"] = gain_summary(preds)
-            if c["gain"] is None:
-                c["why_no_gain"] = next((p["why"] for p in preds if not p.get("available")), "no prediction")
-            else:
-                c["basis"] = next(p["basis"] for p in preds if p.get("available"))
+            j = judge(table, rows, Change(fix=c["fix"], column=column, sign=sign, size=size),
+                      baseline=baseline, noise=noise, balls_after=balls_after)
+            c.update({k: v for k, v in j.items() if k != "preds"})
         c["clears_zero"] = bool(c["gain"] and c["gain"]["low"] > 0)
         ranked.append(c)
-    ranked.sort(key=lambda c: (c["gain"] is None, -(c["gain"]["low"] if c["gain"] else 0.0)))
-    best = next((c for c in ranked if c["clears_zero"]), None)
-    return {"candidates": ranked, "recommended": best, "not_checked": not_checked}
+    ranked.sort(key=_rank)
+    best = next((c for c in ranked if c["backed"]), None)
+    return {"candidates": ranked, "recommended": best, "not_checked": not_checked, "noise": noise}
 
 
-def predict_change(table: HitTable, rows: list[dict[str, Any]], change: Change) -> dict[str, Any]:
-    """The multi-hit PREDICTED gain for one change (what log_prediction writes down)."""
-    preds = [hit_prediction(table, r, change) for r in rows]
-    summary = gain_summary(preds)
-    if summary is None:
-        why = next((p["why"] for p in preds if not p.get("available")), "no prediction")
-        raise FixError(f"no PREDICTED ball for {change.fix} on these hits: {why}")
-    afters = [p["mid_k"] for p in preds if p.get("available")]
+def predict_change(table: HitTable, rows: list[dict[str, Any]], change: Change, *, baseline: Baseline | None = None,
+                   noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
+    """The multi-hit PREDICTED gain for one change and whether it is backed (what log_prediction writes down)."""
+    j = judge(table, rows, change, baseline=baseline, noise=noise, balls_after=balls_after)
+    if j["gain"] is None:
+        raise FixError(f"no PREDICTED ball for {change.fix} on these hits: {j['why_no_gain']}")
+    ok = [p for p in j["preds"] if p.get("available")]
+    vals = [v for v in (finite(r.get(change.column)) for r in rows) if v is not None]
     return {
-        "gain": summary,
-        "basis": next(p["basis"] for p in preds if p.get("available")),
-        "miss_now_m": statistics.mean(p["miss_now_m"] for p in preds if p.get("available")),
-        "miss_after_m": statistics.mean(a["miss_m"] for a in afters),
-        "column_now": statistics.median(v for v in (finite(r.get(change.column)) for r in rows) if v is not None)
-        if any(finite(r.get(change.column)) is not None for r in rows) else None,
+        **{k: v for k, v in j.items() if k != "preds"},
+        "miss_now_m": statistics.mean(p["miss_now_m"] for p in ok),
+        "miss_after_m": statistics.mean(p["mid_k"]["miss_m"] for p in ok),
+        "column_now": statistics.median(vals) if vals else None,
     }
 
 
 __all__ = [
-    "AIM_MODELS", "Change", "ELEV_MODELS", "FIX_COLUMNS", "FixError", "ROLL_CLOSES", "RULES_BASIS", "ball_model",
-    "change_for", "hit_prediction", "predict_change", "smallest_fix",
+    "AIM_MODELS", "Change", "DEVIATION_FIXES", "ELEV_MODELS", "FIX_COLUMNS", "FixError", "ROLL_CLOSES", "RULES_BASIS",
+    "ball_model", "change_for", "hit_prediction", "judge", "own_range", "predict_change", "smallest_fix",
 ]

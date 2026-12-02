@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 import pytest
 
 from coach import trial_log
+from coach.baseline import for_table as baseline_for_table
 from coach.hits import HitTable, load_mock
 from coach.rules_fix import _aim_error_deg
 from coach.tools import PREDICTIONS_FILE, CoachTools, ToolContext, ToolInputError
@@ -19,7 +21,8 @@ LATE = [f"mock-2026-12-05-{i:03d}" for i in range(9, 17)]
 RETEST = [f"mock-2026-12-05-{i:03d}" for i in range(17, 22)]
 LABELS = {"MEASURED", "PREDICTED", "MOCK", "ASSUMED"}
 COUNT_KEYS = {"hits", "auto", "hand", "failed", "clean_hits", "hit_no", "contact_frame", "rank", "hits_used",
-              "hits_before", "hits_after", "hits_returned", "notes_in_notebook", "change_made_share"}
+              "hits_before", "hits_after", "hits_returned", "notes_in_notebook", "change_made_share", "clean_drives",
+              "retest_balls", "balls_before", "balls_after", "training_drives_near", "needed"}
 UNIT_SUFFIXES = ("_m", "_deg", "_mps", "_dps", "_ms", "_s")
 
 
@@ -42,14 +45,15 @@ def call(tools: CoachTools, name: str, **kwargs: Any) -> dict[str, Any]:
 
 
 def on_target_table() -> HitTable:
-    """Every launch aimed exactly at the target and every wall point at the target's height: nothing
-    for the aim rule or the height rule to fix."""
+    """Every launch aimed exactly at the target and every wall point on the target: nothing for the aim
+    rule or the height rule to fix, and every change can only move the ball away."""
     table = copy.deepcopy(load_mock())
     for r in table.rows:
         if r["launch_dir_deg"] is not None:
             r["launch_dir_deg"] -= _aim_error_deg(table, r)
         if r["wall_y_m"] is not None:
             r["wall_y_m"] = float(table.geometry.target[1])
+            r["wall_x_m"] = table.geometry.forehand_x(float(table.geometry.target[0]))
         r["elbow_deg"] = 150.0
     return HitTable(session=table.session, rows=table.rows, source=table.source, mock=True,
                     geometry=table.geometry, geometry_label=table.geometry_label, player=table.player)
@@ -152,13 +156,45 @@ def test_unknown_hits_come_back_as_tool_errors(tmp_path: Path) -> None:
 def test_the_late_block_gets_a_backed_fix(tmp_path: Path) -> None:
     f = call(make_tools(tmp_path), "find_smallest_fix", hit_ids=LATE)
     assert f["basis"] == "RULES, not learned" and f["decline"] is None
-    assert f["recommended"]["fix"] == "turn_shoulders_more"
-    lows = [c["gain"]["low"]["value"] for c in f["candidates"] if c["gain"]]
-    assert lows == sorted(lows, reverse=True)  # ranked by the low end, not the middle
+    assert f["recommended"]["fix"] == "turn_shoulders_more" and f["recommended"]["rank"] == 1
     assert set(f["not_checked"]) == {"early_wrist_snap", "over_rotation", "under_rotation", "stance_too_open",
                                      "rolled_wrist"}
     top = f["candidates"][0]
     assert top["size"]["label"] == "PREDICTED" and top["own_range"]["p90"]["label"] == "MOCK"
+    # The late block turned less than the Normal block, so the change back to Normal comes first...
+    assert top["change_from_normal"]["spreads_from_normal"]["value"] < -2
+    assert top["size"]["value"] == pytest.approx(top["change_from_normal"]["normal"]["value"]
+                                                 - top["change_from_normal"]["now"]["value"], abs=0.1)
+    # ...because its gain beats what 5 retest balls can see.
+    r = top["retest"]
+    assert top["backed"] and r["beats_noise"] and r["balls_after"] == 5
+    assert top["gain"]["low"]["value"] > r["detectable"]["value"] and r["detectable"]["label"] == "MOCK"
+    assert r["measured_range"]["low"]["value"] < top["gain"]["low"]["value"]  # the balls' noise widens it
+    assert r["measured_range"]["high"]["value"] > top["gain"]["high"]["value"]
+    # Backed changes first, then by the low end among the rest.
+    backed = [c["backed"] for c in f["candidates"]]
+    assert backed == sorted(backed, reverse=True)
+    rest = [c["gain"]["low"]["value"] for c in f["candidates"] if c["gain"] and not c["backed"]]
+    assert rest == sorted(rest, reverse=True)
+    assert f["baseline"]["label"] == "MOCK" and f["retest_noise"]["miss_spread"]["label"] == "MOCK"
+
+
+@pytest.mark.parametrize("block", [range(1, 9), range(17, 22)], ids=["normal", "retest"])
+def test_a_block_played_normally_gets_no_fix(tmp_path: Path, block: range) -> None:
+    ids = [f"mock-2026-12-05-{i:03d}" for i in block]
+    f = call(make_tools(tmp_path), "find_smallest_fix", hit_ids=ids)
+    assert f["recommended"] is None and "no fix" in f["decline"].lower()
+    assert all(not c["backed"] for c in f["candidates"])
+
+
+def test_without_a_baseline_the_miss_spread_is_assumed(tmp_path: Path) -> None:
+    ctx = ToolContext(table=load_mock(), trials_dir=tmp_path / "trials", players_dir=tmp_path / "players",
+                      clock=fixed_clock, baseline=None)
+    f = call(CoachTools(ctx), "find_smallest_fix", hit_ids=LATE)
+    assert f["baseline"]["frozen"] is False and f["retest_noise"]["miss_spread"] == {
+        "value": 30, "unit": "cm", "label": "ASSUMED", "note": f["retest_noise"]["miss_spread"]["note"]}
+    assert all("change_from_normal" not in c for c in f["candidates"])  # no Normal block to compare with
+    assert f["recommended"]["fix"] == "turn_shoulders_more"
 
 
 def test_no_fix_is_offered_when_nothing_clears_zero(tmp_path: Path) -> None:
@@ -230,16 +266,44 @@ def test_log_prediction_writes_a_chained_line(tmp_path: Path) -> None:
     assert entry["speed_change_mps"] is None
 
 
-def test_one_prediction_per_turn_and_only_when_it_clears_zero(tmp_path: Path) -> None:
+def test_one_prediction_per_turn_and_only_when_a_retest_could_see_it(tmp_path: Path) -> None:
     tools = make_tools(tmp_path)
     with pytest.raises(ToolInputError, match="could make things worse"):
         call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_less", size=5.0, hypothesis="less turn")
+    with pytest.raises(ToolInputError, match="can only tell"):  # a low end above zero, but too small for 5 balls
+        call(tools, "log_prediction", hit_ids=LATE, fix="firm_wrist", size=5.0, hypothesis="firm wrist")
     call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=12.5, hypothesis="hold the turn")
     with pytest.raises(ToolInputError, match="one prediction per turn"):
-        call(tools, "log_prediction", hit_ids=LATE, fix="firm_wrist", size=5.0, hypothesis="firm wrist")
+        call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.0, hypothesis="turn")
     tools.ctx.new_turn()
-    call(tools, "log_prediction", hit_ids=LATE, fix="firm_wrist", size=5.0, hypothesis="firm wrist")
+    call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.0, hypothesis="turn")
     assert trial_log.verify_chain(tmp_path / "trials" / PREDICTIONS_FILE) == 2
+
+
+def test_a_change_to_a_swing_never_played_is_not_offered_or_logged(tmp_path: Path) -> None:
+    table = load_mock()
+    tight = dataclasses.replace(baseline_for_table(table), near_radius=0.01)  # no training drive is near anything
+    tools = CoachTools(ToolContext(table=table, trials_dir=tmp_path / "trials", players_dir=tmp_path / "players",
+                                   clock=fixed_clock, baseline=tight))
+    f = call(tools, "find_smallest_fix", hit_ids=LATE)
+    assert f["recommended"] is None
+    top = f["candidates"][0]
+    assert top["near_swings"]["training_drives_near"] == 0 and top["near_swings"]["needed"] == 6
+    assert top["retest"]["beats_noise"] and not top["backed"]
+    with pytest.raises(ToolInputError, match="never played"):
+        call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.4, hypothesis="turn")
+
+
+def test_the_logged_line_carries_the_retest_range_and_the_noise(tmp_path: Path) -> None:
+    tools = make_tools(tmp_path)
+    out = call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.4, hypothesis="turn")
+    entry = trial_log.find(tmp_path / "trials" / PREDICTIONS_FILE, out["prediction_id"])
+    n, g, rg = entry["noise"], entry["gain_cm"], entry["retest_gain_cm"]
+    assert n["label"] == "MOCK" and n["balls_after"] == 5 and n["balls_before"] == out["predicted_gain"]["hits_used"]
+    assert n["detectable_cm"] == pytest.approx(2 * n["se_cm"], abs=0.11) and g["low"] > n["detectable_cm"]
+    assert rg["low"] < g["low"] < g["high"] < rg["high"]
+    assert entry["near_hits"] >= 6 and entry["baseline"]["mock"] is True
+    assert out["retest_range"]["low"]["value"] == round(rg["low"])
 
 
 def test_the_hypothesis_is_number_checked(tmp_path: Path) -> None:
@@ -259,14 +323,14 @@ def test_an_edited_log_is_caught_and_never_written_onto(tmp_path: Path) -> None:
         trial_log.verify_chain(path)
     tools.ctx.new_turn()
     with pytest.raises(ToolInputError, match="broken"):
-        call(tools, "log_prediction", hit_ids=LATE, fix="firm_wrist", size=5.0, hypothesis="firm wrist")
+        call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.0, hypothesis="turn")
     with pytest.raises(ToolInputError, match="changed after"):
         call(tools, "compare_retest", prediction_id=out["prediction_id"], hit_ids=RETEST)
 
 
 def test_a_removed_line_breaks_the_chain(tmp_path: Path) -> None:
     tools = make_tools(tmp_path)
-    for fix, size in (("turn_shoulders_more", 12.5), ("firm_wrist", 5.0)):
+    for fix, size in (("turn_shoulders_more", 12.5), ("turn_shoulders_more", 10.0)):
         call(tools, "log_prediction", hit_ids=LATE, fix=fix, size=size, hypothesis="test")
         tools.ctx.new_turn()
     path = tmp_path / "trials" / PREDICTIONS_FILE

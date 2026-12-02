@@ -71,7 +71,8 @@ Each coaching turn, work like this:
 which measurements to trust today; check it once per session.
 2. Form one hypothesis about what is costing the player accuracy.
 3. Ask the code for the smallest fix (find_smallest_fix on those hits) and check the fix you pick \
-with simulate on one of the hits.
+with simulate on one of the hits. When a change has change_from_normal, these hits moved away from \
+the player's Normal block in that column: that is what changed, so say so.
 4. Write the prediction down with log_prediction before the player swings again. It is locked \
 once written, and it is what the next swings will test.
 5. Put the ghost and the wall panel on screen with show, with a short caption.
@@ -79,9 +80,11 @@ once written, and it is what the next swings will test.
 cue is one sentence of plain words, at most twelve words, with no numbers. The player hears it \
 between swings.
 
-If find_smallest_fix finds no change whose predicted gain has a low end above zero, say plainly \
-that you have no fix you can back, log nothing, and give no cue. Declining when the measurements \
-do not support a fix is a correct answer, not a failure.
+If find_smallest_fix recommends nothing, no change is backed: none has a predicted gain whose low \
+end beats what the retest balls can tell from noise, on a swing near ones the player has played. \
+Then say plainly that you have no fix you can back, log nothing, and give no cue. Declining when \
+the measurements do not support a fix is a correct answer, not a failure. When you do predict, \
+quote the retest range: it is what the next balls will be scored against.
 
 When the player has hit the retest balls, score the logged prediction with compare_retest and \
 say whether it held. Use remember for at most one short line worth keeping for next session.
@@ -253,12 +256,16 @@ def build_tools(impl: CoachTools) -> list[Any]:
 
     @beta_tool(eager_input_streaming=True)
     def find_smallest_fix(hit_ids: list[str]) -> str:
-        """Single changes to the swing, ranked by the low end of their PREDICTED gain.
+        """Single changes to the swing, the backed ones first.
 
-        Each change stays inside the player's own range (10th to 90th percentile of what they did). The
-        gain is how many cm closer to the target the ball lands, with a low and a high end. Returns the
-        recommended change (the first whose low end is above zero), or a decline when none clears zero,
-        and the fault rules it could not check, with the reason. Today this is "RULES, not learned".
+        Each change stays inside the player's own range (10th to 90th percentile of what they did on the
+        training days). The gain is how many cm closer to the target the ball lands, with a low and a high
+        end. A change is backed when the low end beats what the retest balls can tell from noise
+        (retest.detectable) and the changed swing is near ones the player has played (near_swings).
+        Among backed changes, one that moves a column back to the player's Normal block
+        (change_from_normal) comes first. Returns the recommended change (the first backed one) with its
+        retest range, or a decline when none is backed, and the fault rules it could not check, with the
+        reason. Today this is "RULES, not learned".
 
         Args:
             hit_ids: The hits to fix, usually the last block (up to 30 hit ids).
@@ -306,9 +313,9 @@ def build_tools(impl: CoachTools) -> list[Any]:
         """Write the prediction down before the retest, so it cannot be changed later.
 
         The code recomputes the PREDICTED gain for these hits itself and appends it to the trial log
-        with a time stamp and a hash chained to the line before. One prediction per turn, and only for
-        a change whose predicted gain has a low end above zero. Returns the prediction_id that
-        compare_retest needs.
+        with a time stamp and a hash chained to the line before, with the retest range it will be scored
+        against. One prediction per turn, and only for a backed change (as in find_smallest_fix). Returns
+        the prediction_id that compare_retest needs.
 
         Args:
             hit_ids: The hits the prediction is about (the ones given to find_smallest_fix).
