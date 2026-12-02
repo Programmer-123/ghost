@@ -60,3 +60,38 @@ data/raw/
 data/processed/
 *.npz
 models/
+
+# showcase: recordings, sensor exports and data never go in git
+# (data/labels/labels.csv was committed at the hackathon and stays tracked)
+*.MOV
+*.m4v
+*.avi
+*.mkv
+*.webm
+*.hevc
+*.wav
+*.m4a
+*.mp3
+*.aac
+*.caf
+*.aif
+*.aiff
+*.flac
+*.csv
+*.zip
+*.jsonl
+*.parquet
+*.pkl
+*.joblib
+*.onnx
+*.tflite
+*.task
+*.pt
+*.pth
+*.h5
+*.ckpt
+*.safetensors
+# everything under data/ is local, except the small committed labels and samples
+data/*
+!data/labels/
+!data/samples/
