@@ -34,13 +34,20 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: NO
-  # The watch app (watchOS 10, so the Series 4 on watchOS 10.6 can run it). It is installed on
-  # its own from Xcode, not inside the phone app, so building and installing GhostCapture on the
-  # phone needs nothing new. Its identifier must start with the phone app's, and its Info.plist
-  # names the phone app (WKCompanionAppBundleIdentifier): if you change one, change all three.
+    # The phone app carries the watch app (Embed Watch Content). Running GhostCapture on the phone
+    # over the cable delivers both, and the phone installs the watch app on the watch over
+    # Bluetooth, so the Mac and the watch never need a shared Wi-Fi network.
+    dependencies:
+      - target: GhostCaptureWatch
+  # The watch app (watchOS 10, so the Series 4 on watchOS 10.6 can run it). Once installed it runs
+  # on its own (WKRunsIndependentlyOfCompanionApp). Xcode can also install it straight onto the
+  # watch, but only when the Mac and the watch share a Wi-Fi network. Its identifier must start
+  # with the phone app's, and its Info.plist names the phone app (WKCompanionAppBundleIdentifier):
+  # if you change one, change all three.
   GhostCaptureWatch:
     type: application
     platform: watchOS
+    deploymentTarget: "10.0"
     sources:
       - path: GhostCaptureWatch
     settings:
