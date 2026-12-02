@@ -51,6 +51,10 @@ FIX_PHRASES = {
     "hold_wrist_cock": "holding the wrist cock longer",
     "close_stance": "closing the stance",
     "firm_wrist": "keeping the wrist firm through contact",
+    "contact_forward": "meeting the ball further in front",
+    "contact_back": "letting the ball come further back",
+    "close_face": "tilting the racket face down a little",
+    "open_face": "tilting the racket face up a little",
 }
 
 # Units as they should be said aloud.

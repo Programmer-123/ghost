@@ -8,7 +8,10 @@ One function, two jobs:
 
 How bone lengths stay fixed: every edit rotates a rigid part of the body around a
 joint (forearm about the elbow, hand about the wrist, upper body or legs about the hips).
-A rotation can't change the distance between two points, so no bone stretches.
+A rotation can't change the distance between two points, so no bone stretches. The one
+exception is contact_shift, which replays the whole swing a few ms earlier or later: between
+two frames it interpolates, which can shorten a fast-turning bone very slightly (the chord of
+its turn in one frame) and never lengthens one.
 
 Each edit fades in and out with a smooth cosine ramp so the replay never jumps.
 
@@ -23,7 +26,8 @@ from collections.abc import Mapping
 import numpy as np
 
 from physics.metrics import (
-    RELEASE_WINDOW_MS, contact_frame, real_fps, shoulder_coil, shoulder_yaw, stance_angle, wrist_angle,
+    RELEASE_WINDOW_MS, contact_frame, front_foot, hand_vs_front_foot, real_fps, shoulder_coil, shoulder_yaw,
+    stance_angle, wrist_angle,
 )
 from physics.skeleton import (
     ARM, L_HIP, R_HIP, RACKET_THROAT, RACKET_TIP, UPPER_BODY, from_array, mid,
@@ -57,9 +61,18 @@ EDITS = {
     },
     "wrist_roll": {
         "unit": "deg", "max_abs": 90.0,
-        "doc": "+ rolls the forearm more through contact, - less (a firmer wrist). The camera can't "
-               "see forearm roll, so no joint moves: compare() turns the racket face, and so the "
-               "PREDICTED ball's aim, from the roll (physics/wrist_face.py). Needs wrist-sensor data.",
+        "doc": "+ rolls the forearm over more through contact (pronation, which tilts a forehand's face "
+               "down: closes it), - less (a firmer wrist, the face more open). The camera can't see "
+               "forearm roll, so no joint moves: the PREDICTED ball carries the change "
+               "(coach/rules_fix.py for the agent; compare() via physics/wrist_face.py). Needs watch data.",
+    },
+    "contact_shift": {
+        "unit": "m", "max_abs": 0.5,
+        "doc": "+ meets the ball further in front of the front foot (towards the front wall), - lets it "
+               "come further back. The whole swing is replayed a little earlier or later, so at the "
+               "contact frame the hitting wrist sits exactly `size` further along the floor towards the "
+               "front wall against the front ankle (physics/metrics.py hand_vs_front_foot, the hit "
+               "table's hand_vs_front_foot_m). The ball still arrives at the same frame.",
     },
 }
 
@@ -72,6 +85,11 @@ FIXES = {
     "hold_wrist_cock": ("wrist_early", -1.0),
     "close_stance": ("stance_open", -1.0),
     "firm_wrist": ("wrist_roll", -1.0),
+    # The blind trial's faults (late, early, open and closed) each need their own fix.
+    "contact_forward": ("contact_shift", +1.0),  # meet the ball further in front: fixes late contact
+    "contact_back": ("contact_shift", -1.0),  # let the ball come further back: fixes early contact
+    "close_face": ("wrist_roll", +1.0),  # roll over more, face tilted down: fixes an open face
+    "open_face": ("wrist_roll", -1.0),  # roll over less, face tilted up: fixes a closed face
 }
 
 # Elbow edit timing (ms around contact): full strength from 100 ms before to 50 ms after.
@@ -85,6 +103,13 @@ STANCE_RAMP_MS = 300.0
 # contact, then fades out over SHOULDER_FADE_MS in the follow-through (the elbow edit's timing).
 SHOULDER_HOLD_AFTER_MS = ELBOW_FULL_MS[1]
 SHOULDER_FADE_MS = ELBOW_RAMP_MS
+# Contact-shift timing: the swing runs fully shifted from this many ms before contact to the end,
+# after a ramp of at least CONTACT_RAMP_MS (3 x the shift when that is longer, so the replay's
+# time never runs backwards). The shift is searched within CONTACT_MAX_SHIFT_MS of contact.
+CONTACT_FULL_MS = 300.0
+CONTACT_RAMP_MS = 300.0
+CONTACT_MAX_SHIFT_MS = 150.0
+CONTACT_SEARCH_STEP_MS = 0.25
 
 
 def _envelope(n: int, fps: float, centre: int, before_ms: float, after_ms: float,
@@ -236,15 +261,81 @@ def _wrist_roll(P, size, *, hand, contact, fps, up):
     """No joint moves: the pose has no forearm roll. compare() reads the edit (physics/wrist_face.py)."""
 
 
+def _sample(P: np.ndarray, src: np.ndarray) -> np.ndarray:
+    """P read at fractional frame positions `src` (one per output frame), linear between the two
+    neighbouring frames. A point missing on one of them takes the other frame's value when that
+    frame is the nearer one, else stays missing, so a lost point never spreads past its own frame."""
+    n = len(P)
+    s = np.clip(np.asarray(src, dtype=float), 0.0, n - 1.0)
+    i0 = np.floor(s).astype(int)
+    i1 = np.minimum(i0 + 1, n - 1)
+    f = (s - i0)[:, None, None]
+    A, B = P[i0], P[i1]
+    a_ok = np.isfinite(A).all(axis=2, keepdims=True)
+    b_ok = np.isfinite(B).all(axis=2, keepdims=True)
+    with np.errstate(invalid="ignore"):
+        mixed = (1.0 - f) * A + f * B
+    nearer_a = f < 0.5
+    return np.where(a_ok & b_ok, mixed,
+                    np.where(nearer_a & a_ok, A, np.where(~nearer_a & b_ok, B, np.nan)))
+
+
+def _contact_shift(P, size, *, hand, contact, fps, up):
+    """Replay the swing shifted in time so the wrist meets the ball `size` m further in front of the
+    front ankle at the contact frame. Returns {"timeShiftMs": ...}: + = the ghost swings earlier."""
+    foot = front_foot(P, hand, contact, up)
+    now = hand_vs_front_foot(P, hand, contact, up, foot=foot)
+    if not np.isfinite(now):
+        raise ValueError("the hitting wrist or the front foot isn't visible at contact, "
+                         "so the contact point can't be moved")
+    target = now + size
+
+    def ahead(shift_ms: np.ndarray) -> np.ndarray:
+        """hand_vs_front_foot at the contact frame when the swing is read shift_ms later."""
+        Q = _sample(P, contact + np.asarray(shift_ms, dtype=float) * fps / 1000.0)
+        return np.array([hand_vs_front_foot(Q, hand, i, up, foot=foot) for i in range(len(Q))])
+
+    # Search a fine grid of time shifts for the one nearest zero that puts the wrist on target.
+    grid = np.arange(-CONTACT_MAX_SHIFT_MS, CONTACT_MAX_SHIFT_MS + CONTACT_SEARCH_STEP_MS / 2,
+                     CONTACT_SEARCH_STEP_MS)
+    miss = ahead(grid) - target
+    ok = np.isfinite(miss)
+    cross = np.flatnonzero(ok[:-1] & ok[1:] & (np.sign(miss[:-1]) != np.sign(miss[1:])))
+    if not len(cross):
+        reach = ahead(grid)[ok]
+        span = (f"{reach.min():+.2f} to {reach.max():+.2f} m" if len(reach) else "nowhere measurable")
+        raise ValueError(f"can't move the contact point {size:+.2f} m: within {CONTACT_MAX_SHIFT_MS:g} ms of "
+                         f"contact the wrist only reaches {span} against the front foot (now {now:+.2f} m)")
+    i = cross[np.argmin(np.minimum(np.abs(grid[cross]), np.abs(grid[cross + 1])))]
+    lo, hi, m_lo = grid[i], grid[i + 1], miss[i]
+    for _ in range(50):  # bisection: the reading is piecewise linear between frames, so this is exact
+        mid_ms = 0.5 * (lo + hi)
+        m = float(ahead(np.array([mid_ms]))[0] - target)
+        if m == 0.0:
+            lo = hi = mid_ms
+            break
+        if np.sign(m) == np.sign(m_lo):
+            lo, m_lo = mid_ms, m
+        else:
+            hi = mid_ms
+    shift_ms = 0.5 * (lo + hi)
+    # Ramp the shift in during the backswing, hold it through contact to the end.
+    ramp = max(CONTACT_RAMP_MS, 3.0 * abs(shift_ms))
+    w = _envelope(len(P), fps, contact, CONTACT_FULL_MS, 0.0, ramp, hold_after=True)
+    P[:] = _sample(P.copy(), np.arange(len(P)) + shift_ms * fps / 1000.0 * w)
+    return {"timeShiftMs": round(float(shift_ms), 2)}
+
+
 _EDIT_FUNCS = {"elbow_bend": _elbow_bend, "shoulder_turn": _shoulder_turn, "wrist_early": _wrist_early,
-               "stance_open": _stance_open, "wrist_roll": _wrist_roll}
+               "stance_open": _stance_open, "wrist_roll": _wrist_roll, "contact_shift": _contact_shift}
 
 
 def edit_swing(swing: dict, edits: Mapping[str, float], fps_real: float | None = None,
                hand: str | None = None, *, contact_turn_deg: float = 0.0) -> dict:
     """Return a new swing with the edits applied, in order. Never mutates the input.
 
-    edits: e.g. {"elbow_bend": 12, "shoulder_turn": -15, "wrist_early": 40, "stance_open": -20}
+    edits: e.g. {"elbow_bend": 12, "shoulder_turn": -15, "wrist_early": 40, "stance_open": -20},
+        or {"contact_shift": 0.1} to meet the ball 10 cm further in front of the front foot.
     fps_real: real capture rate (frames per real second). Default: swing["fps"].
     hand: "R" or "L". Default: the hand the pipeline recorded, else whichever wrist moves fastest.
     contact_turn_deg: for a shoulder_turn edit only (its size may be 0: the hold alone), a turn
@@ -252,7 +343,8 @@ def edit_swing(swing: dict, edits: Mapping[str, float], fps_real: float | None =
         still changes by exactly the edit's size.
 
     The result carries `contactFrame` (filled in if the input lacked it),
-    `synthetic: true`, and an `edits` list saying what was changed.
+    `synthetic: true`, and an `edits` list saying what was changed (a contact_shift entry also
+    says how many ms earlier the ghost swings, `timeShiftMs`).
     """
     if not swing.get("frames"):
         raise ValueError("swing has no frames")
@@ -273,16 +365,20 @@ def edit_swing(swing: dict, edits: Mapping[str, float], fps_real: float | None =
     contact = contact_frame(swing, P, hand)
     up = up_vector(P)
     held = {"contact_turn_deg": float(contact_turn_deg)} if contact_turn_deg else {}
+    notes: dict[str, dict] = {}
     for k, v in edits.items():
         if v != 0 or (k == "shoulder_turn" and held):
-            _EDIT_FUNCS[k](P, float(v), hand=hand, contact=contact, fps=fps, up=up,
-                           **(held if k == "shoulder_turn" else {}))
+            note = _EDIT_FUNCS[k](P, float(v), hand=hand, contact=contact, fps=fps, up=up,
+                                  **(held if k == "shoulder_turn" else {}))
+            if note:
+                notes[k] = note
     out = from_array(swing, P)
     out["contactFrame"] = contact
     out["synthetic"] = True
     out["edits"] = list(swing.get("edits") or []) + [
         {"id": k, "size": float(v), "unit": EDITS[k]["unit"],
-         **({"contactTurnDeg": round(float(contact_turn_deg), 2)} if k == "shoulder_turn" and held else {})}
+         **({"contactTurnDeg": round(float(contact_turn_deg), 2)} if k == "shoulder_turn" and held else {}),
+         **notes.get(k, {})}
         for k, v in edits.items()
     ]
     if "id" in swing:
