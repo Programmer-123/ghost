@@ -33,11 +33,15 @@ has the same "clock" keys as watch.json, so everything here reads either.
 prints the recording's numbers and, with --clip, the first guess to hand sync.run as
 --guess-s, in sync.run's model: watch_s = offset_s + (1 + drift_ppm / 1e6) * phone_s.
 
-    python -m wrist.watch_app compare <clip .json or .mov> <watch folder or .zip> --distance-m 1.5
+    python -m wrist.watch_app compare --folder ../data/raw/bench-watch --distance-m 1.5
 
-is the bench test of whether the pings could replace the claps: the pings' offset and drift
-next to the clap fit's (sync.run, claps only), and handshake minus claps in ms at each clap.
-The pings replace the claps only if that stays within 3 ms (C3) on every bench recording.
+is the bench test of whether the pings could replace the claps. For each bench recording it
+gives the pings' offset and drift next to the clap fit's (sync.run, claps only), and handshake
+minus claps in ms at each clap. The clap fit carries the watch's knock lag and the pings do
+not, so the rule takes that lag as a constant: the usual gap is the median of handshake minus
+claps over every clap of every recording, and the pings replace the claps only if every clap
+of every recording is within 3 ms (C3) of it, over at least 5 recordings. To check one
+recording, give <clip .json or .mov> <watch folder or .zip> instead of --folder.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ import sys
 import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -56,6 +60,7 @@ SCHEMA = "ghostcapture-watch/1"
 PHONE_CLOCK_SCHEMA = "ghostcapture-watchclock/1"
 PHONE_CLOCK_SUFFIX = ".watchclock.json"
 C3_TARGET_MS = 3.0  # claim C3: watch-to-phone timing error of 3 ms or less
+BENCH_RECORDINGS = 5  # the bench test (apps/GhostCapture/README.md): 5 clips, 3 claps at each end of each
 SIDECAR_NAME = "watch.json"
 MOTION_NAME = "WristMotion.csv"
 MAX_DELAY_S = 0.5  # a ping slower than this is a stall, not a measurement
@@ -333,32 +338,61 @@ def difference_ms(handshake: tuple[float, float], claps: tuple[float, float],
     return ((g + (1.0 + dh * 1e-6) * p) - (o + (1.0 + dc * 1e-6) * p)) * 1000.0
 
 
-def verdict(diff_ms: list[float] | np.ndarray, target_ms: float = C3_TARGET_MS) -> dict[str, Any]:
-    """Within the target at every clap of this recording? The pings replace the claps only if every bench recording is."""
-    d = np.asarray(diff_ms, float)
-    if d.size == 0:
+def bench_verdict(diffs_ms: Sequence[Sequence[float] | np.ndarray], names: Sequence[str] | None = None, *,
+                  target_ms: float = C3_TARGET_MS, need: int = BENCH_RECORDINGS) -> dict[str, Any]:
+    """The bench rule, from handshake minus claps at each clap: one list per bench recording.
+
+    The clap fit carries the watch's knock lag and the pings do not, so the lag is taken as a
+    constant: the usual gap is the median over every clap of every recording. The pings can
+    replace the claps only if every clap of every recording is within target_ms of it, over at
+    least `need` recordings (fewer can't show that the gap stays put).
+    """
+    arrays = [np.asarray(d, float).ravel() for d in diffs_ms]
+    if not arrays or any(a.size == 0 for a in arrays):
         raise WatchAppError("no claps to compare at")
-    worst = float(np.max(np.abs(d)))
-    within = worst <= target_ms
-    line = (f"within {target_ms:g} ms at every clap ({worst:.2f} ms at worst). The pings can replace the claps only "
-            f"if every bench recording is." if within else
-            f"{worst:.2f} ms at worst, over {target_ms:g} ms: the claps stay.")
-    return {"worst_ms": worst, "target_ms": target_ms, "within": within, "line": line}
+    if not all(np.all(np.isfinite(a)) for a in arrays):
+        raise WatchAppError("a difference at a clap is not a number")
+    names = [str(n) for n in names] if names is not None else [f"recording {i + 1}" for i in range(len(arrays))]
+    if len(names) != len(arrays):
+        raise WatchAppError(f"{len(names)} names for {len(arrays)} recordings")
+    usual = float(np.median(np.concatenate(arrays)))
+    each = [float(np.max(np.abs(a - usual))) for a in arrays]
+    i = int(np.argmax(each))
+    worst, n = each[i], len(arrays)
+    steady, enough = worst <= target_ms, n >= need
+    gap = (f"the usual gap ({usual:+.2f} ms, the median of handshake minus claps over "
+           f"{sum(a.size for a in arrays)} claps)")
+    if not steady:
+        line = f"{worst:.2f} ms from {gap} at worst, on {names[i]}: over {target_ms:g} ms, so the claps stay."
+    elif not enough:
+        line = (f"every clap is within {target_ms:g} ms of {gap}, {worst:.2f} ms at worst, but that is {n} of the "
+                f"{need} recordings the rule needs: record {need - n} more and run compare on them all.")
+    else:
+        line = (f"every clap of all {n} recordings is within {target_ms:g} ms of {gap}, {worst:.2f} ms at worst: "
+                f"the pings can replace the claps, with the usual gap as the knock lag between them.")
+    return {"usual_gap_ms": usual, "worst_ms": worst, "worst_recording": names[i],
+            "each": [{"recording": nm, "worst_from_usual_ms": x} for nm, x in zip(names, each)],
+            "target_ms": target_ms, "recordings": n, "need": need, "steady": steady, "enough": enough,
+            "within": steady and enough, "line": line}
 
 
 KNOCK_LAG_NOTE = ("The clap fit's offset includes the watch's own lag (its motion filter and where a knock is timed, "
-                  "half-way up its rise); the pings' offset does not. So a steady difference of a few ms on every "
-                  "recording can be that lag rather than an error in the pings. The rule still counts it.")
+                  "half-way up its rise); the pings' offset does not. The rule takes that lag as a constant: the usual "
+                  "gap is the median of handshake minus claps over every clap of every bench recording, and only the "
+                  "distance from it counts against the target. A steady one-sided Bluetooth delay would be counted "
+                  "in the usual gap too.")
 
 
 def compare(clip: str | Path, watch: str | Path, *, distance_m: float | None = None,
-            target_ms: float = C3_TARGET_MS, sync_fn: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The bench test: the pings' offset and drift next to the clap fit's, and handshake minus claps at each clap.
+            target_ms: float = C3_TARGET_MS, need: int = BENCH_RECORDINGS,
+            sync_fn: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One bench recording: the pings' offset and drift next to the clap fit's, and handshake minus claps at each clap.
 
     The clap fit is sync.run.sync_files with claps only (read-only use of the existing code),
     started from the pings' guess. Both are in sync.run's model, phone_s on the clip's audio
     clock. distance_m (phone to where you clapped) takes the sound's travel time off the claps;
-    without it the claps carry about 2.9 ms per metre, which the comparison would count.
+    without it the claps carry about 2.9 ms per metre, which the comparison would count. Its
+    verdict is this recording alone; compare_bench gives the verdict over all of them.
     """
     from capture.sidecar import load_sidecar as load_clip_sidecar
 
@@ -392,17 +426,78 @@ def compare(clip: str | Path, watch: str | Path, *, distance_m: float | None = N
                   "rms_ms": cl.get("rms_ms"), "worst_ms": cl.get("worst_ms"), "n": len(clap_t),
                   "sound_delay_ms": cl.get("sound_delay_ms"), "label": cl.get("label")},
         "difference": {"at_claps_ms": [round(float(x), 3) for x in d], "clap_phone_s": [round(t, 4) for t in clap_t],
-                       "mean_ms": float(np.mean(d)), "at_clip_start_ms": float(difference_ms(
+                       "mean_ms": float(np.mean(d)), "median_ms": float(np.median(d)),
+                       "at_clip_start_ms": float(difference_ms(
                            (hs["guess_s"], hs["drift_ppm"]), (float(cl["offset_s"]), float(cl["drift_ppm"])), [0.0])[0]),
                        "drift_ppm": hs["drift_ppm"] - float(cl["drift_ppm"])},
-        "verdict": verdict(d, target_ms),
+        "verdict": bench_verdict([d], [str(watch_sc.get("recording_id") or media.stem)], target_ms=target_ms,
+                                 need=need),
         "note": KNOCK_LAG_NOTE,
         "problems": problems,
     }
 
 
+def bench_pairs(folder: str | Path) -> tuple[list[tuple[Path, Path]], list[dict[str, str]]]:
+    """Every clip in a bench folder with its watch files, as (clip sidecar, watch folder or .zip), and what was left out.
+
+    A clip is a GhostCapture sidecar (<clip>.json). Its watch files are the folder its sidecar
+    names (watch.motion_folder), else <clip>_watch, either as a folder or as the .zip the
+    phone's Share button makes. Other .json files (the phone's .watchclock.json, saved output)
+    are not clips and are passed over.
+    """
+    from capture.sidecar import SCHEMA as CLIP_SCHEMA
+
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise WatchAppError(f"{folder}: no such folder")
+    pairs: list[tuple[Path, Path]] = []
+    left_out: list[dict[str, str]] = []
+    for js in sorted(folder.glob("*.json")):
+        if js.name.endswith(PHONE_CLOCK_SUFFIX):
+            continue
+        try:
+            sc = json.loads(js.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            left_out.append({"clip": str(js), "why": "not JSON"})
+            continue
+        if not isinstance(sc, dict) or sc.get("schema") != CLIP_SCHEMA:
+            continue
+        w = sc.get("watch")
+        named = w.get("motion_folder") if isinstance(w, dict) else None
+        names = ([named] if isinstance(named, str) and named and Path(named).name == named else []) + [f"{js.stem}_watch"]
+        found = [folder / n for n in names if (folder / n).is_dir()] + [
+            folder / f"{n}.zip" for n in names if (folder / f"{n}.zip").is_file()]
+        if not found:
+            left_out.append({"clip": str(js), "why": "no watch folder or .zip beside it"})
+            continue
+        pairs.append((js, found[0]))
+    return pairs, left_out
+
+
+def compare_bench(pairs: Sequence[tuple[str | Path, str | Path]], *, distance_m: float | None = None,
+                  target_ms: float = C3_TARGET_MS, need: int = BENCH_RECORDINGS,
+                  sync_fn: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The bench test over every bench recording: compare() on each, then the rule over all of them (bench_verdict).
+
+    A recording that can't be compared (no claps matched, no pings) is listed with why, and
+    does not count towards the recordings the rule needs.
+    """
+    done: list[dict[str, Any]] = []
+    failed: list[dict[str, str]] = []
+    for clip, watch in pairs:
+        try:
+            done.append(compare(clip, watch, distance_m=distance_m, target_ms=target_ms, need=need, sync_fn=sync_fn))
+        except (ValueError, OSError, zipfile.BadZipFile) as e:  # WatchAppError, sync's SyncFitError, slowed audio
+            failed.append({"clip": str(clip), "why": str(e)})
+    verdict = None
+    if done:
+        verdict = bench_verdict([r["difference"]["at_claps_ms"] for r in done],
+                                [r["recording_id"] or Path(r["clip"]).stem for r in done], target_ms=target_ms, need=need)
+    return {"recordings": done, "not_compared": failed, "verdict": verdict, "note": KNOCK_LAG_NOTE}
+
+
 def _print_compare(r: dict[str, Any]) -> None:
-    h, c, d, v = r["handshake"], r["claps"], r["difference"], r["verdict"]
+    h, c, d = r["handshake"], r["claps"], r["difference"]
     print(f"{r['recording_id']}: handshake vs claps, in {r['model']}")
     print(f"  handshake ({h['source']}, {h['pings']} pings): offset {h['offset_s']:.4f} s +- {h['unc_ms']:.1f} ms, "
           f"drift {h['drift_ppm']:.1f} ppm")
@@ -410,11 +505,25 @@ def _print_compare(r: dict[str, Any]) -> None:
           f"+- {c['offset_unc_ms']} ms, drift {c['drift_ppm']:.1f} ppm ({'fitted' if c['drift_fitted'] else 'held'}), "
           f"rms {c['rms_ms']} ms")
     print(f"  handshake minus claps: {d['at_claps_ms'][0]:+.2f} ms at the first clap, {d['at_claps_ms'][-1]:+.2f} ms "
-          f"at the last, mean {d['mean_ms']:+.2f} ms")
-    print(f"  VERDICT: {v['line']}")
-    print(f"  Note: {r['note']}")
+          f"at the last, median {d['median_ms']:+.2f} ms")
     for p in r["problems"]:
         print(f"  PROBLEM: {p}")
+
+
+def _print_bench(b: dict[str, Any]) -> None:
+    for r in b["recordings"]:
+        _print_compare(r)
+    for f in b.get("left_out", []):
+        print(f"{Path(f['clip']).name}: left out, {f['why']}")
+    for f in b["not_compared"]:
+        print(f"{Path(f['clip']).name}: not compared: {f['why']}")
+    v = b["verdict"]
+    print(f"Usual gap, handshake minus claps: {v['usual_gap_ms']:+.2f} ms (the median over every clap of "
+          f"{v['recordings']} recording{'s' if v['recordings'] != 1 else ''}). Each clip's worst clap from it:")
+    for e in v["each"]:
+        print(f"  {e['recording']}: {e['worst_from_usual_ms']:.2f} ms")
+    print(f"VERDICT: {v['line']}")
+    print(f"Note: {b['note']}")
 
 
 def _motion_rows(path: Path) -> int | None:
@@ -464,20 +573,36 @@ def summary(path: str | Path) -> dict[str, Any]:
 
 def main_compare(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m wrist.watch_app compare",
-                                 description="Bench test: the clock pings against the claps, for one recording.")
-    ap.add_argument("clip", help="the clip's GhostCapture sidecar (.json) or the clip (.mov)")
-    ap.add_argument("watch", help="the watch app's folder (<clip>_watch) or its .zip")
+                                 description="Bench test: the clock pings against the claps, over every bench recording.")
+    ap.add_argument("files", nargs="*", help="instead of --folder: a clip's GhostCapture sidecar (.json) or the clip "
+                                             "(.mov), then the watch app's folder (<clip>_watch) or its .zip; more "
+                                             "pairs may follow")
+    ap.add_argument("--folder", help="the bench folder: every clip in it that has its watch files beside it")
     ap.add_argument("--distance-m", type=float, help="phone to where you clapped, metres (takes the sound's travel time off)")
     ap.add_argument("--json", help="also write the numbers here")
     a = ap.parse_args(argv)
+    if bool(a.folder) == bool(a.files) or len(a.files) % 2:
+        ap.error("give --folder, or each clip followed by its watch files")
+    left_out: list[dict[str, str]] = []
     try:
-        r = compare(a.clip, a.watch, distance_m=a.distance_m)
-    except (ValueError, OSError, zipfile.BadZipFile) as e:  # WatchAppError, sync's SyncFitError, slowed audio
+        if a.folder:
+            pairs, left_out = bench_pairs(a.folder)
+            if not pairs:
+                raise WatchAppError(f"{a.folder}: no clip with its watch files beside it")
+        else:
+            pairs = list(zip(a.files[0::2], a.files[1::2]))
+        b = compare_bench(pairs, distance_m=a.distance_m)
+    except (ValueError, OSError, zipfile.BadZipFile) as e:  # WatchAppError, a folder that can't be read
         print(f"error: {e}", file=sys.stderr)
         return 1
-    _print_compare(r)
+    b["left_out"] = left_out
+    if b["verdict"] is None:  # not one recording could be compared
+        for f in b["not_compared"]:
+            print(f"error: {f['clip']}: {f['why']}", file=sys.stderr)
+        return 1
+    _print_bench(b)
     if a.json:
-        Path(a.json).write_text(json.dumps(r, indent=1, default=str))
+        Path(a.json).write_text(json.dumps(b, indent=1, default=str))
     return 0
 
 

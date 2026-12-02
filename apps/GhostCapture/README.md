@@ -107,24 +107,32 @@ GhostCaptureWatch records the wrist itself, so Sensor Logger is not needed. Unti
 
 ### Bench test: can the pings replace the claps?
 
-Once the app is on the watch, record 5 bench clips. The rule needs every one of them to pass.
+Once the app is on the watch, record 5 bench clips. The rule needs all 5.
 
 1. Phone on the tripod, **Watch** switch on, Ghost armed on the watch you wear. Measure from the bottom edge of the phone (its microphone) to where your hands will meet, for example 1.5 m.
 2. Record. Clap 3 times, about half a second apart.
 3. Stand still for 20 seconds, then do shadow swings, so the two sets of claps are at least 90 seconds apart. The clap fit needs 60 seconds or more between them to measure the drift.
 4. Clap 3 times again, then stop.
-5. Copy each clip, its `.json`, its `.watchclock.json` and its `_watch` folder to `~/ghost/data/raw/bench-watch/`. Keep them out of `data/raw/bench/`, because the C3 bench script there takes the first clip and watch export it finds. For each clip run:
+5. Copy each clip, its `.json`, its `.watchclock.json` and its `_watch` folder (or the `_watch.zip` the Share button makes) to `~/ghost/data/raw/bench-watch/`. Keep them out of `data/raw/bench/`, because the C3 bench script there takes the first clip and watch export it finds.
+6. Once all 5 are there, run:
 
    ```bash
-   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare ../data/raw/bench-watch/<clip>.json ../data/raw/bench-watch/<clip>_watch --distance-m 1.5
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare --folder ../data/raw/bench-watch --distance-m 1.5 --json ../data/processed/bench-watch.json
    ```
 
-It prints the pings' offset and drift next to the clap fit's (`sync.run` on the claps alone), then **handshake minus claps** in milliseconds at each clap. The deciding number is the worst of those, on the VERDICT line:
+For each clip it prints the pings' offset and drift next to the clap fit's (`sync.run` on the claps alone), then **handshake minus claps** in milliseconds at each clap. Then it takes the **usual gap**: the median of handshake minus claps over every clap of every clip.
 
-- 3 ms or less on **every** bench clip: the pings alone can replace the claps.
-- Over 3 ms on any clip: the claps stay.
+The clap fit's offset includes the watch's own lag (its motion filter, and where a knock is timed), and the pings' offset does not. So the rule takes the usual gap as that lag, a constant, and counts only how far each clap is from it. The VERDICT line says which of these it is:
 
-The clap fit's offset includes the watch's own lag (its motion filter, and where a knock is timed), and the pings' offset does not. So a steady few milliseconds on every clip can be that lag rather than an error in the pings. The rule still counts it.
+- Every clap of all 5 clips within 3 ms of the usual gap: the pings alone can replace the claps.
+- Any clap more than 3 ms from it: the claps stay. It names the clip.
+- Fewer than 5 clips compared: it says how many more to record.
+
+The JSON file keeps the numbers, the usual gap included. A steady one-sided Bluetooth delay would end up in the usual gap too. To check one clip as you go, give the clip and its watch files instead of `--folder`:
+
+```bash
+cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare ../data/raw/bench-watch/<clip>.json ../data/raw/bench-watch/<clip>_watch --distance-m 1.5
+```
 
 ## What only a real phone can confirm
 

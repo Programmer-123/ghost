@@ -308,8 +308,16 @@ def test_the_bench_comparison_puts_both_on_one_scale(bench):
     expect = (h_map - (offset_known + drift_known * t)) * 1000
     assert np.allclose(d["at_claps_ms"], expect, atol=0.3)
     assert np.max(np.abs(expect)) > 4.0  # here the knock lag alone is over the 3 ms target...
-    assert not r["verdict"]["within"] and "claps stay" in r["verdict"]["line"]  # ...so the claps stay
-    assert "lag" in r["note"]
+    # ...and the rule takes the lag as a constant, counting only the distance from the usual gap. In this MOCK the
+    # gap still moves 7 ms from the first clap to the last: 2.7 ms of it is the 30 ppm the pings can't see in 96 s,
+    # the rest is the knock lag itself moving with where the 100 Hz samples fall. So this recording keeps the claps.
+    assert lag_ms[3:].mean() - lag_ms[:3].mean() > 3.0
+    v = r["verdict"]
+    assert v["usual_gap_ms"] == pytest.approx(np.median(d["at_claps_ms"]), abs=1e-3)
+    assert d["median_ms"] == pytest.approx(v["usual_gap_ms"])
+    assert v["worst_ms"] == pytest.approx(np.max(np.abs(expect - np.median(expect))), abs=0.3)
+    assert v["recordings"] == 1 and not v["steady"] and not v["within"] and "claps stay" in v["line"]
+    assert "constant" in r["note"]
 
 
 def test_the_phone_copy_stands_in_when_the_watch_file_has_no_pings(bench, tmp_path):
@@ -340,14 +348,29 @@ def test_the_phone_copy_stands_in_when_the_watch_file_has_no_pings(bench, tmp_pa
     assert watch_app.phone_clock_problems(bad) and not watch_app.phone_clock_problems(phone_copy(bench["exchanges"], "x"))
 
 
-def test_the_difference_and_the_verdict():
+def test_the_difference_and_the_bench_rule():
     d = watch_app.difference_ms((1.0, 10.0), (0.999, 0.0), [0.0, 100.0])
     assert d == pytest.approx([1.0, 2.0])  # 1 ms, plus 10 ppm over 100 s
-    assert watch_app.verdict(d)["within"] and watch_app.verdict([-2.9, 3.0])["within"]
-    v = watch_app.verdict([0.5, -3.2])
-    assert not v["within"] and v["worst_ms"] == pytest.approx(3.2) and "claps stay" in v["line"]
+    # A knock lag of about -6 ms on every recording: over 3 ms, but steady, and the rule takes it as a constant.
+    steady = [[-6.0, -5.5, -6.4], [-7.1, -6.2, -5.9], [-5.2, -6.0, -6.6], [-6.3, -6.1, -5.8], [-4.5, -6.0, -7.4]]
+    v = watch_app.bench_verdict(steady)
+    assert v["usual_gap_ms"] == pytest.approx(-6.0) and v["worst_ms"] == pytest.approx(1.5)
+    assert v["within"] and v["steady"] and v["enough"] and "can replace the claps" in v["line"]
+    assert [e["worst_from_usual_ms"] for e in v["each"]] == pytest.approx([0.5, 1.1, 0.8, 0.3, 1.5])
+    # 3 ms from the usual gap passes; 3.2 ms on one clap of one recording keeps the claps, and names it.
+    assert watch_app.bench_verdict(steady[:4] + [[-3.0, -6.0, -9.0]])["within"]
+    v = watch_app.bench_verdict(steady[:4] + [[-2.8, -6.0, -9.2]], ["a", "b", "c", "d", "e"])
+    assert not v["within"] and not v["steady"] and v["worst_ms"] == pytest.approx(3.2)
+    assert v["worst_recording"] == "e" and "on e" in v["line"] and "claps stay" in v["line"]
+    # Steady but too few recordings to show it: not yet.
+    v = watch_app.bench_verdict(steady[:2])
+    assert v["steady"] and not v["enough"] and not v["within"] and "record 3 more" in v["line"]
+    assert watch_app.bench_verdict(steady[:2], need=2)["within"]
+    for bad in ([], [[]], [[1.0], []], [[1.0, float("nan")]]):
+        with pytest.raises(watch_app.WatchAppError):
+            watch_app.bench_verdict(bad)
     with pytest.raises(watch_app.WatchAppError):
-        watch_app.verdict([])
+        watch_app.bench_verdict(steady, ["only one name"])
 
 
 def test_the_compare_command_prints_the_verdict(bench, tmp_path, capsys):
@@ -355,6 +378,92 @@ def test_the_compare_command_prints_the_verdict(bench, tmp_path, capsys):
     assert watch_app.main(["compare", str(bench["clip_json"]), str(bench["watch"]), "--distance-m", str(DIST),
                            "--json", str(out)]) == 0
     text = capsys.readouterr().out
-    assert "handshake minus claps" in text and "VERDICT" in text and "claps stay" in text
-    assert json.loads(out.read_text())["verdict"]["target_ms"] == 3.0
+    assert "handshake minus claps" in text and "Usual gap" in text and "VERDICT" in text and "claps stay" in text
+    saved = json.loads(out.read_text())
+    assert saved["verdict"]["target_ms"] == 3.0 and len(saved["recordings"]) == 1
     assert watch_app.main(["compare", str(bench["clip_json"]), str(tmp_path / "missing")]) == 1
+    with pytest.raises(SystemExit):  # neither a folder nor a clip followed by its watch files
+        watch_app.main(["compare", str(bench["clip_json"])])
+
+
+def _copy_recording(bench, folder: Path, base: str, zip_watch: bool = False) -> None:
+    """The MOCK bench recording again under another clip's name, its files named the way the phone names them."""
+    old = bench["base"]
+    folder.mkdir(exist_ok=True)
+    shutil.copy(bench["folder"] / f"{old}.wav", folder / f"{base}.wav")
+    clip = json.loads(bench["clip_json"].read_text())
+    clip["video_file"] = f"{base}.wav"
+    clip["watch"].update(recording_id=base, clock_file=f"{base}{watch_app.PHONE_CLOCK_SUFFIX}",
+                         motion_folder=f"{base}_watch")
+    (folder / f"{base}.json").write_text(json.dumps(clip))
+    clock = json.loads((bench["folder"] / f"{old}{watch_app.PHONE_CLOCK_SUFFIX}").read_text())
+    clock["recording_id"] = base
+    (folder / f"{base}{watch_app.PHONE_CLOCK_SUFFIX}").write_text(json.dumps(clock))
+    watch = folder / f"{base}_watch"
+    shutil.copytree(bench["watch"], watch)
+    sc = json.loads((watch / "watch.json").read_text())
+    sc["recording_id"] = base
+    (watch / "watch.json").write_text(json.dumps(sc))
+    if zip_watch:  # as the phone's Share button sends it
+        shutil.make_archive(str(watch), "zip", root_dir=folder, base_dir=watch.name)
+        shutil.rmtree(watch)
+
+
+def _fake_claps(shift_ms: dict[str, float], no_claps: frozenset[str] = frozenset()):
+    """A clap fit that finds the same claps in every recording (the real one is tested above and in sync/tests),
+    with the knock lag moved by shift_ms on the named clips, and no claps at all on no_claps."""
+    def fit(media, watch, **kw):
+        stem = Path(media).stem
+        if stem in no_claps:
+            return {"offset_s": None, "pairs": [], "method": "no claps found"}
+        return {"offset_s": O_TRUE + 0.006 + shift_ms.get(stem, 0.0) / 1000, "drift_ppm": DRIFT, "drift_fitted": True,
+                "offset_unc_ms": 0.5, "rms_ms": 0.4, "worst_ms": 0.7, "sound_delay_ms": 4.373, "label": "MEASURED",
+                "pairs": [{"phone_s": t} for t in BENCH_CLAPS]}
+    return fit
+
+
+def test_the_bench_folder_takes_every_clip_with_its_watch_files(bench, tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "bench-watch"
+    bases = [f"GC_20261209T10{m:02d}00Z_B01" for m in range(1, 6)]
+    for i, base in enumerate(bases):
+        _copy_recording(bench, folder, base, zip_watch=i == 2)
+    lone = json.loads(bench["clip_json"].read_text())
+    del lone["watch"]  # recorded with the phone's Watch switch off
+    (folder / "GC_20261209T110000Z_B02.json").write_text(json.dumps(lone))
+    (folder / "notes.json").write_text(json.dumps({"not": "a clip"}))
+    pairs, left_out = watch_app.bench_pairs(folder)
+    assert [c.stem for c, _ in pairs] == bases
+    assert pairs[2][1].name == f"{bases[2]}_watch.zip" and all(w.is_dir() for i, (_, w) in enumerate(pairs) if i != 2)
+    assert [Path(x["clip"]).name for x in left_out] == ["GC_20261209T110000Z_B02.json"]
+    monkeypatch.setattr("sync.run.sync_files", _fake_claps({}))
+    out = tmp_path / "bench.json"
+    assert watch_app.main(["compare", "--folder", str(folder), "--distance-m", str(DIST), "--json", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "can replace the claps" in text and "left out" in text
+    assert sum(ln.startswith("  handshake minus claps:") for ln in text.splitlines()) == 5
+    b = json.loads(out.read_text())
+    v = b["verdict"]
+    assert v["within"] and v["recordings"] == 5 and [e["recording"] for e in v["each"]] == bases
+    # The same recording five times, so the same gap at every clap: the usual gap is that recording's median.
+    assert v["usual_gap_ms"] == pytest.approx(b["recordings"][0]["difference"]["median_ms"], abs=1e-3)
+    with pytest.raises(watch_app.WatchAppError):
+        watch_app.bench_pairs(tmp_path / "missing")
+    assert watch_app.main(["compare", "--folder", str(tmp_path)]) == 1  # no clips in it
+
+
+def test_the_bench_rule_keeps_the_claps_when_one_recording_moves(bench, tmp_path):
+    folder = tmp_path / "bench-watch"
+    bases = [f"GC_20261209T10{m:02d}00Z_B01" for m in range(1, 7)]
+    for base in bases:
+        _copy_recording(bench, folder, base)
+    pairs, _ = watch_app.bench_pairs(folder)
+    b = watch_app.compare_bench(pairs, distance_m=DIST,
+                                sync_fn=_fake_claps({bases[3]: 4.0}, no_claps=frozenset({bases[5]})))
+    v = b["verdict"]
+    assert not v["within"] and not v["steady"] and v["worst_recording"] == bases[3] and v["worst_ms"] > 3.0
+    assert "claps stay" in v["line"] and bases[3] in v["line"]
+    assert [Path(f["clip"]).stem for f in b["not_compared"]] == [bases[5]] and "no claps" in b["not_compared"][0]["why"]
+    # The other four are steady, but one short of the five the rule needs.
+    rest = watch_app.compare_bench([p for p in pairs if p[0].stem not in (bases[3], bases[5])], distance_m=DIST,
+                                   sync_fn=_fake_claps({}))
+    assert rest["verdict"]["steady"] and not rest["verdict"]["within"] and "record 1 more" in rest["verdict"]["line"]
