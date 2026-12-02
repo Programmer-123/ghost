@@ -80,18 +80,21 @@ GhostCaptureWatch records the wrist itself, so Sensor Logger is not needed. Unti
 
 **Keep clapping.** Bluetooth round trips take tens of milliseconds, so the pings are only a first guess and a cross-check against the 3 ms target (C3). Three claps at the start and the end of every block stay the fine sync, unless the bench test below shows the pings alone are good enough.
 
-### Put it on the watch (about 30 minutes, most of it waiting)
+### Put it on the watch (about 10 minutes)
 
-1. `Local.xcconfig`, beside `project.yml`, holds your team (`DEVELOPMENT_TEAM = J4QN88V54N`). It is git-ignored, and every regenerated project reads it, so you no longer pick the team by hand. Make the project again:
+The phone app carries the watch app. You install both over the phone's cable, and the phone passes the watch app on to the watch over Bluetooth, so the Mac and the watch never need to share a Wi-Fi network.
+
+1. `Local.xcconfig`, beside `project.yml`, holds your team (`DEVELOPMENT_TEAM = J4QN88V54N`). It is git-ignored, and every regenerated project reads it. If Xcode has the project open, close it (File > Close Project), then make the project again:
 
    ```bash
    cd ~/ghost/apps/GhostCapture && xcodegen generate && open GhostCapture.xcodeproj
    ```
 
-2. Plug the iPhone in. Wear the watch, unlocked, near the phone.
-3. In Xcode's top bar choose the **GhostCaptureWatch** scheme, then your watch as the device. The first time, Xcode prepares the watch, which can take 10 minutes or more.
-4. On the watch, turn on Developer Mode: Settings > Privacy & Security > Developer Mode. It appears only after Xcode has seen the watch. Let the watch restart.
-5. Press **Run**. If the watch says the developer is not trusted, trust it on the iPhone as you did for the phone app (Settings > General > VPN & Device Management).
+   If Signing & Capabilities shows **Team: None** on either target, pick your Personal Team there.
+2. Plug the iPhone in, with Bluetooth on. Wear the watch, unlocked, near the phone.
+3. In Xcode's top bar choose the **GhostCapture** scheme and the **iPhone**, and press **Run**. That builds both apps and installs the phone app with the watch app inside.
+4. On the iPhone, open the **Watch** app, scroll down to **Available Apps** and tap **Install** next to Ghost. If Automatic App Install is on, it installs by itself. After a minute or two Ghost is in the watch's app list.
+5. On the watch, turn on Developer Mode: Settings > Privacy & Security > Developer Mode. Let the watch restart, then confirm. If the watch says the developer is not trusted, trust it on the iPhone as you did for the phone app (Settings > General > VPN & Device Management).
 6. On the watch, open Ghost and tap **Arm**. Allow Workouts the first time Health asks. **Armed** (cyan) means it keeps running with your wrist down.
 7. In GhostCapture on the phone, turn on the **Watch** switch under the block name. It should say "Watch: ready".
 8. Record as usual, claps included. While recording, the status line shows the watch's samples and rate.
@@ -102,8 +105,15 @@ GhostCaptureWatch records the wrist itself, so Sensor Logger is not needed. Unti
    ```
 
 - If signing fails on HealthKit, add the line `GHOST_WATCH_ENTITLEMENTS =` to `Local.xcconfig`, run `xcodegen generate` again and press Run. The watch then uses the one-hour session instead of a workout.
-- Free signing lasts 7 days on the watch too. On Tue 8 Dec press Run for both GhostCapture and GhostCaptureWatch.
+- Free signing lasts 7 days, on the watch too, and Xcode may keep using a profile until it runs out. The profiles made on 2 Dec run out on Wed 9 Dec (the phone app's at 18:04 UTC, the watch app's at 22:27 UTC). On Mon 7 or Tue 8 Dec, move the old profiles aside so that Xcode makes fresh 7-day ones, then press Run for GhostCapture on the iPhone again. If the phone does not update the watch app by itself, tap Install in the Watch app again.
+
+  ```bash
+  mkdir -p ~/old-profiles && mv ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/*.mobileprovision ~/old-profiles/
+  ```
+
 - A recording stays on the watch until the phone has both files. If some did not arrive, the watch shows **Send N again**.
+
+**Straight from Xcode, for the debugger.** The **GhostCaptureWatch** scheme with your watch as the device installs it directly, but Xcode reaches the watch only over Wi-Fi. The Mac and the watch must be on the same 2.4 GHz network, one that lets devices reach each other: a Series 4 can't use 5 GHz, and university or other enterprise Wi-Fi blocks device-to-device traffic. A phone hotspot with Maximize Compatibility on works. Turn the iPhone's Bluetooth off so the watch stays on Wi-Fi, and keep the watch on its charger. The first time, Xcode then prepares the watch, which can take 10 minutes or more. Until Xcode has connected, it lists the watch as "OS version lower than deployment target", because it can't read the watch's watchOS yet. That label is about the connection, not about watchOS 10.6.
 
 ### Bench test: can the pings replace the claps?
 
