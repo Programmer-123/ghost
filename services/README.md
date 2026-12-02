@@ -21,6 +21,7 @@ Claude runs a coaching turn by calling nine tools: `get_session`, `get_swing`, `
 
 - `coach/tools.py`: the tools. Every number they return carries a unit and a label (MEASURED, PREDICTED, MOCK or ASSUMED).
 - `coach/session_agent.py`: the loop (the SDK's streaming tool runner) and the number checker between Claude and the screen. A sentence with a number no tool returned in that turn is never shown; Claude gets one rewrite, then the player sees an error.
+- `coach/numbers.py`: the number checker. A number must match a tool's number by size, unit and direction: "84 cm further away" does not quote a gain of 84 cm closer, 0.84 m does not quote 84 cm, and ids, dates and counts never vouch for a measurement. Numbers that point a way go out with a `direction` word ("closer", "behind", "more"). `coach/tests/test_numbers_red_team.py` holds 44 made-up sentences it must stop.
 - `coach/agent_api.py`: `GET /agent/status` and `POST /agent/turn` (Server-Sent Events) on the local service. The page reaches them through `app/api/[...path]`.
 - `coach/hits.py`: reads the newest `data/processed/sessions/*/hits.parquet`, or the 24-hit MOCK table in `coach/tests/fixtures/` when there is none. Set `GHOST_SESSION=<folder>` to pick a session.
 - `coach/trial_log.py`: predictions are appended to `data/processed/trials/predictions.jsonl`, each line chained to the last by its hash. Practice on the MOCK table writes to `data/processed/mock/` instead.
@@ -43,7 +44,9 @@ python ../scripts/agent_eval.py
 python ../scripts/agent_eval.py --live --blocks late
 ```
 
-Only turns that went to the real API on a real hit table count toward C5. Runs from the tests' stub client are marked `live_api: false` and MOCK runs are reported apart. The tests (`coach/tests/test_*agent*.py`, `test_numbers.py`, `test_hits.py`) use a stubbed client and never call the API.
+Only turns that went to the real API on a real hit table count toward C5. Runs from the tests' stub client are marked `live_api: false` and MOCK runs are reported apart. The tests (`coach/tests/test_*agent*.py`, `test_numbers*.py`, `test_hits.py`) use a stubbed client and never call the API.
+
+C5 is the first-draft catch rate (how often the checker sent Claude's first draft back) plus a hand check. The script writes 50 shown sentences with numbers to `data/processed/agent-eval/blind_check.csv`, each with the tool numbers near its numbers. Open it in Numbers or Excel, write `right` or `wrong` in the verdict column (wrong when any number is not what the tools gave that turn, or is used for the wrong thing), save it as CSV, and run the script again. Verdicts are kept when more turns are added.
 
 ### Blind trials (claim C1)
 

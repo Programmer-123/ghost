@@ -312,6 +312,54 @@ def test_the_hypothesis_is_number_checked(tmp_path: Path) -> None:
              hypothesis="The ball lands 77 cm closer")
 
 
+def test_the_hypothesis_must_say_the_gain_the_right_way_round(tmp_path: Path) -> None:
+    tools = make_tools(tmp_path)
+    call(tools, "find_smallest_fix", hit_ids=LATE)
+    with pytest.raises(ToolInputError, match=r"84 cm \(the tool says closer\)"):
+        call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.4,
+             hypothesis="Turning back to the usual swing lands it 84 cm further away")
+    call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=10.4,
+         hypothesis="Turning back to the usual swing lands it 84 cm closer")
+
+
+# ---- direction words (audit H6) --------------------------------------------------------------
+
+def test_signed_numbers_carry_the_word_they_are_quoted_with(tmp_path: Path) -> None:
+    tools = make_tools(tmp_path)
+    found = call(tools, "find_smallest_fix", hit_ids=LATE)
+    by_fix = {c["fix"]: c for c in found["candidates"]}
+    top = found["candidates"][0]
+    assert top["size"]["direction"] == "more" and top["gain"]["middle"]["direction"] == "closer"
+    assert top["change_from_usual"]["spreads_from_usual"] == {**top["change_from_usual"]["spreads_from_usual"],
+                                                              "value": -4.3, "direction": "less"}
+    assert top["retest"]["measured_range"]["low"]["direction"] == "closer"
+    assert by_fix["contact_back"]["size"]["direction"] == "further back"  # the fix's way, though size is positive
+    assert by_fix["contact_back"]["own_range"]["p10"]["direction"] == "in front"
+    assert by_fix["open_face"]["size"]["direction"] == "opens the face"
+    assert by_fix["open_face"]["height_error"]["direction"] == "lower"
+    assert by_fix["contact_back"]["aim_error"]["direction"] == "to the left"
+    swing = call(tools, "get_swing", hit_id=LATE[1])
+    assert swing["ball"]["launch_dir_deg"]["direction"] == "to the left"
+    assert swing["body_at_contact"]["hand_vs_front_foot_m"]["direction"] == "in front"
+    assert "direction" not in swing["ball"]["speed_launch_mps"]  # a speed has no way round
+    trends = call(tools, "get_history", n=8)["trends"]
+    assert trends["speed_launch_mps"]["change"]["direction"] == "less"
+    assert trends["elbow_deg"]["change"]["direction"] == "more bent"
+    assert trends["wall_y_m"]["change"]["direction"] == "lower"
+    assert trends["launch_dir_deg"]["mean"]["direction"] == "to the left"
+    assert "direction" not in trends["speed_launch_mps"]["sd"]
+    sim = call(tools, "simulate", hit_id=LATE[1], change="contact_back", size=0.1)
+    assert sim["change"]["size"]["direction"] == "further back"
+
+
+def test_a_zero_has_no_direction(tmp_path: Path) -> None:
+    from coach.tools import q
+
+    assert "direction" not in q(0.004, "cm", "PREDICTED", sense="closer")  # rounds to 0 cm
+    assert q(-12, "cm", "PREDICTED", sense="closer")["direction"] == "further away"
+    assert q(5, "deg", "PREDICTED", sense="more", size_sign=-1.0)["direction"] == "less"
+
+
 def test_an_edited_log_is_caught_and_never_written_onto(tmp_path: Path) -> None:
     tools = make_tools(tmp_path)
     out = call(tools, "log_prediction", hit_ids=LATE, fix="turn_shoulders_more", size=12.5, hypothesis="hold it")

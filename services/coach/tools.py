@@ -70,9 +70,10 @@ from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_fo
 from coach.baseline import for_table as baseline_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
 from coach.hits import REPO_ROOT, HitTable, HitTableError, finite, load_table
-from coach.numbers import AllowedNumbers
+from coach.numbers import AllowedNumbers, direction_word
 from coach.rules_fix import (
-    FIX_COLUMNS, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change, smallest_fix,
+    FIX_COLUMNS, ROLL_CLOSES, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change,
+    smallest_fix,
 )
 from coach.trial_design import RETEST_BALLS
 
@@ -93,6 +94,15 @@ TRIAL_BLOCK = re.compile(r"^(T\d{2}|warm-?up)$", re.IGNORECASE)
 BLIND_ENV = "GHOST_BLIND"
 # A ball that strikes the front wall past its middle is a cross-court shot, not a straight drive (audit L3).
 STRAIGHT_MAX_WALL_X_M = COURT_WIDTH_M / 2
+# The direction word a signed number goes out with (audit H6), so the number checker can refuse a quote
+# that says the opposite: VALUE_SENSE for a column's value, CHANGE_SENSE for a change in it (default
+# "more"). The senses and their words are in coach/numbers.py.
+VALUE_SENSE = {"hand_vs_front_foot_m": "front", "launch_dir_deg": "right"}
+CHANGE_SENSE = {
+    "hand_vs_front_foot_m": "forward", "launch_dir_deg": "rightward", "launch_elev_deg": "higher",
+    "wall_y_m": "higher", "contact_height_m": "higher", "elbow_deg": "straighter", "stance_deg": "opens_stance",
+    "forearm_roll_deg": "closes_face" if ROLL_CLOSES > 0 else "opens_face",
+}
 
 TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "simulate", "show",
               "log_prediction", "compare_retest", "remember")
@@ -199,8 +209,11 @@ def _round(v: float, nd: int) -> float | int:
     return int(r) if nd == 0 else r
 
 
-def q(value: Any, unit: str, label: str, unc: Any = None, **extra: Any) -> dict[str, Any] | None:
-    """A number the way the tools return it, or None when it was not measured."""
+def q(value: Any, unit: str, label: str, unc: Any = None, sense: str | None = None, size_sign: float | None = None,
+      **extra: Any) -> dict[str, Any] | None:
+    """A number the way the tools return it, or None when it was not measured. With a sense, the number
+    gets the word it is quoted with ("direction": "further away"); a size (always positive) takes the
+    way its fix changes the column from size_sign."""
     v = finite(value)
     if v is None:
         return None
@@ -209,8 +222,15 @@ def q(value: Any, unit: str, label: str, unc: Any = None, **extra: Any) -> dict[
     u = finite(unc)
     if u is not None:
         out["unc"] = _round(u, nd)
+    word = direction_word(sense, out["value"] * (1.0 if size_sign is None else size_sign))
+    if word:
+        out["direction"] = word
     out.update(extra)
     return out
+
+
+def change_sense(column: str) -> str:
+    return CHANGE_SENSE.get(column, "more")
 
 
 def _utc_now() -> datetime:
@@ -394,8 +414,8 @@ class CoachTools:
         bad = self.ctx.allowed.unsourced(text)
         if bad:
             raise ToolInputError(
-                f"the {what} uses numbers that no tool returned in this turn: {', '.join(bad)}. "
-                "Use only numbers from this turn's tool results, or none.")
+                f"the {what} has numbers that match no number from this turn's tools, with the same unit and "
+                f"direction: {'; '.join(bad)}. Quote the tools' numbers as they gave them, or use none.")
         return text
 
     def _value(self, row: dict[str, Any], col: str, **extra: Any) -> dict[str, Any] | None:
@@ -408,15 +428,15 @@ class CoachTools:
         if col == "flight_time_s":
             v = finite(row.get(col))
             return q(None if v is None else 1000.0 * v, "ms", self.label, **extra)
-        return q(row.get(col), unit_of(col) or "", self.label, unc, **extra)
+        return q(row.get(col), unit_of(col) or "", self.label, unc, sense=VALUE_SENSE.get(col), **extra)
 
     def _fh(self, court_x: float) -> float:
         """Court x as the distance from the forehand side wall (the hit table's wall_x_m)."""
         return self.t.geometry.forehand_x(court_x)
 
     def _gain(self, mid: float, low: float, high: float, **extra: Any) -> dict[str, Any]:
-        return {"middle": q(mid, "cm", "PREDICTED"), "low": q(low, "cm", "PREDICTED"),
-                "high": q(high, "cm", "PREDICTED"), "clears_zero": low > 0,
+        return {"middle": q(mid, "cm", "PREDICTED", sense="closer"), "low": q(low, "cm", "PREDICTED", sense="closer"),
+                "high": q(high, "cm", "PREDICTED", sense="closer"), "clears_zero": low > 0,
                 "meaning": "how much closer to the target the ball lands (negative = further away)", **extra}
 
     # ---- 1. get_session ----------------------------------------------------------------
@@ -538,11 +558,12 @@ class CoachTools:
             half = len(vals) // 2
             first, second = statistics.mean(vals[:half]), statistics.mean(vals[half:])
             unit = unit_of(col) or ""
-            trends[col] = {"mean": q(statistics.mean(vals), unit, self.label),
+            sense = VALUE_SENSE.get(col)
+            trends[col] = {"mean": q(statistics.mean(vals), unit, self.label, sense=sense),
                            "sd": q(statistics.stdev(vals), unit, self.label),
-                           "first_half_mean": q(first, unit, self.label),
-                           "second_half_mean": q(second, unit, self.label),
-                           "change": q(second - first, unit, self.label), "hits": len(vals)}
+                           "first_half_mean": q(first, unit, self.label, sense=sense),
+                           "second_half_mean": q(second, unit, self.label, sense=sense),
+                           "change": q(second - first, unit, self.label, sense=change_sense(col)), "hits": len(vals)}
         out = {**self._head(), "hits_returned": len(rows), "hits": hits, "trends": trends,
                "notebook": [] if self.ctx.blind else self._notebook()["notes"][-10:]}
         if self.ctx.blind:
@@ -560,19 +581,23 @@ class CoachTools:
         cands = []
         for i, c in enumerate(found["candidates"], start=1):
             unit = unit_of(c["column"]) or ""
+            vs = VALUE_SENSE.get(c["column"])
             item: dict[str, Any] = {
                 "rank": i, "fix": c["fix"], "changes": c["column"], "why_suggested": c["source"],
-                "size": q(c["size"], unit, "PREDICTED", note="the change to make, kept inside the player's own range"),
+                "size": q(c["size"], unit, "PREDICTED", sense=change_sense(c["column"]),
+                          size_sign=FIX_COLUMNS[c["fix"]][1],
+                          note="the change to make, kept inside the player's own range"),
                 "fires_on": c["fires_on"],
                 "capped_by_own_range": c["capped_by_own_range"],
                 "own_range": None if c["own_range"] is None else {
-                    "p10": q(c["own_range"][0], unit, self.label), "p90": q(c["own_range"][1], unit, self.label)},
+                    "p10": q(c["own_range"][0], unit, self.label, sense=vs),
+                    "p90": q(c["own_range"][1], unit, self.label, sense=vs)},
             }
             if c.get("aim_error_deg") is not None:
-                item["aim_error"] = q(c["aim_error_deg"], "deg", self.label,
+                item["aim_error"] = q(c["aim_error_deg"], "deg", self.label, sense="right",
                                       note="median launch direction minus the line to the target")
             if c.get("height_error_deg") is not None:
-                item["height_error"] = q(c["height_error_deg"], "deg", self.label,
+                item["height_error"] = q(c["height_error_deg"], "deg", self.label, sense="higher",
                                          note="median launch angle minus the angle that reaches the target's height")
             if c.get("rule"):
                 item["rule"] = {"threshold": q(c["rule"]["threshold"], "deg", "ASSUMED"),
@@ -580,9 +605,10 @@ class CoachTools:
             if c.get("deviation"):
                 d, bl = c["deviation"], self.b.label if self.b else self.label
                 item["change_from_usual"] = {
-                    "now": q(d["now"], unit, self.label, note="median of these hits"),
-                    "usual": q(d["normal"], unit, bl, note="median of the player's usual swing on the training days"),
-                    "spreads_from_usual": q(d["z"], "sd", bl,
+                    "now": q(d["now"], unit, self.label, sense=vs, note="median of these hits"),
+                    "usual": q(d["normal"], unit, bl, sense=vs,
+                               note="median of the player's usual swing on the training days"),
+                    "spreads_from_usual": q(d["z"], "sd", bl, sense="more",
                                             note="(now - the usual median) / the usual swing's spread"),
                 }
             if c["gain"]:
@@ -594,7 +620,8 @@ class CoachTools:
                     "detectable": q(c["detectable_cm"], "cm", noise.label,
                                     note="the smallest gain a retest can tell from the noise of the balls"),
                     "beats_noise": c["beats_noise"],
-                    "measured_range": {"low": q(lo, "cm", "PREDICTED"), "high": q(hi, "cm", "PREDICTED"),
+                    "measured_range": {"low": q(lo, "cm", "PREDICTED", sense="closer"),
+                                       "high": q(hi, "cm", "PREDICTED", sense="closer"),
                                        "note": "80% range of the gain the retest should measure, the noise of "
                                                "the balls included"},
                     "balls_before": c["balls_before"], "balls_after": c["balls_after"],
@@ -637,13 +664,15 @@ class CoachTools:
         now = finite(row.get(ch.column))
         after = None if now is None else now + ch.delta
         own = own_range(self.t, ch.column, self.b)
+        vs = VALUE_SENSE.get(ch.column)
         result: dict[str, Any] = {
             **self._head(), "basis": RULES_BASIS, "hit_id": row["hit_id"],
-            "change": {"fix": ch.fix, "column": ch.column, "size": q(ch.size, unit, "PREDICTED"),
-                       "from": q(now, unit, self.label), "to": q(after, unit, "PREDICTED"),
+            "change": {"fix": ch.fix, "column": ch.column,
+                       "size": q(ch.size, unit, "PREDICTED", sense=change_sense(ch.column), size_sign=ch.sign),
+                       "from": q(now, unit, self.label, sense=vs), "to": q(after, unit, "PREDICTED", sense=vs),
                        "inside_own_range": None if (own is None or after is None) else own[0] <= after <= own[1],
-                       "own_range": None if own is None else {"p10": q(own[0], unit, self.label),
-                                                              "p90": q(own[1], unit, self.label)}},
+                       "own_range": None if own is None else {"p10": q(own[0], unit, self.label, sense=vs),
+                                                              "p90": q(own[1], unit, self.label, sense=vs)}},
         }
         pred = hit_prediction(self.t, row, ch)
         if not pred["available"]:
@@ -660,7 +689,7 @@ class CoachTools:
             ball_after={"wall_x_m": q(self._fh(mid["wall"][0]), "m", "PREDICTED", range=xs),
                         "wall_y_m": q(mid["wall"][1], "m", "PREDICTED"),
                         "miss": q(mid["miss_m"], "m", "PREDICTED"),
-                        "launch_dir_deg": q(mid["launch_dir_deg"], "deg", "PREDICTED")},
+                        "launch_dir_deg": q(mid["launch_dir_deg"], "deg", "PREDICTED", sense="right")},
             gain=self._gain(mid["gain_cm"], gains[0], gains[-1]),
         )
         return result
@@ -686,7 +715,8 @@ class CoachTools:
             except FixError as exc:
                 raise ToolInputError(str(exc)) from None
             display["fix"] = {"fix": ch.fix, "column": ch.column,
-                              "size": q(ch.size, unit_of(ch.column) or "", "PREDICTED")}
+                              "size": q(ch.size, unit_of(ch.column) or "", "PREDICTED", sense=change_sense(ch.column),
+                                        size_sign=ch.sign)}
             pred = hit_prediction(self.t, row, ch)
             if pred["available"]:
                 m, lo, hi = pred["mid_k"], pred["low_k"], pred["high_k"]
@@ -780,9 +810,10 @@ class CoachTools:
         return {
             **self._head(), "logged": True, "prediction_id": pid, "time": written["time"],
             "hash": written["hash"][:12], "basis": RULES_BASIS,
-            "fix": ch.fix, "size": q(ch.size, unit, "PREDICTED"),
+            "fix": ch.fix, "size": q(ch.size, unit, "PREDICTED", sense=change_sense(ch.column), size_sign=ch.sign),
             "predicted_gain": self._gain(g["mid"], g["low"], g["high"], hits_used=g["hits"]),
-            "retest_range": {"low": q(lo, "cm", "PREDICTED"), "high": q(hi, "cm", "PREDICTED"),
+            "retest_range": {"low": q(lo, "cm", "PREDICTED", sense="closer"),
+                             "high": q(hi, "cm", "PREDICTED", sense="closer"),
                              "note": "80% range of the gain the retest should measure, the noise of the balls included"},
             "detectable": q(pred["detectable_cm"], "cm", noise.label),
             "miss_before": q(pred["miss_now_m"], "m", self.label),
@@ -830,21 +861,25 @@ class CoachTools:
             "inside_model_range": g["low"] <= gain <= g["high"],
             "change_made_share": None if made is None or asked == 0 else round(made / asked, 2),
         }
-        unit = pred["size_unit"]
+        unit, cs = pred["size_unit"], change_sense(col)
+
+        def gain_q(v: float, label: str = "PREDICTED", **extra: Any) -> dict[str, Any] | None:
+            return q(v, "cm", label, sense="closer", **extra)
+
         result = {
             **self._head(), "prediction_id": prediction_id, "basis": pred["basis"],
-            "logged": {"fix": pred["fix"], "size": q(pred["size"], unit, "PREDICTED"),
-                       "gain": {"middle": q(g["middle"], "cm", "PREDICTED"), "low": q(g["low"], "cm", "PREDICTED"),
-                                "high": q(g["high"], "cm", "PREDICTED")},
-                       "retest_range": {"low": q(rg["low"], "cm", "PREDICTED"), "high": q(rg["high"], "cm", "PREDICTED")},
+            "logged": {"fix": pred["fix"],
+                       "size": q(pred["size"], unit, "PREDICTED", sense=cs, size_sign=FIX_COLUMNS[pred["fix"]][1]),
+                       "gain": {"middle": gain_q(g["middle"]), "low": gain_q(g["low"]), "high": gain_q(g["high"])},
+                       "retest_range": {"low": gain_q(rg["low"]), "high": gain_q(rg["high"])},
                        "time": pred["time"]},
             "measured": {
-                "gain": q(gain, "cm", self.label, unc=Z80 * se, note="80% range is value plus or minus unc"),
+                "gain": gain_q(gain, self.label, unc=Z80 * se, note="80% range is value plus or minus unc"),
                 "miss_before": q(statistics.mean(mb), "m", self.label),
                 "miss_after": q(statistics.mean(ma), "m", self.label),
                 "hits_before": len(mb), "hits_after": len(ma),
-                "change_made": q(made, unit, self.label),
-                "change_asked": q(asked, unit, "PREDICTED"),
+                "change_made": q(made, unit, self.label, sense=cs),
+                "change_asked": q(asked, unit, "PREDICTED", sense=cs),
             },
             "retest_hits": {"hit_ids": [r["hit_id"] for r in after], "picked_by": "code", "after_hit": anchor,
                             "note": anchor_note, "skipped_no_wall_point": skipped},
@@ -932,5 +967,6 @@ class CoachTools:
         return {"player": self.t.player, "notes": []}
 
 
-__all__ = ["BlindTrialError", "CONDITION_WORDS", "CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES", "ToolContext",
-           "ToolInputError", "VIEWS", "check_blind_table", "is_blind_table", "q", "source_label"]
+__all__ = ["BlindTrialError", "CHANGE_SENSE", "CONDITION_WORDS", "CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES",
+           "ToolContext", "ToolInputError", "VALUE_SENSE", "VIEWS", "change_sense", "check_blind_table",
+           "is_blind_table", "q", "source_label"]
