@@ -8,7 +8,7 @@ One Python environment for everything in this folder. Run every command from ins
 | `physics/` | aryan | Metrics, fault library, ghost skeleton edits, predicted ball flight. Pure functions with tests. |
 | `coach/` | aryan and Dev | The Claude coach: picks one fix from the metrics, calls the physics tools, runs the retest loop. |
 | `sync/` | aryan | Puts the watch on the phone's clock: matches knocks to sounds, fits offset and drift, writes `sync.json`. |
-| `reference/` | aryan | Another player's swings next to yours. Today: a left-hander's swings, balls and hit rows mirrored into right-hand space. |
+| `reference/` | aryan | Another player's swings next to yours: the reference template and comparison, the virtual watch, and a left-hander's swings, balls and hit rows mirrored into right-hand space. |
 
 Setup and run commands for Mac and Windows are in the root `CLAUDE.md`.
 
@@ -135,3 +135,30 @@ writes a right-hand copy of each left-handed swing for the 3D view, with an id e
 - `reference.mirror.right_hand_row(row, hand)`: changes the sign of `launch_dir_deg` and `heading_change_deg` and keeps every other column. `MIRROR_RULES` gives the reason for each column.
 - `reference.mirror.mirror_ball_path(path)`: a predicted ball path across the court's centre line, with its left and right wall bounces renamed.
 - `reference.watch.pronation_sign(wrist, crown)`: what to multiply the watch's turn about its x axis by, so that pronation counts as +.
+
+## The reference template and comparison (Prompt 14)
+
+A reference player hits in blocks named `REF-1`, `REF-2` (`REF-L1` for a left-hander) in your session, with their own `player_id`. Their rows go into the same hit table and never into yours. `reference/` builds what their clean hits look like and lays yours beside it. Every number comes from the measuring code that already exists; reference numbers are MEASURED and shown as REFERENCE. With no session on file, the MOCK reference set in `reference/tests/fixtures/` stands in.
+
+After a session with reference blocks (Prompt 15):
+
+```
+python -m reference.template 2026-12-05-data1
+```
+```
+python ../scripts/virtual_watch_check.py 2026-12-05-data1 --block Normal --n 10
+```
+```
+python -m reference.speed_split 2026-12-05-data1 --you-block Normal --write
+```
+
+- `reference.template` writes `data/processed/sessions/<session>/reference/template-<player>.json`: for each feature the median and the 10th to 90th percentile band, and the reference skeleton in phase time. It refuses fewer than 15 clean reference hits; `--min N` lowers that and the template records the override. Add `--player ID` when the session has two reference players.
+- `scripts/virtual_watch_check.py` works out what a watch on each hit's skeleton would have read and checks it against the real watch on the phone's clock. It writes `c3.virtual_watch` to `docs/showcase/results.json`: the median correlation, the median peak-time difference and the number of hits. Below a median correlation of 0.7 the comparison marks the video's arm angles not trusted. It needs each hit's skeleton in `data/processed/sessions/<session>/swings/<hit_id>.json` and its clip's `sync.json` in `.../sync/`.
+- `reference.speed_split` splits ln(mean ball speed, reference over you) into ln(mean peak forearm turn rate) and the rest, each with an 80% range, leaving out flat-topped watch readings and counting them. `--write` sets `reference.speed_split` in results.json, real data only.
+
+In code:
+
+- `reference.rows.exclude_reference(table)`: a hit table without the reference rows, as the same kind of table (pandas, pyarrow or a list of rows). Anything that reads `hits.parquet` without `coach.hits.load_table` must call it first.
+- `reference.normalise.normalise(swing, hand=, t_contact_s=)`: right-handed, the court's axes, the mid-hip at the origin, time zero at the hit's sound (`contact_rule="peak_speed"` beside PRO SHAPE), and phase time through PRO SHAPE's marks (top 0, forward 1, contact 2, finish 3).
+- `reference.compare.compare(you_rows, template, feature=None)`: your median, the reference median and band, the difference with an 80% range and whether it is clear of zero, or CANNOT MEASURE with the reason. `toward_reference(fix, you_rows, template)` says whether a fix moves you toward the band; it is shown only and never changes which fix is picked.
+- `reference.template.template_swing(template, your_swing)`: the reference drawn with your bone lengths at each of your frames' phase times, labelled REFERENCE.
