@@ -69,6 +69,14 @@ python ../scripts/trial_report.py
 
 It checks the log's chain, reads the secret order (`data/processed/trials/order.json`, written before the trials), and writes `c1` in `docs/showcase/results.json`. The main result is how often the coach named the fault you were secretly given, against 1 in 4 by chance (8 of 16 needed). A decline on a fault trial counts as a miss, and so does a trial with balls in the hit table but no answer. The rules are in `coach/trial_score.py` and `docs/showcase/CLAIMS.md`, written before any trial.
 
+Once every trial is finished, the vision eval (Prompt 14 stretch) asks Claude, one trial at a time, which instruction you were given, from the contact sheets of that trial's 5 baseline hits beside the reference and nothing else:
+
+```
+python ../scripts/vision_eval.py
+```
+
+It refuses to run until the trial log shows every trial decided and every prediction retested. It logs each answer to `data/processed/trials/vision_eval.jsonl`, hash-chained like the trial log, before it opens the secret order, and it never asks a trial twice. Then it scores right out of 20 against 1 in 5 by chance, with a Wilson interval. A refusal, an unreadable reply or a trial with no contact sheet counts as wrong. It writes `vision_eval` in `docs/showcase/results.json`, never from MOCK, and needs the reference template and `ANTHROPIC_API_KEY`. If the API stops it partway, run it again: it carries on with the trials still to ask.
+
 ## Sync: three clocks, one moment (claim C3)
 
 The phone's audio clock is the master (48 kHz). The video frames share its container timeline. The watch (about 100 Hz) runs on its own clock, with an offset and a drift of tens of ppm. `sync/` maps watch time onto phone time:
