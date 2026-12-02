@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from coach.hit_table import HIT_TABLE_COLUMNS
-from coach.hits import MOCK_FIXTURE, HitTableError, load_mock, load_table, newest_session, percentile
+from coach.hits import (MOCK_FIXTURE, HitTableError, is_reference_block, load_mock, load_table, newest_session,
+                        percentile)
 
 pa = pytest.importorskip("pyarrow")
 pq = pytest.importorskip("pyarrow.parquet")
@@ -85,6 +86,35 @@ def test_only_the_session_players_rows_are_read(tmp_path: Path, monkeypatch: pyt
     assert table.own_range("shoulder_turn_deg")[1] < 90.0
     other = load_table(sessions_dir=tmp_path, player="ref1")
     assert other.player == "ref1" and [r["hit_id"] for r in other.rows] == ["ref-0", "ref-1", "ref-2"]
+
+
+def test_reference_blocks_are_never_player1s_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Saturday's reference players hit in blocks named REF-1 and REF-L1. Even rows there labelled
+    # player1 by mistake must stay out of player1's range, folds, model and notebook.
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    rows = mock_rows()
+    wrong = [dict(r, block=block, hit_id=f"wrong-{i}", hit_no=200 + i, shoulder_turn_deg=95.0)
+             for i, (r, block) in enumerate(zip(rows[:3], ("REF-1", "ref-l1", " REF-L2")))]
+    ref = [dict(r, player_id="player2", block="REF-1", hit_id=f"ref-{i}", hit_no=100 + i)
+           for i, r in enumerate(rows[:2])]
+    write_parquet(tmp_path / "2026-12-05-data1", rows + wrong + ref)
+    table = load_table(sessions_dir=tmp_path)
+    assert table.player == "player1" and len(table.rows) == 24
+    assert not any(is_reference_block(r["block"]) for r in table.rows)
+    assert table.own_range("shoulder_turn_deg")[1] < 95.0
+    other = load_table(sessions_dir=tmp_path, player="player2")  # the reference player's own rows keep REF blocks
+    assert [r["hit_id"] for r in other.rows] == ["ref-0", "ref-1"]
+    assert load_mock().rows == [r for r in load_mock().rows if not is_reference_block(r["block"])]
+
+
+def test_a_table_where_player1_is_only_in_reference_blocks_is_refused(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHOST_SESSION", raising=False)
+    write_parquet(tmp_path / "2026-12-05-data1", [dict(r, block="REF-1") for r in mock_rows()])
+    with pytest.raises(HitTableError, match="only in REF blocks"):
+        load_table(sessions_dir=tmp_path)
+    assert [is_reference_block(b) for b in ("REF-1", "ref-l2", " Ref", "B01", "normal", "PREF", None, 3)] == [
+        True, True, True, False, False, False, False, False]
 
 
 def test_a_table_with_none_of_the_players_rows_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
