@@ -111,7 +111,7 @@ Each racket hit becomes one row of `data/processed/sessions/<name>/hits.parquet`
 
 So far it measures the identity and recording columns, the contact and wall times from the sound, and the flight time and ball speed. Until the video gives the contact point and the wall point, the speed uses the taped hitting spot and the session's target, and says so in `flags`.
 
-The watch numbers come from `measure/watch.py`. The clip's watch file (the GhostCapture `<clip>_watch` folder beside the clip, or the session's one watch export) goes on the clip's clock by fitting the watch's knocks to the clip's sounds (`sync.run`), and `sync_unc_ms` says how far that clock could be off at each contact. `forearm_roll_deg` is measured from the block's calibration pose (forearm level, palm down, still for 2 s at the start and the end). When the two poses differ by more than 10 degrees about the forearm, the hit is flagged that the strap may have slipped. `roll_rate_dps`, `peak_rot_dps` and `heading_change_deg` (from the top of the backswing to contact) come from the watch too. Once the clock is fitted, the sound is labelled a second time with the watch's turning speed, so a racket sound with the arm still is flagged not swinging. A clip with no watch file, or one that can't be put on the clock, leaves the watch columns empty and says why.
+The watch numbers come from `measure/watch.py`. The clip's watch file (the GhostCapture `<clip>_watch` folder beside the clip, or the session's one watch export) goes on the clip's clock by fitting the watch's knocks to the clip's sounds (`sync.run`), and `sync_unc_ms` says how far that clock could be off at each contact. `forearm_roll_deg` is measured from the block's calibration pose (forearm level, palm down, still for 2 s at the start and the end). When the two poses differ by more than 10 degrees about the forearm, the hit is flagged that the strap may have slipped. `roll_rate_dps`, `peak_rot_dps` and `heading_change_deg` (from the top of the backswing to contact) come from the watch too. Once the clock is fitted, the sound is labelled a second time with the watch's turning speed, so a racket sound with the arm still is flagged not swinging. A clip with no watch file, or one that can't be put on the clock, leaves the watch columns empty and says why. Each clip whose clock was fitted also gets `sync/<clip stem>.json` beside the table, in `sync.run`'s own format (the matched pairs included), and that is where `scripts/virtual_watch_check.py` looks. A clip that has no fit on a later run loses its old file, so a stale clock is never read.
 
 The body and wall-point numbers are still to come, and they stay empty with a "not measured yet" flag. `--only` prints some clips' rows without writing anything.
 
@@ -120,7 +120,7 @@ The body and wall-point numbers are still to come, and they stay empty with a "n
 `python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit, from the measuring code's automatic values and before any hand fix. Both files go in `data/processed/sessions/<session>/`:
 
 - `overlays/<hit_id>.json` (`overlay_record` and `write_overlay`), read by `coach/vision_check.py`. It holds the contact and wall frame numbers, the skeleton, racket line and ball mark in pixels, and the mapped wall point. Pass the two decoded frames and they are saved as `<hit_id>-contact.jpg` and `<hit_id>-wall.jpg` beside it, so the check never has to seek a 240 fps clip by frame number. A point that wasn't found is null.
-- `swings/<hit_id>.json` (`swing_record` and `write_swing`), read by `coach/own_swing.py` and the web app. It is a Swing as in `lib/ghost/types.ts`: 0.6 s before contact to 0.4 s after, metres, hip-centred, a lost joint written as `[0, 0, 0]`. Frame times are on the phone's audio clock (`frame_times_on_audio_clock(sidecar, video_minus_audio_s)`, from the phone's own frame time stamps), and `contactFrame` is the frame nearest the hit's `t_contact_s`.
+- `swings/<hit_id>.json` (`swing_record` and `write_swing`), read by `coach/own_swing.py` and the web app. It is a Swing as in `lib/ghost/types.ts`: 0.6 s before contact to 0.4 s after, metres, hip-centred and y up like the pipeline's own swings (MediaPipe's world is y down, so its x and y change sign, and `metadata.coordinateSystem` is `"hip-centred-y-up-metres"`), a lost joint written as `[0, 0, 0]`. Each frame has `clipFrame`, its frame number in the clip, and `px`, the 33 joints in the clip's pixels (null where one wasn't found) when the pixel landmarks are given; `reference/contact_sheet.py` draws its video panels from those two. Frame times are on the phone's audio clock (`frame_times_on_audio_clock(sidecar, video_minus_audio_s)`, from the phone's own frame time stamps), and `contactFrame` is the frame nearest the hit's `t_contact_s`.
 
 ```
 python -m measure.hit_files check 2026-12-05-sat
@@ -142,7 +142,7 @@ It reads every clip and Sensor Logger export in the folder and writes `docs/show
 
 ## Left-handed reference players (a bonus)
 
-A left-hander's forehand drive goes down the other wall, filmed from the same fixed phone. `reference/` puts their swings, balls and hit rows into right-hand space, so they overlay yours. Nothing in the right-hand path imports it, and a right-hander's data comes back from it unchanged.
+A left-hander's forehand drive goes down the other wall, filmed from the same fixed phone. `reference/` puts their swings, balls and hit rows into right-hand space, so they overlay yours. Nothing in the right-hand path imports it, and a right-hander's data comes back from it unchanged. The one exception is the measuring step, which reads the hand rules (`reference.hands` and `reference.watch`) from inside its functions to measure a left-hander's blocks with the left-hander's geometry and watch wear.
 
 On the day:
 
@@ -204,7 +204,7 @@ In code:
 
 ### The coach's reference tools and watch-both (Prompt 14, part 2)
 
-The coach agent gets five more tools when a reference template is on file (`coach/reference_tools.py`, the only module outside `reference/` that imports it, and itself imported only when the tools are on):
+The coach agent gets five more tools when a reference template is on file (`coach/reference_tools.py`, the only module outside `reference/` that imports it apart from the measuring step's hand rules, and itself imported only when the tools are on):
 
 - `list_references()`: whose clean hits the template holds, from which session and date.
 - `compare_to_reference(hit_ids, feature=None)`: `reference.compare` for these hits, every number with its unit, label and direction word, so the number checker can vouch for a quote.

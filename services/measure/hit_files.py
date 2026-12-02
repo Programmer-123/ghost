@@ -20,9 +20,14 @@ Both folders are in data/processed/sessions/<session>/. Who reads them, and what
   land a frame off.
 - swings/<hit_id>.json: coach/own_swing.py (load_swing, align) and the web app, a Swing as in
   lib/ghost/types.ts plus "metadata". Joints are MediaPipe's 33 world landmarks in order, in metres,
-  hip-centred. A joint that wasn't found is [0, 0, 0], because JSON has no NaN and
+  hip-centred and y up (docs/interfaces.md), like the pipeline's own swings: MediaPipe's world is
+  y down, so x and y change sign (a half-turn about z) and metadata says "coordinateSystem":
+  "hip-centred-y-up-metres". A joint that wasn't found is [0, 0, 0], because JSON has no NaN and
   physics.skeleton.to_array reads all zeros as missing. The frame times t are on the phone's audio
   clock, the clock of the hit table's t_contact_s, and contactFrame is the frame nearest t_contact_s.
+  Each frame also has "clipFrame", its frame number in the phone clip, and, when the pixel landmarks
+  are given, "px": the 33 joints as [x, y] pixels in that frame, null where missing.
+  reference/contact_sheet.py draws its video panels from those two.
 
 Frame times come from the phone's own time stamps (the GhostCapture sidecar), never from frame
 number / fps: one dropped frame would shift every later time (audit H3).
@@ -54,6 +59,10 @@ BEFORE_S, AFTER_S = 0.600, 0.400  # kept around contact: more than own_swing's 0
 MIN_FRAMES = 2
 JPEG_QUALITY = 92
 SOURCE = "measure.hit_files"
+# MediaPipe's world landmarks are y down; swing files are y up like the pipeline's (a half-turn about z).
+Y_UP = np.array([-1.0, -1.0, 1.0])
+COORDINATE_SYSTEM = "hip-centred-y-up-metres"
+AXES = ("mediapipe", "y-up")
 
 
 class HitFileError(ValueError):
@@ -251,7 +260,8 @@ def _points(values: Any, n: int, what: str) -> np.ndarray | None:
 def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None = None,
                  contact_index: int | None = None, fps: float | None = None, racket_tip: Any = None,
                  racket_throat: Any = None, hand: str = "R", metadata: dict[str, Any] | None = None,
-                 frame_offset: int = 0, before_s: float = BEFORE_S, after_s: float = AFTER_S) -> dict[str, Any]:
+                 frame_offset: int = 0, before_s: float = BEFORE_S, after_s: float = AFTER_S,
+                 axes: str = "mediapipe", px: Any = None) -> dict[str, Any]:
     """One hit's skeleton as a Swing: the frames from before_s before contact to after_s after it.
 
     t, joints (and the racket points) cover the same frames: the whole clip, or a stretch of it starting
@@ -259,9 +269,13 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
     t: every frame's time on the phone's audio clock, seconds (frame_times_on_audio_clock), increasing.
     joints: (frames, 33, 3) world landmarks in metres (pipeline.pose.extract_raw's "world"), NaN where a
         joint wasn't found. They are hip-centred here, frame by frame; a frame with no hips has no joints.
+    axes: "mediapipe" (the default: y down, as extract_raw gives them) turns the joints and racket points
+        to y up after centring them; "y-up" means they already are, and keeps them as they are.
+    px: (frames, 33, 2 or more) the same joints in the clip's pixels (extract_raw's "img"; a z column is
+        dropped), NaN or [0, 0] where not found. Each kept frame then gets "px".
     t_contact_s: the hit table's contact time from sound. contact_index (an index into t) is used only
         when there is no sound contact inside the frames, and the file says which one it used.
-    racket_tip, racket_throat: (frames, 3) in the same metres as the joints, NaN where not found.
+    racket_tip, racket_throat: (frames, 3) in the same metres and axes as the joints, NaN where not found.
     fps: the clip's real capture rate; by default measured from t, leaving out dropped-frame gaps.
     metadata: more keys for "metadata" (session, clip, scale_source, ...).
     """
@@ -278,8 +292,17 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         raise HitFileError("frame times must be finite and increasing")
     if not (before_s > 0 and after_s > 0):
         raise HitFileError("before_s and after_s must be more than 0")
+    if axes not in AXES:
+        raise HitFileError(f"axes must be one of {AXES}, not {axes!r}")
+    flip = Y_UP if axes == "mediapipe" else np.ones(3)
     tip = _points(racket_tip, len(t), "racket_tip")
     throat = _points(racket_throat, len(t), "racket_throat")
+    pix = None
+    if px is not None:
+        pix = np.asarray(px, dtype=float)
+        if pix.ndim != 3 or pix.shape[:2] != (len(t), N_JOINTS) or pix.shape[2] < 2:
+            raise HitFileError(f"px must have shape ({len(t)}, {N_JOINTS}, 2 or more), not {pix.shape}")
+    first = _frame(frame_offset, "frame_offset")
 
     ci, how = _contact_index(t, t_contact_s, contact_index)
     tc = float(t_contact_s) if how == "sound" else float(t[ci])
@@ -298,13 +321,15 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         J = P[i].copy()
         J[~np.isfinite(J).all(axis=1)] = np.nan
         mid = (J[L_HIP] + J[R_HIP]) / 2
-        J = J - mid if np.isfinite(mid).all() else np.full_like(J, np.nan)
+        J = (J - mid) * flip + 0.0 if np.isfinite(mid).all() else np.full_like(J, np.nan)  # + 0.0: no -0.0
         lost = ~np.isfinite(J).all(axis=1)
         J[lost] = 0.0
-        f: dict[str, Any] = {"t": round(float(t[i]), 6), "joints": J.round(5).tolist()}
+        f: dict[str, Any] = {"t": round(float(t[i]), 6), "clipFrame": first + int(i), "joints": J.round(5).tolist()}
         for key, arr in (("racketTip", tip), ("racketThroat", throat)):
             if arr is not None and np.isfinite(arr[i]).all() and np.isfinite(mid).all():
-                f[key] = (arr[i] - mid).round(5).tolist()
+                f[key] = ((arr[i] - mid) * flip + 0.0).round(5).tolist()
+        if pix is not None:
+            f["px"] = [px_point(row[:2]) for row in pix[i]]
         frames.append(f)
 
     meta: dict[str, Any] = {
@@ -315,8 +340,10 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         "clock": "the phone's audio clock, seconds (the hit table's t_contact_s)",
         "contact_from": how,
         "t_contact_s": round(tc, 6) if how == "sound" else None,
-        "first_frame": _frame(frame_offset, "frame_offset") + lo,  # the clip's frame number of frames[0]
-        "coordinates": "metres, hip-centred; a joint that wasn't found is [0, 0, 0]",
+        "first_frame": first + lo,  # the clip's frame number of frames[0]
+        "coordinateSystem": COORDINATE_SYSTEM,
+        "coordinates": "metres, hip-centred, y up (MediaPipe's world turned a half-turn about z); "
+                       "a joint that wasn't found is [0, 0, 0]",
     }
     for key, value in (metadata or {}).items():
         if key not in meta:

@@ -8,11 +8,15 @@ watch's x axis is phi exactly, the turn rate about the vertical is psi', and the
 
 from __future__ import annotations
 
+import importlib.util
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from measure.build import build_session
+from measure.build import build_session, main
 from measure.session import load_session
 from measure.tests.test_build import START_MS, _add_clip, _session
 from measure.watch import (Pose, Track, backswing_top, calibration_poses, clock_fit_from_sync, roll_zero, sync_unc_s,
@@ -25,6 +29,7 @@ from sync.synth import watch_recording, write_watch_export
 from wrist.load import Recording
 
 OFFSET_S = 100.0  # in the analytic tests the watch clock reads 100 s more than the phone's
+ROOT = Path(__file__).resolve().parents[3]  # the repo
 
 
 def _about(axis: str, deg) -> Rotation:
@@ -200,7 +205,8 @@ def test_what_is_left_empty_and_why():
 
 # ---- end to end -----------------------------------------------------------------------------------
 
-def test_a_mock_watch_export_fills_every_watch_column(tmp_path):
+def _mock_watch_session(tmp_path):
+    """A session folder with one clip and a MOCK watch export that feels each of its claps and hits."""
     folder = _session(tmp_path)
     stem = "GC_20261203T101500Z_A1"
     truth = _add_clip(folder, stem, "A1", seed=21, n_hits=4)
@@ -214,7 +220,11 @@ def test_a_mock_watch_export_fills_every_watch_column(tmp_path):
     for h in truth["racket"]:  # a backswing before each hit: 300 deg/s back, peaking 0.35 s before contact
         rec.gyro[:, 2] -= np.radians(300.0) * np.exp(-0.5 * ((rec.t - (offset + h - delay - 0.35)) / 0.1) ** 2)
     write_watch_export(folder / "phone" / f"{stem}_watch", rec, start_unix_s=START_MS / 1000.0 - offset)
+    return folder, stem, truth, heard, offset, delay
 
+
+def test_a_mock_watch_export_fills_every_watch_column(tmp_path):
+    folder, stem, truth, heard, offset, delay = _mock_watch_session(tmp_path)
     rows, summary = build_session(folder)
     assert summary["label"] == "MOCK"
     rep = summary["recordings"][0]
@@ -231,3 +241,29 @@ def test_a_mock_watch_export_fills_every_watch_column(tmp_path):
         assert row["event"] == "drive"
         flags = row["flags"] or ""
         assert "watch" not in flags and "calibration pose" not in flags and "backswing" not in flags, flags
+
+
+def test_each_clips_clock_fit_is_saved_where_the_virtual_watch_check_finds_it(tmp_path):
+    folder, stem, *_ = _mock_watch_session(tmp_path)
+    sessions = tmp_path / "sessions"
+    assert main([str(folder), "--out", str(sessions / folder.name)]) == 0
+    path = sessions / folder.name / "sync" / f"{stem}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("offset_s", "drift_ppm", "drift_fitted", "t_mid_s", "rms_ms", "n_impacts"):
+        assert key in saved, key
+    assert saved["label"] == "MOCK" and saved["n_impacts"] >= 4
+    assert Path(saved["source"]["clip"]).name == f"{stem}.wav" and Path(saved["source"]["watch"]).exists()
+    summary = json.loads((sessions / folder.name / "summary.json").read_text(encoding="utf-8"))
+    assert "_sync" not in summary["recordings"][0]  # the whole fit goes in sync/, never in the summary
+    assert summary["recordings"][0]["watch_sync"]["n_impacts"] == saved["n_impacts"]
+
+    spec = importlib.util.spec_from_file_location("virtual_watch_check", ROOT / "scripts" / "virtual_watch_check.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    found = check.find_syncs(folder.name, [], sessions)
+    assert list(found) == [f"{stem}.wav".lower()] and found[f"{stem}.wav".lower()][0] == path
+    assert check.clock_from_sync(saved).offset_s == pytest.approx(saved["offset_s"])
+
+    (folder / "phone" / f"{stem}_watch").rename(folder / f"{stem}_watch_set_aside")  # no watch this time
+    assert main([str(folder), "--out", str(sessions / folder.name)]) == 0
+    assert not path.exists()  # the old clock fit is removed, never left to be read as this run's

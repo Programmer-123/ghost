@@ -15,7 +15,9 @@ folder is read, and the session.yaml keys it adds):
 3. One row per racket hit, in the hit table contract's columns (coach/hit_table.py and
    docs/showcase/SHOWCASE.md), plus `flags`.
 4. data/processed/sessions/<name>/hits.parquet and summary.json, and a summary on screen: hits
-   found, clean hits, the top reasons a hit isn't clean, and the first rows.
+   found, clean hits, the top reasons a hit isn't clean, and the first rows. Each clip whose watch
+   clock was fitted also gets sync/<clip stem>.json there, in sync.run's own format, which
+   scripts/virtual_watch_check.py reads.
 
 A number this build can't measure stays empty, and `flags` says why: short reasons separated by
 "; ", the same words every time so they can be counted. `clean` is true only when every number
@@ -270,6 +272,7 @@ def _watch(session: Session, take: Take, geo: Any, report: dict[str, Any],
         return None, None, reason_key(why)
     zero = roll_zero(track)
     sync = track.sync
+    report["_sync"] = sync  # the whole fit, for sync/<clip stem>.json; build_session takes it out of the summary
     report["watch_sync"] = {k: sync.get(k) for k in ("label", "method", "n_impacts", "rms_ms", "worst_ms", "offset_mid_unc_ms",
                                                       "drift_ppm", "drift_fitted", "sound_delay_ms")}
     report["watch_orientation"] = track.orientation
@@ -364,8 +367,10 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
 def build_session(folder: str | Path, *, only: list[str] | None = None,
                   analyse_fn: Callable[..., dict] | None = None,
                   media_fn: Callable[[Path], dict] | None = None,
-                  sync_fn: Callable[..., dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """(rows, summary) for the session folder; nothing is written."""
+                  sync_fn: Callable[..., dict] | None = None,
+                  syncs: dict[str, dict[str, Any] | None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(rows, summary) for the session folder; nothing is written. Given a dict as `syncs`, it also
+    collects each clip's watch clock fit (sync.run's result, or None) by clip file name for write_syncs."""
     session = load_session(folder)
     takes = session.takes
     if only:
@@ -377,6 +382,9 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     reports: list[dict[str, Any]] = []
     for take in takes:
         r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn)
+        fit = rep.pop("_sync", None)  # never in summary.json: it lists every matched pair
+        if syncs is not None:
+            syncs[take.clip.name] = fit
         rows += r
         reports.append(rep)
     w_end, w_basis = warmup_end(session, reports)
@@ -436,6 +444,21 @@ def write_summary(summary: dict[str, Any], path: Path) -> Path:
     return path
 
 
+def write_syncs(syncs: dict[str, dict[str, Any] | None], folder: Path) -> list[Path]:
+    """Each clip's watch clock fit as folder/<clip stem>.json. A clip with no fit this time loses any
+    older file, so the virtual watch check never reads a stale clock."""
+    from sync.run import write_sync_json
+
+    written = []
+    for clip, fit in syncs.items():
+        path = folder / f"{Path(clip).stem}.json"
+        if fit is None:
+            path.unlink(missing_ok=True)
+        else:
+            written.append(write_sync_json(path, fit))
+    return written
+
+
 # ---- the screen ----------------------------------------------------------------------------------------
 
 SHOWN = ("hit_id", "block", "contact_frame", "t_contact_s", "flight_time_s", "speed_launch_mps",
@@ -483,8 +506,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", nargs="+", metavar="CLIP", help="only these clips; prints without writing unless --out is given")
     ap.add_argument("--rows", type=int, default=10, help="rows to print (default 10)")
     args = ap.parse_args(argv)
+    syncs: dict[str, dict[str, Any] | None] = {}
     try:
-        rows, summary = build_session(args.session, only=args.only)
+        rows, summary = build_session(args.session, only=args.only, syncs=syncs)
     except SessionError as exc:
         print(f"measure.build: {exc}", file=sys.stderr)
         return 2
@@ -494,11 +518,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if rows else 1
     out = Path(args.out) if args.out else PROCESSED_SESSIONS / summary["session"]
     write_summary(summary, out / "summary.json")
+    fits = write_syncs(syncs, out / "sync")
     if not rows:
         print(f"\nNo hits found, so no hits.parquet. Summary: {out / 'summary.json'}", file=sys.stderr)
         return 1
     write_table(rows, out / "hits.parquet")
-    print(f"\nWrote {out / 'hits.parquet'} and {out / 'summary.json'}")
+    print(f"\nWrote {out / 'hits.parquet'} and {out / 'summary.json'}"
+          + (f", and {len(fits)} watch clock fit(s) in {out / 'sync'}" if fits else ""))
     return 0
 
 
