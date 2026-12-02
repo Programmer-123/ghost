@@ -231,9 +231,23 @@ def test_the_command_writes_only_left_handers_copies(tmp_path, capsys):
     assert main([str(tmp_path / "broken.json"), "--out", str(out)]) == 1
 
 
+# The coach's one door into this package (Prompt 14's agent tools), and the modules that may open it. The door
+# is imported only inside functions, and only when the reference tools are on, so nothing on the right-hand
+# measuring path loads this package.
+DOOR = Path("coach/reference_tools.py")
+DOOR_USERS = {Path("coach/watch_both.py")}  # the watch-both mode, itself imported only when asked
+
+
 def test_nothing_in_the_right_hand_path_imports_this_package():
     importer = re.compile(r"^\s*(from|import)\s+reference\b", re.M)
     users = [p.relative_to(SERVICES) for p in SERVICES.rglob("*.py")
              if "reference" not in p.relative_to(SERVICES).parts and ".venv" not in p.parts
              and importer.search(p.read_text(encoding="utf-8", errors="replace"))]
-    assert users == []
+    assert users == [DOOR]
+    # Everyone else reaches the door only from inside a function: an indented import, never a top-level one.
+    top_level = re.compile(r"^(from|import)\s+(coach\.reference_tools|coach\.watch_both)\b", re.M)
+    openers = [p.relative_to(SERVICES) for p in SERVICES.rglob("*.py")
+               if "reference" not in p.relative_to(SERVICES).parts and ".venv" not in p.parts
+               and "tests" not in p.parts and p.relative_to(SERVICES) not in DOOR_USERS
+               and top_level.search(p.read_text(encoding="utf-8", errors="replace"))]
+    assert openers == []

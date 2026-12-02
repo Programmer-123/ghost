@@ -162,3 +162,28 @@ In code:
 - `reference.normalise.normalise(swing, hand=, t_contact_s=)`: right-handed, the court's axes, the mid-hip at the origin, time zero at the hit's sound (`contact_rule="peak_speed"` beside PRO SHAPE), and phase time through PRO SHAPE's marks (top 0, forward 1, contact 2, finish 3).
 - `reference.compare.compare(you_rows, template, feature=None)`: your median, the reference median and band, the difference with an 80% range and whether it is clear of zero, or CANNOT MEASURE with the reason. `toward_reference(fix, you_rows, template)` says whether a fix moves you toward the band; it is shown only and never changes which fix is picked.
 - `reference.template.template_swing(template, your_swing)`: the reference drawn with your bone lengths at each of your frames' phase times, labelled REFERENCE.
+
+### The coach's reference tools and watch-both (Prompt 14, part 2)
+
+The coach agent gets five more tools when a reference template is on file (`coach/reference_tools.py`, the only module outside `reference/` that imports it, and itself imported only when the tools are on):
+
+- `list_references()`: whose clean hits the template holds, from which session and date.
+- `compare_to_reference(hit_ids, feature=None)`: `reference.compare` for these hits, every number with its unit, label and direction word, so the number checker can vouch for a quote.
+- `get_contact_sheet(hit_id, ref_hit_id=None)`: the player's hit at five phases (backswing, top, forward, contact, finish; orange) above the reference hit whose launch speed is nearest the reference median (violet), sent to Claude as an image block. The only words on it are the phase names. A panel shows the video frame when the swing file's frames carry `px` (33 MediaPipe joints as [x, y] pixels) and `clipFrame` and the clip is on disk; otherwise the skeleton alone, drawn as the phone sees it. Sheets are saved in `data/processed/sessions/<session>/reference/sheets/` (MOCK: `data/processed/mock/reference/sheets/`), git-ignored.
+- `zoom(sheet_id, panel, box=None)`: one panel enlarged up to 2x.
+- `check_difference(feature, phase, direction, against="reference", hit_ids=None)`: a difference Claude saw, measured on the same hits: SUPPORTED when the difference's whole 80% range is on the side claimed, NOT SUPPORTED when it includes zero or goes the other way, CANNOT MEASURE when the code has no trusted number for it at that phase (`reference/difference.py`). Directions: more, less, earlier, later, more_open, more_closed, further_forward, further_back.
+
+Each `find_smallest_fix` candidate then carries `toward_reference` (toward, away or neither), added after the pick is made: it never changes which fix is picked, in a blind trial or out of one. With PRO SHAPE's template on file (`data/processed/pro_shape/pro_template.json`), its three tools come too; their group is the player's "compare me with" setting (`pro_group` on `/agent/turn`), and `compare_to_pro_shape` takes a hit id, never a file path. `check_difference(..., against="pro")` compares a posture feature with the pros' 10-90% range and answers CANNOT MEASURE for one the template marks not measurable.
+
+`GHOST_REFERENCE=0` turns the tools off. On the MOCK table they are off in the coaching chat unless `GHOST_REFERENCE=1`. `GHOST_REFERENCE_SESSION` and `GHOST_REFERENCE_PLAYER` pick the reference; otherwise the newest session with a template.
+
+Watch-both (`coach/watch_both.py`) is one look per conversation: Claude gets the contact sheet, names at most three differences as `check_difference` calls, explains only the SUPPORTED ones and ends with one cue of at most twelve words with no numbers (none when nothing was supported). Every sentence passes the number checker first. Each look is logged to `watch_both.jsonl` in the session's folder and recorded in `public/agent-runs/watch-both/`, apart from the coaching runs C5 scores.
+
+```
+python -m coach.watch_both run <hit_id>
+```
+```
+python -m coach.watch_both tally --write
+```
+
+The tally counts only live looks at real hits and writes `c5.vision` to results.json (`scripts/agent_eval.py` keeps it when it rewrites `c5`). The routes: `POST /agent/watch_both` (`{"hit_id": "...", "hit_ids": [...], "ref_hit_id": null, "pro_group": "all"}`, a text/event-stream like `/agent/turn`) and `GET /agent/reference/sheets/<sheet_id>` (the sheet's PNG).
