@@ -155,7 +155,7 @@ python -m proshape.sensitivity ../data/processed/<a 240 fps swing>.json
 6. **`phases.py`** marks top (hand furthest from where it will be at contact), forward start (15% of the way from top to contact), contact (peak hand speed) and finish (hand furthest from contact within 0.4 s).
 7. **`shape.py`** measures 11 features at each mark in the body frame (hips, facing, torso length), after mirroring left-handers.
 8. **`template.py`** keeps straight forehand drives and takes medians and 10–90% ranges: "each swing" (at least 3 shape-safe swings) or "many swings" (at least 30 swings whose frame rate leaves the feature unbiased, range narrowed by the timing spread). Once for all pros and once per group.
-9. **`compare.py`** marks and measures your swing the same way and gives a verdict per feature: INSIDE PRO RANGE, ABOVE, BELOW, PROS NOT MEASURABLE or YOUR CLIP TOO SLOW. It also returns the pro pose placed on your hips at each phase, in MediaPipe axes, for the 3D view (`marks` are frame indices of the track it measured, which is the 240-per-second curve when your clip was under 100 fps; `marks_t` are real seconds).
+9. **`compare.py`** marks and measures your swing the same way and gives a verdict per feature: INSIDE PRO RANGE, ABOVE, BELOW, PROS NOT MEASURABLE or YOUR CLIP TOO SLOW. It also returns the pro pose placed on your hips at each phase, in MediaPipe axes, for the 3D view (`marks` are frame indices of the track it measured, which is the 240-per-second curve when your clip was under 100 fps; `marks_t` are real seconds). Your swing file can be y down (MediaPipe) or y up (the pipeline's): `skeleton.from_swing_json` reads it the right way up either way, deciding by the nose against the ankles, and `swing_axes` in the result says which (for a y-up file, the pose times `skeleton.Y_UP_FILE` is in the file's own axes).
 
 ## Men's and women's pros
 
@@ -190,7 +190,7 @@ Register `proshape.tools.TOOL_SPECS` and dispatch with `ProShapeTools(...).run(n
 
 ## For the 3D view
 
-Draw `compare.json` → `overlay_mediapipe_axes.<phase>` as a dashed violet skeleton labelled `PRO SHAPE · SHAPE ONLY`, with a toggle, and the source links underneath. Add a setting "Compare me with: men's pros / women's pros / all pros", remember it, and show `group_note` under the label when the choice fell back to all pros. Never draw over a YouTube player, and never show pro footage.
+Draw `compare.json` → `overlay_mediapipe_axes.<phase>` as a dashed violet skeleton labelled `PRO SHAPE · SHAPE ONLY`, with a toggle, and the source links underneath. Built (Prompt 14): the page asks the service for `GET /pro_shape/<swing id>?group=` (`overlay.py`), which uses the template when it is on file and `compare.json` otherwise, turns the pose into the swing file's own axes and stands it on your hips at each phase mark, and refuses a pose that doesn't stand the way you stand. Add a setting "Compare me with: men's pros / women's pros / all pros", remember it, and show `group_note` under the label when the choice fell back to all pros. Never draw over a YouTube player, and never show pro footage.
 
 ## Adding clips
 

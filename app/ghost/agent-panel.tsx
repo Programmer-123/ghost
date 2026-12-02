@@ -30,8 +30,11 @@ import {
   type Turn,
 } from "./agent-events";
 import { AgentWall } from "./agent-wall";
-import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
+import { CueCard, LabelTag, Value } from "./agent-values";
 import { look } from "./look";
+import { COMPARE_WITH, type CompareWith } from "./reference";
+import { DifferenceRow, SheetCard } from "./reference-items";
+import { STORED, useStoredChoice } from "./stored-choice";
 import "./swing-view.css";
 
 type Status =
@@ -78,38 +81,6 @@ function q(x: unknown): Quantity | null {
 
 function str(x: unknown): string | null {
   return typeof x === "string" ? x : typeof x === "number" ? String(x) : null;
-}
-
-const LABEL_STYLE: Record<string, { color?: string; className: string }> = {
-  MEASURED: { color: YOU_COLOUR, className: "" },
-  PREDICTED: { color: GHOST_COLOUR, className: "" },
-  MOCK: { className: "text-muted-foreground border-dashed" },
-  ASSUMED: { className: "text-muted-foreground" },
-};
-
-function LabelTag({ label }: { label: string }) {
-  const style = LABEL_STYLE[label] ?? LABEL_STYLE.ASSUMED;
-  return (
-    <span
-      className={cn("rounded-full border px-1.5 py-px font-mono text-[10px] font-bold tracking-wider", style.className)}
-      style={style.color ? { color: style.color, borderColor: `${style.color}66` } : undefined}
-    >
-      {label}
-    </span>
-  );
-}
-
-function Value({ value }: { value: Quantity | null }) {
-  if (!value) return <span className="text-muted-foreground">not measured</span>;
-  const style = LABEL_STYLE[value.label];
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={cn(look.value, "font-semibold")} style={style?.color ? { color: style.color } : undefined}>
-        {formatQuantity(value)}
-      </span>
-      <LabelTag label={value.label} />
-    </span>
-  );
 }
 
 function Range({ low, high }: { low: Quantity | null; high: Quantity | null }) {
@@ -285,15 +256,6 @@ function ToolCard({ tool }: { tool: ToolItem }) {
 
 // ---- the transcript ---------------------------------------------------------------------------
 
-function CueCard({ cue }: { cue: string }) {
-  return (
-    <div className="rounded-2xl border px-4 py-3" style={{ borderColor: `${GHOST_COLOUR}80`, background: `${GHOST_COLOUR}14` }}>
-      <p className={look.label} style={{ color: GHOST_COLOUR }}>Spoken cue</p>
-      <p className="ghost-swing-title mt-1 text-lg leading-snug text-balance">{cue}</p>
-    </div>
-  );
-}
-
 function ItemView({ item }: { item: Item }) {
   switch (item.kind) {
     case "text":
@@ -308,6 +270,10 @@ function ItemView({ item }: { item: Item }) {
       );
     case "cue":
       return <CueCard cue={item.cue} />;
+    case "sheet":
+      return <SheetCard sheet={item.sheet} />;
+    case "difference":
+      return <ul><DifferenceRow difference={item.difference} /></ul>;
     case "notice":
       return <p className="text-xs text-muted-foreground italic">{item.message}</p>;
     case "error":
@@ -459,6 +425,8 @@ export function AgentPanel() {
   const skipRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true); // follow new events unless the reader has scrolled up
+  // PRO SHAPE's group for the coach's tools: the same remembered "Compare me with" as the 3D view.
+  const [compareWith] = useStoredChoice<CompareWith>(STORED.compareWith, COMPARE_WITH, "all");
 
   useEffect(() => {
     let cancelled = false;
@@ -509,7 +477,7 @@ export function AgentPanel() {
       const res = await fetch("/api/agent/turn", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ message: trimmed, session_id: live.sessionId }),
+        body: JSON.stringify({ message: trimmed, session_id: live.sessionId, pro_group: compareWith }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {

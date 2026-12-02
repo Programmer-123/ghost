@@ -367,6 +367,8 @@ def build_tools(impl: CoachTools, reference: Any = None) -> list[Any]:
             fix: Optional fix to show, as in simulate.
             size: The fix's size, required with fix.
         """
+        if reference is not None:  # the reference's measured wall points beside the player's
+            return run(lambda: reference.annotate_show(impl.show(view, hit_id, caption, fix, size)))
         return run(lambda: impl.show(view, hit_id, caption, fix, size))
 
     @beta_tool(eager_input_streaming=True)

@@ -1,9 +1,10 @@
 // The front wall as the agent's show tool sends it: the target, this hit and the rest of its
-// block where they struck (orange, what the player did), and the PREDICTED point with the fix
-// (cyan, the ghost). Positions come from the tool result as distances from the forehand side
+// block where they struck (orange, what the player did), the PREDICTED point with the fix
+// (cyan, the ghost), and with the reference tools on, the reference player's clean hits (violet,
+// REFERENCE · MEASURED). Positions come from the tool result as distances from the forehand side
 // wall; this file only draws them. Lines: tin top, service line, out line (standard court).
 
-import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
+import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import type { ShowDisplay } from "./agent-events";
 
 const SCALE = 100; // svg units per metre
@@ -27,6 +28,7 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
   const dataLabel = wall.this_hit.label;
   const hit = wall.this_hit.wall_x_m !== null && wall.this_hit.wall_y_m !== null ? wall.this_hit : null;
   const pred = wall.predicted;
+  const reference = wall.reference && wall.reference.points.length > 0 ? wall.reference : null;
 
   return (
     <figure className="flex flex-col gap-3">
@@ -52,6 +54,11 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
           <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) - 11} y2={sy(wall.target.wall_y_m) + 11} />
           <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) + 11} y2={sy(wall.target.wall_y_m) - 11} />
         </g>
+
+        {/* The reference player's clean hits, under the player's own */}
+        {reference?.points.map((p) => (
+          <circle key={`ref-${p.hit_id}`} cx={sx(p.wall_x_m)} cy={sy(p.wall_y_m)} r={5} fill={REFERENCE_COLOUR} opacity={0.6} />
+        ))}
 
         {/* The rest of the block, then this hit */}
         {wall.same_block.map((p) =>
@@ -95,6 +102,12 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
       <figcaption className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
         <Key colour={YOU_COLOUR} text={`This hit (${dataLabel})`} />
         <Key colour={YOU_COLOUR} faded text="Rest of the block" />
+        {reference && (
+          <Key
+            colour={REFERENCE_COLOUR}
+            text={`${reference.shown_as}${reference.player_id ? `: ${reference.player_id}'s clean hits` : ": clean hits"}`}
+          />
+        )}
         {pred && <Key colour={GHOST_COLOUR} ring text="With the fix (PREDICTED), bar = range" />}
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="text-sm leading-none text-foreground">×</span> Target ({wall.target.label})
@@ -121,6 +134,9 @@ function describe(wall: Wall, display: ShowDisplay, hit: Wall["this_hit"] | null
   const parts = [`Front wall for hit ${display.hit_id}.`];
   if (hit) parts.push(`This hit struck ${fmt(hit.wall_x_m as number)} m from the forehand wall at ${fmt(hit.wall_y_m as number)} m high (${hit.label}).`);
   if (wall.predicted) parts.push(`With the fix it is predicted at ${fmt(wall.predicted.wall_x_m)} m from the forehand wall, ${fmt(wall.predicted.wall_y_m)} m high (PREDICTED).`);
+  if (wall.reference && wall.reference.points.length > 0) {
+    parts.push(`${wall.reference.points.length} of the reference player's clean hits are shown in violet (${wall.reference.shown_as}).`);
+  }
   parts.push(`Target ${fmt(wall.target.wall_x_m)} m from the forehand wall at ${fmt(wall.target.wall_y_m)} m.`);
   return parts.join(" ");
 }

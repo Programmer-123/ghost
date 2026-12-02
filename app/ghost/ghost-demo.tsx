@@ -27,9 +27,21 @@ import {
 } from "./compare";
 import { BallChanges, BodyChanges } from "./delta-panel";
 import { FixPicker } from "./fix-picker";
-import { GhostStage, type StageStatus } from "./ghost-stage";
+import { GhostStage, type StageLayers, type StageStatus } from "./ghost-stage";
+import { LayerControls, type LayerStatus } from "./layer-controls";
 import { look } from "./look";
 import { PredictionPanel } from "./prediction-panel";
+import {
+  COMPARE_WITH,
+  placeProShape,
+  placeReference,
+  prosWords,
+  type CompareWith,
+  type LayerLoad,
+  type Placed,
+  type ProShapeLayer,
+  type ReferenceLayer,
+} from "./reference";
 import { SceneLegend } from "./scene-legend";
 import type { BallPathView, CameraView } from "./skeleton-scene";
 import {
@@ -42,12 +54,15 @@ import {
   loadCoachFor,
   loadVoiceFor,
   loadCompareFor,
+  loadProShapeFor,
+  loadReferenceFor,
   loadSwingFor,
   loadWristFor,
   type ApiState,
   type FixOption,
 } from "./sources";
 import { StateCard } from "./state-card";
+import { ON_OFF, STORED, useStoredChoice } from "./stored-choice";
 import type { SwingCoordinates } from "./swing";
 import { SwingPicker, type CatalogueState } from "./swing-picker";
 import { useAsync, type Async } from "./use-async";
@@ -99,6 +114,33 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A reference layer for the switches, and what to draw once it's ready and lined up with the view. */
+type LayerView<T, D> = { status: LayerStatus; layer: T | null; drawn: D | null };
+
+/**
+ * `name` says which layer a reason is about when the reason doesn't (the service's own reasons do).
+ * `place` is null while the swing it goes on isn't on screen yet.
+ */
+function viewLayer<T, D>(
+  name: string,
+  load: Async<LayerLoad<T>>,
+  place: ((layer: T) => Placed<D>) | null,
+): LayerView<T, D> {
+  const none = (reason: string): LayerStatus => ({
+    kind: "none",
+    reason: reason.toLowerCase().includes(name.toLowerCase()) ? reason : `${name}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
+  });
+  if (load.status === "idle" || load.status === "loading") return { status: { kind: "loading" }, layer: null, drawn: null };
+  if (load.status === "error") return { status: none(load.message), layer: null, drawn: null };
+  if (load.value.kind === "none") return { status: none(load.value.reason), layer: null, drawn: null };
+  const layer = load.value.value;
+  if (!place) return { status: { kind: "loading" }, layer, drawn: null };
+  const placed = place(layer);
+  return placed.kind === "ready"
+    ? { status: { kind: "ready" }, layer, drawn: placed.value }
+    : { status: none(placed.reason), layer, drawn: null };
+}
+
 /** Reads ?swing=<id>. page.tsx wraps this in Suspense, as useSearchParams needs when prerendering. */
 export function GhostDemoFromUrl() {
   const requested = useSearchParams().get("swing")?.trim() || null;
@@ -118,6 +160,10 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
   const [compareAttempt, setCompareAttempt] = useState(0);
   const [wristAttempt, setWristAttempt] = useState(0);
   const [catalogueAttempt, setCatalogueAttempt] = useState(0);
+  // Remembered in this browser: the reference layers' switches and "Compare me with" for PRO SHAPE.
+  const [compareWith, setCompareWith] = useStoredChoice<CompareWith>(STORED.compareWith, COMPARE_WITH, "all");
+  const [referenceOn, setReferenceOn] = useStoredChoice(STORED.referenceLayer, ON_OFF, "on");
+  const [proShapeOn, setProShapeOn] = useStoredChoice(STORED.proShapeLayer, ON_OFF, "off");
   const [catalogue, setCatalogue] = useState<Async<Catalogue>>({ status: "loading" });
   const [apiAttempt, setApiAttempt] = useState(0);
   const [api, setApi] = useState<ApiState>({ status: "checking" });
@@ -229,6 +275,40 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
     () => (compare ? swingCoordinates(compare, onCourt) : { system: "hip-centred", youWrist: null }),
     [compare, onCourt],
   );
+  // The reference layers (live swings only): REFERENCE beside you and PRO SHAPE's poses, both made by the
+  // service in the swing file's axes and lined up here with the swing on screen (reference.ts).
+  const referencePromise = useMemo(() => (entry ? loadReferenceFor(entry, swingAttempt) : null), [entry, swingAttempt]);
+  const proShapePromise = useMemo(
+    () => (entry ? loadProShapeFor(entry, compareWith, swingAttempt) : null),
+    [entry, compareWith, swingAttempt],
+  );
+  const referenceLoad = useAsync(referencePromise);
+  const proShapeLoad = useAsync(proShapePromise);
+  const rawSwing = swing.status === "ready" ? swing.value : null;
+  const referenceView = useMemo(
+    () =>
+      viewLayer(
+        "Reference",
+        referenceLoad,
+        rawSwing && you ? (layer: ReferenceLayer) => placeReference(layer, rawSwing, you) : null,
+      ),
+    [referenceLoad, rawSwing, you],
+  );
+  const proShapeView = useMemo(
+    () =>
+      viewLayer(
+        "PRO SHAPE",
+        proShapeLoad,
+        rawSwing && you ? (layer: ProShapeLayer) => placeProShape(layer, rawSwing, you) : null,
+      ),
+    [proShapeLoad, rawSwing, you],
+  );
+  const stageLayers = useMemo<StageLayers | null>(() => {
+    const reference = referenceOn === "on" ? referenceView.drawn : null;
+    const proShape = proShapeOn === "on" ? proShapeView.drawn : null;
+    return reference || proShape ? { reference, proShape } : null;
+  }, [referenceOn, proShapeOn, referenceView.drawn, proShapeView.drawn]);
+
   const balls = useMemo(() => {
     if (!onCourt || !compare) return null;
     // Identical paths: draw one, and the legend says why (the fix moved only the body, or no correction).
@@ -418,6 +498,20 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                       : null
                   }
                   monoDepth={you?.source === "mono"}
+                  reference={
+                    stageLayers?.reference && referenceView.layer
+                      ? {
+                          shownAs: referenceView.layer.shownAs,
+                          playerId: referenceView.layer.playerId,
+                          mock: referenceView.layer.mock,
+                        }
+                      : null
+                  }
+                  proShape={
+                    stageLayers?.proShape && proShapeView.layer
+                      ? { pros: prosWords(proShapeView.layer.group), groupNote: proShapeView.layer.groupNote }
+                      : null
+                  }
                 />
                 {onCourt && compare?.validation && <ValidationBadge validation={compare.validation} />}
               </>
@@ -430,6 +524,22 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                 size={step === "coach" ? "large" : "compact"}
                 explain={coachExplain}
               />
+            }
+            layers={stageLayers}
+            layerControls={
+              entry.origin === "api" ? (
+                <LayerControls
+                  reference={referenceView.status}
+                  proShape={proShapeView.status}
+                  proLayer={proShapeView.layer}
+                  showReference={referenceOn === "on"}
+                  showProShape={proShapeOn === "on"}
+                  onReference={(on) => setReferenceOn(on ? "on" : "off")}
+                  onProShape={(on) => setProShapeOn(on ? "on" : "off")}
+                  compareWith={compareWith}
+                  onCompareWith={setCompareWith}
+                />
+              ) : undefined
             }
           >
             {onCourt && (

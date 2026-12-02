@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import type { Vec3 } from "@/lib/ghost/types";
-import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
+import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { BONES, HEAD, JOINT_DOTS, NECK, POINT_COUNT, sourceJoints } from "./skeleton-shape";
 import type { SkeletonPose, SwingCoordinates } from "./swing";
 
@@ -58,6 +58,12 @@ const DASH_THIN = 0.7; // dashed bones are thinner than measured ones
 const MAX_DASHES = 12; // per bone: enough for 0.84 m at DASH_PERIOD
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
+// The reference layers (violet) are thin lines over the player's 22 mm bones: solid for REFERENCE,
+// dashed for PRO SHAPE, with longer dashes than a guessed bone's so the two never read alike.
+const LAYER_RADIUS = 0.0075;
+const LAYER_DASH_PERIOD = 0.09;
+const LAYER_DASH_FILL = 0.6;
+
 const PATH_RADIUS = 0.012;
 const BOUNCE_RADIUS = 0.035;
 const BALL_RADIUS = 0.03; // a squash ball is 40 mm across; drawn a little bigger to be seen
@@ -80,6 +86,28 @@ function segmentMatrix(a: THREE.Vector3, b: THREE.Vector3, thickness: number): T
   tmpMid.addVectors(a, b).multiplyScalar(0.5);
   tmpScale.set(thickness, length, thickness);
   return tmpMatrix.compose(tmpMid, tmpQuat, tmpScale);
+}
+
+/**
+ * Dashes along the bone from a to b, written into `mesh` from instance `next` on; returns the next free
+ * instance. At most MAX_DASHES per bone.
+ */
+function addDashes(
+  mesh: THREE.InstancedMesh,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  next: number,
+  thickness: number,
+  period = DASH_PERIOD,
+  fill = DASH_FILL,
+): number {
+  const n = Math.min(MAX_DASHES, Math.max(1, Math.round(a.distanceTo(b) / period)));
+  for (let k = 0; k < n; k++) {
+    dashStart.lerpVectors(a, b, (k + (1 - fill) / 2) / n);
+    dashEnd.lerpVectors(a, b, (k + (1 + fill) / 2) / n);
+    mesh.setMatrixAt(next++, segmentMatrix(dashStart, dashEnd, thickness));
+  }
+  return next;
 }
 
 /** Frees the GPU memory of everything under `root` and removes its HTML tags. */
@@ -200,7 +228,7 @@ class SkeletonFigure {
     BONES.forEach(([a, b], i) => {
       if (guessed[a] || guessed[b]) {
         this.bones.setMatrixAt(i, HIDDEN);
-        dashes = this.addDashes(p[a], p[b], dashes);
+        dashes = addDashes(this.dashes, p[a], p[b], dashes, this.thickness * DASH_THIN);
       } else {
         this.bones.setMatrixAt(i, segmentMatrix(p[a], p[b], this.thickness));
       }
@@ -235,16 +263,73 @@ class SkeletonFigure {
     }
     this.group.visible = true;
   }
+}
 
-  /** Dashes along a faded bone from instance `next` on; returns the next free instance. */
-  private addDashes(a: THREE.Vector3, b: THREE.Vector3, next: number): number {
-    const n = Math.min(MAX_DASHES, Math.max(1, Math.round(a.distanceTo(b) / DASH_PERIOD)));
-    for (let k = 0; k < n; k++) {
-      dashStart.lerpVectors(a, b, (k + (1 - DASH_FILL) / 2) / n);
-      dashEnd.lerpVectors(a, b, (k + (1 + DASH_FILL) / 2) / n);
-      this.dashes.setMatrixAt(next++, segmentMatrix(dashStart, dashEnd, this.thickness * DASH_THIN));
+/**
+ * A thin line skeleton for a reference layer: solid (REFERENCE) or dashed (PRO SHAPE). Drawn over
+ * everything, with no depth test, so it stays readable where it crosses the player's thicker bones. A
+ * bone is drawn only when both its ends are known: a joint the layer doesn't have (null) is left out,
+ * never drawn at zero.
+ */
+class LineFigure {
+  readonly group = new THREE.Group();
+  private readonly points = Array.from({ length: POINT_COUNT }, () => new THREE.Vector3());
+  private readonly known = new Array<boolean>(POINT_COUNT).fill(false);
+  private readonly bones: THREE.InstancedMesh;
+
+  constructor(
+    colour: string,
+    private readonly dashed: boolean,
+  ) {
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colour),
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const geometry = new THREE.CylinderGeometry(LAYER_RADIUS, LAYER_RADIUS, 1, 6);
+    this.bones = new THREE.InstancedMesh(geometry, material, BONES.length * (dashed ? MAX_DASHES : 1));
+    this.bones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.bones.frustumCulled = false; // instances move every frame; skip stale bounds
+    this.bones.renderOrder = 10; // after the figures and the ball paths, so it is on top
+    this.bones.count = 0;
+    this.group.add(this.bones);
+    this.group.visible = false;
+  }
+
+  update(joints: readonly (Vec3 | null)[]) {
+    const p = this.points;
+    const known = this.known;
+    known.fill(false);
+    for (let j = 0; j < joints.length && j < NECK; j++) {
+      const point = joints[j];
+      if (point) {
+        p[j].fromArray(point);
+        known[j] = true;
+      }
     }
-    return next;
+    for (const point of [NECK, HEAD]) {
+      const [a, b] = sourceJoints(point);
+      known[point] = known[a] && known[b];
+      if (known[point]) p[point].addVectors(p[a], p[b]).multiplyScalar(0.5);
+    }
+    let next = 0;
+    for (const [a, b] of BONES) {
+      if (!known[a] || !known[b]) continue;
+      if (this.dashed) {
+        next = addDashes(this.bones, p[a], p[b], next, 1, LAYER_DASH_PERIOD, LAYER_DASH_FILL);
+      } else {
+        this.bones.setMatrixAt(next++, segmentMatrix(p[a], p[b], 1));
+      }
+    }
+    this.bones.count = next;
+    this.bones.instanceMatrix.needsUpdate = true;
+    this.group.visible = next > 0;
+  }
+
+  hide() {
+    this.group.visible = false;
   }
 }
 
@@ -508,6 +593,9 @@ export class SkeletonScene {
   private readonly resizeObserver: ResizeObserver;
   private readonly you = new SkeletonFigure({ colour: YOU_COLOUR, opacity: 1, halo: 0 });
   private readonly ghost = new SkeletonFigure({ colour: GHOST_COLOUR, opacity: 0.5, halo: 0.012 });
+  /** The reference layers stand where the player stands: they arrive in the player's coordinates. */
+  private readonly reference = new LineFigure(REFERENCE_COLOUR, false);
+  private readonly proShape = new LineFigure(REFERENCE_COLOUR, true);
   private balls: THREE.Group | null = null;
   /** The PREDICTED tags of the paths on show. */
   private tags: CSS2DObject[] = [];
@@ -552,7 +640,7 @@ export class SkeletonScene {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x1d2027, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(COURT.width / 2 + 3, 6, COURT.length + 2);
-    this.scene.add(sun, buildCourt(), this.you.group, this.ghost.group);
+    this.scene.add(sun, buildCourt(), this.you.group, this.ghost.group, this.reference.group, this.proShape.group);
     this.applyPlacement();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -577,6 +665,10 @@ export class SkeletonScene {
     this.ghost.group.rotation.y = this.placement.facingY;
     this.you.group.position.fromArray(this.placement.you);
     this.ghost.group.position.fromArray(this.placement.ghost);
+    for (const layer of [this.reference, this.proShape]) {
+      layer.group.rotation.y = this.placement.facingY;
+      layer.group.position.fromArray(this.placement.you);
+    }
     const { x, z } = this.placement.spot;
     return x !== before.x || z !== before.z;
   }
@@ -690,6 +782,17 @@ export class SkeletonScene {
     this.you.update(you);
     if (ghost) this.ghost.update(ghost);
     else this.ghost.group.visible = false;
+  }
+
+  /**
+   * The reference layers at this moment, in the player's coordinates (so they turn and move with the
+   * player): REFERENCE's joints, and PRO SHAPE's pose. Null hides that layer.
+   */
+  setLayerPoses(reference: readonly (Vec3 | null)[] | null, proShape: readonly (Vec3 | null)[] | null) {
+    if (reference) this.reference.update(reference);
+    else this.reference.hide();
+    if (proShape) this.proShape.update(proShape);
+    else this.proShape.hide();
   }
 
   /** Overlay (default) or the ghost 0.4 m beside the player, towards the middle; the ball paths stay put. */
