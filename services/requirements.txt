@@ -1,6 +1,6 @@
 # One Python environment for pipeline, physics and coach.
 # Use Python 3.11 or 3.12 (MediaPipe may not have wheels for newer versions yet).
-# Only Dev changes this file. Ask in the team chat if you need a package.
+# Say why in the pull request when you add a package.
 mediapipe>=0.10.14
 opencv-python>=4.9
 numpy>=1.26

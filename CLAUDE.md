@@ -1,81 +1,83 @@
 # Claude Code instructions
 
-Follow the team rules in AGENTS.md (shared with Codex):
+Follow the rules in AGENTS.md (shared with Codex):
 
 @AGENTS.md
 
-For UI work also follow UI_WORKFLOW.md. Contracts between pieces live in docs/interfaces.md. TEAM.md has the git steps and starter prompts.
+For UI work also follow UI_WORKFLOW.md. The showcase brief, the claims and the hit table contract live in `docs/showcase/SHOWCASE.md`. Older contracts between the hackathon pieces live in `docs/interfaces.md`.
 
-## What we're building: Ghost
+## What this repo is
 
-The product is decided, so this overrides "product undecided" in AGENTS.md. The Pulse dashboard and `/ui-lab` are still starter demo content.
+This is aryan's solo showcase build of **Ghost**, for an Anthropic builders showcase. Submission: **Thu 10 Dec 2026, 20:00 London time**. It started as a copy of the four-person hackathon repo (`DP-LEGEND/hackathon-test`) at the git tag `hackathon-final`. Everything after that tag is showcase work. aryan owns every folder now.
 
-**Ghost shows you a squash swing you haven't played yet.** A phone films one swing in slow motion. We turn it into a 3D skeleton, a Claude coach names the one fix that matters, and a translucent "ghost" of the player makes that fix beside them, with the predicted ball path for both swings on a 3D court. The player swings again and the coach re-measures.
+**Ghost shows you a squash swing you haven't played yet, then checks on court that it was right.** One iPhone films one forehand drive at 240 fps with 48 kHz sound. One Apple Watch Series 4 on the racket wrist records about 100 samples a second of motion. Code measures the swing and the real ball. A model trained on the player's own hits predicts what a change would do. A Claude agent with tools picks the smallest fix, shows it as a translucent "ghost" beside the player, logs its prediction, and the next swing tests it.
 
-Hard rules for the product:
-- **Code measures, Claude explains and decides.** Claude never guesses an angle or speed. It only quotes numbers the code computed.
-- Ball paths are always labelled **PREDICTED**. There is no real ball in the demo.
-- Mock or simulated data is labelled as mock on screen.
+Scope: forehand straight drive only, one player, one court.
+
+## Product rules
+
+- **Code measures, Claude explains and decides.** Claude never guesses an angle, a speed or any other number. It only quotes numbers a tool or the code computed in the same turn.
+- A ball number is labelled **MEASURED** only when the measurement code produced it for that hit. It is labelled **PREDICTED** whenever it is simulated. Mock or made-up data is labelled **MOCK** on screen.
+- Every number shown in the app, the README or the video comes from `docs/showcase/results.json`, and only scripts write that file. Never type a result into it by hand.
 - Colours: orange `#FF8A3D` = what the player did, cyan `#5BE7F0` = the ghost or the fix.
 
-## Who owns what
+## Rules that never bend
 
-Only edit the folders that belong to the person you're helping. If you don't know their role, ask once at the start. If a task needs another person's folder, stop and tell them who to ask.
-
-| Folder | Owner | What lives there |
-|---|---|---|
-| `services/pipeline/` | Dev | Clip in, MediaPipe pose plus racket tape tracking, skeleton JSON out. Local API server. |
-| `services/physics/` | aryan | Metrics, fault library, ghost skeleton edits, predicted ball flight. Pure Python functions with pytest tests. |
-| `services/coach/` | aryan and Dev | Claude coach with tools (`get_metrics`, `apply_fix`, `simulate`, `compare_swings`) and the retest loop. |
-| `app/ghost/`, `components/ghost/` | Sammy | The web demo: 3D replay, ghost overlay, court with two ball paths, captions. |
-| `app/api/` (Ghost routes) | Dev | Next.js routes that call the Python service. |
-| `demo/`, `data/labels/`, `lib/integrations/voice/` | Henoch | Test clips and labels, demo script, pitch, ElevenLabs voice, backup video. |
-| `lib/ghost/types.ts`, `docs/interfaces.md` | Whole team | Data contracts. Change only after the team agrees. |
-| Shared files (`package.json`, lockfile, `app/layout.tsx`, `app/globals.css`, `components/ui/`, config, this file) | Dev only | Ask Dev in the team chat. |
+1. Never push to the git remote called `hackathon`. Only ever push to `origin` (`Programmer-123/ghost`). The `hackathon` remote's push URL is set to `NO_PUSH_FROZEN` on purpose. Leave it that way.
+2. Never read, print or commit `.env.local`. Never hard-code a key. Never commit videos, audio, CSVs, zips, jsonl data, model weights, or anything under `data/raw/` or `data/processed/`.
+3. Never change anything in `~/Downloads`, `~/hackathon-test` or `~/hackathon-demo`. You may read from them.
 
 ## How to run things
 
-Web app (Node.js 26). Mac uses `npm`, Windows PowerShell uses `npm.cmd`:
+Web app (Node.js 22 or newer):
 
 ```
-npm ci            # Windows: npm.cmd ci
-npm run dev       # Windows: npm.cmd run dev
+npm ci
+```
+```
+npm run dev
 ```
 
 Open http://localhost:3000/ghost
 
-Python (3.11 or 3.12), always from inside `services/`. First time only:
+Python (3.11 or 3.12). On aryan's Mac the environment is `~/ghost-env`. Activate it in each new terminal, then work from inside `services/`:
 
+```
+source ~/ghost-env/bin/activate
+```
 ```
 cd services
-python3 -m venv .venv                 # Windows: py -3.12 -m venv .venv
-source .venv/bin/activate             # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
 ```
 
-If Windows blocks the activate script, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+A fresh machine makes its own environment once: `python3 -m venv .venv`, `source .venv/bin/activate`, `pip install -r requirements.txt`.
 
-After that, activate the environment in each new terminal, then:
+Then:
 
 ```
 python -m uvicorn pipeline.server:app --reload --port 8000   # local service, check http://localhost:8000/health
-python -m pipeline.run ../data/raw/<clip>.mov                 # one clip to skeleton JSON
-python -m pytest                                              # Python tests
+python -m pytest -q                                           # Python tests
 ```
 
-Checks before every pull request: `npm run lint` for any web change, `npm run build` for changes to types or pages, and `python -m pytest` for any Python change. Report which checks you actually ran.
+Checks before every pull request: `npm run lint` for any web change, `npm run build` for changes to types or pages, and `python -m pytest -q` for any Python change. Report which checks you actually ran, and never claim a check passed that you did not run.
 
-Secrets: API keys live only in `.env.local` at the repo root (see `.env.example`). Never read, print or commit it, and never hard-code a key. Videos go in `data/raw/`, which is git-ignored; never commit clips or model weights.
+Secrets: API keys live only in `.env.local` at the repo root (see `.env.example`). The Python service loads it by itself. Recordings go in `data/raw/`, which is git-ignored. The layout is in `docs/showcase/SHOWCASE.md`.
 
-## How to work with this team
+## How to work with aryan
 
-Most of the team is new to Claude Code and some are new to coding, so act as their coordinator:
-- Speak plainly. One step at a time, and put each terminal command in its own code block, with the Windows version when it differs.
-- Before writing code, run `git status` and `git branch --show-current`. If they are on `main`, help them create a branch first: `feat/<area>-<thing>`, e.g. `feat/physics-ball`.
-- For anything bigger than a small fix, give a short plan and wait for their OK.
-- Keep changes small. Suggest a commit and a pull request every 1 to 2 hours, or whenever something works.
-- When they ask, commit and push to their own branch, and give them the link to open a pull request: https://github.com/DP-LEGEND/hackathon-test/compare/main...BRANCH. Never push to `main`. Dev is the only person who merges.
-- When they ask "what next?", read TEAM.md's timeline and their folder, then suggest the single next step that moves their part towards the next gate.
-- When you finish a task, say what changed, how to try it, and which checks you ran.
+- Plain words, one step at a time. Put each terminal command in its own code block.
+- Give a short plan before anything bigger than a small fix.
+- Small commits on a branch. Never commit to `main`.
+- Start every new task from an up-to-date main, then create the task's branch:
 
-Key times on Saturday: contracts agreed 11:00, idea locked 12:00, fault injector ready 13:00, **kill gate 14:00** (a real clip in, a rotating 3D skeleton out), ugly end-to-end 18:00. Sunday: core complete 01:00, feature freeze and backup video 10:00.
+```
+git checkout main
+```
+```
+git pull
+```
+```
+git checkout -b feat/<thing>
+```
+
+- Push the branch to `origin` and give aryan the pull request link: `https://github.com/Programmer-123/ghost/compare/main...<branch>`. aryan merges pull requests himself on GitHub.
+- At the end of every task say what changed, how to try it, and which checks you ran.

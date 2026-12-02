@@ -8,16 +8,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Team starter instructions
+# Ghost showcase instructions
 
-## Ghost: read CLAUDE.md first
-The product is decided: **Ghost**, a squash swing coach. `CLAUDE.md` holds the product rules, folder ownership and run commands for Mac and Windows. They apply to Codex as well as Claude Code, and they override "product undecided" below. `TEAM.md` has the roles and starter prompts.
+## Read CLAUDE.md first
+`CLAUDE.md` holds the product rules, the rules that never bend and the run commands. They apply to Codex as well as Claude Code. The showcase brief, the claims and the hit table contract are in `docs/showcase/SHOWCASE.md`.
 
 ## Project context
-- This is a reusable starter for a four-person AI hackathon team.
-- Optimise for development speed, reliability, and a polished, working demo.
-- Product, brand, AI provider, and sponsor track are undecided; do not assume them.
-- Treat the current Pulse dashboard and sample data as demo content, not requirements.
+- This is aryan's solo showcase build of Ghost, a squash swing coach, copied from the team hackathon repo at the tag `hackathon-final`.
+- Optimise for measured, honest results and a reliable, polished demo.
+- The Pulse dashboard and `/ui-lab` are starter demo content, not requirements.
 
 ## Stack and structure
 - Use the existing Next.js 16.4.6 App Router, React 19.3, strict TypeScript, and Tailwind CSS 4.
@@ -58,15 +57,6 @@ The product is decided: **Ghost**, a squash swing coach. `CLAUDE.md` holds the p
 - Match the surrounding file conventions; no formatter configuration is currently present.
 - Keep mock data identifiable; do not present simulated AI results or placeholder actions as live features.
 
-## Team collaboration
-- Assume four developers are building separate features concurrently.
-- Use short-lived feature branches and small pull requests into `main`.
-- Inspect Git status before editing; preserve teammates' uncommitted work and ownership boundaries.
-- Coordinate changes to shared layouts, global styles, UI primitives, configuration, and lockfiles.
-- Keep API request, response, and error contracts explicit and typed at feature boundaries.
-- Agree on shared contracts before changing them; flag breaking changes in the pull request.
-- Keep changes reviewable; do not commit, push, or overwrite another developer's work without authorisation.
-
 ## Codex workflow
 - Inspect only files relevant to the task, plus applicable instructions and required framework guides.
 - Implement straightforward tasks directly; briefly plan complex or cross-cutting changes before editing.
@@ -91,12 +81,11 @@ The product is decided: **Ghost**, a squash swing coach. `CLAUDE.md` holds the p
 - Keep AI/provider credentials and other secrets server-side; never put them in `NEXT_PUBLIC_*` values.
 - Treat client bundles, responses, logs, and error messages as potential secret disclosure surfaces.
 
-## Multi-agent safety (mandatory, see docs/COLLABORATION.md)
-- Several AI agents and four developers work on this repo at once. Assume another agent may be editing nearby.
-- Never commit or push to `main`; work only on the current feature branch. If you are on `main`, stop and ask.
-- Only edit the folders the developer named for this task. Do not edit shared files (`package.json`, `package-lock.json`, `app/globals.css`, `app/layout.tsx`, `components/ui/`, `components/layout/`, config files, `AGENTS.md`, `CLAUDE.md`, `docs/interfaces.md`) unless explicitly told to.
-- Never run: `git push --force`/`-f`, `git push origin main`, `git reset --hard`, `git checkout -- .`, `git restore .`, `git clean`, `git stash drop`/`clear`, `git rebase` on shared branches, or `npm install <package>` (ask the repo owner).
-- Never resolve merge conflicts by discarding one side of a file; show the conflict to the developer.
+## Git safety (mandatory)
+- Never commit or push to `main`; work only on the current feature branch. If you are on `main`, create a branch first.
+- Never push to the `hackathon` remote. It is the frozen team repo. Push only to `origin`.
+- Never run: `git push --force`/`-f`, `git push origin main`, `git reset --hard`, `git checkout -- .`, `git restore .`, `git clean`, `git stash drop`/`clear`, `git rebase` on shared branches, or `npm install <package>` without saying why in the pull request.
+- Never resolve merge conflicts by discarding one side of a file; show the conflict to aryan.
 - Run `git status` before editing; if there are changes you did not make, stop and ask instead of overwriting them.
 - Never read, print or commit `.env`/`.env.local` files.
 - No repo-wide reformatting or sweeping refactors.
@@ -107,10 +96,10 @@ Review changes for correctness, reliability, security and demo-breaking regressi
 
 Prioritise:
 - Exposed secrets, unsafe server/client boundaries and untrusted input.
-- Broken API request/response contracts between teammates' features.
+- Broken request/response contracts between parts (pipeline, measure, model, agent, web).
 - Runtime failures, unhandled async errors, race conditions and duplicate submissions.
 - Regressions to core demo functionality and deployment.
-- Unauthorised changes to shared files, dependencies and configuration.
+- Unexplained changes to dependencies and configuration.
 - Material accessibility and responsive usability issues.
 
 Report actionable findings with severity, file/line, concrete impact and proposed fix. Avoid speculative nitpicks, minor formatting complaints and issues already caught by lint. Never claim tests passed unless executed. Do not merge automatically.
