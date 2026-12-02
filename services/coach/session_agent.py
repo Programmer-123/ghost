@@ -125,6 +125,17 @@ you will quote in result, keyed with its unit. Numbers from a run carry its hash
 number from them yourself, run the code again instead.\
 """
 
+# Added to the system prompt only when the agreement rule is on (coach/own_swing.py).
+OWN_SWING_PROMPT = """
+
+The player's own swings: each fix from find_smallest_fix carries similar_swings, what the player's own \
+training drives nearest to that change MEASURED. A fix is backed only when those swings and the model \
+agree on the direction. When you mention them, say they are the player's own swings and keep their \
+label; never mix their numbers with the PREDICTED ones. When show returns a ghost whose source is \
+REAL-SWING AVERAGE, the ghost is built from swings the player really played; GEOMETRIC EDIT means it \
+is the clip's own skeleton with one joint moved.\
+"""
+
 # Added to the system prompt only when the tracking check is offered (the session has overlays).
 VISION_PROMPT = """
 
@@ -462,8 +473,9 @@ def build_tools(impl: CoachTools) -> list[Any]:
 
 
 def system_prompt(ctx: ToolContext) -> str:
-    """The system prompt for this session: the tracking-check paragraph only when that tool is offered."""
-    return SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "") + (ANALYSIS_PROMPT if ctx.analysis else "")
+    """The system prompt for this session: each add-on's paragraph only when it is on."""
+    return (SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "") + (ANALYSIS_PROMPT if ctx.analysis else "")
+            + (OWN_SWING_PROMPT if ctx.own_swing else ""))
 
 
 # ---- the session -----------------------------------------------------------------------

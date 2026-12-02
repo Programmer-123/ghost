@@ -76,11 +76,11 @@ from typing import Any
 from acoustic.geometry import SERVICE_LINE_M
 from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 
-from coach import analysis, trial_log, vision_check
+from coach import analysis, own_swing, trial_log, vision_check
 from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
 from coach.baseline import for_table as baseline_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
-from coach.hits import REPO_ROOT, HitTable, HitTableError, finite, load_table
+from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, finite, load_table
 from coach.numbers import AllowedNumbers, direction_word
 from coach.rules_fix import (
     FIX_COLUMNS, ROLL_CLOSES, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change,
@@ -279,6 +279,10 @@ class ToolContext:
     # Claude's own statistics (coach/analysis.py). AUTO: on when GHOST_AGENT_ANALYSIS=1. Always off in a blind trial.
     analysis: bool | str = AUTO
     analysis_runs: list[dict[str, Any]] = field(default_factory=list)  # every run this session, oldest first
+    # The ghost from the player's own swings (coach/own_swing.py). AUTO: the agreement rule is on for a real session
+    # with a frozen baseline, on the MOCK table only with GHOST_OWN_SWING=1; GHOST_OWN_SWING=0 turns it off.
+    own_swing: bool | str = AUTO
+    sessions_dir: Path = PROCESSED_SESSIONS  # where the training days' hit tables and skeleton files are
 
     def __post_init__(self) -> None:
         if self.baseline == AUTO:
@@ -299,6 +303,9 @@ class ToolContext:
         if self.analysis == AUTO:
             self.analysis = os.environ.get(ANALYSIS_ENV, "").strip().lower() in ("1", "true", "yes")
         self.analysis = bool(self.analysis) and not self.blind
+        if self.own_swing == AUTO:
+            self.own_swing = own_swing.enabled(self.table, self.baseline if isinstance(self.baseline, Baseline) else None)
+        self.own_swing = bool(self.own_swing)
 
     def pin_trial(self, block: str | None = None) -> str | None:
         """A blind conversation's trial: the block named (from the first message), else the table's last
@@ -693,6 +700,10 @@ class CoachTools:
             item["clears_zero"] = c["clears_zero"]
             item["backed"] = c["backed"]
             cands.append(item)
+        if self.ctx.own_swing:
+            pool, _ = own_swing.training_pool(self.t, self.b, rows, self.ctx.sessions_dir)
+            for item, c in zip(cands, found["candidates"]):
+                item["similar_swings"] = self._similar_swings(c, rows, pool, item)
         rec = next((c for c in cands if c["backed"]), None)
         result = {
             **self._head(), "basis": RULES_BASIS, "label": "PREDICTED", "hit_ids": [r["hit_id"] for r in rows],
@@ -701,12 +712,80 @@ class CoachTools:
             "recommended": None if rec is None else {"fix": rec["fix"], "size": rec["size"], "rank": rec["rank"]},
             "decline": None if rec is not None else (
                 "No change is backed: none has a PREDICTED gain whose low end beats what a retest can detect, on a "
-                "swing near ones the player has played. Say there is no fix you can back, and give no fix and no cue."),
+                "swing near ones the player has played"
+                + (", that the player's own similar swings agree with" if self.ctx.own_swing else "")
+                + ". Say there is no fix you can back, and give no fix and no cue."),
             "not_checked": found["not_checked"],
             **self._left_out(),
         }
         self.ctx.fix_search_this_turn = result
         return result
+
+    def _similar_swings(self, c: dict[str, Any], rows: list[dict[str, Any]], pool: list[dict[str, Any]],
+                        item: dict[str, Any]) -> dict[str, Any]:
+        """The agreement rule (coach/own_swing.py): what the player's own training swings nearest to this fix
+        measured, and whether that points the same way as the model. A disagreement un-backs the candidate."""
+        try:
+            ch = change_for(c["fix"], c["size"])
+        except FixError as exc:
+            return {"checked": False, "why": str(exc)}
+        sim = own_swing.similar_swings(ch.column, ch.delta, self.t, rows, self.b, self.ctx.sessions_dir, pool=pool)
+        label = own_swing.SIMILAR + (" (MOCK)" if self.t.mock else "")
+        if not sim["available"]:
+            return {"checked": False, "why": sim["why"], "label": label}
+        nb, emp = sim["neighbours"], sim["empirical"]
+        out: dict[str, Any] = {"checked": True, "label": label, "similar_hits": len(nb.rows),
+                               "nearest": [str(r.get("hit_id")) for r in nb.rows],
+                               "note": "the player's own training drives nearest to the changed swing: what they "
+                                       "MEASURED, minus the same over these hits"}
+        units = {"speed_launch_mps": "m/s", "wall_y_m": "m", "wall_x_m": "m"}
+        for col, unit in units.items():
+            e = emp.get(col)
+            if e is None:
+                continue
+            out[col] = {"similar": q(e["similar"]["mean"], unit, label),
+                        "change": q(e["change"]["mean"], unit, label,
+                                    range=sorted([q(e["change"]["p10"], unit, label)["value"],
+                                                  q(e["change"]["p90"], unit, label)["value"]]),
+                                    note="mean change, with the change in the 10th and 90th percentiles")}
+        gain = item.get("gain") or {}
+        mid = (gain.get("middle") or {}).get("value") if gain else None
+        agree = own_swing.agreement(None if mid is None else float(mid), emp)
+        if agree["checked"]:
+            out["measured_gain"] = q(agree["measured_gain_cm"], "cm", label, sense="closer",
+                                     note="the current hits' mean miss minus the similar swings' mean miss")
+            out["agrees_with_model"] = agree["agree"]
+            if not agree["agree"] and item["backed"]:
+                item["backed"] = False
+                item["not_backed_because"] = (
+                    "the player's own similar swings MEASURED the miss going the other way from the model's "
+                    "PREDICTED gain")
+        else:
+            out["agrees_with_model"] = None
+            out["why_not_compared"] = agree["why"]
+        return out
+
+    def _own_ghost(self, row: dict[str, Any], ch: Any) -> dict[str, Any]:
+        """The ghost for show(): the average of the player's own similar swings, or the geometric edit."""
+        rows = [r for r in self.t.rows if r.get("block") == row.get("block")] or [row]
+        built = own_swing.build_ghost(ch.column, ch.delta, self.t, rows, self.b, self.ctx.sessions_dir)
+        if built["ghost"] != own_swing.REAL:
+            return {"source": own_swing.GEOMETRIC, "why_not_real": built["why"]}
+        path = own_swing.save_ghost(built["swing"], self.t.session, f"{ch.fix}-{ch.size:g}", self.ctx.sessions_dir)
+        try:
+            shown = str(path.resolve().relative_to(REPO_ROOT))
+        except ValueError:
+            shown = path.name
+        label = built["empirical_label"]
+        emp = built["empirical"]
+        ball = {}
+        for col, unit in (("speed_launch_mps", "m/s"), ("wall_y_m", "m"), ("wall_x_m", "m")):
+            e = emp.get(col)
+            if e is not None:
+                ball[col] = {"similar": q(e["similar"]["mean"], unit, label),
+                             "p10": q(e["similar"]["p10"], unit, label), "p90": q(e["similar"]["p90"], unit, label)}
+        return {"source": own_swing.REAL, "swing_file": shown, "hits_averaged": built["averaged"].hits,
+                "measured_on_similar_swings": ball, "label": label}
 
     # ---- 5. simulate -------------------------------------------------------------------
 
@@ -799,6 +878,12 @@ class CoachTools:
         if view in ("ghost", "both"):
             display["ghost"] = {"clip": row.get("clip"), "contact_frame": row.get("contact_frame"),
                                 "note": "the 3D ghost replays this clip's skeleton with the fix applied"}
+            if self.ctx.own_swing and display["fix"] is not None:
+                ghost = self._own_ghost(row, ch)
+                display["ghost"].update(ghost)
+                if ghost["source"] == own_swing.REAL:
+                    display["ghost"]["note"] = ("the ghost is the average of the player's own swings nearest to "
+                                                "the fix, bones kept at their own length")
         return {**self._head(), "shown": True, "display": display}
 
     # ---- 7. log_prediction -------------------------------------------------------------
