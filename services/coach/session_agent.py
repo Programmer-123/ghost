@@ -12,6 +12,9 @@ What reaches the screen, and when (run_turn yields these events):
     tool_call    Claude has started a tool call (name only, as it streams)
     tool_result  the tool ran: its input and its JSON result (or tool_error)
     show         the show tool put the ghost / wall panel / caption on screen
+    sheet        get_contact_sheet made a contact sheet (the player above the reference); its PNG is at
+                 GET /agent/reference/sheets/<sheet_id>
+    difference   check_difference measured a difference Claude saw: SUPPORTED, NOT SUPPORTED or CANNOT MEASURE
     text         one sentence of Claude's reply that passed the number checker
     retract      take back this turn's text (a retry is coming)
     cue          the spoken cue, after every check has passed
@@ -29,6 +32,11 @@ logged in the same turn.
 
 Every turn is recorded to public/agent-runs/<run_id>.json (no keys, no names) so the web
 page can replay it, labelled RECORDED.
+
+The reference tools (coach/reference_tools.py: the reference player's template, the contact sheet and
+check_difference, and PRO SHAPE's tools when its template is on file) are added when they are on; that
+module decides, and it is imported only then. Each find_smallest_fix candidate then carries
+toward_reference, shown only: it never changes which fix is picked.
 
 Each turn first reads the hit table again, so hits measured since the last turn (the retest
 balls) appear. In a blind trial (coach/tools.py) a message that holds a condition word is
@@ -241,12 +249,13 @@ class TextGate:
 # ---- the tools as Claude sees them -----------------------------------------------------
 
 
-def build_tools(impl: CoachTools) -> list[Any]:
+def build_tools(impl: CoachTools, reference: Any = None) -> list[Any]:
     """The nine tools, wrapped for the SDK's tool runner. Each returns its result as JSON text.
 
     A result's numbers join this turn's allowed numbers as soon as the tool returns, so a
     later caption, hypothesis or reply may quote them. Bad input comes back to Claude as a
-    tool error it can correct.
+    tool error it can correct. With reference (coach/reference_tools.ReferenceTools), the
+    reference tools are added and find_smallest_fix's candidates carry toward_reference.
     """
     allowed = impl.ctx.allowed
 
@@ -320,6 +329,8 @@ def build_tools(impl: CoachTools) -> list[Any]:
         Args:
             hit_ids: The hits to fix, usually the last block (up to 30 hit ids).
         """
+        if reference is not None:  # toward_reference beside each candidate, added after the pick is made
+            return run(lambda: reference.annotate_fixes(impl.find_smallest_fix(hit_ids)))
         return run(lambda: impl.find_smallest_fix(hit_ids))
 
     @beta_tool(eager_input_streaming=True)
@@ -356,6 +367,8 @@ def build_tools(impl: CoachTools) -> list[Any]:
             fix: Optional fix to show, as in simulate.
             size: The fix's size, required with fix.
         """
+        if reference is not None:  # the reference's measured wall points beside the player's
+            return run(lambda: reference.annotate_show(impl.show(view, hit_id, caption, fix, size)))
         return run(lambda: impl.show(view, hit_id, caption, fix, size))
 
     @beta_tool(eager_input_streaming=True)
@@ -469,7 +482,20 @@ def build_tools(impl: CoachTools) -> list[Any]:
         tools += [check_tracking, record_tracking_check]
     if impl.ctx.analysis:  # only when analysis is on, never in a blind trial (coach/analysis.py)
         tools += [run_analysis]
+    if reference is not None:  # the reference player and PRO SHAPE (coach/reference_tools.py)
+        from coach.reference_tools import build_reference_tools
+
+        tools += build_reference_tools(reference, run)
     return tools
+
+
+def reference_tools(ctx: ToolContext, impl: CoachTools, asked: bool = False) -> Any:
+    """The reference tools for this session when they are on, else None (coach/reference_tools.py decides;
+    asked: a mode that needs them asked). Imported here, only when called: no module on the right-hand
+    measuring path imports the reference package (reference/tests/test_mirror.py)."""
+    from coach.reference_tools import reference_tools_for
+
+    return reference_tools_for(ctx, impl, asked=asked)
 
 
 def system_prompt(ctx: ToolContext) -> str:
@@ -512,6 +538,13 @@ def _content_json(content: Any) -> Any:
     return content
 
 
+def sheet_event(sheet: dict[str, Any]) -> Event:
+    """The "sheet" event for a get_contact_sheet result: where the page fetches the picture, and what is on it."""
+    sid = str(sheet["sheet_id"])
+    return {"type": "sheet", "sheet_id": sid, "url": f"/agent/reference/sheets/{sid}", "label": sheet.get("label"),
+            "you": sheet.get("you"), "reference": sheet.get("reference"), "phases": sheet.get("phases")}
+
+
 class AgentError(RuntimeError):
     """The turn cannot go on (no key, API trouble, a refusal)."""
 
@@ -519,11 +552,16 @@ class AgentError(RuntimeError):
 class SessionAgent:
     """One coaching session: the conversation, the tools' shared state, and the recording."""
 
+    MODE = "coach"  # what kind of run the recording is (coach/watch_both.py records "watch_both")
+
     def __init__(self, ctx: ToolContext | None = None, client: Any = None, record: bool = True,
-                 runs_dir: Path = RUNS_DIR, clock: Callable[[], float] = time.monotonic) -> None:
+                 runs_dir: Path = RUNS_DIR, clock: Callable[[], float] = time.monotonic,
+                 reference: Any = "auto") -> None:
         self.ctx = ctx if ctx is not None else ToolContext.from_files()
         self.impl = CoachTools(self.ctx)
-        self.tools = build_tools(self.impl)
+        # The reference tools: "auto" asks coach/reference_tools.py whether they are on; None turns them off.
+        self.reference = self._make_reference() if reference == "auto" else reference
+        self.tools = self._build_tools()
         self.messages: list[dict[str, Any]] = []
         self.client = client
         # True when this agent builds its own client, so every turn goes to the real API. An
@@ -541,8 +579,12 @@ class SessionAgent:
 
     def session_event(self) -> Event:
         t = self.ctx.table
-        return {"type": "session", "run_id": self.run_id, "session": t.session, "mock": t.mock,
-                "hit_table": source_label(t), "player": t.player, "model": MODEL, "fix_finder": "RULES, not learned"}
+        event: Event = {"type": "session", "run_id": self.run_id, "session": t.session, "mock": t.mock,
+                        "hit_table": source_label(t), "player": t.player, "model": MODEL,
+                        "fix_finder": "RULES, not learned", "mode": self.MODE}
+        if self.reference is not None:
+            event["reference"] = self.reference.summary()
+        return event
 
     def run_turn(self, user_text: str) -> Iterator[Event]:
         """One turn: yields events while Claude works, ending with a "done" event."""
@@ -570,6 +612,10 @@ class SessionAgent:
             return
 
         self.ctx.new_turn()
+        if self.reference is not None:
+            self.reference.new_turn()
+        for event in self._turn_start():
+            yield emit(event)
         history_at_start = len(self.messages)
         last_before = dict(self.messages[-1]) if self.messages else None  # may be merged into below
         self._add_user_text(user_text)
@@ -665,7 +711,7 @@ class SessionAgent:
         t = self.ctx.table
         run = _redact({
             "label": "RECORDED", "run_id": self.run_id, "recorded_at": self.started_at, "model": MODEL,
-            "live_api": self.live_api,
+            "live_api": self.live_api, "mode": self.MODE,
             "session": t.session, "mock": t.mock, "hit_table": source_label(t), "player": t.player,
             "fix_finder": "RULES, not learned", "turns": self.turns,
         })
@@ -679,7 +725,8 @@ class SessionAgent:
         except (FileNotFoundError, json.JSONDecodeError):
             runs = []
         runs.insert(0, {"run_id": self.run_id, "file": path.name, "recorded_at": self.started_at,
-                        "session": t.session, "mock": t.mock, "live_api": self.live_api, "turns": len(self.turns)})
+                        "session": t.session, "mock": t.mock, "live_api": self.live_api, "turns": len(self.turns),
+                        "mode": self.MODE})
         index_path.write_text(json.dumps({"runs": runs}, indent=1) + "\n", encoding="utf-8")
         return path
 
@@ -695,11 +742,29 @@ class SessionAgent:
             self.client = anthropic.Anthropic()
         return self.client
 
+    def _make_reference(self) -> Any:
+        return reference_tools(self.ctx, self.impl)
+
+    def _build_tools(self) -> list[Any]:
+        return build_tools(self.impl, self.reference)
+
+    def _system_prompt(self) -> str:
+        """system_prompt(ctx), plus the reference tools' paragraphs when they are on."""
+        if self.reference is None:
+            return system_prompt(self.ctx)
+        from coach.reference_tools import prompt_for
+
+        return system_prompt(self.ctx) + prompt_for(self.reference)
+
+    def _turn_start(self) -> list[Event]:
+        """Events to show once the turn's state is reset and before Claude starts (coach/watch_both.py)."""
+        return []
+
     def _runner(self) -> Any:
         return self._client().beta.messages.tool_runner(
             model=MODEL,
             max_tokens=MAX_TOKENS,
-            system=system_prompt(self.ctx),
+            system=self._system_prompt(),
             messages=list(self.messages),
             tools=self.tools,
             stream=True,
@@ -805,6 +870,10 @@ class SessionAgent:
                    "result": content}
             if name == "show" and isinstance(content, dict) and content.get("display"):
                 yield {"type": "show", "display": content["display"]}
+            elif name == "get_contact_sheet" and isinstance(content, dict) and content.get("sheet_id"):
+                yield sheet_event(content)
+            elif name == "check_difference" and isinstance(content, dict) and content.get("verdict"):
+                yield {"type": "difference", "difference": content}
 
     # ---- checks at the end of a pass -----------------------------------------------------
 
@@ -838,4 +907,4 @@ class SessionAgent:
 
 
 __all__ = ["AgentError", "BETAS", "EFFORT", "MODEL", "SYSTEM_PROMPT", "SessionAgent", "TextGate", "build_tools",
-           "system_prompt"]
+           "reference_tools", "sheet_event", "system_prompt"]

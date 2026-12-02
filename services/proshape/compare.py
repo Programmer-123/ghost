@@ -9,6 +9,11 @@ speed for contact, never the sound), put on the same smooth curve when it was
 filmed at under 100 frames per second, measured with the same feature code, and
 each row says whether you are inside the pros' 10-90% range. Rows that either
 side cannot measure at its frame rate say so instead of showing a number.
+
+overlay_mediapipe_axes is the pro pose placed on your hips at each phase mark, in
+MediaPipe's world axes, hip-centred. swing_axes says how your swing file was read:
+"mediapipe" (y down, so that is the file's own axes) or "y-up" (the Ghost
+pipeline's; times proshape.skeleton.Y_UP_FILE gives the file's own axes).
 """
 
 from __future__ import annotations
@@ -71,6 +76,7 @@ def compare(track: Track, template: dict, sens: dict, note: str = "") -> dict:
                 "no speed, timing or ball flight is compared. The pro template informs the coach and never "
                 "picks the fix.",
         "swing": track.id, "hand": track.hand, "fps_real": fps_real, "dense": bool(track.meta.get("dense")),
+        "swing_axes": track.meta.get("file_axes"),
         "marks": {k: marks[k] for k in ("top", "forward", "contact", "finish")},
         "marks_t": {k: float(track.t[marks[k]]) for k in ("top", "forward", "contact", "finish")},
         "template": {"group": template.get("group", "all"), "n_swings": template["n_swings"],

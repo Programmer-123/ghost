@@ -161,6 +161,17 @@ def reference_sets(session: str | None = None, sessions_dir: Path | None = None,
     return out
 
 
+def mock_reference() -> ReferenceSet:
+    """The MOCK reference set, whatever sessions are on file (beside coach.hits' MOCK table). MOCK."""
+    name, rows, hands = _mock_rows()
+    by_player = _split(rows, str(MOCK_REFERENCE))
+    player = sorted(by_player)[0]
+    raw = _order(by_player[player])
+    rows_rh = [right_hand_row(r, hands.get(str(r.get("block")), "right")) for r in raw]
+    return ReferenceSet(session=name, player=player, rows=rows_rh, hands=hands, source=str(MOCK_REFERENCE), mock=True,
+                        raw_rows=raw)
+
+
 def load_reference(session: str | None = None, player: str | None = None, sessions_dir: Path | None = None,
                    raw_dir: Path | None = None) -> ReferenceSet:
     """One reference set: the session's REF rows for one reference player, in right-hand space.
@@ -199,4 +210,4 @@ def load_reference(session: str | None = None, player: str | None = None, sessio
 
 
 __all__ = ["MOCK_REFERENCE", "ReferenceSet", "exclude_reference", "is_reference_row", "load_reference",
-           "mock_swing_for", "reference_sets"]
+           "mock_reference", "mock_swing_for", "reference_sets"]

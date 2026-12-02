@@ -32,8 +32,62 @@ export type ShowDisplay = {
     this_hit: WallPoint & { label: string };
     same_block: (WallPoint & { hit_id: string })[];
     predicted: { wall_x_m: number; wall_y_m: number; range_wall_x_m: number[]; label: string } | null;
+    /** The reference player's clean hits where they struck (violet), when the reference tools are on. */
+    reference?: ReferenceWall;
   };
   ghost?: { clip: string | null; contact_frame: number | null; note: string };
+};
+
+/** The reference's measured wall points (coach/reference_tools.py annotate_show), from the forehand side wall. */
+export type ReferenceWall = {
+  points: { hit_id: string; wall_x_m: number; wall_y_m: number }[];
+  /** MEASURED, or MOCK for the made-up reference set. */
+  label: string;
+  /** "REFERENCE · MEASURED" or "REFERENCE · MOCK". */
+  shown_as: string;
+  player_id?: string | null;
+  x_from?: string;
+};
+
+/** A contact sheet the code made (get_contact_sheet, or a watch-both look): the "sheet" event. */
+export type ContactSheet = {
+  sheet_id: string;
+  /** The service's path for its PNG (sheetSrc turns it into the page's). */
+  url?: string;
+  label?: string | null;
+  you?: { hit_id?: string; source?: string; why_not_video?: string | null } | null;
+  reference?: {
+    hit_id?: string;
+    player_id?: string | null;
+    chosen?: string;
+    mirrored?: boolean;
+    source?: string;
+    why_not_video?: string | null;
+  } | null;
+  phases?: string[] | null;
+};
+
+export type Verdict = "SUPPORTED" | "NOT SUPPORTED" | "CANNOT MEASURE";
+
+/** One difference Claude saw, as check_difference measured it: the "difference" event. */
+export type Difference = {
+  verdict: Verdict;
+  feature?: string;
+  phase?: string;
+  direction?: string;
+  against?: "reference" | "pro";
+  reads_as?: string;
+  why?: string;
+  /** The screen's words for the verdict, e.g. "looked different, measurement says no". */
+  on_screen?: string;
+  label?: string;
+  reference_player?: string | null;
+  you?: { median?: Quantity | null; hits?: number } | null;
+  reference?: { median?: Quantity | null; p10?: Quantity | null; p90?: Quantity | null; hits?: number } | null;
+  pros?: { median?: Quantity | null; p10?: Quantity | null; p90?: Quantity | null; swings?: number } | null;
+  difference?: Quantity | null;
+  group_note?: string;
+  trust_note?: string;
 };
 
 export type SessionInfo = {
@@ -69,6 +123,8 @@ export type AgentEvent =
   | { type: "text"; text: string; msg: number }
   | { type: "retract"; scope: "turn" | "message"; msg?: number; reason: string }
   | { type: "cue"; cue: string }
+  | ({ type: "sheet" } & ContactSheet)
+  | { type: "difference"; difference: Difference }
   | { type: "error"; kind: string; message: string; problems?: string[] }
   | ({ type: "done"; turn?: number } & DoneInfo);
 
@@ -87,6 +143,8 @@ export type Item =
   | ToolItem
   | { kind: "show"; display: ShowDisplay }
   | { kind: "cue"; cue: string }
+  | { kind: "sheet"; sheet: ContactSheet }
+  | { kind: "difference"; difference: Difference }
   | { kind: "error"; message: string; problems?: string[] }
   | { kind: "notice"; message: string };
 
@@ -162,6 +220,13 @@ export function reduce(state: Transcript, event: AgentEvent): Transcript {
       }));
     case "cue":
       return withLastTurn(state, (t) => ({ ...t, items: [...t.items, { kind: "cue", cue: event.cue }] }));
+    case "sheet": {
+      const { type: _type, ...sheet } = event;
+      void _type;
+      return withLastTurn(state, (t) => ({ ...t, items: [...t.items, { kind: "sheet", sheet }] }));
+    }
+    case "difference":
+      return withLastTurn(state, (t) => ({ ...t, items: [...t.items, { kind: "difference", difference: event.difference }] }));
     case "error":
       return withLastTurn(state, (t) => ({
         ...t,
@@ -248,6 +313,37 @@ export function latestCue(state: Transcript): string | null {
     if (cue?.kind === "cue") return cue.cue;
   }
   return null;
+}
+
+/** The last contact sheet in a transcript, if any. */
+export function latestSheet(state: Transcript): ContactSheet | null {
+  for (let t = state.turns.length - 1; t >= 0; t -= 1) {
+    const sheet = state.turns[t].items.findLast((item) => item.kind === "sheet");
+    if (sheet?.kind === "sheet") return sheet.sheet;
+  }
+  return null;
+}
+
+/** Every difference checked in a transcript, in the order they were checked. */
+export function differencesIn(state: Transcript): Difference[] {
+  return state.turns.flatMap((turn) => turn.items.flatMap((item) => (item.kind === "difference" ? [item.difference] : [])));
+}
+
+const SHEET_ID = /^[0-9a-f]{16}$/;
+
+/**
+ * Where the page fetches a contact sheet's PNG: the service's route behind the same-origin /api proxy,
+ * built from the sheet id alone (16 hex characters), so a recording can't point the page anywhere else.
+ */
+export function sheetSrc(sheet: ContactSheet): string | null {
+  return SHEET_ID.test(sheet.sheet_id) ? `/api/agent/reference/sheets/${sheet.sheet_id}` : null;
+}
+
+const UNIT_SUFFIX = /_(dps|deg|mps|ms|m|s|pct|cm)$/;
+
+/** "forearm_roll_at_contact_deg" -> "forearm roll at contact"; "more_open" -> "more open". */
+export function words(name: string | undefined): string {
+  return (name ?? "").replace(UNIT_SUFFIX, "").replace(/_/g, " ").trim();
 }
 
 /** A recorded run as saved under public/agent-runs/ by the service. */

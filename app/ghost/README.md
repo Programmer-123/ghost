@@ -57,6 +57,21 @@ None of that applies when a compare response has top-level `"coordinateSystem": 
 
 Either way the ghost stands at the player's own spot: overlaid by default, half transparent, or 0.4 m beside the player towards the middle of the court with **Side by side**. Both PREDICTED ball paths are never moved: they're drawn where physics put them, from the contact point, in both layouts.
 
+## Reference layers (Prompt 14)
+
+For live swings only (saved samples never ask), the page asks the service for two layers, both already placed on your swing in the swing file's own axes:
+
+- `GET /api/reference/swing/{id}`: **REFERENCE**, another player's clean hits as one swing at your size: the reference template's median bone directions at each of your frames' phase times, laid end to end with your bone lengths, following your hips (`reference.template.template_swing`). Drawn as a thin solid violet line, labelled `REFERENCE · MEASURED`, or `REFERENCE · MOCK` for the made-up set, and played in step with you.
+- `GET /api/pro_shape/{id}?group=men|women|all`: **PRO SHAPE**, the pros' pose at each phase mark it finds on your swing (top, forward, contact, finish), standing on your hips at that frame (`proshape/overlay.py`). Drawn as a dashed violet skeleton, labelled `PRO SHAPE · SHAPE ONLY`. Between marks the view holds the nearest mark's pose, named in the frame readout, instead of making up the motion. No speed, timing or ball flight comes from it.
+
+`reference.ts` lines both up with the swing on screen. Before physics answers, that is the raw swing (turned y-up if the file was y-down). After, it is physics' court copy, and the page finds the map from the file to it by fitting one of the four half-turns plus one shift to every frame, within a centimetre (physics makes that copy exactly that way: `court_axes`, then one shift). A layer made from a different copy of the swing, or one that doesn't fit, isn't drawn, and a line under the controls says why. Both layers are drawn over everything (no depth test), so they read where they cross your bones. Neither changes a number, the ghost or a fix. Violet (`#9C86F2`) is the reference's colour, as on the contact sheet.
+
+The switches sit under the playback controls (**Reference**, on by default; **Pro shape**, off by default) and are remembered in this browser (`stored-choice.ts`), as is **Compare me with: men's pros / women's pros / all pros**. When too few pro swings of that group are on file, the service falls back to all pros and its `group_note` shows under the PRO SHAPE label. The same setting goes to the coach as `pro_group` on `/agent/turn` and `/agent/watch_both`. The clips PRO SHAPE was made from are listed underneath, each linked (plain https links only). A service with no template on file answers 404 and the page shows its reason; a swing labelled a backhand gets 422, since both layers are forehand drives.
+
+## Watch both panel
+
+Below the coach agent. Pick one of your hits (`GET /api/agent/hits`: ids, blocks and clean flags, no numbers) and press **Watch both**: `POST /api/agent/watch_both` streams one look (`services/coach/watch_both.py`). The panel shows the contact sheet (`GET /api/agent/reference/sheets/{sheet_id}`, built from the 16-character id only), every difference Claude named with the code's verdict (a NOT SUPPORTED one struck through, "looked different, measurement says no"; a CANNOT MEASURE one "looked different, can't be measured", with why), what Claude said about the supported ones, and the cue. Looks are recorded in `public/agent-runs/watch-both/` and replay without the service, labelled RECORDED; a recording's sheet picture stays on the computer that made it. The coach chat shows contact sheets and differences the same way when its reference tools are on, and its front-wall panel shows the reference player's clean hits as violet dots, `REFERENCE · MEASURED`.
+
 ## Measured or guessed
 
 A guess is never drawn or written as a measurement. `provenance.ts` reads, per frame, whichever of these the swing JSON has. A joint counts as guessed (the camera couldn't see it) when:

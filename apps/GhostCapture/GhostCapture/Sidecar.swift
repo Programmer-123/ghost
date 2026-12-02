@@ -21,6 +21,9 @@ struct Sidecar: Codable {
     var clock: ClockInfo
     var recording: RecordingInfo
     var frames: FrameInfo
+    /// Only when the Watch switch was on for this clip. Absent otherwise, so a clip recorded
+    /// without the watch has the same sidecar as before the watch app existed.
+    var watch: SidecarWatch?
 }
 
 struct VideoInfo: Codable {
@@ -102,6 +105,102 @@ struct DroppedFrame: Codable {
     var tS: Double  // seconds after the first frame
     var reason: String
     var byWriter: Bool
+}
+
+/// The watch app's part in this clip. Its own files arrive after the clip stops.
+struct SidecarWatch: Codable {
+    var recordingId: String  // the watch app's recording id: this clip's base name
+    var startSent: Bool  // false: the watch was not reachable as recording started, so there is no watch file
+    var note: String
+    var clockFile: String  // beside this sidecar: the watch's clock pings as they reached this phone (WatchClockFile)
+    var motionFolder: String  // beside this sidecar, once the watch sends them: WristMotion.csv and watch.json
+}
+
+/// <clip base>.watchclock.json beside the clip: this phone's own copy of the watch's clock pings,
+/// so the clip's folder has them even if the watch's files never arrive. "clock" has the keys of
+/// the watch's watch.json, so services/wrist/watch_app.py reads either; change them together.
+struct WatchClockFile: Codable {
+    static let schemaVersion = "ghostcapture-watchclock/1"
+    static let maxRoundTripS = 0.5  // a slower ping is a stall, not a measurement (as in watch_app.py)
+
+    var schema = WatchClockFile.schemaVersion
+    var recordingId: String
+    var block: String
+    var clock: WatchClockPings
+
+    /// Adds one burst's pings (replacing that burst if it came twice) and picks, for each burst,
+    /// the ping with the shortest round trip. rows: [t1, t2, t3, t4] per ping.
+    mutating func merge(burst: String, rows: [[Double]], uptimeAtZeroS: Double?, uptimeToUnixS: Double?) {
+        clock.exchanges.removeAll { $0.burst == burst }
+        clock.exchanges += rows.filter { $0.count == 4 && $0.allSatisfy { $0.isFinite } }.map {
+            WatchPing(burst: burst, watchSendS: $0[0], phoneReceiveS: $0[1], phoneReplyS: $0[2], watchReceiveS: $0[3])
+        }
+        clock.exchanges.sort { $0.watchSendS < $1.watchSendS }
+        if let uptimeAtZeroS { clock.uptimeAtZeroS = uptimeAtZeroS }
+        if let uptimeToUnixS { clock.uptimeToUnixS = uptimeToUnixS }
+        var bursts: [String] = []
+        for p in clock.exchanges where !bursts.contains(p.burst) { bursts.append(p.burst) }
+        clock.chosen = bursts.compactMap { b in Self.best(clock.exchanges.filter { $0.burst == b }) }
+        let top = clock.chosen.min { $0.boundS < $1.boundS }
+        clock.offsetS = top?.offsetS
+        clock.boundS = top?.boundS
+        clock.offsetBurst = top?.burst
+    }
+
+    /// The minimum-delay rule: the ping with the shortest round trip, off by at most half of it.
+    static func best(_ pings: [WatchPing]) -> ChosenPing? {
+        let good = pings.filter { $0.roundTripS > 0 && $0.roundTripS <= maxRoundTripS && $0.phoneReplyS >= $0.phoneReceiveS }
+        guard let p = good.min(by: { $0.roundTripS < $1.roundTripS }) else { return nil }
+        return ChosenPing(burst: p.burst, offsetS: p.offsetS, boundS: p.roundTripS / 2, roundTripS: p.roundTripS,
+                          watchS: (p.watchSendS + p.watchReceiveS) / 2, pingsInBurst: pings.count)
+    }
+
+    static func read(_ url: URL) -> WatchClockFile? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try? decoder.decode(WatchClockFile.self, from: data)
+    }
+
+    static func write(_ file: WatchClockFile, to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(file).write(to: url, options: .atomic)
+    }
+}
+
+struct WatchClockPings: Codable {
+    var watchClock = "watch uptime (ProcessInfo.systemUptime on the watch, the base of its motion time stamps)"
+    var phoneClock = "this phone's capture clock (the clip sidecar's clock.first_video_pts_s and first_audio_pts_s)"
+    var uptimeAtZeroS: Double?  // watch uptime at the watch file's seconds_elapsed = 0
+    var uptimeToUnixS: Double?  // the watch's Unix time minus its uptime
+    var exchanges: [WatchPing] = []
+    var chosen: [ChosenPing] = []  // per burst, the ping with the shortest round trip
+    var offsetS: Double?  // the chosen offset with the smallest bound: phone capture clock minus watch uptime
+    var boundS: Double?  // the most offset_s can be off: half that ping's round trip
+    var offsetBurst: String?
+    var note = "offset = phone clock - watch uptime = ((t2 - t1) + (t3 - t4)) / 2 from the ping with the shortest round trip, off by at most half of it: (t4 - t1) - (t3 - t2), halved. Bluetooth round trips are tens of ms, so the claps stay the fine sync unless the bench test says otherwise."
+}
+
+struct WatchPing: Codable {
+    var burst: String
+    var watchSendS: Double  // t1, watch uptime
+    var phoneReceiveS: Double  // t2, this phone's capture clock
+    var phoneReplyS: Double  // t3, this phone's capture clock
+    var watchReceiveS: Double  // t4, watch uptime
+
+    var offsetS: Double { ((phoneReceiveS - watchSendS) + (phoneReplyS - watchReceiveS)) / 2 }
+    var roundTripS: Double { (watchReceiveS - watchSendS) - (phoneReplyS - phoneReceiveS) }
+}
+
+struct ChosenPing: Codable {
+    var burst: String
+    var offsetS: Double  // phone capture clock minus watch uptime
+    var boundS: Double  // +- this: half the round trip
+    var roundTripS: Double
+    var watchS: Double  // when, on the watch's uptime: (t1 + t4) / 2
+    var pingsInBurst: Int
 }
 
 enum SidecarWriter {

@@ -193,6 +193,14 @@ def test_results_json_keeps_the_other_claims(ev, tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8")) == {"c3": {"result": "met"}, "c5": {"result": "not measured yet"}}
 
 
+def test_rescoring_c5_keeps_the_watch_both_tally(ev, tmp_path: Path) -> None:
+    path = tmp_path / "results.json"
+    vision = {"looks": 0, "result": "no live looks at real hits yet"}  # written by python -m coach.watch_both tally
+    path.write_text(json.dumps({"c5": {"result": "old", "vision": vision}}), encoding="utf-8")
+    ev.write_results(path, {"result": "new"})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"c5": {"result": "new", "vision": vision}}
+
+
 def test_the_command_line_scores_without_the_api(ev, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     recorded(tmp_path, coaching_pass())
     results = tmp_path / "results.json"

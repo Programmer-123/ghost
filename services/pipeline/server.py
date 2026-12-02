@@ -138,6 +138,36 @@ def get_swing(identifier: str) -> dict:
     return load_swing(identifier)
 
 
+@app.get("/reference/swing/{identifier}")
+def reference_swing(identifier: str) -> dict:
+    """The reference player drawn beside this swing (Prompt 14): REFERENCE, MEASURED or MOCK. 404 when no
+    reference template is on file."""
+    from coach.reference_tools import ReferenceUnavailable, reference_swing_for  # only when asked: test_mirror.py
+
+    swing = load_swing(identifier)
+    try:
+        return reference_swing_for(swing)
+    except ReferenceUnavailable as exc:
+        raise HTTPException(404, f"No reference: {exc}") from None
+    except (ValueError, KeyError, IndexError) as exc:  # the swing can't be lined up with the template
+        raise HTTPException(422, f"The reference can't be drawn on this swing: {exc}") from None
+
+
+@app.get("/pro_shape/{identifier}")
+def pro_shape(identifier: str, group: Literal["all", "men", "women"] = "all") -> dict:
+    """PRO SHAPE's pose at the four phase marks on this swing (proshape/overlay.py), for the player's "compare me
+    with" group. Shape only. 404 when no PRO SHAPE template (or compare.json for this swing) is on file."""
+    from proshape.overlay import ProShapeUnavailable, overlay
+
+    swing = load_swing(identifier)
+    try:
+        return overlay(swing, group)
+    except ProShapeUnavailable as exc:
+        raise HTTPException(404, f"No PRO SHAPE: {exc}") from None
+    except (ValueError, KeyError, IndexError, TypeError) as exc:  # a swing PRO SHAPE can't mark
+        raise HTTPException(422, f"PRO SHAPE can't mark this swing ({type(exc).__name__})") from None
+
+
 @app.post("/compare/{identifier}")
 @app.post("/swings/{identifier}/ghost")
 def compare_swing(identifier: str, request: CompareRequest) -> dict:

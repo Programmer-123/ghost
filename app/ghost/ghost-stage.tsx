@@ -1,8 +1,9 @@
 "use client";
 
-// The 3D stage: your swing (orange), optionally the ghost (cyan) aligned at contact, and
-// optionally both PREDICTED ball paths. Owns the playback clock and camera buttons; what to
-// show comes from the demo flow (ghost-demo.tsx). The three.js scene is loaded on demand.
+// The 3D stage: your swing (orange), optionally the ghost (cyan) aligned at contact, optionally
+// both PREDICTED ball paths, and optionally the reference layers (violet: REFERENCE and PRO SHAPE).
+// Owns the playback clock and camera buttons; what to show comes from the demo flow
+// (ghost-demo.tsx). The three.js scene is loaded on demand.
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import {
@@ -20,10 +21,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
+import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { JointLegend } from "./joint-legend";
 import { look } from "./look";
 import { fadedJointsAt, jointWords, summariseGuesses } from "./provenance";
+import { proPoseAt, type ProPoseOnView } from "./reference";
 import type { BallPathView, CameraView, ReplayLayout, SkeletonScene } from "./skeleton-scene";
 import {
   buildTimeline,
@@ -45,6 +47,14 @@ export type StageStatus =
 
 type StageLayout = { you: LoadedSwing; ghost: LoadedSwing | null; timeline: Timeline; scene: ReplayLayout };
 
+/** The reference layers to draw, both already in the coordinates `you` is drawn in. Null hides one. */
+export type StageLayers = {
+  /** REFERENCE: another player's swing at your size, playing in step with yours. */
+  reference: LoadedSwing | null;
+  /** PRO SHAPE: one pose per phase mark, at its time on the shared timeline. */
+  proShape: ProPoseOnView[] | null;
+};
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -65,6 +75,8 @@ export function GhostStage({
   status,
   legend,
   call,
+  layers = null,
+  layerControls,
   children,
 }: {
   you: LoadedSwing | null;
@@ -85,6 +97,10 @@ export function GhostStage({
    * phones, and never over it, so it can't hide the player or where the ball lands.
    */
   call?: ReactNode;
+  /** The reference layers to draw now (only those switched on), or null. */
+  layers?: StageLayers | null;
+  /** The layer switches, under the playback controls. */
+  layerControls?: ReactNode;
   /** Other overlays drawn over the view (the court note). */
   children?: ReactNode;
 }) {
@@ -99,6 +115,7 @@ export function GhostStage({
   const viewportRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SkeletonScene | null>(null);
   const layoutRef = useRef<StageLayout | null>(null);
+  const layersRef = useRef<StageLayers | null>(null);
   const tauRef = useRef(0);
   const playingRef = useRef(false);
   const speedRef = useRef(1);
@@ -118,6 +135,10 @@ export function GhostStage({
   useEffect(() => {
     layoutRef.current = layout;
   }, [layout]);
+
+  useEffect(() => {
+    layersRef.current = layers;
+  }, [layers]);
 
   useEffect(() => {
     viewRef.current = view;
@@ -149,6 +170,7 @@ export function GhostStage({
         );
 
         let applied: StageLayout | null = null;
+        let appliedLayers: StageLayers | null | undefined;
         let started = false;
         let last = performance.now();
         let drawnTau = Number.NaN;
@@ -175,6 +197,12 @@ export function GhostStage({
               setTau(tauRef.current);
             }
           }
+          const layersNow = layersRef.current;
+          if (layersNow !== appliedLayers) {
+            // A layer switched on or off, or arrived: redraw this frame without touching the camera.
+            appliedLayers = layersNow;
+            drawnTau = Number.NaN;
+          }
           if (l) {
             const { start, end } = l.timeline;
             const span = end - start;
@@ -199,6 +227,10 @@ export function GhostStage({
             if (tauRef.current !== drawnTau) {
               drawnTau = tauRef.current;
               s.setPoses(samplePose(l.you, drawnTau), l.ghost ? samplePose(l.ghost, drawnTau) : null);
+              s.setLayerPoses(
+                layersNow?.reference ? samplePose(layersNow.reference, drawnTau).joints : null,
+                layersNow?.proShape ? (proPoseAt(layersNow.proShape, drawnTau)?.joints ?? null) : null,
+              );
             }
           }
           s.render();
@@ -256,6 +288,8 @@ export function GhostStage({
   const contactPct = timeline && span > 0 ? ((0 - timeline.start) / span) * 100 : 0;
   const youFrame = you ? frameIndexAt(you, tau) : 0;
   const ghostFrame = ghost ? frameIndexAt(ghost, tau) : 0;
+  // PRO SHAPE has a pose at each phase mark only: the view holds the nearest one, named here.
+  const proPhase = layers?.proShape ? (proPoseAt(layers.proShape, tau)?.phase ?? null) : null;
   const timeLabel = timeline ? formatTau(tau, timeline.step) : "";
   const guessSummary = useMemo(() => (you ? summariseGuesses(you.guessed) : null), [you]);
   // Joints drawn faded on your current frame, named so the fade is never only visual.
@@ -287,7 +321,7 @@ export function GhostStage({
             <div
               ref={viewportRef}
               role="img"
-              aria-label="3D replay on a squash court: your swing in orange, the ghost and its fix in cyan, PREDICTED ball paths when shown. Drag to rotate, scroll to zoom."
+              aria-label="3D replay on a squash court: your swing in orange, the ghost and its fix in cyan, PREDICTED ball paths when shown, and the reference layers in violet when switched on. Drag to rotate, scroll to zoom."
               className="absolute inset-0 cursor-grab active:cursor-grabbing"
             />
             {status?.kind === "loading" && !error && (
@@ -371,8 +405,8 @@ export function GhostStage({
                 onChange={onScrub}
                 disabled={!ready}
                 aria-valuetext={`${timeLabel}, your frame ${youFrame}${ghost ? `, ghost frame ${ghostFrame}` : ""}${
-                  fadedNow.length > 0 ? `, estimated: ${fadedNow.join(", ")}` : ""
-                }`}
+                  proPhase ? `, pro shape ${proPhase} pose` : ""
+                }${fadedNow.length > 0 ? `, estimated: ${fadedNow.join(", ")}` : ""}`}
               />
             </div>
           </div>
@@ -389,6 +423,12 @@ export function GhostStage({
                     <>
                       {" · "}
                       <span style={{ color: GHOST_COLOUR }}>ghost f{ghostFrame}</span>
+                    </>
+                  )}
+                  {proPhase && (
+                    <>
+                      {" · "}
+                      <span style={{ color: REFERENCE_COLOUR }}>pro shape: {proPhase}</span>
                     </>
                   )}
                   {" · "}
@@ -441,6 +481,7 @@ export function GhostStage({
               </Button>
             </div>
           </div>
+          {layerControls}
         </div>
       </div>
 

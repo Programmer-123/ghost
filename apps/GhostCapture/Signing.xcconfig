@@ -1,0 +1,18 @@
+// Build settings for every GhostCapture target. project.yml attaches this file, so
+// `xcodegen generate` keeps them.
+//
+// Your signing team goes in Local.xcconfig, next to this file. Git ignores it, so the team
+// survives every `xcodegen generate` and never reaches the repo. Its one line:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// (the team id from Xcode > Settings > Accounts, or from the Team menu in Signing & Capabilities).
+//
+// If the watch app will not sign because of HealthKit, add this line to Local.xcconfig too:
+// the watch app then keeps running with a one-hour session instead of a workout.
+//
+//     GHOST_WATCH_ENTITLEMENTS =
+
+GHOST_WATCH_ENTITLEMENTS = GhostCaptureWatch/GhostCaptureWatch.entitlements
+
+#include? "Local.xcconfig"

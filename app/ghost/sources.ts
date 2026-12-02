@@ -15,6 +15,14 @@ import {
   type CoachVoice,
   type CompareResult,
 } from "./compare";
+import {
+  parseProShape,
+  parseReference,
+  type CompareWith,
+  type LayerLoad,
+  type ProShapeLayer,
+  type ReferenceLayer,
+} from "./reference";
 import { loadSwing, type LoadedSwing } from "./swing";
 import { parseWristSeries, type WristSeries } from "./wrist";
 
@@ -342,6 +350,57 @@ export function loadVoiceFor(entry: SwingEntry): Promise<CoachVoice | null> {
         signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
       }).catch(() => null),
     (voice) => voice !== null && voice.audioUrl !== null,
+  );
+}
+
+/**
+ * One reference layer for a live swing, or why there is none. Never rejects: a 404 or 422 is the
+ * service saying it has no such layer for this swing (its words become the reason), and a failure to
+ * reach it, or an answer that doesn't parse, is a reason too. Only a ready layer is kept, so the next
+ * look at the swing asks again.
+ */
+async function getLayer<T>(url: string, parse: (value: unknown) => T): Promise<LayerLoad<T>> {
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+  } catch {
+    return { kind: "none", reason: "The Python service didn't answer." };
+  }
+  if (!response.ok) {
+    const detail = await apiError(response);
+    // FastAPI's own 404 for a path it doesn't have: a service from before the reference routes.
+    return { kind: "none", reason: detail === "Not Found" ? "This Python service doesn't serve it yet: update it." : detail };
+  }
+  try {
+    return { kind: "ready", value: parse(await response.json()) };
+  } catch (error) {
+    return { kind: "none", reason: `The service's answer doesn't match the expected format: ${errorMessage(error)}.` };
+  }
+}
+
+const isReady = (layer: LayerLoad<unknown>) => layer.kind === "ready";
+
+/** The reference drawn at this swing's size (GET /reference/swing/<id>). Live swings only: null for samples. */
+export function loadReferenceFor(entry: SwingEntry, attempt: number): Promise<LayerLoad<ReferenceLayer>> | null {
+  if (entry.origin !== "api") return null;
+  return cached(
+    `reference:${entry.key}:${attempt}`,
+    () => getLayer(`${API}/reference/swing/${encodeURIComponent(entry.id)}`, parseReference),
+    isReady,
+  );
+}
+
+/** PRO SHAPE's pose at each phase mark on this swing (GET /pro_shape/<id>?group=). Live swings only. */
+export function loadProShapeFor(
+  entry: SwingEntry,
+  group: CompareWith,
+  attempt: number,
+): Promise<LayerLoad<ProShapeLayer>> | null {
+  if (entry.origin !== "api") return null;
+  return cached(
+    `pro:${entry.key}:${group}:${attempt}`,
+    () => getLayer(`${API}/pro_shape/${encodeURIComponent(entry.id)}?group=${group}`, parseProShape),
+    isReady,
   );
 }
 

@@ -39,6 +39,25 @@ final class CameraController: NSObject, ObservableObject {
     @Published var lastSummary = ""
     @Published var errorText: String?
 
+    // ---- the watch app (WatchLink sets these; recording never depends on them) ----
+    /// Called on the main thread when a recording starts and stops, with the clip's base name
+    /// (GC_<stamp>_<block>, the .mov without its extension) and the block or the stop reason.
+    /// What onRecordingStart returns goes in that clip's sidecar as "watch".
+    var onRecordingStart: ((_ base: String, _ block: String) -> SidecarWatch?)?
+    var onRecordingStop: ((_ base: String, _ reason: String) -> Void)?
+    private var currentBase: String?  // main thread
+    private var watchNotes: [String: SidecarWatch] = [:]  // dataQueue only: clip base name -> its "watch"
+
+    /// The clock every frame's and sound's time stamp is on (the sidecar's first_video_pts_s
+    /// and first_audio_pts_s). Safe to read from any thread.
+    var captureClock: CMClock {
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        return syncClock ?? CMClockGetHostTimeClock()
+    }
+    private var syncClock: CMClock?
+    private let clockLock = NSLock()
+
     let session = AVCaptureSession()
 
     private let sessionQueue = DispatchQueue(label: "ghostcapture.session")
@@ -153,6 +172,10 @@ final class CameraController: NSObject, ObservableObject {
         observeExposure(device)
         sessionQueue.async {
             self.session.startRunning()
+            let clock = self.session.synchronizationClock
+            self.clockLock.lock()
+            self.syncClock = clock
+            self.clockLock.unlock()
             self.publish { $0.isReady = self.session.isRunning }
         }
     }
@@ -384,11 +407,12 @@ final class CameraController: NSObject, ObservableObject {
         startDate = Date()
         let thermalNow = Self.thermalName(ProcessInfo.processInfo.thermalState)
         let (offset, gap) = hostToUTC()
+        let stamp = Self.fileStamp(Date())
+        let safeBlock = block.isEmpty ? "block" : block.replacingOccurrences(of: "/", with: "-")
+        let base = "GC_\(stamp)_\(safeBlock)"
         dataQueue.async { [self] in
             guard state == .idle else { return }
-            let stamp = Self.fileStamp(Date())
-            let safeBlock = block.isEmpty ? "block" : block.replacingOccurrences(of: "/", with: "-")
-            let url = Self.documents.appendingPathComponent("GC_\(stamp)_\(safeBlock).mov")
+            let url = Self.documents.appendingPathComponent("\(base).mov")
             do {
                 let w = try AVAssetWriter(outputURL: url, fileType: .mov)
                 let video = makeVideoInput()
@@ -403,6 +427,7 @@ final class CameraController: NSObject, ObservableObject {
                 publish {
                     $0.errorText = "Could not start the file: \(error.localizedDescription)"
                     $0.isRecording = false
+                    $0.endWatchRecording(reason: "the clip did not start")
                 }
                 return
             }
@@ -418,11 +443,23 @@ final class CameraController: NSObject, ObservableObject {
             pending = (block, picked, Date(), thermalNow, free, offset, gap, "button")
             state = .starting
         }
+        currentBase = base
+        if let note = onRecordingStart?(base, block) {
+            dataQueue.async { [self] in watchNotes[base] = note }
+        }
+    }
+
+    /// Tells the watch link the clip is over (main thread). Does nothing when the watch is off.
+    private func endWatchRecording(reason: String) {
+        guard let base = currentBase else { return }
+        currentBase = nil
+        onRecordingStop?(base, reason)
     }
 
     func stopRecording(reason: String) {
         guard isRecording else { return }
         isRecording = false
+        endWatchRecording(reason: reason)
         let thermalEnd = Self.thermalName(ProcessInfo.processInfo.thermalState)
         dataQueue.async { [self] in
             guard state == .starting || state == .recording, let w = writer else { return }
@@ -446,6 +483,7 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     private func finish(writer w: AVAssetWriter, thermalEnd: String) {
+        let watchNote = watchNotes.removeValue(forKey: w.outputURL.deletingPathExtension().lastPathComponent)
         defer {
             state = .idle
             writer = nil
@@ -495,7 +533,8 @@ final class CameraController: NSObject, ObservableObject {
                                      stoppedBy: p.stoppedBy, thermalStart: p.thermal, thermalEnd: thermalEnd,
                                      freeBytesStart: p.free, freeBytesEnd: Self.freeSpace()),
             frames: FrameInfo(count: frameTimesUs.count, droppedByCamera: droppedByCamera,
-                              droppedByWriter: droppedByWriter, dropped: drops, frameTimesUs: frameTimesUs)
+                              droppedByWriter: droppedByWriter, dropped: drops, frameTimesUs: frameTimesUs),
+            watch: watchNote
         )
         do {
             try SidecarWriter.write(sidecar, to: jsonURL)
@@ -655,6 +694,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
                 publish {
                     $0.errorText = "Could not write the clip: \(w.error?.localizedDescription ?? "unknown")"
                     $0.isRecording = false
+                    $0.endWatchRecording(reason: "the clip did not start")
                 }
                 return
             }

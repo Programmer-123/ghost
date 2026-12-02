@@ -1,7 +1,12 @@
 """HTTP routes for the Claude coach agent (coach/session_agent.py), mounted by pipeline/server.py.
 
     GET  /agent/status   which hit table the agent will use, MOCK or not, and whether a key is set
-    POST /agent/turn     {"message": "...", "session_id": "..."} -> a text/event-stream of the turn
+    GET  /agent/hits     the player's hits for the page's pickers: id, block, clean (no measurements)
+    POST /agent/turn     {"message": "...", "session_id": "...", "pro_group": "all"} -> a text/event-stream
+                         of the turn (pro_group: the player's "compare me with" setting for PRO SHAPE)
+    POST /agent/watch_both  {"hit_id": "...", "hit_ids": [...], "ref_hit_id": null, "pro_group": "all"} ->
+                         a text/event-stream of one watch-both look (coach/watch_both.py)
+    GET  /agent/reference/sheets/<sheet_id>   a contact sheet's PNG (made by get_contact_sheet or a look)
 
 The stream is Server-Sent Events: one "data: <json>" line per event, starting with
 {"type": "session_id", ...} so the page can send the next turn to the same session. The
@@ -19,10 +24,10 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from coach.env import load_env
@@ -35,10 +40,22 @@ MAX_SESSIONS = 20
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
+ProGroup = Literal["all", "men", "women"]
+
+
 class TurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1, max_length=2000)
     session_id: str | None = Field(default=None, max_length=64)
+    pro_group: ProGroup | None = None
+
+
+class WatchBothRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hit_id: str = Field(min_length=1, max_length=96)
+    hit_ids: list[str] | None = Field(default=None, min_length=1, max_length=30)
+    ref_hit_id: str | None = Field(default=None, min_length=1, max_length=96)
+    pro_group: ProGroup | None = None
 
 
 @dataclass
@@ -92,7 +109,30 @@ def status() -> dict[str, Any]:
         "hits": len(table.rows),
         "blocks": list(dict.fromkeys(str(r.get("block")) for r in table.rows)),
         "fix_finder": "RULES, not learned",
+        "watch_both": _watch_both_available(table),
     }
+
+
+@router.get("/hits")
+def hits() -> dict[str, Any]:
+    """The player's hits in table order, for the page's pickers (the watch-both panel): each hit's id, block and
+    whether it is clean. The reference player's rows are never in it (load_table reads the player's only)."""
+    try:
+        table = load_table()
+    except HitTableError as exc:
+        raise HTTPException(503, f"The hit table cannot be read: {exc}") from None
+    return {
+        "session": table.session,
+        "mock": table.mock,
+        "hits": [{"hit_id": str(r.get("hit_id")), "block": str(r.get("block")), "clean": r.get("clean") is True}
+                 for r in table.rows],
+    }
+
+
+def _watch_both_available(table: Any) -> bool:
+    from coach.reference_tools import reference_available  # imported only when asked: test_mirror.py
+
+    return reference_available(table, asked=True)
 
 
 def _sse(event: dict[str, Any]) -> str:
@@ -105,6 +145,9 @@ def turn(request: TurnRequest) -> StreamingResponse:
     if not slot.lock.acquire(blocking=False):
         raise HTTPException(409, "A turn is already running in this session")
 
+    if request.pro_group is not None and slot.agent.reference is not None:
+        slot.agent.reference.set_pro_group(request.pro_group)
+
     def stream() -> Iterator[str]:
         try:
             yield _sse({"type": "session_id", "session_id": sid})
@@ -116,8 +159,68 @@ def turn(request: TurnRequest) -> StreamingResponse:
         finally:
             slot.lock.release()
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
+    return _event_stream(stream())
+
+
+def _event_stream(events: Iterator[str]) -> StreamingResponse:
+    return StreamingResponse(events, media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+_looks_lock = threading.Lock()  # one look's Claude turn at a time (a second one is told so, not queued)
+
+
+def _new_look_agent() -> Any:
+    from coach.watch_both import WatchBothAgent  # imported only when asked: test_mirror.py
+
+    load_env()
+    return WatchBothAgent(ctx=ToolContext.from_files())
+
+
+@router.post("/watch_both")
+def watch_both(request: WatchBothRequest) -> StreamingResponse:
+    from coach.watch_both import WatchBothError  # imported only when asked: test_mirror.py
+
+    try:
+        agent = _new_look_agent()
+        if request.pro_group is not None:
+            agent.reference.set_pro_group(request.pro_group)
+        events = agent.look(request.hit_id, request.hit_ids, request.ref_hit_id)
+    except HitTableError as exc:
+        raise HTTPException(503, f"The hit table cannot be read: {exc}") from None
+    except WatchBothError as exc:
+        raise HTTPException(422, f"No look: {exc}") from None
+
+    def stream() -> Iterator[str]:
+        # The lock is taken inside the stream, so a response that is never read can't keep it.
+        if not _looks_lock.acquire(blocking=False):
+            yield _sse({"type": "error", "kind": "busy", "message": "A watch-both look is already running."})
+            yield _sse({"type": "done", "ok": False})
+            return
+        try:
+            yield _sse({"type": "session_id", "session_id": agent.run_id})
+            for event in events:
+                yield _sse(event)
+        except Exception as exc:  # last resort, as in /turn
+            yield _sse({"type": "error", "kind": "server", "message": f"The coach service failed: {type(exc).__name__}"})
+            yield _sse({"type": "done", "ok": False})
+        finally:
+            _looks_lock.release()
+
+    return _event_stream(stream())
+
+
+@router.get("/reference/sheets/{sheet_id}")
+def reference_sheet(sheet_id: str) -> FileResponse:
+    from coach.reference_tools import find_sheet  # imported only when asked: test_mirror.py
+
+    try:
+        path = find_sheet(sheet_id)
+    except ValueError:
+        raise HTTPException(404, "No such contact sheet") from None
+    if path is None:
+        raise HTTPException(404, "No such contact sheet")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 __all__ = ["router"]

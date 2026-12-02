@@ -4,6 +4,11 @@ Loads three things the same way:
 - raw pose from pipeline.pose.extract_raw (a dict, or the .npz that extract.py saves)
 - a Ghost swing JSON ({"fps", "frames": [{"t", "joints"}]}), e.g. swing_2115_fh.json
 - any slice of the above
+
+A swing JSON can be in MediaPipe's world axes (y down) or y up, as the Ghost pipeline writes them
+("hip-centred-y-up-metres"). from_swing_json tells them apart by where the nose is (is_y_up) and turns a y-up file
+into MediaPipe's axes first (Y_UP_FILE), so every track stands the right way up. track.meta["file_axes"] says which
+it was, so a pose placed on the track can be turned back into the file's own axes.
 """
 
 from __future__ import annotations
@@ -14,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from proshape.joints import L_WR, R_WR, as_righty, hip_mid, to_gl
+from proshape.joints import L_AN, L_WR, NOSE, R_AN, R_WR, as_righty, hip_mid, shoulder_mid, to_gl
 
 
 @dataclass
@@ -37,6 +42,27 @@ class Track:
                        vis=None if self.vis is None else self.vis[s],
                        img=None if self.img is None else self.img[s],
                        meta=dict(self.meta, window=[int(s.start), int(s.stop)]))
+
+
+# The Ghost pipeline's y-up swing files are MediaPipe's world axes turned half a turn about z (pipeline/stereo.py
+# normalise): x to the camera's left, y up, z away from the camera. Multiplying by Y_UP_FILE turns such a file into
+# MediaPipe's axes, and MediaPipe's axes back into the file's: it is its own inverse. It is a rotation, not a mirror,
+# so the right hand stays the right hand. Any other y-up file (physics' court copy, say) comes out upright too, just
+# turned about the vertical, which no PRO SHAPE measurement depends on: they are all in the body's own frame.
+Y_UP_FILE = np.array([-1.0, -1.0, 1.0])
+
+
+def is_y_up(world: np.ndarray) -> bool:
+    """Whether a swing file's y axis points up: the nose is above the ankles in the median frame, the rule the Ghost
+    page uses (app/ghost/swing.ts isYDown), or the shoulders above the hips when the nose or ankles are never
+    tracked. MediaPipe's world landmarks point y down. With no usable frame at all, MediaPipe's axes are assumed."""
+    W = np.asarray(world, dtype=float)
+    height = W[:, NOSE, 1] - (W[:, L_AN, 1] + W[:, R_AN, 1]) / 2
+    height = height[np.isfinite(height)]
+    if not len(height):
+        height = (shoulder_mid(W) - hip_mid(W))[:, 1]
+        height = height[np.isfinite(height)]
+    return bool(len(height)) and not float(np.median(height)) < 0
 
 
 def _prepare(world_mp: np.ndarray, vis: np.ndarray | None, hand: str) -> np.ndarray:
@@ -73,7 +99,7 @@ def from_raw(raw: dict, hand: str = "auto", slowdown: float = 1.0, id: str = "cl
     t = np.asarray(raw["t"], dtype=float) / slowdown
     return Track(id=id, t=t, world=_prepare(world, vis, hand), fps_real=fps * slowdown,
                  hand=hand, vis=vis, img=img,
-                 meta={"fps_file": fps, "slowdown": float(slowdown),
+                 meta={"fps_file": fps, "slowdown": float(slowdown), "file_axes": "mediapipe",
                        "size": list(raw.get("size", []))})
 
 
@@ -85,7 +111,10 @@ def from_swing_json(d: dict, hand: str = "auto", id: str = "swing") -> Track:
            if frames and "visibility" in frames[0] else None)
     if hand == "auto":
         hand = guess_hand(world)
-    meta = {"fps_file": float(d["fps"]), "slowdown": 1.0}
+    y_up = is_y_up(world)
+    if y_up:
+        world = world * Y_UP_FILE   # into MediaPipe's axes, so _prepare stands it the right way up
+    meta = {"fps_file": float(d["fps"]), "slowdown": 1.0, "file_axes": "y-up" if y_up else "mediapipe"}
     if "contactFrame" in d:
         meta["contact_frame"] = int(d["contactFrame"])
     return Track(id=str(d.get("id", id)), t=t, world=_prepare(world, vis, hand),

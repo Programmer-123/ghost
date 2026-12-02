@@ -9,6 +9,8 @@ A small iPhone app that records exactly what Ghost needs, and writes down what i
 - Two guide lines to drag onto the service line and the tin, so every session is framed the same way.
 - Each clip is a `.mov` (HEVC video, raw sound) with a `.json` sidecar beside it. The sidecar holds the phone model, iOS version, resolution, frame rate, shutter, ISO, lens, orientation, the block name, the UTC time of the first frame and of the first sound sample, and **every frame's time**, so a dropped frame can never shift the later ones (audit H3).
 
+- An optional Apple Watch app, GhostCaptureWatch, records the wrist with each clip ([below](#the-watch-app-optional)). Off unless you turn on the phone's **Watch** switch.
+
 No accounts, no analytics, no third-party packages.
 
 ## Set it up (one time, about 45 minutes, most of it waiting)
@@ -66,6 +68,72 @@ cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m capture.chec
 
 It reads the file and the sidecar beside it and prints yes or no for: 240 fps (measured from the frame times), 48 kHz raw sound, complete sidecar, no dropped frames, and whether the sidecar's frame list matches the file.
 
+## The watch app (optional)
+
+GhostCaptureWatch records the wrist itself, so Sensor Logger is not needed. Until it has worked on your own watch, **Sensor Logger stays the fallback** for the pilot and the trials: the phone's **Watch** switch is off by default, and with it off GhostCapture records exactly as before.
+
+- It records the watch's motion at the highest rate the watch gives (it asks for 100 Hz and writes down what it got): acceleration, gravity, rotation rate and the attitude quaternion, each with the watch's own time stamp. The file is `WristMotion.csv` in Sensor Logger's watch layout, so `wrist.load`, `wrist.watch_export` and `sync.run` read it unchanged.
+- It keeps running with your wrist down: a squash workout session (nothing is saved to Health), or a one-hour session if HealthKit is not allowed.
+- With the **Watch** switch on, the phone's Record button starts and stops the watch too. The watch also has its own Record button.
+- Clock pings: at the start and the end of each recording the watch pings the phone 12 times and keeps each round trip's four times. The phone saves its own copy at once as `<clip>.watchclock.json` beside the clip, with the chosen offset and its bound (plus or minus half the shortest round trip). The clip's sidecar names that file under `watch`.
+- After you stop, the watch sends two files, which land beside the clip as `<clip>_watch/`: `WristMotion.csv`, and `watch.json` (the watch, its watchOS, the rate asked for and achieved, samples, gaps, what kept it running, and the clock pings).
+
+**Keep clapping.** Bluetooth round trips take tens of milliseconds, so the pings are only a first guess and a cross-check against the 3 ms target (C3). Three claps at the start and the end of every block stay the fine sync, unless the bench test below shows the pings alone are good enough.
+
+### Put it on the watch (about 30 minutes, most of it waiting)
+
+1. `Local.xcconfig`, beside `project.yml`, holds your team (`DEVELOPMENT_TEAM = J4QN88V54N`). It is git-ignored, and every regenerated project reads it, so you no longer pick the team by hand. Make the project again:
+
+   ```bash
+   cd ~/ghost/apps/GhostCapture && xcodegen generate && open GhostCapture.xcodeproj
+   ```
+
+2. Plug the iPhone in. Wear the watch, unlocked, near the phone.
+3. In Xcode's top bar choose the **GhostCaptureWatch** scheme, then your watch as the device. The first time, Xcode prepares the watch, which can take 10 minutes or more.
+4. On the watch, turn on Developer Mode: Settings > Privacy & Security > Developer Mode. It appears only after Xcode has seen the watch. Let the watch restart.
+5. Press **Run**. If the watch says the developer is not trusted, trust it on the iPhone as you did for the phone app (Settings > General > VPN & Device Management).
+6. On the watch, open Ghost and tap **Arm**. Allow Workouts the first time Health asks. **Armed** (cyan) means it keeps running with your wrist down.
+7. In GhostCapture on the phone, turn on the **Watch** switch under the block name. It should say "Watch: ready".
+8. Record as usual, claps included. While recording, the status line shows the watch's samples and rate.
+9. Files: in Finder, `<clip>_watch` and `<clip>.watchclock.json` sit beside the clip. The Share button sends them too (the folder as a zip). Check one:
+
+   ```bash
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app ../data/raw/bench-watch/<clip>_watch --clip ../data/raw/bench-watch/<clip>.mov
+   ```
+
+- If signing fails on HealthKit, add the line `GHOST_WATCH_ENTITLEMENTS =` to `Local.xcconfig`, run `xcodegen generate` again and press Run. The watch then uses the one-hour session instead of a workout.
+- Free signing lasts 7 days on the watch too. On Tue 8 Dec press Run for both GhostCapture and GhostCaptureWatch.
+- A recording stays on the watch until the phone has both files. If some did not arrive, the watch shows **Send N again**.
+
+### Bench test: can the pings replace the claps?
+
+Once the app is on the watch, record 5 bench clips. The rule needs all 5.
+
+1. Phone on the tripod, **Watch** switch on, Ghost armed on the watch you wear. Measure from the bottom edge of the phone (its microphone) to where your hands will meet, for example 1.5 m.
+2. Record. Clap 3 times, about half a second apart.
+3. Stand still for 20 seconds, then do shadow swings, so the two sets of claps are at least 90 seconds apart. The clap fit needs 60 seconds or more between them to measure the drift.
+4. Clap 3 times again, then stop.
+5. Copy each clip, its `.json`, its `.watchclock.json` and its `_watch` folder (or the `_watch.zip` the Share button makes) to `~/ghost/data/raw/bench-watch/`. Keep them out of `data/raw/bench/`, because the C3 bench script there takes the first clip and watch export it finds.
+6. Once all 5 are there, run:
+
+   ```bash
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare --folder ../data/raw/bench-watch --distance-m 1.5 --json ../data/processed/bench-watch.json
+   ```
+
+For each clip it prints the pings' offset and drift next to the clap fit's (`sync.run` on the claps alone), then **handshake minus claps** in milliseconds at each clap. Then it takes the **usual gap**: the median of handshake minus claps over every clap of every clip.
+
+The clap fit's offset includes the watch's own lag (its motion filter, and where a knock is timed), and the pings' offset does not. So the rule takes the usual gap as that lag, a constant, and counts only how far each clap is from it. The VERDICT line says which of these it is:
+
+- Every clap of all 5 clips within 3 ms of the usual gap: the pings alone can replace the claps.
+- Any clap more than 3 ms from it: the claps stay. It names the clip.
+- Fewer than 5 clips compared: it says how many more to record.
+
+The JSON file keeps the numbers, the usual gap included. A steady one-sided Bluetooth delay would end up in the usual gap too. To check one clip as you go, give the clip and its watch files instead of `--folder`:
+
+```bash
+cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m wrist.watch_app compare ../data/raw/bench-watch/<clip>.json ../data/raw/bench-watch/<clip>_watch --distance-m 1.5
+```
+
 ## What only a real phone can confirm
 
 I could only type-check this code on the Mac (the iOS tools need Xcode), so these need the phone:
@@ -75,6 +143,7 @@ I could only type-check this code on the Mac (the iOS tools need Xcode), so thes
 - That Lock holds exposure, focus and white balance, and that 1/1000 s is bright enough on court.
 - That the volume buttons start and stop recording.
 - Which microphone is used (the sidecar's `audio.data_source` says; the app asks for the back one).
+- For the watch app: the rate a Series 4 really gives, that the workout session keeps it recording through a 4-minute block with the wrist down, and that the phone and the watch reach each other with the watch app installed on its own (not inside the phone app).
 
 ## Upload to Mac: proposed server change (not made yet)
 

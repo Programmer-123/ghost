@@ -18,7 +18,7 @@ from proshape.manifest import load as load_manifest
 from proshape.manifest import parse_row
 from proshape.phases import phase_frames, phase_marks
 from proshape.shape import FEATURES, band, is_safe, load_sensitivity, measure, series
-from proshape.skeleton import from_raw, from_swing_json, guess_hand
+from proshape.skeleton import Y_UP_FILE, from_swing_json, guess_hand, is_y_up
 from proshape.swings import analyse, shot_of, snap_slowdown
 from proshape.template import MIN_GROUP_SWINGS, build, choose, swing_record, template_path
 from proshape.tools import ProShapeTools
@@ -90,6 +90,49 @@ def test_left_hander_measures_like_right_hander(sens):
     for p in PHASES:
         for f in FEATURES:
             assert a[p][f]["value"] == pytest.approx(b[p][f]["value"], abs=1e-6)
+
+
+def y_up_copy(swing: dict, turn=(-1.0, -1.0, 1.0)) -> dict:
+    """The same swing written y up. The default turn is the Ghost pipeline's (MediaPipe's axes turned half a turn
+    about z, pipeline/stereo.py normalise); (1, -1, -1) is the Ghost page's and physics' (half a turn about x)."""
+    return {**swing, "frames": [{**f, "joints": (np.asarray(f["joints"], dtype=float) * turn).tolist()}
+                                for f in swing["frames"]]}
+
+
+def test_a_y_up_pipeline_file_reads_the_same_as_the_mediapipe_file_it_came_from(sens):
+    fps = 120
+    t = np.arange(int(1.2 * fps)) / fps
+    mp = swing_json(swing_gl(t), fps)
+    up = y_up_copy(mp)
+    assert not is_y_up(np.array([f["joints"] for f in mp["frames"]]))
+    assert is_y_up(np.array([f["joints"] for f in up["frames"]]))
+    a, b = from_swing_json(mp, hand="R"), from_swing_json(up, hand="R")
+    assert a.meta["file_axes"] == "mediapipe" and b.meta["file_axes"] == "y-up"
+    assert np.allclose(a.world, b.world, atol=1e-12)          # the same track, the right way up
+    assert np.allclose(np.asarray(up["frames"][0]["joints"]) * Y_UP_FILE, mp["frames"][0]["joints"])
+    # Upright: the nose above the hips, the ankles below them.
+    assert (b.world[:, 0, 1] > 0).all() and (b.world[:, L_AN, 1] < 0).all()
+    # Another y-up convention (half a turn about x) stands upright too and measures the same: every PRO SHAPE
+    # number is in the body's own frame, so turning the player about the vertical changes none of them.
+    c = from_swing_json(y_up_copy(mp, turn=(1.0, -1.0, -1.0)), hand="R")
+    assert c.meta["file_axes"] == "y-up" and (c.world[:, 0, 1] > 0).all()
+    m_a = measure(a.world, phase_frames(phase_marks(a)), fps, sens)
+    m_c = measure(c.world, phase_frames(phase_marks(c)), fps, sens)
+    for ph in PHASES:
+        for f in FEATURES:
+            assert m_c[ph][f]["value"] == pytest.approx(m_a[ph][f]["value"], abs=1e-6)
+
+
+def test_y_up_is_decided_by_shoulders_over_hips_when_the_nose_or_ankles_are_missing():
+    fps = 120
+    t = np.arange(int(0.5 * fps)) / fps
+    up = y_up_copy(swing_json(swing_gl(t), fps))
+    for f in up["frames"]:
+        f["joints"][0] = f["joints"][L_AN] = f["joints"][R_AN] = [None, None, None]
+    W = np.array([f["joints"] for f in up["frames"]], dtype=float)
+    assert np.isnan(W[:, 0]).all() and is_y_up(W)
+    assert not is_y_up(W * Y_UP_FILE)
+    assert not is_y_up(np.full((3, 33, 3), np.nan))           # nothing to go on: MediaPipe's axes, as before
 
 
 def test_phase_marks_ordered_with_contact_at_peak_speed():

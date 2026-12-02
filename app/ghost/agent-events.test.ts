@@ -4,13 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  differencesIn,
   EMPTY,
   formatQuantity,
   latestCue,
+  latestSheet,
   latestShow,
   parseSse,
   reduce,
   replaySchedule,
+  sheetSrc,
+  words,
   type AgentEvent,
   type RecordedRun,
   type ShowDisplay,
@@ -115,4 +119,34 @@ test("a replay keeps the recorded order with capped gaps", () => {
   const schedule = replaySchedule(run);
   assert.deepEqual(schedule.map((s) => s.delayMs), [0, 300, 1200]);
   assert.equal(schedule[2].event.type, "done");
+});
+
+test("a watch-both look keeps its contact sheet and every difference with its verdict, in order", () => {
+  const t = play([
+    { type: "turn", turn: 1, user: "Watch both." },
+    { type: "sheet", sheet_id: "0123456789abcdef", url: "/agent/reference/sheets/0123456789abcdef", label: "MOCK",
+      you: { hit_id: "h12" }, reference: { hit_id: "ref1-0003", player_id: "ref1" }, phases: ["backswing", "top"] },
+    { type: "difference", difference: { verdict: "NOT SUPPORTED", feature: "elbow_at_contact_deg", phase: "contact", direction: "more" } },
+    { type: "difference", difference: { verdict: "SUPPORTED", feature: "shoulder_turn_top_deg", phase: "top", direction: "less" } },
+    { type: "cue", cue: "Turn your shoulders further." },
+    { type: "done", ok: true },
+  ]);
+  assert.deepEqual(t.turns[0].items.map((i) => i.kind), ["sheet", "difference", "difference", "cue"]);
+  assert.equal(latestSheet(t)?.reference?.hit_id, "ref1-0003");
+  assert.deepEqual(differencesIn(t).map((d) => d.verdict), ["NOT SUPPORTED", "SUPPORTED"]);
+  assert.equal(latestSheet(play([])), null);
+});
+
+test("a contact sheet's picture only ever comes from the service's own route, by its id", () => {
+  assert.equal(sheetSrc({ sheet_id: "0123456789abcdef" }), "/api/agent/reference/sheets/0123456789abcdef");
+  assert.equal(sheetSrc({ sheet_id: "../../etc/passwd" }), null);
+  assert.equal(sheetSrc({ sheet_id: "https://example.com/x.png", url: "https://example.com/x.png" }), null);
+});
+
+test("feature and direction names read as words", () => {
+  assert.equal(words("forearm_roll_at_contact_deg"), "forearm roll at contact");
+  assert.equal(words("peak_rot_dps"), "peak rot");
+  assert.equal(words("hand_vs_front_foot_m"), "hand vs front foot");
+  assert.equal(words("more_open"), "more open");
+  assert.equal(words(undefined), "");
 });
