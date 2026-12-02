@@ -8,6 +8,7 @@ One Python environment for everything in this folder. Run every command from ins
 | `physics/` | aryan | Metrics, fault library, ghost skeleton edits, predicted ball flight. Pure functions with tests. |
 | `coach/` | aryan and Dev | The Claude coach: picks one fix from the metrics, calls the physics tools, runs the retest loop. |
 | `sync/` | aryan | Puts the watch on the phone's clock: matches knocks to sounds, fits offset and drift, writes `sync.json`. |
+| `reference/` | aryan | Another player's swings next to yours. Today: a left-hander's swings, balls and hit rows mirrored into right-hand space. |
 
 Setup and run commands for Mac and Windows are in the root `CLAUDE.md`.
 
@@ -99,3 +100,38 @@ It reads every clip and Sensor Logger export in the folder and writes `docs/show
 - `wrist/watch_export.py`: reads a Sensor Logger export in the watch layout (one `WristMotion.csv`, or split `WatchAccelerometer` / `WatchGyroscope` / `WatchOrientation` files, columns with or without a `wristMotion_` prefix). Acceleration units come from the gravity columns' length (about 1 is g, about 9.8 is m/s²). `wrist.load.load_recording` reads the watch when an export holds both, unless `device="phone"`.
 - `wrist/stream_lag.py` (audit H4): how far the watch's attitude lags its turn rate, from the fast swings.
 - `capture/readout.py` (audit M10): the camera's rolling-shutter readout from a clip of a flickering light (`python -m capture.readout <clip> --light-hz 100`). `row_delay_s` turns a spot's height in the frame into its delay.
+
+## Left-handed reference players (a bonus)
+
+A left-hander's forehand drive goes down the other wall, filmed from the same fixed phone. `reference/` puts their swings, balls and hit rows into right-hand space, so they overlay yours. Nothing in the right-hand path imports it, and a right-hander's data comes back from it unchanged.
+
+On the day:
+
+- Film them in your own session, in blocks named `REF-L1`, `REF-L2` and so on, and name those blocks in session.yaml:
+
+```
+hand: right          # you
+hands:
+  REF-L1: left
+  REF-L2: left
+watch:
+  crown: right       # the Watch app's Digital Crown setting: leave it as it is
+```
+
+- Give their rows their own `player_id` (a short id, never a name). The loaders keep one player's rows, so their swings never enter your range, folds or notebook.
+- Move the watch to their left wrist without changing anything in the Watch app. Strap it so the crown points to their hand, and the face still reads the right way up. Forearm roll then keeps its sign (`reference/watch.py`). A watch set to crown "left" is refused until someone checks its sign.
+- Run the pipeline on their clips with `--hand L`, so it doesn't have to guess.
+- From spot A (back wall centre) a left-hander looks like a mirrored right-hander. Spot B (the back corner on your hitting side) sees them from their backhand side, so their hitting arm can be hidden behind their body.
+
+Afterwards:
+
+```
+python -m reference.mirror ../data/processed/<session>/<swing>.json --out ../data/processed/<session>/mirrored
+```
+
+writes a right-hand copy of each left-handed swing for the 3D view, with an id ending in `-mirrored` and the label MIRRORED. In code:
+
+- `reference.hands.geometry_for(geo, hand)`: the geometry a block is measured with. The phone and the taped cross stay put, and the hitting spot and the target move to the left-hander's forehand side. Speeds are solved in the real court, and only results are mirrored.
+- `reference.mirror.right_hand_row(row, hand)`: changes the sign of `launch_dir_deg` and `heading_change_deg` and keeps every other column. `MIRROR_RULES` gives the reason for each column.
+- `reference.mirror.mirror_ball_path(path)`: a predicted ball path across the court's centre line, with its left and right wall bounces renamed.
+- `reference.watch.pronation_sign(wrist, crown)`: what to multiply the watch's turn about its x axis by, so that pronation counts as +.

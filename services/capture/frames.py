@@ -38,7 +38,7 @@ def _rate(text: str | None) -> float | None:
 
 
 def probe(video: str | Path, ffprobe: str | None = None) -> dict[str, Any]:
-    """Container, first video stream and first sound stream, in plain numbers."""
+    """Container, first video stream and first decodable sound stream, in plain numbers."""
     out = subprocess.run(
         [_ffprobe(ffprobe), "-v", "error", "-show_format", "-show_streams", "-of", "json", str(video)],
         check=True, capture_output=True, text=True,
@@ -46,7 +46,9 @@ def probe(video: str | Path, ffprobe: str | None = None) -> dict[str, Any]:
     data = json.loads(out)
     streams = data.get("streams", [])
     v = next((s for s in streams if s.get("codec_type") == "video"), None)
-    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    sound = [s for s in streams if s.get("codec_type") == "audio"]
+    # The first sound track ffmpeg can decode: recent iPhone clips put Apple's spatial audio first.
+    a = next((s for s in sound if s.get("codec_name") != "apple_apac"), sound[0] if sound else None)
     fmt = data.get("format", {})
 
     def num(x: Any, kind: type = float) -> Any:
