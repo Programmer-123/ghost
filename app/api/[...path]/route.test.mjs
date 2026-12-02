@@ -254,6 +254,33 @@ for (const first of ["timeout", "client"]) {
   });
 }
 
+test("agent turns stream through with a 300-second timeout", async (t) => {
+  let timeoutMilliseconds;
+  t.mock.method(AbortSignal, "timeout", (milliseconds) => {
+    timeoutMilliseconds = milliseconds;
+    return new AbortController().signal;
+  });
+  const events = ['data: {"type":"session_id"}\n\n', 'data: {"type":"done"}\n\n'];
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), "http://localhost:8000/agent/turn");
+    assert.equal(init.method, "POST");
+    const body = new ReadableStream({
+      start(controller) {
+        for (const e of events) controller.enqueue(new TextEncoder().encode(e));
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  };
+  delete process.env.GHOST_API_URL;
+  const response = await POST(new Request("http://localhost:3000/api/agent/turn", {
+    method: "POST", body: JSON.stringify({ message: "hi" }), headers: { "Content-Type": "application/json" },
+  }), context(["agent", "turn"]));
+  assert.equal(timeoutMilliseconds, 300_000);
+  assert.equal(response.headers.get("content-type"), "text/event-stream");
+  assert.equal(await response.text(), events.join(""));
+});
+
 for (const path of [["swings"], ["coach", "sample"], ["compare", "sample"], ["processing"]]) {
   test(`${path.join("/")} keeps a 30-second upstream timeout`, async (t) => {
     const timeout = new AbortController();

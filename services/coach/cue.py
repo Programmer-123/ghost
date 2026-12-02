@@ -21,6 +21,7 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from coach.env import require_env
+from coach.numbers import unsourced_numbers
 
 MODEL = "claude-opus-5-5"
 
@@ -94,16 +95,14 @@ def _numbers_in(text: str) -> list[str]:
     return _NUMBER.findall(text)
 
 
-def _is_measured(token: str, measured: list[float]) -> bool:
-    # "-18 cm" and "18 cm behind your foot" quote the same measurement, so compare sizes.
-    value = abs(float(token))
-    return any(abs(value - abs(m)) < 1e-9 for m in measured)
-
-
 def check_only_measured_numbers(result: CoachCue, metrics: SwingMetrics) -> None:
-    """Enforce 'code measures, Claude explains': reject any number we did not measure."""
-    measured = list(metrics.measured().values())
-    invented = [n for n in _numbers_in(result.fix + " " + result.cue) if not _is_measured(n, measured)]
+    """Enforce 'code measures, Claude explains': reject any number we did not measure.
+
+    The rules live in coach/numbers.py, shared with the session agent: signs are ignored
+    ("18 cm behind your foot" quotes -18), rounding is allowed only to the precision written
+    ("148.5" does not stand for 148), and spelled-out quantities ("ninety degrees") count.
+    """
+    invented = unsourced_numbers(result.fix + " " + result.cue, metrics.measured().values())
     if invented:
         raise CoachError(f"Coach used numbers that were not measured: {invented}")
 
