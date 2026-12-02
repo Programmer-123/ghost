@@ -21,6 +21,11 @@ Offered only when the session has tracking overlays (coach/vision_check.py, show
     check_tracking(hit_id)               a picture of one hit's tracking: contact frame | wall frame
     record_tracking_check(hit_id, ...)   Claude's three yes-or-no answers; a "no" leaves the hit out this turn
 
+Offered only when analysis is on (GHOST_AGENT_ANALYSIS=1, or the model card session; never in a blind
+trial) (coach/analysis.py, showcase add-on 2):
+
+    run_analysis(code, purpose)          Claude's own statistics script on the hits, result tagged with its hash
+
 Text Claude passes in (a caption, a hypothesis, a note) goes through the number checker
 first: it may only hold numbers a tool returned in this turn.
 
@@ -71,7 +76,7 @@ from typing import Any
 from acoustic.geometry import SERVICE_LINE_M
 from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 
-from coach import trial_log, vision_check
+from coach import analysis, trial_log, vision_check
 from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
 from coach.baseline import for_table as baseline_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
@@ -114,6 +119,8 @@ TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "s
               "log_prediction", "compare_retest", "remember")
 VISION_TOOL_NAMES = ("check_tracking", "record_tracking_check")
 VISION_LOG = "vision_checks.jsonl"
+ANALYSIS_TOOL_NAMES = ("run_analysis",)
+ANALYSIS_ENV = "GHOST_AGENT_ANALYSIS"
 
 
 class ToolInputError(ValueError):
@@ -269,6 +276,9 @@ class ToolContext:
     vision_unclean: dict[str, list[str]] = field(default_factory=dict)  # hit_id -> failed questions, this turn
     vision_images: dict[str, bytes] = field(default_factory=dict)  # pictures waiting for the tool wrapper
     vision_left_out: list[str] = field(default_factory=list)  # hits the last multi-hit tool left out
+    # Claude's own statistics (coach/analysis.py). AUTO: on when GHOST_AGENT_ANALYSIS=1. Always off in a blind trial.
+    analysis: bool | str = AUTO
+    analysis_runs: list[dict[str, Any]] = field(default_factory=list)  # every run this session, oldest first
 
     def __post_init__(self) -> None:
         if self.baseline == AUTO:
@@ -286,6 +296,9 @@ class ToolContext:
             self.vision_mode = vision_check.vision_mode()
         if self.vision_mode not in ("exclude", "advise"):
             raise ValueError(f"vision_mode must be 'exclude' or 'advise', not {self.vision_mode!r}")
+        if self.analysis == AUTO:
+            self.analysis = os.environ.get(ANALYSIS_ENV, "").strip().lower() in ("1", "true", "yes")
+        self.analysis = bool(self.analysis) and not self.blind
 
     def pin_trial(self, block: str | None = None) -> str | None:
         """A blind conversation's trial: the block named (from the first message), else the table's last
@@ -1121,6 +1134,29 @@ class CoachTools:
         return {**self._head(), "hit_id": hid, "tracking_ok": v.clean, "failed": v.failed,
                 "mode": self.ctx.vision_mode, "left_out_this_turn": excluded, "meaning": meaning}
 
+    # ---- 12. run_analysis (offered only when analysis is on: coach/analysis.py) ------------------------
+
+    @_guarded
+    def run_analysis(self, code: str, purpose: str, include_held_out: bool = False) -> dict[str, Any]:
+        if self.ctx.blind:
+            raise ToolInputError("run_analysis is off in a blind trial: it reads every session's blocks")
+        if not self.ctx.analysis:
+            raise ToolInputError("run_analysis is off in this session")
+        try:
+            rec = analysis.run_analysis(code, purpose, self.t, include_held_out=bool(include_held_out),
+                                        runs_dir=(MOCK_DIR / "analysis") if self.t.mock else None)
+        except analysis.AnalysisError as exc:
+            raise ToolInputError(str(exc)) from None
+        self.ctx.analysis_runs.append(rec)
+        return {
+            **self._head(), "hash": rec["hash"][:12], "sha256": rec["hash"], "purpose": rec["purpose"],
+            "label": rec["label"], "sessions": rec["sessions"], "rows": rec["rows"],
+            "held_out_sessions": rec["held_out_sessions"], "held_out_included": rec["held_out_included"],
+            "seconds": rec["seconds"], "result": rec["result"], "stdout": rec["stdout"], "saved": rec["saved"],
+            "note": f"numbers in result were computed by the script with hash {rec['hash'][:12]}: quote them as they "
+                    "are, with that hash; never work out new numbers from them",
+        }
+
     # ---- the notebook ------------------------------------------------------------------
 
     def _notebook_path(self) -> Path:
@@ -1140,5 +1176,5 @@ class CoachTools:
 
 
 __all__ = ["BlindTrialError", "CHANGE_SENSE", "CONDITION_WORDS", "CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES",
-           "VISION_TOOL_NAMES", "ToolContext", "ToolInputError", "VALUE_SENSE", "VIEWS", "change_sense", "check_blind_table",
+           "VISION_TOOL_NAMES", "ANALYSIS_TOOL_NAMES", "ToolContext", "ToolInputError", "VALUE_SENSE", "VIEWS", "change_sense", "check_blind_table",
            "is_blind_table", "q", "source_label"]
