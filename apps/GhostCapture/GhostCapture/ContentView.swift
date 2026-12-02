@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var camera: CameraController
+    @EnvironmentObject private var watch: WatchLink
     // Where the framing lines sit, as a fraction of the picture's height (kept between launches).
     @AppStorage("serviceLineY") private var serviceLineY = 0.40
     @AppStorage("tinY") private var tinY = 0.70
@@ -26,7 +27,10 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .onAppear { camera.start() }
+        .onAppear {
+            camera.start()
+            watch.attach(to: camera)
+        }
         .sheet(isPresented: $showUpload) { uploadSheet }
     }
 
@@ -62,6 +66,7 @@ struct ContentView: View {
                     .disabled(camera.isRecording)
             }
             Text("Trial blocks: T01 to T20 only, never the condition.").font(.caption2).foregroundStyle(.secondary)
+            watchRow
             if let error = camera.errorText {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -73,12 +78,39 @@ struct ContentView: View {
         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
     }
 
+    /// The GhostCapture watch app: off by default, so Sensor Logger stays the fallback.
+    private var watchRow: some View {
+        HStack(spacing: 6) {
+            Toggle("Watch", isOn: $watch.enabled)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .disabled(camera.isRecording)
+                .accessibilityLabel("Record the watch with each clip")
+            Text(watch.status)
+                .font(.caption2)
+                .foregroundStyle(watchColor)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var watchColor: Color {
+        switch watch.level {
+        case .off: return .secondary
+        case .warning: return .yellow
+        case .ready: return .green
+        case .recording: return .red
+        }
+    }
+
     @ViewBuilder private var lastClipRow: some View {
         if let clip = camera.lastClip, let sidecar = camera.lastSidecar {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Last clip: \(camera.lastSummary)").font(.caption2)
                 HStack {
-                    ShareLink(items: [clip, sidecar]) { Label("Share", systemImage: "square.and.arrow.up") }
+                    ShareLink(items: [clip, sidecar] + watch.shareItems(forClip: clip)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
                     Button { showUpload = true } label: { Label("Upload to Mac", systemImage: "laptopcomputer") }
                 }
                 .font(.caption.bold())
