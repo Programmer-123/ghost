@@ -9,27 +9,51 @@ assumption, never measured). Results from the fixture also say "mock": true at t
     get_session()                        who, where, and which measurements to trust today
     get_swing(hit_id)                    one row of the hit table
     get_history(n)                       the last n hits, simple trends, the player's notebook
-    find_smallest_fix(hit_ids)           single changes, the backed ones first (a change from Normal first)
+    find_smallest_fix(hit_ids)           single changes, the backed ones first (a change from the usual swing first)
     simulate(hit_id, change, size)       the PREDICTED ball for one change
     show(view, hit_id, caption, ...)     put the ghost, the wall panel and a caption on screen
     log_prediction(hit_ids, fix, ...)    write the prediction down, chained (coach/trial_log.py)
-    compare_retest(prediction_id, ...)   the measured change against the logged prediction
+    compare_retest(prediction_id)        the next 5 drives, picked by the code, against the logged prediction
     remember(note)                       one line in data/processed/players/<player>.json
 
 Text Claude passes in (a caption, a hypothesis, a note) goes through the number checker
 first: it may only hold numbers a tool returned in this turn.
 
-The player's frozen baseline (coach/baseline.py) sets the own range, the Normal block a change is
-measured from, and one ball's miss spread. A change is backed only when the low end of its
-PREDICTED gain beats what a 5-ball retest can detect, near swings the player has played.
+The player's frozen baseline (coach/baseline.py) sets the own range, the usual swing a change is
+measured from (the training days' Normal blocks), and one ball's miss spread. A change is backed
+only when the low end of its PREDICTED gain beats what a 5-ball retest can detect, near swings
+the player has played.
+
+Blind trials (audit C4). A trial session is blind when GHOST_BLIND=1, when its name holds
+"trial", or when any block is named like a trial (T01). Then:
+- every block must be named T01 to T99 (or warmup), no text in the table may hold a condition
+  word (late, early, open, closed, normal), and the player's frozen baseline must exist and
+  must not include the trial session; otherwise the session is refused before Claude sees it;
+- every tool result and tool error is scanned for the condition words, and one that holds one
+  is withheld (text Claude passed in itself, such as a caption, is left out of the scan);
+- one conversation is one trial: the trial named in the first message (T05), else the table's
+  last block, and hits from any other block are refused, so Claude can't line up trials;
+- get_session and get_history show only that trial's hits and no notebook, and remember is
+  off, so no note carries one trial into the next.
+Code strings never use the condition words: the training days' Normal blocks are "the usual
+swing" in every tool result.
+
+compare_retest scores the next 5 drives with a measured wall point, picked by the code, and
+refuses any other set (audit H7). On a real table they are the drives after the last hit that
+was in the table when the prediction was logged, so they were played after it; on the MOCK
+table they follow the prediction's own hits. Hits that struck the front wall past its middle
+are not straight drives and are not coached (audit L3); a group of hits is judged by its median.
 
 This module has no Anthropic SDK code. coach/session_agent.py wraps these methods as tools.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import math
+import os
+import re
 import statistics
 import uuid
 from collections.abc import Callable
@@ -62,7 +86,13 @@ MAX_NOTE_CHARS = 200
 MAX_CAPTION_CHARS = 160
 MAX_HITS_PER_CALL = 30
 VIEWS = ("ghost", "wall", "both")
-AUTO = "auto"  # ToolContext.baseline: find it (the MOCK table's own, or the player's saved one)
+AUTO = "auto"  # ToolContext.baseline and .blind: work it out from the table
+# Blind trials (audit C4): the words that would name a trial's condition, and the block names allowed.
+CONDITION_WORDS = re.compile(r"\b(late|early|open|closed|normal)\b", re.IGNORECASE)
+TRIAL_BLOCK = re.compile(r"^(T\d{2}|warm-?up)$", re.IGNORECASE)
+BLIND_ENV = "GHOST_BLIND"
+# A ball that strikes the front wall past its middle is a cross-court shot, not a straight drive (audit L3).
+STRAIGHT_MAX_WALL_X_M = COURT_WIDTH_M / 2
 
 TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "simulate", "show",
               "log_prediction", "compare_retest", "remember")
@@ -70,6 +100,98 @@ TOOL_NAMES = ("get_session", "get_swing", "get_history", "find_smallest_fix", "s
 
 class ToolInputError(ValueError):
     """Claude asked for something the tool cannot do. The message goes back to Claude."""
+
+
+class BlindTrialError(HitTableError):
+    """A blind trial's hit table could tell the coach the condition, or has no frozen baseline."""
+
+
+def is_blind_table(table: HitTable) -> bool:
+    if os.environ.get(BLIND_ENV, "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if "trial" in table.session.lower():
+        return True
+    return any(re.match(r"^T\d{2}$", str(r.get("block") or "")) for r in table.rows)
+
+
+def check_blind_table(table: HitTable, baseline: Baseline | None | str = None) -> None:
+    """Refuse a blind trial table that could tell the coach the condition, or that has no frozen
+    baseline to measure the trials against. The message goes to the person running the trial."""
+    bad = [r for r in table.rows if not TRIAL_BLOCK.match(str(r.get("block") or ""))]
+    if bad:
+        raise BlindTrialError(
+            f"blind trial: every block must be named T01 to T99 (or warmup), so that no block name can tell the "
+            f"coach the condition. {len(bad)} hits are in other blocks, the first {bad[0]['hit_id']} in block "
+            f"{bad[0].get('block')!r}. Rename the blocks in session.yaml and measure the session again.")
+    if CONDITION_WORDS.search(table.session):
+        raise BlindTrialError(f"blind trial: the session name {table.session!r} holds a word that could name a "
+                              "condition. Rename the session and measure it again.")
+    for r in table.rows:
+        for k, v in r.items():
+            if isinstance(v, str) and CONDITION_WORDS.search(v):
+                raise BlindTrialError(f"blind trial: hit {r.get('hit_id')} has {k} {v!r}, which holds a word that "
+                                      "could name the condition. Rename it and measure the session again.")
+    if not isinstance(baseline, Baseline):
+        raise BlindTrialError(
+            f"blind trial: there is no frozen baseline for {table.player}, so the trials would be measured against "
+            "the trial session itself. Build it from the training sessions first: python -m coach.baseline "
+            "<session> <session>")
+    if not baseline.mock and table.session in baseline.sessions:
+        raise BlindTrialError(f"blind trial: the frozen baseline was built from this trial session "
+                              f"({table.session}). Build it again from the training sessions only.")
+
+
+WITHHELD = ("blind trial: the tool's answer held a word that could name the trial's condition, so it was "
+            "withheld. Tell the player the trial's data needs checking before the trial goes on.")
+
+
+def _echoes(args: tuple[Any, ...], kwargs: dict[str, Any]) -> set[str]:
+    """The text Claude passed in, as given and as one line (a caption is echoed back one-lined)."""
+    out: set[str] = set()
+    for a in (*args, *kwargs.values()):
+        for s in (a if isinstance(a, list) else [a]):
+            if isinstance(s, str):
+                out |= {s, " ".join(s.split())}
+    return out
+
+
+def _without(x: Any, echoes: set[str]) -> Any:
+    if isinstance(x, str):
+        return "" if x in echoes else x
+    if isinstance(x, dict):
+        return {k: _without(v, echoes) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_without(v, echoes) for v in x]
+    return x
+
+
+def _guarded(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """In a blind trial, withhold any tool result or tool error that holds a word that could name the
+    condition. Text Claude passed in itself (a caption) is left out of the scan."""
+    @functools.wraps(fn)
+    def tool(self: "CoachTools", *args: Any, **kwargs: Any) -> dict[str, Any]:
+        if not self.ctx.blind:
+            return fn(self, *args, **kwargs)
+        try:
+            result = fn(self, *args, **kwargs)
+        except ToolInputError as exc:
+            if CONDITION_WORDS.search(str(exc)):
+                raise ToolInputError(WITHHELD) from None
+            raise
+        scanned = json.dumps(_without(result, _echoes(args, kwargs)), ensure_ascii=False, default=str)
+        if CONDITION_WORDS.search(scanned):
+            raise ToolInputError(WITHHELD)
+        return result
+    return tool
+
+
+def source_label(table: HitTable) -> str:
+    """Where the hit table came from, relative to the repo when it is inside it (no home folder names)."""
+    path = Path(table.source)
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT)) if path.is_absolute() else table.source
+    except ValueError:
+        return path.name
 
 
 def _round(v: float, nd: int) -> float | int:
@@ -108,10 +230,49 @@ class ToolContext:
     fix_search_this_turn: dict[str, Any] | None = None  # the last find_smallest_fix result this turn
     baselines_dir: Path = BASELINES_DIR
     baseline: Baseline | None | str = AUTO  # AUTO finds it; None means no baseline
+    blind: bool | str = AUTO  # AUTO: blind when the table is a trial session (is_blind_table)
+    trial_block: str | None = None  # a blind conversation's one trial (see pin_trial)
 
     def __post_init__(self) -> None:
         if self.baseline == AUTO:
             self.baseline = baseline_for_table(self.table, self.baselines_dir)
+        if self.blind == AUTO:
+            self.blind = is_blind_table(self.table)
+        self.blind = bool(self.blind)
+        if self.blind:
+            check_blind_table(self.table, self.baseline)
+
+    def pin_trial(self, block: str | None = None) -> str | None:
+        """A blind conversation's trial: the block named (from the first message), else the table's last
+        block. Fixed the first time it is asked for, and never changed after. None when not blind."""
+        if not self.blind:
+            return None
+        if self.trial_block is None:
+            if block is not None:
+                known = {str(r.get("block")).lower(): str(r.get("block")) for r in self.table.rows}
+                block = known.get(block.lower(), block.upper())
+            elif self.table.rows:
+                block = str(self.table.rows[-1].get("block"))
+            self.trial_block = block
+        return self.trial_block
+
+    def refresh(self) -> bool:
+        """Read a real session's hit table again, so hits measured since the table was read appear (the
+        retest balls). Keeps the old table when the file can't be read right now; raises BlindTrialError
+        when a blind trial's new table could tell the coach the condition. True when reloaded."""
+        if self.table.mock:
+            return False
+        src = Path(self.table.source)
+        if src.name != "hits.parquet" or src.parent.name != self.table.session:
+            return False
+        try:
+            table = load_table(self.table.session, sessions_dir=src.parent.parent, player=self.table.player)
+        except HitTableError:
+            return False
+        if self.blind:
+            check_blind_table(table, self.baseline)
+        self.table = table
+        return True
 
     @classmethod
     def for_table(cls, table: HitTable, **kwargs: Any) -> "ToolContext":
@@ -160,10 +321,10 @@ class CoachTools:
         b = self.b
         if b is None:
             return {"frozen": False, "note": "no baseline built yet: own ranges come from today's session, there is "
-                                             "no Normal block to compare with, and the miss spread is ASSUMED"}
+                                             "no usual swing to compare with, and the miss spread is ASSUMED"}
         return {"frozen": not b.mock, "label": b.label, "sessions": list(b.sessions), "clean_drives": b.drives,
                 "note": "built from the MOCK table itself" if b.mock else
-                        "frozen from the training sessions: own ranges, the Normal block and the miss spread"}
+                        "frozen from the training sessions: own ranges, the usual swing and the miss spread"}
 
     def _noise_info(self) -> dict[str, Any]:
         n = self.noise
@@ -177,9 +338,11 @@ class CoachTools:
 
     def _row(self, hit_id: str) -> dict[str, Any]:
         try:
-            return self.t.row(hit_id)
+            row = self.t.row(hit_id)
         except HitTableError as exc:
             raise ToolInputError(str(exc)) from None
+        self._pin([row])
+        return row
 
     def _rows(self, hit_ids: list[str]) -> list[dict[str, Any]]:
         if not hit_ids:
@@ -187,7 +350,40 @@ class CoachTools:
         ids = list(dict.fromkeys(str(h) for h in hit_ids))
         if len(ids) > MAX_HITS_PER_CALL:
             raise ToolInputError(f"at most {MAX_HITS_PER_CALL} hits per call")
-        return [self._row(h) for h in ids]
+        try:
+            rows = [self.t.row(h) for h in ids]
+        except HitTableError as exc:
+            raise ToolInputError(str(exc)) from None
+        self._pin(rows)
+        return rows
+
+    def _trial_rows(self) -> list[dict[str, Any]]:
+        """The rows this conversation may see: one trial's in a blind trial, else the whole table."""
+        if not self.ctx.blind:
+            return self.t.rows
+        trial = self.ctx.pin_trial()
+        return [r for r in self.t.rows if str(r.get("block")) == trial]
+
+    def _pin(self, rows: list[dict[str, Any]]) -> None:
+        """Blind trial: one conversation is one trial, so hits from any other block are refused."""
+        if not self.ctx.blind:
+            return
+        trial = self.ctx.pin_trial()
+        other = sorted({str(r.get("block")) for r in rows} - {trial})
+        if other:
+            raise ToolInputError(f"blind trial: this conversation is trial {trial}, so hits from {', '.join(other)} "
+                                 "can't be looked at here. Each trial gets a new conversation.")
+
+    def _straight_only(self, rows: list[dict[str, Any]]) -> None:
+        """Refuse shots that struck the front wall past its middle: not straight drives, not coached (L3).
+        A group of hits is judged by its median, so one stray ball doesn't drop a block."""
+        xs = [x for x in (finite(r.get("wall_x_m")) for r in rows) if x is not None]
+        if xs and statistics.median(xs) > STRAIGHT_MAX_WALL_X_M:
+            what = f"hit {rows[0]['hit_id']} struck" if len(rows) == 1 else "these hits' median struck"
+            raise ToolInputError(
+                f"not a straight drive, not coached: {what} the front wall past its middle, more than "
+                f"{STRAIGHT_MAX_WALL_X_M:g} m from the forehand side wall. The coach only coaches forehand straight "
+                "drives.")
 
     def _check_text(self, text: str, what: str, limit: int) -> str:
         text = " ".join(str(text).split())  # one line
@@ -225,9 +421,10 @@ class CoachTools:
 
     # ---- 1. get_session ----------------------------------------------------------------
 
+    @_guarded
     def get_session(self) -> dict[str, Any]:
         t, geo, pos = self.t, self.t.geometry, self.t.geometry_label
-        rows = t.rows
+        rows = self._trial_rows()
 
         def trust(col: str) -> dict[str, Any]:
             counts = {k: sum(r.get(col) == k for r in rows) for k in ("auto", "hand", "failed")}
@@ -244,12 +441,12 @@ class CoachTools:
                 blocks.append({"block": r.get("block"), "hits": 0, "first_hit_id": r["hit_id"]})
             blocks[-1]["hits"] += 1
             blocks[-1]["last_hit_id"] = r["hit_id"]
-        return {
+        out = {
             **self._head(),
             "player": t.player,
             "hand": geo.hand,
             "stroke": "forehand straight drive",
-            "hit_table": t.source,
+            "hit_table": source_label(t),
             "court": {"width": q(COURT_WIDTH_M, "m", "ASSUMED", note="standard court"),
                       "tin_top": q(TIN_M, "m", "ASSUMED"),
                       "service_line": q(SERVICE_LINE_M, "m", "ASSUMED"),
@@ -277,9 +474,15 @@ class CoachTools:
             "baseline": self._baseline_info(),
             "retest_noise": self._noise_info(),
         }
+        if self.ctx.blind:
+            out["trial"] = {"block": self.ctx.trial_block,
+                            "note": "a trial session: this conversation sees this trial's hits only, and the "
+                                    "notebook is off"}
+        return out
 
     # ---- 2. get_swing ------------------------------------------------------------------
 
+    @_guarded
     def get_swing(self, hit_id: str) -> dict[str, Any]:
         r = self._row(hit_id)
         speed, unc = finite(r.get("speed_launch_mps")), finite(r.get("speed_launch_unc_mps"))
@@ -315,11 +518,12 @@ class CoachTools:
 
     # ---- 3. get_history ----------------------------------------------------------------
 
+    @_guarded
     def get_history(self, n: int = 8) -> dict[str, Any]:
         n = int(n)
         if not 1 <= n <= 200:
             raise ToolInputError("n must be between 1 and 200")
-        rows = self.t.last(n)
+        rows = self._trial_rows()[-n:]
         hits = [{"hit_id": r["hit_id"], "block": r.get("block"), "clean": r.get("clean"),
                  "speed_launch_mps": self._value(r, "speed_launch_mps"),
                  "wall_x_m": self._value(r, "wall_x_m"), "wall_y_m": self._value(r, "wall_y_m"),
@@ -339,13 +543,18 @@ class CoachTools:
                            "first_half_mean": q(first, unit, self.label),
                            "second_half_mean": q(second, unit, self.label),
                            "change": q(second - first, unit, self.label), "hits": len(vals)}
-        return {**self._head(), "hits_returned": len(rows), "hits": hits, "trends": trends,
-                "notebook": self._notebook()["notes"][-10:]}
+        out = {**self._head(), "hits_returned": len(rows), "hits": hits, "trends": trends,
+               "notebook": [] if self.ctx.blind else self._notebook()["notes"][-10:]}
+        if self.ctx.blind:
+            out["notebook_note"] = "off in a trial session, so nothing carries from one trial to the next"
+        return out
 
     # ---- 4. find_smallest_fix ----------------------------------------------------------
 
+    @_guarded
     def find_smallest_fix(self, hit_ids: list[str]) -> dict[str, Any]:
         rows = self._rows(hit_ids)
+        self._straight_only(rows)
         found = smallest_fix(self.t, rows, baseline=self.b, noise=self.noise)
         noise: Noise = found["noise"]
         cands = []
@@ -370,10 +579,11 @@ class CoachTools:
                                 "target": q(c["rule"]["target"], "deg", "ASSUMED")}
             if c.get("deviation"):
                 d, bl = c["deviation"], self.b.label if self.b else self.label
-                item["change_from_normal"] = {
+                item["change_from_usual"] = {
                     "now": q(d["now"], unit, self.label, note="median of these hits"),
-                    "normal": q(d["normal"], unit, bl, note="median of the player's Normal block"),
-                    "spreads_from_normal": q(d["z"], "sd", bl, note="(now - Normal median) / the Normal block's spread"),
+                    "usual": q(d["normal"], unit, bl, note="median of the player's usual swing on the training days"),
+                    "spreads_from_usual": q(d["z"], "sd", bl,
+                                            note="(now - the usual median) / the usual swing's spread"),
                 }
             if c["gain"]:
                 g = c["gain"]
@@ -415,8 +625,10 @@ class CoachTools:
 
     # ---- 5. simulate -------------------------------------------------------------------
 
+    @_guarded
     def simulate(self, hit_id: str, change: str, size: float) -> dict[str, Any]:
         row = self._row(hit_id)
+        self._straight_only([row])
         try:
             ch = change_for(change, size)
         except FixError as exc:
@@ -455,6 +667,7 @@ class CoachTools:
 
     # ---- 6. show -----------------------------------------------------------------------
 
+    @_guarded
     def show(self, view: str, hit_id: str, caption: str, fix: str | None = None,
              size: float | None = None) -> dict[str, Any]:
         if view not in VIEWS:
@@ -467,6 +680,7 @@ class CoachTools:
         if fix is not None or size is not None:
             if fix is None or size is None:
                 raise ToolInputError("give both fix and size, or neither")
+            self._straight_only([row])
             try:
                 ch = change_for(fix, size)
             except FixError as exc:
@@ -501,10 +715,16 @@ class CoachTools:
 
     # ---- 7. log_prediction -------------------------------------------------------------
 
+    @_guarded
     def log_prediction(self, hit_ids: list[str], fix: str, size: float, hypothesis: str) -> dict[str, Any]:
         if self.ctx.logged_this_turn:
             raise ToolInputError(f"one prediction per turn: {self.ctx.logged_this_turn[-1]} is already logged")
+        try:
+            self.ctx.refresh()  # the anchor below must be the last hit measured before this prediction
+        except HitTableError as exc:
+            raise ToolInputError(f"the hit table can't be used right now, so nothing was logged: {exc}") from None
         rows = self._rows(hit_ids)
+        self._straight_only(rows)
         hypothesis = self._check_text(hypothesis, "hypothesis", MAX_NOTE_CHARS)
         try:
             ch = change_for(fix, size)
@@ -544,6 +764,10 @@ class CoachTools:
             "near_hits": pred["near_hits"],
             "baseline": None if self.b is None else {"sessions": list(self.b.sessions), "built": self.b.built,
                                                      "mock": self.b.mock},
+            "trial": self.ctx.trial_block,
+            # The retest is the drives after this hit: the last one (of the trial, in a blind trial) in the
+            # table when this line was written.
+            "last_hit_at_log": self._trial_rows()[-1]["hit_id"], "hits_in_table_at_log": len(self.t.rows),
             "speed_change_mps": None,
             "speed_note": "the RULES model changes aim or launch angle only; it predicts no change in speed",
             "hypothesis": hypothesis, "model": pred["basis"],
@@ -568,7 +792,8 @@ class CoachTools:
 
     # ---- 8. compare_retest -------------------------------------------------------------
 
-    def compare_retest(self, prediction_id: str, hit_ids: list[str]) -> dict[str, Any]:
+    @_guarded
+    def compare_retest(self, prediction_id: str, hit_ids: list[str] | None = None) -> dict[str, Any]:
         path = self.ctx.trials_dir / PREDICTIONS_FILE
         try:
             pred = trial_log.find(path, prediction_id)
@@ -576,11 +801,12 @@ class CoachTools:
             raise ToolInputError(str(exc)) from None
         if pred["session"] != self.t.session:
             raise ToolInputError(f"{prediction_id} was logged for session {pred['session']}, not {self.t.session}")
-        after = self._rows(hit_ids)
         before = self._rows(pred["hit_ids"])
-        overlap = sorted(set(pred["hit_ids"]) & {r["hit_id"] for r in after})
-        if overlap:
-            raise ToolInputError(f"retest hits must be new hits; these were in the prediction: {overlap}")
+        after, skipped, anchor, anchor_note = self._retest_rows(pred)
+        if hit_ids is not None and set(map(str, hit_ids)) != {r["hit_id"] for r in after}:
+            raise ToolInputError(
+                f"the retest is the next {RETEST_BALLS} drives after the prediction, picked by the code: "
+                f"{', '.join(r['hit_id'] for r in after)}. Leave hit_ids out.")
 
         def misses(rows: list[dict[str, Any]]) -> list[float]:
             return [v for v in (finite(r.get("miss_m")) for r in rows) if v is not None]
@@ -620,6 +846,8 @@ class CoachTools:
                 "change_made": q(made, unit, self.label),
                 "change_asked": q(asked, unit, "PREDICTED"),
             },
+            "retest_hits": {"hit_ids": [r["hit_id"] for r in after], "picked_by": "code", "after_hit": anchor,
+                            "note": anchor_note, "skipped_no_wall_point": skipped},
             "verdict": verdict,
         }
         try:
@@ -627,16 +855,56 @@ class CoachTools:
                                     "prediction_id": prediction_id,
                                     "time": self.ctx.clock().isoformat(timespec="seconds"),
                                     "session": self.t.session, "mock": self.t.mock,
-                                    "retest_hit_ids": [r["hit_id"] for r in after],
+                                    "retest_hit_ids": [r["hit_id"] for r in after], "picked_by": "code",
+                                    "after_hit": anchor, "skipped_no_wall_point": skipped,
                                     "measured_gain_cm": round(gain, 1), "measured_gain_se_cm": round(se, 1),
                                     "change_made": None if made is None else round(made, 2), **verdict})
         except trial_log.TrialLogError as exc:
             raise ToolInputError(f"the trial log is broken, so the retest was not written: {exc}") from None
         return result
 
+    def _retest_rows(self, pred: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str], str, str]:
+        """The retest the code picks (audit H7): the next RETEST_BALLS drives with a measured wall point
+        after the anchor. On a real table the anchor is the last hit in the table when the prediction
+        was logged, so every retest ball was played after it. Returns (rows, skipped ids, anchor, note)."""
+        rows = self._trial_rows()
+        ids = [r["hit_id"] for r in rows]
+        last_at_log = pred.get("last_hit_at_log")
+        if self.t.mock or last_at_log is None:
+            anchor = max(pred["hit_ids"], key=lambda h: ids.index(h) if h in ids else -1)
+            note = ("MOCK: every hit was in the table before the prediction was logged, so the retest is the "
+                    "drives after the prediction's own hits" if self.t.mock else
+                    "an older log line with no anchor: the retest is the drives after the prediction's own hits")
+        else:
+            anchor = str(last_at_log)
+            if anchor not in ids:
+                raise ToolInputError(
+                    f"the hit table has changed since the prediction was logged: hit {anchor}, the last one then, is "
+                    "gone, so the code can't tell which hits came after the prediction. Nothing was scored.")
+            note = "the drives after the last hit that was in the table when the prediction was logged"
+        picked: list[dict[str, Any]] = []
+        skipped: list[str] = []
+        for r in rows[ids.index(anchor) + 1:]:
+            if r.get("event", "drive") != "drive":
+                continue
+            if finite(r.get("miss_m")) is None:
+                skipped.append(r["hit_id"])
+                continue
+            picked.append(r)
+            if len(picked) == RETEST_BALLS:
+                return picked, skipped, anchor, note
+        raise ToolInputError(
+            f"the retest needs {RETEST_BALLS} drives with a measured wall point after the prediction, and "
+            f"{len(picked)} are in the hit table so far. When the player has hit the rest and they are measured, "
+            "score it again.")
+
     # ---- 9. remember -------------------------------------------------------------------
 
+    @_guarded
     def remember(self, note: str) -> dict[str, Any]:
+        if self.ctx.blind:
+            raise ToolInputError("the notebook is off in a trial session, so nothing carries from one trial to the "
+                                 "next. Nothing was saved.")
         note = self._check_text(note, "note", MAX_NOTE_CHARS)
         book = self._notebook()
         book["notes"].append({"time": self.ctx.clock().isoformat(timespec="seconds"), "session": self.t.session,
@@ -664,4 +932,5 @@ class CoachTools:
         return {"player": self.t.player, "notes": []}
 
 
-__all__ = ["CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES", "ToolContext", "ToolInputError", "VIEWS", "q"]
+__all__ = ["BlindTrialError", "CONDITION_WORDS", "CoachTools", "PREDICTIONS_FILE", "TOOL_NAMES", "ToolContext",
+           "ToolInputError", "VIEWS", "check_blind_table", "is_blind_table", "q", "source_label"]

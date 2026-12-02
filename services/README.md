@@ -45,6 +45,16 @@ python ../scripts/agent_eval.py --live --blocks late
 
 Only turns that went to the real API on a real hit table count toward C5. Runs from the tests' stub client are marked `live_api: false` and MOCK runs are reported apart. The tests (`coach/tests/test_*agent*.py`, `test_numbers.py`, `test_hits.py`) use a stubbed client and never call the API.
 
+### Blind trials (claim C1)
+
+On trial day, build the frozen baseline from the training sessions first (`python -m coach.baseline <session> <session>`), name the session `<date>-trial` and its blocks `T01` to `T20` (a `warmup` block is allowed). The coach then refuses any hit table whose text could name a condition, sees one trial per conversation, and picks the 5 retest drives after each prediction itself. Reload the page for each trial, which starts a new conversation, and name the trial in the first message, for example "Trial T05: coach these hits". After every trial:
+
+```
+python -m coach.trial_log anchor
+```
+
+Put the line it prints somewhere with a time stamp you don't control, for example a commit pushed to a private GitHub repo.
+
 ## Sync: three clocks, one moment (claim C3)
 
 The phone's audio clock is the master (48 kHz). The video frames share its container timeline. The watch (about 100 Hz) runs on its own clock, with an offset and a drift of tens of ppm. `sync/` maps watch time onto phone time:

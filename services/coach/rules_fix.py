@@ -107,8 +107,8 @@ ELEV_MODELS: dict[str, tuple[float, str]] = {
     "forearm_roll_deg": (
         -ROLL_CLOSES * FACE_PER_ROLL_DEG,
         f"ASSUMED face model: each degree the forearm rolls over at contact tilts a forehand's face down "
-        f"and lowers the launch {FACE_PER_ROLL_DEG} degrees (the hackathon's face ratio, put on height: the "
-        f"plan's Open and Closed blocks are face tilt); only the change in roll is used",
+        f"and lowers the launch {FACE_PER_ROLL_DEG} degrees (the hackathon's face ratio, put on height); only "
+        f"the change in roll is used",
     ),
 }
 AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range (aim and height alike): an assumption, not a measurement
@@ -404,8 +404,8 @@ def _deviation_candidates(baseline: Baseline | None, rows: list[dict[str, Any]])
             continue
         out.append({
             "fix": fix, "column": d["column"],
-            "source": "change from Normal: these hits' median is far from the player's Normal block, and this "
-                      "moves it back to the Normal median",
+            "source": "change from the usual swing: these hits' median is far from the player's usual swing on "
+                      "the training days, and this moves it back to the usual median",
             "size": abs(delta),
             "fires_on": f"the median of {d['hits']} of {len(rows)} hits",
             "deviation": d,

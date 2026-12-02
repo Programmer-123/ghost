@@ -7,12 +7,23 @@ earlier line breaks every hash after it, which verify_chain() reports.
 
 Two kinds of line: "prediction" (log_prediction) and "retest" (compare_retest, pointing at
 the prediction it scores). The file is git-ignored with the rest of data/.
+
+The chain only proves the lines weren't edited one by one: the whole file could be written
+again with fresh hashes. So after every trial, put the last hash somewhere with a time stamp
+you don't control (audit H7), for example a commit pushed to a private GitHub repo:
+
+    python -m coach.trial_log verify        # check every hash and link
+    python -m coach.trial_log anchor        # print the line to put outside this computer
+
+Add --mock for the MOCK practice log, or --log PATH for another file.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -79,4 +90,44 @@ def find(path: Path, entry_id: str, kind: str = "prediction") -> dict[str, Any]:
     raise TrialLogError(f"no {kind} {entry_id!r} in {path.name}")
 
 
-__all__ = ["GENESIS", "TrialLogError", "append", "entry_hash", "find", "read_log", "verify_chain"]
+def anchor_line(path: Path) -> str:
+    """One line naming the log's last hash, for a place with a time stamp you don't control."""
+    n = verify_chain(path)
+    if n == 0:
+        raise TrialLogError(f"{path.name} is empty: nothing to anchor yet")
+    last = read_log(path)[-1]
+    return (f"ghost trial log {path.name}: {n} lines, last hash {last['hash']}, last line {last.get('kind')} "
+            f"{last.get('id')} written {last.get('time')}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m coach.trial_log",
+                                     description="Check the trial log's chain, or print its last hash to put outside "
+                                                 "this computer after every trial.")
+    parser.add_argument("command", choices=("verify", "anchor"))
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--mock", action="store_true", help="the MOCK practice log instead of the real one")
+    where.add_argument("--log", type=Path, help="another log file")
+    args = parser.parse_args(argv)
+    from coach.tools import MOCK_DIR, PREDICTIONS_FILE, TRIALS_DIR  # noqa: PLC0415 - tools imports this module
+
+    path = args.log or ((MOCK_DIR / "trials" if args.mock else TRIALS_DIR) / PREDICTIONS_FILE)
+    try:
+        if args.command == "verify":
+            print(f"OK: {path} has {verify_chain(path)} lines, and every hash and link checks out.")
+        else:
+            print(anchor_line(path))
+            print("Put this line somewhere with a time stamp you don't control, after every trial: for example "
+                  "commit it to a private GitHub repo and push.", file=sys.stderr)
+    except TrialLogError as exc:
+        print(f"Not OK: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+__all__ = ["GENESIS", "TrialLogError", "anchor_line", "append", "entry_hash", "find", "main", "read_log",
+           "verify_chain"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
