@@ -238,7 +238,7 @@ def test_a_synthetic_session_end_to_end(tmp_path, capsys):
     out = tmp_path / "out"
     assert main([str(folder), "--out", str(out)]) == 0
     printed = capsys.readouterr().out
-    assert "10 hits in 3 clips, 0 clean" in printed and "watch not measured yet" in printed
+    assert "10 hits in 3 clips, 0 clean" in printed and "no watch file" in printed
 
     rows = read_parquet(out / "hits.parquet")
     check_columns(rows, "test")  # the coach's own check of the contract
@@ -269,7 +269,7 @@ def test_a_synthetic_session_end_to_end(tmp_path, capsys):
     assert summary["hits"] == 10 and summary["clean"] == 0 and summary["label"] == "MEASURED"
     assert summary["by_block"]["A1"] == {"hits": 4, "clean": 0}
     reasons = dict(summary["top_reasons"])
-    assert reasons["no video (sound only)"] == 10 and reasons["watch not measured yet"] == 10
+    assert reasons["no video (sound only)"] == 10 and reasons["no watch file"] == 10
     assert summary["empty_columns"]["wall_x_m"] == 10
 
 

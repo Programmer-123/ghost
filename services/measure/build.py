@@ -23,11 +23,18 @@ the model reads (FEATURE_COLUMNS and OUTCOME_COLUMNS in coach/hit_table.py) is t
 failed, and nothing marks the hit as doubtful (a possible feed, an arm that wasn't swinging, a
 ball that met the side wall first).
 
-What it measures so far: the identity and recording columns, contact and wall times from the
-sound, and flight time and ball speed (acoustic.flight) with the taped hitting spot as the contact
-point and the session's target as the wall point until the video gives both. Still to come, each
-leaving its columns empty with a "not measured yet" flag until then: the watch numbers, the body
-numbers and the wall point with miss distance and launch angles.
+What it measures so far:
+
+- the identity and recording columns, and the contact and wall times from the sound;
+- flight time and ball speed (acoustic.flight), with the taped hitting spot as the contact point
+  and the session's target as the wall point until the video gives both;
+- the watch numbers at contact (measure/watch.py): the watch's clock fitted to the clip's sounds
+  (sync.run), forearm roll from the clip's calibration pose, roll rate, heading change, peak
+  rotation speed and the clock's uncertainty. With the clock fitted, the sound is labelled again
+  with the watch's turning speed, so a racket sound with the arm still is flagged not swinging.
+
+Still to come, each leaving its columns empty with a "not measured yet" flag until then: the body
+numbers, and the wall point with miss distance and launch angles.
 
 --only checks some clips and prints their rows without writing anything (unless --out is given),
 so a quick look never replaces the session's table with part of it.
@@ -53,6 +60,7 @@ from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, O
 from coach.hits import PROCESSED_SESSIONS
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
+from measure.watch import Track, WatchError, Zero, roll_zero, watch_numbers, watch_track
 
 TABLE_COLUMNS = HIT_TABLE_COLUMNS + EXTRA_COLUMNS
 INT_COLUMNS = ("hit_no", "contact_frame")
@@ -63,7 +71,6 @@ SEP = "; "
 DOUBT_REASONS = ("possible feed", "not swinging")
 # Columns each later stage fills; until then they stay empty with this reason.
 NOT_YET = {
-    "watch not measured yet": ("forearm_roll_deg", "roll_rate_dps", "heading_change_deg", "peak_rot_dps", "sync_unc_ms"),
     "body not measured yet": ("elbow_deg", "shoulder_turn_deg", "stance_deg", "hand_vs_front_foot_m", "hand_speed_mps",
                                "contact_height_m", "contact_x_m", "contact_z_m", "scale_source"),
     "wall point not measured yet": ("wall_x_m", "wall_y_m", "wall_unc_m", "miss_m", "launch_elev_deg", "launch_dir_deg"),
@@ -187,7 +194,8 @@ def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: Fram
 
 
 def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict] | None = None,
-                 media_fn: Callable[[Path], dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                 media_fn: Callable[[Path], dict] | None = None,
+                 sync_fn: Callable[..., dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, report) for one clip. A clip that can't be measured gives no rows and says why in its report."""
     from acoustic.audio import SlowedAudioError
     from reference.hands import geometry_for
@@ -225,12 +233,52 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
         report["duration_s"] = _duration_s(take, None)
         return [], report
     report["duration_s"] = _duration_s(take, sound)
+    track, zero, watch_why = _watch(session, take, geo, report, sync_fn)
+    if track is not None:
+        from sync.interp import turn_dps_at
+
+        # Again, with the watch: a racket sound with the arm barely turning is labelled not swinging.
+        sound = analyse_fn(take.clip, geometry=geo, feed=take.feed, watch_turn_dps=turn_dps_at(track.fit, track.rec))
     report["sound_counts"] = sound.get("counts")
     rows = sound_rows(session, take, sound, frames, geo)
     for row in rows:
         row["_start_utc_s"] = start
+        if track is None:
+            row["_reasons"].append(watch_why)
+        else:
+            nums, why = watch_numbers(track, row["t_contact_s"], zero)
+            row.update(nums)
+            row["_reasons"] += why
     report["hits"] = len(rows)
     return rows, report
+
+
+def _watch(session: Session, take: Take, geo: Any, report: dict[str, Any],
+           sync_fn: Callable[..., dict] | None) -> tuple[Track | None, Zero | None, str]:
+    """The clip's watch track and its roll zero, or why there is none (the reason every row gets)."""
+    from reference.watch import watch_wear
+
+    if take.watch is None:
+        report["watch_problem"] = "no watch file"
+        return None, None, "no watch file"
+    try:
+        wrist, crown = watch_wear(session.geo, take.block, take.clip)
+        track = watch_track(take.clip, take.watch, geo, wrist, crown, report.get("duration_s"), sync_fn=sync_fn)
+    except (WatchError, ValueError, OSError) as exc:
+        why = str(exc) if str(exc).startswith("watch") else f"watch file unreadable: {exc}"
+        report["watch_problem"] = why
+        return None, None, reason_key(why)
+    zero = roll_zero(track)
+    sync = track.sync
+    report["watch_sync"] = {k: sync.get(k) for k in ("label", "method", "n_impacts", "rms_ms", "worst_ms", "offset_mid_unc_ms",
+                                                      "drift_ppm", "drift_fitted", "sound_delay_ms")}
+    report["watch_orientation"] = track.orientation
+    report["calibration_poses"] = [{"watch_s": [round(p.t0, 2), round(p.t1, 2)], "tilt_deg": round(p.tilt_deg, 1)}
+                                   for p in track.poses]
+    report["roll_zero"] = None if zero.pose is None else {"watch_s": [round(zero.pose.t0, 2), round(zero.pose.t1, 2)],
+                                                          "slip_deg": None if zero.slip_deg is None else round(zero.slip_deg, 1)}
+    report["mock"] = report.get("mock", False) or sync.get("label") == "MOCK"
+    return track, zero, ""
 
 
 # ---- the session ------------------------------------------------------------------------------------
@@ -300,7 +348,7 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
     return {
         "session": session.name,
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "label": "MEASURED",
+        "label": "MOCK" if any(r.get("mock") for r in reports) else "MEASURED",
         "clips": len(reports),
         "clips_with_problems": [{"clip": r["clip"], "problem": r["problem"]} for r in reports if r.get("problem")],
         "hits": len(rows),
@@ -315,7 +363,8 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
 
 def build_session(folder: str | Path, *, only: list[str] | None = None,
                   analyse_fn: Callable[..., dict] | None = None,
-                  media_fn: Callable[[Path], dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  media_fn: Callable[[Path], dict] | None = None,
+                  sync_fn: Callable[..., dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, summary) for the session folder; nothing is written."""
     session = load_session(folder)
     takes = session.takes
@@ -327,7 +376,7 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     rows: list[dict[str, Any]] = []
     reports: list[dict[str, Any]] = []
     for take in takes:
-        r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn)
+        r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn)
         rows += r
         reports.append(rep)
     w_end, w_basis = warmup_end(session, reports)

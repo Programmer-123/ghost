@@ -1,0 +1,264 @@
+"""The watch numbers at each contact, on the phone's clock. Owner: aryan.
+
+    watch_track(clip, export, geometry, wrist, crown, duration_s)   the watch put on one clip's clock
+    calibration_poses(t, gyro, rots, t0, t1)                         still, forearm-level, palm-down holds
+    roll_zero(track, start_pose, end_pose)                           the block's zero for forearm roll
+    watch_numbers(track, t_contact_s, zero)                          the hit table's watch columns for one hit
+
+The clock fit is sync.run.sync_files (the watch's knocks matched to the clip's sounds); its line
+maps any phone time to the watch's clock (sync.clocks.ClockFit), and sync.interp.time_unc_s says
+how far that mapping could be off at that moment: `sync_unc_ms`.
+
+The columns (docs/showcase/SHOWCASE.md, "Hit table contract"):
+
+- forearm_roll_deg: the forearm's roll at contact from the block's calibration pose (forearm level,
+  palm down, held still for 2 s at the start and the end of the block), + = pronation on either wrist
+  (reference.watch.pronation_sign). It is the twist about the watch's x axis (along the forearm) of
+  the turn from the pose to contact, from the watch's own orientation. Its heading drifts (a Series 4
+  has no compass), but that drift is a turn about the vertical, which hardly touches a twist about
+  a forearm held near level. A block with no pose leaves it empty. When the start and end poses
+  differ by more than SLIP_DEG about the forearm, the strap may have slipped, and the hit says so.
+- roll_rate_dps: the turn rate about the watch's x axis at contact, + = pronating.
+- heading_change_deg: the forearm's turn about the vertical from the top of the backswing (the last
+  moment before contact when that turn rate crossed zero, within BACKSWING_S) to contact,
+  + = anticlockwise seen from above, so a right-hander's forehand swing is +.
+- peak_rot_dps: the fastest turn (any axis) from 150 ms before contact to 100 ms after, as
+  wrist.metrics does. At 100 samples a second a short peak can fall between samples, so it is a
+  lower bound.
+- sync_unc_ms: how far the clock mapping could be off at the contact.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from sync.clocks import ClockFit
+from wrist.load import Recording
+
+STILL_DPS = 15.0  # a hold: every axis together turning slower than this
+POSE_MIN_S = 1.8  # the protocol says 2 s; a little slack for the start and end of the hold
+POSE_TILT_DEG = 20.0  # palm down and forearm level: the watch face within this of straight up
+POSE_SEARCH_S = 30.0  # a pose is looked for in the first and last 30 s of each clip
+SLIP_DEG = 10.0  # start and end poses further apart than this about the forearm: the strap may have slipped
+BACKSWING_S = 1.0  # the top of the backswing is looked for in the second before contact
+PEAK_WINDOW_S = (-0.150, 0.100)  # wrist.metrics.WINDOW_MS
+X_AXIS = np.array([1.0, 0.0, 0.0])  # along the forearm (reference/watch.py)
+UP = np.array([0.0, 0.0, 1.0])  # the watch's world frame has z vertical (Core Motion's xArbitraryZVertical)
+DRIFT_PRIOR_PPM = 50.0  # sync.clocks.fit_clocks' default when the drift is held
+
+
+class WatchError(ValueError):
+    """A watch recording that can't be put on the clip's clock."""
+
+
+@dataclass
+class Pose:
+    t0: float  # watch clock, seconds
+    t1: float
+    rot: Rotation  # the watch's orientation in the middle of the hold
+    tilt_deg: float  # how far the face is from straight up
+
+    @property
+    def mid(self) -> float:
+        return 0.5 * (self.t0 + self.t1)
+
+
+@dataclass
+class Track:
+    rec: Recording
+    fit: ClockFit
+    rots: Rotation | None  # watch axes -> world, at rec.t; None without the watch's own orientation
+    orientation: str
+    sign: int  # x pronation sign for this wrist and crown setting
+    sync: dict[str, Any]
+    poses: list[Pose] = field(default_factory=list)
+    span_w: tuple[float, float] = (0.0, 0.0)  # the clip on the watch clock
+
+
+def clock_fit_from_sync(sync: dict[str, Any]) -> ClockFit:
+    """The ClockFit behind a sync.run result, rebuilt from its matched pairs (or its motion fallback)."""
+    from sync.clocks import _fit_line
+
+    pairs = sync.get("pairs") or []
+    if len(pairs) >= 2:
+        x = np.array([p["phone_s"] for p in pairs], float)
+        y = np.array([p["watch_s"] for p in pairs], float)
+        fitted = bool(sync.get("drift_fitted"))
+        return _fit_line(x, y, fitted, float(sync.get("drift_ppm") or 0.0), DRIFT_PRIOR_PPM, robust=False)
+    # The motion fallback: one offset with its uncertainty, drift held.
+    unc = float(sync.get("offset_mid_unc_ms") or 0.0) / 1000.0
+    return ClockFit(offset_s=float(sync["offset_s"]), drift_ppm=float(sync.get("drift_ppm") or 0.0), drift_fitted=False,
+                    x_mean=float(sync.get("t_mid_s") or 0.0), sxx=0.0, sigma_s=unc, n=1,
+                    drift_prior_unc_ppm=DRIFT_PRIOR_PPM)
+
+
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """[start, end) index runs where mask is True."""
+    d = np.diff(np.r_[0, mask.astype(int), 0])
+    return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)))
+
+
+def calibration_poses(t: np.ndarray, gyro: np.ndarray, rots: Rotation, t0: float, t1: float) -> list[Pose]:
+    """Holds between watch times t0 and t1: still for POSE_MIN_S with the face within POSE_TILT_DEG of up."""
+    sel = (t >= t0) & (t <= t1)
+    if not sel.any():
+        return []
+    idx = np.flatnonzero(sel)
+    speed = np.degrees(np.linalg.norm(gyro[idx], axis=1))
+    k = max(1, int(round(0.1 / float(np.median(np.diff(t))))))  # 0.1 s running max: one quiet sample is not a hold
+    pad = np.pad(speed, (k, k), mode="edge")
+    smooth = np.array([pad[i:i + 2 * k + 1].max() for i in range(speed.size)])
+    face = rots[idx].apply(UP, inverse=True)  # world up in watch axes: +z when the face points up
+    tilt = np.degrees(np.arccos(np.clip(face[:, 2], -1.0, 1.0)))
+    poses = []
+    for a, b in _runs((smooth < STILL_DPS) & (tilt < POSE_TILT_DEG)):
+        ta, tb = float(t[idx[a]]), float(t[idx[b - 1]])
+        if tb - ta >= POSE_MIN_S:
+            m = idx[(a + b) // 2]
+            poses.append(Pose(t0=ta, t1=tb, rot=rots[int(m)], tilt_deg=float(np.median(tilt[a:b]))))
+    return poses
+
+
+def twist_about_x_deg(rel: Rotation) -> float:
+    """Signed twist (degrees, -180..180] of a rotation about the watch's x axis."""
+    q = rel.as_quat()
+    ang = 2.0 * np.arctan2(float(q[:3] @ X_AXIS), float(q[3]))
+    return float(np.degrees((ang + np.pi) % (2 * np.pi) - np.pi))
+
+
+def watch_track(clip: str | Path, export: str | Path, geometry: Any, wrist: str, crown: str,
+                duration_s: float | None, *, sync_fn: Any = None) -> Track:
+    """Load the watch file, fit its clock to the clip's sounds, and find the clip's calibration poses."""
+    from reference.watch import pronation_sign
+    from wrist.load import load_recording
+    from wrist.metrics import choose_orientation
+
+    if sync_fn is None:
+        from sync.run import sync_files as sync_fn
+    rec = load_recording(export, device="auto")
+    try:
+        sync = sync_fn(clip, export, geometry=geometry, recording=rec)
+    except Exception as exc:  # noqa: BLE001 - SyncFitError and anything the files throw: the clip keeps its sound rows
+        raise WatchError(f"watch clock not fitted: {exc}") from exc
+    fit = clock_fit_from_sync(sync)
+    try:
+        sign = pronation_sign(wrist, crown)
+    except ValueError as exc:
+        raise WatchError(f"watch roll sign unknown: {exc}") from exc
+    rots: Rotation | None = None
+    orientation = "none"
+    if rec.quat is not None:
+        r, report, _ = choose_orientation(rec)
+        if report.get("source") == "phone":  # the device's own orientation (wrist.metrics calls every device "phone")
+            rots, orientation = r, "the watch's own orientation"
+        else:
+            orientation = f"not used: {report.get('why_not_phone', 'it does not match the gyro')}"
+    span = (float(fit.to_watch(0.0)), float(fit.to_watch(duration_s if duration_s else rec.t[-1])))
+    track = Track(rec=rec, fit=fit, rots=rots, orientation=orientation, sign=sign, sync=sync, span_w=span)
+    if rots is not None:
+        a, b = span
+        track.poses = (calibration_poses(rec.t, rec.gyro, rots, a - 5.0, min(b, a + POSE_SEARCH_S))
+                       + calibration_poses(rec.t, rec.gyro, rots, max(a, b - POSE_SEARCH_S), b + 5.0))
+        # A short clip's two search windows overlap: keep each hold once.
+        seen: set[tuple[float, float]] = set()
+        track.poses = [p for p in track.poses if not ((p.t0, p.t1) in seen or seen.add((p.t0, p.t1)))]
+    return track
+
+
+@dataclass
+class Zero:
+    rot: Rotation | None
+    pose: Pose | None
+    slip_deg: float | None
+    reasons: list[str]
+
+
+def roll_zero(track: Track, poses: list[Pose] | None = None) -> Zero:
+    """The block's zero: the first pose in the clip's opening seconds, else the last in its closing ones."""
+    poses = track.poses if poses is None else poses
+    if track.rots is None:
+        return Zero(None, None, None, ["watch has no orientation"])
+    if not poses:
+        return Zero(None, None, None, ["no calibration pose"])
+    a, b = track.span_w
+    start = [p for p in poses if p.t0 <= a + POSE_SEARCH_S]
+    end = [p for p in poses if p.t1 >= b - POSE_SEARCH_S]
+    first = start[0] if start else None
+    last = end[-1] if end else None
+    zero = first or last
+    reasons: list[str] = []
+    slip = None
+    if first is not None and last is not None and last is not first:
+        slip = twist_about_x_deg(first.rot.inv() * last.rot)
+        if abs(slip) > SLIP_DEG:
+            reasons.append(f"strap may have slipped: the calibration poses differ by {abs(slip):.0f} deg")
+    if zero is None:
+        return Zero(None, None, None, ["no calibration pose"])
+    if first is None or last is None:
+        reasons.append("only one calibration pose")
+    return Zero(zero.rot, zero, slip, reasons)
+
+
+def _interp(t: np.ndarray, v: np.ndarray, at: float) -> float:
+    return float(np.interp(at, t, v))
+
+
+def backswing_top(t: np.ndarray, yaw_rate: np.ndarray, t_contact_w: float) -> float | None:
+    """The last time before contact (within BACKSWING_S) when the turn about the vertical changed sign."""
+    sel = (t >= t_contact_w - BACKSWING_S) & (t <= t_contact_w)
+    idx = np.flatnonzero(sel)
+    if idx.size < 3:
+        return None
+    s = np.sign(yaw_rate[idx])
+    flips = np.flatnonzero(s[1:] * s[:-1] < 0)
+    if flips.size == 0:
+        return None
+    i = idx[flips[-1]]
+    t0, t1, y0, y1 = t[i], t[i + 1], yaw_rate[i], yaw_rate[i + 1]
+    return float(t0 + (t1 - t0) * (y0 / (y0 - y1)))  # where the line between the two samples crosses zero
+
+
+def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[str, Any], list[str]]:
+    """The watch columns for one hit, and the reasons any of them is empty."""
+    from sync.interp import time_unc_s
+
+    rec = track.rec
+    tw = float(track.fit.to_watch(t_contact_s))
+    out: dict[str, Any] = {}
+    reasons: list[str] = []
+    lo, hi = tw + PEAK_WINDOW_S[0], tw + PEAK_WINDOW_S[1]
+    if lo < rec.t[0] or hi > rec.t[-1]:
+        return out, ["contact outside the watch recording"]
+    out["sync_unc_ms"] = round(1000.0 * float(time_unc_s(track.fit, t_contact_s)[0]), 3)
+    gx = np.degrees(rec.gyro[:, 0])
+    out["roll_rate_dps"] = round(track.sign * _interp(rec.t, gx, tw), 2)
+    win = (rec.t >= lo) & (rec.t <= hi)
+    out["peak_rot_dps"] = round(float(np.degrees(np.linalg.norm(rec.gyro[win], axis=1)).max()), 1)
+    if track.rots is None:
+        reasons.append("watch has no orientation")
+        return out, reasons
+    # Orientation at contact: the nearest samples, slerped.
+    from scipy.spatial.transform import Slerp
+
+    i = int(np.clip(np.searchsorted(rec.t, tw), 1, rec.t.size - 1))
+    pair = Slerp(rec.t[i - 1:i + 1], track.rots[i - 1:i + 1])
+    r_contact = pair([tw])[0]
+    if zero.rot is not None:
+        out["forearm_roll_deg"] = round(track.sign * twist_about_x_deg(zero.rot.inv() * r_contact), 2)
+    reasons += zero.reasons
+    # The turn about the vertical, in the world frame: rots applied to the body rates.
+    yaw_rate = np.degrees(track.rots.apply(rec.gyro)[:, 2])
+    top = backswing_top(rec.t, yaw_rate, tw)
+    if top is None:
+        reasons.append("no backswing top in the second before contact")
+    else:
+        sel = (rec.t >= top) & (rec.t <= tw)
+        ts = np.r_[top, rec.t[sel], tw]
+        ys = np.interp(ts, rec.t, yaw_rate)
+        out["heading_change_deg"] = round(float(np.trapezoid(ys, ts)), 2)
+    return out, reasons
