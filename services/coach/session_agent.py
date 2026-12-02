@@ -116,6 +116,15 @@ Keep the reply short: a few sentences on what you saw, what you are testing and 
 expect, then the cue.\
 """
 
+# Added to the system prompt only when run_analysis is offered (coach/analysis.py).
+ANALYSIS_PROMPT = """
+
+Your own statistics: when a question needs a number no other tool gives (a correlation, a shuffle \
+test, a comparison across blocks), write a short script and run it with run_analysis. Put every number \
+you will quote in result, keyed with its unit. Numbers from a run carry its hash; never work out a new \
+number from them yourself, run the code again instead.\
+"""
+
 # Added to the system prompt only when the tracking check is offered (the session has overlays).
 VISION_PROMPT = """
 
@@ -230,7 +239,7 @@ def build_tools(impl: CoachTools) -> list[Any]:
     """
     allowed = impl.ctx.allowed
 
-    def run(call: Callable[[], dict[str, Any]]) -> str:
+    def run(call: Callable[[], dict[str, Any]], tag_runs: bool = False) -> str:
         try:
             result = call()
         except ToolInputError as exc:
@@ -241,7 +250,8 @@ def build_tools(impl: CoachTools) -> list[Any]:
             # A blind trial hands Claude no unexpected error text: it could hold anything.
             raise ToolError(f"the tool failed ({type(exc).__name__}). Tell the player the trial needs "
                             "checking.") from None
-        allowed.add_result(result)
+        # A run_analysis result's numbers carry the run's hash, so a quote can show which script made it.
+        allowed.add_result(result, source=f"run {result['hash']}" if tag_runs and result.get("hash") else "")
         return json.dumps(result, ensure_ascii=False)
 
     @beta_tool(eager_input_streaming=True)
@@ -414,6 +424,25 @@ def build_tools(impl: CoachTools) -> list[Any]:
                                                       ball_mark_on_ball))
 
     @beta_tool(eager_input_streaming=True)
+    def run_analysis(code: str, purpose: str, include_held_out: bool = False) -> str:
+        """Run your own Python statistics on the player's hits and get back what it computed, with its hash.
+
+        The hits are a pandas DataFrame named `hits` (the hit table columns: block, session, the ball columns
+        such as speed_launch_mps, wall_y_m, wall_x_m, miss_m, the body and watch columns at contact, clean).
+        np, pd, scipy and sklearn are available. The code must set `result` to a dict of numbers, strings,
+        lists and dicts; name each number's key with its unit (wall_y_m, speed_mps, share_pct, n_hits). It
+        runs in a fresh process with a 60 second limit, no network and no file writes. Returns result, stdout
+        and the SHA-256 of the code; every number you quote from it carries that hash. The held-out day is
+        left out unless include_held_out is true, which is refused until its test has been run.
+
+        Args:
+            code: The Python to run. Use clean rows (hits[hits.clean]) unless the question is about the others.
+            purpose: One line: what question this answers.
+            include_held_out: Put the held-out day's rows in (refused until its test has been run).
+        """
+        return run(lambda: impl.run_analysis(code, purpose, include_held_out), tag_runs=True)
+
+    @beta_tool(eager_input_streaming=True)
     def remember(note: str) -> str:
         """Save one line to the player's notebook for next session. Off in a trial session.
 
@@ -427,12 +456,14 @@ def build_tools(impl: CoachTools) -> list[Any]:
              compare_retest, remember]
     if impl.ctx.vision:  # only when the session has tracking overlays (coach/vision_check.py)
         tools += [check_tracking, record_tracking_check]
+    if impl.ctx.analysis:  # only when analysis is on, never in a blind trial (coach/analysis.py)
+        tools += [run_analysis]
     return tools
 
 
 def system_prompt(ctx: ToolContext) -> str:
     """The system prompt for this session: the tracking-check paragraph only when that tool is offered."""
-    return SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "")
+    return SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "") + (ANALYSIS_PROMPT if ctx.analysis else "")
 
 
 # ---- the session -----------------------------------------------------------------------
@@ -680,15 +711,15 @@ class SessionAgent:
                     for ev in stream:
                         if ev.type == "text":
                             for piece in gate.feed(ev.text):
-                                yield {"type": "text", "text": piece, "msg": msg_no}
+                                yield self._text_event(piece, msg_no)
                         elif ev.type == "content_block_start" and ev.content_block.type == "tool_use":
                             yield {"type": "tool_call", "id": ev.content_block.id, "name": ev.content_block.name}
                         elif ev.type == "content_block_stop" and ev.content_block.type == "text":
                             for piece in gate.end_block():
-                                yield {"type": "text", "text": piece, "msg": msg_no}
+                                yield self._text_event(piece, msg_no)
                     message = stream.get_final_message()
                     for piece in gate.end_block():
-                        yield {"type": "text", "text": piece, "msg": msg_no}
+                        yield self._text_event(piece, msg_no)
                     _usage_add(stats["usage"], getattr(message, "usage", None))
                     served = getattr(message, "model", None)
                     if served and served not in stats["served_models"]:
@@ -723,6 +754,16 @@ class SessionAgent:
                 raise AgentError("Could not reach the Claude API. Check the internet connection.") from exc
             except anthropic.APIStatusError as exc:
                 raise AgentError(f"The Claude API returned an error ({exc.status_code}).") from exc
+
+    def _text_event(self, piece: str, msg_no: int) -> Event:
+        """A checked sentence for the screen. With run_analysis on, it also lists the run hashes behind its
+        numbers ("runs"), so each number can be shown with the hash of the script that computed it."""
+        event: Event = {"type": "text", "text": piece, "msg": msg_no}
+        if self.ctx.analysis:
+            runs = sorted({src.removeprefix("run ") for _, srcs in self.ctx.allowed.run_sources(piece) for src in srcs})
+            if runs:
+                event["runs"] = runs
+        return event
 
     def _add_user_text(self, text: str) -> None:
         """Add text from the player (or a retry request) without two user messages in a row."""
