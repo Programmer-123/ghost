@@ -376,11 +376,11 @@ def evaluate(summaries: list[dict], records: list[dict], **rule) -> dict:
     n_sw = {k: sum(len(c.get("swings", [])) for c in before if _is_match(c) == k) for k in (False, True)}
     n_fl = {k: sum(1 for c in after if _is_match(c) == k for w in c.get("swings", []) if w.get("dup_of"))
             for k in (False, True)}
-    acc = [w for c in before for w in c.get("swings", []) if w.get("accepted")]
+    acc = [(c["clip"], w.get("id")) for c in before for w in c.get("swings", []) if w.get("accepted")]
     t_before, t_after = _rechain(_copy(before)), _rechain(_copy(after))
     return {"rows": rows, "rule": _rule_kw(rule), "clips": len(before), "swings": n_sw, "flagged": n_fl,
             "already": already, "stale": stale,
-            "accepted": len(acc), "accepted_flagged": sum(1 for w in acc if after_by[(w["clip"], w.get("id"))].get("dup_of")),
+            "accepted": len(acc), "accepted_flagged": sum(1 for k in acc if after_by[k].get("dup_of")),
             "template": (t_before[0], t_after[0]), "named": (t_before[1], t_after[1]),
             "drives": (t_before[2], t_after[2])}
 
