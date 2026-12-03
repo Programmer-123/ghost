@@ -123,6 +123,8 @@ def candidates(summaries: list[dict], accepted_only: bool = False) -> list[dict]
                 continue
             if accepted_only and not w.get("accepted"):
                 continue
+            if w.get("dup_of"):   # a follow-through found again (dupes.py, only with --dedupe)
+                continue
             if "slot" in w and w.get("floor") is None:
                 continue
             out.append(dict(w, clip=s["clip"], key=swing_key(s["clip"], w), title=s.get("player", s["clip"])))
