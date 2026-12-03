@@ -1,9 +1,9 @@
 // Wrist sensor panel (step 2): what the phone strapped to the forearm measured around contact,
 // and the coach's rolled_wrist call. Shown only when the swing has sensor data (wrist.ts).
 // Every number is read from the files; the browser measures nothing. Orange = what the
-// player did. Charts follow the dataviz rules: one series per chart (two small multiples, never
-// two y-scales), 2px lines, hairline grid, a crosshair readout on hover and arrow keys, and a
-// table with the same numbers.
+// player did. Charts read as an instrument trace: one series per chart (two small multiples, never
+// two y-scales), thin lines on hairline axes with mono ticks, a crosshair readout on hover and
+// arrow keys, and a table with the same numbers.
 
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { Check, CircleHelp, RotateCcw, RotateCw } from "lucide-react";
@@ -51,7 +51,7 @@ export function WristSensorPanel({
       <section aria-label="Wrist sensor" className={cn(look.card, look.pad)}>
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">The wrist sensor data didn&apos;t load: {state.message}</p>
-          <Button variant="outline" size="sm" className={look.pill} onClick={onRetry}>
+          <Button variant="outline" size="sm" onClick={onRetry}>
             <RotateCcw data-icon="inline-start" />
             Try again
           </Button>
@@ -61,7 +61,7 @@ export function WristSensorPanel({
   }
   if (state.status === "loading" && expected) {
     return (
-      <p role="status" className={cn(look.card, look.pad, "text-sm text-muted-foreground")}>
+      <p role="status" className={cn(look.card, look.pad, look.label, "text-muted-foreground")}>
         Loading wrist sensor data…
       </p>
     );
@@ -94,23 +94,23 @@ function VerdictBadge({ verdict }: { verdict: Verdict | null }) {
   if (verdict === null || verdict.kind === "waiting") return null;
   if (verdict.kind === "rolled") {
     return (
-      <Badge variant="outline" className="h-6 px-2.5 text-sm" style={{ borderColor: YOU_COLOUR }}>
-        <RotateCw data-icon="inline-start" style={{ color: YOU_COLOUR }} />
+      <Badge variant="outline" style={{ color: YOU_COLOUR }}>
+        <RotateCw data-icon="inline-start" className="mr-1.5" />
         Rolled wrist
       </Badge>
     );
   }
   if (verdict.kind === "firm") {
     return (
-      <Badge variant="outline" className="h-6 px-2.5 text-sm">
-        <Check data-icon="inline-start" />
+      <Badge variant="outline">
+        <Check data-icon="inline-start" className="mr-1.5" />
         Firm wrist
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="h-6 px-2.5 text-sm text-muted-foreground">
-      <CircleHelp data-icon="inline-start" />
+    <Badge variant="outline" className="text-muted-foreground">
+      <CircleHelp data-icon="inline-start" className="mr-1.5" />
       Not judged
     </Badge>
   );
@@ -145,28 +145,31 @@ function Panel({ series, caption }: { series: WristSeries; caption: CaptionState
   const [w0, w1] = series.windowMs;
 
   return (
-    <section aria-labelledby="wrist-sensor" className={cn(look.card, look.pad, "flex flex-col gap-4")}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id="wrist-sensor" className={look.title}>
-          Wrist sensor
-        </h3>
-        <Badge variant="outline" className="h-5 rounded-full font-mono tracking-wide">
-          {series.mock ? "SAMPLE (sensor)" : "MEASURED (sensor)"}
-        </Badge>
-        {series.mock && (
-          <Badge variant="outline" className="h-5 rounded-full border-amber-400/50 text-amber-300">
-            MOCK sensor data
+    <section aria-labelledby="wrist-sensor" className={cn(look.card, look.pad, "flex flex-col gap-5")}>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+          {/* The label sits in a span: the site's heading rule sets h3's face, and it isn't in a layer. */}
+          <h3 id="wrist-sensor">
+            <span className={cn(look.label, "text-foreground")}>Wrist sensor</span>
+          </h3>
+          <Badge variant="outline" className="text-(--soft)">
+            {series.mock ? "SAMPLE (sensor)" : "MEASURED (sensor)"}
           </Badge>
-        )}
-        <div className="ml-auto">
-          <VerdictBadge verdict={verdict} />
+          {series.mock && (
+            <Badge variant="outline" className="text-amber-300">
+              MOCK sensor data
+            </Badge>
+          )}
+          <div className="ml-auto">
+            <VerdictBadge verdict={verdict} />
+          </div>
         </div>
+        <p className="text-[13px] text-pretty text-(--soft)">
+          A phone strapped to the forearm measured these. The camera can&apos;t see the wrist roll.
+        </p>
       </div>
-      <p className="-mt-2 text-xs text-muted-foreground">
-        A phone strapped to the forearm measured these. The camera can&apos;t see the wrist roll.
-      </p>
 
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
+      <dl className="grid grid-cols-1 divide-y border-y sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] sm:divide-x sm:divide-y-0">
         <Stat
           label="Wrist speed at contact"
           value={formatRate(speedAtContact)}
@@ -191,7 +194,7 @@ function Panel({ series, caption }: { series: WristSeries; caption: CaptionState
 
       <WristChart series={series} />
 
-      {explanation && <p className="text-xs text-pretty text-muted-foreground">{explanation}</p>}
+      {explanation && <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">{explanation}</p>}
 
       <WristTable series={series} />
     </section>
@@ -200,11 +203,13 @@ function Panel({ series, caption }: { series: WristSeries; caption: CaptionState
 
 function Stat({ label, value, detail, tag }: { label: string; value: string; detail: string; tag: string }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-2xl border bg-(--media) p-4">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn(look.title, look.value, "text-2xl")}>{value}</dd>
-      <dd className="text-xs text-muted-foreground">{detail}</dd>
-      <dd className="mt-1 font-mono text-[11px] tracking-wide text-muted-foreground">{tag}</dd>
+    <div className="flex flex-col gap-1.5 py-4 sm:px-5 sm:first:pl-0">
+      <dt className={cn(look.label, "text-muted-foreground")}>{label}</dt>
+      <dd className="ghost-display text-[34px] tabular-nums" style={{ color: YOU_COLOUR }}>
+        {value}
+      </dd>
+      <dd className="text-xs text-pretty text-muted-foreground">{detail}</dd>
+      <dd className={cn("ghost-tag mt-0.5", /MOCK/.test(tag) && "text-amber-300")}>{tag}</dd>
     </div>
   );
 }
@@ -293,14 +298,18 @@ function WristChart({ series }: { series: WristSeries }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <p id={readoutId} aria-live="polite" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-        <span className="font-medium text-foreground">{hover === null ? "At contact" : formatMs(at)}</span>
+      <p
+        id={readoutId}
+        aria-live="polite"
+        className={cn(look.label, "flex flex-wrap items-baseline gap-x-5 gap-y-1 text-muted-foreground tabular-nums")}
+      >
+        <span className="text-foreground">{hover === null ? "At contact" : formatMs(at)}</span>
         <span>
-          Roll angle <span className="font-medium text-foreground">{formatDeg(rollAt)}</span>
+          Roll angle <span className={cn(look.value, "text-[12px] tracking-normal text-foreground normal-case")}>{formatDeg(rollAt)}</span>
         </span>
         {rate && (
           <span>
-            Turn rate <span className="font-medium text-foreground">{formatRate(rateAt)}</span>
+            Turn rate <span className={cn(look.value, "text-[12px] tracking-normal text-foreground normal-case")}>{formatRate(rateAt)}</span>
           </span>
         )}
       </p>
@@ -314,7 +323,7 @@ function WristChart({ series }: { series: WristSeries }) {
         onFocus={() => setHover((h) => h ?? (stops.includes(0) ? 0 : stops[0]))}
         onBlur={() => setHover(null)}
         onKeyDown={onKeyDown}
-        className="flex touch-pan-y flex-col gap-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex touch-pan-y flex-col gap-4"
       >
         <Plot
           title="Roll angle (°)"
@@ -382,24 +391,36 @@ function Plot({
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="pl-11 text-xs text-muted-foreground">{title}</p>
-      <div className="grid grid-cols-[2.75rem_minmax(0,1fr)]">
+      <p className={cn(look.label, "pl-12 text-[9.5px] text-muted-foreground")}>{title}</p>
+      <div className="grid grid-cols-[3rem_minmax(0,1fr)]">
         <div aria-hidden className="relative">
           {scale.ticks.map((tick) => (
             <span
               key={tick}
-              className="absolute right-2 -translate-y-1/2 text-[11px] text-muted-foreground tabular-nums"
+              className="absolute right-2.5 -translate-y-1/2 font-mono text-[10px] text-muted-foreground tabular-nums"
               style={{ top: `${100 - pct(tick, y)}%` }}
             >
               {formatTick(tick)}
             </span>
           ))}
         </div>
-        <div ref={plotRef} className="relative h-24">
+        <div ref={plotRef} className="relative h-24 border-l border-(--line-strong)">
           <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
-            {w1 > w0 && (
-              <rect x={pct(w0, x)} width={pct(w1, x) - pct(w0, x)} y={0} height={100} className="fill-foreground/[0.06]" />
-            )}
+            {/* The measured window: a dashed hairline at each edge, no fill. */}
+            {w1 > w0 &&
+              [w0, w1].map((edge) => (
+                <line
+                  key={edge}
+                  x1={pct(edge, x)}
+                  x2={pct(edge, x)}
+                  y1={0}
+                  y2={100}
+                  className="stroke-(--line-strong)"
+                  strokeWidth={1}
+                  strokeDasharray="2 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
             {scale.ticks.map((tick) => (
               <line
                 key={tick}
@@ -407,7 +428,7 @@ function Plot({
                 x2={100}
                 y1={100 - pct(tick, y)}
                 y2={100 - pct(tick, y)}
-                className="stroke-border"
+                className="stroke-(--line)"
                 strokeWidth={1}
                 vectorEffect="non-scaling-stroke"
               />
@@ -418,7 +439,7 @@ function Plot({
                 x2={pct(0, x)}
                 y1={0}
                 y2={100}
-                className="stroke-muted-foreground"
+                className="stroke-foreground/40"
                 strokeWidth={1}
                 vectorEffect="non-scaling-stroke"
               />
@@ -438,7 +459,7 @@ function Plot({
               d={linePath(points, x, y)}
               fill="none"
               stroke={YOU_COLOUR}
-              strokeWidth={2}
+              strokeWidth={1.5}
               strokeLinejoin="round"
               strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
@@ -447,7 +468,7 @@ function Plot({
           {windowLabel && w1 > w0 && (
             <span
               aria-hidden
-              className="absolute top-1 pl-1 text-[11px] text-muted-foreground"
+              className={cn(look.label, "absolute top-1 max-w-[4.5rem] pl-1.5 text-[9.5px] text-muted-foreground sm:max-w-none")}
               style={{ left: `${pct(w0, x)}%` }}
             >
               measured window
@@ -458,27 +479,27 @@ function Plot({
               <Dot left={mark.left} top={mark.top} />
               <span
                 aria-hidden
-                className="absolute ml-2.5 -translate-y-1/2 rounded bg-card/85 px-1 text-xs font-medium whitespace-nowrap text-foreground tabular-nums"
+                className="absolute ml-2.5 -translate-y-1/2 bg-black/85 px-1 font-mono text-[11.5px] whitespace-nowrap text-foreground tabular-nums"
                 style={{ left: `${mark.left}%`, top: `${mark.top}%` }}
               >
                 {marker.label}
               </span>
             </>
           )}
-          {hovered && <Dot left={hovered.left} top={hovered.top} />}
+          {hovered && <Dot left={hovered.left} top={hovered.top} filled />}
         </div>
       </div>
     </div>
   );
 }
 
-/** A 10px dot in the series colour with a 2px ring in the card colour, so it reads over any line. */
-function Dot({ left, top }: { left: number; top: number }) {
+/** A small square survey mark on the line: hollow for the labelled value, filled for the crosshair. */
+function Dot({ left, top, filled = false }: { left: number; top: number; filled?: boolean }) {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card"
-      style={{ left: `${left}%`, top: `${top}%`, backgroundColor: YOU_COLOUR }}
+      className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 border bg-black"
+      style={{ left: `${left}%`, top: `${top}%`, borderColor: YOU_COLOUR, backgroundColor: filled ? YOU_COLOUR : undefined }}
     />
   );
 }
@@ -486,15 +507,15 @@ function Dot({ left, top }: { left: number; top: number }) {
 /** Shared time axis. The unit sits once in the gutter, so six labels fit at phone width. */
 function XAxis({ x }: { x: [number, number] }) {
   return (
-    <div aria-hidden className="grid grid-cols-[2.75rem_minmax(0,1fr)]">
-      <span className="pr-2 text-right text-[11px] text-muted-foreground">ms</span>
-      <div className="relative h-4">
+    <div aria-hidden className="grid grid-cols-[3rem_minmax(0,1fr)]">
+      <span className="pr-2.5 text-right font-mono text-[10px] text-muted-foreground">ms</span>
+      <div className="relative h-4 border-t border-(--line-strong) pt-1">
         {X_TICKS.filter((t) => t >= x[0] && t <= x[1]).map((t, i, all) => (
           <span
             key={t}
             className={cn(
-              "absolute text-[11px] whitespace-nowrap tabular-nums",
-              t === 0 ? "font-medium text-foreground" : "text-muted-foreground",
+              "absolute font-mono text-[10px] whitespace-nowrap tabular-nums",
+              t === 0 ? "text-foreground" : "text-muted-foreground",
               i === 0 ? "" : i === all.length - 1 ? "-translate-x-full" : "-translate-x-1/2",
             )}
             style={{ left: `${pct(t, x)}%` }}
@@ -510,23 +531,23 @@ function XAxis({ x }: { x: [number, number] }) {
 /** The same numbers as the chart, for anyone who can't use it. */
 function WristTable({ series }: { series: WristSeries }) {
   return (
-    <details className="group text-sm">
-      <summary className="w-fit cursor-pointer rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+    <details className="-my-2 text-sm">
+      <summary className={cn(look.label, "w-fit cursor-pointer py-3.5 text-muted-foreground hover:text-foreground")}>
         Show the numbers
       </summary>
-      <div className="mt-2 max-h-64 overflow-auto rounded-lg border">
-        <table className="w-full text-left text-xs tabular-nums">
+      <div className="mb-2 max-h-64 overflow-auto border">
+        <table className="w-full text-left font-mono text-xs tabular-nums">
           <caption className="sr-only">Forearm roll and turn rate around contact, measured by the wrist sensor</caption>
-          <thead className="sticky top-0 bg-card text-muted-foreground">
+          <thead className={cn(look.label, "sticky top-0 bg-black text-muted-foreground")}>
             <tr>
-              <th scope="col" className="px-3 py-1.5 font-medium">
+              <th scope="col" className="border-b px-3 py-2 font-normal">
                 Time from contact
               </th>
-              <th scope="col" className="px-3 py-1.5 font-medium">
+              <th scope="col" className="border-b px-3 py-2 font-normal">
                 Roll angle
               </th>
               {series.turnRate && (
-                <th scope="col" className="px-3 py-1.5 font-medium">
+                <th scope="col" className="border-b px-3 py-2 font-normal">
                   Turn rate
                 </th>
               )}
@@ -534,7 +555,7 @@ function WristTable({ series }: { series: WristSeries }) {
           </thead>
           <tbody className="divide-y">
             {series.roll.map((p) => (
-              <tr key={p.t} className={cn(p.t === 0 && "font-medium text-foreground")}>
+              <tr key={p.t} className={cn(p.t === 0 ? "text-foreground" : "text-(--soft)")}>
                 <th scope="row" className="px-3 py-1 font-normal">
                   {formatMs(p.t)}
                 </th>
