@@ -1237,7 +1237,12 @@ def main(argv: list[str] | None = None) -> int:
                 text, code = ask_one(args.folder, args.answer, args.redo)
                 print(text)
                 return code
-            ask(args.folder, redo=args.redo, all_questions=args.all)
+            try:
+                ask(args.folder, redo=args.redo, all_questions=args.all)
+            except EOFError:  # run from a chat or a script: no terminal to type into, nothing was changed
+                print("measure.pilot: no answer could be read (no terminal). In a chat use --next, then --answer VALUE "
+                      "(add --redo KEY to ask one again)", file=sys.stderr)
+                return 2
             return 0
         res = run_numbers(args.session, processed=args.processed, raw_dir=args.raw, report=args.report,
                           img_dir=args.img, mock=args.mock)

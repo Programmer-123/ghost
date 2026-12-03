@@ -33,6 +33,10 @@ CLOCK_SLACK_S away from anything the export recorded (a morning clip and an even
 could only match knocks there by chance, so that clip gets no watch file, and Take.watch_source says
 how far apart they were.
 
+When watch/ has files but none of them is a motion export, or is empty, Take.watch_source says so,
+so "no watch file" never hides a Sensor Logger export the code could not read (python -m
+wrist.watch_export on the file says why).
+
 Sensor Logger exports go in watch/ as they come, folder or .zip, under the names Sensor Logger gives them
 (2026-12-03_10-15-00.zip). An export counts when it has the Apple Watch's WristMotion.csv or a phone's
 Accelerometer.csv and Gyroscope.csv (a phone strapped to the forearm). With several exports (one per
@@ -357,12 +361,20 @@ def load_session(folder: str | Path) -> Session:
 
     if watch_dir.is_dir() and any(t.watch is None for t in takes):
         own = {t.watch.resolve() for t in takes if t.watch is not None}
-        exports = [p for p in sorted(watch_dir.iterdir())
-                   if not p.name.startswith(".") and p.resolve() not in own and _is_watch_export(p)]
+        entries = [p for p in sorted(watch_dir.iterdir()) if not p.name.startswith(".") and p.resolve() not in own]
+        exports = [p for p in entries if _is_watch_export(p)]
         if len(exports) == 1 and not own:
             _one_export(takes, exports[0])
         elif exports:
             _match_by_time(takes, exports)
+        else:
+            names = ", ".join(p.name for p in entries[:3]) + (", ..." if len(entries) > 3 else "")
+            why = ("none: watch/ is empty" if not entries and not own else
+                   "none: watch/ has no export for this clip" if not entries else
+                   f"none: nothing in watch/ is a motion export ({names}), check it with python -m wrist.watch_export")
+            for t in takes:
+                if t.watch is None:
+                    t.watch_source = why
 
     end, basis = _warmup_end(raw, folder.name)
     return Session(name=folder.name, folder=folder, geo=geo, raw=raw, takes=takes, player=player,
