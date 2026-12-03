@@ -253,3 +253,12 @@ Three more routes on the local service, for `/ghost` (through `app/api/[...path]
 - `GET /agent/hits`: the player's hits for the page's pickers: `hit_id`, `block` and `clean`, never a measurement and never a reference row.
 
 The show tool's front-wall panel also carries the reference's clean hits (`display.wall.reference`: their measured wall points, from the forehand side wall) when the reference tools are on.
+
+### The what-if slider (`model/whatif.py`)
+
+Two read-only routes for the slider beside the front wall on `/ghost` (through `app/api/[...path]`). They never log a prediction, never write the trial log and never change the fix finder's search or its pick.
+
+- `GET /whatif/options` (`?block=<name>` or `?hit_id=<id>&hit_id=<id>`, else the table's last block): the hits the slider works on and, for every fix, its column, the room left inside the player's own range, or why it can't be explored.
+- `POST /whatif` with `{"fix": "...", "share": 0.5}` (a share of that room, above 0 and at most 1) or `{"fix": "...", "size": 4.0}` (the column change), plus `"block"` or `"hit_ids"`: the hits' MEASURED mean wall point (MOCK on the MOCK table), the PREDICTED point after the fix, its range (10th, 50th and 90th percentile), the gain in cm with the same range, and `basis`: `learned`, or `RULES, not learned`, decided as the coach decides it (`model/agent.py`). The numbers come from the finder's own functions (`model/fix.py`, `coach/rules_fix.py`), so they equal what the finder computes for that fix at that size; `model/tests/test_whatif.py` checks it.
+
+Refusals come back as `{"detail": {"refused": true, "kind", "why"}}`: 403 for a blind or trial session, 404 for hits that aren't in the table, 422 for a fix with no room or a size outside the player's own range (nothing is extrapolated).
