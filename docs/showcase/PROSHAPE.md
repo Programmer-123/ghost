@@ -15,6 +15,7 @@ Rules this code keeps:
 
 - **Same ruler.** Pro clips go through the same MediaPipe model and settings, the same smooth curve for low frame rates, the same phase-mark rule and the same feature code as your swings. Contact is peak hand speed for everyone in a pro comparison, never the sound.
 - **Shape only.** No speed, timing or ball flight is ever taken from a pro clip. Each number has a frame-rate band, and a feature that is not shape-safe at a clip's real frame rate is left out (table below).
+- **Forehand or backhand, from the swing itself.** One racket hand per player from the clip list, and a classifier trained on this Mac reads the backswing and contact. A swing it is not sure about stays unknown and out of the template (section below).
 - **The shot actually played.** Pros hit every kind of shot in a match. Only swings known to be straight forehand drives go into the template: from the clip list, from the next ball in match play, or from your own labels. Everything else is measured and left out.
 - **Footage stays on your Mac.** Clips go to `data/raw/pro_clips/`, everything derived to `data/processed/pro_shape/`. Both are git-ignored. Only derived skeletons, numbers and source links are shown. Nothing rehosts, uploads or commits a clip. The review reel and kept sheet contain video frames: look at them on your Mac, then delete them.
 - **It informs, never decides.** The smallest fix still comes from your own hits. The coach may quote PRO SHAPE numbers to explain a fix, labelled SHAPE ONLY.
@@ -63,12 +64,13 @@ python -m proshape.court farag-momen-worlds-2021
 python -m proshape.run --skip-fetch
 ```
 
-4. Check it with your own eyes (next section), then label 50 swings:
+4. Check it with your own eyes (next section), then label about 150 swings forehand or backhand on the label page (10 to 15 minutes), and retrain the stroke classifier with them:
 
 ```
 python -m proshape.review farag-momen-worlds-2021
-python -m proshape.label --n 50
-python -m proshape.label --score
+python -m proshape.labelpage
+python -m proshape.labelpage --score
+python -m proshape.strokes --train
 ```
 
 5. Run step 3 again so your labels count, then compare one of your swings (optionally with men's or women's pros only):
@@ -85,17 +87,18 @@ Time: two-player pose ran at about 8 frames a second on 4 cloud CPUs. A 20-minut
 
 ## Check it yourself
 
-`python -m proshape.review <id>` writes `review/<id>_reel.mp4` (40 swings in time order, so you can follow the rallies) and `review/<id>_kept.png` (every swing that went into the template, at contact). In the reel, P1 is violet and P2 white, each hit gets a label (player, forehand or backhand, the shot the rule says was played, KEPT or why not), and a court map shows where the hitter stood and where the next ball was hit. What to check:
+`python -m proshape.review <id>` writes `review/<id>_reel.mp4` (40 swings in time order, so you can follow the rallies) and `review/<id>_kept.png` (every swing that went into the template, at contact); `--out review-strokes` writes them to another folder, to compare with an earlier reel. In the reel, P1 is violet and P2 white, each hit gets a label (player, L for a left-hander, forehand or backhand with how sure the classifier is, or STROKE ? when it is not sure enough to say, the shot the rule says was played, KEPT or why not), and a court map shows where the hitter stood and where the next ball was hit. What to check:
 
 1. P1 and P2 stay on the same person through each rally (a swap now and then is fine; constant swaps are not).
 2. A HIT label appears every time a player hits the ball, and never when nobody hits.
-3. The shot named at each hit matches what you see: straight drive, crosscourt, drop, boast or lob.
-4. KEPT appears only on forehand straight drives hit from behind the short line.
-5. The court map dots sit where the players' feet are.
-6. Replays, close-ups and crowd shots say NOT MAIN CAMERA and get no labels.
-7. In the kept sheet, every picture is a forehand at contact, not a backhand, a lob or a wrong person.
+3. FOREHAND or BACKHAND at each hit matches what you see (STROKE ? is allowed: the classifier was not sure).
+4. The shot named at each hit matches what you see: straight drive, crosscourt, drop, boast or lob.
+5. KEPT appears only on forehand straight drives hit from behind the short line.
+6. The court map dots sit where the players' feet are.
+7. Replays, close-ups and crowd shots say NOT MAIN CAMERA and get no labels.
+8. In the kept sheet, every picture is a forehand at contact, not a backhand, a lob or a wrong person.
 
-Then `python -m proshape.label --n 50` plays 50 forehands (60% that the rule called straight drives) with an orange box on the hitter and asks you which shot it was: s straight drive, c crosscourt, l lob, d straight drop, b boast or cross drop, v other, x can't tell, q stop. `--score` says how often you agreed with the rule on its straight drives. The bar is 80% on at least 20 of them; below it, `report.md` says the template is not trusted yet. Your labels also count as the shot played on the next run, and `--unknown` lets you label forehands from clips whose shots nobody knows (most of the slow-motion clips), which is how those clips get into the template.
+Then label strokes on the label page (`python -m proshape.labelpage`, next section but one). The older terminal tool for the shot played is still there: `python -m proshape.label --n 50` plays 50 forehands (60% that the rule called straight drives) with an orange box on the hitter and asks you which shot it was: s straight drive, c crosscourt, l lob, d straight drop, b boast or cross drop, v other, x can't tell, q stop. `--score` says how often you agreed with the rule on its straight drives. The bar is 80% on at least 20 of them; below it, `report.md` says the template is not trusted yet. Your labels also count as the shot played on the next run, and `--unknown` lets you label forehands from clips whose shots nobody knows (most of the slow-motion clips), which is how those clips get into the template.
 
 ## The shot actually played
 
@@ -113,6 +116,47 @@ Ghost coaches one shot, the straight forehand drive, so the template only uses t
 Unknown, and left out, when there is no next hit within 3 s, the next swing is by the same player (a hit was missed), the camera cut in between, a player is within 0.5 m of the middle line, or the opponent took the ball in mid-court. Only straight drives hit from behind the short line count from match play. The distances and the 1.9 s are first guesses from court geometry; the hand-label score is what tests them.
 
 Shots stay `unknown` for the 24 starter clips until you mark them or label their swings: they are mostly slow-motion montages without the next ball. `--intent any` builds the old every-forehand template, for comparison only.
+
+## Forehand or backhand
+
+The first version got this badly wrong, and aryan's review of the reels caught it (2 Dec 2026): backhands labelled FOREHAND all through, on every match. Two causes, both measured:
+
+- **The racket hand was guessed swing by swing**, as the faster wrist. In a backhand the free arm often moves faster, so it was taken for the racket arm.
+- **The rule read the wrist at contact** against the hip line. Seen from behind, a backhand is played side-on, so at contact the wrist sits on the "forehand" side of the hips.
+
+Measured against court-corner calls on the 8 matches between right-handers (a swing from a deep or front corner, within 2.1 m of a side wall, is a forehand on the racket side and a backhand on the other; swings from the middle get no call), the shipped labels agreed 38% of the time and called 7% of the backhand-corner swings backhands.
+
+What it does now:
+
+1. **One racket hand per player**, from `hand` in `clips.json`: `R`, `L`, `R+L` for a right-hander against a left-hander, or `auto` (one hand for the whole clip by a vote over its swings, flagged when the vote is close). Never per swing. Elhammamy v Aitken (Aitken plays left-handed) and Sobhy v El Hammamy (Amanda Sobhy plays left-handed, from public knowledge, not checked against the video) are `R+L`; the matches between right-handers and the named right-handed pros are `R`.
+2. **Who is hitting, in an `R+L` match** (`players.py`): the pose cannot tell a right-hander from a left-hander at broadcast size (the higher-wrist cue picked the right hand in 55 to 58% of swings), but shirts can. The torso colour of each tracked player is read twice a second (numbers only, never a frame) and split into two colours, and the label page asks you once which colour is the left-hander. Each swing then takes the hand of the shirt nearest in time on its own slot, within the same camera shot. Until you answer, those swings get no stroke.
+3. **The stroke from the swing itself** (`strokes.py`): the pose from 0.4 s before contact to 0.3 s after, in a frame where one direction is always the player's racket side (image right for a camera behind, image left for one in front, left-handers mirrored), hip-centred and in torso lengths. A gradient-boosting classifier, trained on this Mac, gives P(forehand). Without a trained model, a rule decides: the racket wrist's side of the hips 0.12 s before contact plus at contact. A call needs P(forehand) of 0.85 or more either way; the rest is `unknown` and stays out of the template.
+4. **Training data**, in order of trust: your labels of pro swings from the label page (weight 3), your own labelled swings (IMG_2115 forehands, IMG_2116 backhands and the shadow session from behind and in front, capped at a quarter of the pro weight so the model is not tuned to one player), and the court-corner calls (weight 1). `python -m proshape.strokes --train` writes `stroke_model.pkl` and `stroke_report.md`. Every number in the report is leave-one-out: each match, and each of your own sources, is predicted by a model trained without it.
+
+Results (3 Dec 2026), against court-corner calls on the 8 matches between right-handers:
+
+| | Corner swings | Called | Agree when called | Backhands called backhand | Forehands called forehand |
+|---|---|---|---|---|---|
+| Shipped labels (2 Dec) | 719 | 100% | 38% | 7% | 85% |
+| Side rule | 625 | 72% | 85% | 59% | 65% |
+| Classifier, each match predicted without it | 1,186 | 92% | 91% | 89% | 75% |
+
+The first two rows count swings that passed the quality checks; the classifier row counts every swing with a corner call, the flagged ones too, so it is the harder test. The classifier agrees 91 to 99% per match except Elsherbini v El Hammamy (66%, and 39% of its forehands), whose floor positions spread wider than the court (perhaps a zoom change after the corners were clicked), so its corner calls are probably off there too; without that match it calls 85% of the forehands forehand. On your own swings, each source predicted without it: forehands (IMG_2115) 99% right when called, backhands (IMG_2116) 91%, shadow swings from in front 100%. The shadow swings from behind are mostly left unknown (5 of 44 called), because the racket arm is rarely tracked from behind.
+
+Agreement with corner calls cannot tell a model that reads the stroke from one that reads where the player stands. On mid-court swings, which get no corner call, the classifier is just as sure (it calls 84% of them) and agrees with the side rule on 76% of those both call. Which of the two is right there is what your labels will show: that is what the label page is for.
+
+### The label page
+
+```
+python -m proshape.labelpage            # http://127.0.0.1:8765, about 150 swings, 10 to 15 minutes
+python -m proshape.labelpage --score
+```
+
+Each swing loops in slow motion, cropped around the hitter (orange box until contact), with the whole frame at contact beside it. Keys: f forehand, b backhand, x can't tell or not a swing; 1 to 8 an optional shot type (straight drive, crosscourt drive, drop, lob, boast, volley, kill, other); u undo; space pause; s speed. There is an optional comment box, a progress bar, and the current call is never shown. Half the queue is random, spread across the clips, and only those count towards the headline score; the other half is the swings the classifier is least sure about, which teach it most. For an `R+L` match it first asks which shirt is the left-hander.
+
+The page listens on 127.0.0.1 only. Frames are cut from the clips on this Mac as you go, held in memory, and never saved or sent. Labels go to `stroke_labels.jsonl`. Then retrain (`python -m proshape.strokes --train`) and run again (`python -m proshape.run --skip-fetch`). After training on your labels, quote the leave-one-out "label page" rows of `stroke_report.md`, not `--score`, which compares with calls that have then seen your labels.
+
+Not done yet: the shot type (straight drive, crosscourt, drop) still comes from the next ball (below); the page records your shot types so that rule can be measured first. The on-court tracking gate (only people whose feet map onto the court become players, so the tracker no longer locks onto the crowd after a cut) takes effect the next time pose runs.
 
 ## Match footage
 
@@ -150,7 +194,7 @@ python -m proshape.sensitivity ../data/processed/<a 240 fps swing>.json
 1. **`fetch.py`** fetches only the clips listed in `clips.json` (no search, no crawl). Video only, up to 1080p, highest frame rate first, H.264 preferred. Rows without times fetch the first 120 s. It keeps title, channel, licence and frame rate in `<id>.source.json` for credits.
 2. **`court.py`** (match rows) maps the floor and saves the main-camera reference.
 3. **`extract.py`** runs pose: one player with `pipeline.pose.extract_raw`, or both players, main camera only, with `pose2.py`. It counts frames that really differ (`video_check.py`), because re-uploads often repeat frames. Bands use distinct frames per real second.
-4. **`swings.py`** finds swings with the pipeline's own `find_swings`, for both wrists when the hand is `auto`, then for each swing: the smooth curve under 100 fps (`dense.py`), forehand or backhand, tracking quality, a check that tracking did not jump to the other player, a check that the face and body frame agree (catches left/right swaps from behind), a clear backswing and follow-through, and a slow-motion factor (from `clips.json`, or guessed and applied only when it is clearly 3× or more).
+4. **`swings.py`** finds swings with the pipeline's own `find_swings` on the racket wrist (with hand `auto`, on both wrists first, and one hand for the whole clip by a vote), then for each swing: the smooth curve under 100 fps (`dense.py`), forehand or backhand (`strokes.py`), tracking quality, a check that tracking did not jump to the other player, a check that the face and body frame agree (catches left/right swaps from behind), a clear backswing and follow-through, and a slow-motion factor (from `clips.json`, or guessed and applied only when it is clearly 3× or more).
 5. **`match.py`** and **`rally.py`** (match rows): floor positions, the shot played, replays.
 6. **`phases.py`** marks top (hand furthest from where it will be at contact), forward start (15% of the way from top to contact), contact (peak hand speed) and finish (hand furthest from contact within 0.4 s).
 7. **`shape.py`** measures 11 features at each mark in the body frame (hips, facing, torso length), after mirroring left-handers.
@@ -174,7 +218,8 @@ Men's and women's forehands differ, so the player chooses who to be compared wit
 - `pro_template.json` (all pros), `pro_template_men.json`, `pro_template_women.json`: `group`, `intent`, `phases.<phase>.pose` (33 joints, body coordinates: right, up, forward, in torso lengths), `phases.<phase>.features.<name>` (`median`, `p10`, `p90`, `n`, `measurable`, `basis`), `sources` (url, credit, channel, licence).
 - `swings.json`: every swing found, with its shot label and the reasons for each rejection.
 - `report.md`: the curation report, including the shot played per usable forehand, why shots stayed unknown, and the hand-label score. Read it before trusting the template.
-- `court/<id>.json`: the clicked court points. `labels.csv`, `label_score.json`: your labels and the score.
+- `court/<id>.json`: the clicked court points. `labels.csv`, `label_score.json`: your shot-played labels and the score.
+- `stroke_model.pkl`, `stroke_report.md`, `stroke_report.json`: the stroke classifier trained on this Mac and its leave-one-out report. `stroke_labels.jsonl`, `stroke_label_score.json`: your label-page labels and their score. `players.json`, `players/<id>.npz`: which shirt colour is the left-hander, and the shirt colours read from a mixed-hand match (numbers only, no frames). `own_sources.json`: where your own labelled swings are (pose files and contact times). None of these is ever committed.
 - `review/`: the reel and kept sheet (contain video frames; delete after checking).
 - `compare.json`, `compare.png`: with `--player`.
 
@@ -198,7 +243,7 @@ Add an object to `services/proshape/clips.json` (its fields are documented in `m
 
 ## Tested
 
-- `python -m pytest proshape -q`: 50 tests on synthetic swings and fake files (no clips, no network, no model), including the curve, the many-swings rule, the court map, every shot label, two synthetic players hitting alternately, replays, colour identity, the view gate, the label score and the men's/women's choice.
+- `python -m pytest proshape -q`: 82 tests on synthetic swings and fake files (no clips, no network, no trained model), including the curve, the many-swings rule, the court map, every shot label, two synthetic players hitting alternately, replays, colour identity, the view gate, the label score, the men's/women's choice, the stroke features (a left-hander reads exactly like the mirrored right-hander, a camera in front swaps image sides), the stroke rule and a fake model, the classifier's leave-one-out report, a right-hander against a left-hander with shirt colours, and the label page served on 127.0.0.1 with labels, undo and the score.
 - Two-player smoke test in the cloud on a real phone clip of one person, shown twice side by side 0.8 s apart with a fake 1 s cut: over 99% of main-camera frames tracked for both, no identity swaps, the cut excluded, then swings, shot labels (meaningless here: it is not squash), the report and the review reel all ran. It also showed the swing finder misses some of the second copy's swings, which would leave more shots unknown in a real match: check item 2 in the reel.
 - Single-player end to end on a 48 s, 30 fps phone clip (not a pro): pose, 32 candidate swings, 4 accepted after the quality checks, template, compare and drawing.
-- Not tested: fetching from YouTube (blocked from the cloud), any real pro clip, and the court map, main-camera gate and shot labels on real broadcast footage. The review reel and the 50-swing labels are how you test them.
+- Not tested: fetching from YouTube (blocked from the cloud), any real pro clip, and the court map, main-camera gate and shot labels on real broadcast footage. The review reel and your labels on the label page are how you test them.

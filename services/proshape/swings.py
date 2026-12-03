@@ -1,9 +1,13 @@
 """Find swings in a pro clip, decide forehand or backhand, and check each is usable.
 
 Candidates come from the player pipeline's own swing finder
-(pipeline.segment.find_swings), run for both wrists when the hand is unknown.
+(pipeline.segment.find_swings), run on the racket wrist. The racket hand is one per
+player: from the clip list, or, when the list says auto, one hand for the whole clip
+by a vote of the faster wrist over all its swings (never decided swing by swing: in a
+backhand the free arm often moves faster than the racket arm). A close vote leaves
+every swing out until the clip list says the hand.
 Then each swing gets:
-- shot: forehand when the racket hand is on the racket side of the hips at contact
+- shot: forehand, backhand or unknown, from the swing itself (strokes.py)
 - quality: share of frames with the racket arm tracked, arm visibility, and a
   check that the tracked person did not jump to the other player
 - slowdown: from the clip, or guessed from how long the swing takes (labelled
@@ -18,8 +22,8 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.segment import find_swings, torso_px, wrist_speed
-from proshape.joints import (L_EL, L_SH, L_WR, R_EL, R_SH, R_WR, body_axes, facing_consistency,
-                             hip_mid)
+from proshape import strokes
+from proshape.joints import L_EL, L_SH, L_WR, R_EL, R_SH, R_WR, facing_consistency
 from proshape.dense import DENSE_BELOW_FPS, DENSE_FPS, densify, nearest_index
 from proshape.phases import phase_frames, phase_marks
 from proshape.shape import measure
@@ -34,6 +38,7 @@ MIN_GUESS = 3.0            # only a clear slow-motion guess is applied; slow clu
 MIN_BACKSWING_S = 0.08     # top to contact, real seconds
 MIN_FOLLOW_S = 0.08        # contact to finish, real seconds
 MIN_FACING = 0.3           # face must point roughly the way the body frame says
+HAND_VOTE_MIN = 0.65       # share of swings whose faster wrist agrees, for an auto hand to count as clear
 
 
 def snap_slowdown(guess: float) -> tuple[float, bool]:
@@ -91,20 +96,30 @@ def _quality(raw: dict, track: Track, start: int, end: int, hand: str) -> dict:
             "ok": not reasons, "reasons": reasons}
 
 
-def shot_of(track: Track, contact: int) -> str:
-    right, _, _ = body_axes(track.world[contact:contact + 1])
-    lateral = float(np.dot(track.world[contact, R_WR] - hip_mid(track.world[contact]), right[0]))
-    return "forehand" if lateral > 0 else "backhand"
+def vote_hand(cands: list[dict]) -> tuple[str, str, bool]:
+    """One racket hand for a clip from swings found on both wrists: (hand, how, clear)."""
+    n_r = sum(c["hand"] == "R" for c in cands)
+    n = len(cands)
+    if not n:
+        return "R", "no swings to vote on", False
+    hand = "R" if n_r >= n - n_r else "L"
+    share = max(n_r, n - n_r) / n
+    return hand, f"vote: faster wrist {hand} in {max(n_r, n - n_r)} of {n} swings", share >= HAND_VOTE_MIN
 
 
 def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = None,
-            fps_unique: float | None = None, clip_id: str = "clip") -> dict:
-    """All swings in one clip, each with shot, quality, marks and shape features."""
+            fps_unique: float | None = None, clip_id: str = "clip", view: str = "behind",
+            model: dict | None = None) -> dict:
+    """All swings in one clip, each with shot, quality, marks and shape features. hand is the player's racket hand,
+    or auto for one hand per clip by vote. view is where the camera stands (behind or front; anything else is read
+    as behind). model is a trained stroke classifier (strokes.load_model), else the side rule decides."""
     fps = float(raw["fps"])
-    hands = ["R", "L"] if hand == "auto" else [hand]
     guessed = slowdown is None
     use = 1.0 if guessed else float(slowdown)
-    cands = _candidates(raw, use, hands)
+    hand_from, hand_clear = "clip list", True
+    if hand == "auto":
+        hand, hand_from, hand_clear = vote_hand(_candidates(raw, use, ["R", "L"]))
+    cands = _candidates(raw, use, [hand])
     note = ""
     if guessed and cands:
         guesses = []
@@ -125,7 +140,7 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
             use = 1.0
         else:
             note = f"slowdown {use:g}x guessed from swing duration" + ("" if snapped else " (not a common factor)")
-            cands = _candidates(raw, use, hands)
+            cands = _candidates(raw, use, [hand])
     unique_ratio = (fps_unique / fps) if fps_unique else 1.0
     swings = []
     for k, c in enumerate(cands):
@@ -135,7 +150,7 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
         pre, post = int(PRE_S * fps * use), int(POST_S * fps * use)
         start, end = max(0, c["peak"] - pre), min(len(tr), c["peak"] + post)
         w = tr.window(start, end)
-        rec = {"id": f"{clip_id}-s{k + 1}", "clip": clip_id, "hand": c["hand"],
+        rec = {"id": f"{clip_id}-s{k + 1}", "clip": clip_id, "hand": c["hand"], "hand_from": hand_from,
                "peak_frame": int(c["peak"]), "t_clip": float(raw["t"][c["peak"]]),
                "fps_real": fps_band, "slowdown": use, "slowdown_note": note,
                "quality": _quality(raw, w, start, end, c["hand"])}
@@ -156,9 +171,13 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
             swings.append(rec)
             continue
         rec["marks"] = marks
-        rec["shot"] = shot_of(w, marks["contact"])
+        rec.update(strokes.call(strokes.features(raw["img"], raw["world"], np.asarray(raw["t"]) / use, c["peak"],
+                                                 c["hand"], "front" if view == "front" else "behind",
+                                                 raw.get("vis")), model))
         rec["features"] = measure(w.world, phase_frames(marks), fps_band, sens)
         reasons = list(rec["quality"]["reasons"])
+        if not hand_clear:
+            reasons.append(f"racket hand unclear ({hand_from}): set hand in clips.json")
         if not marks["ordered"]:
             reasons.append("phase marks out of order")
         if marks["top_to_contact_s"] < MIN_BACKSWING_S:
@@ -172,4 +191,5 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
         rec["_track"] = w
         swings.append(rec)
     return {"clip": clip_id, "fps_file": fps, "fps_unique": fps * unique_ratio,
-            "slowdown": use, "slowdown_guessed": guessed, "note": note, "swings": swings}
+            "slowdown": use, "slowdown_guessed": guessed, "note": note, "swings": swings,
+            "hand": hand, "hand_from": hand_from, "hand_clear": hand_clear}
