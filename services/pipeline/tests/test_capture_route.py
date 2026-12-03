@@ -1,7 +1,9 @@
 """PUT /capture and the reliability log, on a tiny synthetic session.
 
 Every recording here is MOCK: synthetic sound (acoustic.synth), a grey test video made by ffmpeg, made-up
-sidecars and a made-up pose. Every path is a temp folder: nothing reaches data/ or the real log.
+sidecars and a made-up pose. Every path is a temp folder: nothing reaches data/ or the real log. The grey video
+has no ball, so a test that needs each hit's wall point stands in for it (with_wall_points), the way a hand
+click on /ghost/fix would fill it.
 """
 
 from __future__ import annotations
@@ -112,13 +114,27 @@ def log_lines(env) -> list[dict]:
     return [json.loads(line) for line in env["log"].read_text().splitlines()]
 
 
-def send_both(env, app: str = "GhostCapture"):
+def send_both(env, app: str = "GhostCapture", **params):
     r = put(env, f"{STEM}.json", json.dumps(sidecar(env["duration"], app)).encode())
     assert r.status_code == 201, r.text
-    return put(env, f"{STEM}.mov", env["clip"].read_bytes())
+    return put(env, f"{STEM}.mov", env["clip"].read_bytes(), **params)
 
 
-def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env):
+def with_wall_points(monkeypatch):
+    """Give every hit a wall point after measuring, as a hand click would (src_wall_point "hand")."""
+    real = capture_route._measure
+
+    def measured(folder, clip, times):
+        rows, summary = real(folder, clip, times)
+        for row in rows:
+            row.update(wall_x_m=4.2, wall_y_m=1.1, wall_unc_m=0.03, miss_m=0.2, src_wall_point="hand")
+        return rows, summary
+
+    monkeypatch.setattr(capture_route, "_measure", measured)
+
+
+def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env, monkeypatch):
+    with_wall_points(monkeypatch)
     r = put(env, f"{STEM}.json", json.dumps(sidecar(env["duration"])).encode())
     assert r.status_code == 201 and r.json()["session"] == SESSION
     assert "problems" in r.json() and log_lines(env) == []  # a sidecar alone is not a clip: no line yet
@@ -140,8 +156,20 @@ def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env):
     assert (env["folder"] / "phone" / f"{STEM}.mov").read_bytes() == env["clip"].read_bytes()
     saved = json.loads((env["out"] / SESSION / "live" / f"{STEM}.json").read_text())
     assert saved["rows"] == body["rows"] and body["saved"].endswith(f"live/{STEM}.json")
+    # No count of hits played: complete as far as the route can tell, and it says C6 waits for one.
+    assert body["played"] is None and body["played_source"] is None and body["played_checked"] is False
+    assert body["rows_match_played"] is None and body["block"] == "B01"
+    assert any(w.startswith("hits played not given: C6 counts this clip only once session.yaml has played:")
+               for w in body["warnings"])
+    cover = body["coverage"]
+    assert cover["rows"] == cover["rows_complete"] == N_HITS and cover["watch_required"] is False
+    assert cover["missing"] == {"contact": 0, "wall": 0, "body": 0} and cover["missing_hits"] == {}
+    assert [h["missing"] for h in cover["per_hit"]] == [[]] * N_HITS
     [line] = log_lines(env)
-    assert line["complete"] is True and line["real"] is True and line["not_real"] == []
+    assert line["schema"] == "ghost-reliability/2" and line["block"] == "B01"
+    assert line["complete"] is True and line["numbers_complete"] is True and line["real"] is True
+    assert line["not_real"] == [] and line["played"] is None and line["played_checked"] is False
+    assert line["coverage"]["rows_complete"] == N_HITS and "per_hit" not in line["coverage"]  # the log stays small
     assert line["session"] == SESSION and line["clip"] == f"{STEM}.mov" and line["hits"] == N_HITS
     assert line["stages"]["pose"] is not None and line["sidecar_app"] == "GhostCapture"
     assert not list((env["folder"] / "phone").glob(".*part*"))  # no temporary file left behind
@@ -163,7 +191,8 @@ def test_a_clip_without_its_sidecar_is_kept_but_not_measured(env):
     assert line["real"] is True  # GhostCapture named it, so its failure counts against C6
 
 
-def test_a_sidecar_from_another_app_is_measured_but_never_counted_as_real(env):
+def test_a_sidecar_from_another_app_is_measured_but_never_counted_as_real(env, monkeypatch):
+    with_wall_points(monkeypatch)
     r = send_both(env, app="hand-written for a test")
     assert r.status_code == 201
     [line] = log_lines(env)
@@ -183,6 +212,132 @@ def test_a_failed_pose_is_the_stage_that_failed_and_the_rows_still_come_back(env
     assert body["hits"] == N_HITS and body["detail"].startswith("pose: ")
     [line] = log_lines(env)
     assert line["stage_failed"] == "pose" and line["hits"] == N_HITS and line["real"] is True
+
+
+# ---- a complete clip: every hit's numbers, and hits played -----------------------------------------------
+
+def test_with_the_wall_point_off_no_clip_is_complete_and_the_reply_says_so(env):
+    r = send_both(env)  # session.yaml has no wall_points: the video wall point is off
+    assert r.status_code == 422
+    body = r.json()
+    assert body["complete"] is False and body["stage_failed"] == "wall" and body["hits"] == N_HITS
+    assert body["reason"].startswith("wall point off for this session: switch on wall_points: auto in session.yaml "
+                                     "after the pilot check")
+    assert body["reason"].endswith(f"{N_HITS} of {N_HITS} hits have no wall point")
+    assert body["coverage"]["wall_points"] == "off" and body["coverage"]["missing_hits"] == {"wall": [1, 2, 3]}
+    assert [h["missing"] for h in body["coverage"]["per_hit"]] == [["wall"]] * N_HITS
+    assert "wall_x_m" in body["coverage"]["per_hit"][0]["columns"]
+    [line] = log_lines(env)
+    assert line["stage_failed"] == "wall" and line["numbers_complete"] is False and line["real"] is True
+    assert line["reason"].split(":", 1)[0] == "wall point off for this session"  # the countable words
+    assert line["coverage"]["missing"] == {"contact": 0, "wall": N_HITS, "body": 0}
+
+
+def test_with_the_wall_point_on_a_hit_without_one_fails_at_wall(env):
+    (env["folder"] / "session.yaml").write_text(SESSION_YAML + "wall_points: auto\n")
+    body = send_both(env).json()  # a grey video: no ball on the wall to find
+    assert body["stage_failed"] == "wall" and body["coverage"]["wall_points"] == "auto"
+    assert body["reason"].startswith("wall numbers missing: 3 of 3 hits (hits 1, 2, 3)")
+
+
+def test_hits_played_from_the_upload_is_checked_against_the_rows(env, monkeypatch):
+    with_wall_points(monkeypatch)
+    r = send_both(env, played=N_HITS)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["complete"] is True and body["played"] == N_HITS and body["played_source"] == "upload"
+    assert body["played_checked"] is True and body["rows_match_played"] is True
+    assert not any(w.startswith("hits played not given") for w in body["warnings"])
+    [line] = log_lines(env)
+    assert (line["played"], line["played_source"], line["rows_match_played"]) == (N_HITS, "upload", True)
+    assert line["complete"] is True and line["played_checked"] is True
+
+
+def test_a_row_count_that_does_not_match_hits_played_fails_at_hits(env, monkeypatch):
+    with_wall_points(monkeypatch)
+    r = send_both(env, played=N_HITS + 1)
+    assert r.status_code == 422
+    body = r.json()
+    assert body["stage_failed"] == "hits" and body["rows_match_played"] is False
+    assert body["reason"] == f"hit count does not match hits played: {N_HITS} rows, {N_HITS + 1} played"
+    [line] = log_lines(env)
+    assert line["complete"] is False and line["numbers_complete"] is True  # only the count failed
+    assert line["rows_match_played"] is False and line["played"] == N_HITS + 1
+
+
+def test_hits_played_from_session_yaml_is_matched_like_feeds(env, monkeypatch):
+    with_wall_points(monkeypatch)
+    (env["folder"] / "session.yaml").write_text(SESSION_YAML + "played:\n  b01: 3\n  B02: 9\n")  # the block, any case
+    body = send_both(env).json()
+    assert body["complete"] is True and body["played"] == N_HITS and body["played_source"] == "session.yaml"
+    assert body["rows_match_played"] is True
+    [line] = log_lines(env)
+    assert line["played_source"] == "session.yaml" and line["block"] == "B01"
+
+
+def test_the_uploads_count_wins_over_session_yaml_and_a_clip_name_matches(env, monkeypatch):
+    with_wall_points(monkeypatch)
+    (env["folder"] / "session.yaml").write_text(SESSION_YAML + f"played:\n  {STEM}.mov: 2\n")
+    body = send_both(env).json()
+    assert body["stage_failed"] == "hits" and body["played"] == 2 and body["played_source"] == "session.yaml"
+    phone = env["folder"] / "phone"
+    for f in phone.iterdir():
+        f.unlink()
+    body = send_both(env, played=N_HITS).json()
+    assert body["complete"] is True and body["played_source"] == "upload"
+
+
+def test_a_bad_played_value_in_session_yaml_is_a_warning_not_a_count(env, monkeypatch):
+    with_wall_points(monkeypatch)
+    (env["folder"] / "session.yaml").write_text(SESSION_YAML + "played:\n  B01: lots\n")
+    body = send_both(env).json()
+    assert body["played"] is None and body["complete"] is True and body["played_checked"] is False
+    assert any("played for B01 must be a whole number of hits from 1 to 500" in w for w in body["warnings"])
+
+
+def test_a_bad_played_value_on_the_upload_is_refused_before_the_clip_is_taken(env):
+    for bad in ("0", "501", "three", "2.5", "-3", ""):
+        r = put(env, f"{STEM}.mov", env["clip"].read_bytes(), played=bad)
+        assert r.status_code == 422, bad
+        assert r.json()["stage_failed"] == "upload"
+        assert r.json()["detail"].startswith("played must be a whole number of hits from 1 to 500")
+    assert not (env["folder"] / "phone" / f"{STEM}.mov").exists() and env["pose_calls"] == []
+    lines = log_lines(env)
+    assert len(lines) == 6 and all(l["stage_failed"] == "upload" for l in lines)
+    data = json.dumps(sidecar(env["duration"])).encode()
+    assert put(env, f"{STEM}.json", data, played="three").status_code == 201  # only the clip's PUT reads it
+
+
+def test_a_body_number_missing_at_one_hit_fails_at_pose(env, monkeypatch):
+    """Hit 2's elbow is hidden (low visibility): pose found the body, but not every number the coach needs.
+    Hit 3's backswing top came before the posed second: an empty shoulder turn body.py flags on purpose,
+    which is not missing."""
+    from physics.skeleton import R_EL
+
+    with_wall_points(monkeypatch)
+
+    def pose(path, plans, times):
+        out = []
+        for k, (p, tc) in enumerate(zip(plans, env["contacts"])):
+            world = skeleton(times[p], tc - env["t2"], top_s=1.6 if k == 2 else 0.6)[0]
+            vis = np.full((p.size, 33), 0.95)
+            if k == 1:
+                vis[:, R_EL] = 0.1
+            out.append(Pose(p, times[p], world, vis))
+        return out
+
+    monkeypatch.setattr(capture_route, "POSE_FN", pose)
+    r = send_both(env, played=N_HITS)
+    body = r.json()
+    assert r.status_code == 422 and body["stage_failed"] == "pose", body["reason"]
+    assert body["reason"].startswith("body numbers missing: 1 of 3 hits (hit 2)")
+    assert "elbow not seen at contact" in body["reason"]
+    rows = body["rows"]
+    assert rows[1]["elbow_deg"] is None and rows[2]["shoulder_turn_deg"] is None
+    assert "backswing top not in the posed second" in rows[2]["flags"]
+    assert body["coverage"]["missing_hits"] == {"body": [2]}
+    per_hit = body["coverage"]["per_hit"]
+    assert per_hit[1]["columns"] == ["elbow_deg"] and per_hit[2]["missing"] == []
 
 
 def test_the_token_is_required_and_a_refusal_is_logged_but_not_real(env, monkeypatch):
@@ -260,6 +415,40 @@ def test_judge_names_the_first_stage_that_failed():
     assert judge({}, 2, False)[0] == "pose"
 
 
+def test_judge_checks_each_hits_numbers_then_hits_played_last():
+    from measure.coverage import clip_coverage
+
+    full = {"t_contact_s": 1.0, "contact_frame": 240, "src_contact": "auto", "t_wall_s": 1.1, "wall_x_m": 4.0,
+            "wall_y_m": 1.0, "src_wall_time": "auto", "src_wall_point": "hand", "elbow_deg": 150.0,
+            "shoulder_turn_deg": 70.0, "stance_deg": 30.0, "hand_vs_front_foot_m": 0.1, "hand_speed_mps": 15.0,
+            "contact_height_m": 0.9, "forearm_roll_deg": 5.0, "roll_rate_dps": 300.0, "heading_change_deg": 60.0,
+            "peak_rot_dps": 1500.0, "sync_unc_ms": 2.0, "hit_no": 1}
+    ok = {"body": {"hits": 2, "measured": 2, "problem": None}}
+
+    def cover(rows, watch=False, wall="auto"):
+        return clip_coverage(rows, watch_required=watch, wall_points=wall)
+
+    rows = [dict(full), dict(full, hit_no=2)]
+    assert judge(ok, 2, True, cover=cover(rows, True), played=2) == (None, None)
+    assert judge(ok, 2, False, cover=cover(rows), played=3) == (
+        "hits", "hit count does not match hits played: 2 rows, 3 played")
+    assert judge(ok, 2, False, cover=cover(rows)) == (None, None)  # no count: complete as far as it can tell
+    no_contact = [dict(full, contact_frame=None, flags="contact outside the video"), dict(full, hit_no=2)]
+    stage, reason = judge(ok, 2, False, cover=cover(no_contact), played=3)
+    assert stage == "frames" and reason.startswith("contact numbers missing: 1 of 2 hits (hit 1)")
+    no_watch = [dict(full, forearm_roll_deg=None, flags="no calibration pose"), dict(full, hit_no=2)]
+    assert judge(ok, 2, False, cover=cover(no_watch)) == (None, None)  # no watch: entry, no watch numbers needed
+    stage, reason = judge(ok, 2, True, cover=cover(no_watch, True))
+    assert stage == "watch" and reason == "watch numbers missing: 1 of 2 hits (hit 1) (no calibration pose)"
+    # In the order a clip meets them: contact, wall, watch, body.
+    both = [dict(full, wall_x_m=None, src_wall_point="failed", elbow_deg=None)] * 2
+    assert judge(ok, 2, False, cover=cover(both, wall="off"))[0] == "wall"
+    assert judge(ok, 2, False, cover=cover([dict(full, elbow_deg=None)] * 2))[0] == "pose"
+    # The clip-wide checks still come first.
+    assert judge({"body": {"hits": 2, "measured": 1}}, 2, False, cover=cover(both))[0] == "pose"
+    assert judge({"watch_problem": "no watch file", "body": ok["body"]}, 2, True, cover=cover(both))[0] == "watch"
+
+
 def test_seconds_since_the_phone_stopped_recording():
     sc = sidecar(10.0)
     assert since_stop_s(sc, START_MS / 1000 + 10.0 + 42.5) == pytest.approx(42.5)
@@ -269,6 +458,15 @@ def test_seconds_since_the_phone_stopped_recording():
 def test_a_log_line_is_one_line_with_a_known_stage(tmp_path):
     with pytest.raises(ValueError):
         reliability.line(clip="a.mov", session="s", stage_failed="somewhere", reason="x")
+    with pytest.raises(ValueError):
+        reliability.line(clip="a.mov", session="s", played=2.5)
+    with pytest.raises(ValueError):
+        reliability.line(clip="a.mov", session="s", played=3, played_source="a guess")
+    assert reliability.STAGES.index("hits") < reliability.STAGES.index("wall") < reliability.STAGES.index("watch")
+    late = reliability.line(clip="a.mov", session="s", stage_failed="hits", reason="hit count does not match hits "
+                            "played: 3 rows, 4 played", played=4, played_source="upload", rows_match_played=False,
+                            numbers_complete=True)
+    assert late["complete"] is False and late["numbers_complete"] is True and late["played_checked"] is True
     with pytest.raises(ValueError):
         reliability.line(clip="a.mov", session="s", stage_failed="pose")  # no reason
     ok = reliability.line(clip="a.mov", session="s", sidecar_app="GhostCapture", stages={"pose": 1.23456})
