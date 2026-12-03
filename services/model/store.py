@@ -5,11 +5,20 @@ the held-out result that tested it to data/processed/models/<player>.json (git-i
 JSON (no pickle): the training features, the outcomes and the GP's settings, so loading it runs no code.
 
 The decision is made at run time, from the held-out numbers in the file, every time the coach asks
-(decide). It is never written down as a yes or no, and never hard-coded. The learned fix finder replaces
-"RULES, not learned" only when, on held-out rows (the held-out day when there is one, else held-out
-blocks), the GP beats predict-the-average on both wall outcomes, the two numbers the miss distance is made
-of, and the 1,000-shuffle test puts each real score below 5% of the shuffled ones. Measured gains only:
-beating the average by luck is not enough.
+(decide). It is never written down as a yes or no, and never hard-coded. The gate, fixed on 3 Dec 2026
+before any counted data (docs/showcase/TRIAL_RULES.md):
+
+- It reads only unseen real swings: held-out rows labelled MEASURED (real clean drives, not MOCK, not a
+  dry run) and none of them among the rows the stored model was fitted on. Leave one block out refits the
+  stored model on every block it held out, so it never opens the gate; the held-out day does (train on one
+  session, test on another, model_report.py --test).
+- Wall height and wall sideways are tested separately. Each passes only when the GP's held-out MAE is
+  below predict-the-average's and the 1,000-shuffle test puts it below ALPHA (0.025, the 5% bar shared
+  between the two outcomes).
+- Both must pass for the learned fix finder, because the miss distance on the front wall is made of both.
+  Otherwise the coach stays "RULES, not learned". Each outcome's verdict is reported on its own (verdicts).
+
+Ball speed never opens the gate. Measured gains only: beating the average by luck is not enough.
 """
 
 from __future__ import annotations
@@ -32,7 +41,9 @@ from model.learners import GP, FittedGP
 MODELS_DIR = REPO_ROOT / "data" / "processed" / "models"
 FORMAT = 1
 FIX_OUTCOMES = ("wall_y_m", "wall_x_m")  # the miss distance on the front wall is made of these two
-ALPHA = 0.05  # the shuffle test's bar
+ALPHA = 0.025  # each wall outcome's shuffle-test bar: the 5% bar shared between the two (fixed 3 Dec 2026)
+REAL = "MEASURED"  # the only held-out label the gate reads: real clean drives
+OUTCOME_WORDS = {"wall_y_m": "wall height", "wall_x_m": "wall sideways"}
 
 
 class ModelStoreError(ValueError):
@@ -72,9 +83,15 @@ class StoredModel:
                    medians={k: float(v) for k, v in d.get("medians", {}).items()})
 
 
-def held_out_summary(evaluation: dict[str, Any]) -> dict[str, Any]:
-    """What decide() reads: the test's name and, per outcome, the GP's and the average's held-out MAE, the
-    GP's R squared and coverage, and its shuffle-test p value."""
+def row_key(row: dict[str, Any]) -> tuple[str, str]:
+    """A hit's identity across sessions: (session, hit_id)."""
+    return str(row.get("session")), str(row.get("hit_id"))
+
+
+def held_out_summary(evaluation: dict[str, Any], training: Dataset | None = None) -> dict[str, Any]:
+    """What decide() reads: the test's name and label and, per outcome, the GP's and the average's held-out
+    MAE, the GP's R squared and coverage, and its shuffle-test p value. Given the stored model's training
+    rows, it also counts how many held-out rows are among them (seen_in_training; the gate needs 0)."""
     table, shuffle = evaluation["table"], (evaluation.get("shuffle") or {}).get(LEARNED, {})
     out: dict[str, Any] = {"test": evaluation["test"], "label": evaluation["label"], "rows": evaluation["rows"],
                            "outcomes": {}}
@@ -83,29 +100,73 @@ def held_out_summary(evaluation: dict[str, Any]) -> dict[str, Any]:
         out["outcomes"][c] = {"mae": s["mae"], "average_mae": a["mae"], "r2": s["r2"], "coverage": s["coverage"],
                               "n": s["n"], "p": (shuffle.get(c) or {}).get("p"),
                               "shuffles": (shuffle.get(c) or {}).get("shuffles")}
+    held = evaluation.get("_held_out_rows")
+    if training is not None and held is not None:
+        trained = {row_key(r) for r in training.rows}
+        out["held_out_rows"] = len(held)
+        out["seen_in_training"] = sum(row_key(r) in trained for r in held)
+    return out
+
+
+def unseen_real(held_out: dict[str, Any]) -> tuple[bool, str]:
+    """(may the gate read these held-out rows?, why). Only unseen real swings: MEASURED rows the stored
+    model was never fitted on."""
+    test = held_out.get("test", "held-out rows")
+    if held_out.get("label") != REAL:
+        return False, f"its held-out rows are labelled {held_out.get('label')!r}, not {REAL} real swings ({test})"
+    seen = held_out.get("seen_in_training")
+    if seen is None:
+        return False, (f"the stored result does not show that its held-out rows are swings the model never "
+                       f"trained on ({test}): run the model report again")
+    if seen:
+        return False, (f"{seen} of its {held_out.get('held_out_rows')} held-out rows are among its own training "
+                       f"rows ({test}), so they are not unseen: the gate needs a test on a session the model "
+                       "never trained on (model_report.py --test)")
+    return True, f"{held_out.get('held_out_rows')} held-out rows, none of them in its training rows ({test})"
+
+
+def verdicts(held_out: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Each wall outcome's own verdict: {outcome: {"passes": bool, "why": str}}. An outcome passes when the
+    GP's held-out MAE is below predict-the-average's and its shuffle p is below ALPHA."""
+    outcomes = (held_out or {}).get("outcomes") or {}
+    out: dict[str, dict[str, Any]] = {}
+    for c in FIX_OUTCOMES:
+        name, o = OUTCOME_WORDS[c], outcomes.get(c)
+        if o is None or o.get("mae") is None or o.get("average_mae") is None:
+            out[c] = {"passes": False, "why": f"{name} fails: no held-out score"}
+        elif not o["mae"] < o["average_mae"]:
+            out[c] = {"passes": False, "why": (f"{name} fails: does not beat predict-the-average (held-out MAE "
+                                               f"{o['mae']:.3f} m against {o['average_mae']:.3f} m)")}
+        elif o.get("p") is None or not o["p"] < ALPHA:
+            p = "none" if o.get("p") is None else f"{o['p']:.4g}"
+            out[c] = {"passes": False,
+                      "why": f"{name} fails: the shuffle test does not back it (p {p}, not below {ALPHA:g})"}
+        else:
+            out[c] = {"passes": True, "why": (f"{name} passes (held-out MAE {o['mae']:.3f} m against "
+                                              f"{o['average_mae']:.3f} m, shuffle p {o['p']:.4g} < {ALPHA:g})")}
     return out
 
 
 def decide(held_out: dict[str, Any] | None) -> tuple[bool, str]:
-    """(learned?, why) from a stored held-out result. Learned only when the GP beats the average on both wall
-    outcomes on held-out rows and each beats the shuffles (p below ALPHA)."""
+    """(learned?, why) from a stored held-out result. Learned only on unseen real swings, and only when wall
+    height and wall sideways each pass on their own (verdicts): the miss distance needs both."""
     if not held_out or not held_out.get("outcomes"):
         return False, "no held-out result stored"
+    ok, why = unseen_real(held_out)
+    if not ok:
+        return False, why
     test = held_out.get("test", "held-out rows")
-    for c in FIX_OUTCOMES:
-        o = held_out["outcomes"].get(c)
-        if o is None or o.get("mae") is None or o.get("average_mae") is None:
-            return False, f"no held-out score for {c} ({test})"
-        if not o["mae"] < o["average_mae"]:
-            return False, (f"does not beat predict-the-average on {c} ({test}): held-out MAE {o['mae']:.3f} against "
-                           f"{o['average_mae']:.3f}")
-        if o.get("p") is None or not o["p"] < ALPHA:
-            return False, f"the shuffle test does not back {c} ({test}): p {o.get('p')}"
-    return True, f"beats predict-the-average on wall height and wall sideways ({test}), each with shuffle p < {ALPHA}"
+    each = verdicts(held_out)
+    if all(v["passes"] for v in each.values()):
+        return True, (f"wall height passes and wall sideways passes: each beats predict-the-average with shuffle "
+                      f"p < {ALPHA:g}, on swings it never trained on ({test})")
+    return False, ("; ".join(v["why"] for v in each.values()) +
+                   f". Both must pass, because the miss distance is made of both ({test})")
 
 
 def build(ds: Dataset, evaluation: dict[str, Any], player: str, clock=None) -> StoredModel:
-    """The GP fitted on every row of ds (the training rows of the test in `evaluation`), with that test's result."""
+    """The GP fitted on every row of ds (the training rows of the test in `evaluation`), with that test's result
+    and how many of its held-out rows are in ds (the gate opens only when none are)."""
     gp = GP()
     gps = {c: gp.fit(ds.X, ds.y(c)) for c in ds.outcomes}
     lo, hi = OWN_RANGE_PCT
@@ -115,7 +176,7 @@ def build(ds: Dataset, evaluation: dict[str, Any], player: str, clock=None) -> S
     now = (clock or (lambda: datetime.now(timezone.utc)))()
     return StoredModel(player=player, sessions=tuple(ds.sessions), label=ds.label,
                        built=now.isoformat(timespec="seconds"), features=ds.features, outcomes=ds.outcomes, gps=gps,
-                       own_ranges=own, held_out=held_out_summary(evaluation), rows=ds.n, medians=med)
+                       own_ranges=own, held_out=held_out_summary(evaluation, ds), rows=ds.n, medians=med)
 
 
 def path_for(player: str, models_dir: Path | None = None) -> Path:
@@ -145,5 +206,5 @@ def load(player: str, models_dir: Path | None = None) -> StoredModel | None:
         raise ModelStoreError(f"{path} can't be read: {exc}") from exc
 
 
-__all__ = ["ALPHA", "FIX_OUTCOMES", "MODELS_DIR", "ModelStoreError", "StoredModel", "build", "decide",
-           "held_out_summary", "load", "path_for", "save"]
+__all__ = ["ALPHA", "FIX_OUTCOMES", "MODELS_DIR", "OUTCOME_WORDS", "REAL", "ModelStoreError", "StoredModel", "build",
+           "decide", "held_out_summary", "load", "path_for", "row_key", "save", "unseen_real", "verdicts"]

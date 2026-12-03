@@ -10,7 +10,7 @@ import pytest
 
 from model import store, synthetic
 from model.data import FEATURES, OUTCOMES, ModelDataError, dataset, present_features
-from model.evaluate import LEARNED, combine, evaluate, lobo, shuffle_test
+from model.evaluate import LEARNED, combine, evaluate, held_out_predictions, lobo, shuffle_test
 from model.learners import GP, Ridge
 
 MODELS = ("average", "ridge", "gp", "grey box")
@@ -136,21 +136,81 @@ def test_ridge_recovers_the_written_speed_rule(ds) -> None:
     assert per_unit == pytest.approx(synthetic.SPEED_PER_HAND, rel=0.1)
 
 
-@pytest.mark.parametrize("held,ok,phrase", [
-    (None, False, "no held-out result"),
-    ({"test": "t", "outcomes": {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01}}}, False, "no held-out score for wall_x_m"),
-    ({"test": "t", "outcomes": {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01},
-                                "wall_x_m": {"mae": 2, "average_mae": 2, "p": 0.01}}}, False, "does not beat"),
-    ({"test": "t", "outcomes": {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01},
-                                "wall_x_m": {"mae": 1, "average_mae": 2, "p": 0.05}}}, False, "shuffle test does not back"),
-    ({"test": "t", "outcomes": {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01},
-                                "wall_x_m": {"mae": 1, "average_mae": 2, "p": None}}}, False, "shuffle test does not back"),
-    ({"test": "t", "outcomes": {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01},
-                                "wall_x_m": {"mae": 1, "average_mae": 2, "p": 0.04}}}, True, "beats predict-the-average"),
+def held(y: dict | None = None, x: dict | None = None, **top) -> dict:
+    """A stored held-out result on unseen real swings, with these wall height (y) and sideways (x) scores."""
+    outcomes = {"wall_y_m": {"mae": 1, "average_mae": 2, "p": 0.01}, "wall_x_m": {"mae": 1, "average_mae": 2, "p": 0.01}}
+    for c, o in (("wall_y_m", y), ("wall_x_m", x)):
+        if o == {}:
+            del outcomes[c]
+        elif o:
+            outcomes[c].update(o)
+    return {"test": "t", "label": "MEASURED", "held_out_rows": 10, "seen_in_training": 0, "outcomes": outcomes,
+            **top}
+
+
+@pytest.mark.parametrize("result,ok,phrases", [
+    (None, False, ["no held-out result"]),
+    (held(), True, ["wall height passes and wall sideways passes", "shuffle p < 0.025", "never trained on"]),
+    (held(x={}), False, ["wall height passes", "wall sideways fails: no held-out score", "Both must pass"]),
+    (held(x={"mae": 2}), False, ["wall sideways fails: does not beat predict-the-average"]),
+    (held(x={"p": 0.025}), False, ["wall sideways fails: the shuffle test does not back it (p 0.025, not below 0.025)"]),
+    (held(x={"p": 0.03}), False, ["wall height passes", "wall sideways fails"]),  # passed the old 0.05 bar
+    (held(y={"p": 0.03}), False, ["wall height fails", "wall sideways passes"]),
+    (held(x={"p": None}), False, ["wall sideways fails: the shuffle test does not back it (p none"]),
+    (held(y={"p": 0.024}, x={"p": 0.024}), True, ["wall height passes and wall sideways passes"]),
+    (held(label="MOCK"), False, ["labelled 'MOCK', not MEASURED"]),
+    (held(label="DRY RUN"), False, ["not MEASURED"]),
+    (held(label="MEASURED + MOCK"), False, ["not MEASURED"]),
+    (held(seen_in_training=3), False, ["3 of its 10 held-out rows are among its own training rows", "not unseen"]),
+    (held(seen_in_training=None), False, ["does not show that its held-out rows are swings the model never trained"]),
 ])
-def test_decide_needs_both_wall_outcomes_and_the_shuffle_test(held, ok, phrase) -> None:
-    learned, why = store.decide(held)
-    assert learned is ok and phrase in why
+def test_decide_needs_unseen_real_swings_and_each_wall_outcome_at_0_025(result, ok, phrases) -> None:
+    learned, why = store.decide(result)
+    assert learned is ok, why
+    for phrase in phrases:
+        assert phrase in why
+
+
+def test_each_wall_outcome_gets_its_own_verdict() -> None:
+    assert store.ALPHA == 0.025
+    assert store.verdicts(held(y={"p": 0.024}))["wall_y_m"]["why"] == (
+        "wall height passes (held-out MAE 1.000 m against 2.000 m, shuffle p 0.024 < 0.025)")
+    each = store.verdicts(held(y={"p": 0.2}))
+    assert list(each) == ["wall_y_m", "wall_x_m"]
+    assert each["wall_y_m"]["passes"] is False and each["wall_y_m"]["why"].startswith("wall height fails")
+    assert each["wall_x_m"]["passes"] is True and each["wall_x_m"]["why"].startswith("wall sideways passes")
+    assert store.decide(held(y={"p": 0.2}))[0] is False  # one passing is not enough: the miss needs both
+
+
+def test_the_held_out_day_is_unseen_and_held_out_blocks_are_not(ds) -> None:
+    other = dataset(synthetic.session(seed=1, name="mock-synthetic-2026-12-06"))
+    both, split = combine(ds, other)
+    ev = evaluate(both, split, shuffles=0, models=("average", "gp"), do_ablation=False)
+    assert [store.row_key(r) for r in ev["_held_out_rows"]] == [store.row_key(r) for r in other.rows]
+    day = store.held_out_summary(ev, ds)
+    assert day["held_out_rows"] == other.n and day["seen_in_training"] == 0
+    blocks = store.held_out_summary(evaluate(ds, lobo(ds), shuffles=0, models=("average", "gp"), do_ablation=False), ds)
+    assert blocks["seen_in_training"] == blocks["held_out_rows"] == ds.n  # the stored model is refitted on every block
+    same, split = combine(ds, ds)  # the same session given as its own test
+    again = store.held_out_summary(evaluate(same, split, shuffles=0, models=("average", "gp"), do_ablation=False),
+                                   ds)
+    assert again["seen_in_training"] == ds.n
+    assert "seen_in_training" not in store.held_out_summary(ev)  # not checked: decide() refuses it
+
+
+def test_nothing_is_chosen_on_the_rows_a_fold_holds_out(ds) -> None:
+    """The GP's settings and ridge's penalty come from each fold's training rows: scrambling the held-out
+    outcomes leaves every held-out prediction as it was."""
+    other = dataset(synthetic.session(seed=1, name="mock-synthetic-2026-12-06"))
+    both, split = combine(ds, other)
+    test = split.folds[0][1]
+    scrambled = both.take(np.arange(both.n))
+    scrambled.Y[test] = np.random.default_rng(0).permutation(scrambled.Y[test])
+    a = held_out_predictions(both, split, ("ridge", "gp"))
+    b = held_out_predictions(scrambled, split, ("ridge", "gp"))
+    for m in ("ridge", "gp"):
+        for part in ("mean", "low", "high"):
+            np.testing.assert_array_equal(a[m][part], b[m][part])
 
 
 def test_speed_alone_never_switches_the_finder() -> None:
