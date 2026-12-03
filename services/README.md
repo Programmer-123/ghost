@@ -61,13 +61,29 @@ python -m coach.trial_log anchor
 
 Put the line it prints somewhere with a time stamp you don't control, for example a commit pushed to a private GitHub repo.
 
-On each retest, keep doing the trial's fault and change only what the cue says. A trial gets one answer: the coach's first prediction or decline in the trial log is the one scored, and it can't log a second. After the trials, score them:
+On each retest, keep doing the trial's fault and change only what the cue says. A trial gets one answer: the coach's first prediction or decline in the trial log is the one scored, and it can't log a second.
+
+Once the last trial is finished, and before you score them, let the code decide every trial again with a sensor's numbers hidden (what each sensor buys, beside C1). It needs no Claude and no internet and takes a minute or two:
+
+```
+python ../scripts/sensor_replay.py
+```
+
+It saves its answers once, prints a line to keep, and waits. Running it first means no script has read the secret order when its answers are saved. If it refuses, read why, carry on with the next step and come back to it: C1 never waits for it, and its result says when it ran second. Then score the trials:
 
 ```
 python ../scripts/trial_report.py
 ```
 
 It checks the log's chain, reads the secret order (`data/processed/trials/order.json`, written before the trials), and writes `c1` in `docs/showcase/results.json`. The main result is how often the coach named the fault you were secretly given, against 1 in 4 by chance (8 of 16 needed). A decline on a fault trial counts as a miss, and so does a trial with balls in the hit table but no answer. The rules are in `coach/trial_score.py` and `docs/showcase/CLAIMS.md`, written before any trial.
+
+Then run the sensor replay a second time. Nothing is decided twice: it scores the saved answers on C1's fault trials in four worlds (the ball only, the ball and the skeleton, the ball and the watch, all three), and writes `sensor_replay` in `docs/showcase/results.json`, labelled REPLAYED, only when `c1` there holds the same count:
+
+```
+python ../scripts/sensor_replay.py --svg ../docs/showcase/img/sensor_ladder.svg
+```
+
+A world is the coach's deciding code without a sensor's columns, not the session recorded without that sensor. The rule and what it can't show are in `docs/showcase/CLAIMS.md` (C1), `docs/showcase/TRIAL_RULES.md` and `sensors/score.py`, written before any trial.
 
 Once every trial is finished, the vision eval (Prompt 14 stretch) asks Claude, one trial at a time, which instruction you were given, from the contact sheets of that trial's 5 baseline hits beside the reference and nothing else:
 
