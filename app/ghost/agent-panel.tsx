@@ -30,11 +30,13 @@ import {
   type Turn,
 } from "./agent-events";
 import { AgentWall } from "./agent-wall";
+import { usePublishPrediction } from "./coach-prediction";
 import { CueCard, LabelTag, Value } from "./agent-values";
 import { look } from "./look";
 import { COMPARE_WITH, type CompareWith } from "./reference";
 import { DifferenceRow, SheetCard } from "./reference-items";
 import { STORED, useStoredChoice } from "./stored-choice";
+import { latestPrediction } from "./wall-clocks";
 import "./swing-view.css";
 
 type Status =
@@ -550,6 +552,11 @@ export function AgentPanel() {
   const ready = status.state === "ready" ? status : null;
   const canRun = Boolean(ready?.available) && !busy;
   const mock = replaying ? replaying.mock : Boolean(shown.session?.mock ?? ready?.mock);
+  // The latest PREDICTED wall point, for the ghost's ring on the "Measured on court" front wall.
+  const prediction = latestPrediction(shown);
+  usePublishPrediction(
+    prediction && { prediction, session: shown.session?.session ?? replaying?.session ?? ready?.session ?? null, mock, recorded: replaying !== null },
+  );
 
   return (
     <section aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-4">
