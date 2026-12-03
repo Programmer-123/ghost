@@ -203,26 +203,56 @@ class _Fake:
     def detect(self, rgb, ms):
         self.ms.append(ms)
         w = np.zeros((33, 3))
-        w[0, 0] = float(rgb.mean()) / 2.0  # the frame's own number, written into its grey level
+        w[0, 0] = _read_number(rgb)  # the frame's own number, drawn into it
         return w, np.ones(33), np.zeros((33, 3))
 
     def close(self):
         self.closed = True
 
 
-def _grey_clip(path, n: int = 120) -> None:
+# Each frame shows its own number in binary: 12 squares of 16 x 16 px, white for a 1, black for a 0.
+# MJPG is lossy, so a number written as a grey level (frame i at level 2i) came back one low: recent
+# OpenCV wheels (4.14 and 5.1 on Linux; 4.10 is exact) decode an MJPG AVI's flat grey about 1.3 levels
+# darker. Whole squares, each a whole JPEG block and chroma pair, come back black or white.
+SQUARE, ROWS, COLS = 16, 3, 4
+
+
+def _number_frame(i: int) -> np.ndarray:
+    img = np.zeros((ROWS * SQUARE, COLS * SQUARE, 3), np.uint8)
+    for bit in range(ROWS * COLS):
+        if i >> bit & 1:
+            r, c = divmod(bit, COLS)
+            img[r * SQUARE:(r + 1) * SQUARE, c * SQUARE:(c + 1) * SQUARE] = 255
+    return img
+
+
+def _read_number(rgb: np.ndarray) -> int:
+    level = rgb.mean(axis=2).reshape(ROWS, SQUARE, COLS, SQUARE).mean(axis=(1, 3)).ravel()
+    assert np.all(np.abs(level - 127.5) > 64), f"a square neither black nor white: {level.round(1).tolist()}"
+    return sum(1 << bit for bit, v in enumerate(level) if v > 127.5)
+
+
+def _numbered_clip(path, n: int = 120) -> None:
     cv2 = pytest.importorskip("cv2")
-    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (64, 48))
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (COLS * SQUARE, ROWS * SQUARE))
     if not out.isOpened():
         pytest.skip("no MJPG writer")
     for i in range(n):
-        out.write(np.full((48, 64, 3), 2 * i, np.uint8))
+        out.write(_number_frame(i))
     out.release()
 
 
+def test_numbered_frames_survive_mjpg():
+    """The pattern reads back exactly after a JPEG round trip, whatever the frame number."""
+    cv2 = pytest.importorskip("cv2")
+    for i in (0, 1, 2, 10, 49, 50, 51, 119, 4095):
+        ok, jpg = cv2.imencode(".jpg", _number_frame(i), [cv2.IMWRITE_JPEG_QUALITY, 50])
+        assert ok and _read_number(cv2.cvtColor(cv2.imdecode(jpg, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)) == i
+
+
 def test_pose_clip_reads_exactly_the_planned_frames_with_one_tracker_per_hit(tmp_path):
-    clip = tmp_path / "grey.avi"
-    _grey_clip(clip)
+    clip = tmp_path / "numbered.avi"
+    _numbered_clip(clip)
     _Fake.made = []
     t = np.arange(120) / FPS
     poses = pose_clip(clip, [np.array([10, 11, 12, 50]), np.array([12, 13, 90])], t, detector_fn=_Fake)
