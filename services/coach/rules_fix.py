@@ -31,6 +31,11 @@ PREDICTED ball for a change
 - The range: k is ASSUMED, so it is varied by AIM_K_SPREAD either way; over several hits the
   range is the 10th to 90th percentile of every (hit, k) gain. Gain = how much closer to
   the target, in cm.
+- The height model's k can be FITTED instead (the switch rule, docs/showcase/CLAIMS.md C2): when
+  the caller passes a lock that switched (coach/height_lock.py, written once by
+  scripts/physics_check.py --lock from the data days), k is the slope fitted on the player's own
+  drives and its range is that slope's own 80% interval, in place of AIM_K_SPREAD. With no lock,
+  or a lock that kept -0.3, nothing here changes.
 - What a retest can see (audit H5): two 5-ball means differ from noise alone by the standard
   error sqrt(1/n_before + 1/5) times one ball's miss spread (the baseline's, else ASSUMED). A
   change is backed only when the low end of its gain beats twice that, and its range for the
@@ -52,6 +57,9 @@ import numpy as np
 
 from coach.baseline import DETECT_SE, DEVIATION_Z, NEAR_K, Z80, Baseline, Noise, deviations, median_swing, noise_for
 from coach.faults import NOT_GYRO_PEAK, THRESHOLDS, severity
+from coach.height_lock import COLUMN as HEIGHT_COLUMN
+from coach.height_lock import HeightLock
+from coach.height_lock import fitted as fitted_height
 from coach.hits import HitTable, finite, percentile
 from coach.trial_design import RETEST_BALLS
 from physics.ball import COURT_LENGTH_M, COURT_WIDTH_M, _rk4, launch_direction
@@ -111,6 +119,7 @@ ELEV_MODELS: dict[str, tuple[float, str]] = {
     ),
 }
 AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range (aim and height alike): an assumption, not a measurement
+assert HEIGHT_COLUMN in ELEV_MODELS, "the height-slope lock replaces a slope the ASSUMED height model has"
 # The smallest column change a rule bothers to offer, by unit.
 MIN_RULE_CHANGE = {"deg": 0.5, "m": 0.01}
 
@@ -205,24 +214,32 @@ def miss_m(table: HitTable, wall: np.ndarray) -> float:
     return float(math.hypot(wall[0] - t[0], wall[1] - t[1]))
 
 
-def ball_model(column: str) -> tuple[float, float, str] | None:
-    """(degrees of aim per unit, degrees of launch angle per unit, basis) for a column, or None."""
+def ball_model(column: str, height: HeightLock | None = None) -> tuple[float, float, str] | None:
+    """(degrees of aim per unit, degrees of launch angle per unit, basis) for a column, or None.
+
+    height: the player's height-slope lock. Only one that switched changes anything: the launch angle's
+    slope for forearm_roll_deg is then the FITTED one, and the basis says so."""
     if column in AIM_MODELS:
         k, basis = AIM_MODELS[column]
         return k, 0.0, basis
+    lock = fitted_height(height, column)
+    if lock is not None:
+        return 0.0, lock.slope, lock.basis()
     if column in ELEV_MODELS:
         k, basis = ELEV_MODELS[column]
         return 0.0, k, basis
     return None
 
 
-def hit_prediction(table: HitTable, row: dict[str, Any], change: Change) -> dict[str, Any]:
+def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
+                   height: HeightLock | None = None) -> dict[str, Any]:
     """PREDICTED wall point and gain for one hit and one change, at the low, middle and high k.
 
     Returns {"available": False, "why": ...} when there is no ball model for this change or
-    the hit lacks a measured launch or wall point.
+    the hit lacks a measured launch or wall point. With a height lock that switched, a change in
+    forearm roll is flown at the FITTED slope and the two ends of its 80% interval.
     """
-    model = ball_model(change.column)
+    model = ball_model(change.column, height)
     if model is None:
         return {"available": False,
                 "why": f"no ball model for {change.column} under {RULES_BASIS}; the learned model adds one"}
@@ -236,12 +253,16 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change) -> dict
     miss_now = miss_m(table, wall)
     out: dict[str, Any] = {"available": True, "basis": basis, "miss_now_m": miss_now, "wall_now": wall,
                            "launch_dir_now_deg": az, "launch_elev_now_deg": elev}
+    lock = fitted_height(height, change.column)
+    sweep = None if lock is None else dict(zip(("low_k", "mid_k", "high_k"), lock.sweep()))
     for name, scale in (("low_k", 1 - AIM_K_SPREAD), ("mid_k", 1.0), ("high_k", 1 + AIM_K_SPREAD)):
+        # ASSUMED: k varied by AIM_K_SPREAD. FITTED: the slope and the two ends of its own interval.
+        k_e = k_elev * scale if sweep is None else sweep[name]
         az_new = az + side_of(table) * k_aim * scale * change.delta
-        elev_new = elev + k_elev * scale * change.delta
+        elev_new = elev + k_e * change.delta
         moved = fly_to_front_wall(p0, speed, elev_new, az_new) - base
         after = wall + moved
-        out[name] = {"k": (k_aim or k_elev) * scale, "launch_dir_deg": az_new, "launch_elev_deg": elev_new,
+        out[name] = {"k": k_aim * scale if k_aim else k_e, "launch_dir_deg": az_new, "launch_elev_deg": elev_new,
                      "wall": after, "miss_m": miss_m(table, after),
                      "gain_cm": 100.0 * (miss_now - miss_m(table, after))}
     return out
@@ -372,14 +393,17 @@ def _height_error_deg(table: HitTable, row: dict[str, Any]) -> float | None:
     return float((wall[1] - table.geometry.target[1]) / slope)
 
 
-def _height_candidates(table: HitTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _height_candidates(table: HitTable, rows: list[dict[str, Any]],
+                       height: HeightLock | None = None) -> list[dict[str, Any]]:
     errors = [e for e in (_height_error_deg(table, r) for r in rows) if e is not None]
     if not errors:
         return []
     err = statistics.median(errors)
     out = []
     for column, fixes in (("forearm_roll_deg", ("close_face", "open_face")),):
-        k0, _ = ELEV_MODELS[column]
+        k0 = ball_model(column, height)[1]  # ELEV_MODELS' ASSUMED slope, or the lock's FITTED one
+        if k0 == 0:  # a fitted slope of exactly nothing: no change in roll moves the height
+            continue
         delta = -err / k0  # the column change that cancels the median height error
         fix = _fix_for(column, delta, fixes)
         if fix is None or abs(delta) < MIN_RULE_CHANGE[EDITS[FIXES[fix][0]]["unit"]]:
@@ -413,10 +437,11 @@ def _deviation_candidates(baseline: Baseline | None, rows: list[dict[str, Any]])
 
 
 def judge(table: HitTable, rows: list[dict[str, Any]], change: Change, *, baseline: Baseline | None = None,
-          noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
+          noise: Noise | None = None, balls_after: int = RETEST_BALLS,
+          height: HeightLock | None = None) -> dict[str, Any]:
     """Whether a change is backed: its PREDICTED gain, what a retest of balls_after balls could see
     (H5), and whether the changed swing is near the player's training drives (M7)."""
-    preds = [hit_prediction(table, r, change) for r in rows]
+    preds = [hit_prediction(table, r, change, height=height) for r in rows]
     gain = gain_summary(preds)
     out: dict[str, Any] = {"preds": preds, "gain": gain, "near_hits": None, "off_manifold": False}
     if baseline is not None and change.column in baseline.near_columns:
@@ -451,12 +476,15 @@ def _rank(c: dict[str, Any]) -> tuple:
 
 
 def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline | None = None,
-                 noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
-    """Every single change the rules suggest for these hits, the backed ones first (see _rank)."""
+                 noise: Noise | None = None, balls_after: int = RETEST_BALLS,
+                 height: HeightLock | None = None) -> dict[str, Any]:
+    """Every single change the rules suggest for these hits, the backed ones first (see _rank).
+
+    height: the player's height-slope lock (coach/height_lock.py), or None for the ASSUMED model."""
     noise = noise or noise_for(baseline)
     rule_cands, not_checked = _rules_candidates(rows)
     cands = (_deviation_candidates(baseline, rows) + rule_cands + _aim_candidates(table, rows)
-             + _height_candidates(table, rows))
+             + _height_candidates(table, rows, height))
     ranked = []
     for c in cands:
         column, sign = FIX_COLUMNS[c["fix"]]
@@ -467,7 +495,7 @@ def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline
                      beats_noise=False, backed=False, near_hits=None, off_manifold=False)
         else:
             j = judge(table, rows, Change(fix=c["fix"], column=column, sign=sign, size=size),
-                      baseline=baseline, noise=noise, balls_after=balls_after)
+                      baseline=baseline, noise=noise, balls_after=balls_after, height=height)
             c.update({k: v for k, v in j.items() if k != "preds"})
         c["clears_zero"] = bool(c["gain"] and c["gain"]["low"] > 0)
         ranked.append(c)
@@ -477,9 +505,10 @@ def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline
 
 
 def predict_change(table: HitTable, rows: list[dict[str, Any]], change: Change, *, baseline: Baseline | None = None,
-                   noise: Noise | None = None, balls_after: int = RETEST_BALLS) -> dict[str, Any]:
+                   noise: Noise | None = None, balls_after: int = RETEST_BALLS,
+                   height: HeightLock | None = None) -> dict[str, Any]:
     """The multi-hit PREDICTED gain for one change and whether it is backed (what log_prediction writes down)."""
-    j = judge(table, rows, change, baseline=baseline, noise=noise, balls_after=balls_after)
+    j = judge(table, rows, change, baseline=baseline, noise=noise, balls_after=balls_after, height=height)
     if j["gain"] is None:
         raise FixError(f"no PREDICTED ball for {change.fix} on these hits: {j['why_no_gain']}")
     ok = [p for p in j["preds"] if p.get("available")]

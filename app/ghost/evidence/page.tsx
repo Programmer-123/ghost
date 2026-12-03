@@ -16,6 +16,7 @@ import { ClaimCard } from "./claim-card";
 import { EyesSection } from "./eyes-section";
 import { loadClaimsDoc, loadResults, repoHas } from "./load";
 import { ModelCardSection } from "./model-card-section";
+import { PhysicsCheckSection } from "./physics-check-section";
 import { CLAIMS_PATH, RESULTS_PATH, type Results } from "./results";
 
 export const metadata: Metadata = {
@@ -120,6 +121,8 @@ function Loaded({ results, doc, mock }: { results: Results; doc: (id: string) =>
         <div className="-mb-4 gap-4 md:columns-2 2xl:columns-3">{CLAIM_CARDS.map(card)}</div>
       </section>
       <ModelCardSection slot={results.entries.get("model_card")} mock={mock} linked={repoHas} />
+
+      <PhysicsCheckSection slot={results.entries.get("physics_check")} mock={mock} linked={repoHas} />
 
       {others.length > 0 && (
         <section aria-labelledby="others-heading" className="flex flex-col gap-4">
