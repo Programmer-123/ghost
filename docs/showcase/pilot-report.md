@@ -6,14 +6,25 @@ The pilot tests the measuring system, not the swing: 60 minutes on court, one ph
 
 ## How this file is filled in
 
-1. Copy the files by cable into `data/raw/sessions/2026-12-03-pilot/`, the clips in `phone/` and the watch export in `watch/`.
+Every command runs from `services/`, with the environment on:
+
+```
+cd ~/ghost/services && source ~/ghost-env/bin/activate
+```
+
+1. Copy the files by cable into `data/raw/sessions/2026-12-03-pilot/`, the clips in `phone/` and the watch exports in `watch/`. Then check each export (`pilot-sensor-logger.md`, "Check each export"):
+
+   ```
+   python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/*
+   ```
+
 2. Answer the session questions, one at a time. session.yaml is written after every answer.
 
    ```
    python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
    ```
 
-3. Build the hit table (Prompt 8, part 1):
+3. Build the hit table (Prompt 8, part 1). It needs session.yaml from step 2, and it runs the pose model around each hit, printing one line per clip as it goes. `0 clean` is expected: `clean` needs the wall point, which the build doesn't measure yet.
 
    ```
    python -m measure.build ../data/raw/sessions/2026-12-03-pilot
