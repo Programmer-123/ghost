@@ -8,6 +8,9 @@ struct ContentView: View {
     @AppStorage("tinY") private var tinY = 0.70
     @AppStorage("macAddress") private var macAddress = ""
     @AppStorage("uploadToken") private var uploadToken = ""
+    // The phone as the remote (RemoteFlow.swift). Off is exactly the old behaviour: nothing is sent by itself.
+    @AppStorage(RemoteKeys.sendAfterStop) private var sendAfterStop = true
+    @StateObject private var remote = RemoteFlow()
     @State private var showUpload = false
     @State private var uploadReport = ""
     @State private var uploading = false
@@ -15,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CameraPreview(session: camera.session) { camera.toggleRecording() }
+            CameraPreview(session: camera.session) { remote.recordPressed(camera) }
                 .ignoresSafeArea()
             FramingOverlay(serviceLineY: $serviceLineY, tinY: $tinY)
                 .ignoresSafeArea()
@@ -30,8 +33,17 @@ struct ContentView: View {
         .onAppear {
             camera.start()
             watch.attach(to: camera)
+            remote.attach(camera)
         }
+        .onChange(of: camera.lastClip) { _, clip in clipSaved(clip) }
         .sheet(isPresented: $showUpload) { uploadSheet }
+        .sheet(isPresented: $remote.showing, onDismiss: { remote.sheetClosed() }) { RemoteSheet(flow: remote) }
+    }
+
+    /// A clip was just saved. With "Send to Mac after Stop" on, the hit count sheet comes up by itself.
+    private func clipSaved(_ clip: URL?) {
+        guard sendAfterStop, !showUpload, let clip, let sidecar = camera.lastSidecar else { return }
+        remote.clipFinished(clip: clip, sidecar: sidecar)
     }
 
     // MARK: - Left: what is being recorded
@@ -43,6 +55,12 @@ struct ContentView: View {
                 Text(warning).font(.caption).foregroundStyle(.yellow)
             }
             Text(camera.audioText).font(.caption2)
+            // After a spoken cue: is the microphone back as the camera set it? (CueSpeaker.swift)
+            if let problem = remote.micProblem {
+                Text(problem).font(.caption2.bold()).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            } else if let note = remote.micNote {
+                Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Picker("Shutter", selection: $camera.shutter) {
                     ForEach(Shutter.allCases) { s in Text("\(s.label) s").tag(s) }
@@ -125,7 +143,7 @@ struct ContentView: View {
         VStack(spacing: 10) {
             Text(timeText).font(.title2.monospacedDigit().bold())
                 .foregroundStyle(camera.isRecording ? .red : .white)
-            Button { camera.toggleRecording() } label: {
+            Button { remote.recordPressed(camera) } label: {
                 ZStack {
                     Circle().stroke(.white, lineWidth: 4).frame(width: 84, height: 84)
                     if camera.isRecording {
@@ -185,12 +203,13 @@ struct ContentView: View {
                         .textInputAutocapitalization(.never)
                     SecureField("Upload token", text: $uploadToken)
                 }
+                RemoteSettingsSection(sendAfterStop: $sendAfterStop, flow: remote)
                 Section {
                     Button(uploading ? "Sending…" : "Send the last clip and its sidecar") { send() }
                         .disabled(uploading || camera.lastClip == nil)
                     if !uploadReport.isEmpty { Text(uploadReport).font(.footnote) }
                 } footer: {
-                    Text("The Mac's server needs the /capture route first (see the GhostCapture README). Share and the Finder work today.")
+                    Text("This button sends the last clip and says only whether the Mac took it. Start the Mac's service first (see the GhostCapture README). Share and the Finder always work.")
                 }
             }
             .navigationTitle("Upload to Mac")

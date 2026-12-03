@@ -1,11 +1,13 @@
 import Foundation
 
-/// Sends a clip and its sidecar to the Ghost server on your Mac.
+/// Sends a clip and its sidecar to the Ghost server on your Mac: the Upload to Mac button.
 ///
-/// This uses a route the server does not have yet: PUT /capture/{file}, one request per file,
-/// with the file as the body and the shared token in the X-Ghost-Token header. The proposal
-/// for the server side is in apps/GhostCapture/README.md. Until that route exists the button
-/// reports the server's answer (404), and the share sheet or the Finder is the way to move files.
+/// It uses the Mac's PUT /capture/{file} (services/pipeline/capture_route.py), one request per file,
+/// with the file as the body and the shared token in the X-Ghost-Token header. This button reads only
+/// the status code, so a clip the Mac measured but did not find complete (422) shows as "The Mac
+/// answered 422". With "Send to Mac after Stop" on, RemoteClient.swift sends the clip instead: it adds
+/// the hit count and reads the Mac's whole reply. This file is unchanged by that, so with the setting
+/// off the app sends exactly as it did before.
 enum Uploader {
     struct UploadError: LocalizedError {
         let message: String
