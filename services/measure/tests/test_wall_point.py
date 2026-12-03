@@ -372,7 +372,9 @@ def test_the_build_leaves_it_off_by_default_and_fills_the_columns_when_on(tmp_pa
     assert r["miss_m"] == pytest.approx(math.hypot(r["wall_x_m"] - 0.8, r["wall_y_m"] - 1.78), abs=2e-4)
     assert r["t_wall_s"] == pytest.approx(_heard(clip, geo), abs=1e-5)  # the heard time, unchanged
     flags = r["flags"].split("; ")
-    assert "launch angles not measured yet" in flags and "wall point not measured yet" not in flags
+    assert "launch angles use the taped hitting spot" in flags and "wall point not measured yet" not in flags
+    assert -10.0 < r["launch_elev_deg"] < 40.0 and -45.0 < r["launch_dir_deg"] < 45.0  # solved with the found point
+    assert not any(f.startswith("no launch angles") for f in flags)
     assert "speed assumes the ball hit the target" not in flags and r["speed_launch_mps"] != speed_before
     rep = summary["recordings"][0]["wall_points"]
     assert rep["found"] == 1 and rep["failed"] == 0 and summary["wall_points"] == {"mode": "auto", "basis": "--wall-points"}
