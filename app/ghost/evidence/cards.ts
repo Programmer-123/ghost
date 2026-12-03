@@ -152,6 +152,7 @@ export const COVERED = new Set<string>([
   "eyes_vs_instruments", // its own section under C1 (eyes-section.tsx)
   ...CLAIM_CARDS.flatMap((c) => [c.key, ...c.subs.map((s) => s.key)]),
   ...OTHER_CARDS.map((c) => c.key),
+  "model_card", // has its own section: model-card-section.tsx
   // "Assumed against measured" has its own section (physics-check-section.tsx), so it gets no plain card.
   "physics_check",
 ]);

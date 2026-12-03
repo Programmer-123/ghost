@@ -1,0 +1,716 @@
+{
+ "mock": true,
+ "model_card": {
+  "claim": "C4 and C5 (add-on 2: Claude's own analysis)",
+  "result": "MOCK: model card written from 6 runs: 4 of 4 questions have a section, 36 numbers quoted, each one returned by a run",
+  "label": "MOCK",
+  "written_at": "2026-12-07T10:42:00+00:00",
+  "player": "player1",
+  "session": "mock-2026-12-05",
+  "sessions": [
+   "mock-2026-12-05"
+  ],
+  "held_out_sessions": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "card": "data/processed/mock/model-card.md",
+  "script": "services/coach/model_card.py",
+  "questions_asked": 4,
+  "questions_answered": 4,
+  "runs_made": 6,
+  "answers": [
+   {
+    "question": "a",
+    "asked": "Which of ball speed (speed_launch_mps), wall height (wall_y_m) and wall side (wall_x_m) can the body and watch columns at contact predict better than predict-the-average, on leave-one-block-out (each block held out in turn)? Test each against a 1,000-shuffle null (shuffle the outcome, refit, same folds) and give the shuffle p-value.",
+    "heading": "(a) Which outcomes beat predict-the-average",
+    "text": "Only ball speed does.\n\n| Outcome | Model error | Predict-the-average error | Shuffle p |\n|---|---|---|---|\n| Ball speed | 1.9 m/s `[run 288f28d9d97d, run 868b4352bba1]` | 2.6 m/s `[run 868b4352bba1]` | 0.004 `[run 868b4352bba1]` |\n| Wall height | 0.21 m `[run 288f28d9d97d, run 868b4352bba1]` | 0.24 m `[run 868b4352bba1]` | 0.09 `[run 868b4352bba1]` |\n| Wall side | 0.31 m `[run 288f28d9d97d, run 868b4352bba1]` | 0.29 m `[run 868b4352bba1]` | 0.62 `[run 868b4352bba1]` |\n\nWall height is close, but its shuffle p is 0.09 `[run 868b4352bba1]`, so it does **not** count as beating the average. Wall side is no better than guessing the average.\n\n### How it was tested\n\nRidge regression on the body and watch columns at contact, each block held out in turn, against 1,000 `[run 868b4352bba1, run df722522c239]` shuffles of the outcome on the same folds.",
+    "numbers": [
+     {
+      "written": "1.9 m/s",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "2.6 m/s",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.004",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.21 m",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.24 m",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.09",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.31 m",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.29 m",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.62",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.09",
+      "runs": [
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "1,000",
+      "runs": [
+       "868b4352bba1",
+       "df722522c239"
+      ]
+     }
+    ],
+    "runs": [
+     "868b4352bba1"
+    ]
+   },
+   {
+    "question": "b",
+    "asked": "Camera only (elbow_deg, shoulder_turn_deg, stance_deg, hand_vs_front_foot_m, hand_speed_mps, contact_height_m) against watch only (forearm_roll_deg, roll_rate_dps, heading_change_deg, peak_rot_dps) against both, on the same leave-one-block-out folds, for each outcome.",
+    "heading": "(b) Camera only, watch only, or both",
+    "text": "| Outcome | Camera only | Watch only | Both |\n|---|---|---|---|\n| Ball speed | 2.3 m/s `[run 288f28d9d97d]` | 2.1 m/s `[run 288f28d9d97d]` | 1.9 m/s `[run 288f28d9d97d, run 868b4352bba1]` |\n| Wall height | 0.23 m `[run 288f28d9d97d]` | 0.22 m `[run 288f28d9d97d]` | 0.21 m `[run 288f28d9d97d, run 868b4352bba1]` |\n| Wall side | 0.30 m `[run 288f28d9d97d]` | 0.33 m `[run 288f28d9d97d]` | 0.31 m `[run 288f28d9d97d, run 868b4352bba1]` |\n\n- For ball speed the watch alone does nearly as well as both.\n- For wall side the watch adds nothing: camera only is the best of the three.",
+    "numbers": [
+     {
+      "written": "2.3 m/s",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "2.1 m/s",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "1.9 m/s",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.23 m",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "0.22 m",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "0.21 m",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     },
+     {
+      "written": "0.30 m",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "0.33 m",
+      "runs": [
+       "288f28d9d97d"
+      ]
+     },
+     {
+      "written": "0.31 m",
+      "runs": [
+       "288f28d9d97d",
+       "868b4352bba1"
+      ]
+     }
+    ],
+    "runs": [
+     "288f28d9d97d"
+    ]
+   },
+   {
+    "question": "c",
+    "asked": "Within a block (subtract each block's mean from both), does roll_rate_dps at contact predict the size of the wall-height miss (|wall_y_m - the block's mean wall_y_m|)? Give the correlation, its shuffle p-value and the number of hits.",
+    "heading": "(c) Roll rate and the wall-height miss",
+    "text": "Within a block, the forearm's roll rate at contact does not predict the size of the wall-height miss: r = -0.12 `[run df722522c239]` over 23 `[run 868b4352bba1, run d30e24e4cb4a, run df722522c239]` hits, shuffle p = 0.58 `[run df722522c239]`. That is a null result on this data.",
+    "numbers": [
+     {
+      "written": "-0.12",
+      "runs": [
+       "df722522c239"
+      ]
+     },
+     {
+      "written": "23",
+      "runs": [
+       "868b4352bba1",
+       "d30e24e4cb4a",
+       "df722522c239"
+      ]
+     },
+     {
+      "written": "0.58",
+      "runs": [
+       "df722522c239"
+      ]
+     }
+    ],
+    "runs": [
+     "df722522c239"
+    ]
+   },
+   {
+    "question": "d",
+    "asked": "Which blocks to repeat tomorrow to shrink the widest range: which outcome's 80% prediction range is widest, and which blocks have the fewest clean hits or the largest spread for it?",
+    "heading": "(d) Which blocks to repeat",
+    "text": "The widest 80% `[run c51e066b98ff]` range is wall side, 0.74 m `[run c51e066b98ff]` wide; wall height's is 0.52 m `[run c51e066b98ff]`.\n\n- Repeat the *late* block first: it has the fewest clean drives (7 `[run c84148068be5]` clean drives) and the widest wall-side scatter (0.34 m `[run c84148068be5]`).\n- Then the *retest* block (8 `[run c84148068be5]` clean drives, 0.27 m `[run c84148068be5]`).",
+    "numbers": [
+     {
+      "written": "80%",
+      "runs": [
+       "c51e066b98ff"
+      ]
+     },
+     {
+      "written": "0.74 m",
+      "runs": [
+       "c51e066b98ff"
+      ]
+     },
+     {
+      "written": "0.52 m",
+      "runs": [
+       "c51e066b98ff"
+      ]
+     },
+     {
+      "written": "7",
+      "runs": [
+       "c84148068be5"
+      ]
+     },
+     {
+      "written": "0.34 m",
+      "runs": [
+       "c84148068be5"
+      ]
+     },
+     {
+      "written": "8",
+      "runs": [
+       "c84148068be5"
+      ]
+     },
+     {
+      "written": "0.27 m",
+      "runs": [
+       "c84148068be5"
+      ]
+     }
+    ],
+    "runs": [
+     "c51e066b98ff",
+     "c84148068be5"
+    ]
+   }
+  ],
+  "cannot_predict": {
+   "heading": "What it cannot predict",
+   "text": "- **Wall side.** The model is no better than predict-the-average (shuffle p = 0.62 `[run 868b4352bba1]`), so no promise about a sideways change is backed by these hits.\n- **Wall height from the forearm's roll rate alone.** The within-block link is a null result (p = 0.58 `[run df722522c239]`).\n- **Anything but one player's self-fed forehand straight drives.** No rally ball, no backhand and no other player is in the table.\n- **Another day.** Every run used one session, so nothing here says the fit carries over to a new day.",
+   "numbers": [
+    {
+     "written": "0.62",
+     "runs": [
+      "868b4352bba1"
+     ]
+    },
+    {
+     "written": "0.58",
+     "runs": [
+      "df722522c239"
+     ]
+    }
+   ],
+   "found_by": "heading"
+  },
+  "other_sections": [
+   {
+    "heading": "Model card: one player's forehand drives (MOCK)",
+    "text": "MOCK data: made-up hits for building the tools, not measurements. The table has 23 `[run 868b4352bba1, run d30e24e4cb4a, run df722522c239]` clean drives in 3 `[run 868b4352bba1, run d30e24e4cb4a]` blocks, from one session. `shoulder_turn_deg` is empty in 5 `[run d30e24e4cb4a]` of 23 `[run 868b4352bba1, run d30e24e4cb4a, run df722522c239]` clean drives, so it is the weakest camera column here.",
+    "numbers": [
+     {
+      "written": "23",
+      "runs": [
+       "868b4352bba1",
+       "d30e24e4cb4a",
+       "df722522c239"
+      ]
+     },
+     {
+      "written": "3",
+      "runs": [
+       "868b4352bba1",
+       "d30e24e4cb4a"
+      ]
+     },
+     {
+      "written": "5",
+      "runs": [
+       "d30e24e4cb4a"
+      ]
+     },
+     {
+      "written": "23",
+      "runs": [
+       "868b4352bba1",
+       "d30e24e4cb4a",
+       "df722522c239"
+      ]
+     }
+    ]
+   }
+  ],
+  "runs": [
+   {
+    "sha12": "d30e24e4cb4a",
+    "sha256": "d30e24e4cb4ace4ee9ccde59d4f28083c74766cf94ddd78c7f523f29c6a64d65",
+    "question": null,
+    "purpose": "columns check: how many clean drives, how many blocks, which columns are mostly empty",
+    "script": "data/processed/mock/analysis/20261207-103000-d30e24e4cb4a/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103000-d30e24e4cb4a",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:30:00+00:00",
+    "numbers": [
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.n_clean_drives",
+      "value": 23,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.n_blocks",
+      "value": 3,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.empty_rows.shoulder_turn",
+      "value": 5,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.empty_rows.elbow",
+      "value": 0,
+      "unit": null,
+      "quoted": false
+     }
+    ],
+    "numbers_returned": 5,
+    "numbers_left_out": 0
+   },
+   {
+    "sha12": "868b4352bba1",
+    "sha256": "868b4352bba1ebb06a88d446e0d5e609c47a916987b5a8c9de0f23d16004033e",
+    "question": "a",
+    "purpose": "(a) leave one block out, ridge against predict-the-average, 1,000-shuffle null for each outcome",
+    "script": "data/processed/mock/analysis/20261207-103100-868b4352bba1/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103100-868b4352bba1",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:31:00+00:00",
+    "numbers": [
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.n_clean_drives",
+      "value": 23,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.n_blocks",
+      "value": 3,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.n_shuffles",
+      "value": 1000,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.speed_launch_mps.model_rmse_mps",
+      "value": 1.94,
+      "unit": "m/s",
+      "quoted": true
+     },
+     {
+      "key": "result.speed_launch_mps.average_rmse_mps",
+      "value": 2.61,
+      "unit": "m/s",
+      "quoted": true
+     },
+     {
+      "key": "result.speed_launch_mps.p_value",
+      "value": 0.004,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.model_rmse_m",
+      "value": 0.212,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.average_rmse_m",
+      "value": 0.243,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.p_value",
+      "value": 0.09,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.model_rmse_m",
+      "value": 0.311,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.average_rmse_m",
+      "value": 0.288,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.p_value",
+      "value": 0.62,
+      "unit": null,
+      "quoted": true
+     }
+    ],
+    "numbers_returned": 13,
+    "numbers_left_out": 0
+   },
+   {
+    "sha12": "288f28d9d97d",
+    "sha256": "288f28d9d97dac879ba092375ca7bc31256641ac93156498f0f6c2fc3cfa98a2",
+    "question": "b",
+    "purpose": "(b) camera only against watch only against both, same folds",
+    "script": "data/processed/mock/analysis/20261207-103200-288f28d9d97d/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103200-288f28d9d97d",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:32:00+00:00",
+    "numbers": [
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.speed_launch_mps.camera_rmse_mps",
+      "value": 2.31,
+      "unit": "m/s",
+      "quoted": true
+     },
+     {
+      "key": "result.speed_launch_mps.watch_rmse_mps",
+      "value": 2.08,
+      "unit": "m/s",
+      "quoted": true
+     },
+     {
+      "key": "result.speed_launch_mps.both_rmse_mps",
+      "value": 1.94,
+      "unit": "m/s",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.camera_rmse_m",
+      "value": 0.229,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.watch_rmse_m",
+      "value": 0.221,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.both_rmse_m",
+      "value": 0.212,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.camera_rmse_m",
+      "value": 0.301,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.watch_rmse_m",
+      "value": 0.334,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.both_rmse_m",
+      "value": 0.311,
+      "unit": "m",
+      "quoted": true
+     }
+    ],
+    "numbers_returned": 10,
+    "numbers_left_out": 0
+   },
+   {
+    "sha12": "df722522c239",
+    "sha256": "df722522c239481e0c8377db5c8eebf4ed31c5ae67d8006e3e1b0a4595fbf513",
+    "question": "c",
+    "purpose": "(c) within a block: roll rate at contact against the size of the wall-height miss",
+    "script": "data/processed/mock/analysis/20261207-103300-df722522c239/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103300-df722522c239",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:33:00+00:00",
+    "numbers": [
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.r",
+      "value": -0.118,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.p_value",
+      "value": 0.58,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.n_hits",
+      "value": 23,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.n_shuffles",
+      "value": 1000,
+      "unit": null,
+      "quoted": true
+     }
+    ],
+    "numbers_returned": 5,
+    "numbers_left_out": 0
+   },
+   {
+    "sha12": "c51e066b98ff",
+    "sha256": "c51e066b98ff2fc6230b44349cc77727948647a9d0bde178c27762ad846fc607",
+    "question": "d",
+    "purpose": "(d) which outcome's 80% range is widest",
+    "script": "data/processed/mock/analysis/20261207-103400-c51e066b98ff/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103400-c51e066b98ff",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:34:00+00:00",
+    "numbers": [
+     {
+      "key": "purpose",
+      "value": 80.0,
+      "unit": "%",
+      "quoted": true
+     },
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.range_pct",
+      "value": 80.0,
+      "unit": "%",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_y_m.range_width_m",
+      "value": 0.52,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.wall_x_m.range_width_m",
+      "value": 0.74,
+      "unit": "m",
+      "quoted": true
+     }
+    ],
+    "numbers_returned": 5,
+    "numbers_left_out": 0
+   },
+   {
+    "sha12": "c84148068be5",
+    "sha256": "c84148068be5d9384052d02617fab4ee6b1f7450a2b50e4b3cdfe9703d29a9e7",
+    "question": "d",
+    "purpose": "(d) clean drives and wall-side scatter in each block",
+    "script": "data/processed/mock/analysis/20261207-103500-c84148068be5/code.py",
+    "saved": "data/processed/mock/analysis/20261207-103500-c84148068be5",
+    "label": "MOCK",
+    "sessions": [
+     "mock-2026-12-05"
+    ],
+    "rows": 24,
+    "held_out_included": false,
+    "held_out_sessions": [],
+    "ran_at": "2026-12-07T10:35:00+00:00",
+    "numbers": [
+     {
+      "key": "rows",
+      "value": 24,
+      "unit": null,
+      "quoted": false
+     },
+     {
+      "key": "result.late.n_clean",
+      "value": 7,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.late.wall_x_sd_m",
+      "value": 0.34,
+      "unit": "m",
+      "quoted": true
+     },
+     {
+      "key": "result.normal.n_clean",
+      "value": 8,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.normal.wall_x_sd_m",
+      "value": 0.19,
+      "unit": "m",
+      "quoted": false
+     },
+     {
+      "key": "result.retest.n_clean",
+      "value": 8,
+      "unit": null,
+      "quoted": true
+     },
+     {
+      "key": "result.retest.wall_x_sd_m",
+      "value": 0.27,
+      "unit": "m",
+      "quoted": true
+     }
+    ],
+    "numbers_returned": 7,
+    "numbers_left_out": 0
+   }
+  ],
+  "number_check": {
+   "verdict": "passed",
+   "numbers": 36,
+   "with_run_hash": 36,
+   "without_run_hash": [],
+   "drafts_sent_back": 0,
+   "numbers_sent_back": 0,
+   "checker": "services/coach/numbers.py",
+   "rule": "write_model_card refuses a card while any number in it matches no number a run returned, with the same unit and direction; each number is then shown with its run's hash"
+  }
+ }
+}
