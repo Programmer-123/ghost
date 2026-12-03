@@ -151,6 +151,8 @@ export const COVERED = new Set<string>([
   "c1",
   ...CLAIM_CARDS.flatMap((c) => [c.key, ...c.subs.map((s) => s.key)]),
   ...OTHER_CARDS.map((c) => c.key),
+  // "Assumed against measured" has its own section (physics-check-section.tsx), so it gets no plain card.
+  "physics_check",
 ]);
 
 /** One figure as text, or null when the file doesn't have it (null in the file reads "none yet"). */
