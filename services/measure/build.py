@@ -18,6 +18,10 @@ folder is read, and the session.yaml keys it adds):
    found, clean hits, the top reasons a hit isn't clean, and the first rows. Each clip whose watch
    clock was fitted also gets sync/<clip stem>.json there, in sync.run's own format, which
    scripts/virtual_watch_check.py reads.
+5. With pose, each posed hit's skeleton in swings/<hit_id>.json there (measure/hit_files.py): the frames
+   posed for its body numbers plus a follow-through to 400 ms after contact, with contactFrame at the
+   moment of contact. The model's "hackathon physics" baseline, its fix search and coach/own_swing.py read
+   them. A rebuild removes the skeleton files an earlier build wrote for hits it no longer has one for.
 
 A number this build can't measure stays empty, and `flags` says why: short reasons separated by
 "; ", the same words every time so they can be counted. `clean` is true only when every number
@@ -69,6 +73,7 @@ import numpy as np
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS
 from measure.body import PoseFn, add_body
+from measure.hit_files import AFTER_S, HitFileError, swing_record, write_swings
 from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
@@ -215,9 +220,10 @@ def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: Fram
 def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict] | None = None,
                  media_fn: Callable[[Path], dict] | None = None,
                  sync_fn: Callable[..., dict] | None = None, pose: bool = True,
-                 pose_fn: PoseFn | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                 pose_fn: PoseFn | None = None, skeletons: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, report) for one clip. A clip that can't be measured gives no rows and says why in its report.
-    pose=False skips the body numbers; pose_fn stands in for measure.body.pose_clip (tests)."""
+    pose=False skips the body numbers; pose_fn stands in for measure.body.pose_clip (tests). skeletons: also pose
+    each hit's follow-through and leave its pose on the row for its skeleton file (finish_rows, build_session)."""
     from acoustic.audio import SlowedAudioError
     from reference.hands import geometry_for
 
@@ -277,7 +283,7 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
             row["_reasons"] += why
     if pose and frames is not None and rows:
         report["body"] = add_body(rows, take.clip, frames, take.hand, session.player_height_m, pose_fn=pose_fn,
-                                  sound_delay_s=t2)
+                                  sound_delay_s=t2, follow_s=AFTER_S if skeletons else 0.0)
     report["hits"] = len(rows)
     return rows, report
 
@@ -328,8 +334,10 @@ def warmup_end(session: Session, reports: list[dict[str, Any]]) -> tuple[float |
     return None, "not known: no warmup_end in session.yaml and no clip in a block named warmup"
 
 
-def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: float | None) -> list[dict[str, Any]]:
-    """Number the hits in time order, fill the session-wide columns, and decide `clean`."""
+def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: float | None,
+                posed: dict[str, tuple[dict[str, Any], dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
+    """Number the hits in time order, fill the session-wide columns, and decide `clean`. Given a dict as `posed`,
+    each hit whose pose add_body left on its row is put there as hit_id -> (row, pose) for skeleton_records."""
     rows = sorted(rows, key=lambda r: (r["_start_utc_s"] if finite(r["_start_utc_s"]) else math.inf,
                                        r["clip"], r["t_contact_s"]))
     n = 0
@@ -339,10 +347,13 @@ def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: floa
         row.pop("_take", None)
         start = row.pop("_start_utc_s")
         body_ran = row.pop("_body", False)
+        skeleton = row.pop("_skeleton", None)
         if row["event"] == "drive":
             n += 1
             row["hit_no"] = n
         row["hit_id"] = f"{session.name}-{row['hit_no'] if row['hit_no'] is not None else len(out) + 1:03d}"
+        if posed is not None and skeleton is not None:
+            posed[row["hit_id"]] = (row, skeleton)
         if warmup_utc_s is not None and finite(start):
             row["minutes_since_warmup"] = round((start + row["t_contact_s"] - warmup_utc_s) / 60.0, 3)
         for reason, cols in NOT_YET.items():
@@ -402,11 +413,14 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
                   sync_fn: Callable[..., dict] | None = None,
                   syncs: dict[str, dict[str, Any] | None] | None = None, pose: bool = True,
                   pose_fn: PoseFn | None = None,
-                  progress: Callable[[str], None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  progress: Callable[[str], None] | None = None,
+                  swings: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, summary) for the session folder; nothing is written. Given a dict as `syncs`, it also
     collects each clip's watch clock fit (sync.run's result, or None) by clip file name for write_syncs.
-    progress, when given, gets one line as each clip is done (main prints them, so a long build with pose
-    never looks stuck)."""
+    Given a dict as `swings` (and pose), it poses each hit's follow-through too and collects its skeleton file
+    record by hit_id for hit_files.write_swings; summary["skeletons"] counts them and says why any posed hit
+    has none. progress, when given, gets one line as each clip is done (main prints them, so a long build with
+    pose never looks stuck)."""
     session = load_session(folder)
     takes = session.takes
     if only:
@@ -419,7 +433,7 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     for k, take in enumerate(takes, 1):
         started = time.monotonic()
         r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn, pose=pose,
-                              pose_fn=pose_fn)
+                              pose_fn=pose_fn, skeletons=swings is not None)
         if progress is not None:
             progress(f"[{k}/{len(takes)}] {take.clip.name}: {len(r)} hits, {time.monotonic() - started:.1f} s"
                      + (" (not measured: see the summary)" if rep.get("problem") else ""))
@@ -429,8 +443,42 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
         rows += r
         reports.append(rep)
     w_end, w_basis = warmup_end(session, reports)
-    rows = finish_rows(session, rows, w_end)
-    return rows, summarise(session, rows, reports, w_basis)
+    posed: dict[str, tuple[dict[str, Any], dict[str, Any]]] | None = None if swings is None else {}
+    rows = finish_rows(session, rows, w_end, posed)
+    summary = summarise(session, rows, reports, w_basis)
+    if swings is not None and posed is not None:
+        summary["skeletons"] = skeleton_records(session, posed, swings)
+    return rows, summary
+
+
+def skeleton_record(session_name: str, row: dict[str, Any], skeleton: dict[str, Any]) -> dict[str, Any]:
+    """One hit's skeleton file record (measure/hit_files.py swing_record), from its row once it has a hit_id and
+    the pose add_body left on it (row["_skeleton"], from measure_take(..., skeletons=True)): the posed frames
+    scaled like its body numbers, contact at the row's t_contact_s less the racket sound's travel (a
+    hand-clicked contact included). Write it with hit_files.write_swing, or a whole session's with
+    hit_files.write_swings. Raises HitFileError when the frames can't make one."""
+    pose = skeleton["pose"]
+    meta = {"session": session_name, "clip": row.get("clip"), "block": row.get("block"),
+            "player_id": row.get("player_id"), "contact_frame": row.get("contact_frame"),
+            "src_contact": row.get("src_contact"), "scale": round(float(skeleton["scale"]), 5),
+            "scale_source": skeleton["scale_source"],
+            "frames_posed": "every frame from 150 ms before contact to 100 ms after, every 4th frame outside that"}
+    return swing_record(str(row["hit_id"]), pose.t, np.asarray(pose.world, float) * float(skeleton["scale"]),
+                        t_contact_s=row.get("t_contact_s"), sound_travel_s=skeleton["sound_travel_s"],
+                        fps=skeleton["fps"], hand=skeleton["hand"], clip_frames=pose.index, px=pose.img,
+                        visibility=pose.vis, metadata=meta)
+
+
+def skeleton_records(session: Session, posed: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+                     swings: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """skeleton_record for each posed hit into swings by hit_id. Returns the counts for summary["skeletons"]."""
+    problems = []
+    for hid, (row, sk) in posed.items():
+        try:
+            swings[hid] = skeleton_record(session.name, row, sk)
+        except HitFileError as exc:
+            problems.append({"hit_id": hid, "why": str(exc)})
+    return {"posed_hits": len(posed), "records": len(posed) - len(problems), "not_written": problems}
 
 
 # ---- writing -------------------------------------------------------------------------------------------
@@ -572,9 +620,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-pose", action="store_true", help="skip the body numbers (no pose model run)")
     args = ap.parse_args(argv)
     syncs: dict[str, dict[str, Any] | None] = {}
+    writing = not (args.only and not args.out)
+    swings: dict[str, dict[str, Any]] | None = {} if writing and not args.no_pose else None
     try:
         rows, summary = build_session(args.session, only=args.only, syncs=syncs, pose=not args.no_pose,
-                                      progress=lambda line: print(line, file=sys.stderr, flush=True))
+                                      progress=lambda line: print(line, file=sys.stderr, flush=True), swings=swings)
     except SessionError as exc:
         print(f"measure.build: {exc}", file=sys.stderr)
         if str(exc).startswith("no session.yaml"):  # the pilot evening's order: the questions come before the build
@@ -592,8 +642,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nNo hits found, so no hits.parquet. Summary: {out / 'summary.json'}", file=sys.stderr)
         return 1
     write_table(rows, out / "hits.parquet")
+    skeletons = [] if swings is None else write_swings(summary["session"], swings, out / "swings")
     print(f"\nWrote {out / 'hits.parquet'} and {out / 'summary.json'}"
-          + (f", and {len(fits)} watch clock fit(s) in {out / 'sync'}" if fits else ""))
+          + (f", and {len(fits)} watch clock fit(s) in {out / 'sync'}" if fits else "")
+          + (f", and {len(skeletons)} skeleton file(s) in {out / 'swings'}" if swings is not None else ""))
     return 0
 
 

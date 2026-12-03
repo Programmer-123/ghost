@@ -49,7 +49,9 @@ MIN_CHANGE = {"deg": 0.5, "m": 0.01, "ms": 1.0}
 
 
 def swing_pose(swing: dict[str, Any]) -> Pose:
-    """A stored skeleton (y up, [0, 0, 0] = missing) back into what measure.body measures (y down, NaN)."""
+    """A stored skeleton (y up, [0, 0, 0] = missing) back into what measure.body measures (y down, NaN). A frame's
+    "visibility", when the file has it, is kept, so a joint seen under measure.body's VIS_MIN stays a guess here
+    as it was when the hit table's body numbers were measured."""
     frames = swing["frames"]
     fps = float(swing.get("fps") or 0) or 30.0
     t = np.array([float(f["t"]) if f.get("t") is not None else i / fps for i, f in enumerate(frames)])
@@ -57,13 +59,22 @@ def swing_pose(swing: dict[str, Any]) -> Pose:
     missing = (J == 0.0).all(axis=2) | ~np.isfinite(J).all(axis=2)
     J[missing] = np.nan
     index = np.array([int(f.get("clipFrame", i)) for i, f in enumerate(frames)])
-    return Pose(index=index, t=t, world=J * Y_UP, vis=np.where(missing, 0.0, 1.0))
+    vis = np.where(missing, 0.0, 1.0)
+    for i, f in enumerate(frames):
+        v = f.get("visibility")
+        if isinstance(v, list) and len(v) == vis.shape[1]:
+            vis[i] = np.where(missing[i], 0.0, np.nan_to_num(np.asarray(v, dtype=float)))
+    return Pose(index=index, t=t, world=J * Y_UP, vis=vis)
 
 
 def contact_time(swing: dict[str, Any]) -> float:
+    """The moment of contact on the skeleton's clock: metadata.t_hit_s (measure.build writes the hit table's
+    t_contact_s less the racket sound's travel to the phone, measure/timing.py), else an older file's
+    metadata.t_contact_s, else the contactFrame's time."""
     meta = swing.get("metadata") or {}
-    if finite(meta.get("t_contact_s")) is not None:
-        return float(meta["t_contact_s"])
+    for key in ("t_hit_s", "t_contact_s"):
+        if finite(meta.get(key)) is not None:
+            return float(meta[key])
     pose = swing_pose(swing)
     return float(pose.t[int(swing.get("contactFrame", 0))])
 

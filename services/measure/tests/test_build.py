@@ -388,3 +388,30 @@ def test_a_real_clip_without_a_sidecar_uses_its_container_frame_times(tmp_path):
         assert "body not measured yet" not in r["flags"] and "contact spot not measured yet" in r["flags"]
     rows, summary = build_session(folder, pose=False)  # --no-pose
     assert "body" not in summary["recordings"][0] and all("body not measured yet" in r["flags"] for r in rows)
+
+    # With skeleton files: the same hits, the same body numbers, and one skeleton per hit at the moment of contact.
+    plain = build_session(folder, pose_fn=fake_pose)[0]
+    swings: dict = {}
+    rows, summary = build_session(folder, pose_fn=fake_pose, swings=swings)
+    assert summary["skeletons"] == {"posed_hits": 2, "records": 2, "not_written": []}
+    assert sorted(swings) == [r["hit_id"] for r in rows]
+    for r, p in zip(rows, plain):
+        assert {c: r[c] for c in r if c != "flags"} == {c: p[c] for c in p if c != "flags"}
+        sw = swings[r["hit_id"]]
+        at = sw["frames"][sw["contactFrame"]]
+        assert at["clipFrame"] == r["contact_frame"]  # the row's frame at the moment of contact
+        meta = sw["metadata"]
+        assert meta["t_contact_s"] == pytest.approx(r["t_contact_s"], abs=1e-6)  # the heard time, as in the table
+        assert meta["sound_travel_s"] == pytest.approx(t2, abs=1e-6)
+        assert meta["t_hit_s"] == pytest.approx(r["t_contact_s"] - t2, abs=1e-6)
+        assert meta["src_contact"] == "auto" and meta["scale_source"] == "height" and meta["session"] == summary["session"]
+        assert meta["contact_frame"] == r["contact_frame"] and meta["clip"] == "IMG_0001.mov"
+        ts = np.array([f["t"] for f in sw["frames"]])
+        assert ts[0] < meta["t_hit_s"] - 0.55 and ts[-1] > meta["t_hit_s"] + 0.38  # 0.6 s before to 0.4 s after
+        lo, hi = meta["full_rate_frames"]
+        assert lo < sw["contactFrame"] < hi and np.all(np.diff([f["clipFrame"] for f in sw["frames"][lo:hi + 1]]) == 1)
+        hips = np.subtract(at["joints"][23], at["joints"][24])
+        assert np.linalg.norm(hips) == pytest.approx(0.2 * meta["scale"], abs=1e-4)  # scaled like the body numbers
+        assert len(at["visibility"]) == 33
+    written = build.write_swings(summary["session"], swings, tmp_path / "swings")
+    assert len(written) == 2 and json.loads(written[0].read_text())["id"] == rows[0]["hit_id"]

@@ -10,8 +10,9 @@ nothing is invented.
    own spread over the training drives) is closest to "the current hits' mean with that one feature
    moved". Distance is the root mean square of the scaled differences over the columns both have
    (at least MIN_COLUMNS). Default k = 8; the ghost needs at least MIN_NEIGHBOURS within RADIUS.
-2. The ghost (average_swing): each neighbour's skeleton aligned at its contact time from sound
-   (t_contact_s), resampled to a common time base from 400 ms before contact to 250 ms after,
+2. The ghost (average_swing): each neighbour's skeleton aligned at its moment of contact from sound
+   (t_contact_s less the racket sound's travel the file records, measure.timing.moment_of_contact),
+   resampled to a common time base from 400 ms before contact to 250 ms after,
    hip-centred, averaged joint by joint, then every bone rescaled to the player's median bone length
    so the body cannot shrink. Labelled REAL-SWING AVERAGE.
 3. MEASURED ON SIMILAR SWINGS (empirical): the mean and the 10th to 90th percentile of the measured
@@ -31,8 +32,9 @@ Skeleton files (the contract with the pipeline step; one per hit, a Swing as in 
      "racketTip"?, "racketThroat"?}], "metadata"?: {"hand": "R"}}
 
 The frame times t must be on the same clock as the hit table's t_contact_s (the phone's audio clock).
-When a hit's t_contact_s is missing or falls outside its frames, the swing's contactFrame is used and
-the result says so. The MOCK table has no skeleton files, so on MOCK the ghost always falls back.
+t_contact_s is when the racket's sound reached the phone; a file written by measure.build records that
+sound's travel (metadata.sound_travel_s), so its frames are aligned at the moment of contact. When a hit's
+t_contact_s is missing or falls outside its frames, the swing's contactFrame is used and the result says so. The MOCK table has no skeleton files, so on MOCK the ghost always falls back.
 
 Training-day hits: the sessions the player's frozen baseline was built from (coach/baseline.py);
 on the MOCK table, the MOCK table's other hits, labelled MOCK.
@@ -55,6 +57,7 @@ import numpy as np
 from coach.baseline import Baseline, is_training_drive
 from coach.hit_table import FEATURE_COLUMNS
 from coach.hits import PROCESSED_SESSIONS, HitTable, HitTableError, finite, load_table, percentile
+from measure.timing import moment_of_contact
 from physics.skeleton import ARM, BONES, L_HIP, N_POINTS, R_HIP, racket_bones, to_array, up_vector
 
 REAL = "REAL-SWING AVERAGE"
@@ -182,7 +185,7 @@ def align(swing: dict[str, Any], t_contact_s: float | None) -> tuple[np.ndarray,
     if len(times) < 2 or not np.all(np.diff(times) > 0):
         raise OwnSwingError(f"swing {swing.get('id')} has no increasing frame times")
     how = "sound"
-    tc = finite(t_contact_s)
+    tc = moment_of_contact(t_contact_s, swing)
     if tc is None or not (times[0] <= tc <= times[-1]):
         cf = swing.get("contactFrame")
         if not isinstance(cf, int) or not 0 <= cf < len(times):

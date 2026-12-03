@@ -111,3 +111,24 @@ def test_the_gain_range_is_ordered_and_reproducible(table, model) -> None:
     g = a["gain"]
     assert g["low"] <= g["mid"] <= g["high"] and a == b
     assert g["miss_after_m"] < g["miss_now_m"] and "speed_change_mps" in g
+
+
+def test_a_skeleton_file_is_re_measured_at_its_moment_of_contact_with_its_visibility() -> None:
+    import numpy as np
+
+    from coach.own_swing import demo_swing
+
+    s = demo_swing(np.random.default_rng(2), "h", t_contact_s=0.5)
+    s["metadata"] = {"t_contact_s": 0.5146, "sound_travel_s": 0.0146, "t_hit_s": 0.5}  # measure.build's file
+    assert fix.contact_time(s) == 0.5  # the moment of contact, not when the racket's sound reached the phone
+    s["metadata"] = {"t_contact_s": 0.5146}  # a file from before 3 Dec 2026
+    assert fix.contact_time(s) == 0.5146
+    s["metadata"] = {}
+    assert fix.contact_time(s) == pytest.approx(s["frames"][s["contactFrame"]]["t"])
+    for f in s["frames"]:
+        f["visibility"] = [0.9] * 33
+        f["visibility"][16] = 0.2  # a wrist the pose model hardly saw stays a guess (measure.body's VIS_MIN)
+    pose = fix.swing_pose(s)
+    assert pose.vis[0, 16] == pytest.approx(0.2) and pose.vis[0, 0] == pytest.approx(0.9)
+    nums = fix.remeasure(s, "R", None)
+    assert nums["elbow_deg"] is None and nums["hand_speed_mps"] is None  # the hitting wrist isn't measured

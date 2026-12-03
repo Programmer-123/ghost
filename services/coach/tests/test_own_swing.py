@@ -93,6 +93,16 @@ def test_align_falls_back_to_contact_frame_without_a_usable_sound_time() -> None
         assert np.allclose(q, q_sound, equal_nan=True)
 
 
+def test_align_takes_off_the_sound_travel_the_skeleton_file_records() -> None:
+    s = osw.demo_swing(np.random.default_rng(1), "a", t_contact_s=0.5)
+    q_moment, _ = osw.align(s, 0.5)
+    s["metadata"] = {**(s.get("metadata") or {}), "sound_travel_s": 0.0146}  # measure.build's files say this
+    q, how = osw.align(s, 0.5146)  # the hit table's t_contact_s: when the racket's sound reached the phone
+    assert how == "sound" and np.allclose(q, q_moment, equal_nan=True)
+    late, _ = osw.align({**s, "metadata": {}}, 0.5146)  # read at the heard time instead: 3.5 frames late
+    assert not np.allclose(late, q_moment, equal_nan=True)
+
+
 def test_align_refuses_frames_out_of_order() -> None:
     s = osw.demo_swing(np.random.default_rng(1), "a")
     s["frames"][3]["t"] = s["frames"][1]["t"]
