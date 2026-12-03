@@ -7,6 +7,7 @@ first and then the clip, with the shared token in the X-Ghost-Token header.
 
     PUT /capture/GC_20261205T101500Z_B01.json   the sidecar: checked, saved beside where the clip will go
     PUT /capture/GC_20261205T101500Z_B01.mov    the clip: saved, measured on its own, hit rows returned
+    PUT /capture/GC_20261205T101500Z_B01.mov?played=12   the same, with the hits a person says were played
 
 Where the files go: data/raw/sessions/<session>/phone/, the folder measure.build reads. The session is the
 `session` query parameter, else the X-Ghost-Session header, else GHOST_CAPTURE_SESSION, else the newest
@@ -28,11 +29,28 @@ What happens to a clip (stages in order; the first that fails is the one the rel
             the watch clock, and pose only on the frames around each contact (measure/body.py). The stroke
             is session.yaml's `stroke` (forehand when it doesn't say, the showcase's scope), never detected.
             The clip's stages are frames, sound, hits, watch (only when session.yaml has a `watch:` entry),
-            and pose (every hit needs its body numbers).
+            and pose.
+4. numbers  every hit row has its numbers (measure/coverage.py, the one place that says which): contact
+            (contact_frame, so stage "frames"), wall (t_wall_s and the wall point, stage "wall"), watch (only
+            with a `watch:` entry, stage "watch") and body (stage "pose"), checked in that order. The wall
+            point is found in the video only when session.yaml says `wall_points: auto` (off until it is
+            checked on the pilot footage), and until then the reason says so in plain words: no clip can be
+            complete before that.
+5. played   the row count equals the hits played (stage "hits"). Hits played is the `played` query
+            parameter on the clip's PUT (a whole number from 1 to 500, else 422 at upload), else
+            session.yaml's `played:` entry for the clip's block or clip, matched like `feeds:` and `hands:`.
+            It is checked last because it is the one input that may come after the upload: with no count the
+            clip is complete as far as the route can tell (`played_checked` false, and a warning says C6
+            counts it only once session.yaml has `played:` for it), and scripts/reliability_count.py checks
+            the count again from session.yaml when it counts C6.
 
 The reply is 201 with the rows when the clip is complete, and 422 with the rows found so far and the
-reason when a stage failed. Every clip, complete or not, adds one line to data/processed/reliability.jsonl
-(pipeline/reliability.py) before the reply goes out, and its result is kept in
+reason when a stage failed. Beside the rows it gives `played`, `played_source` ("upload", "session.yaml" or
+null), `played_checked`, `rows_match_played` (true, false or null), and `coverage`: the counts, the hit
+numbers missing each group, and each hit's missing groups and columns (`per_hit`). The phone
+(apps/GhostCapture/GhostCapture/Uploader.swift) reads only the status code. Every clip, complete or not,
+adds one line to data/processed/reliability.jsonl (pipeline/reliability.py: the counts and the hit numbers
+missing each group, not per_hit) before the reply goes out, and its result is kept in
 data/processed/sessions/<session>/live/<clip stem>.json.
 
 The hit table: a clip with hit rows, complete or not, adds them to data/processed/sessions/<session>/hits.parquet
@@ -189,8 +207,13 @@ def since_stop_s(sidecar: dict[str, Any] | None, now_unix_s: float) -> float | N
     return now_unix_s - (start_ms / 1000.0 + float(duration))
 
 
-def judge(report: dict[str, Any], n_rows: int, watch_expected: bool) -> tuple[str | None, str | None]:
-    """(stage that failed, why) from measure.build's report for the clip; (None, None) when complete."""
+def judge(report: dict[str, Any], n_rows: int, watch_expected: bool, *, cover: dict[str, Any] | None = None,
+          played: int | None = None) -> tuple[str | None, str | None]:
+    """(stage that failed, why) from measure.build's report for the clip; (None, None) when complete.
+
+    After the clip-wide checks: given the clip's coverage (measure/coverage.py clip_coverage), the first group
+    of numbers some hit is missing; then, given hits played, the row count against it ("hits"). With no count
+    the clip passes as far as this can tell."""
     if report.get("frames_problem"):
         return "frames", f"frame times can't be used: {report['frames_problem']}"
     if report.get("problem"):
@@ -207,7 +230,34 @@ def judge(report: dict[str, Any], n_rows: int, watch_expected: bool) -> tuple[st
     measured, hits = int(body.get("measured") or 0), int(body.get("hits") or n_rows)
     if measured < hits:
         return "pose", f"pose found no body at {hits - measured} of {hits} contacts"
+    if cover is not None:
+        from measure.coverage import first_gap
+
+        gap = first_gap(cover)
+        if gap is not None:
+            return gap
+    if played is not None and n_rows != played:
+        return "hits", f"hit count does not match hits played: {n_rows} rows, {played} played"
     return None, None
+
+
+def clip_numbers(folder: Path, clip: Path, sidecar: dict[str, Any] | None, report: dict[str, Any],
+                 rows: list[dict[str, Any]], played: int | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """(the clip's coverage, or None when it stopped before measuring; hits played: {played, source,
+    warnings, block}) from measure/coverage.py and session.yaml."""
+    from measure.coverage import clip_coverage, hits_played, session_raw, wall_points_mode
+    from measure.session import SessionError, _block
+
+    raw = session_raw(folder)
+    try:
+        block = report.get("block") or _block(raw, clip, sidecar)[0]
+    except SessionError:  # a broken blocks: entry; the session stage has already said so
+        block = None
+    count = hits_played(raw, block, clip, played)
+    count["block"] = block
+    if not report:
+        return None, count
+    return clip_coverage(rows, watch_required=expects_watch(folder), wall_points=wall_points_mode(raw)), count
 
 
 def _timer(times: dict[str, float], stage: str, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -255,9 +305,12 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
             os.unlink(tmp)
 
 
-def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -> tuple[int, dict[str, Any]]:
-    """(HTTP status, reply) for a clip already saved in the session's phone folder. Appends its log line."""
+def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
+                 played: int | None = None) -> tuple[int, dict[str, Any]]:
+    """(HTTP status, reply) for a clip already saved in the session's phone folder. Appends its log line.
+    played: the hits played from the upload's query parameter, already checked (None = see session.yaml)."""
     from capture.sidecar import SCHEMA, check
+    from measure.coverage import small_coverage
 
     session, stages, warnings = folder.name, {"upload": upload_s}, []
     sidecar, rows, report, stage, reason = None, [], {}, None, None
@@ -299,10 +352,16 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
             measured_s = time.monotonic() - t0
         stages.update(times)
         stages["other"] = max(0.0, measured_s - sum(times.values()))
-        if stage is None:
-            stage, reason = judge(report, len(rows), expects_watch(folder))
     else:
         mock = False
+    cover, count = clip_numbers(folder, clip, sidecar, report, rows, played)
+    warnings += count["warnings"]
+    numbers_ok = False
+    if stage is None:
+        watch_expected = expects_watch(folder)
+        numbers_ok = judge(report, len(rows), watch_expected, cover=cover) == (None, None)
+        stage, reason = judge(report, len(rows), watch_expected, cover=cover, played=count["played"])
+    match = None if count["played"] is None else len(rows) == count["played"]
     seconds = time.monotonic() - started
     since = since_stop_s(sidecar, time.time())
     reply = {
@@ -314,6 +373,8 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
         "rows": rows, "seconds": round(seconds, 3), "since_stop_s": None if since is None else round(since, 3),
         "target_s": TARGET_S, "stages": {k: round(v, 3) for k, v in stages.items()},
         "warnings": warnings, "label": "MOCK" if mock else "MEASURED",
+        "block": count["block"], "played": count["played"], "played_source": count["source"],
+        "played_checked": count["played"] is not None, "rows_match_played": match, "coverage": cover,
     }
     if report:
         reply["measure_report"] = {k: v for k, v in report.items() if k != "_sync"}
@@ -323,7 +384,9 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
         clip=clip.name, session=session, stage_failed=stage, reason=reason, hits=len(rows),
         body_measured=reply["body_measured"], seconds=seconds, since_stop_s=since, stages=stages,
         fps_real=report.get("fps_real"), frames_source=report.get("frames_source"),
-        sidecar_app=(sidecar or {}).get("app") if sidecar else None, mock=mock, warnings=warnings)
+        sidecar_app=(sidecar or {}).get("app") if sidecar else None, mock=mock, warnings=warnings,
+        block=count["block"], played=count["played"], played_source=count["source"], rows_match_played=match,
+        numbers_complete=numbers_ok, coverage=small_coverage(cover))
     try:
         _write_json(out_sessions() / session / "live" / f"{clip.stem}.json", reply)
         reply["saved"] = f"data/processed/sessions/{session}/live/{clip.stem}.json"
@@ -395,6 +458,8 @@ def _place(tmp: Path, dest: Path) -> bool:
 @router.put("/capture/{name}")
 async def put_capture(name: str, request: Request,
                       session: str | None = Query(None, description="session folder name; default the newest"),
+                      played: str | None = Query(None, description="hits played in the clip, 1 to 500; default "
+                                                 "session.yaml's played: for its block or clip"),
                       x_ghost_token: str | None = Header(None),
                       x_ghost_session: str | None = Header(None)) -> JSONResponse:
     started = time.monotonic()
@@ -409,7 +474,14 @@ async def put_capture(name: str, request: Request,
         return _refuse(Refused(422, "upload", "file names are letters, digits, _ and -, then .mov, .mp4, .m4v or .json"),
                        name=None, session=None, started=started)
     folder: Path | None = None
+    played_n: int | None = None
     try:
+        if played is not None and not name.lower().endswith(".json"):
+            from measure.coverage import PLAYED_RULE, parse_played
+
+            played_n = parse_played(played)
+            if played_n is None:
+                raise Refused(422, "upload", f"played must be {PLAYED_RULE}, not {played!r}")
         folder = pick_session(raw_sessions(), session or x_ghost_session or os.environ.get("GHOST_CAPTURE_SESSION"))
         phone = phone_dir(folder)
         is_sidecar = name.lower().endswith(".json")
@@ -423,7 +495,8 @@ async def put_capture(name: str, request: Request,
             raise Refused(409, "upload", "this clip is already here, so it was not measured again")
     except Refused as exc:
         return _refuse(exc, name=name, session=None if folder is None else folder.name, started=started)
-    status, reply = await run_in_threadpool(measure_clip, folder, dest, started=started, upload_s=upload_s)
+    status, reply = await run_in_threadpool(measure_clip, folder, dest, started=started, upload_s=upload_s,
+                                            played=played_n)
     if status != 201:
         reply["detail"] = f"{reply['stage_failed']}: {reply['reason']}"
     return JSONResponse(reply, status_code=status)

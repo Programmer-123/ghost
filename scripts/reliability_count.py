@@ -1,7 +1,8 @@
-"""Claim C6, "It works every time": how many of the last 40 consecutive real session clips gave a complete
-result, and why the rest didn't. Writes `c6` in docs/showcase/results.json.
+"""Claim C6, "It works every time": how many of the last 40 consecutive real session clips were complete
+within 60 s of the phone stopping the recording, how many were complete at all, and why the rest weren't.
+Writes `c6` in docs/showcase/results.json.
 
-Run from the repo root:
+Run from the repo root, with the Python environment active (session.yaml is read with PyYAML):
 
   python3 scripts/reliability_count.py              # read data/processed/reliability.jsonl, write c6
   python3 scripts/reliability_count.py --dry-run    # print c6, write nothing
@@ -10,7 +11,7 @@ Windows (PowerShell): py scripts\\reliability_count.py
 
 The log has one line per clip the phone sent to the service's PUT /capture route, success or failure
 (services/pipeline/reliability.py writes it; services/pipeline/capture_route.py says what each stage
-checks). This script only reads it. What counts:
+checks). This script only reads it, and the sessions' session.yaml. What counts:
 
   - only real session clips: lines the service marked `real` (an upload that passed the token check, not
     MOCK, with a GhostCapture sidecar, or a GhostCapture file name when it failed before any sidecar could
@@ -18,15 +19,29 @@ checks). This script only reads it. What counts:
     with why, so an old recording, a test clip or a refused stranger never reaches c6;
   - each clip once, by its first try: a clip sent again after a failure still counts as that failure,
     and the later tries are only counted (`retries`);
+  - only lines written under the complete-clip rule (ghost-reliability/2, from 3 Dec 2026). A
+    ghost-reliability/1 line was written before the route checked each hit's numbers or the hits played,
+    so it can't show whether its clip was complete. It is listed under `not_counted`, and a later try of
+    the same clip is still a later try (left out), so sending a clip again never turns an old failure into
+    a counted success;
   - the last 40 of those, in the order they arrived, failures included. Fewer than 40 gives the count so
     far, and the result says the claim needs 40;
-  - complete: the service answered with the clip's hit rows and no stage failed (upload, sidecar, session,
-    frames, sound, hits, watch, pose). The rest are counted by the stage that failed and by reason;
-  - beside it, how many complete clips came back within 60 s of stopping the recording (the sidecar's
-    clock against the laptop's), and the seconds per stage.
+  - complete (docs/showcase/CLAIMS.md, C6): every stage ran, the clip gave at least one hit row, every row has
+    its contact, wall and body numbers, plus its watch numbers when session.yaml has a `watch:` entry
+    (services/measure/coverage.py), and its row count equals the hits played. The service's line says
+    whether everything but the count passed (`numbers_complete`). Hits played is the count given with the
+    upload (`played` on the PUT); else session.yaml's `played:` entry for the clip's block or clip, read
+    now, so a count added after the upload counts (the line's own copy from upload time is used only when
+    session.yaml can't be read here). A clip with no count anywhere is not complete ("hits: hits played not
+    given"). The rest are counted by the stage that failed and by reason;
+  - the headline: complete within 60 s, a complete clip whose reply came within 60 s of stopping the
+    recording (the sidecar's clock against the laptop's). `met` is whether that reaches 36 of 40.
+    Plain complete, at any time, is reported beside it, with the seconds per stage.
 
 c6 is written only when the log has at least one real session clip; otherwise nothing is written and the
-script exits 2. --since YYYY-MM-DD leaves out clips sent before that day. Standard library only.
+script exits 2. --since YYYY-MM-DD leaves out clips sent before that day. --sessions DIR reads session.yaml
+from DIR/<session>/ instead of data/raw/sessions (tests). Standard library only, except reading session.yaml,
+which goes through services/measure/coverage.py (PyYAML, the same matcher as `feeds:` and `hands:`).
 
 The hackathon's older count, single-swing clips through POST /process with a coach call and a ghost, is
 still here as a subcommand (it writes nothing):
@@ -410,11 +425,18 @@ def upload_main(argv: list[str] | None = None) -> int:
 
 LOG = REPO / "data" / "processed" / "reliability.jsonl"
 RESULTS = REPO / "docs" / "showcase" / "results.json"
-LOG_SCHEMA = "ghost-reliability/1"  # services/pipeline/reliability.py SCHEMA
+SESSIONS = REPO / "data" / "raw" / "sessions"  # services/coach/hits.py RAW_SESSIONS
+LOG_SCHEMA = "ghost-reliability/2"  # services/pipeline/reliability.py SCHEMA
+OLD_SCHEMAS = ("ghost-reliability/1",)
+OLD_LINE = ("written before the complete-clip rule of 3 Dec 2026 (ghost-reliability/1): no numbers per hit "
+            "or hits played")
 WINDOW = 40
 TARGET = 36
 TARGET_S = 60.0  # services/pipeline/capture_route.py TARGET_S
-STAGE_ORDER = ("upload", "sidecar", "session", "frames", "sound", "hits", "watch", "pose", "measure")
+STAGE_ORDER = ("upload", "sidecar", "session", "frames", "sound", "hits", "wall", "watch", "pose", "measure")
+MAX_PLAYED = 500  # services/measure/coverage.py MAX_PLAYED
+NOT_GIVEN = "hits played not given"
+MISMATCH = "hit count does not match hits played"  # services/pipeline/capture_route.py judge
 
 
 def read_log(path: Path) -> tuple[list[dict], int]:
@@ -461,7 +483,7 @@ def choose(lines: list[dict], since: str | None = None) -> tuple[list[dict], dic
         not_counted[why] = not_counted.get(why, 0) + 1
 
     for entry in lines:
-        if entry.get("schema") != LOG_SCHEMA or entry.get("source") != "capture":
+        if entry.get("schema") not in (LOG_SCHEMA, *OLD_SCHEMAS) or entry.get("source") != "capture":
             skip("not a line from the capture route")
             continue
         if since and str(entry.get("at_utc") or "")[:10] < since:
@@ -476,64 +498,156 @@ def choose(lines: list[dict], since: str | None = None) -> tuple[list[dict], dic
             retries += 1
             continue
         seen.add(key)
+        if entry.get("schema") != LOG_SCHEMA:  # its first try can't be judged, and later tries stay later tries
+            skip(OLD_LINE)
+            continue
         chosen.append(entry)
     return chosen, not_counted, retries
 
 
-def c6_entry(lines: list[dict], unreadable: int, log: str, since: str | None = None) -> dict | None:
-    """The c6 entry, or None when the log has no real session clip."""
+def _count(value: object) -> int | None:
+    """A count of hits played as the service logs it (a whole number from 1 to MAX_PLAYED), else None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= MAX_PLAYED else None
+
+
+class SessionCounts:
+    """session.yaml's `played:` entries, read once per session from the sessions folder."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self._raw: dict[str, dict | None] = {}
+
+    def raw(self, session: str) -> dict | None:
+        if session not in self._raw:
+            folder = self.root / session
+            if not (folder / "session.yaml").is_file():
+                self._raw[session] = None
+            else:
+                _services_on_path()
+                from measure.coverage import session_raw
+
+                self._raw[session] = session_raw(folder)
+        return self._raw[session]
+
+    def played(self, session: str, block: object, clip: object) -> tuple[int | None, str | None]:
+        """(session.yaml's count for this clip, or None; why none, or None when session.yaml can't be read)."""
+        raw = self.raw(session)
+        if raw is None:
+            return None, None
+        from measure.coverage import played_entry
+
+        n, problem = played_entry(raw, str(block) if block else None, str(clip or ""))
+        return n, problem or "no played: entry for it in session.yaml"
+
+
+def _services_on_path() -> None:
+    services = str(REPO / "services")
+    if services not in sys.path:
+        sys.path.insert(0, services)
+
+
+def hits_played_now(entry: dict, counts: SessionCounts) -> tuple[int | None, str | None, str | None]:
+    """(hits played, where from, why none) for one line: the upload's count, else session.yaml now, else the
+    line's copy of session.yaml's count from upload time (only when session.yaml can't be read here)."""
+    own = _count(entry.get("played"))
+    if own is not None and entry.get("played_source") == "upload":
+        return own, "upload", None
+    n, why = counts.played(str(entry.get("session")), entry.get("block"), entry.get("clip"))
+    if n is not None:
+        return n, "session.yaml", None
+    if own is not None and why is None:
+        return own, "session.yaml at upload", None
+    return None, None, why or "session.yaml not found for this session"
+
+
+def verdict(entry: dict, counts: SessionCounts) -> dict:
+    """Whether one counted clip is complete for C6, within 60 s, and if not the stage and reason."""
+    played, source, why = hits_played_now(entry, counts)
+    out = {"played": played, "played_from": source, "complete": False, "within": False, "stage": None,
+           "reason": None}
+    if entry.get("numbers_complete") is not True:
+        out.update(stage=str(entry.get("stage_failed") or "unknown"), reason=entry.get("reason"))
+    elif played is None:
+        out.update(stage="hits", reason=f"{NOT_GIVEN}: {why}")
+    elif entry.get("hits") != played:
+        out.update(stage="hits", reason=f"{MISMATCH}: {entry.get('hits')} rows, {played} played ({source})")
+    else:
+        since = entry.get("since_stop_s")
+        out["complete"] = True
+        out["within"] = isinstance(since, (int, float)) and not isinstance(since, bool) and since <= TARGET_S
+    return out
+
+
+def c6_entry(lines: list[dict], unreadable: int, log: str, since: str | None = None,
+             sessions: Path | None = None) -> dict | None:
+    """The c6 entry, or None when the log has no real session clip. sessions: where each session's
+    session.yaml is (default data/raw/sessions)."""
     chosen, not_counted, retries = choose(lines, since)
     if not chosen:
         return None
+    counts = SessionCounts(SESSIONS if sessions is None else sessions)
     window = chosen[-WINDOW:]
     n = len(window)
-    done = [e for e in window if e.get("complete") is True]
-    quick = [e for e in done if isinstance(e.get("since_stop_s"), (int, float)) and e["since_stop_s"] <= TARGET_S]
+    judged = [(e, verdict(e, counts)) for e in window]
+    done = [e for e, v in judged if v["complete"]]
+    quick = [e for e, v in judged if v["within"]]
     by_stage: dict[str, int] = {}
     reasons: dict[str, int] = {}
-    for e in window:
-        if e.get("complete") is True:
+    played_from: dict[str, int] = {}
+    for e, v in judged:
+        where = v["played_from"] or "not given"
+        played_from[where] = played_from.get(where, 0) + 1
+        if v["complete"]:
             continue
-        stage = str(e.get("stage_failed") or "unknown")
-        by_stage[stage] = by_stage.get(stage, 0) + 1
-        key = f"{stage}: {reason_key(e.get('reason'))}"
+        by_stage[v["stage"]] = by_stage.get(v["stage"], 0) + 1
+        key = f"{v['stage']}: {reason_key(v['reason'])}"
         reasons[key] = reasons.get(key, 0) + 1
     order = {s: i for i, s in enumerate(STAGE_ORDER)}
     stage_names = sorted({k for e in window for k in (e.get("stages") or {})})
     if n == WINDOW:
-        result = (f"{len(done)} of {WINDOW} consecutive clips gave a complete result "
-                  f"({len(quick)} within {TARGET_S:g} s of stopping the recording)")
+        result = (f"{len(quick)} of {WINDOW} consecutive clips complete within {TARGET_S:g} s "
+                  f"({len(done)} complete at any time)")
     else:
-        result = (f"{len(done)} of {n} so far ({len(quick)} within {TARGET_S:g} s of stopping the recording); "
+        result = (f"{len(quick)} of {n} so far complete within {TARGET_S:g} s ({len(done)} complete at any time); "
                   f"the claim needs {WINDOW} consecutive clips")
     if unreadable:
         result += f"; {unreadable} log line(s) could not be read"
     return {
         "claim": "C6 It works every time",
-        "target": f"{TARGET} of {WINDOW} consecutive clips or better, failures included",
+        "target": (f"{TARGET} of {WINDOW} consecutive clips or better complete within {TARGET_S:g} s of stopping "
+                   "the recording, failures included (the hackathon live test on 15 Nov was 18 of 43)"),
         "result": result,
-        "met": (len(done) >= TARGET) if n == WINDOW else None,
+        "met": (len(quick) >= TARGET) if n == WINDOW else None,
         "label": "MEASURED",
         "clips": n,
-        "complete": len(done),
         "complete_within_60_s": len(quick),
+        "complete": len(done),
+        "complete_after_60_s": len(done) - len(quick),
+        "played_from": dict(sorted(played_from.items(), key=lambda kv: -kv[1])),
         "failed_by_stage": dict(sorted(by_stage.items(), key=lambda kv: order.get(kv[0], 99))),
         "reasons": sorted(([k, v] for k, v in reasons.items()), key=lambda kv: (-kv[1], kv[0])),
-        "failed_clips": [{"session": e.get("session"), "clip": e.get("clip"), "stage": e.get("stage_failed"),
-                          "reason": e.get("reason")} for e in window if e.get("complete") is not True],
+        "failed_clips": [{"session": e.get("session"), "clip": e.get("clip"), "stage": v["stage"],
+                          "reason": v["reason"]} for e, v in judged if not v["complete"]],
         "seconds_on_laptop": _stats([e.get("seconds") for e in done]),
         "since_stop_s": _stats([e.get("since_stop_s") for e in done]),
         "stage_seconds_median": {s: _stats([(e.get("stages") or {}).get(s) for e in done])["median"]
                                  for s in stage_names},
         "first": {k: window[0].get(k) for k in ("session", "clip", "at_utc")},
         "last": {k: window[-1].get(k) for k in ("session", "clip", "at_utc")},
+        "measured_at": window[-1].get("at_utc"),
         "retries_left_out": retries,
         "not_counted": dict(sorted(not_counted.items(), key=lambda kv: -kv[1])),
         "unreadable_lines": unreadable,
         "since": since,
         "source": log,
+        "log_schema": LOG_SCHEMA,
         "rules": "scripts/reliability_count.py: real session clips only, each clip's first try, the last 40 in "
-                 "the order they arrived, failures included",
+                 "the order they arrived, failures included. Complete: every stage ran, at least one hit row, "
+                 "every row with its contact, wall and body numbers (and watch numbers when session.yaml has "
+                 "watch:), and as many rows as hits played (the upload's count, else session.yaml played:). "
+                 "Within 60 s: complete, and the reply came within 60 s of the phone stopping the recording",
     }
 
 
@@ -565,6 +679,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log", type=Path, default=LOG, help="the reliability log (default %(default)s)")
     parser.add_argument("--results", type=Path, default=RESULTS, help="results.json to update (default %(default)s)")
     parser.add_argument("--since", help="leave out clips sent before this day, YYYY-MM-DD")
+    parser.add_argument("--sessions", type=Path, default=SESSIONS,
+                        help="where each session's session.yaml is, for played: (default %(default)s)")
     parser.add_argument("--dry-run", action="store_true", help="print c6, write nothing")
     args = parser.parse_args(argv)
     if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
@@ -576,7 +692,12 @@ def main(argv: list[str] | None = None) -> int:
               "(PUT /capture). c6 not written.")
         return 2
     lines, unreadable = read_log(args.log)
-    entry = c6_entry(lines, unreadable, _shown(args.log), args.since)
+    try:
+        entry = c6_entry(lines, unreadable, _shown(args.log), args.since, args.sessions)
+    except ImportError as exc:
+        print(f"Reading session.yaml's played: needs the services' Python environment ({exc}). Activate it "
+              "(source ~/ghost-env/bin/activate) and run this again. c6 not written.")
+        return 2
     if entry is None:
         print(f"{len(lines)} line(s) in {_shown(args.log)}, none from a real session clip (GhostCapture, not MOCK)"
               + (f" sent on or after {args.since}" if args.since else "") + ". c6 not written.")
@@ -586,9 +707,14 @@ def main(argv: list[str] | None = None) -> int:
         print("Failed at: " + ", ".join(f"{k} {v}" for k, v in entry["failed_by_stage"].items()))
         for reason, count in entry["reasons"]:
             print(f"  {count} x {reason}")
+    waiting = dict(entry["reasons"]).get(f"hits: {NOT_GIVEN}", 0)
+    if waiting:
+        print(f"{waiting} clip(s) passed every other check but have no hits played: add played: for their blocks "
+              "to session.yaml, then count again.")
     left = sum(entry["not_counted"].values())
     if left or entry["retries_left_out"]:
-        print(f"Not counted: {left} line(s) that are not real session clips, {entry['retries_left_out']} later try(s).")
+        print(f"Not counted: {left} line(s) that are not real session clips or were written before the "
+              f"complete-clip rule, {entry['retries_left_out']} later try(s).")
     if args.dry_run:
         print(json.dumps(entry, indent=1, ensure_ascii=False))
         print("(--dry-run: results.json not written)")

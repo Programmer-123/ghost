@@ -59,6 +59,7 @@ Every claim is about one player's self-fed forehand straight drives, on one cour
 
 ## C6 It works every time
 
-- Target: 36 of 40 consecutive clips or better, failures included. The hackathon live test on 15 Nov was 18 of 43.
-- Script: `scripts/reliability_count.py` (updated in Prompt 11), reading `data/processed/reliability.jsonl`. Writes `c6` in `results.json`.
+- Target: 36 of 40 consecutive real session clips or better complete within 60 s of the phone stopping the recording, failures included. Plain complete, at any time, is reported beside it. A clip is complete when every stage ran, it gave at least one hit row, every row has its contact, wall and body numbers (plus its watch numbers when session.yaml has a `watch:` entry), and its row count equals the hits played, a count a person gives with the upload or in session.yaml's `played:`. A clip with no count is not complete. The hackathon live test on 15 Nov was 18 of 43.
+- Changed on 3 Dec 2026, before any counted clip: the old target counted a clip as complete when no stage failed and timing was only reported beside it, so a clip could count with hits missing their wall point or some of their body numbers, or with hits dropped or added. Log lines written before this change (`ghost-reliability/1`) can't show each hit's numbers, so they are left out of the count. Until the wall point from video is switched on (`wall_points: auto` in session.yaml, after the pilot check), no clip can be complete.
+- Script: `scripts/reliability_count.py` (updated in Prompt 11, and for the complete-clip rule on 3 Dec), reading `data/processed/reliability.jsonl` and each session's session.yaml for `played:`. Which numbers each hit needs is in `services/measure/coverage.py`. Writes `c6` in `results.json`.
 - Result: not measured yet
