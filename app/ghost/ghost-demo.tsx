@@ -447,7 +447,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             tone="error"
             role="alert"
             actions={
-              <Button variant="outline" className={look.pill} onClick={retryCatalogue}>
+              <Button variant="outline" onClick={retryCatalogue}>
                 <RotateCcw data-icon="inline-start" />
                 Try again
               </Button>
@@ -565,7 +565,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
 
           {/* The fix picker comes after the stage, so the 3D replay is on the first screen. */}
           {showGhost && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 border-t pt-4">
               <FixPicker
                 fixes={fixes}
                 selected={activeFix?.id ?? null}
@@ -575,17 +575,18 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                 coached={coachCaption !== null}
                 onSelect={setChosenFix}
               />
-              <p role="status" className="text-sm text-muted-foreground empty:hidden">
+              <p role="status" className={cn(look.label, "text-muted-foreground empty:hidden")}>
                 {compareState.status === "loading" && activeFix ? `Making the ${fixName(activeFix.id).toLowerCase()} ghost…` : ""}
               </p>
               {compareState.status === "error" && (
                 <div
                   role="alert"
-                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-destructive/40 bg-(--panel) py-3 pr-3 pl-4 text-sm"
+                  className="flex flex-wrap items-center gap-3 border border-destructive/50 py-2 pr-2 pl-4 text-sm"
                 >
                   <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
                   <p className="min-w-0 flex-1">Couldn&apos;t make this ghost: {compareState.message}</p>
-                  <Button variant="outline" size="sm" className={look.pill} onClick={() => setCompareAttempt((n) => n + 1)}>
+                  <Button variant="outline" size="sm" onClick={() => setCompareAttempt((n) => n + 1)}>
+                    <RotateCcw data-icon="inline-start" />
                     Try again
                   </Button>
                 </div>
@@ -606,7 +607,8 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             />
           )}
           {showGhost && compare && (
-            <div className={cn("grid gap-4 sm:gap-5", onCourt && "lg:grid-cols-2")}>
+            // You versus ghost: one ruled box, Ball and Body side by side on court from lg up.
+            <div className={cn("grid border divide-y", onCourt && "lg:grid-cols-2 lg:divide-x lg:divide-y-0")}>
               {onCourt && <BallChanges compare={compare} samePath={samePath} />}
               <BodyChanges
                 compare={compare}
@@ -643,12 +645,12 @@ function SwingGone({
       actions={
         <>
           {missing && (
-            <Button variant="outline" className={look.pill} onClick={missing.onRetry}>
+            <Button variant="outline" onClick={missing.onRetry}>
               <RotateCcw data-icon="inline-start" />
               Check again
             </Button>
           )}
-          <Button variant="outline" className={look.pill} onClick={onLeave}>
+          <Button variant="outline" onClick={onLeave}>
             <ArrowLeft data-icon="inline-start" />
             {hasDemo ? "Back to the demo swing" : "Pick a swing"}
           </Button>
