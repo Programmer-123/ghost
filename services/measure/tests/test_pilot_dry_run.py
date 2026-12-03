@@ -76,3 +76,17 @@ def test_watch_folder_with_no_motion_export_says_so(tmp_path):
     rows, summary = build_session(folder, pose=False)
     assert summary["recordings"][0]["watch_problem"].startswith("no watch file: nothing in watch/ is a motion export")
     assert rows and all("no watch file: nothing in watch/ is a motion export" in (r["flags"] or "") for r in rows)
+
+
+def test_pilot_ask_with_no_terminal_says_how_to_answer(tmp_path, monkeypatch, capsys):
+    """Claude Code runs commands with no terminal to type into: `ask` without --next stopped with an EOFError."""
+    import io
+
+    from measure.pilot import main as pilot_main
+
+    folder = tmp_path / "2026-12-03-pilot"
+    (folder / "phone").mkdir(parents=True)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert pilot_main(["ask", str(folder)]) == 2
+    assert "use --next, then --answer VALUE" in capsys.readouterr().err
+    assert not (folder / "session.yaml").exists()
