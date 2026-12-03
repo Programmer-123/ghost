@@ -31,7 +31,7 @@ import numpy as np
 
 from proshape import LABEL
 from proshape import court as court_mod
-from proshape import players, strokes
+from proshape import hits, players, strokes
 from proshape.extract import OUT_DIR, RAW_DIR, court_path, extract_clip, raw_path
 from proshape.fetch import CLIP_DIR, RISK, fetch, local_file
 from proshape.manifest import MANIFEST_PATH, Clip, load
@@ -78,10 +78,11 @@ def match_hands(clip: Clip, raw2: dict, raw_file: Path, out_dir: Path = OUT_DIR,
 
 def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str = DRIVE,
             court_for=court_path, labels: dict[str, str] | None = None, model: dict | None = None,
-            out_dir: Path = OUT_DIR, video_for=None) -> tuple[list[dict], list[dict]]:
+            out_dir: Path = OUT_DIR, video_for=None, hit_model: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Analyse every clip with saved pose. Returns (clip summaries, accepted template records).
     labels: your hand labels (label.py), which override the clip list and the rule.
-    model: the stroke classifier (strokes.load_model); None means the side rule."""
+    model: the stroke classifier (strokes.load_model); None means the side rule.
+    hit_model: the hit check (hits.load_model); None means no swing is flagged as not a real shot."""
     summaries, records = [], []
     labels = labels or {}
     for clip in clips:
@@ -107,6 +108,7 @@ def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str 
         except ValueError as exc:
             summaries.append({"clip": clip.id, "player": clip.player, "status": f"failed: {exc}", "swings": []})
             continue
+        hits.mark(res["swings"], hit_model)
         source = dict(meta.get("source") or {}, id=clip.id, url=clip.url, player=clip.player, group=clip.group,
                       credit=clip.credit or (meta.get("source") or {}).get("channel"))
         accepted, played = 0, {}
@@ -129,6 +131,8 @@ def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str 
         res.update(player=clip.player, view=clip.view, people=clip.people, url=clip.url, group=clip.group,
                    shots=clip.shots, played=played, licence=(meta.get("source") or {}).get("license"),
                    strokes=strokes_found, stroke_from="model" if model else "rule",
+                   not_real=sum(1 for s in res["swings"] if s.get("real_shot") is False),
+                   hit_check="model" if hit_model else "none",
                    status=f"{accepted} {what} accepted of {len(res['swings'])} swings")
         summaries.append(res)
     return summaries, records
@@ -169,6 +173,16 @@ def report(summaries: list[dict], template: dict | None, groups: dict[str, int] 
         out.append("Forehand or backhand: " + ("the classifier trained on this computer (stroke_report.md)"
                                                if deciders == {"model"} else "the side rule (no classifier trained yet)")
                    + "; a call under " + f"{(1 + strokes.MIN_CONFIDENCE) / 2:.0%} either way is unknown.")
+        out.append("")
+    checked = [s for s in summaries if s.get("hit_check")]
+    if checked:
+        if any(s["hit_check"] == "model" for s in checked):
+            n_all = sum(len(s.get("swings", [])) for s in checked)
+            out.append(f"Hit check (hits.py, hit_report.md): {sum(s.get('not_real', 0) for s in checked)} of {n_all} "
+                       "swings do not look like a real shot. They stay in swings.json with real_shot false and the "
+                       "reason, and are left out of the template and the label page.")
+        else:
+            out.append("Hit check: no model trained yet (python -m proshape.hits --train), so no swing is flagged.")
         out.append("")
     played: dict[str, int] = {}
     for s in summaries:
@@ -248,7 +262,11 @@ def main() -> None:
     from proshape.label import hand_labels
     model = strokes.load_model(strokes.model_path(OUT_DIR))
     print("strokes: " + ("classifier trained " + model["report"]["trained_at"] if model else "side rule (no classifier yet)"))
-    summaries, records = process(clips, sens, intent=a.intent, labels=hand_labels(OUT_DIR / "labels.csv"), model=model)
+    hit_model = hits.load_model(hits.model_path(OUT_DIR))
+    print("hit check: " + ("model trained " + hit_model["report"]["trained_at"] if hit_model
+                           else "none (python -m proshape.hits --train)"))
+    summaries, records = process(clips, sens, intent=a.intent, labels=hand_labels(OUT_DIR / "labels.csv"), model=model,
+                                 hit_model=hit_model)
     (OUT_DIR / "swings.json").write_text(json.dumps(_clean(summaries), indent=1))
     template, groups = None, {}
     all_path = OUT_DIR / "pro_template.json"

@@ -36,6 +36,7 @@ from typing import Any
 from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
+from coach.analysis import quotable
 from coach.hits import REPO_ROOT, load_mock, load_table
 from coach.numbers import AllowedNumbers
 from coach.tools import MOCK_DIR, CoachTools, ToolContext, ToolInputError
@@ -121,7 +122,7 @@ class ModelCardSession:
 
     def run_analysis(self, code: str, purpose: str, include_held_out: bool = False) -> dict[str, Any]:
         result = self.impl.run_analysis(code, purpose, include_held_out)
-        self.allowed.add_result(result, source=f"run {result['hash']}")
+        self.allowed.add_result(quotable(result), source=f"run {result['hash']}")
         return result
 
     def covered(self) -> set[str]:

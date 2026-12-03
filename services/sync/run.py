@@ -55,13 +55,14 @@ MODEL = "watch_s = offset_s + (1 + drift_ppm / 1e6) * phone_s, phone_s on the cl
 
 
 def media_info(path: str | Path) -> dict[str, Any]:
-    """Stream start times and the creation time from ffprobe ({} for a .wav or when ffprobe is missing)."""
+    """Stream start times, the length and the creation time from ffprobe ({} for a .wav or when ffprobe is missing)."""
     path = Path(path)
     if path.suffix.lower() == ".wav":
         return {}
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                              "stream=codec_type,start_time,avg_frame_rate:format_tags", "-of", "json", str(path)],
+                              "stream=codec_type,start_time,avg_frame_rate:format=duration:format_tags", "-of", "json",
+                              str(path)],
                              capture_output=True, text=True, timeout=60, check=True)
         data = json.loads(out.stdout)
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
@@ -74,6 +75,10 @@ def media_info(path: str | Path) -> dict[str, Any]:
                 info[f"{kind}_start_s"] = float(s.get("start_time"))
             except (TypeError, ValueError):
                 pass
+    try:
+        info["duration_s"] = float(data.get("format", {}).get("duration"))
+    except (TypeError, ValueError):
+        pass
     tags = {k.lower(): v for k, v in (data.get("format", {}).get("tags") or {}).items()}
     for key in ("com.apple.quicktime.creationdate", "creation_time"):
         if key in tags:

@@ -26,6 +26,13 @@ that (over 60 rad/s, about 3,400 deg/s), when it is read as deg/s.
 When one export holds both the phone's own sensors and the watch's, load_recording() takes
 the watch, because the watch is what is strapped to the forearm. load_recording(path,
 device="phone") keeps the phone's.
+
+Check one export straight after recording it (from services/):
+
+    python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/2026-12-03_10-15-00.zip
+
+It prints what the measuring step will read: watch or phone, the sample rate, how the units were
+decided, whether the attitude is there, the clock times it covers and any gaps with no samples.
 """
 
 from __future__ import annotations
@@ -41,7 +48,7 @@ from typing import Optional
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from wrist.load import LoadError, Recording, _continuous, _interp, _is_mock, _read_table, _Source
+from wrist.load import LoadError, Recording, _continuous, _interp, _is_mock, _read_table, _Source, find_gaps
 
 G = 9.80665
 MOTION_STEMS = ("wristmotion", "watchmotion", "watchdevicemotion")
@@ -166,6 +173,69 @@ def watch_layout(path: str | Path) -> Optional[str]:
         return "motion"
     if any(s in stems for s in SPLIT_STEMS["acc"]) and any(s in stems for s in SPLIT_STEMS["gyro"]):
         return "split"
+    return None
+
+
+def sensor_layout(path: str | Path) -> Optional[str]:
+    """What load_recording() would read: 'motion' or 'split' (the watch), 'phone' (Accelerometer.csv and
+    Gyroscope.csv, a phone strapped to the forearm), or None (not a motion export)."""
+    layout = watch_layout(path)
+    if layout:
+        return layout
+    stems = _files(_Source(Path(path)))
+    if any(s in stems for s in ("accelerometer", "totalacceleration")) and "gyroscope" in stems:
+        return "phone"
+    return None
+
+
+def _unix_s(value: float) -> float:
+    """Unix seconds from Sensor Logger's `time` (nanoseconds), or milliseconds, or seconds."""
+    if value > 1e15:
+        return value / 1e9
+    if value > 1e12:
+        return value / 1e3
+    return value
+
+
+def export_span_unix_s(path: str | Path) -> Optional[tuple[float, float]]:
+    """(first, last) Unix time of the samples load_recording() uses, from the file's first and last rows.
+
+    Reads two rows, not the whole table, so a session's exports can be told apart quickly. Uses
+    `time` when the file has it, else Metadata.csv's "recording epoch time" plus seconds_elapsed
+    (the combined CSV style). None when neither is there.
+    """
+    src = _Source(Path(path))
+    stems = _files(src)
+    order = [s for s in MOTION_STEMS + SPLIT_STEMS["acc"] + ("accelerometer", "totalacceleration") if s in stems]
+    if not order:
+        return None
+    text = _text(src, stems[order[0]])
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 3:
+        return None
+    header = [column_key(h) for h in next(csv.reader([lines[0]]))]
+    first, last = next(csv.reader([lines[1]])), next(csv.reader([lines[-1]]))
+
+    def col(row: list[str], key: str) -> Optional[float]:
+        try:
+            return float(row[header.index(key)])
+        except (ValueError, IndexError):
+            return None
+
+    if "time" in header:
+        a, b = col(first, "time"), col(last, "time")
+        if a is not None and b is not None and a > 1e9:
+            return _unix_s(a), _unix_s(b)
+    epoch = metadata(path).get("recording epoch time")
+    key = "secondselapsed" if "secondselapsed" in header else None
+    if epoch and key:
+        try:
+            e = _unix_s(float(epoch))
+        except ValueError:
+            return None
+        a, b = col(first, key), col(last, key)
+        if a is not None and b is not None:
+            return e + a, e + b
     return None
 
 
@@ -341,6 +411,7 @@ def load_watch(path: str | Path) -> Recording:
         t=t, acc=_interp(t, acc.t, acc.values), gyro=_interp(t, gyro.t, gyro.values), quat=q, rate_hz=rate,
         orientation=att.note if att else "none", mock=_is_mock(_text(src, meta_stem) if meta_stem else None),
         source=f"{path} ({names})", device="watch", notes=(acc.note, gyro.note),
+        gaps=find_gaps(acc.t, gyro.t),
     )
 
 
@@ -364,5 +435,55 @@ def start_unix_s(path: str | Path) -> Optional[float]:
     return None
 
 
-__all__ = ["Stream", "Table", "column_key", "is_sensor_export", "list_tables", "load_watch", "metadata", "raw_streams",
-           "read_table", "start_unix_s", "watch_layout"]
+def describe(path: str | Path) -> str:
+    """What load_recording() makes of an export, in a few plain lines (see the module docstring)."""
+    from datetime import datetime, timezone
+
+    from wrist.load import load_recording
+
+    path = Path(path)
+    layout = sensor_layout(path)
+    if layout is None:
+        return f"{path.name}: not a motion export (no WristMotion.csv, and no Accelerometer.csv with Gyroscope.csv)"
+    rec = load_recording(path)
+    span = export_span_unix_s(path)
+    when = "unknown (no time column)" if span is None else (
+        f"{datetime.fromtimestamp(span[0], timezone.utc):%Y-%m-%d %H:%M:%S} to "
+        f"{datetime.fromtimestamp(span[1], timezone.utc):%H:%M:%S} UTC ({span[1] - span[0]:.0f} s)")
+    lines = [f"{path.name}: {rec.device} sensors ({layout} layout){' MOCK' if rec.mock else ''}",
+             f"  {rec.rate_hz:.0f} samples a second, {rec.t[-1] - rec.t[0]:.0f} s; recorded {when}",
+             f"  attitude: {rec.orientation}"]
+    lines += [f"  {n}" for n in rec.notes]
+    if rec.gaps:
+        lines.append(f"  {len(rec.gaps)} gap(s) with no samples: "
+                     + ", ".join(f"{a:.1f}-{b:.1f} s ({b - a:.1f} s)" for a, b in rec.gaps)
+                     + ". A hit in a gap gets no watch numbers.")
+    else:
+        lines.append("  no gaps")
+    if rec.device == "phone":
+        lines.append("  a phone's own sensors: the hit table gets no forearm roll from it (measure/watch.py)")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="python -m wrist.watch_export", description="Check Sensor Logger exports.")
+    ap.add_argument("exports", nargs="+", help="export folders or .zip files")
+    args = ap.parse_args(argv)
+    bad = 0
+    for e in args.exports:
+        try:
+            print(describe(e))
+        except (LoadError, OSError, zipfile.BadZipFile, ValueError) as exc:
+            print(f"{Path(e).name}: can't be read: {exc}")
+            bad += 1
+    return 1 if bad else 0
+
+
+__all__ = ["Stream", "Table", "column_key", "export_span_unix_s", "is_sensor_export", "list_tables", "load_watch", "metadata",
+           "raw_streams", "read_table", "sensor_layout", "start_unix_s", "watch_layout"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

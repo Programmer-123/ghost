@@ -28,6 +28,19 @@ The columns (docs/showcase/SHOWCASE.md, "Hit table contract"):
   wrist.metrics does. At 100 samples a second a short peak can fall between samples, so it is a
   lower bound.
 - sync_unc_ms: how far the clock mapping could be off at the contact.
+
+Two things leave a hit's watch columns empty on purpose, with a reason in its flags:
+
+- A contact with a gap in the recording anywhere from BACKSWING_S before it to 0.1 s after it gets
+  none of them: "contact in a gap in the watch recording". A gap (wrist.load's Recording.gaps) is
+  where Sensor Logger wrote no samples, and the even time grid is interpolated across it. A still
+  stretch inside a gap is never taken for a calibration pose either.
+- A recording from a phone's own sensors (Sensor Logger's Accelerometer.csv and Gyroscope.csv, a
+  phone strapped to the forearm, Recording.device "phone") gives no forearm_roll_deg or
+  roll_rate_dps: both are turns about the WATCH's x axis with the watch's sign, and a phone's axis
+  along the forearm, and which way it turns with pronation, depend on how it was strapped. The flag
+  says "no forearm roll from phone sensors". heading_change_deg (a turn about the vertical, from the
+  phone's own orientation), peak_rot_dps and sync_unc_ms don't depend on the axes and are kept.
 """
 
 from __future__ import annotations
@@ -53,6 +66,7 @@ PEAK_WINDOW_S = (-0.150, 0.100)  # wrist.metrics.WINDOW_MS
 X_AXIS = np.array([1.0, 0.0, 0.0])  # along the forearm (reference/watch.py)
 UP = np.array([0.0, 0.0, 1.0])  # the watch's world frame has z vertical (Core Motion's xArbitraryZVertical)
 DRIFT_PRIOR_PPM = 50.0  # sync.clocks.fit_clocks' default when the drift is held
+PHONE_ROLL_REASON = "no forearm roll from phone sensors: the roll columns need the watch's axes"
 
 
 class WatchError(ValueError):
@@ -106,8 +120,12 @@ def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
     return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)))
 
 
-def calibration_poses(t: np.ndarray, gyro: np.ndarray, rots: Rotation, t0: float, t1: float) -> list[Pose]:
-    """Holds between watch times t0 and t1: still for POSE_MIN_S with the face within POSE_TILT_DEG of up."""
+def calibration_poses(t: np.ndarray, gyro: np.ndarray, rots: Rotation, t0: float, t1: float,
+                      gaps: tuple[tuple[float, float], ...] = ()) -> list[Pose]:
+    """Holds between watch times t0 and t1: still for POSE_MIN_S with the face within POSE_TILT_DEG of up.
+
+    gaps: stretches with no samples written (Recording.gaps); the grid there is made up, so it never counts as still.
+    """
     sel = (t >= t0) & (t <= t1)
     if not sel.any():
         return []
@@ -119,7 +137,10 @@ def calibration_poses(t: np.ndarray, gyro: np.ndarray, rots: Rotation, t0: float
     face = rots[idx].apply(UP, inverse=True)  # world up in watch axes: +z when the face points up
     tilt = np.degrees(np.arccos(np.clip(face[:, 2], -1.0, 1.0)))
     poses = []
-    for a, b in _runs((smooth < STILL_DPS) & (tilt < POSE_TILT_DEG)):
+    made_up = np.zeros(idx.size, bool)
+    for g0, g1 in gaps:
+        made_up |= (t[idx] > g0) & (t[idx] < g1)
+    for a, b in _runs((smooth < STILL_DPS) & (tilt < POSE_TILT_DEG) & ~made_up):
         ta, tb = float(t[idx[a]]), float(t[idx[b - 1]])
         if tb - ta >= POSE_MIN_S:
             m = idx[(a + b) // 2]
@@ -149,10 +170,12 @@ def watch_track(clip: str | Path, export: str | Path, geometry: Any, wrist: str,
     except Exception as exc:  # noqa: BLE001 - SyncFitError and anything the files throw: the clip keeps its sound rows
         raise WatchError(f"watch clock not fitted: {exc}") from exc
     fit = clock_fit_from_sync(sync)
-    try:
-        sign = pronation_sign(wrist, crown)
-    except ValueError as exc:
-        raise WatchError(f"watch roll sign unknown: {exc}") from exc
+    sign = 1  # a phone's recording gives no roll columns (PHONE_ROLL_REASON), so its sign is never used
+    if rec.device == "watch":
+        try:
+            sign = pronation_sign(wrist, crown)
+        except ValueError as exc:
+            raise WatchError(f"watch roll sign unknown: {exc}") from exc
     rots: Rotation | None = None
     orientation = "none"
     if rec.quat is not None:
@@ -165,8 +188,9 @@ def watch_track(clip: str | Path, export: str | Path, geometry: Any, wrist: str,
     track = Track(rec=rec, fit=fit, rots=rots, orientation=orientation, sign=sign, sync=sync, span_w=span)
     if rots is not None:
         a, b = span
-        track.poses = (calibration_poses(rec.t, rec.gyro, rots, a - 5.0, min(b, a + POSE_SEARCH_S))
-                       + calibration_poses(rec.t, rec.gyro, rots, max(a, b - POSE_SEARCH_S), b + 5.0))
+        gaps = getattr(rec, "gaps", ())
+        track.poses = (calibration_poses(rec.t, rec.gyro, rots, a - 5.0, min(b, a + POSE_SEARCH_S), gaps)
+                       + calibration_poses(rec.t, rec.gyro, rots, max(a, b - POSE_SEARCH_S), b + 5.0, gaps))
         # A short clip's two search windows overlap: keep each hold once.
         seen: set[tuple[float, float]] = set()
         track.poses = [p for p in track.poses if not ((p.t0, p.t1) in seen or seen.add((p.t0, p.t1)))]
@@ -262,9 +286,16 @@ def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[st
     lo, hi = tw + PEAK_WINDOW_S[0], tw + PEAK_WINDOW_S[1]
     if lo < rec.t[0] or hi > rec.t[-1]:
         return out, ["contact outside the watch recording"]
+    gap = rec.gap_overlapping(tw - BACKSWING_S, hi) if hasattr(rec, "gap_overlapping") else None
+    if gap is not None:  # every sample the columns read must be a real one
+        return out, [f"contact in a gap in the watch recording: no samples from {gap[0]:.2f} to {gap[1]:.2f} s on its clock"]
+    roll_axes = getattr(rec, "device", "watch") == "watch"
     out["sync_unc_ms"] = round(1000.0 * sync_unc_s(track, t_contact_s), 3)
-    gx = np.degrees(rec.gyro[:, 0])
-    out["roll_rate_dps"] = round(track.sign * _interp(rec.t, gx, tw), 2)
+    if roll_axes:
+        gx = np.degrees(rec.gyro[:, 0])
+        out["roll_rate_dps"] = round(track.sign * _interp(rec.t, gx, tw), 2)
+    else:
+        reasons.append(PHONE_ROLL_REASON)
     win = (rec.t >= lo) & (rec.t <= hi)
     out["peak_rot_dps"] = round(float(np.degrees(np.linalg.norm(rec.gyro[win], axis=1)).max()), 1)
     if track.rots is None:
@@ -276,9 +307,10 @@ def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[st
     i = int(np.clip(np.searchsorted(rec.t, tw), 1, rec.t.size - 1))
     pair = Slerp(rec.t[i - 1:i + 1], track.rots[i - 1:i + 1])
     r_contact = pair([tw])[0]
-    if zero.rot is not None:
-        out["forearm_roll_deg"] = round(track.sign * twist_about_x_deg(zero.rot.inv() * r_contact), 2)
-    reasons += zero.reasons
+    if roll_axes:
+        if zero.rot is not None:
+            out["forearm_roll_deg"] = round(track.sign * twist_about_x_deg(zero.rot.inv() * r_contact), 2)
+        reasons += zero.reasons
     # The turn about the vertical, in the world frame: rots applied to the body rates.
     yaw_rate = np.degrees(track.rots.apply(rec.gyro)[:, 2])
     top = backswing_top(rec.t, yaw_rate, tw)

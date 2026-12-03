@@ -103,6 +103,8 @@ def wanted(swing: dict, intent: str = DRIVE) -> tuple[bool, str]:
     behaviour, for comparison only)."""
     if not swing.get("ok"):
         return False, ""
+    if swing.get("real_shot") is False:
+        return False, f"not a real shot: {swing.get('not_real_why', '')}"
     if swing.get("shot") != "forehand":
         return False, f"{swing.get('shot')}, not a forehand"
     if intent == "any":

@@ -113,13 +113,13 @@ def index_swings(summaries: list[dict]) -> dict:
 
 
 def candidates(summaries: list[dict], accepted_only: bool = False) -> list[dict]:
-    """Swings worth labelling: tracking good, the hitter's hand known, the classifier's P(forehand) known, and in
-    match footage the hitter's feet on the court (not someone in the crowd). accepted_only: just the swings the
-    template would use."""
+    """Swings worth labelling: tracking good, the hitter's hand known, the classifier's P(forehand) known, not flagged
+    by the hit check (hits.py), and in match footage the hitter's feet on the court (not someone in the crowd).
+    accepted_only: just the swings the template would use."""
     out = []
     for s in summaries:
         for w in s.get("swings", []):
-            if not w.get("ok") or not hand_known(w) or w.get("p_forehand") is None:
+            if not w.get("ok") or not hand_known(w) or w.get("p_forehand") is None or w.get("real_shot") is False:
                 continue
             if accepted_only and not w.get("accepted"):
                 continue

@@ -22,7 +22,7 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.segment import find_swings, torso_px, wrist_speed
-from proshape import strokes
+from proshape import hits, strokes
 from proshape.joints import L_EL, L_SH, L_WR, R_EL, R_SH, R_WR, facing_consistency
 from proshape.dense import DENSE_BELOW_FPS, DENSE_FPS, densify, nearest_index
 from proshape.phases import phase_frames, phase_marks
@@ -143,6 +143,7 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
             cands = _candidates(raw, use, [hand])
     unique_ratio = (fps_unique / fps) if fps_unique else 1.0
     swings = []
+    sig = None
     for k, c in enumerate(cands):
         tr = from_raw(raw, c["hand"], use, clip_id)
         # Bands use distinct frames per real second, not the file's frame rate.
@@ -171,9 +172,9 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
             swings.append(rec)
             continue
         rec["marks"] = marks
-        rec.update(strokes.call(strokes.features(raw["img"], raw["world"], np.asarray(raw["t"]) / use, c["peak"],
-                                                 c["hand"], "front" if view == "front" else "behind",
-                                                 raw.get("vis")), model))
+        stroke_f = strokes.features(raw["img"], raw["world"], np.asarray(raw["t"]) / use, c["peak"], c["hand"],
+                                    "front" if view == "front" else "behind", raw.get("vis"))
+        rec.update(strokes.call(stroke_f, model))
         rec["features"] = measure(w.world, phase_frames(marks), fps_band, sens)
         reasons = list(rec["quality"]["reasons"])
         if not hand_clear:
@@ -189,6 +190,10 @@ def analyse(raw: dict, sens: dict, hand: str = "auto", slowdown: float | None = 
             reasons.append("left and right look swapped (face and body disagree)")
         rec["ok"], rec["reasons"] = not reasons, reasons
         rec["_track"] = w
+        # Evidence that this is a real shot, judged later by hits.mark once a model is trained (run.process).
+        if sig is None:
+            sig = hits.signals(raw, hand, use)
+        rec["_hit_f"] = hits.features(sig, rec, stroke_f)
         swings.append(rec)
     return {"clip": clip_id, "fps_file": fps, "fps_unique": fps * unique_ratio,
             "slowdown": use, "slowdown_guessed": guessed, "note": note, "swings": swings,
