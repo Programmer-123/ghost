@@ -291,3 +291,66 @@ def test_live_ids_are_safe_and_never_look_like_build_ids(measured, out):
     rows, summary = clip(measured, B, session="2026-12-06-elsewhere")
     assert "not '2026-12-05-synth'" in add_clip(out, rows, summary)["why"]
     assert len(table(out)) == N[A]
+
+
+# ---- skeleton files (write_skeletons) ------------------------------------------------------------------------
+
+def _record(hid):
+    """A skeleton record as build_session leaves it: its hit id in "id" and in metadata.hit_id."""
+    return {"id": hid, "fps": 240.0, "contactFrame": 0, "frames": [], "metadata": {"hit_id": hid, "clip": "c.wav"}}
+
+
+def test_build_ids_are_told_from_live_ids():
+    assert live_rows.is_build_id(SESSION, f"{SESSION}-007") and live_rows.is_build_id(SESSION, f"{SESSION}-1234")
+    assert not live_rows.is_build_id(SESSION, live_hit_id(SESSION, f"{A}.wav", 7))
+    assert not live_rows.is_build_id(SESSION, "2026-12-06-data2-007")
+
+
+def test_skeleton_files_take_the_live_ids_and_a_hit_with_none_loses_its_old_file(measured, out):
+    rows, summary = clip(measured, A)
+    build_ids = {id(r): r["hit_id"] for r in rows}
+    third = build_ids[id(rows[2])]
+    swings = {r["hit_id"]: _record(r["hit_id"]) for r in rows[:2]}  # the third hit couldn't make one
+    got = add_clip(out, rows, summary, raw_folder=measured["folder"], managed=("swings",))
+    assert got["written"]
+    (out / "swings").mkdir()
+    stale = out / "swings" / f"{got['hit_ids'][2]}.json"  # left by an earlier send of this clip
+    stale.write_text("{}")
+    build_file = out / "swings" / f"{SESSION}-001.json"  # measure.build's own: hit_files.write_swings looks after it
+    build_file.write_text("{}")
+    made = {"posed_hits": 3, "records": 2, "not_written": [{"hit_id": third, "why": "no frames round contact"}]}
+    sk = live_rows.write_skeletons(out, rows, build_ids, swings, got, made)
+    assert sk == {"written": 2, "hit_ids": got["hit_ids"][:2], "removed": [got["hit_ids"][2]],
+                  "not_written": [{"hit_id": got["hit_ids"][2], "why": "no frames round contact"}]}
+    for hid in got["hit_ids"][:2]:
+        data = json.loads((out / "swings" / f"{hid}.json").read_text())
+        assert data["id"] == hid and data["metadata"]["hit_id"] == hid and data["metadata"]["clip"] == "c.wav"
+    assert not stale.exists() and build_file.exists()
+    assert all(rec["id"] == k == rec["metadata"]["hit_id"] for k, rec in swings.items())  # the caller's records unchanged
+
+
+def test_a_clip_sent_again_with_fewer_hits_loses_the_dropped_hits_skeleton_and_no_warning_names_it(measured, out):
+    rows, summary = clip(measured, A)
+    first = add_clip(out, rows, summary, raw_folder=measured["folder"], managed=("swings",))
+    swings = {f"b{k}": _record(f"b{k}") for k in range(len(rows))}  # by the ids build_session gave them
+    live_rows.write_skeletons(out, rows, {id(r): f"b{k}" for k, r in enumerate(rows)}, swings, first)
+    assert sorted(p.name for p in (out / "swings").iterdir()) == [f"{h}.json" for h in first["hit_ids"]]
+    rows2, summary2 = clip(measured, A)
+    rows2 = rows2[:2]  # sent again, the last hit not found this time
+    again = add_clip(out, rows2, summary2, raw_folder=measured["folder"], managed=("swings",))
+    assert again["written"] and again["removed_hit_ids"] == [first["hit_ids"][2]]
+    assert not any("swings/" in w for w in again["warnings"])  # the caller rewrites or removes those files itself
+    sk = live_rows.write_skeletons(out, rows2, {id(r): f"b{k}" for k, r in enumerate(rows2)}, swings, again)
+    assert sk["written"] == 2 and sk["removed"] == [first["hit_ids"][2]]
+    assert sorted(p.name for p in (out / "swings").iterdir()) == [f"{h}.json" for h in first["hit_ids"][:2]]
+    unmanaged = live_rows.named_elsewhere(out, SESSION, first["hit_ids"][:1])  # without managed, swings/ is still named
+    assert unmanaged == {first["hit_ids"][0]: [f"swings/{first['hit_ids'][0]}.json"]}
+
+
+def test_writing_skeletons_never_raises(measured, out):
+    rows, summary = clip(measured, A)
+    build_ids = {id(r): r["hit_id"] for r in rows}
+    swings = {r["hit_id"]: {"id": r["hit_id"]} for r in rows}  # no metadata: can't be given a live id
+    got = add_clip(out, rows, summary, raw_folder=measured["folder"], managed=("swings",))
+    sk = live_rows.write_skeletons(out, rows, build_ids, swings, got)
+    assert sk["written"] == 0 and sk["why"].startswith("KeyError")

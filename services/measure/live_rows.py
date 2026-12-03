@@ -37,7 +37,12 @@ What add_clip does to data/processed/sessions/<session>/hits.parquet:
 - Written at once: build.write_table and build.write_summary each write a temporary file in the same folder
   and os.replace it, under the session's lock file (LOCK_FILE), so a reader never sees half a table and two
   writers never interleave. The table is checked with coach.hits.check_columns first, with the dtypes
-  measure.build writes. This module writes no per-hit files (overlays/, swings/).
+  measure.build writes.
+- Skeleton files: write_skeletons puts each posed hit's skeleton (measure/hit_files.py, for the ghost) in
+  swings/<live id>.json, after add_clip has given the rows their live ids. The capture route asks for them
+  (build_session(..., swings=...), about 15% more posed frames) unless GHOST_CAPTURE_SKELETONS=off. A clip
+  sent again rewrites its files, and a live id it no longer has loses its file. measure.build's own files
+  (<session>-NNN.json) are never touched here: hit_files.write_swings looks after those. No overlays/ files.
 
 A full `python -m measure.build` of the session still replaces the whole table. It numbers every hit in time
 order again (<session>-NNN), so build rows replace the live rows and their ids. The build applies the hand
@@ -111,6 +116,11 @@ def live_hit_id(session: str, clip: str, n: int) -> str:
     return f"{session}-{clip_stem(clip)}-{n:03d}"
 
 
+def is_build_id(session: str, hit_id: Any) -> bool:
+    """True for measure.build's own id, <session>-NNN, whose skeleton file hit_files.write_swings looks after."""
+    return re.fullmatch(re.escape(session) + r"-\d+", str(hit_id)) is not None
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -180,9 +190,10 @@ def _trial_refs(log: Path, session: str, ids: set[str]) -> dict[str, list[str]]:
 
 
 def named_elsewhere(session_dir: Path, session: str, ids: list[str], *, raw_folder: Path | None = None,
-                    trials_log: Path | None = None) -> dict[str, list[str]]:
+                    trials_log: Path | None = None, managed: tuple[str, ...] = ()) -> dict[str, list[str]]:
     """{hit id: where it is still named} for the ids given: fixes.jsonl, the trial log, pilot_eye.yaml's
-    wall_frames, and the per-hit files overlays/<id>.json and swings/<id>.json."""
+    wall_frames, and the per-hit files overlays/<id>.json and swings/<id>.json. A per-hit folder in `managed`
+    is left out for live ids: the caller rewrites or removes those files itself (write_skeletons)."""
     want = set(ids)
     found: dict[str, list[str]] = {h: [] for h in ids}
     if not want:
@@ -205,6 +216,8 @@ def named_elsewhere(session_dir: Path, session: str, ids: list[str], *, raw_fold
             found[h].append(f"{EYE_FILE} wall_frames")
     for h in ids:
         for sub in ("overlays", "swings"):
+            if sub in managed and not is_build_id(session, h):
+                continue
             if (session_dir / sub / f"{h}.json").is_file():
                 found[h].append(f"{sub}/{h}.json")
     return {h: where for h, where in found.items() if where}
@@ -241,18 +254,20 @@ def _not_written(session_dir: Path, why: str, ids: list[str]) -> dict[str, Any]:
 
 def add_clip(session_dir: Path, rows: list[dict[str, Any]], clip_summary: dict[str, Any], *,
              raw_folder: Path | None = None, trials_log: Path | None = None,
-             ready_utc: str | None = None) -> dict[str, Any]:
+             ready_utc: str | None = None, managed: tuple[str, ...] = ()) -> dict[str, Any]:
     """Put one clip's measured rows into session_dir/hits.parquet (see the module doc); the reply's `table` entry.
 
     rows: measure.build.build_session's rows for this one clip; clip_summary: its summary. The rows are numbered
     in place (their live hit_id, row_source and ready_utc, and their hit_no once the table is read), so the
     capture route's reply and saved result carry the ids the table holds. It never raises: whatever stops the write comes back as
-    written False with why, and the clip's reply and log line still go out.
+    written False with why, and the clip's reply and log line still go out. managed: per-hit folders the
+    caller writes for live ids itself ("swings" with write_skeletons), so no warning names their files.
     """
     ids: list[str] = []
     try:
         ids = _number(session_dir, rows, ready_utc or now_utc())
-        return _merge(session_dir, rows, clip_summary, raw_folder=raw_folder, trials_log=trials_log)
+        return _merge(session_dir, rows, clip_summary, raw_folder=raw_folder, trials_log=trials_log,
+                      managed=managed)
     except LiveRowsError as exc:
         return _not_written(session_dir, str(exc), ids)
     except Exception as exc:  # noqa: BLE001 - a table problem must never cost the clip its reply or log line
@@ -283,7 +298,7 @@ def _number(session_dir: Path, rows: list[dict[str, Any]], ready: str) -> list[s
 
 
 def _merge(session_dir: Path, new: list[dict[str, Any]], clip_summary: dict[str, Any], *,
-           raw_folder: Path | None, trials_log: Path | None) -> dict[str, Any]:
+           raw_folder: Path | None, trials_log: Path | None, managed: tuple[str, ...] = ()) -> dict[str, Any]:
     session, clip, key = session_dir.name, str(new[0]["clip"]), clip_key(new[0]["clip"])
     label = "MOCK" if str(clip_summary.get("label", "")).upper() == "MOCK" else "MEASURED"
     table_path, summary_path = session_dir / TABLE_FILE, session_dir / SUMMARY_FILE
@@ -357,7 +372,8 @@ def _merge(session_dir: Path, new: list[dict[str, Any]], clip_summary: dict[str,
     changed = [h for h in new_by_id if h in old_by_id and not _same_hit(old_by_id[h], new_by_id[h])]
     warnings = summary_warnings
     try:
-        named = named_elsewhere(session_dir, session, removed + changed, raw_folder=raw_folder, trials_log=trials_log)
+        named = named_elsewhere(session_dir, session, removed + changed, raw_folder=raw_folder, trials_log=trials_log,
+                                managed=managed)
     except Exception as exc:  # noqa: BLE001 - the table is written; only the check of other files failed
         named, warnings = {}, warnings + [f"could not check what else names the replaced hits: {exc}"]
     for h, where in named.items():
@@ -369,5 +385,55 @@ def _merge(session_dir: Path, new: list[dict[str, Any]], clip_summary: dict[str,
             "warnings": warnings}
 
 
-__all__ = ["LOCK_FILE", "LiveRowsError", "add_clip", "clip_key", "clip_stem", "live_hit_id", "named_elsewhere",
-           "table_lock"]
+# ---- skeleton files -------------------------------------------------------------------------------------------
+
+def write_skeletons(session_dir: Path, rows: list[dict[str, Any]], build_ids: dict[int, str],
+                    swings: dict[str, dict[str, Any]], table: dict[str, Any],
+                    skeleton_summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The clip's skeleton files under its live ids, swings/<live id>.json (measure/hit_files.py), once add_clip
+    has written the table; the reply's table["skeletons"].
+
+    build_session(..., swings=swings) made one record per posed hit under the id measure.build gave it for this
+    clip alone (<session>-NNN); add_clip then gave the same row objects their live ids. build_ids maps each
+    row's id() to its build id. A record holds its hit id in two places, its "id" and metadata.hit_id: both
+    become the live id, and hit_files.write_swing writes it. A hit with no record this time (not posed, or the
+    frames couldn't make one: skeleton_summary's not_written says why) loses any file an earlier send of the
+    clip left, and so does a live id the clip no longer has (table["removed_hit_ids"]), so a stale skeleton is
+    never read as another hit's. Build ids' files are never touched. It never raises: a failure comes back as
+    `why`, with whatever was written before it.
+    """
+    from measure.hit_files import swing_path, write_swing
+
+    session, sessions_dir = session_dir.name, session_dir.parent
+    out: dict[str, Any] = {"written": 0, "hit_ids": [], "not_written": [], "removed": []}
+    why_not = {str(p.get("hit_id")): str(p.get("why")) for p in (skeleton_summary or {}).get("not_written") or []}
+
+    def drop(hid: str) -> None:
+        if is_build_id(session, hid):
+            return
+        path = swing_path(session, hid, sessions_dir)
+        if path.is_file():
+            path.unlink()
+            out["removed"].append(hid)
+
+    try:
+        for row in rows:
+            old, new = build_ids.get(id(row)), str(row["hit_id"])
+            record = swings.get(old) if old is not None else None
+            if record is None:
+                out["not_written"].append({"hit_id": new, "why": why_not.get(str(old), "not posed")})
+                drop(new)
+                continue
+            record = {**record, "id": new, "metadata": {**record["metadata"], "hit_id": new}}
+            write_swing(session, record, sessions_dir)
+            out["written"] += 1
+            out["hit_ids"].append(new)
+        for hid in table.get("removed_hit_ids") or []:
+            drop(str(hid))
+    except Exception as exc:  # noqa: BLE001 - a skeleton file must never cost the clip its reply or log line
+        out["why"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
+__all__ = ["LOCK_FILE", "LiveRowsError", "add_clip", "clip_key", "clip_stem", "is_build_id", "live_hit_id",
+           "named_elsewhere", "table_lock", "write_skeletons"]
