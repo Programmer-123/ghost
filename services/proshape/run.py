@@ -32,7 +32,7 @@ import numpy as np
 
 from proshape import LABEL
 from proshape import court as court_mod
-from proshape import dupes, hits, players, strokes
+from proshape import dupes, hits, players, shots, strokes
 from proshape.extract import OUT_DIR, RAW_DIR, court_path, extract_clip, raw_path
 from proshape.fetch import CLIP_DIR, RISK, fetch, local_file
 from proshape.manifest import MANIFEST_PATH, Clip, load
@@ -80,12 +80,13 @@ def match_hands(clip: Clip, raw2: dict, raw_file: Path, out_dir: Path = OUT_DIR,
 def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str = DRIVE,
             court_for=court_path, labels: dict[str, str] | None = None, model: dict | None = None,
             out_dir: Path = OUT_DIR, video_for=None, hit_model: dict | None = None,
-            dedupe: bool = False) -> tuple[list[dict], list[dict]]:
+            dedupe: bool = False, shot_model: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Analyse every clip with saved pose. Returns (clip summaries, accepted template records).
     labels: your hand labels (label.py), which override the clip list and the rule.
     model: the stroke classifier (strokes.load_model); None means the side rule.
     hit_model: the hit check (hits.load_model); None means no swing is flagged as not a real shot.
-    dedupe: mark a follow-through found as its own swing (dupes.py); off until measured."""
+    dedupe: mark a follow-through found as its own swing (dupes.py); off until measured.
+    shot_model: the shot model (shots.load_model); None means the clip list and the next ball alone decide the shot."""
     summaries, records = [], []
     labels = labels or {}
     for clip in clips:
@@ -115,6 +116,7 @@ def process(clips: list[Clip], sens: dict, raw_dir: Path = RAW_DIR, intent: str 
             continue
         hits.mark(res["swings"], hit_model)
         res["dedupe"] = dedupe
+        res["shot_check"] = shots.mark(res["swings"], shot_model, raw, clip, court_for(clip.id))
         source = dict(meta.get("source") or {}, id=clip.id, url=clip.url, player=clip.player, group=clip.group,
                       credit=clip.credit or (meta.get("source") or {}).get("channel"))
         accepted, played = 0, {}
@@ -193,6 +195,7 @@ def report(summaries: list[dict], template: dict | None, groups: dict[str, int] 
     dup_line = dupes.report_line(summaries)
     if dup_line:
         out += [dup_line, ""]
+    out += shots.report_lines(summaries)
     played: dict[str, int] = {}
     for s in summaries:
         for k, v in (s.get("played") or {}).items():
@@ -277,8 +280,11 @@ def main() -> None:
     print("hit check: " + ("model trained " + hit_model["report"]["trained_at"] if hit_model
                            else "none (python -m proshape.hits --train)"))
     print("strokes found twice: " + ("marked (--dedupe, not measured yet)" if a.dedupe else "not checked (off)"))
+    shot_model = shots.load_model(shots.model_path(OUT_DIR))
+    print("shot model: " + (f"trained {shot_model['trained_at']}, {shots.mode_from_env()}" if shot_model
+                            else "none (python -m proshape.shots --train)"))
     summaries, records = process(clips, sens, intent=a.intent, labels=hand_labels(OUT_DIR / "labels.csv"), model=model,
-                                 hit_model=hit_model, dedupe=a.dedupe)
+                                 hit_model=hit_model, dedupe=a.dedupe, shot_model=shot_model)
     (OUT_DIR / "swings.json").write_text(json.dumps(_clean(summaries), indent=1))
     template, groups = None, {}
     all_path = OUT_DIR / "pro_template.json"

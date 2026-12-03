@@ -23,6 +23,7 @@ from proshape import dupes
 from proshape.court import Court, floor_position
 from proshape.pose2 import SLOTS, slot_raw
 from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits, player_floors
+from proshape.shots import use_call as use_shot_model
 from proshape.swings import analyse
 
 MIXED = "R+L"
@@ -101,6 +102,7 @@ def set_intent(swing: dict, shots: str) -> None:
         swing["intent"], swing["intent_from"] = swing["outcome"]["label"], "next ball"
     else:
         swing["intent"], swing["intent_from"] = "unknown", "not labelled"
+    use_shot_model(swing)   # the shot model's straight-drive call, where the shot is unknown (inert until trained)
 
 
 def wanted(swing: dict, intent: str = DRIVE) -> tuple[bool, str]:
