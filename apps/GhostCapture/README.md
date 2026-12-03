@@ -58,7 +58,7 @@ You need a Mac with Xcode, your iPhone, and its cable.
 
 - **Finder (best for big clips):** plug the phone in, open Finder, click the iPhone in the sidebar, open the **Files** tab, open GhostCapture, and drag the `.mov` and `.json` pairs into `~/ghost/data/raw/...`. A 4-minute block is about 2 GB.
 - **Share:** the Share button sends the last clip and its sidecar by AirDrop or to Files. These are the original files, not a re-encoded copy.
-- **Upload to Mac:** needs a server change first (below). Until then the button shows the server's answer.
+- **Upload to Mac:** the button sends the last clip and its sidecar to the Ghost service on your Mac ([Upload to Mac](#upload-to-mac)). With **Send to Mac after Stop** on, the phone sends each clip by itself and shows what the Mac measured ([Phone as remote](#phone-as-remote)).
 
 ## Check a clip
 
@@ -157,15 +157,142 @@ I could only type-check this code on the Mac (the iOS tools need Xcode), so thes
 - That the volume buttons start and stop recording.
 - Which microphone is used (the sidecar's `audio.data_source` says; the app asks for the back one).
 - For the watch app: the rate a Series 4 really gives, that the workout session keeps it recording through a 4-minute block with the wrist down, and that the phone and the watch reach each other with the watch app installed on its own (not inside the phone app).
+- For the phone as remote, which was written on a machine with no Swift compiler at all:
+  - that the new files build in Xcode (run `xcodegen generate` first, so the project picks them up);
+  - that a clip recorded after a spoken cue sounds the same as one recorded before it, and that no "Camera error" appears when the cue starts or ends;
+  - that the cue is loud enough on court through the phone's speaker;
+  - whether a volume button still reaches the app while the results screen is up (if it does, the press is ignored and the screen says to close it first).
 
-## Upload to Mac: proposed server change (not made yet)
+## Phone as remote
 
-The existing `POST /process` route in `services/pipeline/server.py` takes one clip of up to 250 MB and runs the whole pose pipeline on it. A 4-minute 240 fps block is about 2 GB, and the sidecar has nowhere to go, so the app uses a new route instead:
+Swing, the phone speaks the coach's cue, swing again. Nobody walks to the Mac.
 
-- `PUT /capture/{file}`: the request body is the file itself. The app sends the `.json` first, then the `.mov`.
-- Only names like `GC_20261202T190000Z_B01.mov` or `.json` (letters, digits, `_` and `-`), so no path can escape the folder.
-- A shared token in the `X-Ghost-Token` header must match `GHOST_CAPTURE_TOKEN` in the Mac's environment. With no token set, every upload is refused.
-- Files stream to `data/raw/inbox/` (git-ignored) in 1 MB chunks, under a temporary name that is renamed only when complete. Limits: 8 GB for a `.mov`, 5 MB for a `.json`. An existing file is never overwritten (409).
-- For a `.json`, the reply includes `capture.sidecar.check()`'s problems, so the phone can show "sidecar complete" or what is wrong.
-- Nothing is processed on upload. Moving clips into a session folder stays a separate step.
-- The phone can only reach the server if it listens on the network (`--host 0.0.0.0`), so only do that on your own Wi-Fi, with the token set.
+**Send to Mac after Stop** is on by default. Its switch is in **Upload to Mac**, under the address and the token. The **Upload to Mac** button sits beside the last clip, so it appears once you have recorded one. With the switch on, this happens after every Stop:
+
+1. The phone asks **How many hits did you play?**, with big plus and minus buttons, starting at your last count. Tap **Send**, or **Send without a count**. Claim C6's 60 seconds run from Stop, so answer straight away.
+2. It sends the sidecar, then the clip with your count.
+3. It shows what the Mac measured: the session, the clip, hits measured against hits played, and **Complete** or **Measured, not complete** with the Mac's reason. Each hit shows its launch speed in km/h, its height on the front wall and its miss, under the Mac's own label, MEASURED or MOCK.
+4. It asks the coach, which takes 30 to 90 seconds. You can cancel. Then it shows the cue as a caption, speaks it in the coach's voice, and shows the fix with its PREDICTED gain and range.
+5. **Open the ghost** opens the Mac's ghost page in Safari at the coach panel. This turn is the newest recorded run there: tap **Replay**. The page does not draw this hit's ghost in 3D yet.
+6. Tap **Done**, then record the next swing. The record button does nothing while this screen is up.
+
+The three switches, all in **Upload to Mac**:
+
+- **Send to Mac after Stop.** Off means the app behaves exactly as it did before: nothing is sent until you tap **Send the last clip and its sidecar**.
+- **Ask the coach after sending.** Off stops at step 3, with an **Ask the coach** button.
+- **Speak the cue.** Off shows the cue and never touches the phone's sound.
+
+Things to know:
+
+- **Trials.** A block named T and two digits (T01 to T20 on trial day), or any session with "trial" in its name, is only sent. The phone shows no hit numbers for it, never asks the coach about it and never speaks. The Mac refuses too if it is asked, because the blind trial routine coaches trials.
+- **The voice and the microphone.** To speak, the phone has to take its sound out of measurement mode for a few seconds. It never does that while recording, it puts it back before the next recording starts, and it checks the result. A line under "Sound:" on the main screen then says "Microphone checked after the spoken cue", or says in red what is wrong. If it is red, close the app and open it again before you record. Before the trials, close the app and open it again anyway if a cue was spoken since it was opened.
+- **No voice.** If the Mac has no ElevenLabs key, or the call fails, the cue stays as a caption. A button then offers the phone's own voice, marked as not the coach's.
+- **Volume.** The volume buttons record, so set the volume in Control Centre first. Opening Control Centre stops a cue that is playing: tap **Play the cue** to hear it again.
+- **The count.** The count you send comes first when C6 is counted, ahead of `played:` in session.yaml. If you sent the wrong number, say so in your notes: session.yaml cannot correct it. **Send without a count** leaves the count to session.yaml, as before.
+- **Rehearse at home.** **Upload to Mac > Rehearse with MOCK hits** asks the coach about the Mac's made-up hits, with no clip and no ball. Everything it shows is labelled MOCK. See [Try it at home first](#try-it-at-home-first).
+
+### Install this build
+
+The new screens are new files, so make the Xcode project again before you build:
+
+```bash
+cd ~/ghost/apps/GhostCapture && xcodegen generate && open GhostCapture.xcodeproj
+```
+
+In Xcode, check that **Signing & Capabilities** still shows your team and the same bundle identifier as before (a remade project forgets a bundle identifier you changed by hand), choose the **GhostCapture** scheme and your iPhone, and press **Run**.
+
+### Start the Mac side
+
+Use two Terminal windows on the Mac, one for the service and one for the web app. Pick a token: any long word, the same one you type into the app. If macOS asks whether Python or node may accept incoming connections, click **Allow**.
+
+1. Find the Mac's address on the network it shares with the phone:
+
+   ```bash
+   ipconfig getifaddr en0
+   ```
+
+2. Start the service so the phone can reach it. It puts each clip in the newest session folder that has a `session.yaml`, so make the day's folder first:
+
+   ```bash
+   cd ~/ghost/services && source ~/ghost-env/bin/activate && GHOST_CAPTURE_TOKEN=your-token python -m uvicorn pipeline.server:app --host 0.0.0.0 --port 8000
+   ```
+
+3. Start the web app on that address, for the ghost page:
+
+   ```bash
+   cd ~/ghost && npm run dev -- --hostname $(ipconfig getifaddr en0)
+   ```
+
+   Started this way, the page is at `http://<the Mac's address>:3000/ghost`, on the Mac as well, and `localhost:3000` no longer answers. Started the usual way, the page opens on the phone but nothing on it responds: Next's dev server only runs a page's scripts for the address it was started on. (Checked on 3 Dec with a browser pointed at the machine's network address.)
+
+4. In the app, open **Upload to Mac** and type the address with `:8000` after it, for example `172.20.10.2:8000`, and the token.
+
+**On court,** turn on the iPhone's Personal Hotspot and join it from the Mac. The Mac then has both the link to the phone and the internet, which the coach and its voice need. The Mac's address is different on every network, so do steps 1, 3 and 4 again there.
+
+### Try it at home first
+
+At home there is no ball, so the Mac finds no hits in a clip. Two things can still be tested.
+
+- **The coach, its voice and the phone's sound:** **Upload to Mac > Rehearse with MOCK hits**. No clip is sent. Start the Mac side as above.
+- **Sending a clip:** every clip the phone sends is saved in your newest session folder and adds a line to claim C6's log, where a clip with no hits counts as a failure. So send practice clips to a practice folder. Make it once (the second command copies the court facts from one of your sessions: put its name in):
+
+  ```bash
+  mkdir -p ~/ghost-practice/sessions/2026-12-07-pilot-home ~/ghost-practice/out
+  ```
+
+  ```bash
+  cp ~/ghost/data/raw/sessions/YOUR-SESSION/session.yaml ~/ghost-practice/sessions/2026-12-07-pilot-home/
+  ```
+
+  Then start the service with three more settings, which keep its sessions, its hit tables and C6's log in that folder:
+
+  ```bash
+  cd ~/ghost/services && source ~/ghost-env/bin/activate && GHOST_CAPTURE_TOKEN=your-token GHOST_CAPTURE_SESSIONS=$HOME/ghost-practice/sessions GHOST_CAPTURE_OUT=$HOME/ghost-practice/out GHOST_RELIABILITY_LOG=$HOME/ghost-practice/reliability.jsonl python -m uvicorn pipeline.server:app --host 0.0.0.0 --port 8000
+  ```
+
+  Record a few seconds and tap **Send**. The phone should show **Measured, not complete** with the Mac's reason, most likely that it found no racket hits in the sound. On court, start the service without those three settings.
+
+### If the new build misbehaves
+
+Either of these gets you back to the app as it was on 3 Dec.
+
+- **Turn it off.** In **Upload to Mac**, turn off **Send to Mac after Stop**. Nothing is sent or spoken by itself, and the button sends as before.
+- **Install the build from before this change** (commit `9ce1b1a`). These commands make a second copy of the code beside `~/ghost`, so your own checkout is not touched. The new folder has no `Local.xcconfig`, so the third command copies your signing team across. If it says there is no such file, you picked your team in Xcode instead: skip it, and pick the team again in **Signing & Capabilities**.
+
+  ```bash
+  cd ~/ghost && git worktree add ~/ghost-capture-9ce1b1a 9ce1b1a
+  ```
+
+  ```bash
+  cd ~/ghost-capture-9ce1b1a/apps/GhostCapture
+  ```
+
+  ```bash
+  cp ~/ghost/apps/GhostCapture/Local.xcconfig .
+  ```
+
+  ```bash
+  xcodegen generate && open GhostCapture.xcodeproj
+  ```
+
+  In Xcode, check that **Signing & Capabilities** shows your team and the same bundle identifier as before, choose the **GhostCapture** scheme and your iPhone, and press **Run**. With the same bundle identifier it installs over the new build, and the app's clips and settings stay. When you no longer need the copy:
+
+  ```bash
+  cd ~/ghost && git worktree remove ~/ghost-capture-9ce1b1a
+  ```
+
+## Upload to Mac
+
+The Ghost service on the Mac (`services/pipeline/server.py`) has the routes the app uses. Each needs the shared token in the `X-Ghost-Token` header, and it must match `GHOST_CAPTURE_TOKEN` in the Mac's environment. With no token set, every request is refused.
+
+- `PUT /capture/<clip>.json`: the sidecar, sent first. It is checked and saved where the clip will go.
+- `PUT /capture/<clip>.mov`: the clip. The Mac saves it in `data/raw/sessions/<session>/phone/`, measures it on its own, puts its hit rows in the session's hit table and sends them back.
+  - The session is the newest session folder that has a `session.yaml`. Make the day's folder first.
+  - `?played=N` adds the hits you say you played, from 1 to 500. Claim C6 checks the row count against it.
+  - 201 means complete. 422 means measured but not complete: the reply still has the rows, and a `reason` in plain words. Every clip answers 422 until `wall_points: auto` is switched on in `session.yaml`, because no clip is complete without its wall point.
+  - Names are letters, digits, `_` and `-`, like `GC_20261202T190000Z_B01.mov`. A clip can be 8 GB and a sidecar 5 MB. An existing file is never replaced (409), so a clip sent twice is refused the second time.
+- `POST /remote/coach` with `{"session": "...", "hit_ids": [...]}`: one turn of the coach on those hits. The reply has the cue, the fix with its PREDICTED numbers, the cue's audio and the web path to open. `{"rehearsal": true}` asks about the Mac's MOCK hits instead. A trial session is refused (409).
+
+The **Upload to Mac** button reads only the status code, so a 422 shows as "The Mac answered 422". The clip was still saved and measured. **Send to Mac after Stop** reads the whole reply. The full contracts are at the top of `services/pipeline/capture_route.py` and `services/pipeline/remote_route.py`.
+
+The phone can only reach the service if it listens on the network (`--host 0.0.0.0`). Only do that on your own Wi-Fi or your phone's hotspot, with the token set.
