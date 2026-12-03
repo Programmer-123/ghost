@@ -22,3 +22,21 @@ physics.ball:FRONT_OUT_M | m | | height of the front-wall out line, a court cons
 physics.ball:TIN_M | m | | height of the top of the tin, a court constant in services/physics/ball.py
 physics.ball:BACK_OUT_M | m | | height of the back-wall out line, a court constant in services/physics/ball.py
 physics.ball:SHORT_LINE_M | m | | front wall to the short line, a court constant in services/physics/ball.py
+
+# The claims' targets, as README.md's claims table words them (docs/showcase/README.template.md). A target was
+# fixed in docs/showcase/CLAIMS.md before any counted data, so it is a fixed fact and not a result. Every entry
+# has a near word, so it applies only beside that word, as the target's own sentence writes it. The check can't
+# tell a target from a typed result in the same words: a hand-written "within 5 cm" passes too. Keep this short.
+20 | count | blind | C1's planned number of blind trials (CLAIMS.md C1), fixed before any trial
+8 | count | least | C1's target, at least 8 of the 16 fault trials (CLAIMS.md C1), fixed before any trial
+16 | count | least | C1's planned number of fault trials (CLAIMS.md C1), fixed before any trial
+2.7 | % | guessing | how often picking at random reaches C1's target (CLAIMS.md C1), a fact of the design
+5 | cm | within | C2's target for the wall point (CLAIMS.md C2), fixed before any counted data
+5 | % | under | C2's target for speed uncertainty (CLAIMS.md C2), fixed before any counted data
+3 | ms | less | C3's target for the timing error (CLAIMS.md C3), fixed before any counted data
+80 | % | ranges | C4's target for its 80% ranges (CLAIMS.md C4), fixed before any counted data
+20 | count | recorded | C5's target number of recorded turns (CLAIMS.md C5), fixed before any recorded turn
+50 | count | sentences | C5's target number of sentences checked by hand (CLAIMS.md C5), fixed before any recorded turn
+36 | count | least | C6's target, at least 36 of 40 clips (CLAIMS.md C6), fixed before any counted clip
+40 | count | least | C6's window of clips in a row (CLAIMS.md C6), fixed before any counted clip
+60 | s | within | C6's time limit after the phone stops recording (CLAIMS.md C6), fixed before any counted clip

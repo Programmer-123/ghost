@@ -1,6 +1,16 @@
-﻿import type { Metadata } from "next";
-import { LandingHero, ProcessPanels } from "@/components/ghost/landing";
-export const metadata: Metadata = { title: "GHOST — See your swing. Find your edge.", description: "Explore your squash technique in 3D with measured coaching and simulated comparisons." };
+import type { Metadata } from "next";
+import { HowItWorks, LandingHero } from "@/components/ghost/landing";
+
+export const metadata: Metadata = {
+  title: "GHOST · See your swing. Find your edge.",
+  description: "A squash swing you haven't played yet: the one fix that matters, shown by your ghost.",
+};
+
 export default function Home() {
-  return <main><LandingHero /><ProcessPanels /></main>;
+  return (
+    <main>
+      <LandingHero />
+      <HowItWorks />
+    </main>
+  );
 }

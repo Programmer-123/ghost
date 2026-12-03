@@ -1,34 +1,40 @@
-"""The RULES height model's slope, locked once at Sunday's lock (the switch rule). Owner: aryan.
+"""A height-slope lock. Unused since 3 Dec 2026: no lock reaches a prediction any more. Owner: aryan.
 
-The hackathon's height model is ASSUMED: each degree the forearm rolls over at contact lowers the
-launch 0.3 degrees (coach/rules_fix.py ELEV_MODELS, -ROLL_CLOSES x FACE_PER_ROLL_DEG), and its range
-comes from varying that slope by AIM_K_SPREAD either way. The data days measure both numbers on
-every drive, so scripts/physics_check.py fits the slope (coach/physics_check.py).
+The RULES height model is ASSUMED: each degree the forearm rolls over at contact lowers the launch
+0.3 degrees (coach/rules_fix.py ELEV_MODELS, -ROLL_CLOSES x FACE_PER_ROLL_DEG), and its range comes
+from varying that slope by AIM_K_SPREAD either way. The coach keeps that through the data days and
+the blind trials, whatever the data days' fit says (docs/showcase/CLAIMS.md, C2).
 
-The switch rule, fixed on 3 Dec 2026 before any counted data (docs/showcase/CLAIMS.md, C2):
-
-- At Sunday's lock (Sun 6 Dec 21:30 London, the model gate's deadline), if the fitted slope's 80%
-  interval excludes -0.3, the RULES height model uses the fitted slope: its central value, with the
-  slope's own interval as the range in place of AIM_K_SPREAD. Otherwise it keeps -0.3.
-- The slope comes from the data days only, never trial data.
-- No lock by then, or too little data to report a slope, also keeps -0.3.
-
-`python ../scripts/physics_check.py <data sessions> --lock` writes the verdict here, once:
+What this file was for. A rule fixed early on 3 Dec 2026 let the slope fitted on the data days
+(scripts/physics_check.py) replace -0.3 at "Sunday's lock", when the fit's 80% interval excluded
+-0.3. `physics_check.py --lock` was to write that verdict here, once:
 
     data/processed/baselines/<player>.height-slope.json      (git-ignored)
 
-It sits next to the frozen baseline (coach/baseline.py) and not inside it, for three reasons. The
-baseline is rebuilt with `python -m coach.baseline`, and a rebuild must not drop or change the
-slope. Writing the lock must not touch the file the trials are measured against. And with no lock
-file nothing about the baseline, or any prediction, changes at all.
+The rule was dropped later the same day, before any counted data. A lock could only be written on
+Sun 6 Dec 2026, so the script never wrote one. The fit is reported only. Why:
 
-A lock is written once and never overwritten. It records a verdict either way (`switched` true or
-false), so the decision can't be made again later with other data. The MOCK table never gets a
-lock: its numbers are made up, and its demo keeps the ASSUMED model.
+- Noise in the watch's forearm roll pulls a slope fitted within blocks towards zero, by an amount
+  this data can't measure. So "the interval excludes -0.3" could come from the watch alone.
+- The slope within blocks is how launch and roll move together from one hit to the next. The coach
+  predicts what a deliberate change in roll does, and that is a different question.
+- A fitted slope would have reached the blind trials with no held-out test. Measured data replaces
+  RULES only through the model gate (C4), which has one.
 
-    load(player)        the saved lock, or None
-    for_table(table)    the lock the coach uses with this hit table (None for MOCK, or with no lock)
-    save(lock)          write it; refuses a second lock and anything MOCK
+What is left, and why. `fitted()` is the one gate coach/rules_fix.py asks before it uses a lock,
+and it now answers None for every lock. So a lock file on disk, whatever it says, changes no
+prediction. Nothing writes one either: `--lock` is refused, and only the tests call `save()`.
+The rest is left in place until after the showcase, because taking it out touches five files, and
+that is the bigger risk before counted data:
+
+- `HeightLock`, `load()`, `save()` and `lock_path()` still read and write the file's format.
+- coach/tools.py (ToolContext) still calls `for_table()`, and the trial runner's preflight
+  (coach/trial_run.py) still calls `load()`. So a lock file that can't be read still stops the
+  coach, and a blind trial still refuses a lock file that names the trial's own session. Moving
+  or deleting the stray file clears either. With no file, which is the normal case, nothing here
+  does anything.
+- `DEADLINE`, `LOCK_OPENS` and `DEADLINE_WORDS` are the dropped rule's times. Nothing acts on them:
+  `to_json` still writes `DEADLINE` into a lock file, and that is all.
 """
 
 from __future__ import annotations
@@ -45,8 +51,9 @@ from coach.hits import HitTable
 FORMAT = 1
 SUFFIX = ".height-slope.json"
 COLUMN = "forearm_roll_deg"  # the one column the height model reads
-# Sunday's lock: Sun 6 Dec 2026 21:30 London time, the model gate's deadline in CLAIMS.md. London is on GMT
-# in December, so that is 21:30 UTC. A lock is written on that Sunday, up to that minute.
+# The dropped rule's times, which nothing acts on now. Sunday's lock was Sun 6 Dec 2026 21:30 London time, the
+# model gate's deadline in CLAIMS.md. London is on GMT in December, so that is 21:30 UTC. A lock was to be
+# written on that Sunday, up to that minute.
 LOCK_OPENS = datetime(2026, 12, 6, 0, 0, tzinfo=timezone.utc)
 DEADLINE = datetime(2026, 12, 6, 21, 30, tzinfo=timezone.utc)
 DEADLINE_WORDS = "Sun 6 Dec 2026, 21:30 London time"
@@ -58,7 +65,9 @@ class HeightLockError(ValueError):
 
 @dataclass(frozen=True)
 class HeightLock:
-    """The verdict written at Sunday's lock. `switched` False keeps the ASSUMED slope."""
+    """The verdict the dropped rule was to write at Sunday's lock. Unused: whatever `switched` says, the coach
+    keeps the ASSUMED slope (see `fitted`). `sweep`, `basis` and `describe` are what a switched lock would have
+    given a prediction, and nothing asks for them now."""
 
     player: str
     sessions: tuple[str, ...]  # the data sessions the slope was fitted on
@@ -151,7 +160,8 @@ def load(player: str, baselines_dir: Path = BASELINES_DIR) -> HeightLock | None:
     try:
         lock = HeightLock.from_json(json.loads(path.read_text(encoding="utf-8")))
     except (KeyError, TypeError, ValueError, IndexError) as exc:
-        # A lock that can't be read is never silently treated as "no lock": that would change predictions.
+        # A lock file that can't be read is still an error, never "no lock", as it was under the dropped rule.
+        # It could change no prediction now (see `fitted`); moving or deleting the file clears it.
         raise HeightLockError(f"{path} is not a height-slope lock this code can read: {exc}") from None
     if lock.player != player:
         raise HeightLockError(f"{path} is for {lock.player}, not {player}")
@@ -159,7 +169,7 @@ def load(player: str, baselines_dir: Path = BASELINES_DIR) -> HeightLock | None:
 
 
 def save(lock: HeightLock, baselines_dir: Path = BASELINES_DIR) -> Path:
-    """Write the lock. Refuses when one exists: the verdict is made once."""
+    """Write the lock. Refuses when one exists. Only the tests call this now: `--lock` is gone."""
     path = lock_path(lock.player, baselines_dir)
     if path.exists():
         raise HeightLockError(f"{path} already holds a lock, and a lock is written once. It was not changed.")
@@ -170,15 +180,20 @@ def save(lock: HeightLock, baselines_dir: Path = BASELINES_DIR) -> Path:
 
 
 def for_table(table: HitTable, baselines_dir: Path = BASELINES_DIR) -> HeightLock | None:
-    """The lock the coach uses with this hit table: the player's saved one, never for the MOCK table."""
+    """The lock file the coach still looks for with this hit table: the player's saved one, never for the MOCK
+    table. Whatever it holds changes no prediction (see `fitted`)."""
     if table.mock:
         return None
     return load(table.player, baselines_dir)
 
 
 def fitted(lock: HeightLock | None, column: str) -> HeightLock | None:
-    """The lock when it switched the model for this column, else None: the ASSUMED model stands."""
-    return lock if (lock is not None and lock.switched and column == COLUMN) else None
+    """None, for every lock and every column: the ASSUMED model stands (docs/showcase/CLAIMS.md, C2).
+
+    This is the one gate coach/rules_fix.py asks before it uses a lock's slope, range or wording. Since
+    3 Dec 2026 the fitted slope is reported only, so no lock passes: not one that says it switched, and not
+    one read from a file left on disk. (Before, a lock that switched passed for `COLUMN`.)"""
+    return None
 
 
 __all__ = [

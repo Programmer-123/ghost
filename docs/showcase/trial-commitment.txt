@@ -1,0 +1,6 @@
+Ghost blind trials (claim C1): the commitment to the secret order, drawn before the trial day.
+session: 2026-12-09-trial
+sha256: 009759c0827942ef2f4684402eb30a177e169bcc3cd59887cc168569aa5c5b6c
+drawn at: 2026-12-03T15:01:05+00:00 (UTC, by the drawing computer's clock)
+trial log line: order-b0c650d0d9, line hash 55de2f28543747ce935f2522f07cd792d320aca786ef181116926e32fc928114
+The sha256 is SHA-256 of the order (sorted, compact JSON), a newline and its salt (services/coach/trial_run.py, commitment). The order and the salt stay unopened in data/processed/trials/ until the trials are over. Rules: docs/showcase/TRIAL_RULES.md.
