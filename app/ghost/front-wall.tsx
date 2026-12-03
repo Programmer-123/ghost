@@ -4,7 +4,8 @@
 // and the ghost's PREDICTED point as a cyan ring with its range across the wall. Positions are
 // distances from the player's forehand side wall, as in the hit table; this file only draws them.
 // The labels are HTML laid over the drawing, so they stay readable at phone width. A table with the
-// same numbers sits under it. Sibling of agent-wall.tsx, which draws the agent's own show call.
+// same numbers sits under it. Sibling of agent-wall.tsx, which draws the agent's own show call. The "What if"
+// slider's marks (what-if-marks.tsx) are drawn on the same wall when it has an answer.
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,8 @@ import { LabelTag } from "./agent-values";
 import { formatQuantity } from "./agent-events";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import type { CoachPrediction, WallCourt, WallHit } from "./wall-clocks";
+import type { WhatIfMark } from "./what-if";
+import { WhatIfLabels, WhatIfMarks } from "./what-if-marks";
 
 const SCALE = 100; // svg units per metre
 const PAD = { left: 24, right: 24, top: 20, bottom: 44 };
@@ -39,9 +42,11 @@ export type FrontWallProps = {
   prediction: CoachPrediction | null;
   /** Shown over the wall when there is nothing to draw (loading, offline, not measured yet). */
   overlay?: ReactNode;
+  /** The "What if" slider's marks: the picked hits' mean point and the PREDICTED point with its range. */
+  whatIf?: WhatIfMark | null;
 };
 
-export function FrontWall({ court, hand, target, hits, selected, prediction, overlay }: FrontWallProps) {
+export function FrontWall({ court, hand, target, hits, selected, prediction, overlay, whatIf }: FrontWallProps) {
   const width = court.width_m * SCALE;
   const height = court.out_line_m * SCALE;
   const W = width + PAD.left + PAD.right;
@@ -56,6 +61,8 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
   const chosen = points.find((h) => h.hit_id === selected) ?? null;
   const predHit = prediction ? (points.find((h) => h.hit_id === prediction.hit_id) ?? null) : null;
   const others = points.filter((h) => h !== chosen);
+  // The what-if labels sit in the open wall above the drives, a third of the way down from the out line.
+  const whatIfLane = PAD.top + height * 0.3;
   // A label near the right edge of the drawing reads leftwards, so it stays on the wall.
   const anchor = (x: number) => (x > W * 0.62 ? "-translate-x-full -ml-3" : "ml-3");
 
@@ -149,6 +156,8 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
             strokeWidth={chosen.src_wall_point === "hand" ? 4 : 3}
           />
         )}
+
+        {whatIf && <WhatIfMarks mark={whatIf} sx={sx} sy={sy} lane={whatIfLane} mid={W / 2} />}
       </svg>
 
       {/* Labels, in HTML so they keep their size at any width */}
@@ -188,6 +197,7 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
           {chosen.wall_unc_m !== null ? ` ± ${cm.format(chosen.wall_unc_m * 100)} cm` : ""}
         </span>
       )}
+      {whatIf && <WhatIfLabels mark={whatIf} sx={sx} at={at} lane={whatIfLane} mid={W / 2} />}
       {/* Over the top of the wall, clear of the target and the service line where drives strike */}
       {overlay && <div className="absolute inset-x-0 top-[7%] flex justify-center px-[8%]">{overlay}</div>}
     </div>

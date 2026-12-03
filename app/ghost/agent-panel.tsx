@@ -30,13 +30,14 @@ import {
   type Turn,
 } from "./agent-events";
 import { AgentWall } from "./agent-wall";
-import { usePublishPrediction } from "./coach-prediction";
+import { usePublishFixChoice, usePublishPrediction } from "./coach-prediction";
 import { CueCard, LabelTag, Value } from "./agent-values";
 import { look } from "./look";
 import { COMPARE_WITH, type CompareWith } from "./reference";
 import { DifferenceRow, SheetCard } from "./reference-items";
 import { STORED, useStoredChoice } from "./stored-choice";
 import { latestPrediction } from "./wall-clocks";
+import { latestFixChoice } from "./what-if";
 import "./swing-view.css";
 
 type Status =
@@ -557,6 +558,9 @@ export function AgentPanel() {
   usePublishPrediction(
     prediction && { prediction, session: shown.session?.session ?? replaying?.session ?? ready?.session ?? null, mock, recorded: replaying !== null },
   );
+  // The coach's latest chosen fix, where the "What if" slider under the front wall starts.
+  const choice = latestFixChoice(shown);
+  usePublishFixChoice(choice && { choice, session: shown.session?.session ?? replaying?.session ?? ready?.session ?? null, recorded: replaying !== null });
 
   return (
     <section aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-4">
