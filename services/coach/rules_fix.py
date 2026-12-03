@@ -34,11 +34,11 @@ PREDICTED ball for a change
   at the low k, at the middle k and at the high k (GAIN_LOW_END, changed on 3 Dec 2026 before
   any counted data; the H5 point below says why). Gain = how much closer to
   the target, in cm.
-- The height model's k can be FITTED instead (the switch rule, docs/showcase/CLAIMS.md C2): when
-  the caller passes a lock that switched (coach/height_lock.py, written once by
-  scripts/physics_check.py --lock from the data days), k is the slope fitted on the player's own
-  drives and its range is that slope's own 80% interval, in place of AIM_K_SPREAD. With no lock,
-  or a lock that kept -0.3, nothing here changes.
+- The height model's k is never FITTED: the slope scripts/physics_check.py fits on the data days
+  is reported only (docs/showcase/CLAIMS.md C2). The functions below still take a `height` lock
+  (coach/height_lock.py), left in place until after the showcase. It changes nothing: since
+  3 Dec 2026 height_lock.fitted() answers None for every lock, so k stays the ASSUMED one with
+  its AIM_K_SPREAD range, whatever a lock or a lock file says.
 - What a retest can see (audit H5): two 5-ball means differ from noise alone by the standard
   error sqrt(1/n_before + 1/5) times one ball's miss spread (the baseline's, else ASSUMED). A
   change is backed only when the low end of its gain beats twice that, and its range for the
@@ -245,8 +245,8 @@ def miss_m(table: HitTable, wall: np.ndarray) -> float:
 def ball_model(column: str, height: HeightLock | None = None) -> tuple[float, float, str] | None:
     """(degrees of aim per unit, degrees of launch angle per unit, basis) for a column, or None.
 
-    height: the player's height-slope lock. Only one that switched changes anything: the launch angle's
-    slope for forearm_roll_deg is then the FITTED one, and the basis says so."""
+    height: a height-slope lock, or None. It changes nothing: fitted_height() answers None for every lock
+    (coach/height_lock.py), so forearm_roll_deg keeps the ASSUMED slope and its basis."""
     if column in AIM_MODELS:
         k, basis = AIM_MODELS[column]
         return k, 0.0, basis
@@ -264,8 +264,8 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
     """PREDICTED wall point and gain for one hit and one change, at the low, middle and high k.
 
     Returns {"available": False, "why": ...} when there is no ball model for this change or
-    the hit lacks a measured launch or wall point. With a height lock that switched, a change in
-    forearm roll is flown at the FITTED slope and the two ends of its 80% interval.
+    the hit lacks a measured launch or wall point. A height lock changes nothing: fitted_height() answers
+    None for every lock, so a change in forearm roll is flown at the ASSUMED slope and its AIM_K_SPREAD range.
     """
     model = ball_model(change.column, height)
     if model is None:
@@ -284,7 +284,7 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
     lock = fitted_height(height, change.column)
     sweep = None if lock is None else dict(zip(("low_k", "mid_k", "high_k"), lock.sweep()))
     for name, scale in (("low_k", 1 - AIM_K_SPREAD), ("mid_k", 1.0), ("high_k", 1 + AIM_K_SPREAD)):
-        # ASSUMED: k varied by AIM_K_SPREAD. FITTED: the slope and the two ends of its own interval.
+        # ASSUMED: k varied by AIM_K_SPREAD. `sweep` is always None: no lock passes fitted_height() any more.
         k_e = k_elev * scale if sweep is None else sweep[name]
         az_new = az + side_of(table) * k_aim * scale * change.delta
         elev_new = elev + k_e * change.delta
@@ -446,8 +446,8 @@ def _height_candidates(table: HitTable, rows: list[dict[str, Any]],
     err = statistics.median(errors)
     out = []
     for column, fixes in (("forearm_roll_deg", ("close_face", "open_face")),):
-        k0 = ball_model(column, height)[1]  # ELEV_MODELS' ASSUMED slope, or the lock's FITTED one
-        if k0 == 0:  # a fitted slope of exactly nothing: no change in roll moves the height
+        k0 = ball_model(column, height)[1]  # ELEV_MODELS' ASSUMED slope: no lock changes it (height_lock.fitted)
+        if k0 == 0:  # a slope of exactly nothing would mean no change in roll moves the height
             continue
         delta = -err / k0  # the column change that cancels the median height error
         fix = _fix_for(column, delta, fixes)
@@ -543,7 +543,7 @@ def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline
                  height: HeightLock | None = None) -> dict[str, Any]:
     """Every single change the rules suggest for these hits, the backed ones first (see _rank).
 
-    height: the player's height-slope lock (coach/height_lock.py), or None for the ASSUMED model."""
+    height: a height-slope lock (coach/height_lock.py), or None. Either way the ASSUMED model: no lock changes it."""
     noise = noise or noise_for(baseline)
     rule_cands, not_checked = _rules_candidates(rows)
     cands = (_deviation_candidates(baseline, rows) + rule_cands + _aim_candidates(table, rows)

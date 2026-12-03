@@ -1,6 +1,7 @@
 // "Assumed against measured" on /ghost/evidence, beside claim C2. Two numbers the hackathon assumed, each set
 // next to what the hit table measured: a forehand's launch angle, and the launch lost for each degree the
-// forearm rolls over. Then the switch rule, written before any counted data, and what the coach uses now.
+// forearm rolls over. Both are reported only: the last card says where the fitted slope's interval lies and
+// that the coach keeps the assumed slope whatever the fit says. There is no lock and nothing to switch.
 // Every number is physics_check's in results.json (scripts/physics_check.py), shown as written with its key
 // underneath; physics-check.ts checks the shape. Until the script has run this says what to run.
 
@@ -12,17 +13,20 @@ import { Chip, Figure, MockChip, PathTag, Prose, ScriptLink, StatusChip } from "
 import { when } from "./claim-card";
 import { LaunchDots, RollScatter } from "./physics-charts";
 import {
+  CASE_WORDS,
+  intervalSentence,
+  OLDER_ENTRY,
   parsePhysicsCheck,
   PHYSICS_COMMAND,
+  PHYSICS_COMMAND_BOTH,
   PHYSICS_FILES,
   PHYSICS_KEY,
-  PHYSICS_LOCK_COMMAND,
   physicsMock,
   plain,
+  REPORTED_ONLY,
   span,
   type PhysicsCheck,
   type PhysicsLaunch,
-  type PhysicsLock,
   type PhysicsSlope,
 } from "./physics-check";
 import type { Entry, Slot } from "./results";
@@ -69,7 +73,7 @@ export function PhysicsCheckSection({ slot, mock: fileMock, linked }: { slot: Sl
           <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
             Two numbers in the code are still the hackathon&apos;s guesses: the angle a forehand leaves the racket at, and how much lower the
             ball launches for each degree the forearm rolls over at contact. The hit table now measures both on every drive, so each guess sits
-            next to the measurement.
+            next to the measurement. Both are reported only: neither changes what the coach predicts.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -97,11 +101,12 @@ export function PhysicsCheckSection({ slot, mock: fileMock, linked }: { slot: Sl
             session, from inside <code className="font-mono">services/</code>:
           </p>
           <Command>{PHYSICS_COMMAND}</Command>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">After the second data day, name both sessions:</p>
+          <Command>{PHYSICS_COMMAND_BOTH}</Command>
           <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-            That run only looks. On Sunday, at the lock, the same script with both data days and <code className="font-mono">--lock</code> applies
-            the switch rule once:
+            Each run only reports. The coach keeps the assumed slope whatever the fit says, and nothing the script finds is read back into the
+            coach.
           </p>
-          <Command>{PHYSICS_LOCK_COMMAND}</Command>
         </div>
       ) : (
         <>
@@ -115,7 +120,7 @@ export function PhysicsCheckSection({ slot, mock: fileMock, linked }: { slot: Sl
             <LaunchCard launch={check.launch} mock={mock} />
             <SlopeCard slope={check.slope} check={check} mock={mock} />
           </div>
-          <RuleCard check={check} mock={mock} />
+          <ReportedOnlyCard check={check} mock={mock} />
         </>
       )}
 
@@ -272,9 +277,10 @@ function SlopeCard({ slope, check, mock }: { slope: PhysicsSlope; check: Physics
   const fitted = mock ? "MOCK" : "FITTED";
   const iv = slope.interval80;
   const draws = check.draws !== null ? `${check.draws.toLocaleString("en-GB")} block-bootstrap draws` : "a block bootstrap";
+  const lies = intervalSentence(check);
   return (
     <article className={cn(look.card, look.pad, "flex min-w-0 flex-col gap-4")}>
-      <CardHead part="2 · Can switch the coach's height model" title="Launch angle for each degree of forearm roll">
+      <CardHead part="2 · Reported only" title="Launch angle for each degree of forearm roll">
         <p className="text-sm leading-relaxed text-muted-foreground">
           The RULES height model assumes more forearm roll at contact closes the face and lowers the launch. Each dot is one clean drive, with its
           block&apos;s average taken off both numbers, so a difference between blocks can&apos;t fake a slope.
@@ -303,8 +309,7 @@ function SlopeCard({ slope, check, mock }: { slope: PhysicsSlope; check: Physics
             detail={
               <>
                 {draws}
-                {check.seed !== null && <>, seed {check.seed}</>}.{" "}
-                {slope.excludes_assumed === null ? null : slope.excludes_assumed ? "It excludes the assumed slope." : "It includes the assumed slope."}
+                {check.seed !== null && <>, seed {check.seed}</>}.{lies && <> {lies}</>}
               </>
             }
             path={`${key}.interval80`}
@@ -349,19 +354,13 @@ function SlopeCard({ slope, check, mock }: { slope: PhysicsSlope; check: Physics
   );
 }
 
-function lockWords(lock: PhysicsLock): string {
-  if (!lock.locked) return "No lock has been written.";
-  const at = when(lock.locked_at);
-  return `Locked${at ? ` ${at} (London)` : ""}.`;
-}
-
-function RuleCard({ check, mock }: { check: PhysicsCheck; mock: boolean }) {
-  const { verdict, lock } = check;
-  const deadline = when(lock.deadline);
+function ReportedOnlyCard({ check, mock }: { check: PhysicsCheck; mock: boolean }) {
+  const { verdict, slope } = check;
+  const words = verdict.case === null ? null : CASE_WORDS[verdict.case];
   return (
     <article className={cn(look.card, look.pad, "flex min-w-0 flex-col gap-4")}>
-      <CardHead part="The switch rule · fixed before any counted data" title="When the coach stops assuming">
-        {check.entry.rule && (
+      <CardHead part="The rule · fixed before any counted data" title={REPORTED_ONLY}>
+        {check.entry.rule && !check.older && (
           <p className="max-w-4xl text-sm leading-relaxed text-muted-foreground">
             <Prose text={check.entry.rule} />
           </p>
@@ -369,64 +368,35 @@ function RuleCard({ check, mock }: { check: PhysicsCheck; mock: boolean }) {
       </CardHead>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border px-4 py-3">
-          <p className={cn(look.label, "text-muted-foreground")}>On these drives</p>
-          <p className="text-[15px] leading-snug font-semibold text-pretty first-letter:uppercase">
-            {verdict.switch ? "The rule says switch" : "The rule says keep the assumed slope"} {mock && <LabelTag label="MOCK" />}
-          </p>
-          <p className="text-sm leading-relaxed text-muted-foreground first-letter:uppercase">
-            <Prose text={verdict.words} />.
-          </p>
-          {verdict.applies && !lock.locked && (
-            <p className="text-xs leading-relaxed text-muted-foreground first-letter:uppercase">
-              <Prose text={verdict.applies} />.
+        {check.older ? (
+          <div role="note" className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-dashed px-4 py-3">
+            <p className={cn(look.label, "text-muted-foreground")}>An older entry</p>
+            <p className="text-sm leading-relaxed text-pretty">{OLDER_ENTRY}</p>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border px-4 py-3">
+            <p className={cn(look.label, "text-muted-foreground")}>On these drives</p>
+            <p className="text-[15px] leading-snug font-semibold text-pretty">
+              {words ? words.headline : "What the script found"} {mock && <LabelTag label="MOCK" />}
             </p>
-          )}
-          <PathTag path={`${PHYSICS_KEY}.verdict.switch, .words`} />
-        </div>
+            {words?.means && <p className="text-sm leading-relaxed text-pretty">{words.means}</p>}
+            <p className="text-sm leading-relaxed text-muted-foreground first-letter:uppercase">
+              <Prose text={verdict.words} />.
+            </p>
+            <PathTag path={`${PHYSICS_KEY}.verdict.case, .words`} />
+          </div>
+        )}
 
-        <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-2xl border px-4 py-3", !lock.locked && "border-dashed")}>
-          <p className={cn(look.label, "text-muted-foreground")}>What the coach uses now</p>
+        <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border px-4 py-3">
+          <p className={cn(look.label, "text-muted-foreground")}>What the coach uses</p>
           <p className="text-[15px] leading-snug font-semibold text-pretty">
-            {lock.locked && lock.switched && lock.slope !== null ? (
-              <Tagged label="FITTED">{plain(lock.slope)}</Tagged>
-            ) : (
-              <Tagged label="ASSUMED">{plain(check.slope.assumed)}</Tagged>
-            )}
+            <Tagged label="ASSUMED">{plain(slope.assumed)}</Tagged>
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {lockWords(lock)}{" "}
-            {lock.locked && lock.switched && lock.interval80 && (
-              <>
-                The RULES height model uses the fitted slope with its 80% interval, {span(lock.interval80)}, as the range
-                {lock.n_hits !== null && lock.n_blocks !== null && (
-                  <>
-                    , fitted over {lock.n_hits} drives in {lock.n_blocks} blocks
-                  </>
-                )}
-                .
-              </>
-            )}
-            {lock.locked && lock.switched === false && <>The RULES height model kept the assumed slope.</>}
-            {!lock.locked && deadline && <>It is due by {deadline} (London), and until then the RULES height model keeps the assumed slope.</>}
+            The RULES height model keeps the assumed slope{slope.assumed_range && <>, with its own range {span(slope.assumed_range)}</>}, through
+            the data days and the blind trials, whatever the fit says. Nothing on this page is read back into the coach.
           </p>
-          {lock.locked && lock.why && (
-            <p className="text-xs leading-relaxed text-muted-foreground first-letter:uppercase">
-              <Prose text={lock.why} />.
-            </p>
-          )}
-          {lock.locked && lock.sessions.length > 0 && (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              From <span className="font-mono">{lock.sessions.join(", ")}</span>
-              {lock.file && (
-                <>
-                  , kept in <span className="font-mono break-all">{lock.file}</span>
-                </>
-              )}
-              .
-            </p>
-          )}
-          <PathTag path={`${PHYSICS_KEY}.lock`} />
+          <PathTag path={slope.assumed_range ? `${PHYSICS_KEY}.slope.assumed, .assumed_range` : `${PHYSICS_KEY}.slope.assumed`} />
         </div>
       </div>
     </article>
