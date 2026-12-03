@@ -51,7 +51,7 @@ that is thrown away, and the answers are returned to the caller. It never opens 
 
 What it can't undo (reported with the result: sensors/score.py limits). The session is not measured again without
 the sensor. Which sounds count as hits, every ball number, and each hit's `clean` mark stay as they were set with
-all three running: `clean` needs every swing column, the watch's and the skeleton's, and it picks the drives
+all three running: `clean` needs every feature column, the watch's and the skeleton's, and it picks the drives
 behind the baseline's miss spread and the agreement rule's pool in every world. With no watch really worn no row
 would be clean and no baseline could be built at all. The identity, recording and timing columns stay too. The
 table is today's, cut at the trial's last baseline ball: a row measured again since the trial carries its new

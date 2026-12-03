@@ -100,9 +100,10 @@ def limits() -> list[str]:
     return [
         "A world is the coach's deciding code without a sensor's columns, not the session recorded without that "
         "sensor. Which sounds count as hits, every ball number and each hit's clean mark stay as they were set with "
-        "all three running: the clean mark needs every swing number, the watch's and the skeleton's, and it picks "
-        "the drives behind the baseline. A ball number the measurement worked out with a sensor's help keeps that "
-        "help in every world: the launch angles start from where the ball was met.",
+        "all three running: the clean mark needs the swing's feature numbers, the watch's and the skeleton's "
+        "alike, and it picks the drives behind the baseline. A ball number the measurement works out with a "
+        "sensor's help keeps that help in every world: the solver for the launch angles (acoustic/flight.py) starts "
+        "from the skeleton's contact point.",
         "A hidden sensor takes its safeguards with it. The own-range cap, the near-swings check and the agreement "
         "rule work from numbers of the swing, and each runs only on the numbers a world has left: on the watch's "
         "alone in the ball-and-watch world, and not at all in the ball-only world. A check that can't run holds no "
