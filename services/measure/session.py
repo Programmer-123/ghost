@@ -28,7 +28,15 @@ the end of a GhostCapture name, as acoustic.geometry.feed_type does.
 A clip's watch files are the folder its sidecar names (watch.motion_folder), else <clip>_watch, as a
 folder or as the .zip the phone's Share button makes, in phone/ or watch/. When watch/ holds exactly one
 watch export and no clip has its own, every clip uses that one (one long recording from another app);
-the clock fit then finds each clip inside it.
+the clock fit then finds each clip inside it. The one exception: when both the clip's clock time and
+the export's are known and the export was not recording anywhere near the clip (more than
+ONE_EXPORT_SLACK_S plus the clip's length away, since a creation time is to the second and may mark
+the clip's end), that clip gets no watch file and Take.watch_source names both times. Without this a
+block the watch never recorded searched the whole of another block's recording for its knocks.
+
+When watch/ has files but none of them is a motion export, or is empty, Take.watch_source says so,
+so "no watch file" never hides a Sensor Logger export the code could not read (python -m
+wrist.watch_export on the file says why).
 
 Sensor Logger exports go in watch/ as they come, folder or .zip, under the names Sensor Logger gives them
 (2026-12-03_10-15-00.zip). An export counts when it has the Apple Watch's WristMotion.csv or a phone's
@@ -56,6 +64,7 @@ CLIP_SUFFIXES = (".mov", ".mp4", ".m4v", ".wav")
 WARMUP_BLOCKS = ("warmup", "warm-up", "warm up", "warm_up")
 LOCAL_TZ = ZoneInfo("Europe/London")  # the court's time zone, for warmup_end given as a clock time
 CAM_SPOTS = ("A", "B")
+ONE_EXPORT_SLACK_S = 60.0  # the one-export rule: how far outside the clip (plus its length) the export may end
 PLAYER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
@@ -227,6 +236,24 @@ def _match_by_time(takes: list[Take], exports: list[Path]) -> None:
             t.watch, t.watch_source = best, "the watch export recorded over this clip (clock times)"
 
 
+def _utc(unix_s: float) -> str:
+    return datetime.fromtimestamp(unix_s, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _away_from(take: Take, export: Path, span: tuple[float, float] | None) -> str | None:
+    """Why the session's one watch export can't be this clip's (see the module docstring), or None."""
+    if span is None:
+        return None
+    clip = _clip_span(take.clip, take.sidecar)
+    if clip is None:
+        return None
+    slack = ONE_EXPORT_SLACK_S + (clip[1] - clip[0])
+    if span[0] <= clip[1] + slack and span[1] >= clip[0] - slack:
+        return None
+    return (f"none: the session's one watch export ({export.name}, {_utc(span[0])} to {_utc(span[1])} UTC) "
+            f"was not recording at this clip's clock time ({_utc(clip[0])} UTC)")
+
+
 def _watch_for(clip: Path, sidecar: dict[str, Any] | None, dirs: list[Path]) -> Path | None:
     w = (sidecar or {}).get("watch")
     named = w.get("motion_folder") if isinstance(w, dict) else None
@@ -326,13 +353,23 @@ def load_session(folder: str | Path) -> Session:
 
     if watch_dir.is_dir() and any(t.watch is None for t in takes):
         own = {t.watch.resolve() for t in takes if t.watch is not None}
-        exports = [p for p in sorted(watch_dir.iterdir())
-                   if not p.name.startswith(".") and p.resolve() not in own and _is_watch_export(p)]
+        entries = [p for p in sorted(watch_dir.iterdir()) if not p.name.startswith(".") and p.resolve() not in own]
+        exports = [p for p in entries if _is_watch_export(p)]
         if len(exports) == 1 and not own:
+            span = _export_span(exports[0])
             for t in takes:
-                t.watch, t.watch_source = exports[0], "the session's one watch export"
+                why = _away_from(t, exports[0], span)
+                t.watch, t.watch_source = (None, why) if why else (exports[0], "the session's one watch export")
         elif exports:
             _match_by_time(takes, exports)
+        else:
+            names = ", ".join(p.name for p in entries[:3]) + (", ..." if len(entries) > 3 else "")
+            why = ("none: watch/ is empty" if not entries and not own else
+                   "none: watch/ has no export for this clip" if not entries else
+                   f"none: nothing in watch/ is a motion export ({names}), check it with python -m wrist.watch_export")
+            for t in takes:
+                if t.watch is None:
+                    t.watch_source = why
 
     end, basis = _warmup_end(raw, folder.name)
     return Session(name=folder.name, folder=folder, geo=geo, raw=raw, takes=takes, player=player,
