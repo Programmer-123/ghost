@@ -115,6 +115,20 @@ The watch numbers come from `measure/watch.py`. The clip's watch file (the Ghost
 
 The body and wall-point numbers are still to come, and they stay empty with a "not measured yet" flag. `--only` prints some clips' rows without writing anything.
 
+## The pilot report: `python -m measure.pilot` (Plan Prompt 7)
+
+```
+python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+```
+
+asks the session's questions one at a time (phone spots A and B, hitting spot, taped cross, temperature, hand, which file is which recording) and writes `session.yaml` after every answer, with the `blocks:` and `feeds:` that `measure.build` reads. Each answer is checked as it is given. `--next` prints the next question and `--answer <value>` answers it, so the questions can be asked in a chat one per message. `--redo <key>` asks one again.
+
+```
+python -m measure.pilot numbers 2026-12-03-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
+```
+
+fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`, `summary.json`, the clips' own sound and frame times, and the hand checks in `data/raw/sessions/2026-12-03-pilot/pilot_eye.yaml`, and writes them all to `pilot_numbers.json` beside the table. Hand-written text outside the blocks is left alone. MOCK input is labelled MOCK everywhere and never written into the real report.
+
 ## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
 
 `python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit, from the measuring code's automatic values and before any hand fix. Both files go in `data/processed/sessions/<session>/`:
