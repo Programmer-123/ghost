@@ -5,7 +5,8 @@
 // both. Data: GET /api/measure/wall and /api/measure/clocks/{hit_id} (services/measure/wall_clocks.py);
 // the PREDICTED point is the coach panel's latest simulate or show result (coach-prediction.tsx), drawn
 // only when it is for this session. With no recording for a hit, the strip shows a made-up example,
-// labelled MOCK in plain view, and says why.
+// labelled MOCK in plain view, and says why. Under the wall, the "What if" slider (what-if-panel.tsx) puts its
+// own PREDICTED point on the same wall.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
@@ -18,6 +19,8 @@ import { look } from "./look";
 import { ThreeClockStrip } from "./three-clock-strip";
 import { useAsync } from "./use-async";
 import { mockClocks, parseClocks, parseWall, STANDARD_COURT, type ThreeClocks, type WallData } from "./wall-clocks";
+import type { WhatIfMark } from "./what-if";
+import { WhatIfPanel } from "./what-if-panel";
 import "./swing-view.css";
 
 type Load<T> = { kind: "ready"; value: T } | { kind: "none"; reason: string } | { kind: "offline" };
@@ -63,6 +66,7 @@ export function OnCourtPanel() {
   const wallLoad = wallState.status === "ready" ? wallState.value : null;
   const wall = wallLoad?.kind === "ready" ? wallLoad.value : null;
   const shared = useSharedPrediction();
+  const [whatIf, setWhatIf] = useState<WhatIfMark | null>(null);
 
   // The coach's prediction goes on this wall only when it was made on this session's hits.
   const prediction =
@@ -175,10 +179,11 @@ export function OnCourtPanel() {
             {wall && wall.measured > 0 && <LabelTag label={dataLabel} />}
             {prediction && <LabelTag label="PREDICTED" />}
           </div>
-          <FrontWall court={court} hand={wall?.hand ?? "right"} target={wall?.target ?? null} hits={hits} selected={hit} prediction={prediction} overlay={overlay} />
+          <FrontWall court={court} hand={wall?.hand ?? "right"} target={wall?.target ?? null} hits={hits} selected={hit} prediction={prediction} overlay={overlay} whatIf={whatIf} />
           <p id="front-wall-summary" className="sr-only">
             {describeWall({ session: wall?.session ?? null, hits, selected: hit, target: wall?.target ?? null, prediction, dataLabel })}
           </p>
+          <WhatIfPanel session={wall?.session ?? null} reload={reload} onMark={setWhatIf} />
           <FrontWallKey dataLabel={dataLabel} measured={wall?.measured ?? 0} handClicked={wall?.hand_clicked ?? 0} halo={showsHalo(hits)} targetLabel={wall?.target.label ?? null} prediction={prediction} />
           {wall && wall.measured === 0 && (
             <p className="text-xs text-pretty text-muted-foreground">
