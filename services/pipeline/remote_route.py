@@ -76,7 +76,8 @@ failed or its reply failed the number check twice, 504 when the turn passed GHOS
 408 when the phone hung up (nobody reads that one). A turn that could not start says why when the reason was
 written for a person (the hit table's, the height-slope lock's); any other error is named by its type only.
 A failed or missing voice is not a failure: audioUrl is null and the cue stays. No API key is ever put in a
-reply or a log: failures are reported by the agent's own fixed messages or by an exception's type name.
+reply or a log: a failure is reported by the agent's own fixed message, by one of those written reasons or
+by an exception's type name, and any configured key or token is cut out of every reply before it leaves.
 
 If the phone hangs up (Cancel), the turn stops at its next step and is rolled back.
 """

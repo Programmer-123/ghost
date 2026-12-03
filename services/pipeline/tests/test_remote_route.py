@@ -330,7 +330,8 @@ def test_only_numbers_the_turns_tools_computed_appear(phone):
     assert len(shown) == 9  # the size, three of the gain, two of the retest range, two misses, detectable
     assert all(q in from_tool for q in shown)  # value, unit, label and direction word, as the tool gave them
     # The one bare number is the tool's own count of the hits it used.
-    assert bare_numbers(body["fix"]) == [] and bare_numbers(body["prediction"]) == [logged["predicted_gain"]["hits_used"]]
+    assert bare_numbers(body["fix"]) == []
+    assert bare_numbers(body["prediction"]) == [logged["predicted_gain"]["hits_used"]]
     assert body["prediction"]["prediction_id"] == logged["prediction_id"]
 
 
@@ -486,7 +487,8 @@ def test_a_reply_that_fails_the_number_check_twice_is_an_error_not_a_cue(phone):
 def test_a_turn_over_the_time_limit_is_a_504_and_the_next_one_waits_its_turn(phone, monkeypatch):
     monkeypatch.setenv("GHOST_REMOTE_TIMEOUT_S", "0.3")
     hold = threading.Event()
-    slow = ScriptedAgent([{"type": "turn", "turn": 1}, "WAIT", {"type": "text", "text": "late", "msg": 1}, done()], hold)
+    slow = ScriptedAgent([{"type": "turn", "turn": 1}, "WAIT", {"type": "text", "text": "late", "msg": 1}, done()],
+                         hold)
     phone.agent = slow
     try:
         started = time.monotonic()
