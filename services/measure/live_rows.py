@@ -67,6 +67,7 @@ from coach.hits import REPO_ROOT, check_columns, read_parquet
 from measure.build import TABLE_COLUMNS, finite, summarise, warmup_end, write_summary, write_table
 from measure.fixes import FIXES_FILE, MATCH_S, read_records
 from measure.session import CLIP_SUFFIXES
+from measure.session_name import warning as name_warning
 
 try:
     import fcntl
@@ -336,7 +337,7 @@ def _merge(session_dir: Path, new: list[dict[str, Any]], clip_summary: dict[str,
             raise LiveRowsError("two rows would share a hit_id")
         write_table(merged, table_path)
 
-        summary = {**old_summary, **summarise(SimpleNamespace(name=session), merged, reports, basis)}
+        summary = {**old_summary, **summarise(SimpleNamespace(name=session, name_warning=name_warning(session)), merged, reports, basis)}
         ready = new[0]["ready_utc"]
         live = [c for c in (old_summary.get("live") or {}).get("clips") or []
                 if isinstance(c, dict) and clip_key(c.get("clip")) != key]
