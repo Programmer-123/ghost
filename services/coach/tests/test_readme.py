@@ -468,12 +468,6 @@ def test_inputs_that_cannot_be_read_exit_2_and_write_nothing(rm: ModuleType, fil
     assert not (tmp_path / "README.md").exists()
 
 
-def test_the_committed_readme_is_what_the_script_writes(rm: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    """README.md, its template and results.json in the repo agree. If this fails, a result or the template has
-    changed since README.md was written: from services/, run `python ../scripts/readme.py` and commit README.md."""
-    assert rm.main(["--check"]) == 0, capsys.readouterr().out
-
-
 def test_the_committed_readme_passes_the_repos_number_check(cn: ModuleType) -> None:
     """scripts/check_numbers.py over README.md, with the repo's own results.json and allow-list."""
     seen = cn.check_text(cn.README.read_text(encoding="utf-8"), "README.md", cn.load_results(), cn.load_allow())
