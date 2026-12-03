@@ -5,11 +5,14 @@ the hash of the line before it ("prev_hash") and its own hash ("hash"): the SHA-
 line's canonical JSON without the "hash" field. Changing, removing or reordering any
 earlier line breaks every hash after it, which verify_chain() reports.
 
-Three kinds of line: "prediction" (log_prediction), "decline" (a blind trial's turn that
-searched for a fix and named none) and "retest" (compare_retest, pointing at the prediction it
-scores). A trial gets one decision: its first prediction or decline is the one C1 scores
-(coach/trial_score.py), and log_prediction refuses a second. The file is git-ignored with the
-rest of data/.
+Three kinds of line answer and score a trial: "prediction" (log_prediction), "decline" (a blind
+trial's turn that searched for a fix and named none) and "retest" (compare_retest, pointing at the
+prediction it scores). A trial gets one decision: its first prediction or decline is the one C1
+scores (coach/trial_score.py), and log_prediction refuses a second. scripts/blind_trial.py
+(coach/trial_run.py) adds three more: "order_commitment" (the secret order's hash, written before
+any trial), "trial_step" (each step of a trial as it finishes, never naming the condition) and
+"replay" (Claude's turn on an offline trial's baseline balls, run later and labelled REPLAYED; it
+never answers the trial). The file is git-ignored with the rest of data/.
 
 The chain only proves the lines weren't edited one by one: the whole file could be written
 again with fresh hashes. So after every trial, put the last hash somewhere with a time stamp
@@ -26,12 +29,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 GENESIS = "0" * 64
 DECISIONS = ("prediction", "decline")  # the kinds of line that answer a trial
+ORDER = "order_commitment"  # the secret order's commitment (coach/trial_run.py)
+STEP = "trial_step"  # one step of a trial, written as it finishes
+REPLAY = "replay"  # Claude's turn on an offline trial, run later: REPLAYED, never the trial's answer
 
 
 class TrialLogError(ValueError):
@@ -83,6 +90,8 @@ def append(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())  # on disk before the trial moves on: a flat battery mid-trial loses nothing logged
     return entry
 
 
@@ -137,8 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["DECISIONS", "GENESIS", "TrialLogError", "anchor_line", "append", "decided", "entry_hash", "find", "main",
-           "read_log", "verify_chain"]
+__all__ = ["DECISIONS", "GENESIS", "ORDER", "REPLAY", "STEP", "TrialLogError", "anchor_line", "append", "decided",
+           "entry_hash", "find", "main", "read_log", "verify_chain"]
 
 
 if __name__ == "__main__":
