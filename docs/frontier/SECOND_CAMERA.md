@@ -37,6 +37,12 @@ Then, in the app on the iPad:
 - Block name: type `PAD01`. It counts up by itself, and the files are easy to tell from the phone's.
 - Shutter **1/1000 s**, point it, then **Lock**, as on the phone.
 
+Keep GhostCapture as the only app on the iPad's screen while it records. If another app shares the screen,
+iPadOS can take the camera away, and the app stops the recording and says "camera interrupted".
+
+Apple's spec pages list 1080p at 240 frames a second for every 11-inch iPad Pro. The app needs iOS 17 or
+later.
+
 Free signing lasts 7 days on the iPad too. Run it from Xcode again when the app stops opening.
 
 ## The home test (about 5 minutes)
@@ -63,6 +69,9 @@ Free signing lasts 7 days on the iPad too. Run it from Xcode again when the app 
 ```bash
 cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m secondcam.hometest ~/Downloads
 ```
+
+The checkout has to be on the latest main. If it says `No module named secondcam`, run `git pull` in that
+folder first.
 
 It finds the newest pair of recordings that overlap in time. Other videos in the folder are never opened.
 Three things you can add:
@@ -171,18 +180,60 @@ two cameras is 1 ms and not one frame.
 
 ## The checks behind this tool
 
-`services/secondcam/tests/` has 31 tests on made-up takes with known answers (MOCK): two devices that hear the
-same claps, with a planted start gap, a planted drift, a wrong device clock and a different distance to each.
-They assert that:
+There are two layers. Both run on made-up takes with known answers (MOCK): two devices that hear the same
+claps, with a planted start gap, a planted drift, a wrong device clock and a different distance to each. The
+takes are made by `services/secondcam/synth.py`.
+
+### 1. Tests
+
+`services/secondcam/tests/` has 40 tests (about 20 seconds). They assert that:
 
 - the offset comes back to within 0.3 ms, with and without the distances, and a 12 ppm drift to within 4 ppm;
 - an echo picked on one device is left out and listed, and the take still passes;
 - a take passes only when the spread is under the bar, most matched sounds are kept and the line-up is certain;
+- a device clock that is seconds wrong cannot pull the tie onto half the claps;
 - too few claps, one device only, recordings that do not overlap and unreadable watch files each fail with a
   plain reason, and a failed watch tie never hides the cameras' result;
 - other videos in the folder are never opened, and nothing is written beside the clips;
 - the picture check recovers a camera that stamps its frames 2 frames late, and says how sure it is;
 - real `.mov` files are read through ffmpeg.
+
+### 2. Known-answer checks
+
+Twenty random takes per check. Every bar below was written down before the first run, and nothing was tuned
+afterwards. It takes about a minute:
+
+```bash
+cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m secondcam.validate --synthetic
+```
+
+| Check | What it asks | Result (MOCK, 20 takes each, seed 0) | Bar | Verdict |
+|---|---|---|---|---|
+| H1 | The clock difference is found (claps 70 s apart, distances given) | 95% within 0.018 ms, 20 of 20 tied | at most 0.3 ms, all tied | PASS |
+| H2 | The drift between the two clocks is found | 95% within 0.53 ppm, 20 of 20 fitted | at most 5 ppm, all fitted | PASS |
+| H3 | A clean take passes | 20 of 20 | at least 95% | PASS |
+| H4 | A short take (claps 7 s apart, drift held at zero) still ties | 20 of 20 pass, 95% within 0.031 ms | at least 95% pass, at most 0.3 ms | PASS |
+| H5 | An echo picked on one device is left out, and the tie stays right | 20 of 20 left out, 95% within 0.024 ms | at least 95% left out, at most 0.3 ms | PASS |
+| H6 | Two recordings of different claps never pass | 0 of 20 passed | 0 | PASS |
+| H7 | A second device whose own clock is 0.5 to 60 s wrong still ties | 20 of 20 pass, 95% within 0.029 ms | at least 95% pass, at most 0.3 ms | PASS |
+| H8 | A take that PASSES is never far from the truth (every take of H1, H4, H5, H7 and H9) | 0 of 100 passes off by more than 0.5 ms, worst 0.162 ms | 0 | PASS |
+| H9 | A hard room on the second device (echoes, 12 dB quieter, duller, noisier) | 20 of 20 pass, 95% within 0.147 ms | none | REPORT |
+| H10 | The picture check finds frames stamped 0, 2 or 3 frames late, and flags the late ones | 18 of 18 within 1 ms, 18 of 18 flagged rightly | all | PASS |
+| H11 | The picture check with 1.5 px of pose jitter: its error on one take of 6 claps | sd 0.41 ms, 95% within 0.99 ms | none | REPORT |
+| H12 | A device that hears an echo 8 times louder than the claps, 6 ms later: the sound tie is fooled, and the picture check catches it | sound tie late by 6.0 ms with 20 of 20 passing; picture check flags 20 of 20 | at least 95% flagged | PASS |
+
+H12 is the tool's known weak spot, kept in the table on purpose. See limit 3.
+
+The same checks read the bars from a real recording. Use this after the home test, with the two distances:
+
+```bash
+cd ~/ghost/services && source ~/ghost-env/bin/activate && python -m secondcam.validate --real ~/Downloads --main-distance-m 2 --second-distance-m 3 --video-check
+```
+
+It prints R1 (the spread), R2 (how many sounds stayed on the line), R3 (one line-up only), R4 (the drift), R5
+(the devices' own clocks against the sound), R6 (the watch) and R7 (the pictures against the sound). R1 to R3
+and R6 have bars. The rest are reported. A real recording has no known answer, so these lines are labelled
+MEASURED and say how well the clocks agree with each other, not how right they are.
 
 ## Limits
 
@@ -190,10 +241,16 @@ They assert that:
    is the home test itself.
 2. The tie is only as good as the sound-travel correction. At home that needs the two distances. On court the
    two-view package takes them from the court's lines (`docs/frontier/TWOVIEW.md`, once merged).
-3. The picture check times each clap to about 1 ms on made-up poses with 1.5 pixels of jitter, and needs both
+3. **An echo much louder than the clap itself fools the sound tie.** The tool times each clap at the first sharp
+   rise. It stays right with echoes up to 4 times louder than the direct sound (MOCK). If a device hears every
+   clap's echo 8 times louder than the clap, 6 ms later, it times the echo: the take still PASSES and is 6 ms
+   late (check H12). That needs something between the clapper and the device, or a device pointed at a wall.
+   Keep a clear line from the hands to both devices, and use `--video-check`: the pictures do not hear echoes,
+   and they flagged every such take.
+4. The picture check times each clap to about 1 ms on made-up poses with 1.5 pixels of jitter, and needs both
    hands in both pictures. It is a check for whole-frame mistakes, not a finer clock than the sound.
-4. Each recording needs its own claps. A tie from one block says nothing about the next block.
-5. It assumes each device's frames and sound share one clock, as the app's sidecar says. The picture check is
+5. Each recording needs its own claps. A tie from one block says nothing about the next block.
+6. It assumes each device's frames and sound share one clock, as the app's sidecar says. The picture check is
    what tests that on the iPad.
-6. Two iPhones of the same model cannot be told apart by their sidecars. Name the two clips yourself, the
+7. Two iPhones of the same model cannot be told apart by their sidecars. Name the two clips yourself, the
    main phone's first.
