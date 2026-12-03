@@ -25,7 +25,7 @@ These are targets set before the data exists, not results. A miss is reported as
 - **C3 Three sensors, one moment.** Watch-to-phone timing error of 3 ms or less, and prediction error shown with and without the watch.
 - **C4 It learned from my swings.** Train on Sat 5 Dec, test on Sun 6 Dec. Beats predict-the-average and the hackathon's assumed physics. 80% ranges cover about 80%.
 - **C5 Claude runs the session.** Over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number, reported with how often the number checker sent the first draft back. The agent declines unless a 5-ball retest could see the predicted gain.
-- **C6 It works every time.** 36 of 40 consecutive clips or better (the hackathon live test was 18 of 43).
+- **C6 It works every time.** 36 of 40 consecutive clips complete within 60 s of the phone stopping the recording, or better, failures included. Plain "complete" is reported beside it (the hackathon live test was 18 of 43).
 
 ## Data layout (all git-ignored)
 
@@ -46,6 +46,8 @@ data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hi
 If the GhostCapture watch app won't install, Sensor Logger records the wrist: its exports go in `watch/` unchanged, and `pilot-sensor-logger.md` has the steps and an on-court checklist.
 
 One session folder holds the day's recordings, mine and any reference player's. A reference player's blocks are filmed into my folder (REF-1, REF-2, and REF-L1, REF-L2 for a left-hander), never into a folder of their own: the coach loads the alphabetically last processed session that has a `hits.parquet` (`services/coach/hits.newest_session`, unless `GHOST_SESSION` names one), so a folder of their own could take the place of mine. In session.yaml, `hand` (`right` or `left`) is mine, `hands:` names the blocks or clips hit with the other hand, the way `feeds:` names one block's feed, and `watch: {crown: right}` is the Watch app's Digital Crown setting. Only `services/reference/` reads `hands:` and `watch:`; `services/acoustic/geometry.py` ignores both. The left-hander's steps for the day are in `services/README.md`.
+
+session.yaml's `played:` maps a block or clip to the hits played in it, matched the way `feeds:` and `hands:` are, for example `played: {B01: 12}`. It is a count a person gives, a whole number from 1 to 500, and it may be added after the upload, because `scripts/reliability_count.py` reads it when it counts. Claim C6 counts a clip as complete only when its row count equals that count (`services/measure/coverage.py`). The phone never sends a count, so for C6 the counts go here. A `played` query parameter on the clip's upload, when one is given, comes first.
 
 ## Hit table contract
 

@@ -152,7 +152,7 @@ The rules are in `services/coach/trial_score.py` and `CLAIMS.md` (C1). `scripts/
 
 ## The C6 definition
 
-Claim C6 is "It works every time". `scripts/reliability_count.py` counts it. The definition below is the one aryan approved; its code is built in its own pull request at the same time as this file.
+Claim C6 is "It works every time". `scripts/reliability_count.py` counts it. The definition below is the one aryan approved. Its code is in `services/measure/coverage.py`, `services/pipeline/capture_route.py` and `scripts/reliability_count.py` (pull request #58, built at the same time as this file).
 
 - A clip is **complete** when all of these hold:
   - every stage ran;
@@ -162,8 +162,14 @@ Claim C6 is "It works every time". `scripts/reliability_count.py` counts it. The
 - **Hits played** is a count a person gives. It is either the `played` query parameter on the clip's upload, or session.yaml's `played:` entry for the clip's block or clip. The `played:` entry is matched the way `feeds:` and `hands:` are, and it may be added after the upload, because `scripts/reliability_count.py` reads it when it counts.
 - A clip with no count anywhere is **not complete for C6** (reason: hits played not given).
 - **C6's headline** is how many of the last 40 consecutive real session clips were complete within 60 s of the phone stopping the recording (the sidecar's clock against the laptop's). The target is 36 of 40, failures included. Plain "complete" (at any time) is reported beside it.
-- The wall numbers include the wall point (`wall_x_m`, `wall_y_m`). The wall point is OFF until aryan checks it on pilot footage. Until he switches it on, no clip can be complete, and the reply says so in plain words.
-- **C6 counting starts only once the wall point is switched on after the pilot check.** Clips sent before that are not among the 40. (`scripts/reliability_count.py --since YYYY-MM-DD` already leaves out clips sent before a given day.)
+- The wall numbers include the wall point (`wall_x_m`, `wall_y_m`). The wall point is OFF until aryan checks it on pilot footage and sets `wall_points: auto` in session.yaml. Until he switches it on, no clip can be complete, and the reply says so in plain words.
+- **PUT /capture answers 422 for every clip until `wall_points: auto` is switched on.** The phone shows "The Mac answered 422". The clip is still saved and measured, and the reply gives the reason: the wall point is off for this session.
+- **The phone never sends `played`.** For C6 the counts go in session.yaml's `played:`, for example `played: {B01: 12}`, before or after the upload.
+- **C6 counting starts only once the wall point is switched on after the pilot check.** Clips sent before that are not among the 40. The code does not find that day by itself, so the count is run with `--since` set to it:
+
+  ```
+  python3 scripts/reliability_count.py --since YYYY-MM-DD
+  ```
 
 ## The model gate
 
@@ -222,4 +228,5 @@ A held-out row counts for the gate only when all three hold. `store.unseen_real`
 
 - The deadline. The coach reads whatever stored model is on disk when it is asked, so the stored model on trial day must be the one from the held-out day's run.
 - That `draw` ran before the data day. Only the commit on GitHub shows that.
+- The day the wall point was switched on. C6's count is given it with `--since`.
 - That aryan kept the condition on each retest. That rests on him.
