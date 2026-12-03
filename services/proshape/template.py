@@ -13,9 +13,14 @@ For each phase:
     settles; the 10-90% range is narrowed by the known timing spread so that it
     describes the pros, not the cameras. Never for hand-landmark features, which
     blur at broadcast frame rates in a way the calibration cannot see.
-  Otherwise the feature is reported as not measurable from these clips.
+  Otherwise the feature is shown as not measured (PROS NOT MEASURED): these clips can't measure it.
 
 Medians and percentiles, not means, so one odd clip cannot drag the template.
+
+A template built from hand-checked swings carries a `hand_checked` record, and status() gives the words shown with it
+wherever it appears: "hand-checked, N pro swings, not independently validated" (the labels that chose its swings
+cannot also test it). It is called forehand drive shape: the swings are picked as straight drives, but the shape
+cannot tell a straight drive from a crosscourt one (a crosscourt drive sat among the drives on the 3 Dec check).
 
 Groups: one template for all pros (pro_template.json) and one each for men's and
 women's pros (pro_template_men.json, pro_template_women.json). choose() gives the
@@ -116,7 +121,8 @@ def build(records: list[dict], min_safe: int = MIN_SAFE, group: str = "all", sen
             sources.append({k: s.get(k) for k in ("id", "url", "player", "credit", "title", "channel", "license")})
     return {
         "label": LABEL, "group": group, "intent": intent,
-        "what": ("Median posture of pro straight forehand drives" if intent == "straight-drive"
+        "what": ("Median posture of pro forehand drives (picked as straight drives; the shape can't tell a "
+                 "straight drive from a crosscourt one)" if intent == "straight-drive"
                  else "Median posture of pro forehands of any kind (comparison only)")
                 + " at four phase marks. Shape only: no speed, timing or ball flight is taken from pro clips.",
         "n_swings": len(records), "n_clips": len(sources), "min_safe": min_safe,
@@ -126,6 +132,22 @@ def build(records: list[dict], min_safe: int = MIN_SAFE, group: str = "all", sen
         "swings": [{k: r.get(k) for k in ("id", "clip", "fps_real", "slowdown", "intent", "intent_from")}
                    for r in records],
     }
+
+
+def status(template: dict) -> str | None:
+    """The words shown with a template built from hand-checked swings (its `hand_checked` record), else None."""
+    if not template.get("hand_checked"):
+        return None
+    return f"hand-checked, {template['n_swings']} pro swings, not independently validated"
+
+
+def hand_checked_on_file(all_path: str | Path) -> bool:
+    """Whether the template at all_path was built from hand-checked swings: proshape.run then leaves it (and its
+    men's and women's files) alone unless told to replace it."""
+    try:
+        return bool(json.loads(Path(all_path).read_text()).get("hand_checked"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def template_path(all_path: str | Path, group: str) -> Path:

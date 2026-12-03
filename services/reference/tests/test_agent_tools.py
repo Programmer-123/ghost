@@ -367,7 +367,7 @@ def test_a_pro_feature_the_template_marks_not_measurable_cannot_be_measured(tmp_
     _swing_files(sessions, LATE)
     v = tools(tmp_path, sessions_dir=sessions, pro_template=path).check_difference(
         "elbow_deg", "contact", "more", "pro", hit_ids=LATE)
-    assert v["verdict"] == CANNOT and "not measurable" in v["why"]
+    assert v["verdict"] == CANNOT and "not measured" in v["why"]
 
 
 def test_pro_shape_tools_reach_claude_without_a_group_argument(tmp_path: Path) -> None:

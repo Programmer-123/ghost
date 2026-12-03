@@ -180,3 +180,11 @@ def test_a_pose_that_does_not_stand_like_you_is_refused_not_drawn(templates: Pat
     with pytest.raises(ProShapeUnavailable, match="doesn't stand the way you stand"):
         overlay(up, "all", template_path=tmp_path / "missing.json", compare_json=path)
     assert overlay(up, "all", template_path=templates, compare_json=path)["made_from"] == "pro template"
+
+
+def test_a_hand_checked_template_is_labelled_so_for_the_page(templates: Path, tmp_path: Path) -> None:
+    assert overlay(your_swing(), "all", template_path=templates, compare_json=tmp_path / "none.json")["status"] is None
+    path = tmp_path / "pro_template.json"
+    path.write_text(json.dumps(dict(json.loads(templates.read_text()), hand_checked={"by": "a hand check"})))
+    out = overlay(your_swing(), "all", template_path=path, compare_json=tmp_path / "none.json")
+    assert out["status"] == "hand-checked, 5 pro swings, not independently validated"
