@@ -79,6 +79,8 @@ from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 from coach import analysis, own_swing, trial_log, vision_check
 from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
 from coach.baseline import for_table as baseline_for_table
+from coach.height_lock import HeightLock
+from coach.height_lock import for_table as height_lock_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
 from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, finite, load_table
 from coach.numbers import AllowedNumbers, direction_word
@@ -267,6 +269,11 @@ class ToolContext:
     baselines_dir: Path = BASELINES_DIR
     baseline: Baseline | None | str = AUTO  # AUTO finds it; None means no baseline
     blind: bool | str = AUTO  # AUTO: blind when the table is a trial session (is_blind_table)
+    # The RULES height model's slope, locked once from the data days (coach/height_lock.py). AUTO reads the
+    # player's lock from baselines_dir, but only when the baseline is found there too: a context handed its
+    # baseline (tests, dry runs) gets no lock unless it is handed one. None, or a lock that kept the ASSUMED
+    # slope, changes nothing.
+    height_lock: HeightLock | None | str = AUTO
     trial_block: str | None = None  # a blind conversation's one trial (see pin_trial)
     # The tracking check (coach/vision_check.py). AUTO: offered when the session has overlay files, or on the
     # MOCK table when GHOST_VISION_QA=1. vision_mode AUTO: "exclude" only once results.json shows the check
@@ -286,6 +293,9 @@ class ToolContext:
     sessions_dir: Path = PROCESSED_SESSIONS  # where the training days' hit tables and skeleton files are
 
     def __post_init__(self) -> None:
+        if self.height_lock == AUTO:
+            self.height_lock = (height_lock_for_table(self.table, self.baselines_dir) if self.baseline == AUTO
+                                else None)
         if self.baseline == AUTO:
             self.baseline = baseline_for_table(self.table, self.baselines_dir)
         if self.blind == AUTO:
@@ -293,6 +303,9 @@ class ToolContext:
         self.blind = bool(self.blind)
         if self.blind:
             check_blind_table(self.table, self.baseline)
+            if isinstance(self.height_lock, HeightLock) and self.table.session in self.height_lock.sessions:
+                raise BlindTrialError(f"blind trial: the height-slope lock was fitted on this trial session "
+                                      f"({self.table.session}); it must come from the data days only")
         if self.vision == AUTO:
             on_mock = os.environ.get(vision_check.VISION_ENV, "").strip().lower() in ("1", "true", "yes")
             self.vision = (self.table.mock and on_mock) or vision_check.has_overlays(self.table)
@@ -385,6 +398,11 @@ class CoachTools:
     @property
     def noise(self) -> Noise:
         return noise_for(self.b)
+
+    @property
+    def height(self) -> HeightLock | None:
+        """The height-slope lock RULES predicts with, or None: the ASSUMED slope (coach/height_lock.py)."""
+        return self.ctx.height_lock if isinstance(self.ctx.height_lock, HeightLock) else None
 
     def _learned(self) -> Any:
         """The learned fix finder when the stored model's held-out result has earned it, else None: RULES."""
@@ -646,7 +664,8 @@ class CoachTools:
         rows = self._rows(hit_ids)
         self._straight_only(rows)
         learned = self._learned()  # the stored model's held-out result decides, every call (model/agent.py)
-        found = (learned.smallest_fix if learned else smallest_fix)(self.t, rows, baseline=self.b, noise=self.noise)
+        finder = learned.smallest_fix if learned else functools.partial(smallest_fix, height=self.height)
+        found = finder(self.t, rows, baseline=self.b, noise=self.noise)
         noise: Noise = found["noise"]
         cands = []
         for i, c in enumerate(found["candidates"], start=1):
@@ -818,7 +837,7 @@ class CoachTools:
                        "own_range": None if own is None else {"p10": q(own[0], unit, self.label, sense=vs),
                                                               "p90": q(own[1], unit, self.label, sense=vs)}},
         }
-        pred = hit_prediction(self.t, row, ch)
+        pred = hit_prediction(self.t, row, ch, height=self.height)
         if not pred["available"]:
             result.update(available=False, why=pred["why"])
             return result
@@ -861,7 +880,7 @@ class CoachTools:
             display["fix"] = {"fix": ch.fix, "column": ch.column,
                               "size": q(ch.size, unit_of(ch.column) or "", "PREDICTED", sense=change_sense(ch.column),
                                         size_sign=ch.sign)}
-            pred = hit_prediction(self.t, row, ch)
+            pred = hit_prediction(self.t, row, ch, height=self.height)
             if pred["available"]:
                 m, lo, hi = pred["mid_k"], pred["low_k"], pred["high_k"]
                 predicted = {"wall_x_m": round(self._fh(m["wall"][0]), 3), "wall_y_m": round(float(m["wall"][1]), 3),
@@ -911,8 +930,8 @@ class CoachTools:
         basis = learned.basis if learned else RULES_BASIS
         try:
             ch = change_for(fix, size)
-            pred = (learned.predict_change if learned else predict_change)(self.t, rows, ch, baseline=self.b,
-                                                                            noise=self.noise)
+            predict = learned.predict_change if learned else functools.partial(predict_change, height=self.height)
+            pred = predict(self.t, rows, ch, baseline=self.b, noise=self.noise)
         except FixError as exc:
             raise ToolInputError(str(exc)) from None
         g = pred["gain"]
