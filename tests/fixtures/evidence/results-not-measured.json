@@ -1,0 +1,137 @@
+{
+ "c1": {
+  "claim": "C1",
+  "result": "not measured yet",
+  "why": "no trial order yet: scripts/blind_trial.py (Prompt 12) writes order.json before the trials",
+  "label": null,
+  "rules": "docs/showcase/CLAIMS.md (C1) and services/coach/trial_score.py, written before any trial",
+  "target": {
+   "named_fault": {
+    "bar": 8,
+    "of": 16,
+    "chance": 0.25,
+    "p_value_at_bar": 0.0271
+   },
+   "miss_shrank": {
+    "bar": 12,
+    "of": 16,
+    "chance": 0.5,
+    "p_value_at_bar": 0.0384
+   },
+   "bars_by_fault_trials_played": {
+    "named_fault": {
+     "1": null,
+     "2": null,
+     "3": 3,
+     "4": 4,
+     "5": 4,
+     "6": 4,
+     "7": 5,
+     "8": 5,
+     "9": 5,
+     "10": 6,
+     "11": 6,
+     "12": 7,
+     "13": 7,
+     "14": 7,
+     "15": 8,
+     "16": 8
+    },
+    "miss_shrank": {
+     "1": null,
+     "2": null,
+     "3": null,
+     "4": null,
+     "5": 5,
+     "6": 6,
+     "7": 7,
+     "8": 7,
+     "9": 8,
+     "10": 9,
+     "11": 9,
+     "12": 10,
+     "13": 10,
+     "14": 11,
+     "15": 12,
+     "16": 12
+    }
+   },
+   "rule": "the bar is the fewest right answers that chance reaches less than 5% of the time"
+  },
+  "trials_planned": 20,
+  "trials_played": 0
+ },
+ "c5": {
+  "claim": "C5 Claude runs the session",
+  "target": "over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number, with the first-draft catch rate reported; no fix offered when no change is backed (no predicted gain a 5-ball retest could see)",
+  "result": "not measured yet",
+  "counted": "turns that went to the real API on a real hit table (not MOCK, not the test stub)",
+  "turns": 0,
+  "tool_calls_per_turn": {
+   "median": null,
+   "mean": null,
+   "max": null
+  },
+  "first_draft": {
+   "turns_caught": 0,
+   "catch_rate": null,
+   "numbers_caught": 0,
+   "examples": [],
+   "turns_rewritten": 0,
+   "note": "turns whose first draft the number checker stopped and sent back to Claude"
+  },
+  "shown_recheck": {
+   "unsourced": 0,
+   "examples": [],
+   "note": "the same checker run again on what the page showed: 0 unless the live check was bypassed"
+  },
+  "declines": {
+   "declined": 0,
+   "nothing_backed": 0,
+   "declined_when_nothing_backed": 0
+  },
+  "cue_rule_breaks": 0,
+  "turns_failed": 0,
+  "predictions_logged": 0,
+  "median_seconds_per_turn": null,
+  "tokens": {
+   "input": 0,
+   "cache_write": 0,
+   "cache_read": 0,
+   "output": 0,
+   "median_per_turn": null
+  },
+  "blind_check": {
+   "file": "data/processed/agent-eval/blind_check.csv",
+   "sentences": 0,
+   "sentences_available": 0,
+   "checked": 0,
+   "wrong": 0,
+   "wrong_examples": [],
+   "how": "write right or wrong in the verdict column for each sentence, then run the script again"
+  },
+  "not_counted": {
+   "mock": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   },
+   "stub": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   },
+   "unknown": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   }
+  },
+  "runs": [],
+  "scored_at": "2026-12-02T13:05:24+00:00",
+  "script": "scripts/agent_eval.py"
+ }
+}

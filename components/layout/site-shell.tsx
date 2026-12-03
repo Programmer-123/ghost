@@ -20,7 +20,8 @@ const productRoutes = new Set(["/", "/demo", "/upload", "/ghost"]);
 export function SiteShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  if (!productRoutes.has(path)) return children;
+  // Pages under /ghost (e.g. /ghost/evidence) share the frame too.
+  if (!productRoutes.has(path) && !path.startsWith("/ghost/")) return children;
   const active = path === "/ghost" ? "/demo" : path;
   const links = destinations.map(({ label, href }) => (
     <Link key={href} href={href} aria-current={active === href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
