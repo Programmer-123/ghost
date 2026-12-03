@@ -294,6 +294,11 @@ def test_trial_report_writes_c1(tmp_path: Path, base: Baseline, monkeypatch: pyt
     assert c1["play_normally"]["no_answer"] == 1 and c1["label"] == RULES_LABEL
     assert c1["result"] == ("not measured yet: 1 fault trial played, too few for any count to beat chance; "
                             "2 of 20 trials played")
+    logged = trial_log.read_log(log)
+    assert c1["chain"]["verified"] is True and c1["chain"]["lines"] == len(logged)
+    assert c1["chain"]["last_hash"] == logged[-1]["hash"] and c1["chain"]["checked_at"]
+    late = next(t for t in c1["trials"] if t["answer"] == "fix")
+    assert late["decision_hash"] == logged[0]["hash"] and late["decision_time"] == logged[0]["time"]
 
     lines = log.read_text(encoding="utf-8").splitlines()
     log.write_text("\n".join([lines[0].replace("turn_shoulders_more", "contact_forward"), *lines[1:]]) + "\n",
@@ -301,3 +306,76 @@ def test_trial_report_writes_c1(tmp_path: Path, base: Baseline, monkeypatch: pyt
     assert report.main(["--log", str(log), "--results", str(results)]) == 1
     assert "changed after it was written" in capsys.readouterr().err
     assert report.main(["--mock", "--log", str(log), "--results", str(results)]) == 1  # a broken log is never scored
+
+
+# ---- what Prompt 12 adds beside the main result ---------------------------------------------------------
+
+def test_direction_bootstrap_and_scatter_are_reported_beside_the_main_result() -> None:
+    entries: list[dict[str, Any]] = []
+    for i, t in enumerate(FAULTS):
+        p = prediction(t, RIGHT_FIX[ORDER[t]], gain=40.0, naive=70.0)
+        entries += [p, retest(p, -10.0 if i % 4 == 0 else 30.0, share=-0.2 if i % 3 == 0 else 0.5)]
+    s = score(entries)
+    w = wilson(12, 16)
+    # the key names and shapes are the ones the evidence page (/ghost/evidence) reads
+    direction = s["predicted_direction"]
+    assert direction["right"] == 12 and direction["of"] == 16 and direction["chance"] == 0.5
+    assert direction["wilson_95"] == [round(w[0], 3), round(w[1], 3)] and direction["p_value"] is not None
+    assert direction["bar"] is None and direction["met"] is None  # the old target: no bar since 2 Dec
+    assert s["error"]["agent_mae_paired"] == 20.0 and s["error"]["naive_mae_paired"] == 50.0
+    boot = s["error"]["bootstrap"]
+    assert boot["agent_mae"][0] <= 20.0 <= boot["agent_mae"][1] and boot["agent_minus_naive"][1] < 0
+    assert s["error"]["agent_mae_bootstrap_95"] == boot["agent_mae"]  # [low, high] in cm
+    assert score(entries)["error"]["bootstrap"] == boot  # a fixed seed: the same log, the same interval
+    points = s["scatter"]["points"]
+    assert len(points) == 16 and points[0]["predicted_cm"] == 40.0 and points[0]["measured_cm"] == -10.0
+    row = s["trials"][0]
+    assert (row["predicted_gain_low_cm"], row["predicted_gain_high_cm"], row["direction_correct"]) == (20.0, 60.0, False)
+    assert {"retest_gain_low_cm", "retest_gain_high_cm", "measured_gain_se_cm", "decision_hash", "retest_hash",
+            "decision_time"} <= set(row)
+    assert s["compliant_only"]["predicted_direction"]["of"] == sum(1 for i in range(16) if i % 3 != 0)
+    assert s["named_fault"]["right"] == 16  # the main result is untouched by any of it
+
+
+def test_offline_answers_and_replays_are_counted_beside_never_in() -> None:
+    entries: list[dict[str, Any]] = []
+    for t in FAULTS[:4]:
+        p = prediction(t, WRONG_FIX[ORDER[t]])
+        entries += [p,
+                    {"kind": "trial_step", "step": "coach", "trial": t, "session": TRIAL_SESSION, "mock": False,
+                     "decided_by": "code (offline)"},
+                    {"kind": "replay", "label": "REPLAYED", "trial": t, "session": TRIAL_SESSION, "mock": False,
+                     "answer": "prediction", "fix": RIGHT_FIX[ORDER[t]]}]
+    entries.append({"kind": "trial_step", "step": "coach", "trial": NORMALS[0], "session": TRIAL_SESSION,
+                    "mock": False, "decided_by": "claude"})  # a finished turn that logged nothing
+    s = score(entries)
+    assert s["named_fault"]["right"] == 0  # the answer logged on court is the one scored
+    assert s["replayed"]["named_fault"] == {"right": 4, "of": 4} and s["replayed"]["label"] == "REPLAYED"
+    assert s["decided_by"]["code (offline)"] == 4 and "4 of the answers were the code's top fix" in s["result"]
+    assert s["play_normally"]["no_answer"] == 1 and s["trials_played"] == 5
+
+
+def test_trial_report_checks_the_commitment_and_never_writes_a_dry_run(tmp_path: Path,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    import random
+
+    from coach import trial_run
+
+    report = load_script()
+    paths = trial_run.TrialPaths.dry(TRIAL_SESSION, root=tmp_path)
+    trial_run.create_order(paths, TRIAL_SESSION, rng=random.Random(2))
+    order = trial_run.read_secret_order(paths)
+    late = next(t for t, c in order.items() if c == "late")
+    p = trial_log.append(paths.log, {**prediction(late, "contact_forward"), "dry_run": True})
+    trial_log.append(paths.log, {**retest(p, 25.0), "dry_run": True})
+    results, svg = tmp_path / "results.json", tmp_path / "scatter.svg"
+    assert report.main(["--log", str(paths.log), "--results", str(results), "--svg", str(svg)]) == 1
+    assert "dry run" in capsys.readouterr().err and not results.exists()
+    assert "<svg" in svg.read_text(encoding="utf-8") and "DRY RUN" in svg.read_text(encoding="utf-8")
+    assert report.main(["--log", str(paths.log), "--results", str(results), "--no-write"]) == 0
+    assert '"verified": true' in capsys.readouterr().out
+    other = next(t for t, c in order.items() if c == "normal")
+    order[late], order[other] = order[other], order[late]
+    paths.order.write_text(json.dumps(order), encoding="utf-8")
+    assert report.main(["--log", str(paths.log), "--results", str(results), "--no-write"]) == 1
+    assert "does not match its commitment" in capsys.readouterr().err

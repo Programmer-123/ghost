@@ -27,12 +27,21 @@ The rules, the same as docs/showcase/CLAIMS.md (C1):
    reported second, because they are picked after the result is known.
 7. Predictions made by RULES, because no learned model beat predict-the-average by Sun 6 Dec 21:30
    (audit H8), label C1 "RULES baseline". RULES predicts no change in speed, so speed is not scored.
+8. Offline trials (scripts/blind_trial.py --offline): the code's top fix is the trial's answer, logged on
+   court before the retest, and the entry says how many answers the code gave. Claude's turn on the same
+   baseline balls, run later with the retest balls hidden, is a "replay" line labelled REPLAYED. It is
+   counted beside C1 (replayed), never in it, because it was written after the result was known.
+9. Also reported beside, never instead: the predicted direction (right when the retest moved the miss the
+   way the prediction said; every logged prediction says it shrinks, so this is the old target the 2 Dec
+   change replaced), with a Wilson interval; the error's 95% bootstrap interval; and the scatter of
+   predicted against measured change for every retested prediction.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import random
 import re
 import statistics
 from collections.abc import Iterable
@@ -44,13 +53,16 @@ from coach.rules_fix import RULES_BASIS
 from coach.trial_design import (
     CHANCE_NAMED, CONDITIONS, FAULT_CONDITIONS, NAIVE_GUESS, TRIALS, TRIALS_PER_CONDITION, named_fault,
 )
-from coach.trial_log import DECISIONS
+from coach.trial_log import DECISIONS, REPLAY, STEP
 
 ALPHA = 0.05  # a count beats chance when chance reaches it less than 5% of the time
 CHANCE_SHRANK = 0.5  # with the fault kept, a cue that does nothing shrinks the miss half the time
 FAULT_TRIALS = TRIALS_PER_CONDITION * len(FAULT_CONDITIONS)  # 16
 TRIAL_ID = re.compile(r"^T\d{2}$")
 RULES_LABEL = "RULES baseline"
+CODE_OFFLINE = "code (offline)"  # coach/trial_run.py's name for an answer the code logged with no internet
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 20261209  # fixed, so the same log always gives the same interval
 
 
 class TrialScoreError(ValueError):
@@ -153,6 +165,25 @@ class Trial:
     miss_shrank: bool | None = None  # None: no retest
     change_made_share: float | None = None
     speed_predicted: bool = False
+    decided_by: str | None = None  # "claude", "code (offline)", or None when the log has no step lines
+    predicted_gain_low_cm: float | None = None
+    predicted_gain_high_cm: float | None = None
+    retest_gain_low_cm: float | None = None  # the 80% range the retest was to be scored against
+    retest_gain_high_cm: float | None = None
+    measured_gain_se_cm: float | None = None
+    decision_hash: str | None = None  # the trial log's hash of the decision line, and of the retest line
+    retest_hash: str | None = None
+    decision_time: str | None = None
+    replayed_answer: str | None = None  # REPLAYED: Claude's later turn on an offline trial ("fix", "decline", ...)
+    replayed_fix: str | None = None
+    replayed_named_fault: bool | None = None
+
+    @property
+    def direction_correct(self) -> bool | None:
+        """The retest moved the miss the way the prediction said (None without both)."""
+        if self.predicted_gain_cm is None or self.measured_gain_cm is None:
+            return None
+        return (self.measured_gain_cm > 0) == (self.predicted_gain_cm > 0)
 
     @property
     def played(self) -> bool:
@@ -187,36 +218,55 @@ def trial_records(order: dict[str, str], entries: list[dict[str, Any]], *, sessi
         session = trial_session(order, entries, allow_mock=allow_mock)
     decisions: dict[str, dict[str, Any]] = {}
     retests: dict[str, dict[str, Any]] = {}
+    coached: dict[str, dict[str, Any]] = {}  # blind_trial.py's "coach" step: who answered
+    replays: dict[str, dict[str, Any]] = {}
     for e in entries:
-        if (e.get("kind") in DECISIONS and e.get("trial") in order and e.get("session") == session
-                and (allow_mock or not e.get("mock"))):
+        mine = e.get("trial") in order and e.get("session") == session and (allow_mock or not e.get("mock"))
+        if e.get("kind") in DECISIONS and mine:
             decisions.setdefault(str(e["trial"]), e)  # the first decision is the one scored
         elif e.get("kind") == "retest" and e.get("prediction_id"):
             retests.setdefault(str(e["prediction_id"]), e)
+        elif e.get("kind") == STEP and e.get("step") == "coach" and mine:
+            coached.setdefault(str(e["trial"]), e)
+        elif e.get("kind") == REPLAY and mine:
+            replays.setdefault(str(e["trial"]), e)
     played = {p.upper() for p in played} if played is not None else set()
     out = []
     for trial, condition in order.items():
         d = decisions.get(trial)
         fault = condition in FAULT_CONDITIONS
+        c, rp = coached.get(trial) or {}, replays.get(trial)
+        extra: dict[str, Any] = {"decided_by": c.get("decided_by")}
+        if rp is not None:
+            rp_fix = rp.get("fix") if rp.get("answer") == "prediction" else None
+            extra.update(replayed_answer="fix" if rp_fix else str(rp.get("answer")), replayed_fix=rp_fix,
+                         replayed_named_fault=named_fault(condition, rp_fix) if fault else None)
         if d is None:
-            answer = "no answer" if trial in played else "not played"
+            answer = "no answer" if (trial in played or c) else "not played"
             out.append(Trial(trial, condition, answer,
-                             named_fault=False if (fault and answer == "no answer") else None))
+                             named_fault=False if (fault and answer == "no answer") else None, **extra))
             continue
         if d["kind"] == "decline":
             out.append(Trial(trial, condition, "decline", named_fault=False if fault else None,
-                             decision_id=d.get("id"), basis=d.get("basis")))
+                             decision_id=d.get("id"), basis=d.get("basis"), decision_hash=d.get("hash"),
+                             decision_time=d.get("time"), **extra))
             continue
         r = retests.get(str(d.get("id")))
         measured = None if r is None else r.get("measured_gain_cm")
+        g, rg = d.get("gain_cm") or {}, d.get("retest_gain_cm") or {}
         out.append(Trial(
             trial, condition, "fix", fix=d.get("fix"),
             named_fault=named_fault(condition, d.get("fix")) if fault else None,
-            decision_id=d.get("id"), basis=d.get("basis"), predicted_gain_cm=(d.get("gain_cm") or {}).get("middle"),
+            decision_id=d.get("id"), basis=d.get("basis"), predicted_gain_cm=g.get("middle"),
             naive_gain_cm=(d.get("naive") or {}).get("gain_cm"), measured_gain_cm=measured,
             miss_shrank=None if measured is None else measured > 0,
             change_made_share=None if r is None else r.get("change_made_share"),
             speed_predicted=d.get("speed_change_mps") is not None,
+            predicted_gain_low_cm=g.get("low"), predicted_gain_high_cm=g.get("high"),
+            retest_gain_low_cm=rg.get("low"), retest_gain_high_cm=rg.get("high"),
+            measured_gain_se_cm=None if r is None else r.get("measured_gain_se_cm"),
+            decision_hash=d.get("hash"), retest_hash=None if r is None else r.get("hash"),
+            decision_time=d.get("time"), **extra,
         ))
     return out
 
@@ -247,7 +297,10 @@ def _error(trials: list[Trial]) -> dict[str, Any]:
     agent = mae([err(t, t.predicted_gain_cm) for t in paired])
     naive = mae([err(t, t.naive_gain_cm) for t in paired])
     beats = None if agent is None or naive is None else agent < naive
+    boot = bootstrap_mae([err(t, t.predicted_gain_cm) for t in paired], [err(t, t.naive_gain_cm) for t in paired])
     return {
+        "agent_mae_bootstrap_95": None if boot is None else boot["agent_mae"],
+        "bootstrap": boot,
         "unit": "cm", "what": "mean absolute error of the predicted change in miss distance",
         "trials": len(scored), "agent_mae": None if agent_all is None else round(agent_all, 1),
         "naive": NAIVE_GUESS, "paired_trials": len(paired),
@@ -256,6 +309,70 @@ def _error(trials: list[Trial]) -> dict[str, Any]:
         "agent_closer_in": sum(err(t, t.predicted_gain_cm) < err(t, t.naive_gain_cm) for t in paired),
         "beats_naive": beats, "claimed": bool(beats),
     }
+
+
+def _pct(sorted_vals: list[float], q: float) -> float:
+    i = q * (len(sorted_vals) - 1)
+    lo, hi = math.floor(i), math.ceil(i)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (i - lo)
+
+
+def bootstrap_mae(agent_errors: list[float], naive_errors: list[float] | None = None,
+                  resamples: int = BOOTSTRAP_RESAMPLES, seed: int = BOOTSTRAP_SEED) -> dict[str, Any] | None:
+    """95% percentile bootstrap intervals (trials resampled with replacement, a fixed seed) for the agent's
+    mean absolute error, the naive guess's on the same trials, and agent minus naive. None under 2 trials."""
+    n = len(agent_errors)
+    if n < 2 or (naive_errors is not None and len(naive_errors) != n):
+        return None
+    rng = random.Random(seed)
+    agent_m, naive_m, diff_m = [], [], []
+    for _ in range(resamples):
+        idx = [rng.randrange(n) for _ in range(n)]
+        a = sum(agent_errors[i] for i in idx) / n
+        agent_m.append(a)
+        if naive_errors is not None:
+            b = sum(naive_errors[i] for i in idx) / n
+            naive_m.append(b)
+            diff_m.append(a - b)
+
+    def ci(vals: list[float]) -> list[float] | None:
+        if not vals:
+            return None
+        v = sorted(vals)
+        return [round(_pct(v, 0.025), 1), round(_pct(v, 0.975), 1)]
+
+    return {"agent_mae": ci(agent_m), "naive_mae": ci(naive_m), "agent_minus_naive": ci(diff_m),
+            "resamples": resamples, "seed": seed, "trials": n,
+            "note": "95% percentile bootstrap over trials; agent minus naive below 0 means the agent was closer"}
+
+
+def _direction(trials: list[Trial]) -> dict[str, Any]:
+    scored = [t for t in trials if t.direction_correct is not None]
+    right = sum(bool(t.direction_correct) for t in scored)
+    return {**_count(right, len(scored), CHANCE_SHRANK), "bar": None, "met": None,
+            "note": "every retested prediction: right when the miss moved the way the prediction said. Every logged "
+                    "prediction says the miss shrinks, so this was C1's old target (replaced on 2 Dec 2026). It has "
+                    "no bar now; reported beside the main result, never instead of it"}
+
+
+def _scatter(trials: list[Trial]) -> dict[str, Any]:
+    points = [{"trial": t.trial, "condition": t.condition, "fix": t.fix, "predicted_cm": t.predicted_gain_cm,
+               "predicted_gain_low_cm": t.predicted_gain_low_cm, "predicted_gain_high_cm": t.predicted_gain_high_cm,
+               "retest_gain_low_cm": t.retest_gain_low_cm, "retest_gain_high_cm": t.retest_gain_high_cm,
+               "measured_cm": t.measured_gain_cm, "naive_cm": t.naive_gain_cm, "compliant": t.compliant}
+              for t in trials if t.predicted_gain_cm is not None and t.measured_gain_cm is not None]
+    return {"x": "PREDICTED change in miss (cm closer)", "y": "MEASURED change in miss (cm closer)",
+            "points": points, "note": "one point per retested prediction; on the line y = x the prediction was exact"}
+
+
+def _replayed(trials: list[Trial]) -> dict[str, Any]:
+    rp = [t for t in trials if t.replayed_answer is not None]
+    faults = [t for t in rp if t.fault]
+    return {"label": "REPLAYED", "trials": len(rp),
+            "named_fault": {"right": sum(bool(t.replayed_named_fault) for t in faults), "of": len(faults)},
+            "declines_on_play_normally": sum(t.replayed_answer == "decline" for t in rp if not t.fault),
+            "note": "Claude's turn on an offline trial's baseline balls, run after the trial with the retest balls "
+                    "hidden. Written after the result was known, so it is never part of C1's count"}
 
 
 def _label(trials: list[Trial]) -> str | None:
@@ -267,11 +384,13 @@ def _label(trials: list[Trial]) -> str | None:
     return "learned" if RULES_BASIS not in bases else "mixed: RULES and learned"
 
 
-def _result(named: dict[str, Any], played: int, label: str | None) -> str:
+def _result(named: dict[str, Any], played: int, label: str | None, by_code: int = 0) -> str:
     if played == 0:
         return "not measured yet"
     n, k, b = named["of"], named["right"], named["bar"]
     tail = f"; {played} of {TRIALS} trials played" if played < TRIALS else ""
+    if by_code:
+        tail += f"; {by_code} of the answers were the code's top fix, logged offline"
     if n == 0 or b is None:
         trials = "fault trial" if n == 1 else "fault trials"
         return f"not measured yet: {n} {trials} played, too few for any count to beat chance{tail}"
@@ -299,12 +418,13 @@ def summarise(trials: list[Trial], *, played_from: str = "log") -> dict[str, Any
                       "a decline, no answer or no retest counts as a miss")
     compliant = [t for t in faults if t.compliant]
     label = _label(played)
+    by_code = sum(t.decided_by == CODE_OFFLINE for t in played)
     speed_why = ("the retest does not measure the change in speed yet" if any(t.speed_predicted for t in played)
                  else "RULES predicts no change in speed (audit H8)" if label == RULES_LABEL
                  else "no prediction gave a change in speed")
     return {
         "claim": "C1",
-        "result": _result(named, len(played), label),
+        "result": _result(named, len(played), label, by_code),
         "label": label,
         "rules": "docs/showcase/CLAIMS.md (C1) and services/coach/trial_score.py, written before any trial",
         "target": targets(),
@@ -314,6 +434,11 @@ def summarise(trials: list[Trial], *, played_from: str = "log") -> dict[str, Any
         "named_fault": named,
         "miss_shrank": shrank,
         "error": _error(played),
+        "predicted_direction": _direction(played),
+        "scatter": _scatter(played),
+        "decided_by": {"claude": sum(t.decided_by == "claude" for t in played), "code (offline)": by_code,
+                       "not recorded": sum(t.decided_by is None and t.answer in ("fix", "decline") for t in played)},
+        "replayed": _replayed(played),
         "play_normally": {
             "of": len(normals), "declined": sum(t.answer == "decline" for t in normals),
             "false_alarms": [t.fix for t in normals if t.answer == "fix"],
@@ -325,10 +450,11 @@ def summarise(trials: list[Trial], *, played_from: str = "log") -> dict[str, Any
             "trials": len(compliant),
             "miss_shrank": _count(sum(bool(t.miss_shrank) for t in compliant), len(compliant), CHANCE_SHRANK),
             "error": _error(compliant),
+            "predicted_direction": _direction(compliant),
             "note": "secondary: compliant trials are picked after the result is known",
         },
         # trials not played yet are left out, so the order of the rest stays secret
-        "trials": [{**asdict(t), "compliant": t.compliant} for t in played],
+        "trials": [{**asdict(t), "compliant": t.compliant, "direction_correct": t.direction_correct} for t in played],
     }
 
 
@@ -340,7 +466,7 @@ def not_measured(why: str) -> dict[str, Any]:
 
 
 __all__ = [
-    "ALPHA", "CHANCE_SHRANK", "FAULT_TRIALS", "RULES_LABEL", "TRIAL_ID", "Trial", "TrialScoreError", "bar",
-    "binomial_tail", "check_order", "not_measured", "read_order", "summarise", "targets", "trial_records",
-    "trial_session", "wilson",
+    "ALPHA", "BOOTSTRAP_RESAMPLES", "BOOTSTRAP_SEED", "CHANCE_SHRANK", "CODE_OFFLINE", "FAULT_TRIALS", "RULES_LABEL",
+    "TRIAL_ID", "Trial", "TrialScoreError", "bar", "binomial_tail", "bootstrap_mae", "check_order", "not_measured",
+    "read_order", "summarise", "targets", "trial_records", "trial_session", "wilson",
 ]
