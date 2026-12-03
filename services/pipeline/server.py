@@ -27,6 +27,7 @@ from coach.live_voice import voice_for_swing
 from measure.fixes_api import router as fix_router
 from physics.compare import GuessedFixError, compare
 from physics.ghost import FIXES
+from pipeline.capture_route import router as capture_router
 from pipeline.live import LiveOptions, process_live_clip, ghost_choice
 from pipeline.multi import MultiOptions, process_multi_clips
 from pipeline.multi_wrist import is_sensor_zip
@@ -67,6 +68,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(agent_router)  # the Claude coach agent: /agent/status, /agent/turn
+app.include_router(capture_router)  # GhostCapture's Upload button: PUT /capture/{file}, a clip's hit rows back
 app.include_router(fix_router)  # the click-to-fix page (/ghost/fix): /fix/... (measure/fixes.py)
 
 

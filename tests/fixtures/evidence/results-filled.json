@@ -1,0 +1,1190 @@
+{
+ "c1": {
+  "claim": "C1",
+  "result": "met (RULES baseline): named the injected fault in 9 of 16 fault trials (chance 1 in 4, p = 0.007)",
+  "label": "RULES baseline",
+  "rules": "docs/showcase/CLAIMS.md (C1) and services/coach/trial_score.py, written before any trial",
+  "target": {
+   "named_fault": {
+    "bar": 8,
+    "of": 16,
+    "chance": 0.25,
+    "p_value_at_bar": 0.0271
+   },
+   "miss_shrank": {
+    "bar": 12,
+    "of": 16,
+    "chance": 0.5,
+    "p_value_at_bar": 0.0384
+   },
+   "bars_by_fault_trials_played": {
+    "named_fault": {
+     "1": null,
+     "2": null,
+     "3": 3,
+     "4": 4,
+     "5": 4,
+     "6": 4,
+     "7": 5,
+     "8": 5,
+     "9": 5,
+     "10": 6,
+     "11": 6,
+     "12": 7,
+     "13": 7,
+     "14": 7,
+     "15": 8,
+     "16": 8
+    },
+    "miss_shrank": {
+     "1": null,
+     "2": null,
+     "3": null,
+     "4": null,
+     "5": 5,
+     "6": 6,
+     "7": 7,
+     "8": 7,
+     "9": 8,
+     "10": 9,
+     "11": 9,
+     "12": 10,
+     "13": 10,
+     "14": 11,
+     "15": 12,
+     "16": 12
+    }
+   },
+   "rule": "the bar is the fewest right answers that chance reaches less than 5% of the time"
+  },
+  "trials_planned": 20,
+  "trials_played": 20,
+  "played_from": "hit table",
+  "named_fault": {
+   "right": 9,
+   "of": 16,
+   "chance": 0.25,
+   "p_value": 0.0075,
+   "bar": 8,
+   "met": true,
+   "wilson_95": [
+    0.332,
+    0.769
+   ],
+   "by_condition": {
+    "late": {
+     "right": 3,
+     "of": 4
+    },
+    "early": {
+     "right": 2,
+     "of": 4
+    },
+    "open": {
+     "right": 2,
+     "of": 4
+    },
+    "closed": {
+     "right": 2,
+     "of": 4
+    }
+   },
+   "declines": 2,
+   "no_answer": 0,
+   "note": "a decline or no answer on a fault trial counts as a miss"
+  },
+  "miss_shrank": {
+   "right": 11,
+   "of": 16,
+   "chance": 0.5,
+   "p_value": 0.1051,
+   "bar": 12,
+   "met": false,
+   "wilson_95": [
+    0.444,
+    0.858
+   ],
+   "no_retest": 0,
+   "note": "the fault is kept on the retest, so a cue that does nothing shrinks the miss half the time; a decline, no answer or no retest counts as a miss"
+  },
+  "error": {
+   "unit": "cm",
+   "what": "mean absolute error of the predicted change in miss distance",
+   "trials": 15,
+   "agent_mae": 9.9,
+   "naive": "the miss returns to the usual swing's average",
+   "paired_trials": 15,
+   "agent_mae_paired": 9.9,
+   "naive_mae_paired": 10.6,
+   "agent_closer_in": 5,
+   "beats_naive": true,
+   "claimed": true,
+   "agent_mae_bootstrap_95": [
+    6.9,
+    13.4
+   ]
+  },
+  "play_normally": {
+   "of": 4,
+   "declined": 3,
+   "false_alarms": [
+    "contact_forward"
+   ],
+   "no_answer": 0,
+   "note": "declining is the right answer when the player plays normally"
+  },
+  "speed": {
+   "scored": false,
+   "why": "RULES predicts no change in speed (audit H8)"
+  },
+  "compliant_only": {
+   "trials": 10,
+   "miss_shrank": {
+    "right": 8,
+    "of": 10,
+    "chance": 0.5,
+    "p_value": 0.0547,
+    "bar": 9,
+    "met": false,
+    "wilson_95": [
+     0.49,
+     0.943
+    ]
+   },
+   "error": {
+    "unit": "cm",
+    "what": "mean absolute error of the predicted change in miss distance",
+    "trials": 10,
+    "agent_mae": 10.6,
+    "naive": "the miss returns to the usual swing's average",
+    "paired_trials": 10,
+    "agent_mae_paired": 10.6,
+    "naive_mae_paired": 13.1,
+    "agent_closer_in": 5,
+    "beats_naive": true,
+    "claimed": true
+   },
+   "note": "secondary: compliant trials are picked after the result is known"
+  },
+  "trials": [
+   {
+    "trial": "T01",
+    "condition": "late",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": true,
+    "decision_id": "pred-0000",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 21.2,
+    "naive_gain_cm": -3.1,
+    "measured_gain_cm": 14.3,
+    "miss_shrank": true,
+    "change_made_share": 0.26,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 16.9,
+    "predicted_gain_high_cm": 24.7,
+    "retest_gain_low_cm": 12.9,
+    "retest_gain_high_cm": 28.7,
+    "measured_gain_se_cm": 5.6,
+    "direction_correct": true,
+    "decision_hash": "ec0548653192f4660b4828751792255e475de906d0e816950465b958308e47f6",
+    "retest_hash": "5dd7c7a2780a7497f9739bde5ea719cf219d88504873b312876ca6c307c49856",
+    "decision_time": "2026-12-09T10:00:00+00:00"
+   },
+   {
+    "trial": "T02",
+    "condition": "normal",
+    "answer": "decline",
+    "fix": null,
+    "named_fault": null,
+    "decision_id": "decline-0001",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": null,
+    "naive_gain_cm": null,
+    "measured_gain_cm": null,
+    "miss_shrank": null,
+    "change_made_share": null,
+    "speed_predicted": false,
+    "compliant": false,
+    "decision_hash": "4b8975d075c6643eafeac12084e718ddd11f51a5e4f9e4d11ffae8962a85c726",
+    "decision_time": "2026-12-09T10:02:00+00:00"
+   },
+   {
+    "trial": "T03",
+    "condition": "open",
+    "answer": "fix",
+    "fix": "open_face",
+    "named_fault": false,
+    "decision_id": "pred-0002",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 17.0,
+    "naive_gain_cm": 12.5,
+    "measured_gain_cm": -7.9,
+    "miss_shrank": false,
+    "change_made_share": 1.0,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 11.6,
+    "predicted_gain_high_cm": 22.7,
+    "retest_gain_low_cm": 7.6,
+    "retest_gain_high_cm": 26.7,
+    "measured_gain_se_cm": 3.3,
+    "direction_correct": false,
+    "decision_hash": "e8ee16b3d5638d163d9b2a3ea35af6c7c137d927d1fc64a4b7ef287896591e91",
+    "retest_hash": "7d6536e133a8542c095a2936625cb360732b70e69d64d77db9b6c3a01257dcf4",
+    "decision_time": "2026-12-09T10:04:00+00:00"
+   },
+   {
+    "trial": "T04",
+    "condition": "late",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": true,
+    "decision_id": "pred-0003",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 18.4,
+    "naive_gain_cm": 2.1,
+    "measured_gain_cm": 10.1,
+    "miss_shrank": true,
+    "change_made_share": -0.24,
+    "speed_predicted": false,
+    "compliant": false,
+    "predicted_gain_low_cm": 12.7,
+    "predicted_gain_high_cm": 22.6,
+    "retest_gain_low_cm": 8.7,
+    "retest_gain_high_cm": 26.6,
+    "measured_gain_se_cm": 5.0,
+    "direction_correct": true,
+    "decision_hash": "64ec2e8eecf865b60037dd221f374ff49e3e88393bc1e97c06d678591a2aa140",
+    "retest_hash": "461d6698cdc6f5727ec22a0f13754470744de6869f3cdfa6e114382ff30705d6",
+    "decision_time": "2026-12-09T10:06:00+00:00"
+   },
+   {
+    "trial": "T05",
+    "condition": "closed",
+    "answer": "decline",
+    "fix": null,
+    "named_fault": false,
+    "decision_id": "decline-0004",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": null,
+    "naive_gain_cm": null,
+    "measured_gain_cm": null,
+    "miss_shrank": null,
+    "change_made_share": null,
+    "speed_predicted": false,
+    "compliant": false,
+    "decision_hash": "fc5331b806e9dd0d08df913ba416e1a2d6edb8987e92730589b409a7c6618188",
+    "decision_time": "2026-12-09T10:08:00+00:00"
+   },
+   {
+    "trial": "T06",
+    "condition": "early",
+    "answer": "fix",
+    "fix": "contact_back",
+    "named_fault": true,
+    "decision_id": "pred-0005",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 20.3,
+    "naive_gain_cm": 0.3,
+    "measured_gain_cm": 23.1,
+    "miss_shrank": true,
+    "change_made_share": 0.2,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 14.8,
+    "predicted_gain_high_cm": 23.7,
+    "retest_gain_low_cm": 10.8,
+    "retest_gain_high_cm": 27.7,
+    "measured_gain_se_cm": 5.5,
+    "direction_correct": true,
+    "decision_hash": "1387a56488ce2fae3ee2e88f90bd6c8e5862860eeb43c3b3e3c888cd24d4981f",
+    "retest_hash": "caf383b4fa95a6814235ce853bc1408da32b36eddec0296d8f80d15724cc00d3",
+    "decision_time": "2026-12-09T10:10:00+00:00"
+   },
+   {
+    "trial": "T07",
+    "condition": "normal",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": null,
+    "decision_id": "pred-0006",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 18.2,
+    "naive_gain_cm": 1.9,
+    "measured_gain_cm": 5.8,
+    "miss_shrank": true,
+    "change_made_share": 0.65,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 14.6,
+    "predicted_gain_high_cm": 23.8,
+    "retest_gain_low_cm": 10.6,
+    "retest_gain_high_cm": 27.8,
+    "measured_gain_se_cm": 3.0,
+    "direction_correct": true,
+    "decision_hash": "e9067929bd384c4b54e815dcfffb72d83e794dc4b16efc5c24be97a689819c2e",
+    "retest_hash": "6fcefe1737a7f202183b94ae153fb7e36f594266e3691157b0819a80a1a6dbdd",
+    "decision_time": "2026-12-09T10:12:00+00:00"
+   },
+   {
+    "trial": "T08",
+    "condition": "normal",
+    "answer": "decline",
+    "fix": null,
+    "named_fault": null,
+    "decision_id": "decline-0007",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": null,
+    "naive_gain_cm": null,
+    "measured_gain_cm": null,
+    "miss_shrank": null,
+    "change_made_share": null,
+    "speed_predicted": false,
+    "compliant": false,
+    "decision_hash": "28ff419140c732680b2b78b54f322d028bf7d8fddda9f303b5f1851e32e3d56e",
+    "decision_time": "2026-12-09T10:14:00+00:00"
+   },
+   {
+    "trial": "T09",
+    "condition": "late",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": true,
+    "decision_id": "pred-0008",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 15.2,
+    "naive_gain_cm": -2.8,
+    "measured_gain_cm": 9.3,
+    "miss_shrank": true,
+    "change_made_share": 0.33,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 10.6,
+    "predicted_gain_high_cm": 18.8,
+    "retest_gain_low_cm": 6.6,
+    "retest_gain_high_cm": 22.8,
+    "measured_gain_se_cm": 5.2,
+    "direction_correct": true,
+    "decision_hash": "58d6762749093c1e179cd58fb7709e1f2f179003dd181d8164ec10c2e78a4e58",
+    "retest_hash": "1aea98fc9e6789cd3df1a66d41bebe6dfc7d5c9873d361ea87b511b8029e451d",
+    "decision_time": "2026-12-09T10:16:00+00:00"
+   },
+   {
+    "trial": "T10",
+    "condition": "early",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": false,
+    "decision_id": "pred-0009",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 21.0,
+    "naive_gain_cm": 0.9,
+    "measured_gain_cm": 1.7,
+    "miss_shrank": true,
+    "change_made_share": 0.86,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 15.8,
+    "predicted_gain_high_cm": 24.1,
+    "retest_gain_low_cm": 11.8,
+    "retest_gain_high_cm": 28.1,
+    "measured_gain_se_cm": 5.5,
+    "direction_correct": true,
+    "decision_hash": "9d23bc6d50aca1228d6b666e74e5594d13f1c56621664fdbc85ec0526865137b",
+    "retest_hash": "f2c2b10784403e4783f279cab24e3f83aefe35e54e65eb2b15e813f2cc0efe8e",
+    "decision_time": "2026-12-09T10:18:00+00:00"
+   },
+   {
+    "trial": "T11",
+    "condition": "normal",
+    "answer": "decline",
+    "fix": null,
+    "named_fault": null,
+    "decision_id": "decline-0010",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": null,
+    "naive_gain_cm": null,
+    "measured_gain_cm": null,
+    "miss_shrank": null,
+    "change_made_share": null,
+    "speed_predicted": false,
+    "compliant": false,
+    "decision_hash": "cdc2a567dd4544ee6a09c13fedc56581b00cce2fbb78f4f18c4a8e74261f952b",
+    "decision_time": "2026-12-09T10:20:00+00:00"
+   },
+   {
+    "trial": "T12",
+    "condition": "closed",
+    "answer": "fix",
+    "fix": "open_face",
+    "named_fault": true,
+    "decision_id": "pred-0011",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 15.2,
+    "naive_gain_cm": 3.2,
+    "measured_gain_cm": 20.7,
+    "miss_shrank": true,
+    "change_made_share": 0.86,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 12.1,
+    "predicted_gain_high_cm": 20.8,
+    "retest_gain_low_cm": 8.1,
+    "retest_gain_high_cm": 24.8,
+    "measured_gain_se_cm": 3.1,
+    "direction_correct": true,
+    "decision_hash": "d3633f9f2cb422ae79a792b94218eb0f6c527abfdedfbced946125061b2db6ce",
+    "retest_hash": "810066a2eb3b856c54577f031ba89512b56efc638bc45a3ccf2cffd4244b569b",
+    "decision_time": "2026-12-09T10:22:00+00:00"
+   },
+   {
+    "trial": "T13",
+    "condition": "late",
+    "answer": "fix",
+    "fix": "contact_back",
+    "named_fault": false,
+    "decision_id": "pred-0012",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 19.5,
+    "naive_gain_cm": 8.4,
+    "measured_gain_cm": 5.3,
+    "miss_shrank": true,
+    "change_made_share": 0.53,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 14.9,
+    "predicted_gain_high_cm": 24.2,
+    "retest_gain_low_cm": 10.9,
+    "retest_gain_high_cm": 28.2,
+    "measured_gain_se_cm": 2.9,
+    "direction_correct": true,
+    "decision_hash": "3684530a1c89b8e5f2021946cd193cf27dfe2617eeb4ab5ee73d8a115756d771",
+    "retest_hash": "a16ba172c1282d697343005c21ff3efeadab340a1895c565f360bd564135fd99",
+    "decision_time": "2026-12-09T10:24:00+00:00"
+   },
+   {
+    "trial": "T14",
+    "condition": "open",
+    "answer": "fix",
+    "fix": "close_face",
+    "named_fault": true,
+    "decision_id": "pred-0013",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 9.4,
+    "naive_gain_cm": 9.4,
+    "measured_gain_cm": 6.5,
+    "miss_shrank": true,
+    "change_made_share": -0.36,
+    "speed_predicted": false,
+    "compliant": false,
+    "predicted_gain_low_cm": 5.8,
+    "predicted_gain_high_cm": 15.2,
+    "retest_gain_low_cm": 1.8,
+    "retest_gain_high_cm": 19.2,
+    "measured_gain_se_cm": 4.6,
+    "direction_correct": true,
+    "decision_hash": "24f1d4f2ec1debce8e5bdabf11c9b83372e194e443e42cc43fb54baf938af89b",
+    "retest_hash": "7105fcd09167c5aa7775fcd15c877eed75538f766f98e26c9c375875a29c465b",
+    "decision_time": "2026-12-09T10:26:00+00:00"
+   },
+   {
+    "trial": "T15",
+    "condition": "closed",
+    "answer": "decline",
+    "fix": null,
+    "named_fault": false,
+    "decision_id": "decline-0014",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": null,
+    "naive_gain_cm": null,
+    "measured_gain_cm": null,
+    "miss_shrank": null,
+    "change_made_share": null,
+    "speed_predicted": false,
+    "compliant": false,
+    "decision_hash": "7e5062e5ca221abcc9c9755c438f39bcdae287bd9e6e6e867d07caf0c53c902c",
+    "decision_time": "2026-12-09T10:28:00+00:00"
+   },
+   {
+    "trial": "T16",
+    "condition": "early",
+    "answer": "fix",
+    "fix": "contact_back",
+    "named_fault": true,
+    "decision_id": "pred-0015",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 9.5,
+    "naive_gain_cm": 1.5,
+    "measured_gain_cm": 5.1,
+    "miss_shrank": true,
+    "change_made_share": -0.25,
+    "speed_predicted": false,
+    "compliant": false,
+    "predicted_gain_low_cm": 5.7,
+    "predicted_gain_high_cm": 14.9,
+    "retest_gain_low_cm": 1.7,
+    "retest_gain_high_cm": 18.9,
+    "measured_gain_se_cm": 4.3,
+    "direction_correct": true,
+    "decision_hash": "63a0442058c9e822efe11108f7892f1f4f6e0ca25eb015e230b878d5e35ef07d",
+    "retest_hash": "d365352d37952a7d197a29e237451c4a23fa316bf32bd278f418cdb9a30d834e",
+    "decision_time": "2026-12-09T10:30:00+00:00"
+   },
+   {
+    "trial": "T17",
+    "condition": "early",
+    "answer": "fix",
+    "fix": "contact_forward",
+    "named_fault": false,
+    "decision_id": "pred-0016",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 15.0,
+    "naive_gain_cm": 10.0,
+    "measured_gain_cm": -0.7,
+    "miss_shrank": false,
+    "change_made_share": 0.29,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 10.7,
+    "predicted_gain_high_cm": 19.0,
+    "retest_gain_low_cm": 6.7,
+    "retest_gain_high_cm": 23.0,
+    "measured_gain_se_cm": 2.7,
+    "direction_correct": false,
+    "decision_hash": "3337d8aca293c9025f9a88094f18bb2f2967415d9af28b93456da8df0c1fb72b",
+    "retest_hash": "3ad96f90756901dcef1bc81836aa4c47022cd1cbbcadfb88ef29973d4f282a96",
+    "decision_time": "2026-12-09T10:32:00+00:00"
+   },
+   {
+    "trial": "T18",
+    "condition": "open",
+    "answer": "fix",
+    "fix": "close_face",
+    "named_fault": true,
+    "decision_id": "pred-0017",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 18.2,
+    "naive_gain_cm": 6.1,
+    "measured_gain_cm": 11.4,
+    "miss_shrank": true,
+    "change_made_share": 0.99,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 13.7,
+    "predicted_gain_high_cm": 24.1,
+    "retest_gain_low_cm": 9.7,
+    "retest_gain_high_cm": 28.1,
+    "measured_gain_se_cm": 3.5,
+    "direction_correct": true,
+    "decision_hash": "ba8d26e26bfcb133764788c35aa7faac823c9f53774a6dd72992e8a4e2cb52ce",
+    "retest_hash": "d7c509a5d8302fd4f256d66ad2f3ce4d1f3624cc6a3932c76f22a0e6018b63ff",
+    "decision_time": "2026-12-09T10:34:00+00:00"
+   },
+   {
+    "trial": "T19",
+    "condition": "open",
+    "answer": "fix",
+    "fix": "open_face",
+    "named_fault": false,
+    "decision_id": "pred-0018",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 6.5,
+    "naive_gain_cm": 0.7,
+    "measured_gain_cm": -8.7,
+    "miss_shrank": false,
+    "change_made_share": -0.38,
+    "speed_predicted": false,
+    "compliant": false,
+    "predicted_gain_low_cm": 0.7,
+    "predicted_gain_high_cm": 11.9,
+    "retest_gain_low_cm": -3.3,
+    "retest_gain_high_cm": 15.9,
+    "measured_gain_se_cm": 2.9,
+    "direction_correct": false,
+    "decision_hash": "20d647da83b4485865225bce8c813d9081d6789dd10d9228bd0de46975f5c908",
+    "retest_hash": "d5c59c52df85ad5ce1db2365175cd9bd30334437de30bdfaea26aafb84ccd7f8",
+    "decision_time": "2026-12-09T10:36:00+00:00"
+   },
+   {
+    "trial": "T20",
+    "condition": "closed",
+    "answer": "fix",
+    "fix": "open_face",
+    "named_fault": true,
+    "decision_id": "pred-0019",
+    "basis": "RULES, not learned",
+    "predicted_gain_cm": 13.2,
+    "naive_gain_cm": -3.7,
+    "measured_gain_cm": 17.0,
+    "miss_shrank": true,
+    "change_made_share": 0.45,
+    "speed_predicted": false,
+    "compliant": true,
+    "predicted_gain_low_cm": 7.8,
+    "predicted_gain_high_cm": 17.1,
+    "retest_gain_low_cm": 3.8,
+    "retest_gain_high_cm": 21.1,
+    "measured_gain_se_cm": 3.5,
+    "direction_correct": true,
+    "decision_hash": "9f13260fbc1203fde50fad5e0fb226cadf2af9c1fa6cc81a6e051f4cc18b5aa1",
+    "retest_hash": "99b03dfde37c254ec4e0f6baa2dea76876222328ca8f926774ecd6c39e481c8c",
+    "decision_time": "2026-12-09T10:38:00+00:00"
+   }
+  ],
+  "session": "2026-12-09-trial",
+  "predicted_direction": {
+   "right": 11,
+   "of": 16,
+   "chance": 0.5,
+   "p_value": 0.1051,
+   "bar": 12,
+   "met": false,
+   "wilson_95": [
+    0.444,
+    0.858
+   ],
+   "note": "fault trials whose measured change went the way the prediction said; a decline, no answer or no retest counts as wrong"
+  },
+  "chain": {
+   "verified": true,
+   "lines": 35,
+   "last_hash": "99b03dfde37c254ec4e0f6baa2dea76876222328ca8f926774ecd6c39e481c8c",
+   "checked_at": "2026-12-09T20:14:03+00:00",
+   "log": "data/processed/trials/predictions.jsonl"
+  }
+ },
+ "c3": {
+  "claim": "C3 Three sensors, one moment",
+  "target": "watch-to-phone timing error of 3 ms or less; prediction error shown with and without the watch",
+  "sync_rms_ms_bench": 1.84,
+  "sync_worst_ms_bench": 3.1,
+  "bench_events": 10,
+  "bench_event_kind": "claps",
+  "bench_method": "knocks",
+  "bench_offset_mid_s": 12.402,
+  "bench_drift_ppm": 21.0,
+  "bench_drift_fitted": true,
+  "bench_sound_delay_ms": 8.7,
+  "bench_sound_delay_basis": "distance 3.0 m",
+  "bench_video_check": {
+   "claps": 10,
+   "seen": 10,
+   "median_frames": 0.4,
+   "median_ms": 1.7,
+   "max_abs_frames": 1,
+   "fps": 240.0
+  },
+  "bench_sync_json": "data/processed/bench/sync.json",
+  "bench_scored_at": "2026-12-03T04:28:09+00:00",
+  "script": "scripts/sync_report.py",
+  "result": "bench: rms 1.84 ms, worst 3.10 ms over 10 matched events (within the 3 ms target); with/without-watch prediction error not measured yet",
+  "sync_rms_ms_home": 2.41,
+  "sync_worst_ms_home": 4.02,
+  "home_claps": 24,
+  "home_recordings": 2,
+  "home_session": "2026-12-02-home",
+  "home_report": "docs/showcase/rehearsal-report.md",
+  "home_scored_at": "2026-12-03T04:28:10+00:00",
+  "home_script": "scripts/rehearsal_report.py",
+  "virtual_watch": {
+   "label": "MOCK",
+   "what": "the skeleton's virtual watch against the real watch, per hit, on the phone's clock",
+   "session": "2026-12-05-data1",
+   "blocks": "Normal",
+   "n_hits": 10,
+   "median_correlation": 0.81,
+   "median_peak_dt_ms": 6.3,
+   "median_peak_ratio": 0.92,
+   "median_roll_rate_correlation": 0.64,
+   "trusted": true,
+   "rule": "a median turn-rate correlation below 0.7 marks the video's arm angles not trusted in the comparison tool (services/reference/compare.py)",
+   "per_hit": [],
+   "skipped": [],
+   "script": "scripts/virtual_watch_check.py",
+   "written_at": "2026-12-06T21:02:11+00:00"
+  }
+ },
+ "c5": {
+  "claim": "C5 Claude runs the session",
+  "target": "over 20 or more recorded agent turns, a hand check of 50 shown sentences with numbers finds no wrong number, with the first-draft catch rate reported; no fix offered when no change is backed (no predicted gain a 5-ball retest could see)",
+  "result": "met",
+  "counted": "turns that went to the real API on a real hit table (not MOCK, not the test stub)",
+  "turns": 24,
+  "tool_calls_per_turn": {
+   "median": 6,
+   "mean": 6.4,
+   "max": 11
+  },
+  "first_draft": {
+   "turns_caught": 3,
+   "catch_rate": 0.125,
+   "numbers_caught": 4,
+   "examples": [],
+   "turns_rewritten": 3,
+   "note": "turns whose first draft the number checker stopped and sent back to Claude"
+  },
+  "shown_recheck": {
+   "unsourced": 0,
+   "examples": [],
+   "note": "the same checker run again on what the page showed: 0 unless the live check was bypassed"
+  },
+  "declines": {
+   "declined": 6,
+   "nothing_backed": 5,
+   "declined_when_nothing_backed": 5
+  },
+  "cue_rule_breaks": 0,
+  "turns_failed": 0,
+  "predictions_logged": 15,
+  "median_seconds_per_turn": 18.4,
+  "tokens": {
+   "input": 0,
+   "cache_write": 0,
+   "cache_read": 0,
+   "output": 0,
+   "median_per_turn": null
+  },
+  "blind_check": {
+   "file": "data/processed/agent-eval/blind_check.csv",
+   "sentences": 50,
+   "sentences_available": 81,
+   "checked": 50,
+   "wrong": 0,
+   "wrong_examples": [],
+   "how": "write right or wrong in the verdict column for each sentence, then run the script again"
+  },
+  "not_counted": {
+   "mock": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   },
+   "stub": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   },
+   "unknown": {
+    "turns": 0,
+    "first_draft_turns_caught": 0,
+    "unsourced_shown": 0,
+    "declines": 0
+   }
+  },
+  "runs": [],
+  "scored_at": "2026-12-09T21:05:40+00:00",
+  "script": "scripts/agent_eval.py",
+  "vision": {
+   "claim": "Watch both, then check: Claude names at most three differences it sees between the player and the reference on a contact sheet, and the code measures each one before anything is explained.",
+   "label": "MEASURED",
+   "looks": 4,
+   "proposed": 6,
+   "supported": 3,
+   "not_supported": 2,
+   "cannot_measure": 1,
+   "supported_of_measurable_pct": 60.0,
+   "by_feature": {
+    "contact_x_m": {
+     "proposed": 2,
+     "supported": 2,
+     "not_supported": 0,
+     "cannot_measure": 0
+    },
+    "elbow_deg": {
+     "proposed": 2,
+     "supported": 0,
+     "not_supported": 2,
+     "cannot_measure": 0
+    },
+    "shoulder_turn_deg": {
+     "proposed": 1,
+     "supported": 1,
+     "not_supported": 0,
+     "cannot_measure": 0
+    },
+    "stance_deg": {
+     "proposed": 1,
+     "supported": 0,
+     "not_supported": 0,
+     "cannot_measure": 1
+    }
+   },
+   "looks_failed_checks": 0,
+   "cues": 2,
+   "sessions": [
+    "2026-12-06-data2"
+   ],
+   "not_counted": {
+    "stubbed_or_mock": 0
+   },
+   "scored_at": "2026-12-06T22:00:00+00:00",
+   "script": "python -m coach.watch_both tally --write",
+   "result": "3 of 6 differences Claude proposed were SUPPORTED, 2 NOT SUPPORTED and 1 CANNOT MEASURE, over 4 looks"
+  }
+ },
+ "c6": {
+  "claim": "C6 It works every time",
+  "label": "MOCK",
+  "target": "36 of 40 consecutive clips or better, failures included",
+  "result": "met: 37 of 40 consecutive clips ran end to end",
+  "ran_ok": 37,
+  "of": 40,
+  "consecutive": true,
+  "failures": {
+   "no wall sound": 2,
+   "pose lost": 1
+  },
+  "script": "scripts/reliability_count.py",
+  "scored_at": "2026-12-07T22:41:00+00:00"
+ },
+ "mock": true,
+ "reference": {
+  "speed_split": {
+   "label": "MOCK",
+   "groups": {
+    "you": 14,
+    "reference": 12
+   },
+   "left_out_flat_topped": {
+    "count": 0,
+    "you": 0,
+    "reference": 0,
+    "rule": "peak_rot_dps within 0.3% of the largest, when two or more hits sit there"
+   },
+   "left_out_missing": {
+    "you": 0,
+    "reference": 0
+   },
+   "result": "split",
+   "means": {
+    "you": {
+     "speed_launch_mps": 30.157969871540026,
+     "peak_rot_dps": 900.23484193301
+    },
+    "reference": {
+     "speed_launch_mps": 34.98082753090753,
+     "peak_rot_dps": 998.3439596810516
+    }
+   },
+   "total": {
+    "value": 0.14835089764666265,
+    "range80": [
+     0.13239157715200153,
+     0.16413306496888128
+    ],
+    "means": "ln(mean speed, reference over you)"
+   },
+   "turn": {
+    "value": 0.10344220114496552,
+    "range80": [
+     0.08505718354090279,
+     0.12054694445820605
+    ],
+    "means": "ln(mean peak forearm turn rate, reference over you)"
+   },
+   "remainder": {
+    "value": 0.044908696501697126,
+    "range80": [
+     0.02129928563514849,
+     0.06879304720722984
+    ],
+    "means": "total minus turn"
+   },
+   "range": "80%: the 10th to 90th percentile of a bootstrap over each group's hits",
+   "share_turn": {
+    "value": 0.6972805880240833,
+    "range80": [
+     0.5533224322011752,
+     0.8438994132955838
+    ],
+    "means": "the fraction of the speed gap that goes with the forearm's turn rate"
+   }
+  }
+ },
+ "vision_eval": {
+  "claim": "Vision eval (Prompt 14 stretch): which instruction a blind trial gave, told from the contact sheets of its baseline hits alone",
+  "label": "MOCK",
+  "session": "2026-12-09-trial",
+  "model": "claude-opus-5-5",
+  "result": "MOCK: Claude named the instruction in 13 of 20 blind trials from the contact sheets alone, against 4 by chance (1 in 5). 95% Wilson interval 43% to 82%; guessing does at least this well less than 0.1% of the time.",
+  "right": 13,
+  "of": 20,
+  "chance": 0.2,
+  "p_value": 0.0,
+  "bar": 8,
+  "met": true,
+  "alpha": 0.05,
+  "wilson_95": [
+   0.433,
+   0.819
+  ],
+  "answered": 18,
+  "no_answer": {
+   "refused": 2,
+   "cut off": 0,
+   "unreadable": 0,
+   "no sheets": 0
+  },
+  "by_instruction": {
+   "late": {
+    "right": 4,
+    "of": 4
+   },
+   "early": {
+    "right": 3,
+    "of": 4
+   },
+   "open": {
+    "right": 2,
+    "of": 4
+   },
+   "closed": {
+    "right": 2,
+    "of": 4
+   },
+   "normal": {
+    "right": 2,
+    "of": 4
+   }
+  },
+  "confusion": {
+   "late": {
+    "late": 4,
+    "early": 0,
+    "open": 0,
+    "closed": 0,
+    "normal": 0,
+    "no answer": 0
+   },
+   "early": {
+    "late": 0,
+    "early": 3,
+    "open": 0,
+    "closed": 0,
+    "normal": 1,
+    "no answer": 0
+   },
+   "open": {
+    "late": 0,
+    "early": 1,
+    "open": 2,
+    "closed": 0,
+    "normal": 0,
+    "no answer": 1
+   },
+   "closed": {
+    "late": 1,
+    "early": 0,
+    "open": 0,
+    "closed": 2,
+    "normal": 1,
+    "no answer": 0
+   },
+   "normal": {
+    "late": 1,
+    "early": 0,
+    "open": 0,
+    "closed": 0,
+    "normal": 2,
+    "no answer": 1
+   }
+  },
+  "hits_shown": 100,
+  "shown_as_video": 0,
+  "hits_without_sheet": 0,
+  "references": [
+   {
+    "session": "2026-12-05-data1",
+    "player": "ref1",
+    "label": "MEASURED",
+    "hit_id": "r-017"
+   }
+  ],
+  "trials": [
+   {
+    "trial": "T01",
+    "given": "late",
+    "said": "late",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T02",
+    "given": "normal",
+    "said": "late",
+    "status": "answered",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T03",
+    "given": "open",
+    "said": "early",
+    "status": "answered",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T04",
+    "given": "late",
+    "said": "late",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T05",
+    "given": "closed",
+    "said": "closed",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T06",
+    "given": "early",
+    "said": "early",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T07",
+    "given": "normal",
+    "said": "normal",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T08",
+    "given": "normal",
+    "said": null,
+    "status": "refused",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T09",
+    "given": "late",
+    "said": "late",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T10",
+    "given": "early",
+    "said": "normal",
+    "status": "answered",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T11",
+    "given": "normal",
+    "said": "normal",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T12",
+    "given": "closed",
+    "said": "normal",
+    "status": "answered",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T13",
+    "given": "late",
+    "said": "late",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T14",
+    "given": "open",
+    "said": "open",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T15",
+    "given": "closed",
+    "said": "late",
+    "status": "answered",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T16",
+    "given": "early",
+    "said": "early",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T17",
+    "given": "early",
+    "said": "early",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T18",
+    "given": "open",
+    "said": "open",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T19",
+    "given": "open",
+    "said": null,
+    "status": "refused",
+    "right": false,
+    "hits_shown": 5
+   },
+   {
+    "trial": "T20",
+    "given": "closed",
+    "said": "closed",
+    "status": "answered",
+    "right": true,
+    "hits_shown": 5
+   }
+  ],
+  "answers_log": "data/processed/trials/vision_eval.jsonl",
+  "answers_last_hash": "982d132bdb03ca34757450872681d8a3314afb46bbf1a91fc1af9f44298056e7",
+  "rule": "Each of the 20 blind trials is one request: Claude sees only the contact sheets of the trial's baseline hits (its block's first 5 drives hit before its decision, never a retest hit) beside one reference hit, and picks one of the five instructions. Every answer is logged, hash-chained, before the secret order is read, and the first answer for a trial stands. Scored as right out of all 20 trials against chance at 1 in 5: a refusal, a cut-off or unreadable reply, or a trial with no contact sheet counts as wrong.",
+  "scored_at": "2026-12-09T21:30:00+00:00"
+ },
+ "vision_qa": {
+  "claim": "C6 (tracking check by eye)",
+  "label": "MOCK",
+  "session": "2026-12-05-data1",
+  "model": "claude-opus-5-5",
+  "caught": 5,
+  "of": 8,
+  "false_flags": 1,
+  "of_good": 30,
+  "checked": 38,
+  "rule": "a hand-fixed hit (any src_* flag 'hand') is one the automatic tracking got wrong; the check catches it when it answers 'no' to any question. Good hits have every src_* flag 'auto'. Hits with a 'failed' flag are in neither count.",
+  "bar": "the check may exclude hits only if it catches at least 50% of the hand-fixed hits",
+  "scored_at": "2026-12-06T20:00:00+00:00",
+  "mode": "advise",
+  "result": "caught 5 of 8 hand-fixed hits; flagged 1 of 30 good hits by mistake"
+ }
+}

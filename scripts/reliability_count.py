@@ -1,4 +1,40 @@
-"""Reliability count: how many single-swing clips run end to end through the upload path.
+"""Claim C6, "It works every time": how many of the last 40 consecutive real session clips gave a complete
+result, and why the rest didn't. Writes `c6` in docs/showcase/results.json.
+
+Run from the repo root:
+
+  python3 scripts/reliability_count.py              # read data/processed/reliability.jsonl, write c6
+  python3 scripts/reliability_count.py --dry-run    # print c6, write nothing
+
+Windows (PowerShell): py scripts\\reliability_count.py
+
+The log has one line per clip the phone sent to the service's PUT /capture route, success or failure
+(services/pipeline/reliability.py writes it; services/pipeline/capture_route.py says what each stage
+checks). This script only reads it. What counts:
+
+  - only real session clips: lines the service marked `real` (an upload that passed the token check, not
+    MOCK, with a GhostCapture sidecar, or a GhostCapture file name when it failed before any sidecar could
+    be read, so a real clip's early failure still counts). Every other line is listed under `not_counted`
+    with why, so an old recording, a test clip or a refused stranger never reaches c6;
+  - each clip once, by its first try: a clip sent again after a failure still counts as that failure,
+    and the later tries are only counted (`retries`);
+  - the last 40 of those, in the order they arrived, failures included. Fewer than 40 gives the count so
+    far, and the result says the claim needs 40;
+  - complete: the service answered with the clip's hit rows and no stage failed (upload, sidecar, session,
+    frames, sound, hits, watch, pose). The rest are counted by the stage that failed and by reason;
+  - beside it, how many complete clips came back within 60 s of stopping the recording (the sidecar's
+    clock against the laptop's), and the seconds per stage.
+
+c6 is written only when the log has at least one real session clip; otherwise nothing is written and the
+script exits 2. --since YYYY-MM-DD leaves out clips sent before that day. Standard library only.
+
+The hackathon's older count, single-swing clips through POST /process with a coach call and a ghost, is
+still here as a subcommand (it writes nothing):
+
+  python3 scripts/reliability_count.py upload data/raw/reliability --service http://localhost:8014
+
+UPLOAD COUNT (the subcommand):
+Reliability count: how many single-swing clips run end to end through the upload path.
 
 Sends every clip in a folder, one at a time, to the local service's POST /process (the endpoint
 /upload uses). Prints one row per clip, then one summary line:
@@ -33,9 +69,9 @@ a temp folder. Start it from services/:
 
 then, from the repo root in a second terminal:
 
-  python3 scripts/reliability_count.py data/raw/reliability --service http://localhost:8014
+  python3 scripts/reliability_count.py upload data/raw/reliability --service http://localhost:8014
 
-Windows (PowerShell): py scripts\\reliability_count.py data\\raw\\reliability --service http://localhost:8014
+Windows (PowerShell): py scripts\\reliability_count.py upload data\\raw\\reliability --service http://localhost:8014
 
 Which files count as clips:
   - .mov, .mp4, .m4v or .avi (any case), directly inside the folder, in name order;
@@ -303,8 +339,9 @@ def ran_line(rows: list[Row]) -> str:
             f"{len(rows)}; the coach named a fault the ghost fixes: {sum(r.ok for r in rows)} of {len(rows)}.")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Count how many single-swing clips run end to end "
+def upload_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="reliability_count.py upload",
+                                     description="Count how many single-swing clips run end to end "
                                      "through the service's POST /process (read-only on the clips).")
     parser.add_argument("folder", type=Path, help="folder of single-swing clips (copy them out of Downloads first)")
     parser.add_argument("--service", default="http://localhost:8000", help="the Python service (default %(default)s)")
@@ -366,6 +403,198 @@ def main(argv: list[str] | None = None) -> int:
     if stop:
         print(stop)
         return 1
+    return 0
+
+
+# ---- claim C6, from the reliability log ------------------------------------------------------------
+
+LOG = REPO / "data" / "processed" / "reliability.jsonl"
+RESULTS = REPO / "docs" / "showcase" / "results.json"
+LOG_SCHEMA = "ghost-reliability/1"  # services/pipeline/reliability.py SCHEMA
+WINDOW = 40
+TARGET = 36
+TARGET_S = 60.0  # services/pipeline/capture_route.py TARGET_S
+STAGE_ORDER = ("upload", "sidecar", "session", "frames", "sound", "hits", "watch", "pose", "measure")
+
+
+def read_log(path: Path) -> tuple[list[dict], int]:
+    """(every parsed line in file order, how many lines could not be read)."""
+    lines, unreadable = [], 0
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for text in stream:
+            if not text.strip():
+                continue
+            try:
+                entry = json.loads(text)
+            except ValueError:
+                unreadable += 1
+                continue
+            if isinstance(entry, dict):
+                lines.append(entry)
+            else:
+                unreadable += 1
+    return lines, unreadable
+
+
+def reason_key(reason: object) -> str:
+    """The countable part of a reason: the words before any ':' detail."""
+    return str(reason or "no reason given").split(":", 1)[0].strip()
+
+
+def _stats(values: list[float]) -> dict:
+    values = sorted(v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool))
+    if not values:
+        return {"n": 0, "median": None, "max": None}
+    mid = len(values) // 2
+    median = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+    return {"n": len(values), "median": round(median, 2), "max": round(values[-1], 2)}
+
+
+def choose(lines: list[dict], since: str | None = None) -> tuple[list[dict], dict, int]:
+    """(the clips that count, first tries of real session clips in log order; why other lines don't count;
+    how many later tries were left out)."""
+    not_counted: dict[str, int] = {}
+    seen: set[tuple[str, str]] = set()
+    chosen, retries = [], 0
+
+    def skip(why: str) -> None:
+        not_counted[why] = not_counted.get(why, 0) + 1
+
+    for entry in lines:
+        if entry.get("schema") != LOG_SCHEMA or entry.get("source") != "capture":
+            skip("not a line from the capture route")
+            continue
+        if since and str(entry.get("at_utc") or "")[:10] < since:
+            skip(f"sent before {since}")
+            continue
+        if entry.get("real") is not True:
+            for why in entry.get("not_real") or ["not marked real"]:
+                skip(str(why))
+            continue
+        key = (str(entry.get("session")), Path(str(entry.get("clip"))).stem)
+        if key in seen:
+            retries += 1
+            continue
+        seen.add(key)
+        chosen.append(entry)
+    return chosen, not_counted, retries
+
+
+def c6_entry(lines: list[dict], unreadable: int, log: str, since: str | None = None) -> dict | None:
+    """The c6 entry, or None when the log has no real session clip."""
+    chosen, not_counted, retries = choose(lines, since)
+    if not chosen:
+        return None
+    window = chosen[-WINDOW:]
+    n = len(window)
+    done = [e for e in window if e.get("complete") is True]
+    quick = [e for e in done if isinstance(e.get("since_stop_s"), (int, float)) and e["since_stop_s"] <= TARGET_S]
+    by_stage: dict[str, int] = {}
+    reasons: dict[str, int] = {}
+    for e in window:
+        if e.get("complete") is True:
+            continue
+        stage = str(e.get("stage_failed") or "unknown")
+        by_stage[stage] = by_stage.get(stage, 0) + 1
+        key = f"{stage}: {reason_key(e.get('reason'))}"
+        reasons[key] = reasons.get(key, 0) + 1
+    order = {s: i for i, s in enumerate(STAGE_ORDER)}
+    stage_names = sorted({k for e in window for k in (e.get("stages") or {})})
+    if n == WINDOW:
+        result = (f"{len(done)} of {WINDOW} consecutive clips gave a complete result "
+                  f"({len(quick)} within {TARGET_S:g} s of stopping the recording)")
+    else:
+        result = (f"{len(done)} of {n} so far ({len(quick)} within {TARGET_S:g} s of stopping the recording); "
+                  f"the claim needs {WINDOW} consecutive clips")
+    if unreadable:
+        result += f"; {unreadable} log line(s) could not be read"
+    return {
+        "claim": "C6 It works every time",
+        "target": f"{TARGET} of {WINDOW} consecutive clips or better, failures included",
+        "result": result,
+        "met": (len(done) >= TARGET) if n == WINDOW else None,
+        "label": "MEASURED",
+        "clips": n,
+        "complete": len(done),
+        "complete_within_60_s": len(quick),
+        "failed_by_stage": dict(sorted(by_stage.items(), key=lambda kv: order.get(kv[0], 99))),
+        "reasons": sorted(([k, v] for k, v in reasons.items()), key=lambda kv: (-kv[1], kv[0])),
+        "failed_clips": [{"session": e.get("session"), "clip": e.get("clip"), "stage": e.get("stage_failed"),
+                          "reason": e.get("reason")} for e in window if e.get("complete") is not True],
+        "seconds_on_laptop": _stats([e.get("seconds") for e in done]),
+        "since_stop_s": _stats([e.get("since_stop_s") for e in done]),
+        "stage_seconds_median": {s: _stats([(e.get("stages") or {}).get(s) for e in done])["median"]
+                                 for s in stage_names},
+        "first": {k: window[0].get(k) for k in ("session", "clip", "at_utc")},
+        "last": {k: window[-1].get(k) for k in ("session", "clip", "at_utc")},
+        "retries_left_out": retries,
+        "not_counted": dict(sorted(not_counted.items(), key=lambda kv: -kv[1])),
+        "unreadable_lines": unreadable,
+        "since": since,
+        "source": log,
+        "rules": "scripts/reliability_count.py: real session clips only, each clip's first try, the last 40 in "
+                 "the order they arrived, failures included",
+    }
+
+
+def write_results(path: Path, entry: dict) -> None:
+    """Set results["c6"], keeping every other claim's entry as it is."""
+    try:
+        results = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(results, dict):
+            raise ValueError("results.json is not an object")
+    except FileNotFoundError:
+        results = {}
+    results["c6"] = entry
+    path.write_text(json.dumps(results, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _shown(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["upload"]:
+        return upload_main(argv[1:])
+    parser = argparse.ArgumentParser(description="Claim C6 from the reliability log: the last 40 consecutive real "
+                                     "session clips, failures included. (The old /process count: 'upload <folder>'.)")
+    parser.add_argument("--log", type=Path, default=LOG, help="the reliability log (default %(default)s)")
+    parser.add_argument("--results", type=Path, default=RESULTS, help="results.json to update (default %(default)s)")
+    parser.add_argument("--since", help="leave out clips sent before this day, YYYY-MM-DD")
+    parser.add_argument("--dry-run", action="store_true", help="print c6, write nothing")
+    args = parser.parse_args(argv)
+    if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
+        parser.error("--since takes a day, YYYY-MM-DD")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    if not args.log.is_file():
+        print(f"No reliability log at {_shown(args.log)} yet: the service writes it when the phone uploads a clip "
+              "(PUT /capture). c6 not written.")
+        return 2
+    lines, unreadable = read_log(args.log)
+    entry = c6_entry(lines, unreadable, _shown(args.log), args.since)
+    if entry is None:
+        print(f"{len(lines)} line(s) in {_shown(args.log)}, none from a real session clip (GhostCapture, not MOCK)"
+              + (f" sent on or after {args.since}" if args.since else "") + ". c6 not written.")
+        return 2
+    print(f"C6: {entry['result']}.")
+    if entry["failed_by_stage"]:
+        print("Failed at: " + ", ".join(f"{k} {v}" for k, v in entry["failed_by_stage"].items()))
+        for reason, count in entry["reasons"]:
+            print(f"  {count} x {reason}")
+    left = sum(entry["not_counted"].values())
+    if left or entry["retries_left_out"]:
+        print(f"Not counted: {left} line(s) that are not real session clips, {entry['retries_left_out']} later try(s).")
+    if args.dry_run:
+        print(json.dumps(entry, indent=1, ensure_ascii=False))
+        print("(--dry-run: results.json not written)")
+        return 0
+    write_results(args.results, entry)
+    print(f"Wrote c6 in {_shown(args.results)}.")
     return 0
 
 
