@@ -170,3 +170,14 @@ def test_the_rules_finder_can_now_predict_a_change_on_such_a_row(tmp_path):
     # Without the angles (as every real row was before), the same row predicts nothing.
     bare = {**row, "launch_elev_deg": None, "launch_dir_deg": None}
     assert rules_fix.hit_prediction(table, bare, rules_fix.change_for("close_face", 5.0))["available"] is False
+
+
+def test_a_recompute_clears_an_earlier_angle_and_its_flag(tmp_path):
+    geo = _geo(tmp_path)
+    frames = FrameClock(t=np.arange(600) / FPS, fps=FPS, source="test")
+    row = _row(1.0, 1.125)
+    row.update(launch_elev_deg=9.9, launch_dir_deg=-9.9)
+    row["_reasons"] += [NO_LAUNCH_SOLVE, LAUNCH_TAPED]
+    apply_one(row, _fix("f", 1.0, contact=236), frames, geo, None, "")  # a contact click: no wall point, no angles
+    assert row["launch_elev_deg"] is None and row["launch_dir_deg"] is None
+    assert NO_LAUNCH_SOLVE not in row["_reasons"] and LAUNCH_TAPED not in row["_reasons"]

@@ -33,7 +33,7 @@ NO_LAUNCH_TIME = f"{NO_LAUNCH}: no flight time"
 NO_LAUNCH_SOLVE = f"{NO_LAUNCH}: the flight could not be solved"
 LAUNCH_REASONS = (LAUNCH_TAPED, NO_LAUNCH)  # what a new solve replaces (measure.fixes._drop also drops "...: why")
 
-LAUNCH_DT_S = 0.002  # the solver's integration step: the angles match its 0.25 ms default to 1e-9 degrees, faster
+LAUNCH_DT_S = 0.002  # solver step: angles within 1e-4 degrees of its 0.25 ms default, about 8 times faster
 MAX_RESIDUAL_M = 0.01  # the solved flight must land this close to the wall point...
 MAX_RESIDUAL_S = 0.001  # ...and take this close to the flight time, or the hit gets no angles
 
