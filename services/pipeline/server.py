@@ -24,6 +24,7 @@ from coach import ask_agent
 from coach.agent_api import router as agent_router
 from coach.agent import coach_swing
 from coach.live_voice import voice_for_swing
+from measure.fixes_api import router as fix_router
 from physics.compare import GuessedFixError, compare
 from physics.ghost import FIXES
 from pipeline.live import LiveOptions, process_live_clip, ghost_choice
@@ -66,6 +67,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(agent_router)  # the Claude coach agent: /agent/status, /agent/turn
+app.include_router(fix_router)  # the click-to-fix page (/ghost/fix): /fix/... (measure/fixes.py)
 
 
 class CompareRequest(BaseModel):

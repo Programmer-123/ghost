@@ -66,6 +66,7 @@ import numpy as np
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS
 from measure.body import PoseFn, add_body
+from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
 from measure.watch import Track, WatchError, Zero, roll_zero, watch_numbers, watch_track
@@ -253,6 +254,8 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
         sound = analyse_fn(take.clip, geometry=geo, feed=take.feed, watch_turn_dps=turn_dps_at(track.fit, track.rec))
     report["sound_counts"] = sound.get("counts")
     rows = sound_rows(session, take, sound, frames, geo)
+    if (fixed := apply_fixes(rows, session, take, frames, geo, sound)) is not None:  # /ghost/fix's hand clicks
+        report["hand_fixes"] = fixed
     for row in rows:
         row["_start_utc_s"] = start
         if track is None:
@@ -518,6 +521,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
         if body:
             extra += (f", body: {body['problem']}" if body.get("problem")
                       else f", body {body['measured']}/{body['hits']} ({body['posed_frames']} frames posed)")
+        if rep.get("hand_fixes"):
+            extra += f", {rep['hand_fixes']['applied']} hand fix(es) from fixes.jsonl"
         fps = f"{rep['fps_real']:.1f} fps" if rep.get("fps_real") else "no frames"
         lines.append(f"  {rep['clip']}: block {rep['block']}, {rep['hits']} hits, {fps}, "
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
