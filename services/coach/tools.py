@@ -79,7 +79,7 @@ from physics.ball import COURT_WIDTH_M, FRONT_OUT_M, TIN_M
 from coach import analysis, own_swing, trial_log, vision_check
 from coach.baseline import BASELINES_DIR, NEAR_K, Z80, Baseline, Noise, noise_for
 from coach.baseline import for_table as baseline_for_table
-from coach.height_lock import HeightLock
+from coach.height_lock import HeightLock, HeightLockError
 from coach.height_lock import for_table as height_lock_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
 from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, finite, load_table
@@ -293,14 +293,21 @@ class ToolContext:
     sessions_dir: Path = PROCESSED_SESSIONS  # where the training days' hit tables and skeleton files are
 
     def __post_init__(self) -> None:
+        lock_error: HeightLockError | None = None
         if self.height_lock == AUTO:
-            self.height_lock = (height_lock_for_table(self.table, self.baselines_dir) if self.baseline == AUTO
-                                else None)
+            try:
+                self.height_lock = (height_lock_for_table(self.table, self.baselines_dir) if self.baseline == AUTO
+                                    else None)
+            except HeightLockError as exc:
+                self.height_lock, lock_error = None, exc
         if self.baseline == AUTO:
             self.baseline = baseline_for_table(self.table, self.baselines_dir)
         if self.blind == AUTO:
             self.blind = is_blind_table(self.table)
         self.blind = bool(self.blind)
+        if lock_error is not None:
+            # A lock that can't be read is never taken as "no lock": that would change what the coach predicts.
+            raise BlindTrialError(f"blind trial: {lock_error}") if self.blind else lock_error
         if self.blind:
             check_blind_table(self.table, self.baseline)
             if isinstance(self.height_lock, HeightLock) and self.table.session in self.height_lock.sessions:

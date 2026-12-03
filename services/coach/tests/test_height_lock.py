@@ -282,6 +282,34 @@ def test_a_logged_prediction_carries_the_fitted_basis_into_the_trial_log(tmp_pat
     assert line["basis"] == "RULES, not learned"
 
 
+def test_a_lock_that_cannot_be_read_stops_the_coach_instead_of_changing_its_predictions(tmp_path: Path) -> None:
+    base = baseline_for_table(load_mock())
+    save_baseline(Baseline(**{**base.__dict__, "mock": False, "sessions": DATA_DAYS}), tmp_path)
+    height_lock.lock_path("player1", tmp_path).write_text("{not json", encoding="utf-8")
+    kw = dict(baselines_dir=tmp_path, trials_dir=tmp_path / "t", players_dir=tmp_path / "p", vision=False,
+              analysis=False, own_swing=False)
+    with pytest.raises(BlindTrialError, match="not a height-slope lock"):  # the trial runner reports these
+        ToolContext(table=real_trial(), **kw)
+    with pytest.raises(HeightLockError, match="not a height-slope lock"):
+        ToolContext(table=real_copy(load_mock()), blind=False, **kw)
+    assert ToolContext(table=load_mock(), blind=False, **kw).height_lock is None  # MOCK never reads it
+
+
+def test_the_trial_runners_ready_check_names_a_lock_it_cannot_use(tmp_path: Path) -> None:
+    from coach import trial_run as tr
+    from coach.tests.test_trial_run import SESSION, setup
+
+    paths, _ = setup(tmp_path)
+    assert tr.preflight(paths, SESSION, offline=True) == []  # no lock at all is fine
+    height_lock.save(FITTED, paths.baselines_dir)
+    assert tr.preflight(paths, SESSION, offline=True) == []  # a lock from the data days is fine
+    path = height_lock.lock_path("player1", paths.baselines_dir)
+    path.write_text(json.dumps(lock(sessions=(*DATA_DAYS, SESSION)).to_json()), encoding="utf-8")
+    assert any("fitted on" in p and "never trial data" in p for p in tr.preflight(paths, SESSION, offline=True))
+    path.write_text("{not json", encoding="utf-8")
+    assert any("height-slope lock can't be used" in p for p in tr.preflight(paths, SESSION, offline=True))
+
+
 def test_a_blind_trial_refuses_a_lock_fitted_on_the_trial_session(tmp_path: Path) -> None:
     base = baseline_for_table(load_mock())
     trial = real_trial()
