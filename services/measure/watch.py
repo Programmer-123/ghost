@@ -8,7 +8,10 @@
 
 The clock fit is sync.run.sync_files (the watch's knocks matched to the clip's sounds); its line
 maps any phone time to the watch's clock (sync.clocks.ClockFit), and sync.interp.time_unc_s says
-how far that mapping could be off at that moment: `sync_unc_ms`.
+how far that mapping could be off at that moment: `sync_unc_ms`. The fit takes the racket sound's
+travel to the phone off every sound before matching, so the line maps the moment a sound was made, and
+watch_numbers reads the watch at the moment of contact: the hit table's t_contact_s (the heard time)
+less that same delay (measure/timing.py).
 
 The columns (docs/showcase/SHOWCASE.md, "Hit table contract"):
 
@@ -45,6 +48,7 @@ Two things leave a hit's watch columns empty on purpose, with a reason in its fl
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -277,10 +281,24 @@ def sync_unc_s(track: Track, phone_t: float) -> float:
     return float(track.fit.line_unc_s(phone_t))
 
 
+def sound_delay_s(track: Track) -> float:
+    """The racket sound's travel time to the phone that the watch's clock was fitted with (sync.run's
+    sound_delay_ms, 0 when it has none). sync.run matches the watch's knocks to the heard sounds less this
+    delay, so the fitted clock line maps the moment of contact, not the moment the phone heard it."""
+    v = track.sync.get("sound_delay_ms")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+        return float(v) / 1000.0
+    return 0.0
+
+
 def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[str, Any], list[str]]:
-    """The watch columns for one hit, and the reasons any of them is empty."""
+    """The watch columns for one hit, and the reasons any of them is empty.
+
+    t_contact_s: the hit table's contact time, when the racket's sound reached the phone. The watch is read at
+    the moment of contact, t_contact_s less the sound delay the clock was fitted with (measure/timing.py)."""
     rec = track.rec
-    tw = float(track.fit.to_watch(t_contact_s))
+    t_hit = float(t_contact_s) - sound_delay_s(track)
+    tw = float(track.fit.to_watch(t_hit))
     out: dict[str, Any] = {}
     reasons: list[str] = []
     lo, hi = tw + PEAK_WINDOW_S[0], tw + PEAK_WINDOW_S[1]
@@ -290,7 +308,7 @@ def watch_numbers(track: Track, t_contact_s: float, zero: Zero) -> tuple[dict[st
     if gap is not None:  # every sample the columns read must be a real one
         return out, [f"contact in a gap in the watch recording: no samples from {gap[0]:.2f} to {gap[1]:.2f} s on its clock"]
     roll_axes = getattr(rec, "device", "watch") == "watch"
-    out["sync_unc_ms"] = round(1000.0 * sync_unc_s(track, t_contact_s), 3)
+    out["sync_unc_ms"] = round(1000.0 * sync_unc_s(track, t_hit), 3)
     if roll_axes:
         gx = np.degrees(rec.gyro[:, 0])
         out["roll_rate_dps"] = round(track.sign * _interp(rec.t, gx, tw), 2)

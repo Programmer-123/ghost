@@ -203,6 +203,22 @@ def test_what_is_left_empty_and_why():
     assert out["roll_rate_dps"] == pytest.approx(ROLL_RATE_DPS, abs=0.05)
 
 
+def test_the_watch_is_read_at_the_moment_of_contact_not_the_heard_time():
+    # sync.run fits the clock to the heard sounds less their travel to the phone (sound_delay_ms), so the hit
+    # table's t_contact_s, the heard time, is read that much earlier: where the clock line put the contact.
+    plain = _analytic_track()
+    at_contact, _ = watch_numbers(plain, 3.9, roll_zero(plain))
+    fitted = _analytic_track()
+    fitted.sync["sound_delay_ms"] = 14.6
+    heard, why = watch_numbers(fitted, 3.9 + 0.0146, roll_zero(fitted))
+    assert why == []
+    for c in ("forearm_roll_deg", "roll_rate_dps", "heading_change_deg", "peak_rot_dps"):
+        assert heard[c] == pytest.approx(at_contact[c], abs=0.02), c
+    late, _ = watch_numbers(plain, 3.9 + 0.0146, roll_zero(plain))  # read when the sound was heard
+    assert abs(late["roll_rate_dps"] - at_contact["roll_rate_dps"]) > 2.0
+    assert abs(late["heading_change_deg"] - at_contact["heading_change_deg"]) > 2.0
+
+
 # ---- end to end -----------------------------------------------------------------------------------
 
 def _mock_watch_session(tmp_path):

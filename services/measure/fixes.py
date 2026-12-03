@@ -44,9 +44,10 @@ How a click becomes numbers (in measure.build, on every rebuild):
 
 Which frame the page opens on: the moment each sound was made, its heard time less its travel time
 from the session's geometry (about 15 ms for the racket and 29 ms for the wall from spot A: 3 and 7
-frames at 240 fps). measure.build's own contact_frame is the frame nearest the heard time, so the page
-says how far apart the two are. Accepting the opening frame saves nothing: a contact is saved only when
-it was moved.
+frames at 240 fps; measure/timing.py). measure.build's own contact_frame is now that same moment, so
+the difference the page shows between the two is 0 frames, unless the table was built before 3 Dec 2026,
+when contact_frame was the frame nearest the heard time. Accepting the opening frame saves nothing: a
+contact is saved only when it was moved.
 
 A hit is found again after a rebuild by its clip and its racket sound's time (within MATCH_S), not by
 hit_id, because hit numbers can shift when a rebuild finds a different number of hits.
@@ -92,6 +93,7 @@ import numpy as np
 
 from coach.hit_table import SOURCE_VALUES
 from coach.hits import PROCESSED_SESSIONS, RAW_SESSIONS, read_parquet
+from measure.timing import travel_s  # (racket, wall) sound travel to the phone; tests import it from here
 
 FIXES_FILE = "fixes.jsonl"
 SCHEMA = 1
@@ -299,12 +301,6 @@ def map_ball(wm: WallMap, ball_px: Any, geo: Any) -> dict[str, Any]:
     miss = math.hypot(point[0] - float(geo.target[0]), point[1] - float(geo.target[1])) if on else None
     return {"on_wall": bool(on), "point": point, "wall_x_m": round(float(geo.x_from_forehand(x_left)), 4),
             "wall_y_m": round(y, 4), "miss_m": None if miss is None else round(float(miss), 4)}
-
-
-def travel_s(geo: Any, wall_point: np.ndarray | None = None) -> tuple[float, float]:
-    """(racket sound's, wall sound's) travel time to the phone, seconds, from the session's geometry."""
-    d = geo.distances(wall_point)
-    return float(d["d2_m"]) / geo.c, float(d["d3_m"]) / geo.c
 
 
 def _geometry(session_geo: Any, block: Any, clip: str) -> Any:
