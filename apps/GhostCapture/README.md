@@ -231,7 +231,7 @@ Use two Terminal windows on the Mac, one for the service and one for the web app
 
 ### Try it at home first
 
-At home there is no ball, so the Mac finds no hits in a clip. Two things can still be tested.
+At home there is no ball and no court, so no clip can come out complete. Two things can still be tested.
 
 - **The coach, its voice and the phone's sound:** **Upload to Mac > Rehearse with MOCK hits**. No clip is sent. Start the Mac side as above.
 - **Sending a clip:** every clip the phone sends is saved in your newest session folder and adds a line to claim C6's log, where a clip with no hits counts as a failure. So send practice clips to a practice folder. Make it once (the second command copies the court facts from one of your sessions: put its name in):
@@ -250,7 +250,7 @@ At home there is no ball, so the Mac finds no hits in a clip. Two things can sti
   cd ~/ghost/services && source ~/ghost-env/bin/activate && GHOST_CAPTURE_TOKEN=your-token GHOST_CAPTURE_SESSIONS=$HOME/ghost-practice/sessions GHOST_CAPTURE_OUT=$HOME/ghost-practice/out GHOST_RELIABILITY_LOG=$HOME/ghost-practice/reliability.jsonl python -m uvicorn pipeline.server:app --host 0.0.0.0 --port 8000
   ```
 
-  Record a few seconds and tap **Send**. The phone should show **Measured, not complete** with the Mac's reason, most likely that it found no racket hits in the sound. On court, start the service without those three settings.
+  Record a few seconds and tap **Send**. The phone should show **Measured, not complete** with the Mac's reason: "no racket hits found in the sound" is one you may see. On court, start the service without those three settings.
 
 ### If the new build misbehaves
 
