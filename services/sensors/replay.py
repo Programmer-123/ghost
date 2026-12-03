@@ -1,4 +1,4 @@
-"""What each sensor buys: the blind trials decided again with one sensor's numbers hidden. Owner: aryan.
+"""What each sensor buys: the blind trials decided again with a sensor's numbers hidden. Owner: aryan.
 
 Reported beside claim C1, never instead of it (docs/showcase/CLAIMS.md, C1, "Beside C1: what each sensor buys";
 docs/showcase/TRIAL_RULES.md, "Beside the main result"). The rule was fixed on 3 Dec 2026, before any trial and
@@ -9,9 +9,12 @@ the wrist (the watch). Once the trials are over, this module asks the coach's ow
 again, on that trial's baseline balls, in four worlds:
 
     ball     the ball only: the skeleton's and the watch's columns are empty
-    camera   the ball and the skeleton: the watch's columns are empty, as if no watch was worn
-    watch    the ball and the watch: the skeleton's columns are empty, as if the phone measured only the ball
+    camera   the ball and the skeleton: the watch's columns are empty
+    watch    the ball and the watch: the skeleton's columns are empty
     both     everything the trial measured: the like-for-like control
+
+A world is the coach's deciding code without a sensor's columns. It is not the session as it would have been
+recorded without that sensor: see "What it can't undo" below.
 
 What "hidden" means. In a world, the hidden sensor never existed for the coach:
 - the trial's hit table, as it was when the trial's baseline balls were measured (coach/trial_run.py
@@ -28,22 +31,40 @@ find_smallest_fix's first backed change through log_prediction, else a decline).
 random draw, so the four worlds differ only in which sensor's numbers exist. The fix finder is RULES in every
 world, whatever the live trials used: a learned model that never saw a sensor would need its own held-out test,
 and what the learned model gains from each sensor is C3's with-and-without number (services/model). The
-agreement rule is on, as it is by default on a real session with a frozen baseline.
+agreement rule is switched on, as it is by default on a real session with a frozen baseline.
 
-What it never does. It never reads the secret order: its inputs are the trial log's step lines, the hit tables
-and the frozen baseline. It never writes the trial log: each world's answers go to a scratch log that is thrown
-away, and the answers are returned to the caller. It never opens the stored model.
+What a hidden sensor takes with it (coach/rules_fix.py, coach/tools.py). Three safeguards work from columns of
+the swing: the own-range cap on a change, the near-swings check, and the agreement rule. Each runs only on the
+columns a world has left: on the watch's alone in the "watch" world (three near columns, the fewest the checks
+accept), and not at all in the "ball" world. A check that can't run holds no fix back. So a world with fewer
+sensors is more permissive, and a sensor can come out as naming fewer faults because it adds a veto.
+
+And without the skeleton's numbers the code can't tell a contact fault from a shoulder fault: the aim rule's
+shoulder change and its contact change predict the same ball, nothing of the swing says which moved from the
+usual, and the tie goes to the order the rules list them in, shoulder first. So the ball-only and the
+ball-and-watch worlds are expected to name no late or early contact for that reason alone: a zero there is the
+code's rule order, not a finding.
+
+What it never does. It never reads the secret order or results.json: its inputs are the trial log's step lines,
+the hit tables and the frozen baseline. It never writes the trial log: each world's answers go to a scratch log
+that is thrown away, and the answers are returned to the caller. It never opens the stored model.
 
 What it can't undo (reported with the result: sensors/score.py limits). The session is not measured again without
-the sensor: which sounds count as hits, and every ball number, stay as they were measured with all three. The
-live coach may have been Claude, and may have used a learned model, so the "both" world is the control for the
-other three, not a copy of the trial: how often it gives the live answer is reported.
+the sensor. Which sounds count as hits, every ball number, and each hit's `clean` mark stay as they were set with
+all three running: `clean` needs every swing column, the watch's and the skeleton's, and it picks the drives
+behind the baseline's miss spread and the agreement rule's pool in every world. With no watch really worn no row
+would be clean and no baseline could be built at all. The identity, recording and timing columns stay too. The
+table is today's, cut at the trial's last baseline ball: a row measured again since the trial carries its new
+values, and the answers keep the table's hash so that shows. The live coach may have been Claude, may have used a
+learned model, and may have run with the agreement rule off, so the "both" world is the control for the other
+three, not a copy of the trial: how often it gives the live answer is reported.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -168,16 +189,20 @@ def decide(world: World, table: HitTable, baseline: Baseline, trial: str, hit_id
     if out.answer == "prediction":
         if line is None or line.get("kind") != "prediction":
             raise ReplayError(f"{trial} ({world.name}): the code logged a prediction that the scratch log doesn't hold")
-        logged = next((c for c in cands if c.get("fix") == line.get("fix")), {})
+        same_fix = [c for c in cands if c.get("fix") == line.get("fix")]
+        logged = next((c for c in same_fix if c.get("size") == line.get("size")), same_fix[0] if same_fix else {})
         answer.update(fix=line.get("fix"), column=line.get("column"), size=line.get("size"),
                       size_unit=line.get("size_unit"), gain_cm=line.get("gain_cm"),
                       found_by=found_by(logged.get("why_suggested")), basis=line.get("basis"))
     return answer
 
 
-def digest(worlds: dict[str, Any]) -> str:
-    """SHA-256 of the answers (sorted, compact JSON): one line to check they were not changed later."""
-    text = json.dumps(worlds, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def digest(record: dict[str, Any]) -> str:
+    """SHA-256 of the whole answers record but its own "sha256" (sorted, compact JSON): one line to check that
+    nothing in it was changed later. The script prints it when the answers are saved; a hash kept only inside the
+    file proves little, so keep that printed line."""
+    body = {k: v for k, v in record.items() if k != "sha256"}
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -249,7 +274,7 @@ def replay(paths: tr.TrialPaths, session: str, *, clock: Callable[[], datetime] 
     return {
         "format": FORMAT, "session": session, "player": table.player, "decider": DECIDER,
         "decided_at": clock().isoformat(timespec="seconds"),
-        "worlds": worlds, "sha256": digest(worlds),
+        "worlds": worlds,
         "trials_decided": sorted(worlds[CONTROL]["trials"]),
         "trials_without_baseline": [t for t in tr.TRIAL_IDS if t not in worlds[CONTROL]["trials"]],
         "baseline": {"sessions": list(frozen.sessions), "built": frozen.built, "clean_drives": frozen.drives,
@@ -278,17 +303,38 @@ def load_answers(path: Path, session: str) -> dict[str, Any] | None:
         raise ReplayError(f"can't read the answers in {path}: {exc}") from None
     if not isinstance(data, dict) or data.get("format") != FORMAT or data.get("session") != session:
         raise ReplayError(f"{path} is not a format-{FORMAT} replay of session {session}")
-    if not isinstance(data.get("worlds"), dict) or digest(data["worlds"]) != data.get("sha256"):
+    if not isinstance(data.get("worlds"), dict) or digest(data) != data.get("sha256"):
         raise ReplayError(f"the answers in {path} were changed after they were written: their hash no longer matches")
     return data
 
 
 def save_answers(path: Path, answers: dict[str, Any]) -> Path:
-    """Write the answers at once: a temporary file beside it, then a rename."""
+    """Seal the answers with their hash and write them once. They go to a temporary file beside the place, which
+    is then hard-linked into place: that fails when answers are already there, so the first answers are never
+    written over, even by two runs at the same moment. Raises ReplayError when answers are already on file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(answers, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    answers["sha256"] = digest(answers)
+    text = json.dumps(answers, indent=1, ensure_ascii=False) + "\n"
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise ReplayError(f"answers are already on file in {path}: the first answers stand, and these were not "
+                              "saved") from None
+        except OSError:  # a disk that can't hard-link: create the file itself, still refusing to write over one
+            try:
+                with path.open("x", encoding="utf-8") as f:
+                    f.write(text)
+            except FileExistsError:
+                raise ReplayError(f"answers are already on file in {path}: the first answers stand, and these were "
+                                  "not saved") from None
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
 
 

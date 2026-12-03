@@ -1,4 +1,4 @@
-"""What each sensor buys: scoring the one-sensor replay of the blind trials, by rules written before any trial.
+"""What each sensor buys: scoring the sensor replay of the blind trials, by rules written before any trial.
 Owner: aryan.
 
 Reported beside claim C1, never instead of it (docs/showcase/CLAIMS.md, C1; docs/showcase/TRIAL_RULES.md, "Beside
@@ -23,14 +23,16 @@ The rules, fixed on 3 Dec 2026:
    for the others: only the main one was named in advance.
 6. The honest readings, worded before the trials: if the ball alone reaches the bar, Ghost says the ball's flight
    alone named the fault. If the two worlds of the main comparison are right and wrong on the same trials, Ghost
-   says the watch changed nothing in naming the fault.
+   says the watch changed nothing in naming the fault on these trials. If neither of them named a fault at all,
+   Ghost says these trials say nothing about what the watch adds.
 7. C1's count, as scored on court, stands beside the four worlds and is never changed by them. The all-three
    world is the control for the other three, not a copy of the trial: how often it gave the court's answer is
    reported.
 
 scripts/sensor_replay.py is the one script that writes this, as `sensor_replay` in results.json: only once the
-trials are over, with every answer decided before the secret order was read, only after the order was checked
-against its commitment, only when `c1` holds the same count, and never from MOCK or a dry run.
+trials are over, with every answer decided by committed code and saved before the script opened the secret order,
+only after the order was checked against its commitment, only when `c1` holds the same count, and never from MOCK
+or a dry run.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from __future__ import annotations
 from typing import Any
 
 from coach.eyes_score import count, mcnemar_exact
-from coach.trial_design import CHANCE_NAMED, FAULT_CONDITIONS, named_fault
+from coach.trial_design import CHANCE_NAMED, FAULT_CONDITIONS, TRIALS, named_fault
 from coach.trial_score import ALPHA, Trial, binomial_tail, summarise
 from sensors.replay import CONTROL, WORLD_KEYS
 
@@ -64,19 +66,20 @@ assert sum(primary for *_, primary in STEPS) == 1 and all(a in WORLD_KEYS and b 
 RULE = (
     "The trials are C1's own: the fault trials played, as coach/trial_score.py counts them. Once the trials are "
     "over, the coach's own code decides each trial again on its baseline balls in four worlds: the ball only, the "
-    "ball and the skeleton (no watch), the ball and the watch (no skeleton), and all three. In a world the hidden "
-    "sensor's hit-table columns are empty in the trial's table, in the frozen baseline (built again from the same "
-    "training sessions) and in the training days' tables. The answer is the code's top backed fix, as an offline "
-    "court logs it, on the RULES fix finder in every world. It is right when it is one of the fault's fixes in the "
-    "map written before the trials; a decline, no answer and a trial with no baseline step are each a miss. Each "
-    "world is held to C1's bar, the fewest right answers that chance at 1 in 4 reaches less than 5% of the time. "
-    "The main comparison, fixed before the trials, is all three against the ball and the skeleton: what the watch "
-    "adds to one phone. Each comparison counts the same trials four ways, and its p is the exact two-sided McNemar "
-    "test. Below 0.05 the sensor changed how many faults were named by more than chance on these trials; "
-    "otherwise these trials can't tell the two worlds apart, which doesn't show the sensor adds nothing. Every "
-    "answer is decided and saved before the secret order is read, and the first answers stand. They are decided "
-    "after the trials were played, so they are reported beside C1, never in it. If the ball alone reaches the bar, "
-    "Ghost says the ball's flight alone named the fault."
+    "ball and the skeleton, the ball and the watch, and all three. In a world the hidden sensor's hit-table "
+    "columns are empty in the trial's table, in the frozen baseline (built again from the same training sessions) "
+    "and in the training days' tables. The answer is the code's top backed fix, as an offline court logs it, on "
+    "the RULES fix finder in every world. It is right when it is one of the fault's fixes in the map written "
+    "before the trials; a decline, no answer and a trial with no baseline step are each a miss. Each world is held "
+    "to C1's bar, the fewest right answers that chance at 1 in 4 reaches less than 5% of the time. The main "
+    "comparison, fixed before the trials, is all three against the ball and the skeleton: what the watch adds to "
+    "one phone. Each comparison counts the same trials four ways, and its p is the exact two-sided McNemar test. "
+    "Below 0.05 the sensor changed how many faults were named by more than chance on these trials; otherwise "
+    "these trials can't tell the two worlds apart, which doesn't show the sensor adds nothing. Every answer is "
+    "decided by committed code and saved before the script opens the secret order, and the first answers stand. "
+    "They are decided after the trials were played, so they are reported beside C1, never in it. A world is the "
+    "deciding code without a sensor's columns, not the session recorded without that sensor. If the ball alone "
+    "reaches the bar, Ghost says the ball's flight alone named the fault."
 )
 RULES = ("docs/showcase/CLAIMS.md (C1, \"Beside C1: what each sensor buys\"), docs/showcase/TRIAL_RULES.md, "
          "services/sensors/replay.py and services/sensors/score.py, written before any trial")
@@ -95,16 +98,28 @@ def smallest_split(alpha: float = ALPHA) -> int:
 def limits() -> list[str]:
     """What the replay can't show, said with every result."""
     return [
-        "The session is not measured again without the sensor: which sounds count as hits, and every ball number, "
-        "stay as they were measured with all three running. A ball number the measurement worked out with a "
-        "sensor's help keeps that help in every world: the launch angles start from where the ball was met.",
+        "A world is the coach's deciding code without a sensor's columns, not the session recorded without that "
+        "sensor. Which sounds count as hits, every ball number and each hit's clean mark stay as they were set with "
+        "all three running: the clean mark needs every swing number, the watch's and the skeleton's, and it picks "
+        "the drives behind the baseline. A ball number the measurement worked out with a sensor's help keeps that "
+        "help in every world: the launch angles start from where the ball was met.",
+        "A hidden sensor takes its safeguards with it. The own-range cap, the near-swings check and the agreement "
+        "rule work from numbers of the swing, and each runs only on the numbers a world has left: on the watch's "
+        "alone in the ball-and-watch world, and not at all in the ball-only world. A check that can't run holds no "
+        "fix back. So a world with fewer sensors is more permissive, and a sensor can come out as naming fewer "
+        "faults because it adds a veto.",
+        "Without the skeleton's numbers the code can't tell a contact fault from a shoulder fault: the two changes "
+        "predict the same ball, and the tie goes to the order the rules list them in, shoulder first. So the "
+        "ball-only and the ball-and-watch worlds are expected to name no late or early contact for that reason "
+        "alone, which leaves them the face faults: a zero there is the code's rule order, not a finding.",
         "The deciding coach is the code on the RULES fix finder in every world. The coach on court may have been "
-        "Claude, and may have used a learned model, so the all-three world is the control for the other three, not "
-        "a copy of the trial.",
+        "Claude, may have used a learned model and may have run with the agreement rule off, so the all-three "
+        "world is the control for the other three, not a copy of the trial.",
         "It asks what each sensor adds to naming the fault. What each adds to the PREDICTED ball is C3's with-and-"
         "without number.",
-        f"One player, one court and one day. A sensor has to change the answer on at least {smallest_split()} "
-        "trials, all the same way, before these trials can tell it from chance.",
+        f"One player, one court and one day. A sensor has to turn the answer from wrong to right, or from right to "
+        f"wrong, on at least {smallest_split()} trials, all the same way, before these trials can tell it from "
+        "chance.",
     ]
 
 
@@ -174,6 +189,9 @@ def _step(poorer: str, richer: str, adds: str, primary: bool, worlds: dict[str, 
 
 def _step_words(step: dict[str, Any]) -> str:
     adds, base, p = step["adds"], PLAIN[step["from"]], step["mcnemar_p"]
+    if step["discordant"] == 0 and step["both_right"] == 0:
+        return (f"With and without {adds}, on top of {base}, the code named no fault at all, so these trials say "
+                f"nothing about what {adds} adds.")
     if step["discordant"] == 0:
         return (f"With and without {adds}, on top of {base}, the code was right and wrong on the same trials: on "
                 f"these trials {adds} changed nothing in naming the fault.")
@@ -195,8 +213,8 @@ def _reading(worlds: dict[str, dict[str, Any]], steps: list[dict[str, Any]], n: 
     met = [PLAIN[k] for k in WORLD_KEYS if worlds[k]["named_fault"]["met"]]
     out = [f"Reached the bar of {b}: {', '.join(met)}." if met else f"No world reached the bar of {b}."]
     if worlds["ball"]["named_fault"]["met"]:
-        out.append("The ball's flight alone named the fault: it reached the bar with no number from the skeleton or "
-                   "the watch.")
+        out.append("The ball's flight alone named the fault: it reached the bar with the skeleton's and the "
+                   "watch's columns hidden.")
     main = next(s for s in steps if s["primary"])
     mirror = next(s for s in steps if s["to"] == main["to"] and not s["primary"])
     out += [_step_words(main), _step_words(mirror)]
@@ -231,12 +249,15 @@ def score(records: list[Trial], answers: dict[str, Any]) -> dict[str, Any]:
         "same_as": "c1.named_fault", "label": c1["label"], "decided_by": c1["decided_by"],
     }
     control = blocks[CONTROL].get("trials") or {}
-    same = sum(_fix(control.get(t.trial)) == (t.fix if t.answer == "fix" else None) for t in played)
+    same = sum(_said(control.get(t.trial)) == t.answer
+               and _fix(control.get(t.trial)) == (t.fix if t.answer == "fix" else None) for t in played)
     got = {k: worlds[k]["named_fault"]["right"] for k in WORLD_KEYS}
     b = worlds[CONTROL]["named_fault"]["bar"]
     bar_words = "no count is rare enough to be a bar" if b is None else f"the bar for each is {b}"
+    tail = f" ({c1['trials_played']} of {TRIALS} trials played)" if c1["trials_played"] < TRIALS else ""
     result = (
-        f"On the same {n} fault trial{'' if n == 1 else 's'}, decided again by the code once the trials were over, "
+        f"On the same {n} fault trial{'' if n == 1 else 's'}{tail}, decided again by the code once the trials "
+        f"were over, "
         f"the fault was named in {got['ball']} from the ball alone, {got['camera']} from the ball and the skeleton, "
         f"{got['watch']} from the ball and the watch, and {got['both']} from all three; {bar_words}. On court the "
         f"coach named {named['right']}. Adding the watch to the ball and the skeleton named {main['only_with']} more "
@@ -273,7 +294,8 @@ def score(records: list[Trial], answers: dict[str, Any]) -> dict[str, Any]:
         "comparisons": steps,
         "control_vs_court": {
             "same_answer": same, "of": len(played),
-            "note": "trials where the all-three world logged the fix the court's coach logged, or both logged none",
+            "note": "trials where the all-three world gave the court's answer: the same fix, or a decline for a "
+                    "decline, or nothing for nothing",
         },
         "baseline": answers.get("baseline"),
         "limits": limits(),

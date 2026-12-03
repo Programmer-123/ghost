@@ -80,10 +80,11 @@ def answers(right: dict[str, list[str]], other: dict[str, dict[str, str]] | None
             if what != MISSING:
                 got[t] = answer(t, what)
         worlds[w.key] = {"name": w.name, "what": w.what, "hidden": list(w.hidden), "trials": got}
-    return {"format": sr.FORMAT, "session": SESSION, "decider": sr.DECIDER, "worlds": worlds,
-            "sha256": sr.digest(worlds), "decided_at": "2026-12-09T20:00:00+00:00",
-            "baseline": {"baseline_reproduces_frozen": True, "tables_copy_exactly": True},
-            "trials_without_baseline": [t for t in TRIAL_IDS if t not in trials]}
+    record = {"format": sr.FORMAT, "session": SESSION, "decider": sr.DECIDER, "worlds": worlds,
+              "decided_at": "2026-12-09T20:00:00+00:00",
+              "baseline": {"baseline_reproduces_frozen": True, "tables_copy_exactly": True},
+              "trials_without_baseline": [t for t in TRIAL_IDS if t not in trials]}
+    return {**record, "sha256": sr.digest(record)}
 
 
 # One made-up day. The ball alone names seven of the eight face faults and no contact fault. The skeleton adds
@@ -168,6 +169,7 @@ def test_only_the_trials_c1_counts_as_played_are_scored() -> None:
     recs = records([t for t in COURT_RIGHT if t in played], played=played)
     e = ss.score(recs, answers(DAY, trials=TRIAL_IDS[:12]))  # the replay holds two trials C1 doesn't count
     assert (e["fault_trials"], e["trials_played"], e["bar"]) == (8, 10, bar(8, CHANCE_NAMED))
+    assert e["result"].startswith("On the same 8 fault trials (10 of 20 trials played), decided again by the code")
     assert [r["trial"] for r in e["trials"]] == played and e["answers_not_counted"] == ["T11", "T12"]
     assert e["worlds"]["both"]["named_fault"]["of"] == 8 and e["control_vs_court"]["of"] == 10
     # a trial C1 counts that the replay couldn't decide is named, and is a miss
@@ -178,7 +180,8 @@ def test_only_the_trials_c1_counts_as_played_are_scored() -> None:
 
 def test_how_a_right_answer_was_found_is_tallied() -> None:
     e = day_entry()
-    assert e["worlds"]["ball"]["right_found_by"] == {"height rule": 7} and e["worlds"]["ball"]["right_from_the_ball"] == 7
+    ball = e["worlds"]["ball"]
+    assert ball["right_found_by"] == {"height rule": 7} and ball["right_from_the_ball"] == 7
     assert e["worlds"]["both"]["right_found_by"] == {"change from the usual swing": 8, "height rule": 6}
     assert e["worlds"]["both"]["right_from_the_ball"] == 6
 
@@ -191,6 +194,17 @@ def test_the_control_is_set_against_the_courts_own_answers() -> None:
     assert e["control_vs_court"]["of"] == 20
     same = ss.score(records(DAY["both"]), answers(DAY))  # a court that logged what the all-three world logs
     assert same["control_vs_court"]["same_answer"] == 20
+    # a decline is not the same answer as nothing at all, though neither names a fix
+    t_declined, t_silent = FAULTS[0], FAULTS[1]
+    court = records(DAY["both"], declines=[t_declined], silent=[t_silent])
+
+    def agree(control: dict[str, str]) -> int:
+        return ss.score(court, answers(DAY, other={"both": control}))["control_vs_court"]["same_answer"]
+
+    assert agree({t_declined: DECLINE, t_silent: NOTHING}) == 20  # a decline for a decline, nothing for nothing
+    assert agree({t_declined: NOTHING, t_silent: NOTHING}) == 19
+    assert agree({t_declined: DECLINE, t_silent: DECLINE}) == 19
+    assert agree({t_declined: MISSING, t_silent: MISSING}) == 19  # never replayed is nothing, not a decline
 
 
 def test_the_answers_must_hold_exactly_the_four_worlds() -> None:
@@ -248,6 +262,20 @@ def test_the_reading_says_when_the_ball_alone_reached_the_bar() -> None:
     assert reading({k: [] for k in sr.WORLD_KEYS}).startswith("No world reached the bar of 8.")
 
 
+def test_the_reading_says_nothing_about_a_sensor_when_no_fault_was_named_at_all() -> None:
+    """Two worlds that both named nothing agree on every trial, and that says nothing about the sensor."""
+    text = reading({k: [] for k in sr.WORLD_KEYS})
+    assert ("With and without the watch, on top of the ball and the skeleton, the code named no fault at all, so "
+            "these trials say nothing about what the watch adds.") in text
+    assert "so these trials say nothing about what the skeleton adds." in text
+    assert "changed nothing" not in text
+    # one world naming nothing while the other names three is a difference, small as it is, not silence
+    text = reading({"ball": [], "camera": [], "watch": FACE[:3], "both": FACE[:3]})
+    assert "These trials can't tell the ball and the skeleton from the same with the watch" in text
+    assert "on these trials the skeleton changed nothing in naming the fault" in text  # the same three with and without
+    assert "say nothing about" not in text
+
+
 def test_the_reading_never_calls_a_small_difference_nothing() -> None:
     text = reading(DAY)  # the watch added one trial: p = 1
     assert ("These trials can't tell the ball and the skeleton from the same with the watch (exact McNemar "
@@ -294,7 +322,9 @@ def test_the_first_numbers_in_the_entry_are_the_ladder() -> None:
     assert numbers[:8] == ["fault_trials", "bar", "named_ball_only", "named_ball_and_skeleton",
                            "named_ball_and_watch", "named_all_three", "named_on_court", "watch_adds_mcnemar_p"]
     assert all(isinstance(e[k], str) and e[k] for k in ("claim", "result", "reading", "rule", "rules", "label"))
-    assert len(e["limits"]) == 4 and "not measured again" in e["limits"][0]
+    assert len(e["limits"]) == 6 and "not the session recorded without that sensor" in e["limits"][0]
+    assert "more permissive" in e["limits"][1]
+    assert "a zero there is the code's rule order, not a finding" in e["limits"][2]
 
 
 # ---- the figure -------------------------------------------------------------------------------------------
@@ -327,11 +357,17 @@ def test_the_rule_is_in_the_docs_before_the_trials() -> None:
     c1 = claims.split("## C1 ")[1].split("\n## ")[0]
     [para] = [line for line in c1.splitlines() if line.startswith("- Beside C1: what each sensor buys")]
     for words in ("before any trial", "`scripts/sensor_replay.py`", "the ball only", "RULES fix finder in every world",
-                  f"{bar(16, CHANCE_NAMED)} of 16", "what the watch adds to one phone", "McNemar",
-                  "before the secret order is read", "the first answers stand", "`sensor_replay`", "REPLAYED",
-                  "never instead of it", "the ball's flight alone named the fault", "doesn't show the sensor adds nothing",
-                  f"at least {ss.smallest_split()} trials", "not measured again"):
+                  f"{bar(16, CHANCE_NAMED)} of 16", "what the watch adds to one phone", "McNemar", "committed code",
+                  "before the script opens the secret order", "the first answers stand", "`sensor_replay`", "REPLAYED",
+                  "never instead of it", "the ball's flight alone named the fault",
+                  "doesn't show the sensor adds nothing", f"at least {ss.smallest_split()} trials",
+                  "not measured again", "not the session recorded without that sensor",
+                  "say nothing about what that sensor adds",
+                  "more permissive", "a zero there is the code's rule order, not a finding"):
         assert words in para, words
+    # the worlds are never described as a session with a sensor left off
+    for words in ("(no watch)", "(no skeleton)", "as if no watch"):
+        assert words not in para, words
     rules = TRIAL_RULES.read_text(encoding="utf-8")
     beside = rules.split("### Beside the main result, never instead of it")[1].split("\n### ")[0]
     [bullet] = re.findall(r"^- \*\*What each sensor buys.*?(?=^- |\Z)", beside, re.M | re.S)
@@ -339,13 +375,23 @@ def test_the_rule_is_in_the_docs_before_the_trials() -> None:
                   "named before the trials", "McNemar", "the first answers stand", "--trials-over", "check_commitment",
                   "dry run", "never writes the trial log", "the control", "not measured again",
                   "the ball's flight alone named the fault", "the watch changed nothing in naming the fault",
-                  f"at least {ss.smallest_split()} trials"):
+                  f"at least {ss.smallest_split()} trials", "must be committed",
+                  "before the script opens the secret order", "`--answers`", "`c1_scored_when_decided`",
+                  "not the session recorded without that sensor", "more permissive",
+                  "a zero there is the code's rule order, not a finding", "say nothing about what the watch adds",
+                  "the agreement rule is on wherever it can run"):
         assert words in bullet, words
+    for words in ("(no watch)", "(no skeleton)"):
+        assert words not in bullet, words
     # the eyes' rule beside it is still one bullet of its own
     assert len(re.findall(r"^- \*\*Eyes against instruments", beside, re.M)) == 1
     assert any("what each sensor buys" in line for line in DECISIONS.read_text(encoding="utf-8").splitlines())
     # the entry's own rule names the same things
     for words in ("four worlds", "RULES fix finder in every world", "what the watch", "McNemar", "never in it",
-                  "the first answers stand", "the ball's flight alone named the fault"):
+                  "the first answers stand", "the ball's flight alone named the fault", "committed code",
+                  "before the script opens the secret order", "not the session recorded without that sensor"):
         assert words in ss.RULE, words
+    # each limit the entry carries is in the rule written before the trials, in the same words where it matters
+    for words in ("more permissive", "a zero there is the code's rule order, not a finding"):
+        assert any(words in line for line in ss.limits()) and words in bullet, words
     assert set(FAULT_CONDITIONS) == {c for family in ss.FAMILIES.values() for c in family}

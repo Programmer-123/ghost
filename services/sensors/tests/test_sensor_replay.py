@@ -1,4 +1,4 @@
-"""The one-sensor replay on a made-up trial day (sensors/replay.py and scripts/sensor_replay.py).
+"""The sensor replay on a made-up trial day (sensors/replay.py and scripts/sensor_replay.py).
 
 One made-up day is played once for the whole file: four trials on the dry-run court, with the code deciding, in
 folders under pytest's temporary folder. The folders are not marked as a dry run, so the script's write path can
@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import random
 import re
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -39,6 +42,13 @@ SEED = 3
 PLAYED = ["T01", "T02", "T03", "T06"]  # with this seed: an open face, a late and an early contact, a play normally
 NOT_PLAYED = [t for t in tr.TRIAL_IDS if t not in PLAYED]
 USUAL_SWING = "change from the usual swing"
+# What git says of a clean checkout committed the evening before the trials. The made-up day is decided under
+# this stamp: the tests' own checkout may well hold work in progress, and the script refuses to decide on that.
+STAMP = {"commit": "c" * 40, "committed_at": "2026-12-08T21:00:00+00:00", "changed_files": [], "untracked_files": []}
+
+
+def stamp() -> dict[str, Any]:
+    return dict(STAMP)
 
 
 class Clock:
@@ -68,6 +78,7 @@ def script() -> ModuleType:
 @dataclass
 class Day:
     paths: tr.TrialPaths
+    results: Path  # the results.json the script was pointed at when it decided: not there yet
     scored: Any  # the script's first run: it decided, saved and scored
     log_before: bytes  # the trial log before the script ran
     answers_saved_when_order_read: list[bool]  # one entry each time the script opened the order
@@ -105,10 +116,11 @@ def day(tmp_path_factory: pytest.TempPathFactory, script: ModuleType) -> Day:
         hidden.rename(paths.order)
         return real(path)
 
+    results = root / "results.json"
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(script, "read_order", read_order)
-        scored = script.run(paths, trials_over=True, clock=Clock(), out=said.append)
-    return Day(paths, scored, log_before, saved, said)
+        scored = script.run(paths, trials_over=True, clock=Clock(), out=said.append, results=results, code=stamp)
+    return Day(paths, results, scored, log_before, saved, said)
 
 
 def quiet(_: str) -> None:
@@ -167,7 +179,8 @@ def test_a_world_baseline_knows_nothing_of_the_hidden_sensor(day: Day) -> None:
         assert (built.player, built.sessions, built.built, built.mock) == (frozen.player, frozen.sessions,
                                                                           frozen.built, False)
         assert built.miss_sd_m == frozen.miss_sd_m and built.normal_miss_m == frozen.normal_miss_m  # the ball's
-    assert sr.world_baseline(frozen, tables, sr.WORLDS[-1]).to_json() == frozen.to_json()  # the control is the frozen one
+    # the control's baseline is the frozen one
+    assert sr.world_baseline(frozen, tables, sr.WORLDS[-1]).to_json() == frozen.to_json()
     assert set(frozen.normal) & set(BODY) and set(frozen.normal) & set(WATCH)  # so there was something to hide
 
 
@@ -210,7 +223,8 @@ def test_every_trial_with_baseline_balls_is_decided_in_every_world(day: Day) -> 
             assert answer["answer"] in ("prediction", "decline")
             assert (answer["fix"] is not None) == (answer["answer"] == "prediction")
             assert set(answer["backed"]) <= set(answer["offered"])
-    assert a["sha256"] == sr.digest(a["worlds"])
+    assert a["sha256"] == sr.digest(a) and re.fullmatch(r"[0-9a-f]{64}", a["sha256"])
+    assert sr.digest({**a, "sha256": "anything"}) == a["sha256"]  # the hash covers all of the record but itself
     assert a["inputs"]["hit_table_sha256"] == sr.hit_table_hash(day.paths.sessions_dir, SESSION)
     assert a["inputs"]["hit_table_rows"] == len(load_table(SESSION, sessions_dir=day.paths.sessions_dir).rows)
 
@@ -230,7 +244,7 @@ def test_the_all_three_world_gives_the_courts_own_answers(day: Day) -> None:
     assert day.answers["baseline"]["tables_copy_exactly"] is True
     assert any(a["answer"] == "prediction" for a in both.values())  # the day has something to name
     e = day.scored.entry
-    assert e["control_vs_court"] == {"same_answer": len(PLAYED), "of": len(PLAYED), "note": e["control_vs_court"]["note"]}
+    assert (e["control_vs_court"]["same_answer"], e["control_vs_court"]["of"]) == (len(PLAYED), len(PLAYED))
 
 
 def test_a_hidden_sensors_numbers_are_never_the_reason_for_a_fix(day: Day) -> None:
@@ -248,6 +262,11 @@ def test_the_order_is_opened_only_after_every_answer_is_saved(day: Day) -> None:
     assert day.answers_saved_when_order_read == [True]
     assert day.scored.decided_now is True
     assert any("They are never decided again" in line for line in day.said)
+    # the whole hash is printed once, to be kept somewhere the answers file can't reach
+    assert f"Keep this line: sensor replay answers {SESSION} sha256 {day.answers['sha256']}" in day.said
+    # no c1 was in results.json when the answers were decided: no script had scored the day yet
+    assert day.answers["c1_scored_when_decided"] is False and not day.results.exists()
+    assert day.scored.entry["c1_scored_when_decided"] is False
 
 
 def test_the_trial_log_is_never_written(day: Day, script: ModuleType) -> None:
@@ -298,6 +317,12 @@ def test_answers_changed_after_they_were_saved_are_refused(day: Day, script: Mod
     assert sr.load_answers(tmp_path / "none.json", SESSION) is None
     with pytest.raises(sr.ReplayError, match="not a format-1 replay of session"):
         sr.load_answers(path, "2026-12-10-trial")
+    # anything in the record but the hash itself is covered: when it was decided and by which code, too
+    for change in ({"decided_at": "2026-12-01T00:00:00+00:00"}, {"code": {**STAMP, "commit": "d" * 40}},
+                   {"c1_scored_when_decided": None}, {"trials_decided": PLAYED[:-1]}):
+        path.write_text(json.dumps({**answers, **change}), encoding="utf-8")
+        with pytest.raises(sr.ReplayError, match="changed after they were written"):
+            sr.load_answers(path, SESSION)
     fault = next(t for t in PLAYED if answers["worlds"]["ball"]["trials"][t]["answer"] == "prediction")
     answers["worlds"]["ball"]["trials"][fault]["fix"] = "contact_forward"
     path.write_text(json.dumps(answers), encoding="utf-8")
@@ -309,6 +334,21 @@ def test_answers_changed_after_they_were_saved_are_refused(day: Day, script: Mod
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(sr.ReplayError, match="can't read the answers"):
         sr.load_answers(path, SESSION)
+
+
+def test_the_answers_file_is_written_once_and_never_written_over(day: Day, tmp_path: Path) -> None:
+    first = day.answers
+    path = sr.save_answers(tmp_path / "once" / "answers.json", dict(first))
+    before = path.read_bytes()
+    other = {**first, "decided_at": "2026-12-10T09:00:00+00:00"}
+    with pytest.raises(sr.ReplayError, match="already on file .* the first answers stand"):
+        sr.save_answers(path, other)
+    assert path.read_bytes() == before and not list(path.parent.glob(".*"))  # untouched, and no temporary file left
+    assert sr.load_answers(path, SESSION) == first
+    # saving seals the record: the hash is worked out from what is saved, never taken from the caller
+    sealed = sr.load_answers(sr.save_answers(tmp_path / "sealed" / "answers.json", {**other, "sha256": "0" * 64}),
+                             SESSION)
+    assert sealed["sha256"] == sr.digest(other) != first["sha256"]
 
 
 def test_the_answers_live_beside_the_trials_they_answer(script: ModuleType) -> None:
@@ -386,16 +426,22 @@ def c1_script_writes(day: Day, script: ModuleType, results: Path) -> dict[str, A
 def test_it_waits_for_c1_then_writes_beside_it(day: Day, script: ModuleType, tmp_path: Path,
                                                capsys: pytest.CaptureFixture[str]) -> None:
     results = tmp_path / "results.json"
-    args = ["--trials-over", "--results", str(results)]
+    svg = tmp_path / "img" / "ladder.svg"
+    args = ["--trials-over", "--results", str(results), "--svg", str(svg)]
     assert script.main(args, paths=day.paths) == 0
     out = capsys.readouterr().out
     assert "sensor_replay not written yet: results.json has no scored c1 yet" in out
-    assert "run scripts/trial_report.py first" in out and not results.exists()
+    assert "run scripts/trial_report.py, then this again" in out and not results.exists()
+    # the figure shows only numbers that are in results.json
+    assert "the ladder was not drawn: it shows only numbers that are in results.json" in out and not svg.exists()
 
     c1 = c1_script_writes(day, script, results)
     capsys.readouterr()
     assert script.main(args, paths=day.paths) == 0
-    assert "wrote sensor_replay to" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "wrote sensor_replay to" in out and "drew the ladder in" in out
+    text = svg.read_text(encoding="utf-8")
+    assert text.startswith("<svg") and "What each sensor buys" in text and "DRY RUN" not in text
     written = json.loads(results.read_text(encoding="utf-8"))
     assert list(written) == ["c1", "sensor_replay"] and written["c1"] == c1  # c1 is untouched
     e = written["sensor_replay"]
@@ -413,9 +459,10 @@ def test_it_waits_for_c1_then_writes_beside_it(day: Day, script: ModuleType, tmp
     stale = json.loads(results.read_text(encoding="utf-8"))
     stale["c1"]["named_fault"]["right"] += 1
     results.write_text(json.dumps(stale), encoding="utf-8")
+    svg.unlink()
     assert script.main(args, paths=day.paths) == 0
     assert "sensor_replay not written yet: c1 in results.json has" in capsys.readouterr().out
-    assert json.loads(results.read_text(encoding="utf-8")) == stale
+    assert json.loads(results.read_text(encoding="utf-8")) == stale and not svg.exists()
 
 
 def test_a_dry_run_is_never_written(day: Day, script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -430,8 +477,11 @@ def test_a_dry_run_is_never_written(day: Day, script: ModuleType, tmp_path: Path
     entry = script.run(dry, trials_over=True, out=quiet).entry
     assert entry["dry_run"] is True and entry["result"].startswith("DRY RUN on made-up or old hits, not a result: ")
     assert "DRY RUN on made-up hits, not a result." in ss.ladder_svg(entry)
-    assert script.main(["--trials-over", "--results", str(results)], paths=dry) == 0
-    assert "results.json not touched" in capsys.readouterr().out
+    svg = tmp_path / "dry.svg"
+    assert script.main(["--trials-over", "--results", str(results), "--svg", str(svg)], paths=dry) == 0
+    out = capsys.readouterr().out
+    assert "results.json not touched" in out and "drew the ladder in" in out
+    assert "DRY RUN on made-up hits, not a result." in svg.read_text(encoding="utf-8")  # the figure says so itself
     # a trial log whose own lines say dry run, read from the real folders, is refused too
     monkeypatch.setattr(script, "run", lambda *_, **__: script.Scored(entry, day.scored.answers_path, False))
     assert script.main(["--trials-over", "--results", str(results)], paths=day.paths) == 1
@@ -441,40 +491,220 @@ def test_a_dry_run_is_never_written(day: Day, script: ModuleType, tmp_path: Path
     assert results.read_text(encoding="utf-8") == before
 
 
-def test_the_report_and_the_ladder(day: Day, script: ModuleType, tmp_path: Path,
-                                   capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_report(day: Day, script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     svg = tmp_path / "img" / "ladder.svg"
     assert script.main(["--trials-over", "--no-write", "--svg", str(svg)], paths=day.paths) == 0
     out = capsys.readouterr().out
     for words in ("ball only", "ball and skeleton", "ball and watch", "ball, skeleton and watch", "on court (C1)",
                   "adding the watch to the ball and the skeleton", "[the main comparison]",
                   f"the all-three world gave the court's answer on {len(PLAYED)} of {len(PLAYED)} trials",
-                  "drew the ladder in", "results.json not touched"):
+                  "the ladder was not drawn: it shows only numbers that are in results.json",
+                  "results.json not touched"):
         assert words in out, words
     assert day.scored.entry["result"] in out and day.scored.entry["reading"] in out
-    assert "CHECK FAILED" not in out
-    text = svg.read_text(encoding="utf-8")
-    assert text.startswith("<svg") and "What each sensor buys" in text and "DRY RUN" not in text
+    assert "CHECK FAILED" not in out and "NOTE" not in out and not svg.exists()
 
     said: list[str] = []
     odd = {**day.scored.entry, "hit_table_changed_since_decided": True, "answers_not_counted": ["T09"],
            "baseline": {"baseline_reproduces_frozen": False, "tables_copy_exactly": True},
-           "code": {"commit": "0" * 40, "changed_files": ["services/coach/rules_fix.py"]}}
+           "code": {"commit": "0" * 40, "changed_files": ["services/coach/rules_fix.py"],
+                    "untracked_files": ["services/notes.py", "services/more.py"]},
+           "code_committed_before_first_trial": False, "c1_scored_when_decided": True}
     script.report(odd, said.append)
     text = "\n".join(said)
     for words in ("CHECK FAILED: the baseline built again is the frozen one", "hit table has changed since",
-                  "T09 has replay answers but C1 doesn't count it as played", "differed from its commit in 1 file"):
+                  "T09 has replay answers but C1 doesn't count it as played", "differed from its commit in 1 file",
+                  "2 file(s) git doesn't track", "dated after the first trial step",
+                  "had already scored this session when the answers were decided"):
         assert words in text, words
 
 
 def test_the_code_that_decided_is_stamped_with_its_commit(day: Day, script: ModuleType, tmp_path: Path) -> None:
-    stamp, saved = script.code_version(), day.answers["code"]
-    if stamp is None:  # no git here (the code unpacked from an archive, say): the answers say nothing, and say so
-        assert saved is None
-    else:
-        assert re.fullmatch(r"[0-9a-f]{40}", stamp["commit"]) and saved["commit"] == stamp["commit"]
-        assert saved["committed_at"] == stamp["committed_at"] and str(saved["committed_at"])[:2] == "20"
-        assert isinstance(saved["changed_files"], list)
-        assert all(f.startswith("services/") or f == "scripts/sensor_replay.py" for f in saved["changed_files"])
+    assert day.answers["code"] == STAMP == day.scored.entry["code"]  # saved with the answers, carried by the result
+    real = script.code_version()  # this checkout, in whatever state it is
+    if real is not None:  # None: no git here (the code unpacked from an archive, say)
+        assert re.fullmatch(r"[0-9a-f]{40}", real["commit"]) and str(real["committed_at"])[:2] == "20"
+        files = [*real["changed_files"], *real["untracked_files"]]
+        assert all(f.startswith("services/") or f == "scripts/sensor_replay.py" for f in files)
     assert script.code_version(tmp_path) is None  # not a repo: nothing to say, and no error
-    assert day.scored.entry["code"] == saved  # the result carries the stamp of the code that decided
+
+
+def test_changed_files_and_new_files_are_told_apart(script: ModuleType, tmp_path: Path) -> None:
+    def git(*args: str) -> int:
+        return subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=test", "-c", "user.email=test@example.com",
+                               "-c", "commit.gpgsign=false", *args], capture_output=True, check=False).returncode
+
+    if shutil.which("git") is None or git("init", "-q") != 0:
+        pytest.skip("no git here")
+    for name, text in (("services/a.py", "A = 1\n"), ("scripts/sensor_replay.py", "B = 1\n"), ("notes.txt", "x\n")):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    if git("add", "-A") != 0 or git("commit", "-q", "--no-verify", "-m", "first") != 0:
+        pytest.skip("git can't commit here")
+    clean = script.code_version(tmp_path)
+    assert clean["changed_files"] == [] == clean["untracked_files"] and len(clean["commit"]) == 40
+    script.check_code(clean)  # a clean checkout may decide
+    (tmp_path / "services" / "a.py").write_text("A = 2\n", encoding="utf-8")
+    (tmp_path / "services" / "new.py").write_text("C = 1\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("y\n", encoding="utf-8")  # not a deciding file: it changes nothing here
+    now = script.code_version(tmp_path)
+    assert now["changed_files"] == ["services/a.py"] and now["untracked_files"] == ["services/new.py"]
+    assert now["commit"] == clean["commit"]
+    with pytest.raises(script.SensorReplayError, match="differs from its commit in 1 file "):
+        script.check_code(now)
+    (tmp_path / "services" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    script.check_code(script.code_version(tmp_path))  # a new file alone is noted, not refused
+
+
+def body_of(answers: dict[str, Any]) -> dict[str, Any]:
+    """What sensors/replay.py handed the script, before the script stamped and sealed it."""
+    return {k: v for k, v in answers.items()
+            if k not in ("sha256", "code", "trials_not_finished_when_decided", "c1_scored_when_decided")}
+
+
+def test_it_refuses_to_decide_with_code_that_is_not_committed(day: Day, script: ModuleType, tmp_path: Path,
+                                                              monkeypatch: pytest.MonkeyPatch,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    def never(*_: Any, **__: Any) -> None:
+        raise AssertionError("an answer was decided by code that can't be named")
+
+    monkeypatch.setattr(script.sr, "replay", never)
+    other = tmp_path / "answers.json"
+    dirty = {**STAMP, "changed_files": ["services/coach/rules_fix.py", "scripts/sensor_replay.py"]}
+    with pytest.raises(script.SensorReplayError, match="differs from its commit in 2 files .services/coach/rules_fix"):
+        script.run(day.paths, trials_over=True, answers_path=other, code=lambda: dirty, out=quiet)
+    for unknown in (None, {**STAMP, "changed_files": None}):
+        with pytest.raises(script.SensorReplayError, match="git can't say which commit"):
+            script.run(day.paths, trials_over=True, answers_path=other, code=lambda: unknown, out=quiet)
+    # the command asks the checkout itself, and a refusal writes nothing
+    monkeypatch.setattr(script, "code_version", lambda: dirty)
+    results = tmp_path / "results.json"
+    assert script.main(["--trials-over", "--answers", str(other), "--results", str(results)], paths=day.paths) == 1
+    err = capsys.readouterr().err
+    assert "differs from its commit" in err and "Nothing was decided" in err
+    assert not other.exists() and not results.exists()
+
+
+def test_new_files_or_a_dry_run_do_not_stop_it(day: Day, script: ModuleType, tmp_path: Path,
+                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(script.sr, "replay", lambda *_, **__: body_of(day.answers))
+    loose = {**STAMP, "untracked_files": ["services/notes.py"]}
+    got = script.run(day.paths, trials_over=True, answers_path=tmp_path / "a.json", code=lambda: loose, out=quiet)
+    assert got.decided_now is True and got.entry["code"] == loose
+    said: list[str] = []
+    script.report(got.entry, said.append)
+    assert "1 file(s) git doesn't track" in "\n".join(said)
+    # a dry run decides nothing that counts, so it may run on code in progress; the stamp still says what it ran on
+    dry = replace(day.paths, dry_run=True)
+    dirty = {**STAMP, "changed_files": ["services/coach/rules_fix.py"]}
+    got = script.run(dry, trials_over=True, answers_path=tmp_path / "dry.json", code=lambda: dirty, out=quiet)
+    assert got.decided_now is True and got.entry["dry_run"] is True and got.entry["code"] == dirty
+    got = script.run(dry, trials_over=True, answers_path=tmp_path / "none.json", code=lambda: None, out=quiet)
+    assert got.entry["code"] is None and got.entry["code_committed_before_first_trial"] is None
+
+
+def test_the_result_says_whether_the_code_was_committed_before_the_trials(day: Day, script: ModuleType) -> None:
+    first = "2026-12-09T10:00:01.500+00:00"
+    assert script.committed_before(STAMP, first) is True
+    assert script.committed_before({**STAMP, "committed_at": "2026-12-09T19:00:00+00:00"}, first) is False
+    assert script.committed_before({**STAMP, "committed_at": "2026-12-09T11:30:00+01:00"}, first) is False  # 10:30 UTC
+    for unknown in (None, {}, {**STAMP, "committed_at": None}, {**STAMP, "committed_at": "yesterday"}):
+        assert script.committed_before(unknown, first) is None
+    assert script.committed_before(STAMP, None) is None
+    assert script.committed_before(STAMP, "2026-12-09T10:00:01") is None  # no time zone: the two can't be compared
+    assert day.scored.entry["code_committed_before_first_trial"] is True
+
+
+def test_the_answers_say_when_the_trials_were_scored_first(day: Day, script: ModuleType, tmp_path: Path,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    results = tmp_path / "results.json"
+    c1_script_writes(day, script, results)  # scripts/trial_report.py ran first, so a script has read the order
+    monkeypatch.setattr(script.sr, "replay", lambda *_, **__: body_of(day.answers))
+    said: list[str] = []
+    got = script.run(day.paths, trials_over=True, answers_path=tmp_path / "late.json", results=results, code=stamp,
+                     out=said.append)
+    assert got.decided_now is True and got.entry["c1_scored_when_decided"] is True
+    assert sr.load_answers(tmp_path / "late.json", SESSION)["c1_scored_when_decided"] is True
+    script.report(got.entry, said.append)
+    assert "had already scored this session when the answers were decided" in "\n".join(said)
+    # another session's c1 is not this day's score; and with no results file named, nothing is said either way
+    other = json.loads(results.read_text(encoding="utf-8"))
+    other["c1"]["session"] = "2026-12-02-trial"
+    results.write_text(json.dumps(other), encoding="utf-8")
+    got = script.run(day.paths, trials_over=True, answers_path=tmp_path / "other.json", results=results, code=stamp,
+                     out=quiet)
+    assert got.entry["c1_scored_when_decided"] is False
+    got = script.run(day.paths, trials_over=True, answers_path=tmp_path / "unknown.json", code=stamp, out=quiet)
+    assert got.entry["c1_scored_when_decided"] is None
+
+
+def test_a_trial_played_after_the_answers_were_saved_stops_the_score(day: Day, script: ModuleType, tmp_path: Path,
+                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    """Answers saved early with --trials-over hold no answer for a trial played afterwards, and none is added."""
+    early, gone = day.answers, PLAYED[-1]
+    for block in early["worlds"].values():
+        del block["trials"][gone]
+    early["trials_decided"] = PLAYED[:-1]
+    early["trials_without_baseline"] = sorted([*NOT_PLAYED, gone])
+    path = sr.save_answers(tmp_path / "early" / "answers.json", early)  # sealed: a true record of an earlier run
+    with pytest.raises(script.SensorReplayError, match=f"{gone} got its baseline balls after the answers were saved"):
+        script.run(day.paths, trials_over=True, answers_path=path, out=quiet)
+    results = tmp_path / "results.json"
+    c1_script_writes(day, script, results)
+    before = results.read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert script.main(["--trials-over", "--answers", str(path), "--results", str(results)], paths=day.paths) == 1
+    assert "nothing is scored or written" in capsys.readouterr().err
+    assert results.read_text(encoding="utf-8") == before
+
+
+def test_answers_kept_somewhere_else_are_scored_but_never_written(day: Day, script: ModuleType, tmp_path: Path,
+                                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    results = tmp_path / "results.json"
+    c1_script_writes(day, script, results)  # c1 is there and matches, so only --answers stands in the way
+    before = results.read_text(encoding="utf-8")
+    copy = sr.save_answers(tmp_path / "copy" / "answers.json", day.answers)
+    svg = tmp_path / "ladder.svg"
+    capsys.readouterr()
+    assert script.main(["--trials-over", "--answers", str(copy), "--results", str(results), "--svg", str(svg)],
+                       paths=day.paths) == 0
+    out = capsys.readouterr().out
+    assert "results.json not touched: --answers scores a copy" in out and day.scored.entry["result"] in out
+    assert results.read_text(encoding="utf-8") == before and not svg.exists()
+
+
+# ---- no hidden number reaches an answer -------------------------------------------------------------------
+
+def scrambled(rows: list[dict[str, Any]], columns: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Copies of the rows with every number in `columns` swapped for another number."""
+    out = []
+    for i, row in enumerate(rows):
+        new = dict(row)
+        for c in columns:
+            v = row.get(c)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                new[c] = round(-1.7 * float(v) + 3.1 * ((i * 7919) % 13) + 5.0, 6)
+        out.append(new)
+    return out
+
+
+@pytest.mark.parametrize(("group", "blind"), [(WATCH, ("ball", "camera")), (BODY, ("ball", "watch"))],
+                         ids=["the watch's numbers", "the skeleton's numbers"])
+def test_a_hidden_sensors_numbers_cannot_reach_a_worlds_answer(day: Day, tmp_path: Path, group: tuple[str, ...],
+                                                               blind: tuple[str, ...]) -> None:
+    """Every number of one sensor is swapped for another number, in the trial's table and in the training days'.
+    The worlds that hide that sensor must answer the same to the letter. The all-three world sees the change."""
+    table = load_table(SESSION, sessions_dir=day.paths.sessions_dir)
+    frozen = load_baseline(table.player, day.paths.baselines_dir)
+    tables = {**sr.training_tables(frozen, day.paths.sessions_dir, table.player), SESSION: table.rows}
+    changed = {session: scrambled(rows, group) for session, rows in tables.items()}
+    assert all(changed[s] != tables[s] for s in tables)
+    sessions = tmp_path / "sessions"
+    shutil.copytree(day.paths.sessions_dir, sessions)  # everything else in the folders stays as it was
+    sr.write_sessions(sessions, changed, sr.WORLDS[-1])
+    again = sr.replay(replace(day.paths, sessions_dir=sessions), SESSION, clock=Clock())
+    first = day.answers["worlds"]
+    for world in blind:
+        assert again["worlds"][world]["trials"] == first[world]["trials"], world
+    assert again["worlds"]["both"]["trials"] != first["both"]["trials"]  # so the swap was one the code could see
+    assert again["trials_decided"] == PLAYED
