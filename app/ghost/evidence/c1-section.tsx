@@ -1,14 +1,15 @@
 // C1, the headline: before the trials, "not measured yet" with the bars fixed in advance; after them, named
 // the fault (right of n against chance, Wilson 95%), the numbers reported beside it, the scatter and every
-// trial. Every number is c1's in results.json, shown as written, with its key underneath.
+// trial. Every number is c1's in results.json, shown as written, with its key underneath. Laid out as read-outs:
+// the result and the bars visible, the long wording (the test, why the bars came first, the table for fewer
+// trials, every trial's row) behind disclosures.
 
 import type { ReactNode } from "react";
 import { Check, Link2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LabelTag } from "../agent-values";
 import { GHOST_COLOUR, YOU_COLOUR } from "../colours";
 import { look } from "../look";
-import { Chip, Figure, MockChip, PathTag, Prose, ScriptLink, StatusChip, written } from "./bits";
+import { Disclosure, Figure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Pips, Prose, Raw, Rows, SectionHead, StatusChip, Tag, WrittenBy, written } from "./bits";
 import { when } from "./claim-card";
 import {
   bullet,
@@ -34,36 +35,39 @@ type Linked = (p: string) => boolean;
 
 const RULE_FILES = ["scripts/trial_report.py", "services/coach/trial_score.py", "services/coach/trial_design.py", "docs/showcase/CLAIMS.md"];
 
+/** The most pips a row draws; a bigger count is written in words only. */
+const PIP_MAX = 60;
+
 export function C1Section({ slot, doc, mock, linked }: { slot: Slot<C1>; doc: ClaimDoc | undefined; mock: boolean; linked: Linked }) {
   const c1 = slot.state === "ok" ? slot.value : null;
   const status = slot.state === "invalid" ? "invalid" : (c1?.entry.status ?? "not-measured");
   return (
-    <section aria-labelledby="c1-heading" className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className={cn(look.label, "text-muted-foreground")}>Claim C1 · the headline</p>
-          <h2 id="c1-heading" className="ghost-swing-display text-[26px] leading-tight tracking-[-0.5px] sm:text-[32px]">
-            {doc?.title ?? "The ghost was right"}
-          </h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StatusChip status={status} />
-          {c1?.entry.label && <Chip>{c1.entry.label}</Chip>}
-          {mock && <MockChip />}
-        </div>
-      </header>
+    <section aria-labelledby="c1-heading" className="flex flex-col gap-8 border-t border-(--line-strong) pt-6">
+      <SectionHead
+        id="c1-heading"
+        eyebrow="Claim C1 · the headline"
+        title={doc?.title ?? "The ghost was right"}
+        tags={
+          <>
+            <StatusChip status={status} />
+            {c1?.entry.label && <Tag>{c1.entry.label}</Tag>}
+            {mock && <MockChip />}
+          </>
+        }
+        checked="Checked: does the coach name the fault injected into the swing, in blind trials on court, against bars fixed before any trial?"
+      />
 
       {slot.state === "invalid" ? (
-        <div role="alert" className={cn(look.card, look.pad, "flex flex-col gap-2 border-destructive/50 text-sm")}>
+        <div role="alert" className="flex flex-col gap-2 border border-destructive/50 p-4 text-sm leading-relaxed">
           <p>
             <code className="font-mono">c1</code> is in results.json but not in the shape{" "}
             <code className="font-mono">scripts/trial_report.py</code> writes, so none of it is shown: {slot.reason}.
           </p>
-          <RawC1 value={slot.raw} />
+          <Raw path="c1" value={slot.raw} />
         </div>
       ) : c1 === null ? (
-        <div className={cn(look.card, look.pad, "flex flex-col gap-2 border-dashed")}>
-          <p className="ghost-swing-display text-[28px] leading-tight">Not measured yet</p>
+        <div className="flex flex-col gap-3">
+          <NotYet />
           <p className="text-sm text-muted-foreground">
             <code className="font-mono">scripts/trial_report.py</code> hasn&apos;t written <code className="font-mono">c1</code> to results.json.
           </p>
@@ -76,58 +80,41 @@ export function C1Section({ slot, doc, mock, linked }: { slot: Slot<C1>; doc: Cl
       )}
 
       {c1 && c1.warnings.length > 0 && (
-        <div className="rounded-2xl border border-dashed px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-          <p className="font-semibold text-foreground">Left out of this page, because results.json doesn&apos;t have them in the shape it reads:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {c1.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
+        <Note tone="error" className="text-xs">
+          <span className="font-medium text-foreground">Left out of this page, because results.json doesn&apos;t have them in the shape it reads:</span>
+          {c1.warnings.map((w) => (
+            <span key={w} className="mt-1 block">
+              – {w}
+            </span>
+          ))}
+        </Note>
       )}
 
-      <footer className="flex flex-col gap-1">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>Written by</span>
-          {RULE_FILES.map((p) => (
-            <ScriptLink key={p} path={p} linked={linked(p)} />
-          ))}
-        </p>
-        {c1 && <RawC1 value={c1.entry.raw} />}
+      <footer className="flex flex-col gap-2 border-t pt-3">
+        <WrittenBy paths={RULE_FILES} linked={linked} />
+        {c1 && <Raw path="c1" value={c1.entry.raw} className="border-t-0" />}
       </footer>
     </section>
   );
 }
 
-function RawC1({ value }: { value: unknown }) {
-  return (
-    <details className="text-xs">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md text-muted-foreground select-none hover:text-foreground">
-        Raw entry: <code className="ml-1 font-mono">c1</code>
-      </summary>
-      <pre className="mt-1 max-h-96 overflow-auto rounded-xl border bg-(--media) p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
-        {JSON.stringify(value, null, 1)}
-      </pre>
-    </details>
-  );
-}
-
+/** CLAIMS.md's own words for the test and the main result, behind a disclosure. */
 function TheTest({ doc }: { doc: ClaimDoc | undefined }) {
   const test = bullet(doc, "The test");
   const main = bullet(doc, "Main result");
   if (!test && !main) return null;
   return (
-    <div className="flex flex-col gap-2 text-sm leading-relaxed">
+    <Disclosure summary="The test, as CLAIMS.md words it">
       {test && (
-        <p>
-          <span className="font-semibold">The test. </span>
+        <p className="max-w-[72ch] text-pretty">
+          <span className="text-foreground">The test. </span>
           <Prose text={test.text} />
         </p>
       )}
       {main && (
-        <div>
-          <p>
-            <span className="font-semibold">Main result. </span>
+        <div className="max-w-[72ch]">
+          <p className="text-pretty">
+            <span className="text-foreground">Main result. </span>
             <Prose text={main.text} />
           </p>
           {main.subs.length > 0 && (
@@ -144,24 +131,25 @@ function TheTest({ doc }: { doc: ClaimDoc | undefined }) {
       <p className="text-[11px] text-muted-foreground">
         Quoted from <code className="font-mono">docs/showcase/CLAIMS.md</code>.
       </p>
-    </div>
+    </Disclosure>
   );
 }
 
 // ---- before the trials ------------------------------------------------------------------------------
 
-function BarCard({ title, note, bar, path }: { title: string; note: string; bar: TargetBar; path: string }) {
+/** One bar fixed before the trials: its name, the bar as a big thin numeral, and what chance does against it. */
+function BarRow({ title, note, bar, path }: { title: string; note: string; bar: TargetBar; path: string }) {
   return (
-    <div className="flex flex-col gap-2 rounded-2xl border bg-(--media) p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="ghost-swing-title text-[15px]">{title}</p>
-        <p className="text-xs text-muted-foreground">{note}</p>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-6 gap-y-2 border-t py-5">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-[17px] leading-snug text-foreground">{title}</p>
+        <p className={cn(look.label, "text-muted-foreground")}>{note}</p>
       </div>
-      <p className="ghost-swing-display text-[34px] leading-none tracking-[-0.5px]">
-        {bar.bar === null ? "no bar" : bar.bar}
-        <span className="ml-2 text-base font-semibold text-muted-foreground">of {bar.of} fault trials</span>
+      <p className="flex flex-col items-end gap-1 text-right">
+        <span className="ghost-display text-[52px] leading-none tabular-nums sm:text-[60px]">{bar.bar === null ? "no bar" : bar.bar}</span>
+        <span className="font-mono text-[12px] tracking-[0.04em] whitespace-nowrap text-(--soft)">of {bar.of} fault trials</span>
       </p>
-      <p className="text-sm leading-relaxed text-muted-foreground">
+      <p className="col-span-full max-w-[60ch] text-sm leading-relaxed text-pretty text-muted-foreground">
         Chance alone gets each one right {chanceWords(bar.chance)}
         {bar.p_value_at_bar !== null && bar.bar !== null && (
           <>
@@ -171,7 +159,7 @@ function BarCard({ title, note, bar, path }: { title: string; note: string; bar:
         )}
         .
       </p>
-      <PathTag path={`${path}.bar, .of, .chance, .p_value_at_bar`} />
+      <PathTag className="col-span-full" path={`${path}.bar, .of, .chance, .p_value_at_bar`} />
     </div>
   );
 }
@@ -180,58 +168,54 @@ function NotMeasured({ c1, doc }: { c1: C1; doc: ClaimDoc | undefined }) {
   const day = dayIn(bullet(doc, "The test")?.text);
   const t = c1.target;
   return (
-    <div className="flex flex-col gap-4">
-      <div className={cn(look.card, look.pad, "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]")}>
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <p className={cn(look.label, "text-muted-foreground")}>Result</p>
-            <p className="ghost-swing-display text-[36px] leading-none tracking-[-1px] sm:text-[48px]">Not measured yet</p>
-            {c1.entry.why && <p className="text-sm leading-relaxed text-muted-foreground first-letter:uppercase">{c1.entry.why}.</p>}
+    <div className="flex flex-col gap-8">
+      <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <GroupLabel>Result</GroupLabel>
+            <NotYet />
+            {c1.entry.why && <p className="max-w-[56ch] text-sm leading-relaxed text-pretty text-muted-foreground first-letter:uppercase">{c1.entry.why}.</p>}
             <PathTag path="c1.result, c1.why" />
           </div>
-          <dl className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-3">
-            <div className="flex flex-col gap-1">
-              <dt className="text-xs text-muted-foreground">Blind trials on court</dt>
-              <dd className="text-lg font-semibold">{day ?? "See CLAIMS.md"}</dd>
-              <dd className="text-[11px] text-muted-foreground">from CLAIMS.md (C1)</dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-xs text-muted-foreground">Trials planned</dt>
-              <dd className={cn(look.value, "text-lg font-semibold")}>{c1.trials_planned}</dd>
-              <dd><PathTag path="c1.trials_planned" /></dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-xs text-muted-foreground">Trials played</dt>
-              <dd className={cn(look.value, "text-lg font-semibold")}>{c1.trials_played}</dd>
-              <dd><PathTag path="c1.trials_played" /></dd>
-            </div>
-          </dl>
-          <TheTest doc={doc} />
+          <Rows>
+            <Figure label="Blind trials on court" value={day ?? "See CLAIMS.md"} path="from CLAIMS.md (C1)" />
+            <Figure label="Trials planned" value={c1.trials_planned} path="c1.trials_planned" />
+            <Figure
+              label="Trials played"
+              value={c1.trials_played}
+              path="c1.trials_played"
+              detail={c1.trials_planned <= PIP_MAX ? <Pips lit={0} dim={Math.max(0, c1.trials_planned - c1.trials_played)} className="pt-1" /> : undefined}
+            />
+          </Rows>
         </div>
 
-        <div className="flex flex-col gap-3">
-          <p className={cn(look.label, "text-muted-foreground")}>The bars, fixed before any trial</p>
+        <div className="flex min-w-0 flex-col gap-3">
+          <GroupLabel>The bars, fixed before any trial</GroupLabel>
           {t ? (
             <>
-              <BarCard title="Named the injected fault" note="the main result" bar={t.named_fault} path="c1.target.named_fault" />
-              <BarCard title="Miss shrank" note="reported beside it, never instead" bar={t.miss_shrank} path="c1.target.miss_shrank" />
-              <div className="flex flex-col gap-1 text-sm leading-relaxed">
-                <p className="font-semibold">Why they were fixed first</p>
-                <p className="text-muted-foreground">
-                  A bar picked after the trials could be set just under whatever score came out. These were written down
-                  first ({typeof c1.entry.raw.rules === "string" ? c1.entry.raw.rules : "docs/showcase/CLAIMS.md"}), so a miss
-                  has to be reported as a miss.
+              <div className="flex flex-col [&>*:last-child]:border-b">
+                <BarRow title="Named the injected fault" note="the main result" bar={t.named_fault} path="c1.target.named_fault" />
+                <BarRow title="Miss shrank" note="reported beside it, never instead" bar={t.miss_shrank} path="c1.target.miss_shrank" />
+              </div>
+              <Disclosure summary="Why they were fixed first" className="border-t-0">
+                <p className="max-w-[68ch] text-pretty">
+                  A bar picked after the trials could be set just under whatever score came out. These were written down first (
+                  {typeof c1.entry.raw.rules === "string" ? c1.entry.raw.rules : "docs/showcase/CLAIMS.md"}), so a miss has to be reported as a
+                  miss.
                   {t.rule && <> The rule: {t.rule}.</>}
                 </p>
                 <PathTag path="c1.rules, c1.target.rule" />
-              </div>
+              </Disclosure>
             </>
           ) : (
             <p className="text-sm text-muted-foreground">c1 has no targets yet (c1.target).</p>
           )}
         </div>
       </div>
-      {t && <FewerTrials target={t} />}
+      <div className="flex flex-col [&>*:last-child]:border-b">
+        <TheTest doc={doc} />
+        {t && <FewerTrials target={t} />}
+      </div>
     </div>
   );
 }
@@ -242,82 +226,80 @@ function FewerTrials({ target }: { target: NonNullable<C1["target"]> }) {
   const ns = [...new Set([...named.keys(), ...shrank.keys()])].filter((n) => named.get(n) != null || shrank.get(n) != null).sort((a, b) => a - b);
   if (ns.length === 0) return null;
   return (
-    <details className={cn(look.card, "group")}>
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-[20px] px-4 py-3 text-sm select-none hover:bg-(--media) sm:px-6 [&::-webkit-details-marker]:hidden">
-        <span aria-hidden className="text-muted-foreground group-open:rotate-90 motion-safe:transition-transform">›</span>
-        If fewer trials are played: the bar for each number of fault trials
-      </summary>
-      <div className="px-4 pb-4 sm:px-6">
-        <div role="region" aria-label="Bars by fault trials played" tabIndex={0} className="overflow-x-auto rounded-xl border">
-          <table className="w-full min-w-[560px] text-sm tabular-nums">
-            <caption className="sr-only">The fewest right answers chance reaches less than 5% of the time, for each number of fault trials played</caption>
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th scope="row" className="sticky left-0 bg-(--panel) px-3 py-2 font-medium">Fault trials played</th>
+    <Disclosure summary="If fewer trials are played: the bar for each number of fault trials">
+      <div role="region" aria-label="Bars by fault trials played" tabIndex={0} className="overflow-x-auto border-y">
+        <table className="w-full min-w-[560px] font-mono text-[12.5px] tabular-nums">
+          <caption className="sr-only">The fewest right answers chance reaches less than 5% of the time, for each number of fault trials played</caption>
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
+              <th scope="row" className={cn(look.label, "sticky left-0 bg-(--panel) px-3 py-2.5 font-normal")}>Fault trials played</th>
+              {ns.map((n) => (
+                <th key={n} scope="col" className="px-2 py-2.5 text-center font-normal">{n}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["Named the fault", named],
+              ["Miss shrank", shrank],
+            ].map(([name, map]) => (
+              <tr key={name as string} className="border-b last:border-b-0">
+                <th scope="row" className="sticky left-0 bg-(--panel) px-3 py-2.5 text-left font-sans text-[13px] font-normal whitespace-nowrap text-foreground">{name as string}</th>
                 {ns.map((n) => (
-                  <th key={n} scope="col" className="px-2 py-2 text-center font-medium">{n}</th>
+                  <td key={n} className="px-2 py-2.5 text-center text-foreground">{(map as Map<number, number | null>).get(n) ?? "–"}</td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {[
-                ["Named the fault", named],
-                ["Miss shrank", shrank],
-              ].map(([name, map]) => (
-                <tr key={name as string} className="border-b last:border-b-0">
-                  <th scope="row" className="sticky left-0 bg-(--panel) px-3 py-2 text-left font-medium whitespace-nowrap">{name as string}</th>
-                  {ns.map((n) => (
-                    <td key={n} className="px-2 py-2 text-center">{(map as Map<number, number | null>).get(n) ?? "–"}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          “–”: no count is rare enough for that many trials.
-        </p>
-        <PathTag path="c1.target.bars_by_fault_trials_played" className="mt-1" />
+            ))}
+          </tbody>
+        </table>
       </div>
-    </details>
+      <p className="text-xs text-muted-foreground">“–”: no count is rare enough for that many trials.</p>
+      <PathTag path="c1.target.bars_by_fault_trials_played" />
+    </Disclosure>
   );
 }
 
 // ---- after the trials -------------------------------------------------------------------------------
 
-/** 0 to 100% with chance, the bar, the result and its Wilson interval. Positions only; every label is the file's. */
-function IntervalStrip({ count }: { count: Count }) {
+/**
+ * 0 to 100% as an instrument scale: hairline axis and ticks, chance as a thin tick, the bar as a white tick, the
+ * Wilson 95% interval as a grey line and the result as a ring. Positions only; every label is the file's, and the
+ * line under it says the same in words.
+ */
+export function IntervalStrip({ count }: { count: Count }) {
   const pos = (share: number) => `${Math.min(100, Math.max(0, share * 100))}%`;
   const at = count.of > 0 ? count.right / count.of : 0;
   const bar = count.bar !== null && count.of > 0 ? count.bar / count.of : null;
   return (
-    <div className="flex flex-col gap-2" aria-hidden>
-      <div className="relative mx-2 mt-7 mb-9 h-2 rounded-full bg-(--media)">
-        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
-          <span key={t} className="absolute top-3 -translate-x-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ left: pos(t) }}>
+    <div className="relative mx-2 mt-12 mb-8 h-4" aria-hidden>
+      <span className="absolute inset-x-0 top-1/2 h-px bg-(--line-strong)" />
+      {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+        <span key={t} className="absolute top-1/2 h-1.5 w-px bg-(--line-strong)" style={{ left: pos(t) }}>
+          <span className="absolute top-3 left-0 -translate-x-1/2 font-mono text-[10px] tracking-[0.04em] text-muted-foreground tabular-nums">
             {Math.round(t * 100)}%
           </span>
-        ))}
-        {count.wilson_95 && (
-          <span
-            className="absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-foreground/35"
-            style={{ left: pos(count.wilson_95[0]), width: `${(count.wilson_95[1] - count.wilson_95[0]) * 100}%` }}
-          />
-        )}
-        <span className="absolute -top-2 h-6 w-px bg-muted-foreground" style={{ left: pos(count.chance) }} />
-        <span className="absolute -top-7 -translate-x-1/2 text-[11px] whitespace-nowrap text-muted-foreground" style={{ left: pos(count.chance) }}>
-          chance
         </span>
-        {bar !== null && (
-          <>
-            <span className="absolute -top-2 h-6 w-0.5 bg-primary" style={{ left: pos(bar) }} />
-            <span className="absolute top-7 -translate-x-1/2 text-[11px] whitespace-nowrap text-primary" style={{ left: pos(bar) }}>
-              bar {count.bar}
-            </span>
-          </>
-        )}
-        <span className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-(--panel) bg-foreground" style={{ left: pos(at) }} />
-      </div>
+      ))}
+      {count.wilson_95 && (
+        <span
+          className="absolute top-1/2 h-[3px] -translate-y-1/2 bg-foreground/40"
+          style={{ left: pos(count.wilson_95[0]), width: `${(count.wilson_95[1] - count.wilson_95[0]) * 100}%` }}
+        />
+      )}
+      <span className="absolute -top-1 h-6 w-px bg-muted-foreground" style={{ left: pos(count.chance) }} />
+      <span className="absolute -top-6 -translate-x-1/2 font-mono text-[10.5px] tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase" style={{ left: pos(count.chance) }}>
+        chance
+      </span>
+      {bar !== null && (
+        <>
+          {/* the bar's label sits a row above chance's, so the two never meet and neither covers a tick */}
+          <span className="absolute -top-6 h-[44px] w-px bg-foreground" style={{ left: pos(bar) }} />
+          <span className="absolute -top-11 -translate-x-1/2 font-mono text-[10.5px] tracking-[0.06em] whitespace-nowrap text-foreground uppercase" style={{ left: pos(bar) }}>
+            bar {count.bar}
+          </span>
+        </>
+      )}
+      <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-(--panel)" style={{ left: pos(at) }} />
     </div>
   );
 }
@@ -337,26 +319,30 @@ function countLine(c: Count): ReactNode {
   );
 }
 
+/** A cell of a ruled grid (the grid draws the left and top hairlines, each cell its right and bottom). */
+const CELL = "flex min-w-0 flex-col gap-3 border-r border-b p-5 sm:p-6";
+
 function CountTile({ title, note, count, path, extra }: { title: string; note: string; count: Count | null; path: string; extra?: ReactNode }) {
   return (
-    <div className={cn(look.card, "flex min-w-0 flex-col gap-2 p-4")}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="ghost-swing-title text-[15px] leading-snug">{title}</p>
+    <div className={CELL}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-[15px] leading-snug text-foreground">{title}</p>
         {count?.met !== null && count?.met !== undefined && <StatusChip status={count.met ? "met" : "missed"} />}
       </div>
       {count ? (
         <>
-          <p className="ghost-swing-display text-[30px] leading-none">
-            {count.right}
-            <span className="ml-1.5 text-sm font-semibold text-muted-foreground">of {count.of}</span>
+          <p className="flex flex-wrap items-baseline gap-x-2.5">
+            <span className="ghost-display text-[48px] leading-none tabular-nums">{count.right}</span>
+            <span className="font-mono text-[12px] tracking-[0.04em] text-(--soft)">of {count.of}</span>
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">{countLine(count)}</p>
+          {count.of <= PIP_MAX && <Pips lit={count.right} hollow={count.of - count.right} />}
+          <p className="font-mono text-[11px] leading-relaxed tracking-[0.02em] text-muted-foreground">{countLine(count)}</p>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">Not in results.json yet.</p>
       )}
       {extra}
-      <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>
+      <p className="text-xs leading-relaxed text-pretty text-muted-foreground">{note}</p>
       <PathTag path={path} className="mt-auto" />
     </div>
   );
@@ -365,8 +351,8 @@ function CountTile({ title, note, count, path, extra }: { title: string; note: s
 function Cm({ value, label }: { value: number; label: "MEASURED" | "PREDICTED" | "MOCK" }) {
   const colour = label === "MEASURED" ? YOU_COLOUR : label === "PREDICTED" ? GHOST_COLOUR : undefined;
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={cn(look.value, "font-semibold", !colour && "text-muted-foreground")} style={colour ? { color: colour } : undefined}>
+    <span className="inline-flex items-baseline gap-2">
+      <span className={cn(look.value, !colour && "text-muted-foreground")} style={colour ? { color: colour } : undefined}>
         {signed(value)} cm
       </span>
       <LabelTag label={label} />
@@ -376,20 +362,21 @@ function Cm({ value, label }: { value: number; label: "MEASURED" | "PREDICTED" |
 
 function ErrorTile({ error, mock }: { error: C1Error | null; mock: boolean }) {
   return (
-    <div className={cn(look.card, "flex min-w-0 flex-col gap-2 p-4")}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="ghost-swing-title text-[15px] leading-snug">Prediction error</p>
-        {error && <Chip className={error.claimed ? "border-primary/60 text-primary" : "text-muted-foreground"}>{error.claimed ? "Claimed" : "Not claimed"}</Chip>}
+    <div className={CELL}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-[15px] leading-snug text-foreground">Prediction error</p>
+        {error && <Tag tone={error.claimed ? "plain" : "muted"}>{error.claimed ? "Claimed" : "Not claimed"}</Tag>}
       </div>
       {error && error.agent_mae_paired !== null ? (
         <>
-          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className={cn(look.value, "ghost-swing-display text-[30px] leading-none")} style={mock ? undefined : { color: GHOST_COLOUR }}>
-              {error.agent_mae_paired} cm
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <span className="ghost-display text-[48px] leading-none tabular-nums" style={mock ? undefined : { color: GHOST_COLOUR }}>
+              {error.agent_mae_paired}
             </span>
+            <span className="font-mono text-[12px] tracking-[0.04em] text-(--soft)">cm</span>
             <LabelTag label={mock ? "MOCK" : "PREDICTED"} />
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
             Mean absolute error of the predicted change in miss, over {error.paired_trials} trials. The naive guess (“{error.naive ?? "the miss returns to the usual average"}”) was off by{" "}
             <span className={cn(look.value, "text-foreground")}>{error.naive_mae_paired ?? "–"} cm</span> on the same trials
             {error.agent_closer_in !== null && <>; the prediction was closer in {error.agent_closer_in}</>}.
@@ -404,7 +391,7 @@ function ErrorTile({ error, mock }: { error: C1Error | null; mock: boolean }) {
       ) : (
         <p className="text-sm text-muted-foreground">No trial has both a prediction and a retest yet.</p>
       )}
-      <p className="text-xs leading-relaxed text-muted-foreground">Claimed only when it beats the naive guess, which was written down before each retest.</p>
+      <p className="text-xs leading-relaxed text-pretty text-muted-foreground">Claimed only when it beats the naive guess, which was written down before each retest.</p>
       <PathTag
         className="mt-auto"
         path={`c1.error.agent_mae_paired, .naive_mae_paired, .paired_trials, .claimed${error?.bootstrap_key ? `, .${error.bootstrap_key}` : ""}`}
@@ -454,35 +441,36 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
   const modelRanges = !retestRanges && c1.trials.some((t) => t.predicted_gain_low_cm !== null);
   const chainOk = c1.chain?.verified === true;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-10">
       {nf && (
-        <div className={cn(look.card, look.pad, "grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
-          <div className="flex flex-col gap-3">
-            <p className={cn(look.label, "text-muted-foreground")}>Named the injected fault · the main result</p>
-            <p className="ghost-swing-display flex flex-wrap items-baseline gap-x-3 leading-none">
-              <span className="text-[64px] tracking-[-2px] sm:text-[80px]">{nf.right}</span>
-              <span className="text-xl text-muted-foreground sm:text-2xl">of {nf.of} fault trials</span>
+        <div className="grid items-start gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <GroupLabel>Named the injected fault · the main result</GroupLabel>
+            <p className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+              <span className="ghost-display text-[88px] leading-[0.9] tabular-nums sm:text-[112px]">{nf.right}</span>
+              <span className="font-mono text-[13px] tracking-[0.04em] text-(--soft) sm:text-[14px]">of {nf.of} fault trials</span>
               {mock && <LabelTag label="MOCK" />}
             </p>
-            <p className="text-[15px] leading-relaxed text-pretty first-letter:uppercase">{stripMock(c1.entry.result ?? "")}</p>
+            {nf.of <= PIP_MAX && <Pips lit={nf.right} hollow={nf.of - nf.right} />}
+            <p className="max-w-[60ch] text-[17px] leading-snug text-pretty text-foreground first-letter:uppercase">{stripMock(c1.entry.result ?? "")}</p>
             <PathTag path="c1.named_fault.right, .of · c1.result" />
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-3">
             <IntervalStrip count={nf} />
-            <p className="text-sm leading-relaxed text-muted-foreground">{countLine(nf)}</p>
-            <p className="text-xs leading-relaxed text-muted-foreground">The dot is the result and the grey band its Wilson 95% interval.</p>
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p className="font-mono text-[12px] leading-relaxed tracking-[0.02em] text-(--soft)">{countLine(nf)}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">The ring is the result and the grey line its Wilson 95% interval.</p>
+            <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
               A decline or no answer on a fault trial counts as a miss
               {nf.declines !== null && <> ({nf.declines} declined</>}
               {nf.no_answer !== null && <>, {nf.no_answer} with no answer</>}
               {nf.declines !== null && <>)</>}. {c1.trials_played} of {c1.trials_planned} trials played.
             </p>
             {nf.by_condition.length > 0 && (
-              <dl className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-4">
+              <dl className="grid grid-cols-2 border-t border-l min-[480px]:grid-cols-4">
                 {nf.by_condition.map(([c, v]) => (
-                  <div key={c} className="rounded-xl border bg-(--media) px-3 py-2">
-                    <dt className="text-[11px] text-muted-foreground">{CONDITION_WORDS[c as keyof typeof CONDITION_WORDS] ?? c}</dt>
-                    <dd className={cn(look.value, "text-sm font-semibold")}>{v.right} of {v.of}</dd>
+                  <div key={c} className="flex flex-col gap-1 border-r border-b px-3 py-2.5">
+                    <dt className="text-[11.5px] text-muted-foreground">{CONDITION_WORDS[c as keyof typeof CONDITION_WORDS] ?? c}</dt>
+                    <dd className={cn(look.value, "text-sm text-foreground")}>{v.right} of {v.of}</dd>
                   </div>
                 ))}
               </dl>
@@ -492,7 +480,7 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid border-t border-l sm:grid-cols-2 xl:grid-cols-4">
         <CountTile
           title="Miss shrank"
           note="With the fault kept on the retest, a cue that does nothing shrinks the miss half the time. Reported beside the main result, never instead of it."
@@ -506,14 +494,17 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
           path={`c1.${c1.direction_key ?? "predicted_direction"}`}
         />
         <ErrorTile error={c1.error} mock={mock} />
-        <div className={cn(look.card, "flex min-w-0 flex-col gap-2 p-4")}>
-          <p className="ghost-swing-title text-[15px] leading-snug">Play normally</p>
+        <div className={CELL}>
+          <p className="text-[15px] leading-snug text-foreground">Play normally</p>
           {c1.play_normally ? (
             <>
-              <p className="ghost-swing-display text-[30px] leading-none">
-                {c1.play_normally.declined}
-                <span className="ml-1.5 text-sm font-semibold text-muted-foreground">of {c1.play_normally.of} declined</span>
+              <p className="flex flex-wrap items-baseline gap-x-2.5">
+                <span className="ghost-display text-[48px] leading-none tabular-nums">{c1.play_normally.declined}</span>
+                <span className="font-mono text-[12px] tracking-[0.04em] text-(--soft)">of {c1.play_normally.of} declined</span>
               </p>
+              {c1.play_normally.of <= PIP_MAX && (
+                <Pips lit={c1.play_normally.declined} hollow={c1.play_normally.of - c1.play_normally.declined} />
+              )}
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {c1.play_normally.false_alarms.length === 0 ? (
                   "No false alarms."
@@ -523,7 +514,7 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
                     {c1.play_normally.false_alarms.map((f, i) => (
                       <span key={`${f}-${i}`}>
                         {i > 0 && ", "}
-                        <code className="font-mono">{f}</code>
+                        <code className="font-mono text-(--soft)">{f}</code>
                       </span>
                     ))}
                   </>
@@ -538,11 +529,11 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
         </div>
       </div>
 
-      <div className={cn(look.card, look.pad, "flex flex-col gap-3")}>
-        <div className="flex flex-col gap-1">
-          <h3 className={look.title}>Predicted against measured, trial by trial</h3>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Each dot is one trial with a logged prediction and a retest. A dot on the diagonal means the retest measured exactly what was predicted.
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h3 className="ghost-swing-display text-[24px] leading-tight sm:text-[28px]">Predicted against measured, trial by trial</h3>
+          <p className="max-w-[72ch] text-sm leading-relaxed text-pretty text-muted-foreground">
+            Each mark is one trial with a logged prediction and a retest. A mark on the diagonal means the retest measured exactly what was predicted.
           </p>
         </div>
         {points.length > 0 ? (
@@ -553,23 +544,20 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
             rangePath={retestRanges ? "c1.trials[i].retest_gain_low_cm / _high_cm" : modelRanges ? "c1.trials[i].predicted_gain_low_cm / _high_cm" : null}
           />
         ) : (
-          <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No trial has both a prediction and a measured retest yet.</p>
+          <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No trial has both a prediction and a measured retest yet.</p>
         )}
       </div>
 
-      <div className={cn(look.card, "flex flex-col gap-3 py-4 sm:py-6")}>
-        <div className="flex flex-col gap-1 px-4 sm:px-6">
-          <h3 className={look.title}>Every trial played</h3>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            The secret instruction is shown only now that the trials are scored. A trial gets one answer: its first prediction or decline in the hash-chained log.
-          </p>
-        </div>
-        <div role="region" aria-label="Every trial played" tabIndex={0} className="mx-4 overflow-x-auto rounded-xl border sm:mx-6">
+      <Disclosure summary="Every trial played" className="border-b" bodyClassName="pl-0">
+        <p className="max-w-[72ch] text-pretty">
+          The secret instruction is shown only now that the trials are scored. A trial gets one answer: its first prediction or decline in the hash-chained log.
+        </p>
+        <div role="region" aria-label="Every trial played" tabIndex={0} className="overflow-x-auto border-y">
           <table className="w-full min-w-[980px] text-left text-sm">
             <caption className="sr-only">One row per trial played, from c1.trials in results.json</caption>
-            <thead className="border-b text-xs text-muted-foreground">
+            <thead className="border-b text-muted-foreground">
               <tr className="align-bottom">
-                <th scope="col" className="sticky left-0 z-10 bg-(--panel) px-3 py-2.5 font-medium">Trial</th>
+                <th scope="col" className={cn(look.label, "sticky left-0 z-10 bg-(--panel) px-3 py-2.5 font-normal")}>Trial</th>
                 <Th label="Secret instruction" k="condition" />
                 <Th label="Agent's answer" k="answer, fix" />
                 <Th label="Verdict" k="named_fault" />
@@ -585,17 +573,17 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
                 const r = rangeOf(t);
                 return (
                   <tr key={t.trial} className="border-b align-top last:border-b-0">
-                    <th scope="row" className="sticky left-0 z-10 bg-(--panel) px-3 py-3 font-semibold tabular-nums">{t.trial}</th>
-                    <td className="px-3 py-3 whitespace-nowrap">{CONDITION_WORDS[t.condition]}</td>
+                    <th scope="row" className="sticky left-0 z-10 bg-(--panel) px-3 py-3 font-mono text-[13px] font-normal text-foreground tabular-nums">{t.trial}</th>
+                    <td className="px-3 py-3 whitespace-nowrap text-foreground">{CONDITION_WORDS[t.condition]}</td>
                     <td className="px-3 py-3">
                       {t.answer === "fix" ? (
-                        <code className="font-mono text-[13px]">{t.fix ?? "fix"}</code>
+                        <code className="font-mono text-[12.5px] text-foreground">{t.fix ?? "fix"}</code>
                       ) : (
                         <span className="text-muted-foreground">{t.answer === "decline" ? "Declined" : t.answer === "no answer" ? "No answer" : "Not played"}</span>
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", v.ok === true ? "text-primary" : v.ok === false ? "text-destructive" : "text-muted-foreground")}>
+                      <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", v.ok === true ? "text-foreground" : v.ok === false ? "text-destructive" : "text-muted-foreground")}>
                         {v.ok === true ? <Check aria-hidden className="size-3.5" /> : v.ok === false ? <X aria-hidden className="size-3.5" /> : null}
                         {v.text}
                       </span>
@@ -627,7 +615,7 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
                         <span className="text-muted-foreground">–</span>
                       ) : (
                         <div className="flex flex-col gap-0.5">
-                          <span>{t.compliant ? "Yes" : "No"}</span>
+                          <span className="text-foreground">{t.compliant ? "Yes" : "No"}</span>
                           <span className="text-xs text-muted-foreground">made {t.change_made_share} of the asked change</span>
                         </div>
                       )}
@@ -635,7 +623,7 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
                     <td className="px-3 py-3">
                       {t.decision_hash ? (
                         <div className="flex flex-col gap-0.5">
-                          <code className="font-mono text-[12px]" title={t.decision_hash}>{shortHash(t.decision_hash)}…</code>
+                          <code className="font-mono text-[12px] text-foreground" title={t.decision_hash}>{shortHash(t.decision_hash)}…</code>
                           <span className={cn("inline-flex items-center gap-1 text-xs", chainOk ? "text-foreground" : "text-muted-foreground")}>
                             <Link2 aria-hidden className="size-3.5" />
                             {chainOk ? "chain checked" : "chain not in results.json"}
@@ -652,24 +640,24 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
             </tbody>
           </table>
         </div>
-        <p className="px-4 text-xs leading-relaxed text-muted-foreground sm:px-6">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           + means the miss got smaller. Predicted numbers were logged before the retest; measured ones come from the retest&apos;s 5 balls.
         </p>
-      </div>
+      </Disclosure>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className={cn(look.card, "flex min-w-0 flex-col gap-2 p-4")}>
-          <p className="ghost-swing-title text-[15px]">The prediction log&apos;s chain</p>
+      <div className="grid border-t border-l md:grid-cols-3">
+        <div className={CELL}>
+          <p className="text-[15px] leading-snug text-foreground">The prediction log&apos;s chain</p>
           {c1.chain ? (
             <>
-              <p className="inline-flex items-center gap-1.5 text-sm">
-                {c1.chain.verified ? <Check aria-hidden className="size-4 text-primary" /> : <X aria-hidden className="size-4 text-destructive" />}
+              <p className="inline-flex items-center gap-2 text-sm text-foreground">
+                {c1.chain.verified ? <Check aria-hidden className="size-4" /> : <X aria-hidden className="size-4 text-destructive" />}
                 {c1.chain.verified ? "Every hash and link checked out" : "The chain did not check out"}
                 {c1.chain.lines !== null && <> over {c1.chain.lines} lines</>}
               </p>
               {c1.chain.last_hash && (
                 <p className="text-xs text-muted-foreground">
-                  Last hash <code className="font-mono break-all">{c1.chain.last_hash}</code>
+                  Last hash <code className="font-mono break-all text-(--soft)">{c1.chain.last_hash}</code>
                 </p>
               )}
               {c1.chain.checked_at && <p className="text-xs text-muted-foreground">Checked {when(c1.chain.checked_at)} (London)</p>}
@@ -681,45 +669,51 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
           )}
           <PathTag path="c1.chain" className="mt-auto" />
         </div>
-        <Figure
-          className={cn(look.card, "p-4")}
-          label="Compliant trials only (secondary: picked after the result is known)"
-          value={
-            c1.compliant_only?.miss_shrank ? (
-              <>
-                miss shrank in {c1.compliant_only.miss_shrank.right} of {c1.compliant_only.miss_shrank.of}
-              </>
-            ) : (
-              "–"
-            )
-          }
-          detail={
-            c1.compliant_only ? (
-              <>
-                {c1.compliant_only.trials} fault trials where the retest swing moved toward the ghost.
-                {c1.compliant_only.error?.agent_mae_paired != null && (
-                  <> Prediction error {c1.compliant_only.error.agent_mae_paired} cm against the naive guess&apos;s {c1.compliant_only.error.naive_mae_paired ?? "–"} cm.</>
-                )}
-              </>
-            ) : (
-              "Not in results.json yet."
-            )
-          }
-          path="c1.compliant_only"
-        />
-        <Figure
-          className={cn(look.card, "p-4")}
-          label="Ball speed"
-          value={c1.speed ? (c1.speed.scored ? "Scored" : "Not scored") : "–"}
-          detail={c1.speed?.why ?? undefined}
-          path="c1.speed"
-        />
+        <div className={cn(CELL, "gap-0 py-2 sm:py-3")}>
+          <Figure
+            className="border-t-0"
+            wide
+            label="Compliant trials only (secondary: picked after the result is known)"
+            value={
+              c1.compliant_only?.miss_shrank ? (
+                <>
+                  miss shrank in {c1.compliant_only.miss_shrank.right} of {c1.compliant_only.miss_shrank.of}
+                </>
+              ) : (
+                "–"
+              )
+            }
+            detail={
+              c1.compliant_only ? (
+                <>
+                  {c1.compliant_only.trials} fault trials where the retest swing moved toward the ghost.
+                  {c1.compliant_only.error?.agent_mae_paired != null && (
+                    <> Prediction error {c1.compliant_only.error.agent_mae_paired} cm against the naive guess&apos;s {c1.compliant_only.error.naive_mae_paired ?? "–"} cm.</>
+                  )}
+                </>
+              ) : (
+                "Not in results.json yet."
+              )
+            }
+            path="c1.compliant_only"
+          />
+        </div>
+        <div className={cn(CELL, "gap-0 py-2 sm:py-3")}>
+          <Figure
+            className="border-t-0"
+            wide
+            label="Ball speed"
+            value={c1.speed ? (c1.speed.scored ? "Scored" : "Not scored") : "–"}
+            detail={c1.speed?.why ?? undefined}
+            path="c1.speed"
+          />
+        </div>
       </div>
       {(c1.session || c1.played_from) && (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {c1.session && <>Session <code className="font-mono">{c1.session}</code>. </>}
+        <p className="font-mono text-[11px] leading-relaxed tracking-[0.02em] text-muted-foreground">
+          {c1.session && <>Session <code className="text-(--soft)">{c1.session}</code>. </>}
           {c1.played_from && <>Trials counted as played from the {c1.played_from}. </>}
-          <span className="font-mono">c1.session, c1.played_from</span>
+          <span>c1.session, c1.played_from</span>
         </p>
       )}
     </div>
@@ -728,9 +722,9 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
 
 function Th({ label, k }: { label: string; k: string }) {
   return (
-    <th scope="col" className="px-3 py-2.5 font-medium">
-      <span className="block text-foreground">{label}</span>
-      <code className="block font-mono text-[10px] font-normal">{k}</code>
+    <th scope="col" className="px-3 py-2.5 font-normal">
+      <span className="block text-[12.5px] text-foreground">{label}</span>
+      <code className="block font-mono text-[10px] font-normal text-muted-foreground">{k}</code>
     </th>
   );
 }
