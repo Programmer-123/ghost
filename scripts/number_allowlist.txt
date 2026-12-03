@@ -25,7 +25,8 @@ physics.ball:SHORT_LINE_M | m | | front wall to the short line, a court constant
 
 # The claims' targets, as README.md's claims table words them (docs/showcase/README.template.md). A target was
 # fixed in docs/showcase/CLAIMS.md before any counted data, so it is a fixed fact and not a result. Every entry
-# has a near word, so it covers the target's own sentence and nothing else.
+# has a near word, so it applies only beside that word, as the target's own sentence writes it. The check can't
+# tell a target from a typed result in the same words: a hand-written "within 5 cm" passes too. Keep this short.
 20 | count | blind | C1's planned number of blind trials (CLAIMS.md C1), fixed before any trial
 8 | count | least | C1's target, at least 8 of the 16 fault trials (CLAIMS.md C1), fixed before any trial
 16 | count | least | C1's planned number of fault trials (CLAIMS.md C1), fixed before any trial
