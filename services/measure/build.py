@@ -389,6 +389,7 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
     empty = {c: sum(row[c] is None for row in rows) for c in HIT_TABLE_COLUMNS}
     return {
         "session": session.name,
+        "warnings": [session.name_warning] if session.name_warning else [],  # an old name (measure/session_name.py)
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "label": "MOCK" if any(r.get("mock") for r in reports) else "MEASURED",
         "clips": len(reports),
@@ -482,12 +483,20 @@ def _replace(path: Path, write: Callable[[Path], None]) -> None:
 
 
 def write_table(rows: list[dict[str, Any]], path: Path) -> Path:
+    """Write the hit table at once: a temporary file in the same folder, then os.replace. A row that doesn't say
+    its row_source is a build row: "build", with no ready_utc.
+
+    PUT /capture adds "live" rows to the same file between builds (measure/live_rows.py, under its lock file).
+    A build doesn't take that lock and replaces the whole table, live rows and their ids included, so don't
+    build a session while the phone is uploading to it: a clip measured meanwhile can be missing from the
+    table the build writes until the next build."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     if not rows:
         raise BuildError("no hits to write: hits.parquet is never written empty")
-    table = pa.Table.from_pylist([{c: _cell(c, r.get(c)) for c in TABLE_COLUMNS} for r in rows], schema=_arrow_schema())
+    table = pa.Table.from_pylist([{c: _cell(c, (r.get(c) or "build") if c == "row_source" else r.get(c))
+                                   for c in TABLE_COLUMNS} for r in rows], schema=_arrow_schema())
     _replace(path, lambda tmp: pq.write_table(table, tmp))
     return path
 
@@ -547,6 +556,7 @@ def watch_line(rep: dict[str, Any]) -> str:
 def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: int = 10) -> str:
     lines = [f"Session {summary['session']}: {summary['hits']} hits in {summary['clips']} clips, "
              f"{summary['clean']} clean."]
+    lines += [f"WARNING: {w}" for w in summary.get("warnings") or []]
     for rep in summary["recordings"]:
         extra = f" PROBLEM: {rep['problem']}" if rep.get("problem") else ""
         body = rep.get("body")

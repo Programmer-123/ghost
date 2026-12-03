@@ -29,7 +29,7 @@ from pipeline.capture_route import judge, since_stop_s
 
 TOKEN = "test-token"
 STEM = "GC_20261205T101500Z_B01"
-SESSION = "2026-12-05-synth"
+SESSION = "2026-12-05-data-synth"  # named by measure/session_name.py's rule, or it is never picked
 SESSION_YAML = """\
 hand: right
 phone: {from_front_wall_m: 9.5, from_forehand_wall_m: 3.2, height_m: 1.3, spot: A}
@@ -173,6 +173,40 @@ def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env, mo
     assert line["session"] == SESSION and line["clip"] == f"{STEM}.mov" and line["hits"] == N_HITS
     assert line["stages"]["pose"] is not None and line["sidecar_app"] == "GhostCapture"
     assert not list((env["folder"] / "phone").glob(".*part*"))  # no temporary file left behind
+
+
+def test_a_clips_rows_go_into_the_sessions_hit_table_at_once(env):
+    from coach.hits import load_table, read_parquet
+
+    body = send_both(env).json()
+    table = body["table"]
+    assert table["written"] is True and table["warnings"] == [] and table["label"] == "MEASURED"
+    assert table["path"].endswith(f"{SESSION}/hits.parquet") and table["rows_replaced"] == 0
+    assert table["hit_ids"] == [f"{SESSION}-{STEM}-{k:03d}" for k in range(1, N_HITS + 1)]
+    assert [r["hit_id"] for r in body["rows"]] == table["hit_ids"]  # the reply's rows carry the table's ids
+    assert "table" in body["stages"]
+    rows = read_parquet(env["out"] / SESSION / "hits.parquet")
+    assert [r["hit_id"] for r in rows] == table["hit_ids"] and [r["hit_no"] for r in rows] == [1, 2, 3]
+    assert {r["row_source"] for r in rows} == {"live"} and rows[0]["ready_utc"].endswith("+00:00")
+    saved = json.loads((env["out"] / SESSION / "live" / f"{STEM}.json").read_text())
+    assert saved["table"] == table
+    # A second clip carries on the numbering; the coach's loader reads the table as it stands.
+    stem2 = "GC_20261205T103000Z_B02"
+    assert put(env, f"{stem2}.json", json.dumps(sidecar(env["duration"]) | {"block": "B02"}).encode()).status_code == 201
+    second = put(env, f"{stem2}.mov", env["clip"].read_bytes()).json()["table"]
+    assert second["written"] and second["rows_in_table"] == 2 * N_HITS
+    t = load_table(SESSION, sessions_dir=env["out"])
+    assert [r["hit_no"] for r in t.rows] == list(range(1, 2 * N_HITS + 1))
+    assert [r["block"] for r in t.rows] == ["B01"] * N_HITS + ["B02"] * N_HITS
+    assert json.loads((env["out"] / SESSION / "summary.json").read_text())["hits"] == 2 * N_HITS
+    lines = log_lines(env)
+    assert len(lines) == 2 and not any(w.startswith("hit ") for l in lines for w in l["warnings"])  # no "hit <id> ..." table warning
+
+
+def test_a_clip_with_no_rows_leaves_the_table_alone(env):
+    r = put(env, f"{STEM}.mov", env["clip"].read_bytes())  # no sidecar: kept, not measured
+    assert r.status_code == 422 and r.json()["table"] is None
+    assert not (env["out"] / SESSION / "hits.parquet").exists()
 
 
 def test_the_stroke_comes_from_the_session_never_from_the_clip(env):
@@ -378,19 +412,43 @@ def test_a_sidecar_sent_again_is_fine_but_a_different_or_broken_one_is_refused(e
 
 def test_the_newest_session_unless_one_is_named(env, tmp_path):
     raw = env["folder"].parent
-    older = raw / "2026-12-04-home"
+    older = raw / "2026-12-04-pilot-home"
     (older / "phone").mkdir(parents=True)
     (older / "session.yaml").write_text(SESSION_YAML)
-    (raw / "2026-12-06-no-yaml").mkdir()  # no session.yaml: never picked
+    (raw / "2026-12-06-data2").mkdir()  # no session.yaml: never picked
     data = json.dumps(sidecar(env["duration"])).encode()
     assert put(env, f"{STEM}.json", data).json()["session"] == SESSION
-    assert put(env, f"{STEM}.json", data, session="2026-12-04-home").json()["session"] == "2026-12-04-home"
+    assert put(env, f"{STEM}.json", data, session=older.name).json()["session"] == "2026-12-04-pilot-home"
     assert (older / "phone" / f"{STEM}.json").is_file()
-    assert put(env, f"{STEM}.json", data, session="2026-12-09-missing").status_code == 404
+    assert put(env, f"{STEM}.json", data, session="2026-12-09-trial").status_code == 404
     assert put(env, f"{STEM}.json", data, session="../x").status_code == 422
     shutil.rmtree(raw)
     r = put(env, f"{STEM}.json", data)
     assert r.status_code == 409 and r.json()["stage_failed"] == "session"
+
+
+def test_a_session_named_against_the_rule_is_refused_and_never_picked(env, monkeypatch):
+    """measure/session_name.py: a named session must be <date>-<role>; the newest is picked among those only."""
+    raw = env["folder"].parent
+    for name in ("2026-12-07-home", "mock-synthetic"):  # both sort after SESSION, and both have a session.yaml
+        (raw / name / "phone").mkdir(parents=True)
+        (raw / name / "session.yaml").write_text(SESSION_YAML)
+    data = json.dumps(sidecar(env["duration"])).encode()
+    assert put(env, f"{STEM}.json", data).json()["session"] == SESSION
+    r = put(env, f"{STEM}.json", data, session="2026-12-07-home")
+    assert r.status_code == 422 and r.json()["stage_failed"] == "session"
+    assert "Name it 2026-12-07-data1: the date, then pilot, data or trial" in r.json()["detail"]
+    monkeypatch.setenv("GHOST_CAPTURE_SESSION", "2026-12-07-Data1")  # the laptop's setting is checked the same way
+    r = put(env, f"{STEM}.json", data)
+    assert r.status_code == 422 and "in small letters" in r.json()["detail"]
+    assert not list((raw / "2026-12-07-home" / "phone").iterdir())
+    lines = log_lines(env)
+    assert [l["stage_failed"] for l in lines] == ["session", "session"]
+    assert lines[0]["session"] is None and lines[0]["reason"].startswith("the session name '2026-12-07-home'")
+    shutil.rmtree(raw / SESSION)
+    monkeypatch.delenv("GHOST_CAPTURE_SESSION")
+    r = put(env, f"{STEM}.json", data)  # only badly named folders left
+    assert r.status_code == 409 and "named like 2026-12-05-data1" in r.json()["detail"]
 
 
 def test_the_server_has_the_route():

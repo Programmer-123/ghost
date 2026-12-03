@@ -12,7 +12,9 @@ first and then the clip, with the shared token in the X-Ghost-Token header.
 Where the files go: data/raw/sessions/<session>/phone/, the folder measure.build reads. The session is the
 `session` query parameter, else the X-Ghost-Session header, else GHOST_CAPTURE_SESSION, else the newest
 session folder that has a session.yaml (folder names start with the date, so the newest sorts last; the
-coach picks its session the same way). Make the day's session folder and its session.yaml first.
+coach picks its session the same way). Make the day's session folder and its session.yaml first. A session
+is named by the rule in measure/session_name.py, such as 2026-12-05-data1: a named session that breaks it
+is refused (422, stage "session"), and the newest is picked only from folders named by it.
 
 What happens to a clip (stages in order; the first that fails is the one the reliability log names):
 
@@ -49,9 +51,17 @@ numbers missing each group, and each hit's missing groups and columns (`per_hit`
 (apps/GhostCapture/GhostCapture/Uploader.swift) reads only the status code. Every clip, complete or not,
 adds one line to data/processed/reliability.jsonl (pipeline/reliability.py: the counts and the hit numbers
 missing each group, not per_hit) before the reply goes out, and its result is kept in
-data/processed/sessions/<session>/live/<clip stem>.json. Nothing here writes hits.parquet: `python -m
-measure.build` builds the session's table, numbering every hit in time order. The rows here are numbered
-within the clip, as `measure.build --only` numbers them.
+data/processed/sessions/<session>/live/<clip stem>.json.
+
+The hit table: a clip with hit rows, complete or not, adds them to data/processed/sessions/<session>/hits.parquet
+straight away, inside the measuring lock (measure/live_rows.py), so the coach, the trial tool and the model see
+them at once. Each row says row_source "live" and ready_utc, the time its rows were ready, and its hit_id is
+<session>-<clip stem>-NNN, numbered within the clip in time order, so the reply's rows carry the ids the table
+holds. The clip's rows replace any rows of the same clip already there, so a clip sent again is never counted
+twice, and summary.json is kept in step. The reply's `table` says what happened: path, rows_added,
+rows_replaced, the clip's hit_ids, any removed_hit_ids or changed_hit_ids, and warnings (null when the clip gave
+no rows). A full `python -m measure.build` still numbers every hit in time order and replaces the live rows and
+their ids; don't run it on a session while the phone is uploading to it (measure/live_rows.py says why).
 
 Time: each reply says how long each stage took (`stages`, seconds on this laptop) and, from the sidecar's
 clock, how long since the phone stopped recording (`since_stop_s`).
@@ -125,16 +135,24 @@ def out_sessions() -> Path:
 
 def pick_session(root: Path, wanted: str | None) -> Path:
     """The session folder the upload goes into (see the module doc)."""
+    from measure.session_name import SessionNameError, parse, role_of
+
     if wanted:
         if not SESSION_RE.match(wanted):
             raise Refused(422, "session", "a session is named by its folder, such as 2026-12-05-data1")
+        try:
+            parse(wanted)
+        except SessionNameError as exc:
+            raise Refused(422, "session", str(exc)) from None
         folder = root / wanted
         if not (folder / "session.yaml").is_file():
             raise Refused(404, "session", f"no session.yaml in data/raw/sessions/{wanted}: make the session first")
         return folder
-    found = sorted(p for p in root.iterdir() if p.is_dir() and (p / "session.yaml").is_file()) if root.is_dir() else []
+    found = sorted(p for p in (root.iterdir() if root.is_dir() else [])
+                   if p.is_dir() and role_of(p.name) and (p / "session.yaml").is_file())  # well named only
     if not found:
-        raise Refused(409, "session", "no session folder with a session.yaml in data/raw/sessions: make today's first")
+        raise Refused(409, "session", "no session folder named like 2026-12-05-data1 (the date, then pilot, data or "
+                                      "trial) with a session.yaml in data/raw/sessions: make today's first")
     return found[-1]
 
 
@@ -311,6 +329,7 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
     else:
         warnings += [f"sidecar: {p}" for p in check(sidecar)]
     times: dict[str, float] = {}
+    table: dict[str, Any] | None = None
     if stage is None:
         with _MEASURE_LOCK:
             t0 = time.monotonic()
@@ -325,6 +344,11 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
                 reason = (f"the session can't be read: {exc}" if stage == "session"
                           else f"measure stopped: {type(exc).__name__}: {exc}")
                 mock = False
+            if rows and stage is None:  # the clip's rows go into the session's hits.parquet now (measure/live_rows.py)
+                from measure.live_rows import add_clip
+
+                table = _timer(times, "table", add_clip)(out_sessions() / session, rows, summary, raw_folder=folder)
+                warnings += table["warnings"]
             measured_s = time.monotonic() - t0
         stages.update(times)
         stages["other"] = max(0.0, measured_s - sum(times.values()))
@@ -354,6 +378,7 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
     }
     if report:
         reply["measure_report"] = {k: v for k, v in report.items() if k != "_sync"}
+    reply["table"] = table
     reply = _jsonable(reply)
     entry = reliability.line(
         clip=clip.name, session=session, stage_failed=stage, reason=reason, hits=len(rows),

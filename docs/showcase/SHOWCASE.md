@@ -32,16 +32,16 @@ These are targets set before the data exists, not results. A miss is reported as
 ```
 data/raw/bench/                               bench tests
 data/raw/audio/                               old hackathon audio
-data/raw/sessions/<date>-<name>/session.yaml  court facts for that session
-data/raw/sessions/<date>-<name>/phone/        .mov files and their .json sidecars
-data/raw/sessions/<date>-<name>/watch/        watch exports
-data/processed/sessions/<date>-<name>/hits.parquet
-data/processed/sessions/<date>-<name>/summary.json  what measure.build found: hits, clean hits, top reasons
-data/processed/sessions/<date>-<name>/overlays/  each hit's tracking overlay (measure/hit_files.py)
-data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hit_files.py)
+data/raw/sessions/<date>-<role>/session.yaml  court facts for that session
+data/raw/sessions/<date>-<role>/phone/        .mov files and their .json sidecars
+data/raw/sessions/<date>-<role>/watch/        watch exports
+data/processed/sessions/<date>-<role>/hits.parquet
+data/processed/sessions/<date>-<role>/summary.json  what measure.build found: hits, clean hits, top reasons
+data/processed/sessions/<date>-<role>/overlays/  each hit's tracking overlay (measure/hit_files.py)
+data/processed/sessions/<date>-<role>/swings/    each hit's skeleton (measure/hit_files.py)
 ```
 
-`<date>` is `YYYY-MM-DD`, for example `data/raw/sessions/2026-12-03-pilot/`.
+`<date>` is a real date, `YYYY-MM-DD`. `<role>` is `pilot`, `data` or `trial`, and it may be followed by up to two digits and then one short lowercase suffix after a hyphen: `2026-12-03-pilot`, `2026-12-05-data1`, `2026-12-06-data2`, `2026-12-09-trial`, `2026-12-03-pilot-home`. The exact rule is in `services/measure/session_name.py`. The capture route, `measure.pilot ask`, `scripts/rehearsal_report.py --init` and a real `scripts/blind_trial.py` run (role `trial`) refuse a name that breaks it and say what to name the folder; `measure.build` still measures an older folder named otherwise and warns about it in its summary and in `summary.json`.
 
 If the GhostCapture watch app won't install, Sensor Logger records the wrist: its exports go in `watch/` unchanged, and `pilot-sensor-logger.md` has the steps and an on-court checklist.
 
@@ -79,6 +79,7 @@ What some of them mean:
 - `peak_rot_dps` is a lower bound: at 100 samples a second a short peak can fall between samples.
 - The other body numbers come from pose at the frame nearest contact (`services/measure/body.py`, on MediaPipe's world landmarks, so from the camera's view of the player). `elbow_deg` is the inside angle of the hitting elbow, 180 = straight (`physics.metrics.elbow_angle`). `shoulder_turn_deg` is how far the shoulder line turns from the top of the backswing to contact (`physics.metrics.shoulder_coil`), empty when the top is earlier than the posed second. `stance_deg` is the angle between the feet line and the hand's direction at contact, 0 = side-on and 90 = square (`physics.metrics.stance_angle`). `hand_speed_mps` is the hitting wrist's speed relative to the hips, fitted over the frames within 12.5 ms of contact. `contact_height_m` is the hitting wrist's height above the lowest foot point: the racket isn't tracked, so it is the hand's height, not the ball's.
 - `flags` is written by the measuring step beside these columns (`EXTRA_COLUMNS` in `services/coach/hit_table.py`; the loaders don't require it). It says why a hit isn't clean, as short reasons separated by "; ", the same words every time, so a session's summary can count them: "no wall sound", "possible feed", "watch not measured yet".
+- `row_source` and `ready_utc` are written beside `flags` too (`EXTRA_COLUMNS`; the loaders accept a table with or without them). `row_source` is `build` for a row `python -m measure.build` wrote, or `live` for a row PUT /capture added as soon as its clip was measured (`services/measure/live_rows.py`). `ready_utc` is when a live row's clip had its rows ready (ISO 8601, UTC), empty for build rows. A clip's live rows replace every row of that clip already in the table, so a clip sent again is never counted twice. A live row's `hit_id` is `<session>-<clip stem>-NNN`, numbered within its clip, and its `hit_no` carries on after the table's highest, so live rows stand in arrival order. A full `measure.build` numbers every hit in time order again and replaces the live rows, and their ids, with build rows.
 - `side_wall_first` is true when the ball reached the side wall before the front wall (two impact sounds within about 60 ms after contact, or a track that bends). The hit keeps its front-wall point as the outcome, but is left out of speed and launch-angle solving.
 - A left-hander's row mirrored into right-hand space (`services/reference/mirror.py`, for display and comparison) changes the sign of two columns only: `launch_dir_deg` and `heading_change_deg`. `wall_x_m` and `contact_x_m` are already measured from the player's own forehand side wall, `forearm_roll_deg` and `roll_rate_dps` are anatomical, and the rest have no side. A mirrored row is never written to `hits.parquet`.
 
