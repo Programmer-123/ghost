@@ -60,6 +60,8 @@ export type ProShapeLayer = {
   nSwings: number | null;
   nClips: number | null;
   note: string | null;
+  /** How far to trust the template, shown with it: "hand-checked, 32 pro swings, not independently validated", or null. */
+  status: string | null;
   /** One per phase mark PRO SHAPE found on your swing: the frame of your swing, and the pose in its axes. */
   poses: ProPose[];
   sources: ProSource[];
@@ -176,6 +178,7 @@ export function parseProShape(value: unknown): ProShapeLayer {
     nSwings: count(value.n_swings),
     nClips: count(value.n_clips),
     note: text(value.note),
+    status: text(value.status),
     poses,
     sources,
   };
