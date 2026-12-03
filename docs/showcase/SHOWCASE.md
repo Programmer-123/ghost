@@ -43,6 +43,8 @@ data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hi
 
 `<date>` is `YYYY-MM-DD`, for example `data/raw/sessions/2026-12-03-pilot/`.
 
+If the GhostCapture watch app won't install, Sensor Logger records the wrist: its exports go in `watch/` unchanged, and `pilot-sensor-logger.md` has the steps and an on-court checklist.
+
 One session folder holds the day's recordings, mine and any reference player's. A reference player's blocks are filmed into my folder (REF-1, REF-2, and REF-L1, REF-L2 for a left-hander), never into a folder of their own: the coach loads the alphabetically last processed session that has a `hits.parquet` (`services/coach/hits.newest_session`, unless `GHOST_SESSION` names one), so a folder of their own could take the place of mine. In session.yaml, `hand` (`right` or `left`) is mine, `hands:` names the blocks or clips hit with the other hand, the way `feeds:` names one block's feed, and `watch: {crown: right}` is the Watch app's Digital Crown setting. Only `services/reference/` reads `hands:` and `watch:`; `services/acoustic/geometry.py` ignores both. The left-hander's steps for the day are in `services/README.md`.
 
 ## Hit table contract

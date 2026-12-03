@@ -261,8 +261,9 @@ def _watch(session: Session, take: Take, geo: Any, report: dict[str, Any],
     from reference.watch import watch_wear
 
     if take.watch is None:
-        report["watch_problem"] = "no watch file"
-        return None, None, "no watch file"
+        why = "no watch file" + (f": {take.watch_source[6:]}" if take.watch_source.startswith("none: ") else "")
+        report["watch_problem"] = why
+        return None, None, why
     try:
         wrist, crown = watch_wear(session.geo, take.block, take.clip)
         track = watch_track(take.clip, take.watch, geo, wrist, crown, report.get("duration_s"), sync_fn=sync_fn)
@@ -276,6 +277,9 @@ def _watch(session: Session, take: Take, geo: Any, report: dict[str, Any],
     report["watch_sync"] = {k: sync.get(k) for k in ("label", "method", "n_impacts", "rms_ms", "worst_ms", "offset_mid_unc_ms",
                                                       "drift_ppm", "drift_fitted", "sound_delay_ms")}
     report["watch_orientation"] = track.orientation
+    report["watch_device"] = track.rec.device  # "watch", or "phone" (a phone's own sensors: no roll columns)
+    report["watch_rate_hz"] = track.rec.rate_hz
+    report["watch_gaps_s"] = [[round(a, 2), round(b, 2)] for a, b in track.rec.gaps]  # watch clock, no samples
     report["calibration_poses"] = [{"watch_s": [round(p.t0, 2), round(p.t1, 2)], "tilt_deg": round(p.tilt_deg, 1)}
                                    for p in track.poses]
     report["roll_zero"] = None if zero.pose is None else {"watch_s": [round(zero.pose.t0, 2), round(zero.pose.t1, 2)],
@@ -475,6 +479,21 @@ def _fmt(v: Any) -> str:
     return str(v)
 
 
+def watch_line(rep: dict[str, Any]) -> str:
+    """One line on a clip's watch file: its clock fit, or why there is none."""
+    sync = rep.get("watch_sync")
+    if not sync:
+        return f"watch: {rep.get('watch_problem') or ('not used: the clip has a problem' if rep.get('problem') else 'not used')}"
+    fit = (f"{sync['n_impacts']} knocks matched, rms {sync['rms_ms']:.1f} ms" if sync.get("rms_ms") is not None
+           else str(sync.get("method")))
+    gaps = rep.get("watch_gaps_s") or []
+    mid = sync.get("offset_mid_unc_ms")
+    return (f"watch: {rep.get('watch_device', 'watch')} sensors at {rep.get('watch_rate_hz', 0):.0f} Hz, clock {fit}, "
+            + (f"+-{mid:.1f} ms mid-clip; " if mid is not None else "")
+            + f"{len(rep.get('calibration_poses') or [])} calibration "
+            f"pose(s); " + (f"{len(gaps)} gap(s) with no samples" if gaps else "no gaps"))
+
+
 def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: int = 10) -> str:
     lines = [f"Session {summary['session']}: {summary['hits']} hits in {summary['clips']} clips, "
              f"{summary['clean']} clean."]
@@ -483,6 +502,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
         fps = f"{rep['fps_real']:.1f} fps" if rep.get("fps_real") else "no frames"
         lines.append(f"  {rep['clip']}: block {rep['block']}, {rep['hits']} hits, {fps}, "
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
+        if rep.get("watch") or rep.get("watch_problem"):
+            lines.append(f"    {watch_line(rep)}")
     if summary["top_reasons"]:
         lines.append("Top reasons a hit isn't clean:")
         lines += [f"  {k}: {n}" for k, n in summary["top_reasons"]]

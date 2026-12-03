@@ -29,6 +29,14 @@ A clip's watch files are the folder its sidecar names (watch.motion_folder), els
 folder or as the .zip the phone's Share button makes, in phone/ or watch/. When watch/ holds exactly one
 watch export and no clip has its own, every clip uses that one (one long recording from another app);
 the clock fit then finds each clip inside it.
+
+Sensor Logger exports go in watch/ as they come, folder or .zip, under the names Sensor Logger gives them
+(2026-12-03_10-15-00.zip). An export counts when it has the Apple Watch's WristMotion.csv or a phone's
+Accelerometer.csv and Gyroscope.csv (a phone strapped to the forearm). With several exports (one per
+block), each clip without its own uses the export recorded over it: the one whose first and last
+samples' clock times overlap the clip most. The clip's clock time is its sidecar's first sound sample,
+else the file's creation time; a clip with neither, or that no export overlaps, gets no watch file, and
+Take.watch_source says why.
 """
 
 from __future__ import annotations
@@ -163,12 +171,60 @@ def _read_sidecar(clip: Path) -> dict[str, Any] | None:
 
 
 def _is_watch_export(path: Path) -> bool:
-    from wrist.watch_export import watch_layout
+    """A Sensor Logger style motion export: the watch's layout, or a phone's (wrist.watch_export.sensor_layout)."""
+    from wrist.watch_export import sensor_layout
 
     try:
-        return bool(watch_layout(path))
+        return bool(sensor_layout(path))
     except Exception:  # noqa: BLE001 - anything unreadable is simply not a watch export
         return False
+
+
+def _export_span(path: Path) -> tuple[float, float] | None:
+    from wrist.watch_export import export_span_unix_s
+
+    try:
+        return export_span_unix_s(path)
+    except Exception:  # noqa: BLE001 - an export whose times can't be read is matched to nothing
+        return None
+
+
+def _clip_span(clip: Path, sidecar: dict[str, Any] | None) -> tuple[float, float] | None:
+    """(start, end) Unix seconds of the clip: the sidecar's first sound sample, else the file's creation time."""
+    from sync.run import media_info, phone_start_unix_s
+
+    info = media_info(clip)
+    start, _ = phone_start_unix_s(clip, info)
+    if start is None:
+        return None
+    rec = (sidecar or {}).get("recording") or {}
+    duration = rec.get("duration_s") if isinstance(rec.get("duration_s"), (int, float)) else info.get("duration_s")
+    return start, start + float(duration or 0.0)
+
+
+def _match_by_time(takes: list[Take], exports: list[Path]) -> None:
+    """Give each take without a watch file the export recorded over it (see the module docstring)."""
+    spans = {e: _export_span(e) for e in exports}
+    for t in takes:
+        if t.watch is not None:
+            continue
+        clip = _clip_span(t.clip, t.sidecar)
+        if clip is None:
+            t.watch_source = "none: no clock time for this clip to pick a watch export by"
+            continue
+        best, best_overlap = None, 0.0
+        for e, span in spans.items():
+            if span is None:
+                continue
+            overlap = min(clip[1], span[1]) - max(clip[0], span[0])
+            if clip[1] == clip[0]:  # length unknown: the export must cover the start
+                overlap = 1.0 if span[0] <= clip[0] <= span[1] else 0.0
+            if overlap > best_overlap:
+                best, best_overlap = e, overlap
+        if best is None:
+            t.watch_source = "none: no watch export was recording at this clip's clock time"
+        else:
+            t.watch, t.watch_source = best, "the watch export recorded over this clip (clock times)"
 
 
 def _watch_for(clip: Path, sidecar: dict[str, Any] | None, dirs: list[Path]) -> Path | None:
@@ -268,11 +324,15 @@ def load_session(folder: str | Path) -> Session:
         ))
     takes.sort(key=lambda t: _start_key(t.clip, t.sidecar))
 
-    if watch_dir.is_dir() and not any(t.watch for t in takes):
-        exports = [p for p in sorted(watch_dir.iterdir()) if not p.name.startswith(".") and _is_watch_export(p)]
-        if len(exports) == 1:
+    if watch_dir.is_dir() and any(t.watch is None for t in takes):
+        own = {t.watch.resolve() for t in takes if t.watch is not None}
+        exports = [p for p in sorted(watch_dir.iterdir())
+                   if not p.name.startswith(".") and p.resolve() not in own and _is_watch_export(p)]
+        if len(exports) == 1 and not own:
             for t in takes:
                 t.watch, t.watch_source = exports[0], "the session's one watch export"
+        elif exports:
+            _match_by_time(takes, exports)
 
     end, basis = _warmup_end(raw, folder.name)
     return Session(name=folder.name, folder=folder, geo=geo, raw=raw, takes=takes, player=player,

@@ -24,6 +24,15 @@ instead (orient.py).
 An Apple Watch export (WristMotion.csv) is read by watch_export.py; load_recording() picks
 it automatically when it is there.
 
+Gaps. Sensor Logger sometimes stops writing for a while and carries on (the 15 Nov forehand
+export has no rows for 49.85 s). The uniform grid is interpolated straight across such a gap,
+so every sample inside it is made up. Recording.gaps lists them (start, end on the grid's
+clock: a pause of more than GAP_MIN_S and more than GAP_SAMPLES samples in the accelerometer
+or the gyroscope), so the measuring step never quotes a number from inside one.
+
+macOS adds "._name.csv" copies (AppleDouble files, often under __MACOSX/) when Finder zips a
+folder. They are not CSVs and are skipped, so they can never stand in for the real file.
+
 Never commit real exports: put them in data/raw/ (git-ignored).
 """
 
@@ -44,6 +53,8 @@ GYRO_FILES = ("Gyroscope",)
 ORIENT_FILES = ("Orientation",)
 QUAT_COLS = ("qx", "qy", "qz", "qw")
 EULER_COLS = ("roll", "pitch", "yaw")
+GAP_MIN_S = 0.1  # a pause in a stream longer than this ...
+GAP_SAMPLES = 5  # ... and longer than this many of its usual sample steps is a gap
 
 
 class LoadError(ValueError):
@@ -62,6 +73,34 @@ class Recording:
     source: str
     device: str = "phone"  # "phone" (Accelerometer.csv ...) or "watch" (WristMotion.csv, see watch_export.py)
     notes: tuple[str, ...] = ()  # how units were decided, for the watch layout
+    gaps: tuple[tuple[float, float], ...] = ()  # (start, end) s on t's clock with no samples written: t is made up there
+
+    def gap_overlapping(self, a: float, b: float) -> Optional[tuple[float, float]]:
+        """The first gap that touches [a, b], or None."""
+        for g0, g1 in self.gaps:
+            if g0 < b and g1 > a:
+                return g0, g1
+        return None
+
+
+def find_gaps(*times: np.ndarray) -> tuple[tuple[float, float], ...]:
+    """Pauses in any of the streams' own time stamps (see the module docstring), merged and sorted."""
+    found: list[tuple[float, float]] = []
+    for t in times:
+        t = np.sort(np.asarray(t, float))
+        if t.size < 3:
+            continue
+        d = np.diff(t)
+        step = float(np.median(d))
+        for i in np.flatnonzero(d > max(GAP_MIN_S, GAP_SAMPLES * step)):
+            found.append((float(t[i]), float(t[i + 1])))
+    merged: list[tuple[float, float]] = []
+    for a, b in sorted(found):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return tuple(merged)
 
 
 def _read_table(text: str, name: str) -> dict[str, np.ndarray]:
@@ -94,17 +133,23 @@ def _need(cols: dict[str, np.ndarray], keys: tuple[str, ...], name: str) -> np.n
     return np.column_stack([cols[k] for k in keys])
 
 
+def _real_csv(name: str) -> bool:
+    """A CSV of the export, not a macOS AppleDouble copy ("._x.csv", or anything under __MACOSX/)."""
+    parts = Path(name).parts
+    return name.lower().endswith(".csv") and not Path(name).name.startswith("._") and "__MACOSX" not in parts
+
+
 class _Source:
     """A folder or a .zip of CSVs, looked up by file stem, case-insensitively."""
 
     def __init__(self, path: Path):
         self.path = path
         if path.is_dir():
-            self.files = {p.stem.lower(): p for p in path.rglob("*.csv")}
+            self.files = {p.stem.lower(): p for p in sorted(path.rglob("*.csv")) if _real_csv(str(p.relative_to(path)))}
             self.zip = None
         elif path.suffix.lower() == ".zip":
             self.zip = zipfile.ZipFile(path)
-            self.files = {Path(n).stem.lower(): n for n in self.zip.namelist() if n.lower().endswith(".csv")}
+            self.files = {Path(n).stem.lower(): n for n in self.zip.namelist() if _real_csv(n)}
         else:
             raise LoadError(f"{path}: expected a Sensor Logger export folder or .zip")
 
@@ -216,4 +261,5 @@ def load_recording(path: str | Path, device: str = "auto") -> Recording:
     return Recording(
         t=t, acc=_interp(t, t_acc, acc), gyro=_interp(t, t_gyro, gyro), quat=q,
         rate_hz=rate, orientation=orientation, mock=_is_mock(meta), source=str(path),
+        gaps=find_gaps(t_acc, t_gyro),
     )
