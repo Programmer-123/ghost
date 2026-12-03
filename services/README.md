@@ -101,8 +101,8 @@ The bench number for C3 comes from `python ../scripts/sync_report.py --distance-
 ## The hit table: `python -m measure.build` (Plan Prompt 8, part 1)
 
 ```
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot --only GC_20261203-101500_A1
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot --only GC_20261204-101500_A1
 ```
 
 It reads the session's `session.yaml`, every clip in `phone/` with its GhostCapture sidecar, and the watch files. `measure/session.py` lists the `session.yaml` keys it adds: `player`, `players`, `blocks`, `player_height_m`, `phone.spot` and `warmup_end`. With a sidecar, the clip's own frame time stamps and frame rate are used, and a slow-motion factor is never guessed.
@@ -120,16 +120,16 @@ The contact spot on the floor (`contact_x_m`, `contact_z_m`) and the wall-point 
 ## The pilot report: `python -m measure.pilot` (Plan Prompt 7)
 
 ```
-python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+python -m measure.pilot ask ../data/raw/sessions/2026-12-04-pilot
 ```
 
 asks the session's questions one at a time (phone spots A and B, hitting spot, taped cross, temperature, hand, which file is which recording) and writes `session.yaml` after every answer, with the `blocks:` and `feeds:` that `measure.build` reads. Each answer is checked as it is given. `--next` prints the next question and `--answer <value>` answers it, so the questions can be asked in a chat one per message. `--redo <key>` asks one again.
 
 ```
-python -m measure.pilot numbers 2026-12-03-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
+python -m measure.pilot numbers 2026-12-04-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
 ```
 
-fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`, `summary.json`, the clips' own sound and frame times, and the hand checks in `data/raw/sessions/2026-12-03-pilot/pilot_eye.yaml`, and writes them all to `pilot_numbers.json` beside the table. Hand-written text outside the blocks is left alone. MOCK input is labelled MOCK everywhere and never written into the real report.
+fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`, `summary.json`, the clips' own sound and frame times, and the hand checks in `data/raw/sessions/2026-12-04-pilot/pilot_eye.yaml`, and writes them all to `pilot_numbers.json` beside the table. Hand-written text outside the blocks is left alone. MOCK input is labelled MOCK everywhere and never written into the real report.
 
 ## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
 
