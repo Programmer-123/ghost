@@ -1,6 +1,6 @@
 """Exploratory mic bench: how far from the phone each clap was, from the watch's and the phone's microphones.
 
-EXPLORATORY, NOT A CLAIM. It prints; it writes no file (not docs/showcase/results.json, not anything else), and the
+EXPLORATORY, NOT A CLAIM. It prints; it saves no file (not docs/showcase/results.json, not anything else), and the
 coach never reads it. The runbook is docs/showcase/MIC_BENCH.md; the maths is in services/micbench/bench.py.
 
 From inside services/, with the Python environment active:
@@ -57,7 +57,7 @@ def _plain(o: Any) -> Any:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Exploratory mic bench (not a claim; writes nothing).")
+    ap = argparse.ArgumentParser(description="Exploratory mic bench (not a claim; saves nothing).")
     ap.add_argument("clip", nargs="?", type=Path, help="the phone's clip (.mov) or its sound (.wav)")
     ap.add_argument("watch", nargs="?", type=Path, help="the watch's Sensor Logger export (folder or .zip)")
     ap.add_argument("--bench", type=Path, default=BENCH, help="folder to look in when no paths are given")
@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "exploratory": True, "error": str(exc), **exc.details}, indent=1,
                              default=_plain))
         else:
-            print(f"Could not measure: {exc}\nNothing was written.")
+            print(f"Could not measure: {exc}\nNothing was saved.")
         return code
 
     try:

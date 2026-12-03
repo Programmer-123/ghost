@@ -1,6 +1,6 @@
 # Mic bench: can the watch's microphone tell how far away a sound was made?
 
-**Exploratory, not a claim.** This is not one of the claims in `CLAIMS.md`. The reader prints its numbers and writes no file. It never touches `docs/showcase/results.json`, and the coach never reads it.
+**Exploratory, not a claim.** This is not one of the claims in `CLAIMS.md`. The reader prints its numbers and saves no file. It never touches `docs/showcase/results.json`, and the coach never reads it.
 
 ## The idea in four lines
 
@@ -21,6 +21,7 @@ The 10 cm is judged on the printed number (to 0.1 cm). A gap means no motion sam
 
 - The iPhone on its tripod with GhostCapture, as on court.
 - The Apple Watch on your hitting wrist, with Sensor Logger **1.61 or later**. Version 1.61 added the watch's microphone. Version 1.68 fixed a bug that could corrupt the watch's sound file, so update first if you can.
+- Nobody has checked that the Series 4 shows the Microphone switch. If it is not there in step 3, stop. The bench can't run on this watch, and that is the answer.
 - A tape measure and four pieces of floor tape.
 - A quiet room. Hard walls are fine.
 
@@ -81,7 +82,7 @@ Other options: `--marks 1,2,3,4,1` (the marks in the order you clapped), `--clap
 Here is the report from a made-up recording (that is why it says MOCK). Your numbers will differ.
 
 ```
-MIC BENCH: EXPLORATORY, not a claim. Nothing is written: not docs/showcase/results.json, not any file.
+MIC BENCH: EXPLORATORY, not a claim. Nothing is saved: not docs/showcase/results.json, not any file.
 MOCK input: the watch export says it is made up.
 Phone: IMG_0001.wav (48000 Hz, 36.51 s)
 Watch: watch-export; sound Microphone.wav (22050 Hz, 42.01 s, pcm_s16le, 352 kb/s, read like the phone's sound)
@@ -133,7 +134,7 @@ Line by line:
 
 ## When it can't measure
 
-It prints `Could not measure: ...`, says nothing was written, and exits with a non-zero code. The usual reasons:
+It prints `Could not measure: ...`, says nothing was saved, and exits with a non-zero code. The usual reasons:
 
 | Message | What happened | What to do |
 |---|---|---|
@@ -147,12 +148,14 @@ It prints `Could not measure: ...`, says nothing was written, and exits with a n
 
 Confirmed:
 
-- Sensor Logger 1.61 (13 July) added sound recording on the watch, in Watch Only Mode and in combined phone and watch recording. It "logs audio file and dBFS, like the already existing Microphone sensor on the phone". In combined mode the sound file only moves to the phone after the recording ends. Source: the app's App Store version history, https://apps.apple.com/gb/app/sensor-logger/id1531582925
-- Sensor Logger 1.68 (7 October) fixed a bug where the watch's sound file could be corrupted. Same source.
+- Sensor Logger 1.61 (13 July) says "Introducing audio recording on watches", and that it "works in standalone recording and in combined Phone + Watch recording modes" (standalone is what the watch app calls Watch Only Mode). It "logs audio file and dBFS, like the already existing Microphone sensor on the phone". In combined mode "the recording itself is only transferred after the recording ends". Source: the app's App Store version history, https://apps.apple.com/gb/app/sensor-logger/id1531582925, read on 3 Dec 2026.
+- Sensor Logger 1.68 (7 October) "fixes a bug where the audio file from the Apple Watch can be corrupted". Same source.
+- The watch app "requires watchOS 9.4 or later", so it runs on the Series 4's watchOS 10.6. The newest version on that day was 1.68.1. Same source.
 - A phone recording's zipped export holds `Microphone.csv` and `Microphone.mp4` (the sound). Source: the README of a third-party viewer for Sensor Logger exports, https://github.com/CaptureProjectAdmin/CaptureDataVisualizer. That is for the phone, not the watch, and not from the app's author.
 
 Assumed, because nobody has seen a watch export with sound yet:
 
+- **That the Series 4 can record sound in the app.** The version note says "watches" and names no model.
 - **The sound file's name and format.** The reader finds it by its extension (m4a, wav, caf, mp4, aac or mp3) anywhere in the zip or folder. It skips names with "camera" or "video". With more than one, a name with "watch" wins, then one with "microphone", "mic", "audio" or "sound". If that still leaves a tie, it stops and asks for `--watch-audio`. It never guesses.
 - **The loudness file** (`Microphone.csv` with a dBFS column, like the phone's) is optional. It is only reported.
 - **Where the sound file's time zero sits on the motion clock.** This is never assumed. The claps measure it.
@@ -163,7 +166,7 @@ Assumed, because nobody has seen a watch export with sound yet:
 - **Hands at the phone's height.** The tape is along the floor, the sound travels in a straight line. If your hands are 0.3 m above or below the phone's microphone, the 2 to 4 m results read about 2 to 3 cm short. The report prints the exact figure for each mark.
 - **Temperature.** Each degree off moves the 4 m mark by about 0.5 cm.
 - **Quiet claps read slightly late.** On made-up recordings the sound detector times a quieter sound a little later. A clap at 4 m is quieter at the phone than one at 1 m, so the 4 m mark reads about 1 cm long. A real room may do more. This is part of what the bench tests.
-- **Compression can spoil the timing.** The report prints the watch file's codec and bit rate (for example `aac, 64 kb/s`). On made-up claps, AAC at 128 kb/s stayed within about 2 cm of the uncompressed copy. At 64 kb/s the encoder spread a little noise just before some claps, the detector started there, and one mark per recording came out 70 cm or more off. So if one mark has a huge per-clap spread and the bit rate is low, that is the likely cause, not the idea itself. Note it when you report the result.
+- **Compression can spoil the timing.** The report prints the watch file's codec and bit rate (for example `aac, 64 kb/s`). On made-up claps, with the watch's copy compressed by ffmpeg's AAC encoder, compression alone was enough to fail the bench. At 128 kb/s and 44.1 kHz all six recordings stayed within about 4 cm. At 64 kb/s and 44.1 kHz all six had a mark 23 to 59 cm off. At 22 kHz, two of six at 85 kb/s had a mark 73 or 82 cm off, and all six at 32 kb/s were 62 to 137 cm off. The watch's own encoder was not tested. So if the watch's file is compressed and a mark is far off with a huge per-clap spread, that is the likely cause, not the idea itself. The report adds a `note:` line under the watch's line whenever the file is compressed, and says so again beside a FAIL. Note the codec and bit rate when you report the result.
 - **A zipped, compressed sound file** (an `.m4a` inside the `.zip`) is copied to your computer's temporary folder for decoding and deleted straight away. Nothing is kept. To avoid even that, unzip a copy and pass `--watch-audio PATH`.
 
 ## The `--hits` mode (for later, on court)

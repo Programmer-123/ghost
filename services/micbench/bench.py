@@ -1,8 +1,9 @@
 """Exploratory: how far from the phone a sharp sound was made, timed by the watch's and the phone's microphones.
 
-EXPLORATORY, NOT A CLAIM. Nothing in this module writes a file: not docs/showcase/results.json, not anything
-else. The coach never reads it. scripts/mic_bench.py prints what it measures, and docs/showcase/MIC_BENCH.md is
-the runbook.
+EXPLORATORY, NOT A CLAIM. Nothing in this module saves a file: not docs/showcase/results.json, not anything
+else. (One thing is written and deleted at once: a temporary copy of a compressed sound file that sits inside a
+.zip, see "Decoding" below.) The coach never reads it. scripts/mic_bench.py prints what it measures, and
+docs/showcase/MIC_BENCH.md is the runbook.
 
 The idea. A clap (later a racket impact) made at the wrist reaches the watch's microphone almost at once and
 reaches the phone's microphone after travelling to it at about 343 m/s, so 34 cm for every millisecond. Once the
@@ -78,10 +79,19 @@ phone renders, and refuses rates under 16 kHz); otherwise this module decodes it
 .wav inside a .zip is decoded in memory. A compressed file inside a .zip goes to a temporary copy in the system's
 temporary folder for ffmpeg (which must seek in an .m4a) and is deleted at once; --watch-audio with an unzipped
 copy avoids even that. Rates under 8 kHz are refused (too coarse to time a clap); under 16 kHz the report says
-the timing is coarser. The report prints the watch file's codec and bit rate, because compression matters: on
-made-up claps, AAC at 128 kb/s kept every mark within about 2 cm of the uncompressed copy, but at 64 kb/s the
-encoder's pre-echo (noise it spreads just before a sharp sound) moved some clap onsets 1 to 8 ms early, and one
-mark per recording came out 70 cm or more off. A large per-clap spread with a low bit rate points there first.
+the timing is coarser. The report prints the watch file's codec and bit rate (the bit rate ffprobe reads from the
+file, which can differ from what the encoder was asked for), because compression matters. Measured on made-up
+claps, six recordings each, the watch's copy encoded with ffmpeg's AAC encoder (the watch's own encoder was not
+tested); "off" is the worst of the 2, 3 and 4 m marks, and the uncompressed copies were within 2.1 cm:
+    128 kb/s at 44.1 kHz    all six within 4.1 cm
+     64 kb/s at 44.1 kHz    all six more than 10 cm off (23 to 59 cm)
+     32 kb/s at 44.1 kHz    five of six more than 10 cm off (8 to 18 cm)
+     85 kb/s at 22.05 kHz   two of six far off (73 and 82 cm), the other four within 1.8 cm
+     67 kb/s at 22.05 kHz   all six within 7.1 cm
+     32 kb/s at 22.05 kHz   all six far off (62 to 137 cm)
+The likely cause is the encoder's pre-echo (noise it spreads just before a sharp sound), which the onset detector
+takes for the clap's start. So with a compressed watch file, a mark that is far off with a large per-clap spread
+points there first, and the report adds a note under the watch's line and beside a FAIL.
 
 Measured on made-up claps, not assumed: the onset detector times a quieter sound slightly later (about 0.03 ms
 for 12 dB quieter), so a 4 m clap, quieter at the phone than a 1 m one, reads about 1 cm long.
@@ -115,7 +125,7 @@ from sync.watch import watch_events
 from wrist.load import GAP_MIN_S, GAP_SAMPLES, LoadError, Recording, load_recording
 from wrist.watch_export import is_sensor_export, metadata, raw_streams, read_table, start_unix_s
 
-HEADER = "EXPLORATORY, not a claim. Nothing is written: not docs/showcase/results.json, not any file."
+HEADER = "EXPLORATORY, not a claim. Nothing is saved: not docs/showcase/results.json, not any file."
 DEFAULT_TEMP_C = 20.0
 DEFAULT_MARKS = (1.0, 2.0, 3.0, 4.0, 1.0)
 DEFAULT_CLAPS = 5
@@ -140,6 +150,7 @@ VIDEO_WORDS = ("camera", "video")
 CLIP_SUFFIXES = (".mov", ".mp4", ".m4v", ".wav")
 WATCH_FILE_WORDS = ("microphone", "watch", "audio")
 HEIGHT_EXAMPLE_M = 0.30  # hands this much above or below the phone's microphone, for the assumption line
+UNCOMPRESSED = ("pcm", "wav", "alac", "flac")  # codec names that keep every sample as it was recorded
 TABLE_HEAD = ("mark", "measured", "error", "per-clap spread", "standard error (tie part)")
 TABLE_WIDTHS = (7, 11, 10, 18, 28)
 
@@ -166,7 +177,7 @@ def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", Path(name).stem.lower())
 
 
-# ---------------------------------------------------------------- reading the files (reads only, never writes)
+# ---------------------------------------------------------------- reading the files (nothing is saved)
 
 
 def _members(export: Path) -> list[str]:
@@ -264,6 +275,17 @@ def codec_of(path: Path) -> str:
     return f"{name}, {int(rate) // 1000} kb/s" if rate.isdigit() else name
 
 
+def compression_note(codec: str) -> str | None:
+    """What the report says when the watch's sound file is compressed; None when it is uncompressed or lossless,
+    or the codec is not known (see the module notes on decoding for what was measured)."""
+    name = (codec or "").split(",")[0].strip().lower()
+    if not name or name.startswith("unknown") or name.startswith(UNCOMPRESSED):
+        return None
+    return (f"the watch's sound is compressed ({codec}). On made-up claps, AAC compression alone put a mark more than "
+            "10 cm off in most recordings under 128 kb/s, and stayed within about 4 cm at 128 kb/s. So a mark that "
+            "is far off with a large per-clap spread may be the compression, not the idea")
+
+
 def _decode_path(path: Path) -> tuple[Audio, str]:
     errors: list[str] = []
     suffix = path.suffix.lower()
@@ -321,6 +343,7 @@ def load_watch_audio(export: Path | None, override: Path | None = None) -> tuple
             audio, how, codec = _decode_zip_member(export, name)
         info = {"file": name, "found_by": f"by extension in {export.name}"}
     info["codec"] = codec or "unknown"
+    info["compression_note"] = compression_note(info["codec"])
     if audio.samples.size == 0:
         raise MicBenchError(f"{info['file']}: the watch's sound file is empty")
     if audio.rate < MIN_WATCH_RATE_HZ:
@@ -942,7 +965,7 @@ def run_bench(clip: Path, export: Path | None, *, watch_audio: Path | None = Non
               marks: list[float] | tuple[float, ...] = DEFAULT_MARKS, claps: int = DEFAULT_CLAPS,
               tie_m: float = DEFAULT_TIE_M, temp_c: float | None = None, group_gap_s: float = GROUP_GAP_S,
               w_hands_m: float = W_HANDS_M) -> dict[str, Any]:
-    """Read the clip and the watch export (nothing is written) and measure the bench."""
+    """Read the clip and the watch export (nothing is saved) and measure the bench."""
     phone, phone_info = load_phone(Path(clip))
     watch, watch_info = load_watch_audio(export, watch_audio)
     motion, raw_t, note = load_motion(export)
@@ -956,7 +979,7 @@ def run_bench(clip: Path, export: Path | None, *, watch_audio: Path | None = Non
 def run_hits(clip: Path, export: Path | None, *, distance_m: float, watch_audio: Path | None = None,
              temp_c: float | None = None, w_strings_m: float = W_STRINGS_M, w_hands_m: float = W_HANDS_M,
              group_gap_s: float = GROUP_GAP_S) -> dict[str, Any]:
-    """Read the court clip and the watch export (nothing is written) and measure each hit's distance."""
+    """Read the court clip and the watch export (nothing is saved) and measure each hit's distance."""
     phone, phone_info = load_phone(Path(clip))
     watch, watch_info = load_watch_audio(export, watch_audio)
     result = measure_hits(phone, watch, distance_m, temp_c=temp_c, w_strings_m=w_strings_m, w_hands_m=w_hands_m,
@@ -977,6 +1000,8 @@ def _source_lines(result: dict[str, Any]) -> list[str]:
     if ws.get("coarse_timing"):
         watch += f"; under {FULL_WATCH_RATE_HZ} Hz, so its onsets are timed more coarsely"
     lines.append(watch)
+    if ws.get("compression_note"):
+        lines.append(f"  note: {ws['compression_note']}.")
     loud = result.get("loudness")
     if loud:
         if loud.get("span_s"):
@@ -1087,6 +1112,9 @@ def format_bench(result: dict[str, Any]) -> str:
     else:
         lines.append(f"Result: FAIL. {'; '.join(rule['why'])}. The rule allows {rule['tolerance_cm']:g} cm at each of "
                      f"{others} m and no motion gaps. The idea waits.")
+        if not rule["distances_ok"] and result["inputs"]["watch_sound"].get("compression_note"):
+            lines.append("  Before giving the idea up: the watch's sound is compressed (the note under \"Watch\" "
+                         "above), and that alone can put a mark this far off.")
     lines += ["", "Assumptions:"] + [f"  - {a}" for a in result["assumptions"]]
     return "\n".join(lines)
 
@@ -1117,7 +1145,7 @@ def format_hits(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["DEFAULT_MARKS", "Group", "MicBenchError", "NoBenchFiles", "Tie", "distances", "find_bench",
-           "find_loudness", "find_watch_audio", "fit_tie", "format_bench", "format_hits", "load_motion", "load_phone",
-           "load_watch_audio", "match_sounds", "measure_bench", "measure_hits", "run_bench", "run_hits",
+__all__ = ["DEFAULT_MARKS", "Group", "MicBenchError", "NoBenchFiles", "Tie", "compression_note", "distances",
+           "find_bench", "find_loudness", "find_watch_audio", "fit_tie", "format_bench", "format_hits", "load_motion",
+           "load_phone", "load_watch_audio", "match_sounds", "measure_bench", "measure_hits", "run_bench", "run_hits",
            "sound_to_motion", "split_runs", "strong_onsets"]

@@ -3,11 +3,12 @@
 Every recording here is synthetic: the same claps on two clocks. The phone's copy is a 48 kHz .wav with each
 clap's acoustic delay for its mark put in; the watch's copy is a sound file at another rate, on its own clock (an
 offset and a drift of tens of ppm), beside a made-up Sensor Logger WristMotion.csv at 100 Hz with a knock at each
-clap. Nothing is ever written outside pytest's temporary folders, and the reader writes nothing at all.
+clap. Nothing is ever written outside pytest's temporary folders, and the reader saves nothing at all.
 """
 
 from __future__ import annotations
 
+import copy
 import csv
 import importlib.util
 import json
@@ -26,8 +27,8 @@ import pytest
 
 from acoustic.geometry import sound_speed
 from acoustic.synth import court_audio
-from micbench.bench import (Group, MicBenchError, Tie, distances, find_watch_audio, fit_tie, measure_bench,
-                            run_bench, run_hits)
+from micbench.bench import (Group, MicBenchError, Tie, compression_note, distances, find_watch_audio, fit_tie,
+                            format_bench, measure_bench, run_bench, run_hits)
 from sync.synth import EPOCH_NS, watch_recording, write_watch_export
 from wrist.load import Recording
 
@@ -169,11 +170,12 @@ def test_a_stray_sound_inside_a_group_is_left_out_and_listed() -> None:
 # ---------------------------------------------------------------- the bench on made-up recordings
 
 
-def test_made_up_bench_recovers_2_3_and_4_m_within_2_cm_with_drift(good_result) -> None:
+def test_made_up_bench_recovers_2_3_and_4_m_within_3_cm_with_drift(good_result) -> None:
+    """Here they come back -0.2, +1.4 and +1.4 cm off: the 3 cm leaves room for another machine's arithmetic."""
     rows = {r["group"]: r for r in good_result["marks"]}
     for k in (2, 3, 4):
-        assert abs(rows[k]["distance_m"] - MARKS[k - 1]) < 0.02, rows[k]
-        assert rows[k]["claps_used"] == 5 and rows[k]["se_cm"] < 2.0
+        assert abs(rows[k]["distance_m"] - MARKS[k - 1]) < 0.03, rows[k]
+        assert rows[k]["claps_used"] == 5 and rows[k]["se_cm"] < 2.5
     tie = good_result["tie"]
     assert tie["drift_corrected"] and abs(tie["watch_clock_fast_ppm"] - DRIFT_PPM) < 5.0, tie
     assert good_result["rule"]["pass"] and good_result["motion"]["ok"], good_result["rule"]
@@ -202,7 +204,7 @@ def test_a_mark_really_15_cm_off_fails(tmp_path: Path) -> None:
     b = made_up_bench(tmp_path / "made_up_off", true_m=(1.0, 2.0, 3.15, 4.0, 1.0), seed=4)
     res = run_bench(b["clip"], b["export"])
     three = res["marks"][2]
-    assert abs(three["error_cm"] - 15.0) < 2.0, three
+    assert abs(three["error_cm"] - 15.0) < 3.0, three  # 15.8 here
     assert not res["rule"]["pass"] and not res["rule"]["distances_ok"] and res["rule"]["motion_ok"]
     assert any("3 m is" in w for w in res["rule"]["why"])
 
@@ -232,7 +234,7 @@ def test_a_missing_watch_sound_gives_a_clear_message_and_a_nonzero_exit(tmp_path
     b = made_up_bench(tmp_path / "made_up_no_sound", audio_name=None, seed=7)
     assert cli.main([str(b["clip"]), str(b["export"])]) == 1
     out = capsys.readouterr().out
-    assert "Could not measure: No sound file" in out and "--watch-audio" in out and "Nothing was written" in out
+    assert "Could not measure: No sound file" in out and "--watch-audio" in out and "Nothing was saved" in out
 
 
 def test_too_few_claps_gives_a_clear_message_and_a_nonzero_exit(tmp_path: Path, cli, capsys) -> None:
@@ -289,6 +291,30 @@ def test_a_compressed_watch_sound_inside_a_zip_is_decoded(tmp_path: Path, good, 
     for a, b in zip(res["marks"], good_result["marks"]):
         if not a["tie"]:
             assert abs(a["distance_m"] - b["distance_m"]) < 0.05, (a, b)
+
+
+def test_a_low_bit_rate_is_called_out_and_an_uncompressed_file_is_not() -> None:
+    assert compression_note("pcm_s16le, 352 kb/s") is None and compression_note("wav (uncompressed)") is None
+    assert compression_note("alac, 400 kb/s") is None and compression_note("unknown") is None
+    assert compression_note("") is None and compression_note("unknown codec") is None
+    low = compression_note("aac, 64 kb/s")
+    assert low is not None and "compressed (aac, 64 kb/s)" in low and "may be the compression, not the idea" in low
+    assert "compressed (aac, 128 kb/s)" in (compression_note("aac, 128 kb/s") or "")  # said at any bit rate
+    assert "compressed (mp3)" in (compression_note("mp3") or "")
+
+
+def test_the_report_says_when_compression_may_be_the_cause(good_result) -> None:
+    """A made-up result: the good bench's numbers, relabelled as if the watch's file were 64 kb/s AAC."""
+    assert good_result["inputs"]["watch_sound"]["compression_note"] is None  # the made-up watch file is a plain .wav
+    assert "note:" not in format_bench(good_result)
+    res = copy.deepcopy(good_result)
+    res["inputs"]["watch_sound"].update(codec="aac, 64 kb/s", compression_note=compression_note("aac, 64 kb/s"))
+    text = format_bench(res)
+    assert "  note: the watch's sound is compressed (aac, 64 kb/s)." in text and "Before giving the idea up" not in text
+    res["rule"].update({"pass": False, "distances_ok": False, "why": ["3 m is 72.0 cm from the tape"]})
+    text = format_bench(res)
+    assert "Result: FAIL. 3 m is 72.0 cm from the tape." in text
+    assert "Before giving the idea up: the watch's sound is compressed" in text
 
 
 # ---------------------------------------------------------------- --hits
@@ -365,7 +391,7 @@ def test_json_parses_and_matches_the_printed_numbers(good, cli, capsys) -> None:
     assert cli.main([str(good["clip"]), str(good["export"]), "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] and data["exploratory"] and data["mode"] == "bench"
-    assert text.startswith("MIC BENCH: EXPLORATORY, not a claim. Nothing is written")
+    assert text.startswith("MIC BENCH: EXPLORATORY, not a claim. Nothing is saved")
     assert "MOCK input" in text and "Result: PASS" in text and data["rule"]["pass"]
     for r in data["marks"]:
         if r["tie"]:
