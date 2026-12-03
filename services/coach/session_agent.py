@@ -63,6 +63,7 @@ from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
 from coach import trial_log, vision_check
+from coach.analysis import quotable
 from coach.hits import REPO_ROOT, HitTableError
 from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
 from coach.tools import CONDITION_WORDS, CoachTools, ToolContext, ToolInputError, source_label
@@ -270,8 +271,12 @@ def build_tools(impl: CoachTools, reference: Any = None) -> list[Any]:
             # A blind trial hands Claude no unexpected error text: it could hold anything.
             raise ToolError(f"the tool failed ({type(exc).__name__}). Tell the player the trial needs "
                             "checking.") from None
-        # A run_analysis result's numbers carry the run's hash, so a quote can show which script made it.
-        allowed.add_result(result, source=f"run {result['hash']}" if tag_runs and result.get("hash") else "")
+        # A run_analysis result's numbers carry the run's hash, so a quote can show which script made it. The run's
+        # own time is left out: it is not a measurement (analysis.quotable).
+        if tag_runs and result.get("hash"):
+            allowed.add_result(quotable(result), source=f"run {result['hash']}")
+        else:
+            allowed.add_result(result)
         return json.dumps(result, ensure_ascii=False)
 
     @beta_tool(eager_input_streaming=True)

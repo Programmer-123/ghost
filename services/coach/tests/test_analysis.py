@@ -247,6 +247,22 @@ def test_card_refuses_unsourced_numbers_and_annotates_the_rest(tmp_path: Path,
     assert text.count("| MOCK |") == 4
 
 
+@pytest.mark.parametrize("took", [0.41, 0.99])
+def test_a_runs_own_time_never_vouches_for_or_sources_a_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                took: float) -> None:
+    """Each run here takes exactly a number the card quotes (0.41) or must refuse (0.99). A busy Mac made runs take
+    0.41 s, and the card then cited two runs for a 0.41 only one script computed."""
+    real = an.execute
+    monkeypatch.setattr(an, "execute", lambda *a, **k: {**real(*a, **k), "seconds": took})
+    s = _session(tmp_path, monkeypatch)
+    for k in "abcd":
+        assert s.run_analysis(CODE[k], f"({k}) question {k}")["seconds"] == took
+    with pytest.raises(ToolInputError, match="0.99"):
+        s.write_model_card(CARD.replace("0.33", "0.99"))
+    s.write_model_card(CARD)
+    assert f"0.41 `[run {an.code_hash(CODE['a'])[:12]}]`" in (tmp_path / "card.md").read_text()
+
+
 def test_card_is_never_written_from_a_blind_or_analysis_off_session(tmp_path: Path) -> None:
     with pytest.raises(ModelCardError, match="analysis=True"):
         ModelCardSession(ctx(tmp_path, analysis=False))

@@ -342,6 +342,17 @@ def run_analysis(code: str, purpose: str, table: HitTable, *, include_held_out: 
     return record
 
 
+# A run's own bookkeeping: how long the script took and when it ran. They are not measurements, so the number
+# checker never takes them as a source. A run that happened to take 0.41 s must not vouch for a quoted 0.41, nor be
+# cited as where it came from (it made a model card test fail whenever the Mac was busy enough).
+BOOKKEEPING_KEYS = ("seconds", "ran_at")
+
+
+def quotable(record: dict[str, Any]) -> dict[str, Any]:
+    """A run_analysis record without its bookkeeping, for the number checker (AllowedNumbers.add_result)."""
+    return {k: v for k, v in record.items() if k not in BOOKKEEPING_KEYS}
+
+
 def run_hashes(record: dict[str, Any]) -> str:
     return str(record["hash"])[:12]
 
