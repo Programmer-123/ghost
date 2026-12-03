@@ -33,7 +33,6 @@ import { COMPARE_WITH, type CompareWith } from "./reference";
 import { DifferenceRow, SheetCard } from "./reference-items";
 import { STORED, useStoredChoice } from "./stored-choice";
 import "./swing-view.css";
-import "./agent-panels.css";
 
 const RUNS_DIR = "/agent-runs/watch-both";
 
@@ -393,7 +392,7 @@ export function WatchBothPanel() {
                 <div className="flex flex-col gap-2">
                   <p className={cn(look.label, "text-muted-foreground")}>What Claude saw, measured</p>
                   {differences.length > 0 ? (
-                    <ul className="ghost-agent-diffs flex flex-col">
+                    <ul className="flex flex-col">
                       {differences.map((d, i) => <DifferenceRow key={`${d.feature}-${d.phase}-${i}`} difference={d} />)}
                     </ul>
                   ) : (

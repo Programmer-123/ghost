@@ -45,7 +45,6 @@ import { STORED, useStoredChoice } from "./stored-choice";
 import { latestPrediction } from "./wall-clocks";
 import { latestFixChoice } from "./what-if";
 import "./swing-view.css";
-import "./agent-panels.css";
 
 type Status =
   | { state: "loading" }
@@ -441,7 +440,7 @@ function ItemView({ item, narration }: { item: Item; narration: boolean }) {
     case "sheet":
       return <SheetCard sheet={item.sheet} />;
     case "difference":
-      return <ul className="ghost-agent-diffs"><DifferenceRow difference={item.difference} /></ul>;
+      return <ul><DifferenceRow difference={item.difference} /></ul>;
     case "notice":
       return <p className="border-l border-(--line-strong) pl-3 text-xs leading-relaxed text-muted-foreground">{item.message}</p>;
     case "error":
