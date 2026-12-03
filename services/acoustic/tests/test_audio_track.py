@@ -77,3 +77,60 @@ def test_probe_reports_the_track_that_is_read(ffmpeg):
 def test_probe_still_names_a_track_ffmpeg_cannot_read(ffmpeg):
     ffmpeg(IPHONE_SPATIAL[:1])
     assert frames.probe("x.mov", ffprobe="/opt/homebrew/bin/ffprobe")["audio"]["codec"] == "apple_apac"
+
+
+# ---- pilot dry run (IMG_3522, an iPhone 17 clip, read with ffmpeg 6.1) --------------------------------
+# ffmpeg 6.1 names Apple's spatial track nothing at all, only its tag "apac". When it came first, it was
+# picked and the decode failed with a CalledProcessError that stopped the whole session build.
+
+UNNAMED_SPATIAL = [
+    {"codec_type": "audio", "codec_tag_string": "apac", "sample_rate": "48000", "channels": 4},
+    {"codec_type": "audio", "codec_name": "aac", "codec_tag_string": "mp4a", "sample_rate": "48000", "channels": 2},
+]
+
+
+def test_an_unnamed_spatial_track_first_is_skipped(ffmpeg):
+    calls = ffmpeg(UNNAMED_SPATIAL)
+    assert A.audio_track(Path("IMG_3522.MOV")) == (1, 48000, "aac")
+    A._read_with_ffmpeg(Path("IMG_3522.MOV"))
+    assert calls[-1][calls[-1].index("-map") + 1] == "0:a:1"
+
+
+def test_only_an_unnamed_spatial_track_says_apac(ffmpeg):
+    ffmpeg(UNNAMED_SPATIAL[:1])
+    with pytest.raises(ValueError, match="only sound is apac"):
+        A.audio_track(Path("x.mov"))
+
+
+def _failing(monkeypatch, tool: str, stderr: str):
+    real = subprocess.run
+
+    def run(cmd, **kw):
+        if Path(cmd[0]).name == tool:
+            raise subprocess.CalledProcessError(1, cmd, output="", stderr=stderr)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(A.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+
+def test_a_clip_ffprobe_cannot_read_is_a_value_error_naming_it(monkeypatch, tmp_path):
+    clip = tmp_path / "IMG_0001.MOV"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypqt  ")  # the first bytes of a clip still copying
+    _failing(monkeypatch, "ffprobe", "IMG_0001.MOV: Invalid data found when processing input\n")
+    with pytest.raises(ValueError, match=r"IMG_0001.MOV: ffprobe can't read it \(IMG_0001.MOV: Invalid data"):
+        A.load_audio(clip)
+
+
+def test_a_failed_decode_is_a_value_error_naming_the_track(ffmpeg, monkeypatch):
+    ffmpeg(IPHONE_SPATIAL)
+    probe = subprocess.run
+
+    def run(cmd, **kw):
+        if Path(cmd[0]).name == "ffmpeg":
+            raise subprocess.CalledProcessError(234, cmd, output=b"", stderr=b"Decoding error\n")
+        return probe(cmd, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ValueError, match=r"ffmpeg can't decode sound track 1 \(Decoding error\)"):
+        A._read_with_ffmpeg(Path("IMG_2354.mov"))

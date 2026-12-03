@@ -13,7 +13,7 @@ from proshape.manifest import parse_row
 from proshape.match import analyse_match, set_intent, wanted
 from proshape.phases import phase_marks
 from proshape.pose2 import Slots, ViewGate, crop_square, iou, slot_raw, tiles
-from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits, outcome
+from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits, outcome, player_floors
 from proshape.review import CHECKLIST, hit_text
 from proshape.shape import FEATURES, empirical_error, load_sensitivity, timing_stats
 from proshape.skeleton import Track, from_swing_json
@@ -191,6 +191,65 @@ def test_the_player_waiting_at_the_t_is_not_a_hit():
     lost["floor"] = None                                             # feet not on the court map: kept
     mark_hits([lost])
     assert lost["hit"]
+
+
+def _floors(t, positions):
+    """Per-frame floor positions (frames, 2 players, 2): positions[slot] is (x, y), or None for not tracked."""
+    out = np.full((len(t), 2, 2), np.nan)
+    for slot, p in enumerate(positions):
+        if p is not None:
+            out[:, slot] = p
+    return out
+
+
+def _swing_at(t_s, slot, x, y, fps=50):
+    return dict(_hit(t_s, slot, x, y), peak_frame=int(round(t_s * fps)))
+
+
+def test_the_other_players_position_decides_who_hit():
+    t = np.arange(0, 3, 1 / 50)
+    # 0.7 m from the middle line, at the T, while the other player is deep in the back corner: the waiting player
+    waiting = _swing_at(1.0, 1, 3.9, 6.6)
+    floors = _floors(t, [(5.6, 9.0), (3.9, 6.6)])
+    mark_hits([waiting])
+    assert waiting["hit"]                                            # alone, the middle-line rule keeps it
+    mark_hits([waiting], floors, t)
+    assert not waiting["hit"] and "nearer the T than the other player" in waiting["not_hit_why"]
+    assert waiting["hit_score"] < 0
+    # a volley taken in front of the T, 0.45 m from the middle line, while the other player waits behind it: a hit
+    volley = _swing_at(1.0, 0, 3.65, 4.5)
+    mark_hits([volley])
+    assert not volley["hit"]
+    mark_hits([volley], _floors(t, [(3.65, 4.5), (3.0, 6.6)]), t)
+    assert volley["hit"] and volley["hit_score"] > 0
+    # two players swing at once: the one out of position is the hit, the one nearer the T is not
+    a, b = _swing_at(1.0, 0, 5.4, 8.6), _swing_at(1.1, 1, 2.3, 6.4)
+    mark_hits([a, b], _floors(t, [(5.4, 8.6), (2.3, 6.4)]), t)
+    assert a["hit"] and not b["hit"]
+
+
+def test_a_player_lost_at_contact_takes_their_nearest_position():
+    t = np.arange(0, 3, 1 / 50)
+    floors = _floors(t, [(5.6, 9.0), (3.9, 6.6)])
+    floors[40:60, 0] = np.nan                                        # the other player is not tracked 0.8 to 1.2 s
+    waiting = _swing_at(1.0, 1, 3.9, 6.6)
+    mark_hits([waiting], floors, t)
+    assert not waiting["hit"]                                        # their position 0.2 s away still counts
+    floors[:, 0] = np.nan
+    floors[0, 0] = (5.6, 9.0)                                        # only 1 s away: too far to count
+    mark_hits([waiting], floors, t)
+    assert waiting["hit"]
+
+
+def test_player_floors_marks_feet_off_the_court():
+    court = Court(H=np.diag([0.01, 0.01, 1.0]), points={}, frame_s=0)    # 1 px = 1 cm
+    img = np.full((2, 2, 33, 3), np.nan)
+    img[0, 0, 27:33] = (510, 790, 0)                                 # on the court at (5.1, 7.9)
+    img[0, 1, 27:33] = (2000, 500, 0)                                # 20 m from the left wall: off the court
+    xy = player_floors(court, img)
+    assert xy.shape == (2, 2, 2)
+    assert np.allclose(xy[0, 0], (5.1, 7.9))
+    assert np.isnan(xy[0, 1]).all() and np.isnan(xy[1]).all()       # off the court, and not tracked
 
 
 def test_intent_and_template_filter():

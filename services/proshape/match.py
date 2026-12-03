@@ -19,9 +19,11 @@ from typing import Callable
 
 import numpy as np
 
+from proshape import dupes
 from proshape.court import Court, floor_position
 from proshape.pose2 import SLOTS, slot_raw
-from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits
+from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits, player_floors
+from proshape.shots import use_call as use_shot_model
 from proshape.swings import analyse
 
 MIXED = "R+L"
@@ -62,9 +64,11 @@ def _slot_swings(r: dict, sens: dict, slot: int, clip_id: str, fps_unique: float
 
 def analyse_match(raw2: dict, sens: dict, court: Court, clip_id: str = "match",
                   fps_unique: float | None = None, hand: str = "R",
-                  hand_at: Callable[[int, int], str | None] | None = None, model: dict | None = None) -> dict:
+                  hand_at: Callable[[int, int], str | None] | None = None, model: dict | None = None,
+                  dedupe: bool = False) -> dict:
     """hand: R, L, R+L or auto (clips.json). hand_at(slot, frame) -> "R", "L" or None says whose swing it is in an
-    R+L match. model: a trained stroke classifier (strokes.load_model), else the side rule decides."""
+    R+L match. model: a trained stroke classifier (strokes.load_model), else the side rule decides. dedupe: mark a
+    follow-through found as its own swing (dupes.py, off until measured)."""
     notes = []
     if hand == "auto":
         hand = "R"
@@ -78,7 +82,9 @@ def analyse_match(raw2: dict, sens: dict, court: Court, clip_id: str = "match",
             swings.append(s)
         if note:
             notes.append(note)
-    mark_hits(swings)
+    if dedupe:   # before who hit it: a follow-through found again is no hit and must not outvote one (dupes.py)
+        dupes.mark(swings, chain=True)
+    mark_hits([s for s in swings if not s.get("dup_of")], player_floors(court, raw2["img"]), np.asarray(raw2["t"]))
     swings = label_rally(swings, np.asarray(raw2["t"]), raw2.get("main"), raw2.get("cut"))
     replays = drop_replays(swings)
     fps = float(raw2["fps"])
@@ -96,6 +102,7 @@ def set_intent(swing: dict, shots: str) -> None:
         swing["intent"], swing["intent_from"] = swing["outcome"]["label"], "next ball"
     else:
         swing["intent"], swing["intent_from"] = "unknown", "not labelled"
+    use_shot_model(swing)   # the shot model's straight-drive call, where the shot is unknown (inert until trained)
 
 
 def wanted(swing: dict, intent: str = DRIVE) -> tuple[bool, str]:
@@ -105,6 +112,8 @@ def wanted(swing: dict, intent: str = DRIVE) -> tuple[bool, str]:
         return False, ""
     if swing.get("real_shot") is False:
         return False, f"not a real shot: {swing.get('not_real_why', '')}"
+    if swing.get("dup_of"):   # only set by --dedupe (dupes.py)
+        return False, f"stroke found twice: {swing.get('dup_why', '')}"
     if swing.get("shot") != "forehand":
         return False, f"{swing.get('shot')}, not a forehand"
     if intent == "any":

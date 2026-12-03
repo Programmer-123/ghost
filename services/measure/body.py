@@ -38,9 +38,12 @@ contact_x_m and contact_z_m need the floor mapped from the video and stay empty 
 from __future__ import annotations
 
 import math
+import os
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Iterator, Protocol
 
 import numpy as np
 
@@ -119,17 +122,48 @@ class Detector(Protocol):
     def close(self) -> None: ...
 
 
+@contextmanager
+def quiet_native_logs() -> Iterator[None]:
+    """Send the pose model's own C++ log lines to /dev/null while it runs.
+
+    MediaPipe writes about 48 INFO and WARNING lines to the terminal for every tracker it makes ("Sparsity
+    tensors may not yet be fully supported" and the like), and measure.build makes one tracker per hit. On
+    the 14 Nov morning clips IMG_2108 and IMG_2110 (134 hits) that was 6,434 lines, which buried the session
+    summary. They come from compiled code, so only the stderr file descriptor itself can be quietened. It is
+    put back before anything is raised, so Python's own errors still show. When stderr has no file
+    descriptor, nothing changes.
+    """
+    try:
+        fd = sys.stderr.fileno()
+    except (AttributeError, OSError, ValueError):
+        yield
+        return
+    sys.stderr.flush()
+    saved = os.dup(fd)
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, fd)
+        yield
+    finally:
+        os.dup2(saved, fd)
+        os.close(saved)
+        os.close(null)
+
+
 class _MediaPipeDetector:
     def __init__(self, model: str):
         from pipeline.pose import _landmarker
 
-        self._mark = _landmarker(model)
+        with quiet_native_logs():
+            self._mark = _landmarker(model)
 
     def detect(self, rgb: np.ndarray, ms: int) -> tuple[np.ndarray | None, np.ndarray, np.ndarray | None]:
         import mediapipe as mp
 
         h, w = rgb.shape[:2]
-        res = self._mark.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)), ms)
+        with quiet_native_logs():
+            res = self._mark.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)),
+                                              ms)
         if not res.pose_landmarks:
             return None, np.zeros(33), None
         p, q = res.pose_landmarks[0], res.pose_world_landmarks[0]
@@ -137,7 +171,8 @@ class _MediaPipeDetector:
                 np.array([[l.x * w, l.y * h, l.z * w] for l in p], float))
 
     def close(self) -> None:
-        self._mark.close()
+        with quiet_native_logs():
+            self._mark.close()
 
 
 def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray, *, model_path: str | None = None,

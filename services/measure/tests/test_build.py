@@ -293,10 +293,20 @@ def test_only_prints_and_writes_nothing(tmp_path, capsys, monkeypatch):
     _add_clip(folder, "GC_20261203-103000_B2", "B2", seed=7, n_hits=2)
     monkeypatch.setattr(build, "PROCESSED_SESSIONS", tmp_path / "processed")
     assert main([str(folder), "--only", "GC_20261203-103000_B2"]) == 0
-    printed = capsys.readouterr().out
-    assert "2 hits in 1 clips" in printed and "nothing written" in printed
+    printed = capsys.readouterr()
+    assert "2 hits in 1 clips" in printed.out and "nothing written" in printed.out
+    # One progress line per clip goes to stderr, so a long build with pose never looks stuck.
+    assert printed.err.startswith("[1/1] GC_20261203-103000_B2.wav: 2 hits, ") and printed.err.count("\n") == 1
     assert not (tmp_path / "processed").exists()
     assert main([str(folder), "--only", "nope"]) == 2
+
+
+def test_a_session_with_no_session_yaml_points_at_the_court_questions(tmp_path, capsys):
+    folder = tmp_path / "raw" / "2026-12-03-pilot"
+    (folder / "phone").mkdir(parents=True)
+    assert main([str(folder)]) == 2
+    err = capsys.readouterr().err
+    assert "no session.yaml" in err and f"python -m measure.pilot ask {folder}" in err
 
 
 def test_a_slowed_clip_is_reported_and_the_rest_still_measured(tmp_path, capsys):
