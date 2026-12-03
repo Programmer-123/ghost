@@ -11,7 +11,9 @@ first and then the clip, with the shared token in the X-Ghost-Token header.
 Where the files go: data/raw/sessions/<session>/phone/, the folder measure.build reads. The session is the
 `session` query parameter, else the X-Ghost-Session header, else GHOST_CAPTURE_SESSION, else the newest
 session folder that has a session.yaml (folder names start with the date, so the newest sorts last; the
-coach picks its session the same way). Make the day's session folder and its session.yaml first.
+coach picks its session the same way). Make the day's session folder and its session.yaml first. A session
+is named by the rule in measure/session_name.py, such as 2026-12-05-data1: a named session that breaks it
+is refused (422, stage "session"), and the newest is picked only from folders named by it.
 
 What happens to a clip (stages in order; the first that fails is the one the reliability log names):
 
@@ -107,16 +109,24 @@ def out_sessions() -> Path:
 
 def pick_session(root: Path, wanted: str | None) -> Path:
     """The session folder the upload goes into (see the module doc)."""
+    from measure.session_name import SessionNameError, parse, role_of
+
     if wanted:
         if not SESSION_RE.match(wanted):
             raise Refused(422, "session", "a session is named by its folder, such as 2026-12-05-data1")
+        try:
+            parse(wanted)
+        except SessionNameError as exc:
+            raise Refused(422, "session", str(exc)) from None
         folder = root / wanted
         if not (folder / "session.yaml").is_file():
             raise Refused(404, "session", f"no session.yaml in data/raw/sessions/{wanted}: make the session first")
         return folder
-    found = sorted(p for p in root.iterdir() if p.is_dir() and (p / "session.yaml").is_file()) if root.is_dir() else []
+    found = sorted(p for p in (root.iterdir() if root.is_dir() else [])
+                   if p.is_dir() and role_of(p.name) and (p / "session.yaml").is_file())  # well named only
     if not found:
-        raise Refused(409, "session", "no session folder with a session.yaml in data/raw/sessions: make today's first")
+        raise Refused(409, "session", "no session folder named like 2026-12-05-data1 (the date, then pilot, data or "
+                                      "trial) with a session.yaml in data/raw/sessions: make today's first")
     return found[-1]
 
 
