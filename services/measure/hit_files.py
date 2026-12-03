@@ -1,12 +1,15 @@
 """The files the measuring step writes for each hit, beside hits.parquet. Owner: aryan.
 
-`python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit. They hold only what
+`python -m measure.build` (Plan Prompts 7 and 8) calls these writers once per hit. Overlays hold only what
 the measuring code found by itself, written before any hand fix. coach/vision_check.py scores the
-tracking against the hand fixes, so a fixed value must never reach these files: a hand fix shows up
-as a src_* flag "hand" in hits.parquet instead.
+tracking against the hand fixes, so a fixed value must never reach an overlay: a hand fix shows up
+as a src_* flag "hand" in hits.parquet instead. A skeleton is posed around the hit table's contact, a
+hand-clicked one included (its metadata.src_contact says which), because the model's fix search
+re-measures it against the hit table's body numbers, which were read at that same contact.
 
     overlay_record(...), write_overlay(...)   overlays/<hit_id>.json, and the two frames as JPEGs
     swing_record(...), write_swing(...)       swings/<hit_id>.json, the hit's skeleton
+    write_swings(session, records, folder)    measure.build's whole set, removing its own stale ones
     frame_times_on_audio_clock(sidecar, video_minus_audio_s)
                                               each frame's time on the phone's audio clock
     check_session(session)                    reads every file back the way the coach does
@@ -24,10 +27,21 @@ Both folders are in data/processed/sessions/<session>/. Who reads them, and what
   y down, so x and y change sign (a half-turn about z) and metadata says "coordinateSystem":
   "hip-centred-y-up-metres". A joint that wasn't found is [0, 0, 0], because JSON has no NaN and
   physics.skeleton.to_array reads all zeros as missing. The frame times t are on the phone's audio
-  clock, the clock of the hit table's t_contact_s, and contactFrame is the frame nearest t_contact_s.
+  clock, the clock of the hit table's t_contact_s, and contactFrame is the frame nearest the moment
+  of contact: t_contact_s less the racket sound's travel to the phone (measure/timing.py), which
+  metadata records as sound_travel_s beside t_contact_s and t_hit_s (the moment itself). A reader
+  holding the hit table's t_contact_s, a hand-fixed one included, uses
+  measure.timing.moment_of_contact(t_contact_s, swing).
   Each frame also has "clipFrame", its frame number in the phone clip, and, when the pixel landmarks
-  are given, "px": the 33 joints as [x, y] pixels in that frame, null where missing.
-  reference/contact_sheet.py draws its video panels from those two.
+  are given, "px": the 33 joints as [x, y] pixels in that frame, null where missing, and
+  "visibility" when the pose model gave it. reference/contact_sheet.py draws its video panels from
+  clipFrame and px.
+  measure.build writes one per posed hit from the frames it posed for the body numbers, plus a
+  follow-through: every frame from 150 ms before contact to 100 ms after, every 4th frame outside
+  that. So the frames are not evenly spaced: use each frame's own t, never frame number / fps, except
+  inside metadata.full_rate_frames (the first and last index of the run of consecutive clip frames
+  around contact). Its joints are scaled like the hit table's body numbers (metadata.scale and
+  scale_source, measure/body.py), and a hand-clicked contact shows as metadata.src_contact "hand".
 
 Frame times come from the phone's own time stamps (the GhostCapture sidecar), never from frame
 number / fps: one dropped frame would shift every later time (audit H3).
@@ -43,6 +57,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -52,6 +67,7 @@ import numpy as np
 
 from capture.sidecar import frame_times_s, measured_fps
 from coach.hits import PROCESSED_SESSIONS, RAW_SESSIONS
+from measure.timing import moment_of_contact
 
 N_JOINTS = 33
 L_HIP, R_HIP = 23, 24
@@ -261,11 +277,13 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
                  contact_index: int | None = None, fps: float | None = None, racket_tip: Any = None,
                  racket_throat: Any = None, hand: str = "R", metadata: dict[str, Any] | None = None,
                  frame_offset: int = 0, before_s: float = BEFORE_S, after_s: float = AFTER_S,
-                 axes: str = "mediapipe", px: Any = None) -> dict[str, Any]:
+                 axes: str = "mediapipe", px: Any = None, clip_frames: Any = None, visibility: Any = None,
+                 sound_travel_s: float = 0.0) -> dict[str, Any]:
     """One hit's skeleton as a Swing: the frames from before_s before contact to after_s after it.
 
     t, joints (and the racket points) cover the same frames: the whole clip, or a stretch of it starting
-    at clip frame frame_offset.
+    at clip frame frame_offset, or the clip frames listed in clip_frames (increasing; measure.build's posed
+    frames, which skip frames away from contact).
     t: every frame's time on the phone's audio clock, seconds (frame_times_on_audio_clock), increasing.
     joints: (frames, 33, 3) world landmarks in metres (pipeline.pose.extract_raw's "world"), NaN where a
         joint wasn't found. They are hip-centred here, frame by frame; a frame with no hips has no joints.
@@ -273,8 +291,11 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         to y up after centring them; "y-up" means they already are, and keeps them as they are.
     px: (frames, 33, 2 or more) the same joints in the clip's pixels (extract_raw's "img"; a z column is
         dropped), NaN or [0, 0] where not found. Each kept frame then gets "px".
-    t_contact_s: the hit table's contact time from sound. contact_index (an index into t) is used only
+    t_contact_s: the hit table's contact time from sound: when the racket's sound reached the phone.
+        sound_travel_s: that sound's travel time to the phone (measure.timing.travel_s); contact is placed at
+        t_contact_s - sound_travel_s, the moment of contact. contact_index (an index into t) is used only
         when there is no sound contact inside the frames, and the file says which one it used.
+    visibility: (frames, 33) the pose model's visibility for each joint; each kept frame then gets it.
     racket_tip, racket_throat: (frames, 3) in the same metres and axes as the joints, NaN where not found.
     fps: the clip's real capture rate; by default measured from t, leaving out dropped-frame gaps.
     metadata: more keys for "metadata" (session, clip, scale_source, ...).
@@ -303,9 +324,28 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         if pix.ndim != 3 or pix.shape[:2] != (len(t), N_JOINTS) or pix.shape[2] < 2:
             raise HitFileError(f"px must have shape ({len(t)}, {N_JOINTS}, 2 or more), not {pix.shape}")
     first = _frame(frame_offset, "frame_offset")
+    if clip_frames is None:
+        numbers = first + np.arange(len(t))
+    else:
+        numbers = np.asarray(clip_frames)
+        if numbers.shape != (len(t),) or not all(isinstance(v, (int, np.integer)) and not isinstance(v, bool)
+                                                 for v in numbers.tolist()):
+            raise HitFileError(f"clip_frames must be one frame number per frame time ({len(t)} integers)")
+        numbers = numbers.astype(int)
+        if numbers[0] < 0 or np.any(np.diff(numbers) <= 0):
+            raise HitFileError("clip_frames must be frame numbers (0 or more) in increasing order")
+    vis = None
+    if visibility is not None:
+        vis = np.asarray(visibility, dtype=float)
+        if vis.shape != (len(t), N_JOINTS):
+            raise HitFileError(f"visibility must have shape ({len(t)}, {N_JOINTS}), not {vis.shape}")
+    travel = float(sound_travel_s)
+    if not math.isfinite(travel) or travel < 0:
+        raise HitFileError(f"sound_travel_s must be a time in seconds, 0 or more, not {sound_travel_s!r}")
 
-    ci, how = _contact_index(t, t_contact_s, contact_index)
-    tc = float(t_contact_s) if how == "sound" else float(t[ci])
+    heard = None if t_contact_s is None else float(t_contact_s)
+    ci, how = _contact_index(t, None if heard is None else heard - travel, contact_index)
+    tc = heard - travel if how == "sound" else float(t[ci])
     keep = np.flatnonzero((t >= tc - before_s - 1e-9) & (t <= tc + after_s + 1e-9))
     keep = np.union1d(keep, [ci])
     if len(keep) < MIN_FRAMES:
@@ -324,13 +364,22 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         J = (J - mid) * flip + 0.0 if np.isfinite(mid).all() else np.full_like(J, np.nan)  # + 0.0: no -0.0
         lost = ~np.isfinite(J).all(axis=1)
         J[lost] = 0.0
-        f: dict[str, Any] = {"t": round(float(t[i]), 6), "clipFrame": first + int(i), "joints": J.round(5).tolist()}
+        f: dict[str, Any] = {"t": round(float(t[i]), 6), "clipFrame": int(numbers[i]), "joints": J.round(5).tolist()}
         for key, arr in (("racketTip", tip), ("racketThroat", throat)):
             if arr is not None and np.isfinite(arr[i]).all() and np.isfinite(mid).all():
                 f[key] = ((arr[i] - mid) * flip + 0.0).round(5).tolist()
         if pix is not None:
             f["px"] = [px_point(row[:2]) for row in pix[i]]
+        if vis is not None:
+            f["visibility"] = [round(float(v), 3) if math.isfinite(v) else 0.0 for v in vis[i]]
         frames.append(f)
+    contact = int(np.flatnonzero(keep == ci)[0])
+    run = np.asarray([f["clipFrame"] for f in frames])
+    lo_run = hi_run = contact
+    while lo_run > 0 and run[lo_run] - run[lo_run - 1] == 1:
+        lo_run -= 1
+    while hi_run < len(run) - 1 and run[hi_run + 1] - run[hi_run] == 1:
+        hi_run += 1
 
     meta: dict[str, Any] = {
         "hand": hand,
@@ -339,8 +388,11 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
         "source": SOURCE,
         "clock": "the phone's audio clock, seconds (the hit table's t_contact_s)",
         "contact_from": how,
-        "t_contact_s": round(tc, 6) if how == "sound" else None,
-        "first_frame": first + lo,  # the clip's frame number of frames[0]
+        "t_contact_s": round(heard, 6) if how == "sound" else None,  # when the racket's sound reached the phone
+        "sound_travel_s": round(travel, 6) if how == "sound" else None,
+        "t_hit_s": round(tc, 6) if how == "sound" else None,  # the moment of contact: t_contact_s - sound_travel_s
+        "first_frame": int(numbers[lo]),  # the clip's frame number of frames[0]
+        "full_rate_frames": [lo_run, hi_run],  # frames[lo..hi] are consecutive clip frames, contact among them
         "coordinateSystem": COORDINATE_SYSTEM,
         "coordinates": "metres, hip-centred, y up (MediaPipe's world turned a half-turn about z); "
                        "a joint that wasn't found is [0, 0, 0]",
@@ -348,8 +400,7 @@ def swing_record(hit_id: str, t: Any, joints: Any, *, t_contact_s: float | None 
     for key, value in (metadata or {}).items():
         if key not in meta:
             meta[key] = value
-    return {"id": hid, "fps": round(rate, 4), "contactFrame": int(np.flatnonzero(keep == ci)[0]),
-            "frames": frames, "metadata": meta}
+    return {"id": hid, "fps": round(rate, 4), "contactFrame": contact, "frames": frames, "metadata": meta}
 
 
 def swing_path(session: str, hit_id: str, sessions_dir: Path = PROCESSED_SESSIONS) -> Path:
@@ -360,6 +411,27 @@ def write_swing(session: str, record: dict[str, Any], sessions_dir: Path = PROCE
     """Write swings/<hit_id>.json. Returns its path."""
     path = swing_path(session, record["id"], sessions_dir)
     return _write_atomic(path, (json.dumps(record, allow_nan=False) + "\n").encode("utf-8"))
+
+
+def write_swings(session: str, records: dict[str, dict[str, Any]], folder: Path) -> list[Path]:
+    """measure.build's skeleton files: each record (hit_id -> swing_record) as folder/<hit_id>.json. Then the
+    files an earlier build of this session wrote and this one didn't are removed: names exactly
+    <session>-<number>.json, measure.build's hit ids, because hits are numbered again on every build and a
+    stale skeleton must never be read as another hit's. Any other file in the folder is left alone.
+    Returns the paths written."""
+    written = []
+    for hid, record in records.items():
+        if record.get("id") != hid:
+            raise HitFileError(f"record for {hid!r} has id {record.get('id')!r}")
+        data = (json.dumps(record, allow_nan=False) + "\n").encode("utf-8")
+        written.append(_write_atomic(Path(folder) / f"{_file_name(hid)}.json", data))
+    ours = re.compile(re.escape(session) + r"-\d+\.json")
+    keep = {p.name for p in written}
+    if Path(folder).is_dir():
+        for old in Path(folder).glob("*.json"):
+            if old.name not in keep and ours.fullmatch(old.name):
+                old.unlink()
+    return written
 
 
 # ---- reading them back ------------------------------------------------------------------------------
@@ -442,13 +514,15 @@ def _check_swing(path: Path, row: dict[str, Any] | None) -> tuple[list[str], dic
         cf = None
     tc = None if row is None else row.get("t_contact_s")
     tc = float(tc) if isinstance(tc, (int, float)) and math.isfinite(float(tc)) else None
+    hit = None if tc is None else moment_of_contact(tc, swing)
     info: dict[str, Any] = {"frames": len(times)}
     if cf is not None:
         info["joints_found_at_contact"] = int(np.isfinite(P[cf, :N_JOINTS]).all(axis=1).sum())
-        if tc is not None and len(times) > 1 and times[0] <= tc <= times[-1]:
+        if hit is not None and len(times) > 1 and times[0] <= hit <= times[-1]:
             period = float(np.median(np.diff(times)))
-            if abs(times[cf] - tc) > period:
-                problems.append(f"contactFrame is {1000 * (times[cf] - tc):+.1f} ms from the hit table's t_contact_s")
+            if abs(times[cf] - hit) > period:
+                problems.append(f"contactFrame is {1000 * (times[cf] - hit):+.1f} ms from the moment of contact "
+                                "(the hit table's t_contact_s less the racket sound's travel)")
     if not problems:
         try:
             _, how = align(swing, tc)
@@ -462,7 +536,8 @@ def check_session(session: str, sessions_dir: Path = PROCESSED_SESSIONS, raw_dir
     """Read every overlay and swing file of a session back the way the coach does, and list the problems.
 
     With a hits.parquet, overlays also go through coach.vision_check.load_overlay (pictures included),
-    swings are checked against each hit's t_contact_s, and hits with no file are counted.
+    swings are checked against each hit's moment of contact (its t_contact_s less the racket sound's travel the
+    file records), and hits with no file are counted.
     """
     base = sessions_dir / session
     rows, table, why = _hit_table_rows(session, sessions_dir)

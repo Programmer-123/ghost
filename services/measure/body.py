@@ -2,12 +2,15 @@
 
 Plan v3 Prompt 8, part 1: pose runs only from 150 ms before contact to 100 ms after at the full frame rate,
 and on every 4th frame for the second before that. A 240 fps hit then costs about 120 posed frames instead
-of a whole clip, and the backswing (for the shoulder turn) is still in the posed stretch.
+of a whole clip, and the backswing (for the shoulder turn) is still in the posed stretch. When measure.build
+writes the hit's skeleton file (measure/hit_files.py), every 4th frame on to 400 ms after contact is posed
+too, about 18 more frames at 240 fps, for the follow-through; the body numbers never read those frames.
 
-    pose_plan(t, t_contact_s)                    the frame numbers to pose for one hit
+    pose_plan(t, t_contact_s, follow_s=0)        the frame numbers to pose for one hit
     pose_clip(clip, plans, frame_times)          MediaPipe on those frames only (pipeline.pose's landmarker)
     body_numbers(pose, t_contact_s, hand, ...)   the hit table's body columns, and why any is empty
-    add_body(rows, clip, frames, hand, height_m) measure.build's step: fills the rows in place
+    add_body(rows, clip, frames, hand, height_m) measure.build's step: fills the rows in place, and with
+                                                 follow_s leaves each hit's pose on its row for the skeleton file
     python -m measure.body check <swing.json ...>   the plan's frames against every frame, on stored swings
 
 The columns (docs/showcase/SHOWCASE.md, "body at contact"), all at the pose frame nearest the sound's
@@ -94,10 +97,12 @@ class Pose:
 
 # ---- which frames ------------------------------------------------------------------------------------
 
-def pose_plan(t: np.ndarray, t_contact_s: float) -> np.ndarray:
+def pose_plan(t: np.ndarray, t_contact_s: float, follow_s: float = 0.0) -> np.ndarray:
     """Frame numbers to pose for one hit: every frame from DENSE_BEFORE_S before contact to DENSE_AFTER_S after,
     and every SPARSE_STEP-th frame for SPARSE_S before that, counted back from the first full-rate frame so the
-    spacing stays even. Empty when contact is outside the frames."""
+    spacing stays even. follow_s: also every SPARSE_STEP-th frame after the full-rate stretch, counted on from its
+    last frame, until follow_s after contact (the skeleton file's follow-through); 0 = none. Empty when contact
+    is outside the frames."""
     t = np.asarray(t, float)
     tc = float(t_contact_s)
     if t.size == 0 or not math.isfinite(tc) or tc < t[0] - 0.5 or tc > t[-1] + 0.5:
@@ -108,7 +113,9 @@ def pose_plan(t: np.ndarray, t_contact_s: float) -> np.ndarray:
     first = int(dense[0])
     back = np.arange(first - SPARSE_STEP, -1, -SPARSE_STEP)
     back = back[t[back] >= tc - DENSE_BEFORE_S - SPARSE_S - 1e-9]
-    return np.unique(np.concatenate([back, dense])).astype(int)
+    ahead = np.arange(int(dense[-1]) + SPARSE_STEP, t.size, SPARSE_STEP)
+    ahead = ahead[t[ahead] <= tc + float(follow_s) + 1e-9]
+    return np.unique(np.concatenate([back, dense, ahead])).astype(int)
 
 
 # ---- running the pose model ------------------------------------------------------------------------
@@ -395,12 +402,15 @@ PoseFn = Callable[[Path, list[np.ndarray], np.ndarray], list[Pose]]
 
 
 def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, height_m: float | None, *,
-             pose_fn: PoseFn | None = None, sound_delay_s: float = 0.0) -> dict[str, Any]:
+             pose_fn: PoseFn | None = None, sound_delay_s: float = 0.0, follow_s: float = 0.0) -> dict[str, Any]:
     """Fill each row's body columns in place, and add the reasons to row["_reasons"]. Returns a report for the
     clip's summary entry. rows: one clip's rows (t_contact_s on the audio clock, when the racket's sound reached
     the phone); frames: its measure.frames.FrameClock. hand: "right" or "left" (session.yaml words).
     sound_delay_s: the racket sound's travel time to the phone (measure/timing.py). The body is posed around,
-    and read at, the moment of contact, t_contact_s - sound_delay_s."""
+    and read at, the moment of contact, t_contact_s - sound_delay_s.
+    follow_s: pose the follow-through too (pose_plan) and leave each posed hit's pose on its row as
+    row["_skeleton"] for measure.build's skeleton file, with the scale its body numbers used. The body numbers
+    are read from the frames they always were, so they are the same with or without it."""
     side = {"right": "R", "left": "L"}.get(str(hand).lower(), "R")
     report: dict[str, Any] = {"hits": len(rows), "posed_frames": 0, "measured": 0, "problem": None}
     for r in rows:
@@ -411,7 +421,7 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
         report["problem"] = "no video"
         return report
     t_hit = [float(r["t_contact_s"]) - sound_delay_s if r.get("t_contact_s") is not None else math.nan for r in rows]
-    plans = [pose_plan(frames.t, t) for t in t_hit]
+    plans = [pose_plan(frames.t, t, follow_s) for t in t_hit]
     todo = [i for i, p in enumerate(plans) if p.size]
     for i, r in enumerate(rows):
         if not plans[i].size:
@@ -429,15 +439,20 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
         return report
     heights, sources = [], []
     for i, pose in zip(todo, poses):
-        nums, why = body_numbers(pose, t_hit[i], side, height_m, frames.fps)
+        core = pose if follow_s <= 0 else pose.take(np.isin(pose.index, pose_plan(frames.t, t_hit[i])))
+        nums, why = body_numbers(core, t_hit[i], side, height_m, frames.fps)
         rows[i].update(nums)
         rows[i]["_reasons"] += why
         report["posed_frames"] += int(len(pose.t))
         report["measured"] += int(any(nums[c] is not None for c in BODY_COLUMNS))
         sources.append(nums["scale_source"])
-        _, _, own = body_scale(_points(pose), None)
+        _, _, own = body_scale(_points(core), None)
         if own is not None:
             heights.append(own)
+        if follow_s > 0:
+            k, source, _ = body_scale(_points(core), height_m)
+            rows[i]["_skeleton"] = {"pose": pose, "t_hit_s": t_hit[i], "fps": float(frames.fps), "hand": side,
+                                    "sound_travel_s": float(sound_delay_s), "scale": float(k), "scale_source": source}
     # The pose model's own idea of the player's height (its world landmarks assume an average body): a check
     # on CHAIN_PER_HEIGHT and on the model, beside session.yaml's tape-measured height.
     report["pose_height_m"] = None if not heights else round(float(np.median(heights)), 3)

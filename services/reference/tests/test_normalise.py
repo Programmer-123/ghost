@@ -53,6 +53,15 @@ def test_time_zero_is_the_sound_even_between_frames():
     assert norm.contact_from.startswith("sound")
 
 
+def test_the_sound_contact_takes_off_the_travel_the_skeleton_file_records():
+    swing = synthetic_swing(t_contact_s=12.0)
+    swing["metadata"] = {**(swing.get("metadata") or {}), "sound_travel_s": 0.0146}
+    norm = normalise(swing, t_contact_s=12.0146)  # heard 14.6 ms after contact (measure/timing.py)
+    c = norm.marks["contact"]
+    assert c == swing["contactFrame"] and norm.t_ms[c] == pytest.approx(0.0, abs=1e-6)
+    assert norm.contact_from.startswith("sound")
+
+
 def test_without_a_sound_contact_the_contact_frame_is_used_and_said():
     swing = synthetic_swing(t_contact_s=12.0)
     norm = normalise(swing)
