@@ -47,6 +47,12 @@ def make_paths(args: argparse.Namespace) -> tuple[tr.TrialPaths, str]:
         return tr.TrialPaths.dry(session), session
     if not args.session:
         raise SystemExit("name the trial session: --session 2026-12-09-trial (the session folder's name)")
+    from measure.session_name import SessionNameError, parse  # a real run needs role trial; dry runs keep theirs
+
+    try:
+        parse(args.session, role="trial")
+    except SessionNameError as exc:
+        raise SystemExit(f"blind_trial.py: {exc}") from None
     return tr.TrialPaths(), args.session
 
 

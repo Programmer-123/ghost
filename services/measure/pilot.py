@@ -12,7 +12,9 @@ Run from services/:
 Why "one at a time": the answers are tape-measure readings written on the pilot sheet, and one wrong
 line in session.yaml moves every ball speed. Each answer is checked as it is given (a phone 40 m from
 the front wall is refused), and session.yaml is written after every answer, so stopping halfway keeps
-what was said. --next and --answer let Claude Code ask the questions in a chat, one per message.
+what was said. --next and --answer let Claude Code ask the questions in a chat, one per message. A new
+session.yaml is written only in a folder named by the rule in measure/session_name.py, such as
+2026-12-03-pilot; any other name is refused with the name to use.
 
 `numbers` reads only what the code measured: data/processed/sessions/<name>/hits.parquet and
 summary.json from measure.build, the session.yaml answers, and, for questions 1 and 2, the clips'
@@ -367,9 +369,23 @@ def render_yaml(raw: dict[str, Any], name: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def check_new_name(folder: Path) -> None:
+    """A new session.yaml goes only in a folder named by the rule in measure/session_name.py (2026-12-03-pilot).
+    A session.yaml already there keeps its folder's name: measure.build warns about an old one."""
+    from measure.session_name import SessionNameError, parse
+
+    if (folder / "session.yaml").is_file():
+        return
+    try:
+        parse(folder.resolve().name)
+    except SessionNameError as exc:
+        raise PilotError(f"{exc} (rename the folder, then ask again)") from None
+
+
 def write_answers(folder: Path, raw: dict[str, Any]) -> Path:
     import yaml
 
+    check_new_name(folder)
     text = render_yaml(raw, folder.name)
     parsed = yaml.safe_load(text)  # what we wrote must read back as what we meant
     for q in QUESTIONS:
@@ -422,6 +438,7 @@ def ask(folder: str | Path, *, input_fn: Callable[[str], str] = input, print_fn:
     folder = Path(folder)
     if not folder.is_dir():
         raise PilotError(f"{folder}: no such session folder (make it with phone/ and watch/ inside)")
+    check_new_name(folder)
     raw = load_answers(folder)
     for key in redo or []:
         if key not in KEYS:
@@ -464,6 +481,7 @@ def ask_one(folder: str | Path, answer: str | None = None, redo: list[str] | Non
     folder = Path(folder)
     if not folder.is_dir():
         raise PilotError(f"{folder}: no such session folder")
+    check_new_name(folder)
     raw = load_answers(folder)
     for key in redo or []:
         if key not in KEYS:

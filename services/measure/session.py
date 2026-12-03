@@ -2,11 +2,15 @@
 
     load_session(folder)    the Session: its geometry, its player and one Take per clip, in time order
 
-A session folder is data/raw/sessions/<date>-<name>/ (docs/showcase/SHOWCASE.md, "Data layout"):
+A session folder is data/raw/sessions/<date>-<role>/ (docs/showcase/SHOWCASE.md, "Data layout"):
 
     session.yaml            court facts (services/acoustic/geometry.py) and the keys below
     phone/                  the clips (.mov, .mp4, .m4v, or a .wav with sound only) and their .json sidecars
     watch/                  watch files
+
+Its name follows the rule in measure/session_name.py, such as 2026-12-05-data1. An older folder named
+otherwise is still read: Session.name_warning says what is wrong with the name, and measure.build prints it
+and keeps it in summary.json's `warnings`.
 
 session.yaml keys read here, beyond the ones acoustic/geometry.py reads (all optional):
 
@@ -58,6 +62,7 @@ from zoneinfo import ZoneInfo
 
 from acoustic.geometry import Geometry, load_geometry
 from coach.hit_table import DEFAULT_PLAYER_ID, FEED_VALUES
+from measure.session_name import warning as name_warning
 
 CLIP_SUFFIXES = (".mov", ".mp4", ".m4v", ".wav")
 WARMUP_BLOCKS = ("warmup", "warm-up", "warm up", "warm_up")
@@ -102,6 +107,7 @@ class Session:
     cam_spot: str | None = None
     warmup_end_utc_s: float | None = None
     warmup_end_basis: str = "not known"
+    name_warning: str | None = None  # the folder's name breaks measure/session_name.py's rule: what and the fix
 
 
 def _lookup(raw: dict[str, Any], key: str, block: str | None, clip: Path) -> Any | None:
@@ -378,7 +384,8 @@ def load_session(folder: str | Path) -> Session:
 
     end, basis = _warmup_end(raw, folder.name)
     return Session(name=folder.name, folder=folder, geo=geo, raw=raw, takes=takes, player=player,
-                   player_height_m=height, cam_spot=spot, warmup_end_utc_s=end, warmup_end_basis=basis)
+                   player_height_m=height, cam_spot=spot, warmup_end_utc_s=end, warmup_end_basis=basis,
+                   name_warning=name_warning(folder.name))
 
 
 def is_warmup(block: str) -> bool:
