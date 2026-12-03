@@ -121,8 +121,9 @@ class Setup:
 def blind_reason(table: HitTable) -> str | None:
     """Why this table can't be explored, or None. A blind or trial table never can."""
     if is_blind_table(table) or role_of(table.session) == "trial":
-        return (f"session {table.session} is a blind trial session, so the what-if slider is off: nothing is "
-                "explored while the trials run. The coach's own pick and its logged prediction are not touched.")
+        return (f"session {table.session} is being run blind (a trial session, trial blocks T01 to T99 in its "
+                "table, or GHOST_BLIND set), so the what-if slider is off: nothing is explored while the trials "
+                "run. The coach's own pick and its logged prediction are not touched.")
     return None
 
 

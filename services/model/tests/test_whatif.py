@@ -211,7 +211,7 @@ def test_a_blind_or_trial_table_is_refused_before_anything_is_read(mock, tmp_pat
     by_name = dataclasses.replace(mock, session="2026-12-09-trial")
     by_block = dataclasses.replace(mock, rows=[{**r, "block": "T01"} for r in mock.rows])
     for table in (by_name, by_block, dataclasses.replace(mock, session="2026-12-09-trial2-pm")):
-        with pytest.raises(whatif.WhatIfRefused, match="blind trial session, so the what-if slider is off") as refused:
+        with pytest.raises(whatif.WhatIfRefused, match="is being run blind .*so the what-if slider is off") as refused:
             whatif.setup(table, baselines_dir=tmp_path)
         assert refused.value.kind == "blind"
     assert whatif.blind_reason(mock) is None
@@ -461,7 +461,7 @@ def test_the_routes_on_the_service(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     monkeypatch.setattr(whatif_api, "load_table", lambda: dataclasses.replace(load_mock(), session="2026-12-09-trial"))
     for refused in (client.get("/whatif/options"), client.post("/whatif", json={"fix": "contact_back", "share": 0.5})):
         assert refused.status_code == 403 and refused.json()["detail"]["kind"] == "blind"
-        assert "blind trial session" in refused.json()["detail"]["why"]
+        assert "the what-if slider is off" in refused.json()["detail"]["why"]
 
     def broken():
         raise HitTableError("no rows")
