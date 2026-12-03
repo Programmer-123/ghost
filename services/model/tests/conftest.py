@@ -11,13 +11,14 @@ import pytest
 from coach.hits import HitTable, load_table
 from model import store, synthetic
 from model.data import dataset
-from model.evaluate import evaluate, lobo
+from model.evaluate import combine, evaluate
 
 pa = pytest.importorskip("pyarrow")
 pq = pytest.importorskip("pyarrow.parquet")
 
 DAY = "2026-12-05-syn"  # named like a claim day, so the gate and the report treat it as real
-SHUFFLES = 39  # the smallest count whose best p (1/40) is below the 0.05 bar
+HELD_OUT_DAY = "2026-12-06-syn"  # the held-out day: swings the stored model never trained on
+SHUFFLES = 40  # the smallest count whose best p (1/41) is below the 0.025 bar
 
 
 def write_session(sessions_dir: Path, name: str, seed: int = 0, null: bool = False) -> Path:
@@ -33,6 +34,7 @@ def write_session(sessions_dir: Path, name: str, seed: int = 0, null: bool = Fal
 def sessions_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     d = tmp_path_factory.mktemp("sessions")
     write_session(d, DAY, seed=0)
+    write_session(d, HELD_OUT_DAY, seed=1)
     write_session(d, "2026-12-09-trial", seed=3)
     return d
 
@@ -45,10 +47,11 @@ def real_table(sessions_dir: Path) -> HitTable:
 
 
 @pytest.fixture(scope="session")
-def passing_model(real_table: HitTable) -> store.StoredModel:
-    """Trained on the real-looking table, labelled MEASURED, and passing decide() on held-out blocks."""
+def passing_model(real_table: HitTable, sessions_dir: Path) -> store.StoredModel:
+    """Trained on the real-looking table, labelled MEASURED, and passing decide() on the held-out day."""
     ds = dataset(real_table)
-    ev = evaluate(ds, lobo(ds), shuffles=SHUFFLES, models=("average", "gp"), do_ablation=False)
+    both, split = combine(ds, dataset(load_table(HELD_OUT_DAY, sessions_dir=sessions_dir)))
+    ev = evaluate(both, split, shuffles=SHUFFLES, models=("average", "gp"), do_ablation=False)
     m = store.build(ds, ev, real_table.player)
     assert m.label == "MEASURED" and store.decide(m.held_out)[0], store.decide(m.held_out)
     return m

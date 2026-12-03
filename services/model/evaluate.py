@@ -13,6 +13,11 @@
     re-centre             optional, one session on another only: shift each prediction by the mean error on the
                           test day's first 10 hits, scored on the rest. A separate row, never mixed in.
 
+Nothing is chosen on the rows a fold holds out: the feature list is fixed in data.py, the GP is the learned
+model in advance (LEARNED), and its two settings, like ridge's penalty, are picked inside each fold from its
+training rows alone. The rows each test held out are kept (not JSON), so store.py can check that none of them
+trained the stored model.
+
 R squared here is 1 - (squared error) / (spread of the held-out outcomes about their own mean). A model that
 predicts the training average scores at or below 0 on held-out blocks, because a block's own mean is not in
 its training rows.
@@ -234,6 +239,8 @@ def evaluate(ds: Dataset, split: Split, *, shuffles: int = SHUFFLES, sessions_di
     out["recentre"] = recentre(ds, split, preds) if LEARNED in models else None
     out["_preds"] = preds  # arrays for the plots; not JSON
     out["_y"] = ds.Y
+    tested = sorted({int(i) for _, test, _ in split.folds for i in test})
+    out["_held_out_rows"] = [ds.rows[i] for i in tested]  # the rows scored; store.py checks none trained its model
     return out
 
 

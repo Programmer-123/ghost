@@ -107,7 +107,7 @@ _Not filled yet: run step 2._
 
 For each edit in `services/physics/ghost.py`, the smallest fix tries sizes that keep the changed number between my own 10th and 90th percentile. It applies the edit to each hit's skeleton, re-measures the edited skeleton with the same code that measures real swings, and asks the Gaussian process for the change in the ball. Forearm roll has no joint in the skeleton, so the watch number is shifted directly. Single changes are ranked by the low end of the PREDICTED gain in miss distance, and nothing is returned when no low end is above zero. The coach's own rules still apply on top: a 5-ball retest must be able to see the gain, and the changed swing must be near ones I have played.
 
-The coach's `find_smallest_fix` uses this model only when the stored model's held-out result beats predict-the-average on wall height and wall sideways, each backed by the shuffle test (p below 0.05). This is decided again from the stored numbers every time the coach asks, never written down as a yes or no. Otherwise the coach stays on RULES and says so.
+The coach's `find_smallest_fix` uses this model only when it passes the gate fixed on 3 Dec 2026 (`docs/showcase/TRIAL_RULES.md`). Wall height and wall sideways are tested separately: each must beat predict-the-average on held-out drives with shuffle p below 0.025, and both must pass. Only unseen real swings count, so only step 3 can open the gate: after step 2 the stored model has been refitted on every block it held out. This is decided again from the stored numbers every time the coach asks, never written down as a yes or no. Otherwise the coach stays on RULES and says so.
 
 <!-- numbers:model -->
 _Not filled yet: run step 2._

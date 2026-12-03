@@ -5,8 +5,10 @@ learned_finder(table) gives the learned fix finder, or None, and then the coach 
 (model/store.py decide), and only for:
 - a real table (never the MOCK one) whose player has a stored model labelled MEASURED (real clean drives,
   not a dry run on old recordings, not made-up data);
-- a stored model whose held-out result beats predict-the-average on both wall outcomes, each backed by the
-  shuffle test;
+- a stored model whose held-out result passes the gate fixed on 3 Dec 2026 (model/store.py decide,
+  docs/showcase/TRIAL_RULES.md): on unseen real swings only (MEASURED rows the model was never fitted on, so
+  a test on another session, not leave one block out), wall height and wall sideways each beat
+  predict-the-average with shuffle p < 0.025, tested separately, and both must pass;
 - in a blind trial, a model that never trained on the trial's own session;
 - a table read from a session's hits.parquet, whose sessions folder also holds every session the model
   trained on (so a made-up table, or one in a test's temporary folder, never picks up the real stored model).

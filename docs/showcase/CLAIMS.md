@@ -6,7 +6,7 @@ Every claim is about one player's self-fed forehand straight drives, on one cour
 
 ## C1 The ghost was right
 
-- The test: 20 blind trials of self-fed straight drives on court on Wed 9 Dec. There are four each of late contact, early contact, open face, closed face and "play normally", in a random order the agent never sees. In each trial I hit 5 balls with the secret condition. The agent then names one fix and logs its prediction, or declines, and I hit 5 more.
+- The test: 20 blind trials of self-fed straight drives on court on Wed 9 Dec. There are four each of late contact, early contact, open face, closed face and "play normally", in a random order the agent never sees. The four "play normally" trials are the no-fault controls. The order is drawn before the trial day, and its commitment hash is committed to git before the data day (`docs/showcase/TRIAL_RULES.md`). In each trial I hit 5 balls with the secret condition. The agent then names one fix and logs its prediction, or declines, and I hit 5 more.
 - Main result: named the injected fault. On a fault trial the agent is right when the fix it logs is one of that fault's fixes in the map written before the trials (`services/coach/trial_design.py`):
   - late contact: `contact_forward`
   - early contact: `contact_back`
@@ -27,7 +27,7 @@ Every claim is about one player's self-fed forehand straight drives, on one cour
 | Named the fault (chance 1 in 4) | 5 | 5 | 6 | 6 | 7 | 7 | 7 | 8 | 8 |
 | Miss shrank (chance 1 in 2) | 7 | 8 | 9 | 9 | 10 | 10 | 11 | 12 | 12 |
 
-- If no learned model beats predict-the-average on the held-out day (C4) by Sun 6 Dec 21:30, the trials still run, on RULES, and C1 is labelled "RULES baseline". The video then leads with C2, C3 and C5 (audit H8). A learned fallback, such as the nearest of my own swings, replaces RULES only if it passes the same held-out test.
+- If no learned model passes the gate on the held-out day (C4) by Sun 6 Dec 21:30, the trials still run, on RULES, and C1 is labelled "RULES baseline". The video then leads with C2, C3 and C5 (audit H8). A learned fallback, such as the nearest of my own swings, replaces RULES only if it passes the same held-out test. The gate (fixed on 3 Dec 2026, before any counted data): wall height and wall sideways are tested separately, each must beat predict-the-average with shuffle p < 0.025, both must pass, and only unseen real swings count (`TRIAL_RULES.md`).
 - Changed on 2 Dec 2026, before any trial (audit C2). The old target was "predicted direction correct in 14 of 20". A coach that does nothing useful could pass it: every logged prediction says the miss will shrink, and the miss shrinks whenever I stop doing the fault. 14 of 20 also happens by luck 5.8% of the time.
 - Script: `scripts/trial_report.py`, with the rules in `services/coach/trial_score.py`. It checks the trial log's chain, reads the secret order and `data/processed/trials/predictions.jsonl`, counts every trial with balls in the hit table, and writes `c1` in `results.json`. Prompt 12 adds the scatter and the intervals.
 - Result: not measured yet
@@ -47,6 +47,7 @@ Every claim is about one player's self-fed forehand straight drives, on one cour
 ## C4 It learned from my swings
 
 - Target: train on Saturday 5 Dec's self-fed straight drives, test on Sunday 6 Dec's. Beats predict-the-average and the hackathon's assumed physics on the held-out day. 80% ranges hold about 80% of real results.
+- Beating predict-the-average counts for an outcome only when its held-out error is lower and the 1,000-shuffle test gives p < 0.025, each outcome on its own. The held-out rows are unseen real swings: Sunday's MEASURED drives, which the stored model never trained on. Leave one block out on Saturday is reported too, but it is not the C4 test. Changed on 3 Dec 2026, before any counted data: the code's shuffle bar was p < 0.05 (`TRIAL_RULES.md`).
 - Script: `services/model` with `scripts/model_report.py` (Prompt 10). Writes `c4` in `results.json`.
 - Result: not measured yet
 

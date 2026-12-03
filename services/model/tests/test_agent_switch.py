@@ -15,7 +15,9 @@ from coach.hits import load_mock, load_table
 from coach.rules_fix import RULES_BASIS, Change, FixError
 from coach.tools import CoachTools, ToolContext
 from model import agent, store
-from model.tests.conftest import DAY, write_session
+from model.data import dataset
+from model.evaluate import evaluate, lobo
+from model.tests.conftest import DAY, SHUFFLES, write_session
 
 
 def save(model: store.StoredModel, folder: Path, **change) -> Path:
@@ -29,7 +31,8 @@ def clock() -> datetime:
 def test_a_passing_model_switches_a_real_table_to_learned(real_table, passing_model, tmp_path: Path) -> None:
     save(passing_model, tmp_path)
     basis = agent.fix_finder_basis(real_table, models_dir=tmp_path)
-    assert basis.startswith(f"learned from {DAY}: beats predict-the-average on wall height and wall sideways")
+    assert basis.startswith(f"learned from {DAY}: wall height passes and wall sideways passes: each beats "
+                            "predict-the-average with shuffle p < 0.025, on swings it never trained on")
     assert agent.learned_finder(real_table, models_dir=tmp_path).basis == basis
 
 
@@ -54,6 +57,27 @@ def test_a_held_out_result_that_does_not_beat_the_average_means_rules(real_table
     held["outcomes"]["wall_x_m"]["p"] = 0.2  # beats the average, but no better than the shuffles
     save(passing_model, tmp_path, held_out=held)
     assert agent.fix_finder_basis(real_table, models_dir=tmp_path) == RULES_BASIS
+
+
+def test_one_wall_outcome_passing_and_the_other_not_means_rules(real_table, passing_model, tmp_path: Path) -> None:
+    for outcome in store.FIX_OUTCOMES:
+        held = json.loads(json.dumps(passing_model.held_out))
+        held["outcomes"][outcome]["p"] = 0.03  # under the old 0.05 bar, not under 0.025
+        save(passing_model, tmp_path, held_out=held)
+        assert agent.fix_finder_basis(real_table, models_dir=tmp_path) == RULES_BASIS
+        each = store.verdicts(held)
+        assert [v["passes"] for c, v in each.items()] == [c != outcome for c in store.FIX_OUTCOMES]
+
+
+def test_a_model_tested_only_on_blocks_it_was_refitted_on_stays_on_rules(real_table, tmp_path: Path) -> None:
+    ds = dataset(real_table)
+    ev = evaluate(ds, lobo(ds), shuffles=SHUFFLES, models=("average", "gp"), do_ablation=False)
+    model = store.build(ds, ev, real_table.player)
+    assert model.held_out["seen_in_training"] == model.held_out["held_out_rows"] == ds.n
+    assert all(v["passes"] for v in store.verdicts(model.held_out).values())  # the blocks themselves pass
+    save(model, tmp_path)
+    assert agent.fix_finder_basis(real_table, models_dir=tmp_path) == RULES_BASIS
+    assert "not unseen" in store.decide(model.held_out)[1]
 
 
 @pytest.mark.parametrize("label", ["MOCK", "DRY RUN"])

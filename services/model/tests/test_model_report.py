@@ -94,13 +94,19 @@ def test_a_claim_day_fills_the_report_and_results_keeping_other_entries(mr, sess
     assert set(res["c3"]["with_without_watch"]["mae"]["wall_y_m"]) == {"camera", "watch", "both"}
     c4 = res["c4"]
     assert c4["test"] == "train on 2026-12-05-syn, test on 2026-12-06-syn" and c4["script"] == "scripts/model_report.py"
-    # 9 shuffles can't reach p < 0.05, so a lower error alone is not counted as beating the average
+    # 9 shuffles can't reach p < 0.025, so a lower error alone is not counted as beating the average
     assert c4["result"].startswith("does not beat predict-the-average on the held-out day for any outcome")
     for c, o in c4["outcomes"].items():
         assert o["mae"] < o["average_mae"] and o["shuffle_p"] == pytest.approx(0.1) and o["beats_average"] is False
         assert o["beats_physics"] is None and 0.6 < o["coverage80"] < 0.95
     assert "the hackathon physics was not scored" in c4["result"] and "80% ranges held" in c4["result"]
     assert c4["fix_finder"] == "RULES, not learned"
+    gate = c4["fix_finder_gate"]
+    assert gate["p_bar_each"] == mr.P_BAR == store.ALPHA == 0.025 and gate["unseen_real_swings"] is True
+    assert set(gate["outcomes"]) == {"wall_y_m", "wall_x_m"}
+    assert all(v["passes"] is False and "not below 0.025" in v["why"] for v in gate["outcomes"].values())
+    assert "wall height fails" in c4["fix_finder_why"] and "wall sideways fails" in c4["fix_finder_why"]
+    assert "- Gate, each outcome on its own at shuffle p < 0.025: wall height fails" in report
     assert "shuffled over all rows 9 times" in report
     assert c4["recentre_separate_row"]["first_hits"] == 10
 
@@ -111,6 +117,11 @@ def test_leave_one_block_out_alone_says_the_held_out_day_has_not_run(mr, session
     c4 = json.loads(defaults["results"].read_text(encoding="utf-8"))["c4"]
     assert c4["result"].startswith("not measured yet") and "test" not in c4
     assert "_Not run yet: add `--test" in defaults["report"].read_text(encoding="utf-8")
+    model = store.load("player1", defaults["models"])  # refitted on every block it held out: never unseen
+    assert model.held_out["seen_in_training"] == model.held_out["held_out_rows"] > 0
+    assert store.decide(model.held_out)[0] is False and "not unseen" in c4["fix_finder_why"]
+    assert c4["fix_finder_gate"]["unseen_real_swings"] is False
+    assert "- Gate, unseen real swings only: no" in defaults["report"].read_text(encoding="utf-8")
 
 
 def test_old_recordings_never_reach_the_default_paths(mr, sessions: Path, defaults, tmp_path: Path) -> None:

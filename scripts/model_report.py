@@ -14,7 +14,10 @@ It writes:
   and four plots in docs/showcase/img/ (predicted against measured for each outcome, and the ablation);
 - data/processed/models/<player>.json: the GP trained on the training rows, with the held-out result that
   tested it. The coach decides from that result, at run time, whether its fix finder is learned or stays
-  "RULES, not learned" (services/model/store.py);
+  "RULES, not learned" (services/model/store.py). The gate (docs/showcase/TRIAL_RULES.md, fixed 3 Dec 2026)
+  reads unseen real swings only, so only the second command can open it: leave one block out refits the
+  stored model on every block it held out. Wall height and wall sideways are each tested on their own, at
+  shuffle p < 0.025 (P_BAR below), and both must pass;
 - c4 and the with/without-watch part of c3 in docs/showcase/results.json, keeping every other entry.
 
 Never from made-up or old data: the default paths above are written only when every session is real (not
@@ -58,7 +61,7 @@ MODEL_NAMES = {"average": "predict the average", "physics": "hackathon physics (
                "gp": "Gaussian process", "grey box": "grey box (ridge launch + ball.py flight)"}
 PLOTS = {"speed_launch_mps": "model-speed.png", "wall_y_m": "model-wall-height.png", "wall_x_m": "model-wall-side.png",
          "ablation": "model-ablation.png"}
-P_BAR = store.ALPHA
+P_BAR = store.ALPHA  # 0.025 for each outcome on its own: the report, C4 and the coach's gate use the same bar
 BLOCKS = ("verdict", "data", "table", "coverage", "shuffle", "ablation", "cross", "lobo", "recentre", "plots", "model")
 
 
@@ -86,7 +89,7 @@ def _nd(outcome: str) -> int:
 
 
 def _beats(ev: dict[str, Any], outcome: str, model: str = LEARNED) -> tuple[bool, float | None]:
-    """(beats the average's held-out MAE and the shuffle test, p) for one outcome."""
+    """(beats the average's held-out MAE and the shuffle test at p < P_BAR, p) for one outcome, on its own."""
     s = ev["table"][model][outcome]
     p = ((ev.get("shuffle") or {}).get(model, {}).get(outcome) or {}).get("p")
     return bool(s.get("beats_average")) and p is not None and p < P_BAR, p
@@ -232,6 +235,10 @@ def model_block(model: store.StoredModel | None, path: Path | None, decision: tu
              f"- Tested by: {model.held_out['test']}.",
              f"- The coach's fix finder: **{'learned' if decision[0] else 'RULES, not learned'}**: {decision[1]}. "
              "Decided again at run time from these held-out numbers, every time the coach asks."]
+    unseen, why = store.unseen_real(model.held_out)
+    lines.append(f"- Gate, unseen real swings only: {'yes' if unseen else 'no'}, {why}.")
+    for v in store.verdicts(model.held_out).values():
+        lines.append(f"- Gate, each outcome on its own at shuffle p < {P_BAR:g}: {v['why']}.")
     if path is not None:
         lines.append(f"- Stored at `{_rel(path)}` (git-ignored).")
     return "\n".join(lines)
@@ -313,12 +320,22 @@ def _table_json(ev: dict[str, Any]) -> dict[str, Any]:
     return {m: {c: {k: v for k, v in s.items()} for c, s in per.items()} for m, per in ev["table"].items()}
 
 
+def gate_entry(held_out: dict[str, Any]) -> dict[str, Any]:
+    """The coach's gate as the stored model reads it: unseen real swings, then each wall outcome's own verdict."""
+    unseen, why = store.unseen_real(held_out)
+    return {"rule": "docs/showcase/TRIAL_RULES.md (fixed 3 Dec 2026)", "p_bar_each": P_BAR,
+            "unseen_real_swings": unseen, "unseen_why": why, "outcomes": store.verdicts(held_out),
+            "both_needed": "the miss distance is made of wall height and wall sideways"}
+
+
 def c4_entry(main: dict[str, Any], lobo_ev: dict[str, Any], cross: dict[str, Any] | None,
-             decision: tuple[bool, str], previous: dict[str, Any] | None = None) -> dict[str, Any]:
+             decision: tuple[bool, str], previous: dict[str, Any] | None = None,
+             gate: dict[str, Any] | None = None) -> dict[str, Any]:
     entry = dict(previous or {})
     entry.update({"claim": C4_CLAIM, "target": C4_TARGET, "script": "scripts/model_report.py",
                   "scored_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "fix_finder": "learned" if decision[0] else "RULES, not learned", "fix_finder_why": decision[1],
+                  "fix_finder_gate": gate,
                   "leave_one_block_out": {"sessions": lobo_ev["sessions"], "rows": lobo_ev["rows"],
                                           "table": _table_json(lobo_ev), "shuffle": lobo_ev.get("shuffle")}})
     if cross is None:
@@ -465,7 +482,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     results = Path(args.results) if args.results else RESULTS
     prev = json.loads(results.read_text(encoding="utf-8")) if results.exists() else {}
-    c4 = _jsonable(c4_entry(main, lobo_ev, cross, decision, prev.get("c4")))
+    c4 = _jsonable(c4_entry(main, lobo_ev, cross, decision, prev.get("c4"), gate_entry(model.held_out)))
     c3 = _jsonable(c3_entry(main, prev.get("c3")))
     write_results(results, c3, c4)
     print(f"c3 and c4 in {results}: {c4['result']}")
