@@ -31,9 +31,17 @@ What happens to a clip (stages in order; the first that fails is the one the rel
 The reply is 201 with the rows when the clip is complete, and 422 with the rows found so far and the
 reason when a stage failed. Every clip, complete or not, adds one line to data/processed/reliability.jsonl
 (pipeline/reliability.py) before the reply goes out, and its result is kept in
-data/processed/sessions/<session>/live/<clip stem>.json. Nothing here writes hits.parquet: `python -m
-measure.build` builds the session's table, numbering every hit in time order. The rows here are numbered
-within the clip, as `measure.build --only` numbers them.
+data/processed/sessions/<session>/live/<clip stem>.json.
+
+The hit table: a clip with hit rows, complete or not, adds them to data/processed/sessions/<session>/hits.parquet
+straight away, inside the measuring lock (measure/live_rows.py), so the coach, the trial tool and the model see
+them at once. Each row says row_source "live" and ready_utc, the time its rows were ready, and its hit_id is
+<session>-<clip stem>-NNN, numbered within the clip in time order, so the reply's rows carry the ids the table
+holds. The clip's rows replace any rows of the same clip already there, so a clip sent again is never counted
+twice, and summary.json is kept in step. The reply's `table` says what happened: path, rows_added,
+rows_replaced, the clip's hit_ids, any removed_hit_ids or changed_hit_ids, and warnings (null when the clip gave
+no rows). A full `python -m measure.build` still numbers every hit in time order and replaces the live rows and
+their ids; don't run it on a session while the phone is uploading to it (measure/live_rows.py says why).
 
 Time: each reply says how long each stage took (`stages`, seconds on this laptop) and, from the sidecar's
 clock, how long since the phone stopped recording (`since_stop_s`).
@@ -258,6 +266,7 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
     else:
         warnings += [f"sidecar: {p}" for p in check(sidecar)]
     times: dict[str, float] = {}
+    table: dict[str, Any] | None = None
     if stage is None:
         with _MEASURE_LOCK:
             t0 = time.monotonic()
@@ -272,6 +281,11 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
                 reason = (f"the session can't be read: {exc}" if stage == "session"
                           else f"measure stopped: {type(exc).__name__}: {exc}")
                 mock = False
+            if rows and stage is None:  # the clip's rows go into the session's hits.parquet now (measure/live_rows.py)
+                from measure.live_rows import add_clip
+
+                table = _timer(times, "table", add_clip)(out_sessions() / session, rows, summary, raw_folder=folder)
+                warnings += table["warnings"]
             measured_s = time.monotonic() - t0
         stages.update(times)
         stages["other"] = max(0.0, measured_s - sum(times.values()))
@@ -293,6 +307,7 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float) -
     }
     if report:
         reply["measure_report"] = {k: v for k, v in report.items() if k != "_sync"}
+    reply["table"] = table
     reply = _jsonable(reply)
     entry = reliability.line(
         clip=clip.name, session=session, stage_failed=stage, reason=reason, hits=len(rows),
