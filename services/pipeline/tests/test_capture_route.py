@@ -17,9 +17,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from acoustic.geometry import load_geometry
 from acoustic.synth import drive_session
 from measure.body import Pose, PoseError
 from measure.tests.test_body import skeleton
+from measure.timing import travel_s
 from pipeline import capture_route, reliability
 from pipeline.capture_route import judge, since_stop_s
 
@@ -85,17 +87,18 @@ def env(tmp_path, monkeypatch, recording):
     monkeypatch.delenv("GHOST_CAPTURE_SESSION", raising=False)
     clip, duration, contacts = recording
     calls = []
+    t2, _ = travel_s(load_geometry(folder / "session.yaml"))  # contact comes t2 before its sound reaches the phone
 
     def fake_pose(path, plans, times):
         calls.append(path.name)
-        return [Pose(p, times[p], skeleton(times[p], tc)[0], np.full((p.size, 33), 0.95))
+        return [Pose(p, times[p], skeleton(times[p], tc - t2)[0], np.full((p.size, 33), 0.95))
                 for p, tc in zip(plans, contacts)]
 
     monkeypatch.setattr(capture_route, "POSE_FN", fake_pose)
     app = FastAPI()
     app.include_router(capture_route.router)
     return {"client": TestClient(app), "folder": folder, "out": out, "log": log, "clip": clip,
-            "duration": duration, "contacts": contacts, "pose_calls": calls}
+            "duration": duration, "contacts": contacts, "pose_calls": calls, "t2": t2}
 
 
 def put(env, name: str, data: bytes, token: str | None = TOKEN, **params):
@@ -128,7 +131,7 @@ def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env):
     assert body["fps_real"] == pytest.approx(240.0) and body["frames_source"].startswith("GhostCapture sidecar")
     for row, truth in zip(body["rows"], env["contacts"]):
         assert row["t_contact_s"] == pytest.approx(truth, abs=0.003)
-        assert row["contact_frame"] == pytest.approx(round(truth * 240), abs=2)
+        assert row["contact_frame"] == pytest.approx(round((truth - env["t2"]) * 240), abs=2)  # the moment of contact
         assert row["elbow_deg"] is not None and row["clip"] == f"{STEM}.mov"
     assert set(body["stages"]) >= {"upload", "media", "sound", "pose", "other"}
     assert body["seconds"] >= sum(body["stages"].values()) - 0.01

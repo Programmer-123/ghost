@@ -741,10 +741,45 @@ def dip_check(clip: Path | None, rows: list[dict[str, Any]], audio_fn: Callable[
     return {"checked": len(walls), "with_dip": len(found), "depth_db": stats(found)}
 
 
+PHONE_KEYS = ("from_front_wall_m", "from_forehand_wall_m", "height_m")
+
+
+def wall_travel_s(raw: dict[str, Any], spot: str, row: dict[str, Any]) -> tuple[float | None, str]:
+    """The front wall sound's travel time to the phone for one hit (measure/timing.py), and what it used: the
+    session.yaml geometry for the hand that hit the block, with the phone at spot B (pilot.spot_b) when the hit
+    was filmed from there, and the hit's own wall point when it has one, else the target."""
+    from acoustic.geometry import geometry_from_dict
+    from measure.timing import row_wall_point, travel_s
+    from reference.hands import geometry_for, hand_for
+
+    d, phone = raw, "the phone in session.yaml"
+    b = _get(raw, "pilot.spot_b") or {}
+    if spot == "B" and all(_f(b.get(k)) is not None for k in PHONE_KEYS):
+        d = copy.deepcopy(raw)
+        d["phone"] = {k: b[k] for k in PHONE_KEYS}
+        phone = "the phone at spot B (pilot.spot_b)"
+    try:
+        geo = geometry_from_dict(d)
+        g = geometry_for(geo, hand_for(geo, row.get("block"), str(row.get("clip"))))
+    except ValueError as exc:
+        return None, f"no geometry: {exc}"
+    point = row_wall_point(g, row)
+    _, t3 = travel_s(g, point)
+    what = "the hit's wall point" if point is not None else "the target"
+    return t3, f"{phone} to {what}"
+
+
 def eye_check(rows: list[dict[str, Any]], raw_folder: Path, recs: dict[int, str], eye: dict[str, Any],
-              clock_fn: Callable[[Path], Any], want: int = 10) -> dict[str, Any]:
+              clock_fn: Callable[[Path], Any], want: int = 10, raw: dict[str, Any] | None = None) -> dict[str, Any]:
     """Question 2: ten hits with a wall sound, the frame the sound says the ball reached the wall, and, for each
-    one read by eye (pilot_eye.yaml wall_frames), the difference in frames."""
+    one read by eye (pilot_eye.yaml wall_frames), the difference in frames.
+
+    The sound's wall frame is the frame nearest the wall sound's onset less its travel to the phone
+    (wall_travel_s), the moment the ball struck the wall. The frame nearest the onset itself, when the phone
+    heard it, is kept beside it (wall_frame_heard), about 7 frames later at 240 fps from the back wall, so the
+    eye-read frames also check the travel time."""
+    if raw is None:
+        raw = load_answers(raw_folder)
     order = [n for n in (1, 2, 6, 3, 4, 5, 7) if n in recs]
     by_rec = recording_rows(rows, recs)
     queues = {n: [r for r in by_rec.get(n, []) if _f(r.get("t_wall_s")) is not None] for n in order}
@@ -768,16 +803,26 @@ def eye_check(rows: list[dict[str, Any]], raw_folder: Path, recs: dict[int, str]
             except Exception:  # noqa: BLE001
                 clocks[clip] = None
         fc = clocks[clip]
-        sound_frame = None if fc is None else fc.index_of(float(r["t_wall_s"]))
+        t3, travel_basis = wall_travel_s(raw, spot_of(n, raw), r)
+        heard_frame = None if fc is None else fc.index_of(float(r["t_wall_s"]))
+        sound_frame = None if (fc is None or t3 is None) else fc.index_of(float(r["t_wall_s"]) - t3)
         e = eye_frames.get(str(r["hit_id"]))
         diff = None if (e is None or sound_frame is None) else int(e) - int(sound_frame)
+        diff_heard = None if (e is None or heard_frame is None) else int(e) - int(heard_frame)
         fps = _f(r.get("fps_real")) or (None if fc is None else float(fc.fps))
         out_rows.append({"hit_id": r["hit_id"], "recording": n, "clip": clip, "contact_frame": r.get("contact_frame"),
-                         "t_wall_s": r["t_wall_s"], "wall_frame_sound": sound_frame, "wall_frame_eye": e,
-                         "diff_frames": diff, "diff_ms": None if diff is None or not fps else round(1000 * diff / fps, 2)})
+                         "t_wall_s": r["t_wall_s"], "wall_travel_ms": None if t3 is None else round(1000 * t3, 2),
+                         "wall_travel_basis": travel_basis, "wall_frame_sound": sound_frame,
+                         "wall_frame_heard": heard_frame, "wall_frame_eye": e, "diff_frames": diff,
+                         "diff_ms": None if diff is None or not fps else round(1000 * diff / fps, 2),
+                         "diff_frames_heard": diff_heard})
     judged = [x for x in out_rows if x["diff_frames"] is not None]
+    judged_heard = [x for x in out_rows if x["diff_frames_heard"] is not None]
     return {"hits": out_rows, "judged": len(judged), "within_one_frame": sum(abs(x["diff_frames"]) <= 1 for x in judged),
-            "source": "wall_frame_eye is hand-checked (pilot_eye.yaml); wall_frame_sound is from the sound and the clip's frame times"}
+            "within_one_frame_heard": sum(abs(x["diff_frames_heard"]) <= 1 for x in judged_heard),
+            "source": "wall_frame_eye is hand-checked (pilot_eye.yaml); wall_frame_sound is the frame nearest the wall "
+                      "sound's onset less its travel to the phone (measure/timing.py), wall_frame_heard the frame nearest "
+                      "the onset itself"}
 
 
 def _is_mock(summary: dict[str, Any], raw: dict[str, Any], forced: bool) -> bool:
@@ -848,7 +893,7 @@ def pilot_numbers(session: str, *, processed: Path = PROCESSED_SESSIONS, raw_dir
     res["q1"] = q1
 
     # 2. Sound against video.
-    res["q2"] = eye_check(rows, raw_folder, recs, eye, clock_fn)
+    res["q2"] = eye_check(rows, raw_folder, recs, eye, clock_fn, raw=raw)
 
     # 3. Ball on the wall.
     q3: dict[str, Any] = {}
@@ -1012,13 +1057,18 @@ def blocks(res: dict[str, Any], plots: dict[str, str] | None = None) -> dict[str
     out["q1"] = "\n".join(lines) + pic("q1", "Gap between the racket sound and the second sound by pace")
 
     q2 = res["q2"]
-    lines = [head + f"{q2['judged']} hits read by eye so far; {q2['within_one_frame']} agree with the sound within one frame.",
-             "", "| Hit | Rec | Clip | Contact frame | Wall frame from sound | Wall frame by eye (hand) | Difference |",
+    travel = [h["wall_travel_ms"] for h in q2["hits"] if h.get("wall_travel_ms") is not None]
+    travel_txt = f"about {_n(stats(travel)['median'], 1)} ms" if travel else "not known"
+    lines = [head + f"{q2['judged']} hits read by eye so far; {q2['within_one_frame']} agree with the sound within one frame "
+             f"once the wall sound's travel to the phone ({travel_txt}) is taken off, and "
+             f"{q2.get('within_one_frame_heard', 0)} without taking it off.",
+             "", "| Hit | Rec | Clip | Contact frame | Wall frame from sound (heard) | Wall frame by eye (hand) | Difference |",
              "|---|---|---|---|---|---|---|"]
     for h in q2["hits"]:
         diff = "-" if h["diff_frames"] is None else f"{h['diff_frames']:+d} frames ({_n(h['diff_ms'], 1)} ms)"
+        heard = "" if h.get("wall_frame_heard") is None else f" ({h['wall_frame_heard']})"
         lines.append(f"| {h['hit_id']} | {h['recording']} | {h['clip']} | {h['contact_frame'] if h['contact_frame'] is not None else '-'} "
-                     f"| {h['wall_frame_sound'] if h['wall_frame_sound'] is not None else '-'} | "
+                     f"| {h['wall_frame_sound'] if h['wall_frame_sound'] is not None else '-'}{heard} | "
                      f"{h['wall_frame_eye'] if h['wall_frame_eye'] is not None else 'to read'} | {diff} |")
     if not q2["hits"]:
         lines.append("| - | | no hit with a wall sound | | | | |")

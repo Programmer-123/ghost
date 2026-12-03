@@ -67,6 +67,8 @@ _Not filled yet: run step 4._
 
 **Question.** For ten hits, find the frame where the ball reaches the front wall by eye, with crops anyone can check, and compare it with the sound's answer. Do they agree within one frame?
 
+The sound's answer is the moment the ball struck the wall: the wall sound's onset less its travel to the phone (about 29 ms from spot A, 7 frames at 240 fps; `services/measure/timing.py`). The frame the phone heard it on is shown beside it in brackets, so the frames read by eye also check that travel time.
+
 **Why it matters.** C2's target is that sound and video flight times agree within one frame. If they don't, one of the two clocks is wrong, and every speed carries that error.
 
 Crops: _to add, one per hit, as `img/pilot-q2-<hit>.jpg`._

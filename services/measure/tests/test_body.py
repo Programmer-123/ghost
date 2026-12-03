@@ -320,6 +320,29 @@ def test_add_body_fills_the_rows_and_the_flags_say_what_is_left():
         assert "_body" not in r
 
 
+def test_add_body_poses_and_reads_the_moment_of_contact_not_the_heard_time():
+    t = _clock(3000)
+    tc = float(t[1500])  # the moment of contact
+    delay = 4 / FPS  # the racket sound's travel to the phone (measure/timing.py): heard 16.7 ms later
+    frames = FrameClock(t=t, fps=FPS, source="test")
+    seen = []
+
+    def fake(clip, plans, times):
+        seen.extend(plans)
+        return [pose_at(times, p, tc)[0] for p in plans]
+
+    rows = _rows([tc + delay])  # t_contact_s is the heard time
+    add_body(rows, body.Path("c.mov"), frames, "right", None, pose_fn=fake, sound_delay_s=delay)
+    assert np.array_equal(seen[0], pose_plan(t, tc))
+    _, truth = pose_at(t, pose_plan(t, tc), tc)
+    assert rows[0]["hand_vs_front_foot_m"] == pytest.approx(truth["hand_vs_front_foot_m"], abs=1e-4)
+    assert rows[0]["contact_height_m"] == pytest.approx(truth["contact_height_m"], abs=1e-4)
+    assert rows[0]["shoulder_turn_deg"] == pytest.approx(TURN, abs=0.5)
+    late = _rows([tc + delay])
+    add_body(late, body.Path("c.mov"), frames, "right", None, pose_fn=fake)  # read when the sound was heard
+    assert late[0]["hand_vs_front_foot_m"] - truth["hand_vs_front_foot_m"] == pytest.approx(V * delay, abs=1e-3)
+
+
 def test_add_body_says_why_when_pose_cannot_run():
     t = _clock()
     frames = FrameClock(t=t, fps=FPS, source="test")
