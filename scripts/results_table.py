@@ -206,7 +206,7 @@ def read_c3(entry: dict[str, Any]) -> tuple[str, str, str]:
     ww = entry.get("with_without_watch_result")
     if isinstance(ww, str) and ww.strip() and not ww.strip().lower().startswith(WITH_WITHOUT_NOT_YET):
         parts.append(ww.strip())
-    elif not is_num(rms):
+    if not is_num(rms):
         parts.insert(0, "bench: not measured yet")
     date = date_of(entry.get("bench_scored_at")) if is_num(rms) else date_of(entry.get("home_scored_at"))
     return "; ".join(parts), "MEASURED", date or "not recorded"
@@ -222,7 +222,7 @@ def read_c5(entry: dict[str, Any]) -> tuple[str, str, str]:
     first = entry.get("first_draft") if isinstance(entry.get("first_draft"), dict) else {}
     parts = []
     b = count(blind.get("wrong"), blind.get("checked"))
-    if b:
+    if b and blind.get("checked"):
         parts.append(f"{b} hand-checked sentences had a wrong number, over {turns} turns")
     c = count(first.get("turns_caught"), turns)
     if c:

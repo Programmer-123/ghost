@@ -146,6 +146,15 @@ def test_c3_home_only_says_the_bench_is_not_measured(rt: ModuleType) -> None:
     assert r.measured == "2026-12-02"
 
 
+def test_c3_shows_the_models_with_and_without_watch_sentence_once_written(rt: ModuleType) -> None:
+    entry = {"sync_rms_ms_home": 1.6, "home_claps": 30, "home_scored_at": "2026-12-02T20:00:00Z",
+             "with_without_watch_result": "with/without-watch prediction error not measured yet"}
+    assert "prediction error" not in rt.rows({"c3": entry}, [("C3", "x")])[0].result
+    entry["with_without_watch_result"] = "error 12 cm with the watch, 15 cm without"
+    assert rt.rows({"c3": entry}, [("C3", "x")])[0].result == (
+        "bench: not measured yet; home rehearsal: rms 1.60 ms over 30 claps; error 12 cm with the watch, 15 cm without")
+
+
 def test_c5_reads_the_hand_check_and_the_catch_rate(rt: ModuleType) -> None:
     r = rt.rows({"c5": c5_entry()}, [("C5", "x")])[0]
     assert r.result == ("met: 0 of 50 hand-checked sentences had a wrong number, over 24 turns; first draft sent back "
