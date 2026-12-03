@@ -509,7 +509,11 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                   }
                   proShape={
                     stageLayers?.proShape && proShapeView.layer
-                      ? { pros: prosWords(proShapeView.layer.group), groupNote: proShapeView.layer.groupNote }
+                      ? {
+                          pros: prosWords(proShapeView.layer.group),
+                          status: proShapeView.layer.status,
+                          groupNote: proShapeView.layer.groupNote,
+                        }
                       : null
                   }
                 />

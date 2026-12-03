@@ -127,6 +127,7 @@ def _result(swing: dict, result: dict, group: str, made_from: str) -> dict[str, 
         "group_note": result.get("group_note") or "",
         "n_swings": tpl.get("n_swings"),
         "n_clips": tpl.get("n_clips"),
+        "status": tpl.get("status"),  # "hand-checked, N pro swings, not independently validated", or None
         "hand": result.get("hand"),
         "note": result.get("note"),
         "made_from": made_from,

@@ -30,13 +30,14 @@ from proshape.joints import as_righty, from_gl, place
 from proshape.phases import phase_frames, phase_marks
 from proshape.shape import FEATURES, load_sensitivity, measure
 from proshape.skeleton import Track, load
+from proshape.template import status
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parents[2] / "data" / "processed" / "pro_shape" / "pro_template.json"
 
 
 def _verdict(you: dict, pro: dict, kind: str) -> tuple[str, float | None]:
     if not pro.get("measurable"):
-        return "PROS NOT MEASURABLE", None
+        return "PROS NOT MEASURED", None
     if not you["safe"] or you["value"] is None:
         return "YOUR CLIP TOO SLOW", None
     v, lo, hi = you["value"], pro["p10"], pro["p90"]
@@ -80,7 +81,8 @@ def compare(track: Track, template: dict, sens: dict, note: str = "") -> dict:
         "marks": {k: marks[k] for k in ("top", "forward", "contact", "finish")},
         "marks_t": {k: float(track.t[marks[k]]) for k in ("top", "forward", "contact", "finish")},
         "template": {"group": template.get("group", "all"), "n_swings": template["n_swings"],
-                     "n_clips": template["n_clips"], "sources": template["sources"]},
+                     "n_clips": template["n_clips"], "sources": template["sources"],
+                     "what": template.get("what"), "status": status(template)},
         "group_note": note,
         "rows": rows,
         "overlay_mediapipe_axes": overlay,
@@ -92,10 +94,12 @@ def table(result: dict) -> str:
     who = "pro" if group == "all" else f"{group}'s pro"
     lines = [f"{result['label']}  ·  {result['swing']} vs {result['template']['n_swings']} {who} swings "
              f"from {result['template']['n_clips']} clips"]
+    if result["template"].get("status"):
+        lines.append(f"  {result['template']['status']}")
     if result.get("group_note"):
         lines.append(f"  Note: {result['group_note']}")
     for r in result["rows"]:
-        if r["verdict"] in ("PROS NOT MEASURABLE", "YOUR CLIP TOO SLOW"):
+        if r["verdict"] in ("PROS NOT MEASURED", "YOUR CLIP TOO SLOW"):
             lines.append(f"  {r['phase']:8s} {r['label']:28s} {r['verdict']}")
             continue
         fmt = "{:.0f}" if r["unit"] == "deg" else "{:.2f}"
