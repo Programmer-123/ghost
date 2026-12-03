@@ -224,7 +224,7 @@ def test_verdicts():
     assert _verdict({"value": 25, "safe": True}, pro, "deg") == ("ABOVE PRO RANGE", 5.0)
     assert _verdict({"value": 5, "safe": True}, pro, "deg") == ("BELOW PRO RANGE", -5.0)
     assert _verdict({"value": 15, "safe": False}, pro, "deg")[0] == "YOUR CLIP TOO SLOW"
-    assert _verdict({"value": 15, "safe": True}, {"measurable": False}, "deg")[0] == "PROS NOT MEASURABLE"
+    assert _verdict({"value": 15, "safe": True}, {"measurable": False}, "deg")[0] == "PROS NOT MEASURED"
 
 
 def test_analyse_finds_both_forehands_in_a_clip(sens):
@@ -254,7 +254,7 @@ def test_compare_end_to_end(sens):
     assert all(len(out["overlay_mediapipe_axes"][p]) == 33 for p in PHASES)
     verdicts = {r["verdict"] for r in out["rows"]}
     assert verdicts <= {"INSIDE PRO RANGE", "ABOVE PRO RANGE", "BELOW PRO RANGE",
-                        "PROS NOT MEASURABLE", "YOUR CLIP TOO SLOW"}
+                        "PROS NOT MEASURED", "YOUR CLIP TOO SLOW"}
     assert "INSIDE PRO RANGE" in verdicts
 
 
@@ -424,3 +424,46 @@ def test_tools_take_the_group_and_report_fallback(tmp_path):
     assert women["group"] == "all" and women["note"].startswith("Only 2")
     assert tools.run("get_pro_shape", {"phase": "top"})["group"] == "all"
     assert "error" in tools.run("get_pro_shape", {"phase": "top", "group": "female"})
+
+
+def test_a_hand_checked_template_says_so_wherever_it_is_shown(tmp_path, sens):
+    from proshape.compare import table
+    from proshape.template import status
+
+    recs = [_record(v, rid=f"c{i}") for i, v in enumerate([100, 102, 104])] + [_record(9, safe=False, rid="slow")]
+    plain = build(recs[:2] + recs[3:])  # 2 safe swings: every feature not measured
+    assert status(plain) is None
+    assert "forehand drives (picked as straight drives" in plain["what"] and "straight forehand" not in plain["what"]
+    tpl = dict(build(recs), hand_checked={"by": "a hand check", "rule": "confirmed drives"})
+    words = "hand-checked, 4 pro swings, not independently validated"
+    assert status(tpl) == words
+    path = tmp_path / "pro_template.json"
+    path.write_text(json.dumps(tpl))
+    tools = ProShapeTools(path)
+    assert tools.run("list_pro_sources", {})["status"] == words
+    top = tools.run("get_pro_shape", {"phase": "top"})
+    assert top["status"] == words and "shown_as" not in top["features"]["elbow_deg"]
+    path.write_text(json.dumps(dict(plain, hand_checked={"by": "a hand check"})))
+    top = ProShapeTools(path).run("get_pro_shape", {"phase": "top"})
+    assert top["features"]["elbow_deg"]["shown_as"] == "not measured" and top["status"].startswith("hand-checked, 3 ")
+    fps = 120
+    you = from_swing_json(swing_json(swing_gl(np.arange(int(1.2 * fps)) / fps), fps), hand="R")
+    out = compare(you, tpl, sens)
+    assert out["template"]["status"] == words and out["template"]["what"] == tpl["what"]
+    assert table(out).splitlines()[1] == f"  {words}"
+    assert compare(you, plain, sens)["template"]["status"] is None
+    assert {r["verdict"] for r in compare(you, plain, sens)["rows"]} == {"PROS NOT MEASURED"}
+
+
+def test_a_hand_checked_template_on_file_is_spotted_so_run_keeps_it(tmp_path):
+    from proshape.template import hand_checked_on_file
+
+    path = tmp_path / "pro_template.json"
+    assert not hand_checked_on_file(path)  # none on file
+    tpl = build([_record(v, rid=f"c{i}") for i, v in enumerate([1, 2, 3])])
+    path.write_text(json.dumps(tpl))
+    assert not hand_checked_on_file(path)
+    path.write_text(json.dumps(dict(tpl, hand_checked={"by": "a hand check"})))
+    assert hand_checked_on_file(path)
+    path.write_text("not json")
+    assert not hand_checked_on_file(path)
