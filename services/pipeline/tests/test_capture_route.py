@@ -124,8 +124,8 @@ def with_wall_points(monkeypatch):
     """Give every hit a wall point after measuring, as a hand click would (src_wall_point "hand")."""
     real = capture_route._measure
 
-    def measured(folder, clip, times):
-        rows, summary = real(folder, clip, times)
+    def measured(folder, clip, times, swings=None):
+        rows, summary = real(folder, clip, times, swings)
         for row in rows:
             row.update(wall_x_m=4.2, wall_y_m=1.1, wall_unc_m=0.03, miss_m=0.2, src_wall_point="hand")
         return rows, summary
@@ -545,3 +545,25 @@ def test_a_log_line_is_one_line_with_a_known_stage(tmp_path):
 def test_the_log_defaults_to_data_processed(monkeypatch):
     monkeypatch.delenv("GHOST_RELIABILITY_LOG", raising=False)
     assert reliability.log_path() == reliability.REPO_ROOT / "data" / "processed" / "reliability.jsonl"
+
+
+def test_each_live_hit_gets_its_skeleton_file_under_its_live_id(env):
+    from measure.hit_files import swing_path
+
+    body = send_both(env).json()
+    table = body["table"]
+    sk = table["skeletons"]
+    assert sk["written"] == N_HITS and sk["hit_ids"] == table["hit_ids"] and sk["not_written"] == sk["removed"] == []
+    assert "why" not in sk and "skeletons" in body["stages"]
+    for hid in table["hit_ids"]:  # where the coach and the web app look for it, by the table's id
+        data = json.loads(swing_path(SESSION, hid, env["out"]).read_text())
+        assert data["id"] == hid and data["metadata"]["hit_id"] == hid and data["metadata"]["clip"] == f"{STEM}.mov"
+        assert data["metadata"]["session"] == SESSION and data["frames"]
+    assert sorted(p.stem for p in (env["out"] / SESSION / "swings").iterdir()) == table["hit_ids"]
+
+
+def test_skeleton_files_can_be_switched_off(env, monkeypatch):
+    monkeypatch.setenv("GHOST_CAPTURE_SKELETONS", "off")
+    body = send_both(env).json()
+    assert body["table"]["written"] and body["table"]["skeletons"] is None
+    assert "skeletons" not in body["stages"] and not (env["out"] / SESSION / "swings").exists()

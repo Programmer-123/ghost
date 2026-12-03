@@ -63,6 +63,12 @@ rows_replaced, the clip's hit_ids, any removed_hit_ids or changed_hit_ids, and w
 no rows). A full `python -m measure.build` still numbers every hit in time order and replaces the live rows and
 their ids; don't run it on a session while the phone is uploading to it (measure/live_rows.py says why).
 
+Skeleton files: each posed hit also gets swings/<live hit_id>.json, its skeleton for the ghost
+(measure/hit_files.py), written after the table under the same lock (live_rows.write_skeletons). They pose
+each hit's follow-through too, about 15% more posed frames, which counts towards the 60 s. The reply's
+table["skeletons"] says how many were written and why any hit has none. GHOST_CAPTURE_SKELETONS=off leaves
+them out (table["skeletons"] is then null).
+
 Time: each reply says how long each stage took (`stages`, seconds on this laptop) and, from the sidecar's
 clock, how long since the phone stopped recording (`since_stop_s`).
 
@@ -270,8 +276,15 @@ def _timer(times: dict[str, float], stage: str, fn: Callable[..., Any]) -> Calla
     return timed
 
 
-def _measure(folder: Path, clip: Path, times: dict[str, float]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """measure.build for this clip only, with each injectable step timed."""
+def skeletons_on() -> bool:
+    """Skeleton files for live hits (the module doc): on unless GHOST_CAPTURE_SKELETONS is off, 0, false or no."""
+    return os.environ.get("GHOST_CAPTURE_SKELETONS", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _measure(folder: Path, clip: Path, times: dict[str, float],
+             swings: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """measure.build for this clip only, with each injectable step timed. Given a dict as swings, build_session
+    also poses each hit's follow-through and puts its skeleton record there by its build hit_id."""
     from measure.build import build_session
 
     if ANALYSE_FN is None:
@@ -289,6 +302,7 @@ def _measure(folder: Path, clip: Path, times: dict[str, float]) -> tuple[list[di
         media_fn=_timer(times, "media", MEDIA_FN or media_info),
         sync_fn=_timer(times, "watch", SYNC_FN or sync_files),
         pose_fn=_timer(times, "pose", POSE_FN or (lambda c, p, t: pose_clip(c, p, t))),
+        swings=swings,
     )
 
 
@@ -330,11 +344,12 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
         warnings += [f"sidecar: {p}" for p in check(sidecar)]
     times: dict[str, float] = {}
     table: dict[str, Any] | None = None
+    swings: dict[str, dict[str, Any]] | None = {} if skeletons_on() else None
     if stage is None:
         with _MEASURE_LOCK:
             t0 = time.monotonic()
             try:
-                rows, summary = _measure(folder, clip, times)
+                rows, summary = _measure(folder, clip, times, swings)
                 report = summary["recordings"][0] if summary.get("recordings") else {}
                 mock = summary.get("label") == "MOCK"
             except Exception as exc:  # noqa: BLE001 - every clip gets its line, whatever went wrong
@@ -345,10 +360,22 @@ def measure_clip(folder: Path, clip: Path, *, started: float, upload_s: float,
                           else f"measure stopped: {type(exc).__name__}: {exc}")
                 mock = False
             if rows and stage is None:  # the clip's rows go into the session's hits.parquet now (measure/live_rows.py)
-                from measure.live_rows import add_clip
+                from measure.live_rows import add_clip, write_skeletons
 
-                table = _timer(times, "table", add_clip)(out_sessions() / session, rows, summary, raw_folder=folder)
+                build_ids = {id(r): str(r.get("hit_id")) for r in rows}  # add_clip renames these rows to live ids
+                table = _timer(times, "table", add_clip)(out_sessions() / session, rows, summary, raw_folder=folder,
+                                                        managed=("swings",) if swings is not None else ())
                 warnings += table["warnings"]
+                table["skeletons"] = None
+                if swings is not None and table.get("written"):
+                    sk = _timer(times, "skeletons", write_skeletons)(out_sessions() / session, rows, build_ids,
+                                                                     swings, table, summary.get("skeletons"))
+                    table["skeletons"] = sk
+                    if sk.get("why"):
+                        warnings.append(f"skeleton files not written: {sk['why']}")
+                    elif sk["not_written"]:
+                        warnings.append(f"skeleton files: {len(sk['not_written'])} of {len(rows)} hits have none "
+                                        f"({sk['not_written'][0]['why']})")
             measured_s = time.monotonic() - t0
         stages.update(times)
         stages["other"] = max(0.0, measured_s - sum(times.values()))
