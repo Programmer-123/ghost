@@ -32,6 +32,7 @@ from pipeline.capture_route import router as capture_router
 from pipeline.live import LiveOptions, process_live_clip, ghost_choice
 from pipeline.multi import MultiOptions, process_multi_clips
 from pipeline.multi_wrist import is_sensor_zip
+from pipeline.remote_route import router as remote_router
 
 MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 PROCESS_SEMAPHORE = threading.Semaphore(1)
@@ -72,6 +73,7 @@ app.include_router(agent_router)  # the Claude coach agent: /agent/status, /agen
 app.include_router(capture_router)  # GhostCapture's Upload button: PUT /capture/{file}, a clip's hit rows back
 app.include_router(fix_router)  # the click-to-fix page (/ghost/fix): /fix/... (measure/fixes.py)
 app.include_router(measure_router)  # read-only: /measure/wall, /measure/clocks/{hit_id} (measure/wall_clocks.py)
+app.include_router(remote_router)  # the phone as the remote: POST /remote/coach, the coach's cue for an uploaded clip
 
 
 class CompareRequest(BaseModel):
