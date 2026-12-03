@@ -23,6 +23,12 @@ height changes nothing in this world, so the kernel should find no use for it.
 Outcomes: the ball's speed leaving the racket; its height at the net minus the net's height; where it lands beyond
 the net (depth) and sideways from the centre line (+ is wide); and whether it is in (over the net and inside the
 service box: 1 in, 0 out). A simulated player's usual serve lands at AIM; their target is that serve's outcomes.
+
+Only shifts whose undo is the world's own best fix count as faults (FAULTS). With the world's noiseless rules in
+place of the GP (a perfect predictor), `python -m strike.validate --calibrate tennis_serve` picks the undo of
+slower, face-up, aim-wide and aim-centre in 40 of 40 players each (seeds 1000 to 1039, which the checks never use),
+but not of faster (30%: tilting the face down does as well), reach-up (52%), low-contact (57%), face-down (92%) or
+lean-in (8%). All MOCK.
 """
 
 from __future__ import annotations

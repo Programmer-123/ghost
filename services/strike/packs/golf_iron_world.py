@@ -18,6 +18,12 @@ cancelling, which in real flight they do not. Offline is + to the right of the t
 A session is the pack's ten blocks of deliberate variation. A simulated player has their own usual swing; their
 target is where that swing lands, and their last strikes carry one planted fault (a block's shift). The planted
 fix undoes it.
+
+Only shifts whose undo is the world's own best fix count as faults (FAULTS). With the world's noiseless rules in
+place of the GP (a perfect predictor), `python -m strike.validate --calibrate golf_iron` picks the undo of faster,
+slower, face-open and face-closed in 40 of 40 players each (seeds 1000 to 1039, which the checks never use), but
+not of the path shifts (48% and 40%: turning the face makes up the miss as well), steeper (2%: more speed makes up
+the lost carry), toe (85%) or heel (78%). All MOCK.
 """
 
 from __future__ import annotations
