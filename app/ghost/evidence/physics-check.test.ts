@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { COVERED } from "./cards";
-import { parsePhysicsCheck, PHYSICS_COMMAND, PHYSICS_FILES, PHYSICS_KEY, PHYSICS_LOCK_COMMAND, physicsMock, plain, span, type PhysicsCheck } from "./physics-check";
+import { intervalAgainstAssumed, parsePhysicsCheck, PHYSICS_COMMAND, PHYSICS_FILES, PHYSICS_KEY, PHYSICS_LOCK_COMMAND, physicsMock, plain, span, type PhysicsCheck } from "./physics-check";
 import { parseResults, type Entry, type Json, type JsonObject, type Slot } from "./results";
 
 const FIXTURES = path.join(process.cwd(), "tests", "fixtures", "evidence");
@@ -71,6 +71,7 @@ test("the script's own MOCK entry reads through, every number as written", () =>
   assert.deepEqual(check.slope.points[0], (slope.points as Json[])[0]);
 
   assert.equal(check.verdict.switch, part(raw, "verdict").switch);
+  assert.equal(check.verdict.case, part(raw, "verdict").case);
   assert.equal(check.verdict.words, part(raw, "verdict").words);
   assert.equal(check.lock.locked, false);
   assert.equal(check.lock.switched, null);
@@ -131,16 +132,43 @@ test("too few drives: the part says why, and shows no number it does not have", 
   assert.deepEqual(check.slope.points, []);
   assert.deepEqual(check.slope.blocks_left_out, [["2026-12-05-data1/normal", "2 hits with both numbers (a block needs 3)"]]);
   assert.equal(check.verdict.switch, false);
+  assert.equal(check.verdict.case, null, "an entry written before the rule named its case still reads");
   assert.equal(check.lock.locked, false);
+});
+
+test("the interval is worded by the case the script named, and only a steeper fit switches", () => {
+  // The MOCK session has a slope of -0.25 built in, shallower than the assumed -0.3: the rule keeps -0.3.
+  const mock = ok(fixture());
+  assert.equal(mock.verdict.switch, false);
+  assert.equal(mock.verdict.case, "shallower");
+  assert.match(mock.verdict.words, /^keep the ASSUMED -0\.3: .* is shallower than it/);
+  assert.equal(intervalAgainstAssumed(mock.verdict.case, mock.slope.excludes_assumed), "The whole interval is shallower than the assumed slope.");
+
+  assert.equal(intervalAgainstAssumed("steeper", true), "The whole interval is steeper than the assumed slope.");
+  assert.equal(intervalAgainstAssumed("includes", false), "It includes the assumed slope.");
+  // No case, or a case this page does not know: say only what the entry's own yes or no says.
+  assert.equal(intervalAgainstAssumed(null, true), "It excludes the assumed slope.");
+  assert.equal(intervalAgainstAssumed("something new", false), "It includes the assumed slope.");
+  assert.equal(intervalAgainstAssumed("no_slope", null), null);
+
+  const steeper = ok(
+    changed((e) => {
+      part(e, "slope").slope = -0.52;
+      part(e, "slope").interval80 = [-0.6, -0.45];
+      e.verdict = { switch: true, case: "steeper", words: "switch to the FITTED slope -0.52: its whole 80% interval (-0.6 to -0.45) is steeper than the ASSUMED -0.3" };
+    }),
+  );
+  assert.equal(steeper.verdict.switch, true);
+  assert.equal(steeper.verdict.case, "steeper");
 });
 
 test("the lock, both ways, comes through as the script wrote it", () => {
   const base = { locked: true, locked_at: "2026-12-06T21:10:00+00:00", deadline: "2026-12-06T21:30:00+00:00", sessions: ["2026-12-05-data1", "2026-12-06-data2"], assumed_slope: -0.3, n_hits: 371, n_blocks: 20, file: "data/processed/baselines/player1.height-slope.json" };
-  const switched = ok(changed((e) => (e.lock = { ...base, switched: true, why: "switch to the FITTED slope", slope: -0.21, interval80: [-0.26, -0.17], in_use: "the FITTED slope -0.21, with its 80% interval as the range" })));
+  const switched = ok(changed((e) => (e.lock = { ...base, switched: true, why: "switch to the FITTED slope -0.52: its whole 80% interval (-0.6 to -0.45) is steeper than the ASSUMED -0.3", slope: -0.52, interval80: [-0.6, -0.45], in_use: "the FITTED slope -0.52, with its 80% interval as the range" })));
   assert.equal(switched.lock.locked, true);
   assert.equal(switched.lock.switched, true);
-  assert.equal(switched.lock.slope, -0.21);
-  assert.deepEqual(switched.lock.interval80, [-0.26, -0.17]);
+  assert.equal(switched.lock.slope, -0.52);
+  assert.deepEqual(switched.lock.interval80, [-0.6, -0.45]);
   assert.equal(switched.lock.n_hits, 371);
   assert.deepEqual(switched.lock.sessions, base.sessions);
   assert.equal(switched.lock.file, base.file);
@@ -150,6 +178,14 @@ test("the lock, both ways, comes through as the script wrote it", () => {
   assert.equal(kept.lock.switched, false);
   assert.equal(kept.lock.slope, null);
   assert.equal(kept.lock.interval80, null);
+
+  // A fit shallower than the assumed slope is locked as kept: the fit stays on record, and the reason with it.
+  const why = "keep the ASSUMED -0.3: the fitted slope -0.12 (80% interval -0.18 to -0.06) is shallower than it, and noise in the watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told apart from that noise";
+  const shallower = ok(changed((e) => (e.lock = { ...base, switched: false, why, slope: -0.12, interval80: [-0.18, -0.06], in_use: "the ASSUMED slope -0.3" })));
+  assert.equal(shallower.lock.switched, false);
+  assert.equal(shallower.lock.slope, -0.12);
+  assert.equal(shallower.lock.why, why);
+  assert.equal(shallower.lock.in_use, "the ASSUMED slope -0.3");
 
   const older = ok(changed((e) => delete e.lock));
   assert.equal(older.lock.locked, false);

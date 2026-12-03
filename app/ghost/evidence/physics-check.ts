@@ -66,7 +66,9 @@ export type PhysicsSlope = {
   points: Array<[number, number]>;
 };
 
-export type PhysicsVerdict = { switch: boolean; words: string; applies: string | null };
+/** `case` is the script's own name for where the interval sits: "steeper" (the only one that switches),
+ *  "includes", "shallower" or "no_slope". An entry written before the rule named its case has none. */
+export type PhysicsVerdict = { switch: boolean; case: string | null; words: string; applies: string | null };
 
 export type PhysicsLock = {
   locked: boolean;
@@ -281,6 +283,7 @@ export function parsePhysicsCheck(slot: Slot<Entry> | undefined): Slot<PhysicsCh
         slope: parseSlope(obj(o, "slope", where), `${where}.slope`),
         verdict: {
           switch: bool(verdict, "switch", `${where}.verdict`),
+          case: text(verdict, "case"),
           words: need(text(verdict, "words") !== null, text(verdict, "words") as string, `${where}.verdict.words`, "the verdict in words"),
           applies: text(verdict, "applies"),
         },
@@ -296,6 +299,17 @@ export function parsePhysicsCheck(slot: Slot<Entry> | undefined): Slot<PhysicsCh
 /** True when the measured numbers are made up: the file says MOCK, or the entry does. */
 export function physicsMock(check: PhysicsCheck | null, fileMock: boolean): boolean {
   return fileMock || Boolean(check?.entry.mock) || check?.launch.label === "MOCK" || check?.slope.label === "MOCK";
+}
+
+/** Where the slope's 80% interval sits against the assumed slope, in one sentence. It follows the case the
+ *  script named. An entry with no case, or one this page does not know, says only what `excludes_assumed`
+ *  says; nothing here compares the numbers itself. */
+export function intervalAgainstAssumed(verdictCase: string | null, excludesAssumed: boolean | null): string | null {
+  if (verdictCase === "steeper") return "The whole interval is steeper than the assumed slope.";
+  if (verdictCase === "shallower") return "The whole interval is shallower than the assumed slope.";
+  if (verdictCase === "includes") return "It includes the assumed slope.";
+  if (excludesAssumed === null) return null;
+  return excludesAssumed ? "It excludes the assumed slope." : "It includes the assumed slope.";
 }
 
 /** A number as the file holds it, with a real minus sign: -0.259 -> "−0.259". */

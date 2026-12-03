@@ -12,6 +12,7 @@ import { Chip, Figure, MockChip, PathTag, Prose, ScriptLink, StatusChip } from "
 import { when } from "./claim-card";
 import { LaunchDots, RollScatter } from "./physics-charts";
 import {
+  intervalAgainstAssumed,
   parsePhysicsCheck,
   PHYSICS_COMMAND,
   PHYSICS_FILES,
@@ -304,7 +305,7 @@ function SlopeCard({ slope, check, mock }: { slope: PhysicsSlope; check: Physics
               <>
                 {draws}
                 {check.seed !== null && <>, seed {check.seed}</>}.{" "}
-                {slope.excludes_assumed === null ? null : slope.excludes_assumed ? "It excludes the assumed slope." : "It includes the assumed slope."}
+                {intervalAgainstAssumed(check.verdict.case, slope.excludes_assumed)}
               </>
             }
             path={`${key}.interval80`}
