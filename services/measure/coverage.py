@@ -19,8 +19,8 @@ The groups come from what the coach and the model read:
 - wall: t_wall_s, wall_x_m and wall_y_m, and neither src_wall_time nor src_wall_point failed. The wall point
   with the target gives miss_m (measure/fixes.py, measure/wall_point.py), the outcome the blind trials score
   and the model predicts (OUTCOME_COLUMNS). The wall point is found in the video only when session.yaml says
-  `wall_points: auto` (PR #55, off until it is checked on the pilot footage), so until then no clip can be
-  complete, and the reason says so in plain words.
+  `wall_points: auto` (measure/wall_point.py, off until it is checked on the pilot footage), or by a hand click
+  on /ghost/fix, so until then no clip can be complete, and the reason says so in plain words.
 - watch: the watch at contact (hit_table.WATCH), only when session.yaml has a `watch:` entry. forearm_roll_deg
   is how the coach tells an open face from a closed one (coach/rules_fix.py's height rule), roll_rate_dps and
   heading_change_deg are model features, sync_unc_ms is claim C3's timing, and peak_rot_dps comes with them.
@@ -194,11 +194,10 @@ def session_raw(folder: str | Path) -> dict[str, Any]:
 
 def wall_points_mode(raw: dict[str, Any]) -> str:
     """"auto" or "off": whether measure.build finds the wall point in the video for this session (session.yaml
-    `wall_points`, measure/wall_point.py's own rule when it is there; off by default)."""
-    try:
-        from measure.wall_point import WallPointError, mode_for
-    except ImportError:  # before PR #55: the same rule, read here
-        return "auto" if str(raw.get("wall_points") or "").strip().lower() == "auto" else "off"
+    `wall_points`, by measure/wall_point.py's own rule; off by default). A value that rule refuses is "off" here:
+    measure.build refuses the session anyway, so the clip stops at the session stage."""
+    from measure.wall_point import WallPointError, mode_for
+
     try:
         return mode_for(raw)[0]
     except WallPointError:
