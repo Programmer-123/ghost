@@ -24,6 +24,7 @@ from measure.build import (TABLE_COLUMNS, ball_numbers, build_session, column_ty
                            is_clean, main)
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import SessionError, load_session
+from measure.timing import travel_s
 
 SESSION_YAML = """\
 hand: right
@@ -359,9 +360,16 @@ def test_a_real_clip_without_a_sidecar_uses_its_container_frame_times(tmp_path):
     from measure.tests.test_body import skeleton
     from measure.body import Pose
 
-    def fake_pose(clip, plans, times):  # the frames' own times, a synthetic swing at each sound's contact
+    # The racket sound reaches the phone t2 after contact (measure/timing.py): about 14.6 ms from this session's
+    # hitting spot, 3.5 frames at 240 fps. The synthetic swing makes contact then, the sound is heard at truth.
+    t2, t3 = travel_s(load_geometry(folder / "session.yaml"))
+    assert 0.0140 < t2 < 0.0150 and 0.0280 < t3 < 0.0290
+
+    def fake_pose(clip, plans, times):  # the frames' own times, a synthetic swing at each moment of contact
         assert clip.name == "IMG_0001.mov" and len(plans) == 2
-        return [Pose(p, times[p], skeleton(times[p], tc)[0], np.full((p.size, 33), 0.95))
+        for p, tc in zip(plans, truth["racket"]):  # posed round the moment of contact, not the heard time
+            assert times[p].min() < tc - t2 - 0.140 and times[p].max() > tc - t2 + 0.090
+        return [Pose(p, times[p], skeleton(times[p], tc - t2)[0], np.full((p.size, 33), 0.95))
                 for p, tc in zip(plans, truth["racket"])]
 
     rows, summary = build_session(folder, pose_fn=fake_pose)
@@ -369,8 +377,12 @@ def test_a_real_clip_without_a_sidecar_uses_its_container_frame_times(tmp_path):
     rep = summary["recordings"][0]
     assert rep["frames_source"].startswith("container") and rep["fps_real"] == pytest.approx(240.0, abs=0.5)
     assert rep["body"]["measured"] == 2 and rep["body"]["scale_source"] == ["height"]
+    assert rep["sound_travel_ms"]["racket"] == pytest.approx(1000 * t2, abs=0.01)
+    assert rep["sound_travel_ms"]["wall"] == pytest.approx(1000 * t3, abs=0.01)
     for r, t in zip(rows, truth["racket"]):
-        assert r["contact_frame"] == pytest.approx(round(t * 240), abs=2)
+        assert r["t_contact_s"] == pytest.approx(t, abs=0.003)  # still the heard time
+        assert r["contact_frame"] == pytest.approx(round((t - t2) * 240), abs=2)  # the frame at the moment of contact
+        assert abs(r["contact_frame"] - (r["t_contact_s"] - t2) * 240) <= 0.6  # nearest the heard time less t2
         assert "no video (sound only)" not in r["flags"]
         assert r["elbow_deg"] is not None and r["scale_source"] == "height"
         assert "body not measured yet" not in r["flags"] and "contact spot not measured yet" in r["flags"]

@@ -395,10 +395,12 @@ PoseFn = Callable[[Path, list[np.ndarray], np.ndarray], list[Pose]]
 
 
 def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, height_m: float | None, *,
-             pose_fn: PoseFn | None = None) -> dict[str, Any]:
+             pose_fn: PoseFn | None = None, sound_delay_s: float = 0.0) -> dict[str, Any]:
     """Fill each row's body columns in place, and add the reasons to row["_reasons"]. Returns a report for the
-    clip's summary entry. rows: one clip's rows (t_contact_s on the audio clock); frames: its measure.frames.FrameClock.
-    hand: "right" or "left" (session.yaml words)."""
+    clip's summary entry. rows: one clip's rows (t_contact_s on the audio clock, when the racket's sound reached
+    the phone); frames: its measure.frames.FrameClock. hand: "right" or "left" (session.yaml words).
+    sound_delay_s: the racket sound's travel time to the phone (measure/timing.py). The body is posed around,
+    and read at, the moment of contact, t_contact_s - sound_delay_s."""
     side = {"right": "R", "left": "L"}.get(str(hand).lower(), "R")
     report: dict[str, Any] = {"hits": len(rows), "posed_frames": 0, "measured": 0, "problem": None}
     for r in rows:
@@ -408,7 +410,8 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
             r["_reasons"].append("body not measured: no video")
         report["problem"] = "no video"
         return report
-    plans = [pose_plan(frames.t, r["t_contact_s"]) for r in rows]
+    t_hit = [float(r["t_contact_s"]) - sound_delay_s if r.get("t_contact_s") is not None else math.nan for r in rows]
+    plans = [pose_plan(frames.t, t) for t in t_hit]
     todo = [i for i, p in enumerate(plans) if p.size]
     for i, r in enumerate(rows):
         if not plans[i].size:
@@ -426,7 +429,7 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
         return report
     heights, sources = [], []
     for i, pose in zip(todo, poses):
-        nums, why = body_numbers(pose, rows[i]["t_contact_s"], side, height_m, frames.fps)
+        nums, why = body_numbers(pose, t_hit[i], side, height_m, frames.fps)
         rows[i].update(nums)
         rows[i]["_reasons"] += why
         report["posed_frames"] += int(len(pose.t))

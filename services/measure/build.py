@@ -27,7 +27,9 @@ ball that met the side wall first).
 
 What it measures so far:
 
-- the identity and recording columns, and the contact and wall times from the sound;
+- the identity and recording columns, and the contact and wall times from the sound: when each sound
+  reached the phone. contact_frame is the moment of contact, the racket sound's time less its travel
+  to the phone, and the watch and body numbers are read at that moment too (measure/timing.py);
 - flight time and ball speed (acoustic.flight), with the taped hitting spot as the contact point
   and the session's target as the wall point until the video gives both;
 - the watch numbers at contact (measure/watch.py): the watch's clock fitted to the clip's sounds
@@ -73,6 +75,7 @@ from measure.body import PoseFn, add_body
 from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
+from measure.timing import travel_s
 from measure.wall_point import WallPointError, add_wall_points, mode_for, summary_line
 from measure.watch import Track, WatchError, Zero, roll_zero, watch_numbers, watch_track
 
@@ -169,7 +172,11 @@ def _duration_s(take: Take, sound: dict[str, Any] | None) -> float | None:
 
 def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: FrameClock | None,
                geo: Any) -> list[dict[str, Any]]:
-    """One row per racket hit the sound analysis found, with what the sound alone can say."""
+    """One row per racket hit the sound analysis found, with what the sound alone can say.
+
+    t_contact_s and t_wall_s stay the heard times (acoustic.flight's flight time needs them so); contact_frame
+    is the frame at the moment of contact, the racket sound's time less its travel to the phone."""
+    t2, _ = travel_s(geo)
     rows = []
     for h in sound["hits"]:
         row = empty_row()
@@ -189,7 +196,7 @@ def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: Fram
         if frames is None:
             reasons.append("no video (sound only)")
         else:
-            row["contact_frame"] = frames.index_of(h["t_racket_s"])
+            row["contact_frame"] = frames.index_of(h["t_racket_s"] - t2)
             if row["contact_frame"] is None:
                 reasons.append("contact outside the video")
         if h.get("t_wall_s") is None:
@@ -231,6 +238,9 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
         "hits": 0, "problem": None,
     }
     geo = geometry_for(session.geo, take.hand)
+    t2, t3 = travel_s(geo)
+    report["sound_travel_ms"] = {"racket": round(1000 * t2, 2), "wall": round(1000 * t3, 2),
+                                 "basis": f"session geometry: hitting spot and target to the phone at {geo.c:.1f} m/s"}
     info = media_fn(take.clip)
     start, start_basis = _start_utc_s(take, info)
     report.update({"start_utc_s": start, "start_basis": start_basis})
@@ -273,7 +283,8 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
             row.update(nums)
             row["_reasons"] += why
     if pose and frames is not None and rows:
-        report["body"] = add_body(rows, take.clip, frames, take.hand, session.player_height_m, pose_fn=pose_fn)
+        report["body"] = add_body(rows, take.clip, frames, take.hand, session.player_height_m, pose_fn=pose_fn,
+                                  sound_delay_s=t2)
     report["hits"] = len(rows)
     return rows, report
 

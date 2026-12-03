@@ -12,12 +12,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from acoustic.geometry import load_geometry
 from measure import pilot
 from measure.build import empty_row, write_table
 from measure.pilot import (QUESTIONS, PilotError, apply_h, ask, ask_one, blocks, fill_report, groups_for,
                            homography, parse_answer, pilot_numbers, run_numbers, separation, spearman,
                            wall_mapping_check)
 from measure.session import load_session
+from measure.timing import travel_s
 
 ANSWERS = ["right", "1.78", "9.5", "3.2", "1.3", "9.6", "0.4", "1.25", "A", "5", "1.0", "1.0", "1.5", "", "drop",
            "IMG_0101", "IMG_0102", "IMG_0103.mov", "img_0104", "IMG_0105", "", "IMG_0107"]
@@ -267,10 +269,19 @@ def _mock_session(tmp_path: Path) -> tuple[Path, Path, str]:
     summary = {"session": name, "built_at": "2026-12-03T19:00:00+00:00", "label": "MEASURED", "hits": len(rows),
                "clean": 0, "top_reasons": [["wall point not measured yet", len(rows)]], "recordings": []}
     (processed / name / "summary.json").write_text(json.dumps(summary))
+    # Read by eye, the ball meets the wall when it does, the wall sound's travel to the phone (measure/timing.py)
+    # before the phone hears it at t_wall_s: hit 1 exactly there, hit 2 four frames later.
+    t3 = _wall_travel(folder)
     (folder / "pilot_eye.yaml").write_text(
-        "wall_frames:\n  2026-12-03-pilot-001: 511\n  2026-12-03-pilot-002: 1235\n"
+        f"wall_frames:\n  2026-12-03-pilot-001: {round((2.130 - t3) * 240)}\n"
+        f"  2026-12-03-pilot-002: {round((5.130 - t3) * 240) + 4}\n"
         "ball_px_across: {A: 9}\n")
     return folder, processed, name
+
+
+def _wall_travel(folder: Path) -> float:
+    """The target's sound travel to the phone at spot A, from the session's own geometry."""
+    return travel_s(load_geometry(folder / "session.yaml"))[1]
 
 
 def test_numbers_from_a_mock_session(tmp_path):
@@ -288,9 +299,17 @@ def test_numbers_from_a_mock_session(tmp_path):
     assert "sound not read" in q1["dip"][1]["why"] and 6 not in q1["dip"]
     q2 = res["q2"]
     assert len(q2["hits"]) == 10 and q2["judged"] == 2 and q2["within_one_frame"] == 1
+    t3 = _wall_travel(folder)
+    assert 0.025 < t3 < 0.035  # about 29 ms: 7 frames at 240 fps
     first = q2["hits"][0]
-    assert first["wall_frame_sound"] == round((2.0 + 0.130) * 240) == 511 and first["diff_frames"] == 0
-    assert q2["hits"][1]["diff_frames"] == 1235 - round((5.0 + 0.130) * 240)
+    assert first["wall_travel_ms"] == pytest.approx(1000 * t3, abs=0.01) and "target" in first["wall_travel_basis"]
+    assert first["wall_frame_sound"] == round((2.130 - t3) * 240) and first["diff_frames"] == 0
+    assert first["wall_frame_heard"] == round(2.130 * 240) == 511  # the frame the phone heard it on, 7 frames late
+    assert first["diff_frames_heard"] == round((2.130 - t3) * 240) - 511 <= -6
+    assert q2["hits"][1]["diff_frames"] == 4 and q2["within_one_frame_heard"] == 0
+    spot_b = next(h for h in q2["hits"] if h["recording"] == 2)  # the phone at spot B, from pilot.spot_b
+    assert "spot B" in spot_b["wall_travel_basis"] and spot_b["wall_travel_ms"] != first["wall_travel_ms"]
+    assert "once the wall sound's travel to the phone (about" in blocks(res)["q2"]
     assert res["q3"]["A"]["failed"] == 48 and res["q3"]["A"]["ball_px_across"] == 9 and res["q3"]["B"]["hits"] == 10
     assert res["q4"] == {}
     assert res["q5"]["A"]["arm_at_contact"] == 20 and res["q5"]["B"]["arm_at_contact"] == 0
