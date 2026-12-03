@@ -412,7 +412,7 @@ function Numbers({ result, fresh }: { result: WhatIfResult; fresh: boolean }) {
             {gainText(gain.middle)} to the target
           </span>
           <span className="text-xs text-muted-foreground">
-            10th to 90th percentile: {gainText(gain.low)} to {gainText(gain.high)}
+            {result.learned ? "10th to 90th percentile" : "Lowest mean gain to 90th percentile"}: {gainText(gain.low)} to {gainText(gain.high)}
           </span>
         </Row>
       </dl>
