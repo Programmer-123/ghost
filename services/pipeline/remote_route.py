@@ -73,7 +73,8 @@ Refusals and failures are JSON, {"ok": false, "stage_failed": ..., "detail": "pl
 trace: 503 and 401 for the token, 400, 413 and 422 for a bad request, 404 for a session with no hit table,
 409 for a trial, 429 when a turn is already running (one at a time), 502 when the agent or the Claude API
 failed or its reply failed the number check twice, 504 when the turn passed GHOST_REMOTE_TIMEOUT_S (150 s),
-408 when the phone hung up (nobody reads that one).
+408 when the phone hung up (nobody reads that one). A turn that could not start says why when the reason was
+written for a person (the hit table's, the height-slope lock's); any other error is named by its type only.
 A failed or missing voice is not a failure: audioUrl is null and the cue stays. No API key is ever put in a
 reply or a log: failures are reported by the agent's own fixed messages or by an exception's type name.
 
@@ -102,8 +103,9 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from coach.env import load_env
+from coach.height_lock import HeightLockError
 from coach.hits import REPO_ROOT, HitTable, HitTableError, load_mock, load_table
-from coach.tools import MAX_HITS_PER_CALL, TRIALS_DIR, ToolContext, is_blind_table
+from coach.tools import MAX_HITS_PER_CALL, TRIALS_DIR, BlindTrialError, ToolContext, is_blind_table
 from measure.session_name import SessionNameError, parse
 from model.agent import fix_finder_basis
 from pipeline.capture_route import SESSION_RE, Refused, out_sessions, token_refusal
@@ -316,6 +318,19 @@ def _prediction(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def start_failure(exc: BaseException) -> tuple[int, str, str]:
+    """(status, stage, plain reason) for a turn that could not start, or broke off. A reason written for a
+    person is passed on: the hit table's, or the height-slope lock's (coach/height_lock.py). Any other error is
+    named by its type only, so nothing an unexpected error carries reaches the phone."""
+    if isinstance(exc, BlindTrialError) or (isinstance(exc, HitTableError) and str(exc) == TRIAL_REASON):
+        return 409, "trial", TRIAL_REASON
+    if isinstance(exc, HitTableError):
+        return 502, "hits", f"the hit table can't be used: {exc}"
+    if isinstance(exc, HeightLockError):
+        return 502, "coach", f"the height-slope lock can't be used: {exc}"
+    return 502, "coach", f"the coach could not run: {type(exc).__name__}"
+
+
 def turn_failure(events: list[dict[str, Any]]) -> tuple[int, str, str] | None:
     """(status, stage, plain reason) when the turn gave the player nothing to act on, else None."""
     done = next((e for e in reversed(events) if e.get("type") == "done"), None)
@@ -518,7 +533,7 @@ async def remote_coach(request: Request, x_ghost_token: str | None = Header(None
         return _error(408, "cancelled", "the phone hung up, so the turn was stopped")
     if job.error is not None:
         log.warning("phone coach: the turn failed (%s)", type(job.error).__name__)
-        return _error(502, "coach", f"the coach could not run: {type(job.error).__name__}")
+        return _error(*start_failure(job.error))
     failure = turn_failure(job.events)
     if failure is not None:
         return _error(*failure)

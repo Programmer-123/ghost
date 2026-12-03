@@ -429,6 +429,31 @@ def test_a_coach_that_cannot_run_is_a_json_error_with_no_stack_trace_and_no_key(
     assert PLANTED not in r.text
 
 
+def test_a_turn_that_cannot_start_says_why_when_the_reason_was_written_for_a_person(phone, monkeypatch):
+    from coach.height_lock import HeightLockError
+    from coach.tools import BlindTrialError
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", PLANTED)
+    phone.agent = HeightLockError("aryan.height-slope.json is for sam, not aryan")
+    r = post(phone)
+    assert r.status_code == 502
+    assert r.json() == {"ok": False, "stage_failed": "coach", "detail":
+                        "the height-slope lock can't be used: aryan.height-slope.json is for sam, not aryan"}
+
+    phone.agent = HitTableError(f"hits.parquet has no player column ({PLANTED})")
+    r = post(phone)
+    assert r.status_code == 502 and r.json()["stage_failed"] == "hits"
+    assert "the hit table can't be used: hits.parquet has no player column" in r.json()["detail"]
+    assert PLANTED not in r.text  # a configured key is cut out of a passed-on reason too
+
+    # A table that is a blind trial's by the time the tools are made is a trial: 409, in the route's own words.
+    phone.agent = BlindTrialError("blind trial: every block must be named T01 to T99 (or warmup)")
+    r = post(phone)
+    assert r.status_code == 409
+    assert r.json() == {"ok": False, "stage_failed": "trial", "detail": remote_route.TRIAL_REASON}
+    assert phone.agents == [] and phone.said == []
+
+
 def test_an_api_failure_is_a_json_error_in_the_agents_own_words(phone, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", PLANTED)
     message = "Could not reach the Claude API. Check the internet connection."
