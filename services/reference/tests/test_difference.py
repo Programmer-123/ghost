@@ -164,9 +164,9 @@ def test_against_the_pros_supported_only_when_your_range_is_beyond_theirs() -> N
 
 
 def test_against_the_pros_a_feature_they_cant_measure_is_cannot_measure() -> None:
-    hits = [(f"h{i}", pro_result(170.0, "PROS NOT MEASURABLE")) for i in range(8)]
+    hits = [(f"h{i}", pro_result(170.0, "PROS NOT MEASURED")) for i in range(8)]
     v = check_pro("elbow_deg", "contact", "more", hits)
-    assert v["verdict"] == CANNOT and "not measurable" in v["why"]
+    assert v["verdict"] == CANNOT and "shows it as not measured" in v["why"]
 
 
 def test_against_the_pros_there_is_no_backswing_and_no_timing() -> None:
