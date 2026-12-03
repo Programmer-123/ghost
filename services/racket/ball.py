@@ -130,10 +130,12 @@ def sensitivity(launch: np.ndarray, v_cp: np.ndarray, v_in: np.ndarray | None = 
     rows = []
     for k in (K_RANGE[0], K_TANGENT * 0.7, K_TANGENT * 1.3, K_RANGE[1]):
         got = face_angles(implied_normal(launch, v_cp, v_in, Impact(k=k)), hand)
-        rows.append({"what": f"k = {k:.2f}", "d_open_deg": float(got[0] - base[0]), "d_side_deg": float(got[1] - base[1])})
+        rows.append({"what": f"k = {k:.2f}", "d_open_deg": float(got[0] - base[0]),
+                     "d_side_deg": float(got[1] - base[1])})
     for e in (E_RANGE[0], E_APPARENT * 0.7, E_APPARENT * 1.3, E_RANGE[1]):
         got = face_angles(implied_normal(launch, v_cp, v_in, Impact(e=e)), hand)
-        rows.append({"what": f"e = {e:.2f}", "d_open_deg": float(got[0] - base[0]), "d_side_deg": float(got[1] - base[1])})
+        rows.append({"what": f"e = {e:.2f}", "d_open_deg": float(got[0] - base[0]),
+                     "d_side_deg": float(got[1] - base[1])})
     vin0 = DEFAULT_V_IN if v_in is None else np.asarray(v_in, float)
     for axis, name in enumerate("xyz"):
         got = face_angles(implied_normal(launch, v_cp, vin0 + 2.0 * np.eye(3)[axis]), hand)
@@ -167,7 +169,8 @@ def fit_calibration(x: np.ndarray, y: np.ndarray, fit_gain: bool = True) -> Cali
     gain = float(np.sum((x - mx) * (y - y.mean())) / sxx) if (fit_gain and sxx > 1e-12) else 1.0
     zero = float(y.mean()) if fit_gain else float(np.mean(y - (x - mx)))
     resid = y - (zero + gain * (x - mx))
-    return Calibration(zero=zero, gain=gain, mean_x=mx, resid_sd=float(np.std(resid, ddof=min(2, len(x) - 1))), n=len(x))
+    return Calibration(zero=zero, gain=gain, mean_x=mx, resid_sd=float(np.std(resid, ddof=min(2, len(x) - 1))),
+                       n=len(x))
 
 
 def held_out(x: np.ndarray, y: np.ndarray, blocks: np.ndarray, fit_gain: bool = True) -> tuple[np.ndarray, list]:
@@ -188,6 +191,7 @@ def held_out(x: np.ndarray, y: np.ndarray, blocks: np.ndarray, fit_gain: bool = 
     return out, fits
 
 
-__all__ = ["BALL_MASS_KG", "BALL_RADIUS_M", "BallError", "Calibration", "DEFAULT_V_IN", "E_APPARENT", "E_RANGE", "Impact",
+__all__ = ["BALL_MASS_KG", "BALL_RADIUS_M", "BallError", "Calibration", "DEFAULT_V_IN", "E_APPARENT", "E_RANGE",
+           "Impact",
            "K_RANGE", "K_TANGENT", "V_IN_SD", "fit_calibration", "held_out", "implied_face", "implied_normal",
            "launch_of", "sensitivity", "strike", "velocity_of", "wall_point"]

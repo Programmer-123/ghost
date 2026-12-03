@@ -36,7 +36,9 @@ GRAVITY = np.array([0.0, -9.81, 0.0])
 # The plan's example positions (services/model/synthetic.py INFO), in court coordinates for a right-hander.
 PHONE_POSITION = np.array([3.2, 1.3, 9.5])
 HITTING_SPOT = np.array([5.4, 0.6, 5.0])
-# ASSUMED second camera: an iPad at the front on the backhand side, 1 m from the front wall and the side wall.
+# Second camera: the iPad Pro (same capture app). Position ASSUMED: at the front on the backhand side, 1 m from
+# the front wall and 1 m from the backhand side wall, lens 1 m high. The twoview build's placement tool picks the
+# real spot.
 SECOND_POSITION = np.array([1.0, 1.0, 1.0])
 
 M0 = np.diag([-1.0, -1.0, 1.0])  # nominal watch-to-forearm rotation: watch x points from the wrist to the elbow
@@ -196,7 +198,8 @@ def _draw_motion(rng: np.random.Generator, ses: SessionTruth, cfg: SimConfig, mo
         "psi": vary(140 * DEG, 0.010, 0.085), "theta": vary(-90 * DEG, -0.100, 0.060), "rho": vary(*rho),
         "w1": vary(60 * DEG, 0.005, 0.035), "w2": vary(-30 * DEG, -0.010, 0.050),
         "upsi": vary(90 * DEG, -0.050, 0.080), "uth": vary(-40 * DEG, -0.110, 0.070),
-        "theta_c": (-58 + 4 * rng.normal()) * DEG, "w_c": np.array([-10 + 6 * rng.normal(), 15 + 5 * rng.normal()]) * DEG,
+        "theta_c": (-58 + 4 * rng.normal()) * DEG,
+        "w_c": np.array([-10 + 6 * rng.normal(), 15 + 5 * rng.normal()]) * DEG,
         "upsi_c": (120 + 8 * rng.normal()) * DEG, "uth_c": (-65 + 5 * rng.normal()) * DEG,
         "upper_m": 0.30, "shoulder_v": np.array([0.4, 0.0, -1.0]) * (1 + 0.2 * rng.normal()),
         "keep": 0.6, "twist_tau": 0.008, "roll_step": 0.0, "psi_c": (95 + 6 * rng.normal()) * DEG, "rho_c": 0.0,
@@ -213,11 +216,13 @@ def _draw_motion(rng: np.random.Generator, ses: SessionTruth, cfg: SimConfig, mo
         return np.array([np.arcsin(np.clip(n[1], -1, 1)), np.arctan2(sign * n[0], -n[2])]) / DEG - target
 
     # the player sets the face with the forearm's roll and the wrist's flexion
-    grid = [(float(np.sum(miss(np.array([r * DEG, f * DEG])) ** 2)), r, f)
-            for r in range(-180, 180, 10) for f in range(-45, 35, 5)]
-    _, r0, f0 = min(grid)
-    best = least_squares(miss, np.array([r0 * DEG, f0 * DEG]), xtol=1e-12, ftol=1e-12)
-    if np.max(np.abs(best.fun)) > 1e-4 or abs(best.x[1]) > 50 * DEG:
+    best = None
+    for r0 in (0, 60, -60, 120, -120, 180):
+        sol = least_squares(miss, np.array([r0 * DEG, par["w_c"][0]]), xtol=1e-12, ftol=1e-12)
+        if np.max(np.abs(sol.fun)) < 1e-4 and abs(sol.x[1]) < 50 * DEG:
+            best = sol
+            break
+    if best is None:
         raise ValueError("the simulator could not find a forearm roll and wrist angle that give the planted face")
     par["rho_c"], par["w_c"] = float(best.x[0]), np.array([float(best.x[1]), par["w_c"][1]])
     F, w, p = _state(par, ses, np.zeros(1), -1)
@@ -338,7 +343,8 @@ def make_swing(rng: np.random.Generator, ses: SessionTruth, cfg: SimConfig, mode
     kp = _observe(rng, back, truth, model, cfg, names, body=True)
     gyro = _gyro(rng, truth, cfg) if cfg.watch else None
     if gyro is not None:
-        near = (gyro.t - truth.clock_offset - truth.t_contact > -0.05) & (gyro.t - truth.clock_offset <= truth.t_contact)
+        t_video = gyro.t - truth.clock_offset
+        near = (t_video - truth.t_contact > -0.05) & (t_video <= truth.t_contact)
         hit = np.any(np.abs(gyro.omega) >= 0.98 * cfg.gyro_full_scale, axis=1)
         truth.clipped_ms = 1000.0 * float(np.sum(near & hit)) / cfg.gyro_rate_hz
         swing = (gyro.t > truth.t_contact - 0.25) & (gyro.t <= truth.t_contact)
@@ -370,7 +376,8 @@ def make_session(seed: int, n_swings: int = 30, config: SimConfig | None = None,
     cfg, model = config or SimConfig(), model or RacketModel()
     rng = np.random.default_rng(seed)
     ses = make_session_truth(rng, cfg.gyro_scale_sd)
-    swings = [make_swing(rng, ses, cfg, model, block=(i * cfg.n_blocks) // max(n_swings, 1), hit_id=f"mock{seed}-{i:03d}")
+    swings = [make_swing(rng, ses, cfg, model, block=(i * cfg.n_blocks) // max(n_swings, 1),
+                         hit_id=f"mock{seed}-{i:03d}")
               for i in range(n_swings)]
     return SimSession(truth=ses, swings=swings, config=cfg, model=model)
 
@@ -379,6 +386,48 @@ def with_config(session_seed: int, n_swings: int, **changes: object) -> SimSessi
     return make_session(session_seed, n_swings, replace(SimConfig(), **changes))
 
 
+def gauge_angle(ses: SessionTruth, M0_: np.ndarray = M0) -> float:
+    """The twist of the planted mounting about the forearm's long axis: the one freedom no sensor sees."""
+    twist, _ = so3.swing_twist_x(ses.M @ M0_.T)
+    return float(twist)
+
+
+def truth_consts(ses: SessionTruth, M0_: np.ndarray = M0) -> dict:
+    """The planted constants in the estimator's gauge (mounting twist set to nominal)."""
+    a = gauge_angle(ses, M0_)
+    Mg = so3.rot_x(-a) @ ses.M
+    return {"G": so3.rot_x(-a) @ ses.G, "mu": so3.log(Mg @ M0_.T)[1:3], "M": Mg, "s": ses.scale.copy(),
+            "c": ses.c.copy(),
+            "Lf": ses.forearm_m}
+
+
+def truth_knots(truth: SwingTruth, t: np.ndarray, kc: int, M0_: np.ndarray = M0) -> tuple[np.ndarray, np.ndarray]:
+    """The planted motion at knot times t in the estimator's layout and gauge: F (K, 3, 3) and x (K, 24).
+
+    Knots up to index kc use the before-contact motion, later ones the after-contact motion.
+    """
+    a = gauge_angle(truth.session, M0_)
+    Rg = so3.rot_x(a)
+    rot2 = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+    K, h = len(t), 1e-4
+    F, x = np.zeros((K, 3, 3)), np.zeros((K, 24))
+    for side, pick in ((-1, np.arange(K) <= kc), (1, np.arange(K) > kc)):
+        tau = t[pick] - truth.t_contact
+        vals = [truth.state(tau + d * h, side) for d in (-2, -1, 0, 1, 2)]
+        Fs = [v[0] @ Rg for v in vals]
+        ws = [v[1] @ rot2.T for v in vals]
+        ps = [v[2] for v in vals]
+        F[pick] = Fs[2]
+        om = lambda i, j: so3.log(np.swapaxes(Fs[i], -1, -2) @ Fs[j]) / ((j - i) * h)  # noqa: E731
+        x[pick, 3:6] = om(1, 3)
+        x[pick, 6:9] = (om(2, 4) - om(0, 2)) / (2 * h)
+        for c0, d, q in ((9, 2, ws), (15, 3, ps)):
+            x[pick, c0:c0 + d] = q[2]
+            x[pick, c0 + d:c0 + 2 * d] = (q[3] - q[1]) / (2 * h)
+            x[pick, c0 + 2 * d:c0 + 3 * d] = (q[3] - 2 * q[2] + q[1]) / (h * h)
+    return F, x
+
+
 __all__ = ["G0", "HITTING_SPOT", "M0", "PHONE_POSITION", "SECOND_POSITION", "SessionTruth", "SimConfig", "SimSession",
-           "SimSwing", "SwingTruth", "ball_start", "body_rate", "cameras", "grip_rotation", "make_session",
-           "make_swing", "with_config"]
+           "SimSwing", "SwingTruth", "ball_start", "body_rate", "cameras", "gauge_angle", "grip_rotation",
+           "make_session", "make_swing", "truth_consts", "truth_knots", "with_config"]

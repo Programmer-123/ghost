@@ -137,7 +137,8 @@ def impulse(launch: np.ndarray, normal: np.ndarray, v_in: np.ndarray | None = No
     return float(ballmod.BALL_MASS_KG * abs((ballmod.velocity_of(launch) - v_in) @ normal))
 
 
-def watch_v(steps: np.ndarray, impulses: np.ndarray, v_camera: np.ndarray, blocks: np.ndarray) -> tuple[np.ndarray, float]:
+def watch_v(steps: np.ndarray, impulses: np.ndarray, v_camera: np.ndarray,
+            blocks: np.ndarray) -> tuple[np.ndarray, float]:
     """The watch's own estimate of v (metres across the strings) for every hit, calibrated on OTHER blocks.
 
     x = roll step / impulse. A zero and a gain are fitted against the camera's v on the other blocks.

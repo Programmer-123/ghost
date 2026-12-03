@@ -46,6 +46,9 @@ EX = np.array([1.0, 0.0, 0.0])
 EZ = np.array([0.0, 0.0, 1.0])
 _C = np.array([[1 / 20, 1 / 8, 1 / 6], [1 / 8, 1 / 3, 1 / 2], [1 / 6, 1 / 2, 1.0]])
 _LCT = np.linalg.cholesky(np.linalg.inv(_C)).T  # whitening of the white-noise-on-jerk prior
+HOLE_PRIOR_FACTOR = 1e3  # inside a clipped hole the forearm's motion prior is this much looser (ASSUMED)
+RIGID_SD = 1e-3  # rad: how firmly the wrist angles are pinned at zero when a swing has no gyro
+JOINT_ITERATIONS = 25  # the joint solve for the constants is stopped here (it needs about 10)
 
 
 class SwingError(ValueError):
@@ -86,6 +89,7 @@ class Config:
     use_ball: bool = False
     max_iter: int = 40
     window: tuple[float, float] = (-0.30, 0.05)
+    window3d: tuple[float, float] = (-0.08, 0.03)  # the second camera's points are used only this near contact
 
 
 @dataclass
@@ -148,7 +152,7 @@ class Hit:
         times = [kp.times[keep]]
         p3 = data.points3d if (cfg.use_points3d and data.points3d is not None) else None
         if p3 is not None:
-            keep3 = (p3.times >= lo) & (p3.times <= hi)
+            keep3 = (p3.times >= self.tc + cfg.window3d[0] - 1e-6) & (p3.times <= self.tc + cfg.window3d[1] + 1e-6)
             times.append(p3.times[keep3])
         self.t, self.kc, lookup = _knots(np.concatenate(times), self.tc)
         self.K = len(self.t)
@@ -178,6 +182,7 @@ class Hit:
             self.p3 = {"k": lookup(p3.times[keep3]), "m": model.array([p3.names[i] for i in np.nonzero(keep3)[0]]),
                        "xyz": p3.xyz[keep3], "Wt": _whiten(p3.cov[keep3])}
         self.gy = None
+        self.free = np.ones(self.K - 1)  # by how much the forearm's motion prior is loosened in each frame gap
         if cfg.use_gyro and data.gyro is not None:
             track = GyroTrack.build(data.gyro, self.tc)
             j = np.array([i for i in range(self.K - 1) if i != self.kc and track.span[0] + 0.02 < self.t[i]
@@ -191,7 +196,11 @@ class Hit:
             sd, hole = interval_sd(track, ta, tb, 0.0, cfg.gyro_noise, 0.0)
             sd = np.sqrt(sd ** 2 + floor[:, None] ** 2)
             self.gy = {"track": track, "j": j, "side": side, "ta": ta, "tb": tb, "sd": sd, "hole": hole}
+            self.free[j[hole.any(axis=1)]] = HOLE_PRIOR_FACTOR
         self.clipped_fraction = self.gy["track"].clipped_fraction(self.tc - 0.05, self.tc) if self.gy else 0.0
+        # Without a gyro nothing separates the forearm's roll from the wrist, so the arm is left out: the wrist
+        # angles are pinned at zero and F is simply the racket's own attitude (times the fixed grip).
+        self.rigid = self.gy is None
         self.ballf = None  # (face angles deg, 2x2 whitening) when the ball factor is used
         K = self.K
         self.F = np.broadcast_to(np.eye(3), (K, 3, 3)).copy()
@@ -269,7 +278,8 @@ class _Asm:
 
     def __init__(self) -> None:
         self.rows, self.cols, self.vals, self.res, self.jc, self.m = [], [], [], [], [], 0
-        self.groups: dict[str, slice] = {}
+        self.groups: dict = {}
+        self.huber = 0.0  # what the Huber loss adds to the sum of squared weighted residuals
 
     def add(self, res: np.ndarray, blocks: list, jc: np.ndarray | None = None, name: str | None = None) -> None:
         n, m = res.shape
@@ -295,11 +305,12 @@ class _Asm:
         return np.concatenate(self.res), J, np.concatenate(self.jc)
 
 
-def _wnoj(asm: _Asm, e: np.ndarray, col0: np.ndarray, col1: np.ndarray, dt: np.ndarray, q: float, d: int,
+def _wnoj(asm: _Asm, e: np.ndarray, col0: np.ndarray, col1: np.ndarray, dt: np.ndarray, q, d: int,
           name: str, J0: np.ndarray | None = None, J1: np.ndarray | None = None) -> None:
     """Add the white-noise-on-jerk prior between knot pairs. e: (N, 3, d) raw errors [position, rate, accel]."""
     N = len(dt)
-    T = _LCT[None] * np.stack([dt ** -2.5, dt ** -1.5, dt ** -0.5], axis=1)[:, None, :] / np.sqrt(q)
+    T = _LCT[None] * np.stack([dt ** -2.5, dt ** -1.5, dt ** -0.5], axis=1)[:, None, :]
+    T = T / np.sqrt(np.broadcast_to(q, dt.shape))[:, None, None]
     Phi = np.zeros((N, 3, 3))
     Phi[:, 0, 0] = Phi[:, 1, 1] = Phi[:, 2, 2] = 1.0
     Phi[:, 0, 1] = Phi[:, 1, 2] = dt
@@ -344,6 +355,8 @@ def linearise(hit: Hit, cn: Consts, cfg: Config) -> tuple[np.ndarray, sp.csr_mat
         r = np.einsum("nij,nj->ni", o["Wt"], uv - o["uv"])
         size = np.linalg.norm(r, axis=1)
         wgt = np.sqrt(np.minimum(1.0, cfg.huber / np.maximum(size, 1e-12)))
+        far = size > cfg.huber  # Huber's loss is 2 h |r| - h^2 there; the weighted square is only h |r|
+        asm.huber += float(np.sum(cfg.huber * size[far] - cfg.huber ** 2))
         WJ = wgt[:, None, None] * (o["Wt"] @ Jx)
         jc = np.zeros((len(k), 2, NC))
         jc[:, :, 0:3], jc[:, :, 8:11] = WJ @ A, WJ @ (-Rk)
@@ -351,15 +364,16 @@ def linearise(hit: Hit, cn: Consts, cfg: Config) -> tuple[np.ndarray, sp.csr_mat
     ob = hit.body["wrist"]
     uv, Jx = cam.project_jac(p[ob["k"]])
     asm.add(np.einsum("nij,nj->ni", ob["Wt"], uv - ob["uv"]), [(base[ob["k"]] + 15, ob["Wt"] @ Jx)], name="wrist")
-    ob = hit.body["elbow"]
-    k = ob["k"]
-    fx = F[k][:, :, 0]
-    uv, Jx = cam.project_jac(p[k] - cn.Lf * fx)
-    WJ = ob["Wt"] @ Jx
-    jc = np.zeros((len(k), 2, NC))
-    jc[:, :, 11] = -np.einsum("nij,nj->ni", WJ, fx)
-    asm.add(np.einsum("nij,nj->ni", ob["Wt"], uv - ob["uv"]),
-            [(base[k], WJ @ (cn.Lf * F[k] @ so3.hat(EX))), (base[k] + 15, WJ)], jc, "elbow")
+    if not hit.rigid:
+        ob = hit.body["elbow"]
+        k = ob["k"]
+        fx = F[k][:, :, 0]
+        uv, Jx = cam.project_jac(p[k] - cn.Lf * fx)
+        WJ = ob["Wt"] @ Jx
+        jc = np.zeros((len(k), 2, NC))
+        jc[:, :, 11] = -np.einsum("nij,nj->ni", WJ, fx)
+        asm.add(np.einsum("nij,nj->ni", ob["Wt"], uv - ob["uv"]),
+                [(base[k], WJ @ (cn.Lf * F[k] @ so3.hat(EX))), (base[k] + 15, WJ)], jc, "elbow")
     if hit.p3 is not None:
         o = hit.p3
         k = o["k"]
@@ -394,7 +408,7 @@ def linearise(hit: Hit, cn: Consts, cfg: Config) -> tuple[np.ndarray, sp.csr_mat
     xi = so3.log(_T(F[j]) @ F[j + 1])
     e = np.stack([xi - hit.om[j] * dt[:, None] - 0.5 * hit.al[j] * dt[:, None] ** 2,
                   hit.om[j + 1] - hit.om[j] - hit.al[j] * dt[:, None], hit.al[j + 1] - hit.al[j]], axis=1)
-    _wnoj(asm, e, base[j], base[j + 1], dt, cfg.q_F, 3, "prior_F", so3.jl_inv(xi), so3.jr_inv(xi))
+    _wnoj(asm, e, base[j], base[j + 1], dt, cfg.q_F * hit.free[j], 3, "prior_F", so3.jl_inv(xi), so3.jr_inv(xi))
     for name, c0, d, q in (("prior_w", 9, 2, cfg.q_w), ("prior_p", 15, 3, cfg.q_p)):
         x, xd, xdd = hit.x[:, c0:c0 + d], hit.x[:, c0 + d:c0 + 2 * d], hit.x[:, c0 + 2 * d:c0 + 3 * d]
         e = np.stack([x[j + 1] - x[j] - xd[j] * dt[:, None] - 0.5 * xdd[j] * dt[:, None] ** 2,
@@ -406,13 +420,16 @@ def linearise(hit: Hit, cn: Consts, cfg: Config) -> tuple[np.ndarray, sp.csr_mat
     asm.add(xi / cfg.tie_rot, [(base[kc], -so3.jl_inv(xi) / cfg.tie_rot), (base[kc + 1], so3.jr_inv(xi) / cfg.tie_rot)])
     for c0, d, sd in ((9, 2, cfg.tie_rot), (15, 3, cfg.tie_pos)):
         eye = np.eye(d)[None] / sd
-        asm.add((hit.x[kc + 1, c0:c0 + d] - hit.x[kc, c0:c0 + d]) / sd, [(base[kc] + c0, -eye), (base[kc + 1] + c0, eye)])
+        asm.add((hit.x[kc + 1, c0:c0 + d] - hit.x[kc, c0:c0 + d]) / sd,
+                [(base[kc] + c0, -eye), (base[kc + 1] + c0, eye)])
     asm.groups["_smooth"] = slice(m_smooth, asm.m)
     size = np.linalg.norm(w, axis=1)
     over = np.nonzero(size > cfg.wrist_max)[0]
     if len(over):
         asm.add(((size[over] - cfg.wrist_max) / cfg.wrist_sd)[:, None],
                 [(base[over] + 9, (w[over] / size[over, None])[:, None, :] / cfg.wrist_sd)])
+    if hit.rigid:
+        asm.add(w / RIGID_SD, [(base + 9, np.broadcast_to(np.eye(2) / RIGID_SD, (K, 2, 2)).copy())])
     one = np.array([NK * K])
     asm.add(hit.b[None, :] / cfg.sd_bias, [(one, np.eye(3)[None] / cfg.sd_bias)])
     asm.add(np.array([[hit.dt / cfg.sd_clock]]), [(one + 3, np.array([[[1.0 / cfg.sd_clock]]]))])
@@ -426,6 +443,7 @@ def linearise(hit: Hit, cn: Consts, cfg: Config) -> tuple[np.ndarray, sp.csr_mat
         asm.add((Wb @ (face_angles(n, hit.data.hand) - hit.ballf[0]))[None, :],
                 [(base[kc], (Wb @ Jn @ WG[kc0].T)[None]), (base[kc] + 9, (Wb @ Jn @ GtJ[kc0])[None])], jc, "ball")
     r, J, Jc = asm.finish(hit.n)
+    asm.groups["_huber"] = asm.huber
     return r, J, Jc, asm.groups
 
 
@@ -455,9 +473,14 @@ def _assemble(hits: list[Hit], cn: Consts, prior: SharedPrior, cfg: Config):
         sm = groups["_smooth"]
         Js = J[sm]
         ddiag = H.diagonal() - np.asarray(Js.multiply(Js).sum(axis=0)).ravel()  # curvature from the data alone
+        if "gyro" in groups:  # the gyro ties neighbours as stiffly as the prior does: it must not damp them either
+            Jg = J[groups["gyro"]]
+            tied = np.asarray(Jg.multiply(Jg).sum(axis=0)).ravel()
+            tied[NK * h.K:] = 0.0  # the bias and the clock offset keep theirs
+            ddiag = ddiag - tied
         ddiag = np.maximum(ddiag, 0.0)
         out.append((H, J.T @ Jc, J.T @ r, Jc.T @ Jc, Jc.T @ r, (r, J, groups), ddiag))
-        cost += float(r @ r)
+        cost += float(r @ r) + groups["_huber"]
     Hp, gp = _prior_terms(cn, prior)
     loc = cn.local(prior.mean)
     return out, cost + float(loc @ prior.info @ loc), Hp, gp
@@ -476,7 +499,7 @@ def _step(parts: list, Hp: np.ndarray, gp: np.ndarray, lam: float, fix: bool):
     keep = []
     for H, B, gh, Hcc, gc, _, ddiag in parts:
         hdiag = H.diagonal()
-        lu = _factor(H, lam * (ddiag + 1e-6 * hdiag) + 1e-12 * hdiag)
+        lu = _factor(H, lam * (ddiag + 1e-6 * hdiag) + 1e-12 * hdiag + 1e-9)  # the last term: states no row touches
         Y = lu.solve(B)
         S += Hcc - B.T @ Y
         g += gc - Y.T @ gh
@@ -486,36 +509,63 @@ def _step(parts: list, Hp: np.ndarray, gp: np.ndarray, lam: float, fix: bool):
 
 
 def solve(hits: list[Hit], cn: Consts, prior: SharedPrior, cfg: Config, fix_consts: bool = False,
-          max_iter: int | None = None, lam: float = 1e-3) -> tuple[Consts, Solve]:
-    """Levenberg-Marquardt over every hit's unknowns and the shared constants (eliminated hit by hit)."""
+          max_iter: int | None = None, lam: float = 1e-3, trace: list | None = None) -> tuple[Consts, Solve]:
+    """Levenberg-Marquardt over every hit's unknowns and the shared constants (eliminated hit by hit).
+
+    A step that raises the cost gets one repair step before it is thrown away. The motion prior ties each
+    pair of poses to the rates between them to a few thousandths of a degree, so a turn of a degree or two
+    breaks that tie at second order and looks like a bad step, although one more step mends it. Without the
+    repair the solver creeps for a hundred iterations along a valley it could cross in five.
+    """
     parts, cost, Hp, gp = _assemble(hits, cn, prior, cfg)
-    it, converged = 0, False
-    for it in range(1, (max_iter or cfg.max_iter) + 1):
-        dc, dhs, _, _ = _step(parts, Hp, gp, lam, fix_consts)
-        snaps = [h.snapshot() for h in hits]
-        cn2 = cn.retract(dc)
+    it, converged, steady = 0, False, True
+
+    def move(parts_now: list, Hp_now: np.ndarray, gp_now: np.ndarray, cn_now: Consts):
+        dc, dhs, _, _ = _step(parts_now, Hp_now, gp_now, lam, fix_consts)
+        cn_new = cn_now.retract(dc)
         try:
             for h, dh in zip(hits, dhs):
                 h.retract(dh)
-            parts2, cost2, Hp2, gp2 = _assemble(hits, cn2, prior, cfg)
+            return (cn_new,) + _assemble(hits, cn_new, prior, cfg)
         except SwingError:
-            cost2 = np.inf
+            return cn_new, None, np.inf, None, None
+
+    for it in range(1, (max_iter or cfg.max_iter) + 1):
+        if trace is not None:
+            trace.append((cost, lam))
+        snaps = [h.snapshot() for h in hits]
+        cn2, parts2, cost2, Hp2, gp2 = move(parts, Hp, gp, cn)
+        if not cost2 < cost and np.isfinite(cost2):
+            cn2, parts2, cost2, Hp2, gp2 = move(parts2, Hp2, gp2, cn2)  # the repair step
         if cost2 < cost:
-            gain = (cost - cost2) / max(cost, 1e-12)
-            parts, cost, Hp, gp, cn, lam = parts2, cost2, Hp2, gp2, cn2, max(lam / 4.0, 1e-7)
-            if gain < 1e-5:
+            gain = cost - cost2
+            small = lam < 1e-2  # a tiny gain under heavy damping is a throttled step, not the bottom
+            parts, cost, Hp, gp, cn = parts2, cost2, Hp2, gp2, cn2
+            lam, steady = max(lam / (4.0 if steady else 1.5), 1e-9), True
+            if gain < max(1e-6 * cost, 0.02 * len(hits)) and small:  # 0.02 of chi-square per swing
                 converged = True
                 break
         else:
             for h, s in zip(hits, snaps):
                 h.restore(s)
-            lam *= 5.0
+            lam, steady = lam * 5.0, False
             if lam > 1e8:
                 break
+    return cn, _laplace(parts, Hp, gp, cost, it, converged)
+
+
+def _laplace(parts: list, Hp: np.ndarray, gp: np.ndarray, cost: float, it: int, converged: bool) -> Solve:
     _, _, S, keep = _step(parts, Hp, gp, 0.0, True)
     cov_c = np.linalg.inv(S + 1e-12 * np.eye(NC))
-    return cn, Solve(cost=cost, iterations=it, converged=converged, cov_c=cov_c,
-                     parts=[(lu, Y, p[5]) for (lu, Y, _), p in zip(keep, parts)])
+    return Solve(cost=cost, iterations=it, converged=converged, cov_c=cov_c,
+                 parts=[(lu, Y, p[5]) for (lu, Y, _), p in zip(keep, parts)])
+
+
+def laplace_at(hits: list[Hit], cn: Consts, prior: SharedPrior, cfg: Config) -> Solve:
+    """The Laplace covariance at the hits' current state, without solving (used for error propagation at a
+    known truth: what the sensors could give at best)."""
+    parts, cost, Hp, gp = _assemble(hits, cn, prior, cfg)
+    return _laplace(parts, Hp, gp, cost, 0, True)
 
 
 # ---- starting values ---------------------------------------------------------------------------------------
@@ -574,14 +624,23 @@ def initialise(hit: Hit, cn: Consts, cfg: Config, rank: int = 0) -> bool:
             chain[k + 1] = chain[k] @ rel[k]
         anchors = with_pts[::max(1, len(with_pts) // 9)]
         Fref = np.concatenate([Fs[k] @ chain[k].T for k in anchors])  # candidates for the forearm at knot 0
-        total = np.zeros(len(Fref))
-        for k in with_pts[::4]:
-            Fk = Fref @ chain[k]
-            total += fit(int(k), Fk)[1]
-            elbow = cam.project(pw[k] - cn.Lf * Fk[:, :, 0])
-            total += np.minimum(np.sum((elbow - el[k]) ** 2, axis=-1) / 15.0 ** 2, 36.0)
+
+        def score(cands: np.ndarray, knots: np.ndarray) -> np.ndarray:
+            out = np.zeros(len(cands))
+            for k in knots:
+                Fk = cands @ chain[k]
+                out += fit(int(k), Fk)[1]
+                elbow = cam.project(pw[k] - cn.Lf * Fk[:, :, 0])
+                out += np.minimum(np.sum((elbow - el[k]) ** 2, axis=-1) / 15.0 ** 2, 36.0)
+            return out
+
+        knots = with_pts[::4]
+        coarse = score(Fref, knots[::4])  # every candidate on a few frames, then the best 60 on the rest
+        short = np.argsort(coarse)[:60]
+        total = np.full(len(Fref), np.inf)
+        total[short] = coarse[short] + score(Fref[short], np.setdiff1d(knots, knots[::4]))
         chosen = []
-        for cand in np.argsort(total):
+        for cand in short[np.argsort(total[short])]:
             if all(so3.angle_between(Fref[cand], Fref[c]) > 45 * DEG for c in chosen):
                 chosen.append(int(cand))
             if len(chosen) > rank:
@@ -624,6 +683,9 @@ def initialise(hit: Hit, cn: Consts, cfg: Config, rank: int = 0) -> bool:
     for i in range(2):
         col = np.interp(np.arange(K), np.nonzero(has)[0], wg[has, i]) if has.any() else np.zeros(K)
         hit.x[:, 9 + i] = np.convolve(np.pad(col, 2, mode="edge"), kern, mode="valid")
+    if hit.rigid:
+        hit.F = hit.F @ so3.exp(_sw(hit.x[:, 9:11]))
+        hit.x[:, 9:11] = 0.0
     hit.x[:, 15:18] = pw
     dt = np.maximum(np.diff(hit.t), 1e-4)
     rate = so3.log(_T(hit.F[:-1]) @ hit.F[1:]) / dt[:, None]
@@ -638,26 +700,78 @@ def initialise(hit: Hit, cn: Consts, cfg: Config, rank: int = 0) -> bool:
 
 def _start(hit: Hit, cn: Consts, prior: SharedPrior, loose: Config, tries: int = 4) -> float:
     """Start one swing and solve it loosely on its own. A fit far worse than the noise allows means the search
-    took a wrong branch (a mirror pose), so the next-best starts are tried and the best fit is kept."""
+    took a wrong branch, so the next-best starts are tried and the best fit is kept.
+
+    One camera alone allows mirror images of the racket, and the part of the swing before the racket is seen
+    flat-on can be on one image while the part after it is on the other. Without a gyro all four combinations
+    are solved and the best fit kept. With a gyro the chain of rotations rules the mirror images out."""
     best = None
+
+    def attempt() -> tuple:
+        _, sol = solve([hit], cn, prior, loose, True, max_iter=8)
+        return sol.cost, hit.snapshot(), sol.parts[0][2][2]["_smooth"].start
+
     for rank in range(tries):
         if not initialise(hit, cn, loose, rank):
             break
-        _, sol = solve([hit], cn, prior, loose, True, max_iter=8)
-        n_data = sol.parts[0][2][2]["_smooth"].start
-        if best is None or sol.cost < best[0]:
-            best = (sol.cost, hit.snapshot())
-        if sol.cost < 2.0 * n_data:
+        found = [attempt()]
+        if hit.gy is None:
+            if _mirror(hit, cn, "all"):
+                found.append(attempt())
+            for base in list(found):
+                hit.restore(base[1])
+                if _mirror(hit, cn, "after"):
+                    found.append(attempt())
+        top = min(found, key=lambda f: f[0])
+        if best is None or top[0] < best[0]:
+            best = top
+        if best[0] < 2.0 * best[2]:
             break
+    if best is None:
+        raise SwingError("no starting pose could be found for this swing; check the wrist and elbow landmarks")
     hit.restore(best[1])
     return best[0]
+
+
+def _mirror(hit: Hit, cn: Consts, part: str) -> bool:
+    """Replace part of the state by its mirror image in depth (the other answer one camera allows).
+
+    Each knot's arm and racket are reflected in the plane through the wrist that faces the camera. "all" does
+    every knot. "after" does the knots after the frame where the racket is seen most nearly flat-on, late in
+    the swing: there the two answers cross, and a search can leave on the wrong one. Only exact when the face
+    normal is the hand's z axis, which is how the grip is defined; good enough for a start."""
+    flip = np.diag([1.0, 1.0, -1.0])
+    if abs(abs(cn.G[2, 2]) - 1.0) > 0.2:
+        return False
+    v = hit.p - hit.cam.C
+    v = v / np.linalg.norm(v, axis=1, keepdims=True)
+    pick = np.ones(hit.K, bool)
+    if part == "after":
+        normal = (hit.F @ so3.exp(_sw(hit.w)) @ cn.G)[:, :, 2]
+        k0 = max(hit.kc - 6, 0)
+        flat = k0 + int(np.argmax(np.abs(np.sum(v[k0:] * normal[k0:], axis=1))))
+        pick = np.arange(hit.K) > flat
+        if not pick.any():
+            return False
+    S = np.eye(3)[None] - 2.0 * v[:, :, None] * v[:, None, :]
+    hit.F[pick] = (S @ hit.F @ flip)[pick]
+    hit.x[pick, 9] *= -1.0
+    dt = np.maximum(np.diff(hit.t), 1e-4)
+    rate = so3.log(_T(hit.F[:-1]) @ hit.F[1:]) / dt[:, None]
+    hit.x[:-1, 3:6], hit.x[-1, 3:6] = rate, rate[-1]
+    diff = np.diff(hit.x[:, 9:11], axis=0) / dt[:, None]
+    hit.x[:-1, 11:13], hit.x[-1, 11:13] = diff, diff[-1]
+    hit.x[:, 6:9], hit.x[:, 13:15] = 0.0, 0.0
+    hit.x[hit.kc, 3:6], hit.x[hit.kc, 11:13] = hit.x[hit.kc - 1, 3:6], hit.x[hit.kc - 1, 11:13]
+    return True
 
 
 # ---- read-offs ---------------------------------------------------------------------------------------------
 
 @dataclass
 class ReadOff:
-    """What the estimator says about one hit at contact. Report only. PREDICTED for a real swing, MOCK for a made-up one."""
+    """What the estimator says about one hit at contact. Report only. PREDICTED for a real swing, MOCK for a
+    made-up one."""
 
     hit_id: str
     face: np.ndarray  # face_open_deg, face_side_deg
@@ -776,21 +890,38 @@ def _block_inverse(H: np.ndarray, K: int) -> np.ndarray:
     return S
 
 
-def em_factors(hits: list[Hit], cn: Consts, prior: SharedPrior, cfg: Config) -> dict[str, float]:
-    """By how much each motion prior's jerk density should be multiplied: the mean expected squared whitened error."""
-    tot = {"prior_F": [0.0, 0], "prior_w": [0.0, 0], "prior_p": [0.0, 0]}
+LEARN_WINDOW_S = 0.12  # the motion prior's strength is learned from the last 0.12 s before contact
+
+
+def em_factors(hits: list[Hit], cn: Consts, prior: SharedPrior, cfg: Config, exact: bool = False) -> dict[str, float]:
+    """By how much each motion prior's jerk density should be multiplied.
+
+    Only the frame gaps in the last 0.12 s before contact count: that is where the camera hands over to the
+    watch, and a swing's jerk there is far above its average. The update is MacKay's fixed point,
+        factor = sum(e^2) / (N - sum of each error's posterior variance),
+    whose resting point is the maximum of the marginal likelihood. With exact=True the state is taken to be
+    the truth (simulation only) and the factor is simply mean(e^2).
+    """
+    tot = {"prior_F": [0.0, 0.0, 0], "prior_w": [0.0, 0.0, 0], "prior_p": [0.0, 0.0, 0]}
+    dims = {"prior_F": 9, "prior_w": 6, "prior_p": 9}
     for h in hits:
         r, J, _, groups = linearise(h, cn, cfg)
         n = NK * h.K
+        j = np.array([i for i in range(h.K - 1) if i != h.kc], int)
+        inwin = (h.t[j] >= h.tc - LEARN_WINDOW_S) & (h.t[j + 1] <= h.tc + 1e-9)
         Jk = J[:, :n]
-        S = _block_inverse((Jk.T @ Jk).toarray() + 1e-9 * np.eye(n), h.K)
+        S = None if exact else _block_inverse((Jk.T @ Jk).toarray() + 1e-9 * np.eye(n), h.K)
         for name in tot:
             rows = groups[name]
-            Jg = Jk[rows]
-            extra = np.asarray(Jg.multiply(Jg @ S).sum(axis=1)).ravel()
-            tot[name][0] += float(np.sum(r[rows] ** 2 + extra))
-            tot[name][1] += rows.stop - rows.start
-    return {k: v[0] / max(v[1], 1) for k, v in tot.items()}
+            mask = np.repeat(inwin, dims[name])
+            e2 = r[rows] ** 2
+            tot[name][0] += float(np.sum(e2[mask]))
+            if S is not None:
+                Jg = Jk[rows]
+                extra = np.asarray(Jg.multiply(Jg @ S).sum(axis=1)).ravel()
+                tot[name][1] += float(np.sum(np.clip(extra[mask], 0.0, 1.0)))
+            tot[name][2] += int(mask.sum())
+    return {k: v[0] / max(v[2] - v[1], 0.05 * v[2], 1.0) for k, v in tot.items()}
 
 
 # ---- the public calls --------------------------------------------------------------------------------------
@@ -808,19 +939,29 @@ class SessionResult:
     seconds: float = 0.0
     label: str = "MOCK"
     report_only: bool = True
+    joint_converged: bool = True  # False when the constants' joint solve stopped at its iteration limit
 
     def as_prior(self) -> SharedPrior:
         return SharedPrior(mean=self.consts, info=np.linalg.inv(self.cov_consts))
 
 
 def estimate_session(datas: list[SwingData], model: RacketModel | None = None, cfg: Config | None = None,
-                     prior: SharedPrior | None = None, em_hits: int = 4, em_rounds: int = 2,
-                     learn_prior: bool = True) -> SessionResult:
-    """Solve a session's swings together: the grip, the mounting and the other constants are shared.
+                     prior: SharedPrior | None = None, em_hits: int = 4, em_rounds: int = 3,
+                     learn_prior: bool = True, hold: bool = False, trace: list | None = None) -> SessionResult:
+    """Solve a session's swings: the grip, the mounting and the other constants are shared.
 
-    The motion prior's strengths are learned first from a few swings (EM), then every swing is solved with
-    the constants. Give `prior` (from an earlier SessionResult.as_prior()) to hold a session's constants
-    while solving new hits.
+    Two stages, on purpose. Stage 1 finds the shared constants from all swings together under a motion prior
+    a hundred times looser than the starting one. Stage 2 learns how smooth this player's wrist and hand
+    really are near contact, then solves each swing on its own with the constants held, and adds the
+    constants' doubt to every read-off.
+
+    Why not one joint solve with the learned prior: a tight prior on the wrist's motion pulls the shared
+    constants towards whatever makes the wrist look smooth, with a strength that grows with the number of
+    swings. In simulation that biased the gyro scale by 2%, the face angle by one standard deviation and the
+    grip by 6 degrees while stating 0.6. Under the loose prior the joint solve also converges in about ten
+    iterations instead of creeping for eighty.
+
+    hold=True skips stage 1: the constants are taken from `prior` (an earlier SessionResult.as_prior()).
     """
     import time
 
@@ -828,32 +969,66 @@ def estimate_session(datas: list[SwingData], model: RacketModel | None = None, c
     model, cfg = model or RacketModel(), cfg or Config()
     if not datas:
         raise SwingError("no swings were given")
+    if hold and prior is None:
+        raise SwingError("hold=True needs the constants of an earlier session as `prior`")
     prior = prior or default_prior(cfg)
     cn = Consts(G=prior.mean.G.copy(), mu=prior.mean.mu.copy(), s=prior.mean.s.copy(), c=prior.mean.c.copy(),
                 Lf=prior.mean.Lf, M0=prior.mean.M0)
     hits = [Hit(d, model, cfg) for d in datas]
+    if all(h.rigid for h in hits) and not hold:
+        # with the wrist pinned the grip only renames F (a gauge): hold it where the prior put it
+        prior = SharedPrior(mean=prior.mean, info=prior.info + np.diag([1e8] * 3 + [0.0] * (NC - 3)))
     loose = replace(cfg, q_F=cfg.q_F * 100, q_w=cfg.q_w * 100, q_p=cfg.q_p * 100)
-    for h in hits:
+    few = [] if hold else hits[:max(1, min(em_hits, len(hits)))]
+    for h in few:
         _start(h, cn, prior, loose)  # each swing alone first, constants at their starting values
+    if few and len(few) < len(hits):
+        cn, _ = solve(few, cn, prior, loose, max_iter=JOINT_ITERATIONS)  # the constants' long walk, on a few swings
+    for h in hits[len(few):]:
+        _start(h, cn, prior, loose)
+    joint_done = True
+    if hold:
+        cov_c = np.linalg.inv(prior.info)
+    else:
+        cn, first = solve(hits, cn, prior, loose, max_iter=JOINT_ITERATIONS, trace=trace)
+        cov_c, joint_done = first.cov_c, first.converged
     if learn_prior:
         sub = hits[:max(1, min(em_hits, len(hits)))]
         for _ in range(em_rounds):
-            cn, _ = solve(sub, cn, prior, cfg, max_iter=12)
-            f = em_factors(sub, cn, prior, cfg)
-            cfg = replace(cfg, q_F=cfg.q_F * f["prior_F"], q_w=cfg.q_w * f["prior_w"], q_p=cfg.q_p * f["prior_p"])
-    cn, sol = solve(hits, cn, prior, cfg)
+            for h in sub:
+                solve([h], cn, prior, cfg, True, max_iter=12)
+            f = {k: float(np.clip(v, 1e-3, 1e3)) for k, v in em_factors(sub, cn, prior, cfg).items()}
+            # with a gyro the watch, not the prior, carries the forearm: its prior stays loose.
+            # Without one the wrist is pinned, so there is nothing to learn about it.
+            rigid = sub[0].rigid
+            cfg = replace(cfg, q_F=cfg.q_F * (f["prior_F"] if rigid else 1.0),
+                          q_w=cfg.q_w * (1.0 if rigid else f["prior_w"]), q_p=cfg.q_p * f["prior_p"])
+    parts, cost, its, done = [], 0.0, 0, True
+    for h in hits:
+        _, one = solve([h], cn, prior, cfg, True)
+        if h.rigid:  # the mirror image after the flat-on moment costs little under a loose prior: ask again now
+            snap = h.snapshot()
+            if _mirror(h, cn, "after"):
+                _, other = solve([h], cn, prior, cfg, True, max_iter=15)
+                if other.cost < one.cost - 1.0:
+                    _, one = solve([h], cn, prior, cfg, True)
+                else:
+                    h.restore(snap)
+        parts.append(one.parts[0])
+        cost, its, done = cost + one.cost, max(its, one.iterations), done and one.converged
+    sol = Solve(cost=cost, iterations=its, converged=done, cov_c=cov_c, parts=parts)
     outs = [read_off(h, cn, sol, i, cfg) for i, h in enumerate(hits)]
-    return SessionResult(consts=cn, cov_consts=sol.cov_c, config=cfg, readoffs=outs, hits=hits, cost=sol.cost,
-                         iterations=sol.iterations, converged=sol.converged, seconds=time.perf_counter() - t0,
-                         label=datas[0].label)
+    return SessionResult(consts=cn, cov_consts=cov_c, config=cfg, readoffs=outs, hits=hits, cost=cost,
+                         iterations=its, converged=done, seconds=time.perf_counter() - t0, label=datas[0].label,
+                         joint_converged=joint_done)
 
 
 def estimate_hit(data: SwingData, session: SessionResult, model: RacketModel | None = None) -> ReadOff:
-    """One new hit, with the session's constants held (as a prior with their covariance)."""
-    res = estimate_session([data], model, session.config, session.as_prior(), learn_prior=False)
+    """One new hit, with the session's constants held and their doubt added to the read-off."""
+    res = estimate_session([data], model, session.config, session.as_prior(), learn_prior=False, hold=True)
     return res.readoffs[0]
 
 
 __all__ = ["Config", "Consts", "Hit", "ReadOff", "SessionResult", "SharedPrior", "Solve", "SwingError",
            "default_consts", "default_prior", "em_factors", "estimate_hit", "estimate_session", "initialise",
-           "linearise", "read_off", "solve"]
+           "laplace_at", "linearise", "read_off", "solve"]

@@ -6,8 +6,9 @@ contact, one after: the impact is a jolt no spline should smooth across), and mu
 two half steps per frame gap.
 
 Clipping. A sample at or above 98% of the sensor's range on an axis is thrown away for that axis. Across the
-hole the rate is a spline through the good samples on both sides, never below the range (the watch told us the
-rate was at least that), and its error is given an ASSUMED standard deviation of a tenth of the range. That
+hole the rate is a spline through the good samples on both sides, never below the clipping level between two
+clipped samples (the watch told us the rate was at least that there, and only there), and its error is given
+an ASSUMED standard deviation of a tenth of the range. That
 error is the same sign right through a hole, so each frame gap inside an n-gap hole carries sqrt(n) times it:
 the stated doubt then grows with the length of the hole, as it should.
 """
@@ -80,16 +81,31 @@ class GyroTrack:
                 out[..., axis] = np.min(np.abs(t[..., None] - tb), axis=-1) < self.step
         return out
 
+    def between_clipped(self, t: np.ndarray) -> np.ndarray:
+        """(n, 3) True where t lies between two clipped samples that follow each other on that axis: only there
+        is the rate known to be at least the clipping level."""
+        t = np.asarray(t, float)
+        out = np.zeros(t.shape + (3,), bool)
+        for axis in range(3):
+            tb = self.t[self.bad[:, axis]]
+            if len(tb) < 2:
+                continue
+            i = np.clip(np.searchsorted(tb, t), 1, len(tb) - 1)
+            out[..., axis] = (t >= tb[i - 1]) & (t <= tb[i]) & (tb[i] - tb[i - 1] < 1.5 * self.step)
+        return out
+
     def rate(self, t: np.ndarray, side: int) -> np.ndarray:
         """The measured rate (watch axes, rad/s) at times t on the watch's clock; side -1 before contact, +1 after."""
         t = np.asarray(t, float)
         out = np.zeros(t.shape + (3,))
         hole = self.in_hole(t)
+        inside = self.between_clipped(t)
         for axis in range(3):
             out[..., axis] = self.splines[(side, axis)](t)
             if self.fillers[axis] is not None and np.any(hole[..., axis]):
                 sign = np.sign(np.sum(self.omega[self.bad[:, axis], axis])) or 1.0
-                fill = np.clip(sign * self.fillers[axis](t), self.full_scale, 2.0 * self.full_scale) * sign
+                floor = np.where(inside[..., axis], CLIP_FRACTION * self.full_scale, 0.0)
+                fill = np.clip(sign * self.fillers[axis](t), floor, 2.0 * self.full_scale) * sign
                 out[..., axis] = np.where(hole[..., axis], fill, out[..., axis])
         return out
 

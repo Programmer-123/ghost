@@ -22,10 +22,11 @@ DEFAULT_FOCAL_PX = 1400.0
 DEFAULT_SIZE = (1920, 1080)
 BACK_EXPOSURE_S = 1.0 / 1000.0  # the phone's shutter (GhostCapture locks 1/1000 s)
 BACK_FPS = 240.0
-# ASSUMED second camera: an iPad's stock Camera app in slow motion. Its shutter is automatic; 1/240 s is the
-# slowest it can be at 240 frames a second and a fair guess indoors at 120.
-SECOND_EXPOSURE_S = 1.0 / 240.0
-SECOND_FPS = 120.0
+# The second camera is an iPad Pro 11-inch running the same GhostCapture app as the phone: 1920x1080, 240 frames
+# a second, shutter locked at 1/1000 s, the same sidecar. Its focal length is ASSUMED equal to the phone's
+# until its sidecar's field of view says otherwise.
+SECOND_EXPOSURE_S = 1.0 / 1000.0
+SECOND_FPS = 240.0
 
 
 class CameraError(ValueError):
@@ -98,7 +99,8 @@ class Camera:
     def ray(self, uv: np.ndarray) -> np.ndarray:
         """Unit direction(s) in court coordinates of the ray through pixel(s) uv."""
         uv = np.asarray(uv, float)
-        d = np.stack([(uv[..., 0] - self.cx) / self.f, (uv[..., 1] - self.cy) / self.f, np.ones(uv.shape[:-1])], axis=-1)
+        d = np.stack([(uv[..., 0] - self.cx) / self.f, (uv[..., 1] - self.cy) / self.f, np.ones(uv.shape[:-1])],
+                     axis=-1)
         d = d @ self.R
         return d / np.linalg.norm(d, axis=-1, keepdims=True)
 

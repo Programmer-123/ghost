@@ -21,6 +21,8 @@ import numpy as np
 from scipy import ndimage
 
 BLUR_SHARE = 0.15  # ASSUMED: how much of a streak's length its centre is uncertain by
+LAYOUT_SD_PX = 8.0  # ASSUMED: how far a predicted marker can be off relative to the others (a turn between frames)
+MISS_COST = 9.0  # a marker left unseen costs as much as one 3 sd away from its predicted place in the layout
 LABEL = "MEASURED from the frame it is given; MOCK when that frame is made up"
 
 
@@ -46,7 +48,11 @@ def tape_fraction(image: np.ndarray, colour: np.ndarray, window: int = 21) -> tu
     image = np.asarray(image, float)
     if image.ndim != 3 or image.shape[2] != 3:
         raise TapeError(f"the frame must be height x width x 3 colours; got shape {image.shape}")
-    back = np.stack([ndimage.median_filter(image[:, :, c], size=window, mode="nearest") for c in range(3)], axis=2)
+    # the background is smooth: its median is taken on every third pixel (a window of the same size in the frame)
+    k = 3
+    small = np.stack([ndimage.median_filter(image[::k, ::k, c], size=max(3, window // k), mode="nearest")
+                      for c in range(3)], axis=2)
+    back = np.repeat(np.repeat(small, k, axis=0), k, axis=1)[:image.shape[0], :image.shape[1]]
     step = np.asarray(colour, float) - back
     size2 = np.sum(step * step, axis=2)
     diff = image - back
@@ -72,9 +78,11 @@ def find_blobs(image: np.ndarray, colour: np.ndarray, noise: float = 0.02, min_w
             continue
         cx, cy = float((w * xs).sum() / total), float((w * ys).sum() / total)
         dx, dy = xs - cx, ys - cy
-        second = np.array([[(w * dx * dx).sum(), (w * dx * dy).sum()], [(w * dx * dy).sum(), (w * dy * dy).sum()]]) / total
+        sxy = (w * dx * dy).sum()
+        second = np.array([[(w * dx * dx).sum(), sxy], [sxy, (w * dy * dy).sum()]]) / total
         vals, vecs = np.linalg.eigh(second + 1e-9 * np.eye(2))
-        streak = float(np.sqrt(max(12.0 * (vals[1] - vals[0]), 0.0)))  # a uniform streak of length L has variance L^2/12
+        # a uniform streak of length L has variance L^2/12 along it
+        streak = float(np.sqrt(max(12.0 * (vals[1] - vals[0]), 0.0)))
         # weights with independent noise sd_alpha: the centre's variance per axis is sd_alpha^2 * sum(r^2) / total^2
         r2 = float(((w > 0) * (dx * dx + dy * dy)).sum()) / 2.0
         s0 = max(sd_alpha * np.sqrt(r2) / total, 0.15)  # the soft-edge model is itself good to about 0.15 px
@@ -85,11 +93,13 @@ def find_blobs(image: np.ndarray, colour: np.ndarray, noise: float = 0.02, min_w
 
 
 def detect(image: np.ndarray, colour: np.ndarray, predicted: np.ndarray, search_px: float = 25.0,
-           noise: float = 0.02) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+           noise: float = 0.02, layout_sd_px: float = LAYOUT_SD_PX) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Named markers in one frame: xy (P, 2), cov (P, 2, 2) and seen (P,).
 
-    predicted: (P, 2) rough positions, one per marker name, good to about `search_px`. The blobs chosen are
-    the ones that sit near their predictions AND keep the predicted layout (all shifted the same way).
+    predicted: (P, 2) rough positions, one per marker name, good to about `search_px` as a whole and to about
+    `layout_sd_px` relative to each other. The blobs chosen are the ones that sit near their predictions AND keep
+    the predicted layout. The cost is a chi-square: each marker's offset from the common shift over layout_sd_px,
+    squared, plus the common shift over search_px; a marker left unseen costs MISS_COST (about 3 sd).
     """
     predicted = np.asarray(predicted, float)
     P = len(predicted)
@@ -106,10 +116,11 @@ def detect(image: np.ndarray, colour: np.ndarray, predicted: np.ndarray, search_
         offs = np.array([blobs[i].centre - predicted[k] for k, i in enumerate(pick) if i >= 0])
         missing = P - len(used)
         if len(used) == 0:
-            cost = 60.0 * P
+            cost = MISS_COST * P
         else:
-            spread = float(np.sum((offs - offs.mean(axis=0)) ** 2))  # the layout must move as one
-            cost = spread + 0.02 * float(np.sum(offs ** 2)) + 60.0 * missing
+            spread = float(np.sum((offs - offs.mean(axis=0)) ** 2)) / layout_sd_px ** 2  # the layout moves as one
+            shift = len(used) * float(np.sum(offs.mean(axis=0) ** 2)) / search_px ** 2
+            cost = spread + shift + MISS_COST * missing
         if cost < best_cost:
             best, best_cost = pick, cost
     xy, cov, seen = np.zeros((P, 2)), np.tile(np.eye(2) * 1e6, (P, 1, 1)), np.zeros(P, bool)
@@ -119,4 +130,4 @@ def detect(image: np.ndarray, colour: np.ndarray, predicted: np.ndarray, search_
     return xy, cov, seen
 
 
-__all__ = ["BLUR_SHARE", "Blob", "TapeError", "detect", "find_blobs", "tape_fraction"]
+__all__ = ["BLUR_SHARE", "Blob", "LAYOUT_SD_PX", "MISS_COST", "TapeError", "detect", "find_blobs", "tape_fraction"]
