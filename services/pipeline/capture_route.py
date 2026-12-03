@@ -47,8 +47,10 @@ What happens to a clip (stages in order; the first that fails is the one the rel
 The reply is 201 with the rows when the clip is complete, and 422 with the rows found so far and the
 reason when a stage failed. Beside the rows it gives `played`, `played_source` ("upload", "session.yaml" or
 null), `played_checked`, `rows_match_played` (true, false or null), and `coverage`: the counts, the hit
-numbers missing each group, and each hit's missing groups and columns (`per_hit`). The phone
-(apps/GhostCapture/GhostCapture/Uploader.swift) reads only the status code. Every clip, complete or not,
+numbers missing each group, and each hit's missing groups and columns (`per_hit`). The phone's Upload button
+(apps/GhostCapture/GhostCapture/Uploader.swift) reads only the status code. With "Send to Mac after Stop" on,
+the phone reads the whole reply and sends `played` (RemoteClient.swift), then asks for the coach's cue
+(pipeline/remote_route.py: POST /remote/coach, which never coaches a trial). Every clip, complete or not,
 adds one line to data/processed/reliability.jsonl (pipeline/reliability.py: the counts and the hit numbers
 missing each group, not per_hit) before the reply goes out, and its result is kept in
 data/processed/sessions/<session>/live/<clip stem>.json.
@@ -125,6 +127,18 @@ class Refused(Exception):
     def __init__(self, status: int, stage: str, reason: str):
         super().__init__(reason)
         self.status, self.stage, self.reason = status, stage, reason
+
+
+def token_refusal(given: str | None) -> Refused | None:
+    """Why a request's X-Ghost-Token is refused, or None when it is the laptop's GHOST_CAPTURE_TOKEN. The one
+    token check for everything the phone may ask: this route and POST /remote/coach (pipeline/remote_route.py).
+    With GHOST_CAPTURE_TOKEN unset every request is refused."""
+    token = os.environ.get("GHOST_CAPTURE_TOKEN") or ""
+    if not token:
+        return Refused(503, "upload", "uploads are off: set GHOST_CAPTURE_TOKEN on the laptop and in the app")
+    if not given or not hmac.compare_digest(given.encode(), token.encode()):
+        return Refused(401, "upload", "the upload token doesn't match GHOST_CAPTURE_TOKEN")
+    return None
 
 
 def raw_sessions() -> Path:
@@ -490,13 +504,9 @@ async def put_capture(name: str, request: Request,
                       x_ghost_token: str | None = Header(None),
                       x_ghost_session: str | None = Header(None)) -> JSONResponse:
     started = time.monotonic()
-    token = os.environ.get("GHOST_CAPTURE_TOKEN") or ""
-    if not token:
-        return _refuse(Refused(503, "upload", "uploads are off: set GHOST_CAPTURE_TOKEN on the laptop and in the app"),
-                       name=name, session=None, started=started, authenticated=False)
-    if not x_ghost_token or not hmac.compare_digest(x_ghost_token.encode(), token.encode()):
-        return _refuse(Refused(401, "upload", "the upload token doesn't match GHOST_CAPTURE_TOKEN"),
-                       name=name, session=None, started=started, authenticated=False)
+    bad_token = token_refusal(x_ghost_token)
+    if bad_token is not None:
+        return _refuse(bad_token, name=name, session=None, started=started, authenticated=False)
     if not NAME_RE.match(name):
         return _refuse(Refused(422, "upload", "file names are letters, digits, _ and -, then .mov, .mp4, .m4v or .json"),
                        name=None, session=None, started=started)
