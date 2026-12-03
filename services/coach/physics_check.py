@@ -33,9 +33,23 @@ Both intervals are a block bootstrap: whole blocks are drawn with replacement, a
 DRAWS times with the fixed SEED, and the interval is the 10th to 90th percentile of the draws. Hits in one
 block share that block's instruction, so the block is what is resampled, not the hit.
 
-The switch rule (docs/showcase/CLAIMS.md C2; coach/height_lock.py): at Sunday's lock, if the slope's 80%
-interval excludes -0.3, the RULES height model uses the fitted slope and its interval. Otherwise, or with
-no slope to report, it keeps -0.3. `verdict` says which way today's rows point; only `--lock` makes it so.
+Reported only (docs/showcase/CLAIMS.md C2)
+--------------------------------------------
+Both checks are set beside the assumptions and change no prediction. The RULES height model keeps the
+ASSUMED -0.3, varied by AIM_K_SPREAD either way, through the data days and the blind trials whatever the
+fit says. `verdict` names where the slope's 80% interval lies against -0.3 (CASES) and never switches
+anything. There is no lock: this module writes `physics_check` in results.json and nothing else, and
+nothing in the coach reads that entry.
+
+Changed later on 3 Dec 2026, before any counted data. A rule fixed earlier that day let the fitted slope
+replace -0.3 at Sunday's lock when its interval excluded -0.3. It was dropped for three reasons:
+
+1. Noise in the watch's forearm roll pulls a within-block slope towards zero, by an amount this data can't
+   measure. So "the interval excludes -0.3" can come from the watch alone.
+2. The within-block slope is how launch and roll move together from one hit to the next. The coach
+   predicts what a deliberate change in roll does, which is not the same thing.
+3. A fitted slope would have reached the blind trials with no held-out test. Measured data can replace
+   RULES only through the model gate (claim C4), which has one.
 
 What the slope is not: a cause. It is how launch angle goes with forearm roll inside a block, and noise in
 the watch's roll pulls it towards zero.
@@ -54,7 +68,6 @@ from pathlib import Path
 from typing import Any
 
 from coach.baseline import MIN_NORMAL_HITS, is_normal_block
-from coach.height_lock import DEADLINE, DEADLINE_WORDS, LOCK_OPENS, HeightLock
 from coach.hits import REPO_ROOT, HitTable, finite, is_reference_block, percentile
 from coach.rules_fix import AIM_K_SPREAD, ELEV_MODELS
 from measure.session_name import SessionNameError, parse
@@ -92,11 +105,18 @@ CLAIM_FROM = date(2026, 12, 5)  # counted data starts with Sat 5 Dec's data sess
 DEG_DECIMALS = 2
 SLOPE_DECIMALS = 3
 
-RULE = (f"docs/showcase/CLAIMS.md (C2), fixed 3 Dec 2026 before any counted data: at Sunday's lock "
-        f"({DEADLINE_WORDS}), if the fitted slope's 80% interval excludes the ASSUMED {ASSUMED_SLOPE:g}, the RULES "
-        f"height model uses the fitted slope, with the slope's own interval as its range in place of "
-        f"AIM_K_SPREAD. Otherwise it keeps {ASSUMED_SLOPE:g}. The slope comes from the data days only, never "
-        f"trial data. The launch-angle check is reported only.")
+assert ASSUMED_SLOPE < 0, "the case names (steeper, shallower, other_sign) are for an ASSUMED slope below zero"
+# The ASSUMED slope varied by AIM_K_SPREAD either way, the lower number first: -0.45 to -0.15.
+ASSUMED_RANGE = tuple(round(v, SLOPE_DECIMALS)
+                      for v in sorted(ASSUMED_SLOPE * s for s in (1 - AIM_K_SPREAD, 1 + AIM_K_SPREAD)))
+RULE = (f"docs/showcase/CLAIMS.md (C2): reported only. The RULES height model keeps the ASSUMED {ASSUMED_SLOPE:g}, "
+        f"with its range {ASSUMED_RANGE[0]:g} to {ASSUMED_RANGE[1]:g}, through the data days and the blind trials "
+        f"whatever the fit says. Nothing reads the fit back into the coach. Changed later on 3 Dec 2026, before any "
+        f"counted data: a rule fixed earlier that day let the fitted slope replace {ASSUMED_SLOPE:g} at Sunday's "
+        f"lock, and it is dropped. Why: noise in the watch's roll pulls a fitted slope towards zero by an amount "
+        f"this data can't measure; the fit is how launch and roll move together from one hit to the next, which is "
+        f"not what a deliberate change in roll does; and measured data can replace RULES only through the model "
+        f"gate (C4), which has a held-out test. The launch-angle check is reported only too.")
 
 
 class PhysicsCheckError(ValueError):
@@ -238,11 +258,10 @@ def slope_check(rows: list[dict[str, Any]], label: str, *, draws: int = DRAWS, s
     """The fitted slope of launch angle on forearm roll, within blocks, beside the ASSUMED one."""
     blocks, left_out = centred_blocks(rows)
     hits = sum(b["hits"] for b in blocks)
-    spread = sorted(ASSUMED_SLOPE * s for s in (1 - AIM_K_SPREAD, 1 + AIM_K_SPREAD))
     out: dict[str, Any] = {
         "x": ROLL, "y": LAUNCH, "unit": "degrees of launch per degree of forearm roll, + = higher",
         "assumed": ASSUMED_SLOPE, "assumed_label": "ASSUMED", "assumed_source": ASSUMED_SLOPE_SOURCE,
-        "assumed_range": [round(v, SLOPE_DECIMALS) for v in spread], "label": label,
+        "assumed_range": list(ASSUMED_RANGE), "reported_only": True, "label": label,
         "n_hits": hits, "n_blocks": len(blocks), "blocks_left_out": left_out,
         "needs": {"hits": MIN_SLOPE_HITS, "blocks": MIN_BLOCKS, "hits_per_block": MIN_BLOCK_HITS},
     }
@@ -264,86 +283,55 @@ def slope_check(rows: list[dict[str, Any]], label: str, *, draws: int = DRAWS, s
     return out
 
 
-# ---- the verdict and the lock -----------------------------------------------------------------------
+# ---- where the fit lies against the assumed slope: reported only -------------------------------------
+
+CASES = ("steeper", "includes", "shallower", "reaches_zero", "other_sign", "no_slope")
+
+
+def interval_case(lo: float, hi: float) -> str:
+    """Where a fitted slope's 80% interval [lo, hi] lies against the ASSUMED slope, which is below zero.
+
+    includes       the ASSUMED slope is inside the interval (an end exactly on it counts as inside)
+    steeper        the whole interval is below the ASSUMED slope: more launch lost per degree of roll
+    shallower      the whole interval is between the ASSUMED slope and zero, and touches neither
+    reaches_zero   the whole interval is above the ASSUMED slope, and zero is inside it
+    other_sign     the whole interval is above zero: more roll went with a higher launch, not a lower one
+    """
+    if lo <= ASSUMED_SLOPE <= hi:
+        return "includes"
+    if hi < ASSUMED_SLOPE:
+        return "steeper"
+    if hi < 0:
+        return "shallower"
+    return "other_sign" if lo > 0 else "reaches_zero"
+
 
 def verdict(slope: dict[str, Any]) -> dict[str, Any]:
-    """Which way the switch rule points on these rows. It takes effect only through a lock."""
-    applies = (f"this is the verdict on these rows; it takes effect only when `{SCRIPT} --lock` writes it, on "
-               f"Sunday by {DEADLINE_WORDS}")
+    """Where the fitted slope lies against the ASSUMED one: a case name (CASES) and the same in words.
+
+    Reported only. `switch` is False in every case, because nothing can switch: the coach keeps the ASSUMED
+    slope whatever the fit says, and nothing reads this back into the coach."""
+    assumed = f"the ASSUMED {ASSUMED_SLOPE:g}"
+
+    def out(case: str, found: str) -> dict[str, Any]:
+        return {"switch": False, "case": case, "words": f"reported only: {found}; the coach keeps {assumed}"}
+
     if not slope.get("reported"):
-        return {"switch": False, "words": f"keep the ASSUMED {ASSUMED_SLOPE:g}: no fitted slope to compare "
-                                          f"({slope['why']})", "applies": applies}
+        return out("no_slope", f"no fitted slope to set beside {assumed} ({slope['why']})")
     lo, hi = slope["interval80"]
-    if not slope["excludes_assumed"]:
-        return {"switch": False, "words": f"keep the ASSUMED {ASSUMED_SLOPE:g}: the fitted slope's 80% interval "
-                                          f"({lo:g} to {hi:g}) includes it", "applies": applies}
-    words = (f"switch to the FITTED slope {slope['slope']:g}: its 80% interval ({lo:g} to {hi:g}) excludes the "
-             f"ASSUMED {ASSUMED_SLOPE:g}")
-    if slope["interval_includes_zero"]:
-        words += ("; the interval includes zero, so these drives can't show that forearm roll moves the launch "
-                  "at all, and no change in roll will be backed")
-    elif not slope["same_sign_as_assumed"]:
-        words += "; the fitted slope has the opposite sign to the assumed one"
-    return {"switch": True, "words": words, "applies": applies}
-
-
-def lock_from(entry: dict[str, Any], *, clock: Callable[[], datetime] | None = None) -> HeightLock:
-    """The lock a `--lock` run writes: the entry's verdict, with the numbers it rests on."""
-    slope, inputs = entry["slope"], entry["inputs"]
-    now = (clock or (lambda: datetime.now(timezone.utc)))()
-    reported = bool(slope.get("reported"))
-    return HeightLock(
-        player=inputs["player"], sessions=tuple(inputs["sessions"]), locked_at=now.isoformat(timespec="seconds"),
-        switched=bool(entry["verdict"]["switch"]), why=entry["verdict"]["words"], assumed_slope=ASSUMED_SLOPE,
-        slope=slope["slope"] if reported else None,
-        interval80=(slope["interval80"][0], slope["interval80"][1]) if reported else None,
-        hits=slope["n_hits"], blocks=slope["n_blocks"], draws=entry["method"]["draws"], seed=entry["method"]["seed"],
-        code_sha12=inputs.get("code_sha12"),
-    )
-
-
-def lock_entry(lock: HeightLock | None, path: Path | None = None) -> dict[str, Any]:
-    """The entry's `lock` block: what the coach's RULES height model uses now."""
-    if lock is None:
-        return {"locked": False, "deadline": DEADLINE.isoformat(timespec="seconds"),
-                "in_use": f"the ASSUMED slope {ASSUMED_SLOPE:g}: no lock has been written"}
-    out = {
-        "locked": True, "locked_at": lock.locked_at, "deadline": DEADLINE.isoformat(timespec="seconds"),
-        "switched": lock.switched, "why": lock.why, "sessions": list(lock.sessions), "assumed_slope": lock.assumed_slope,
-        "slope": lock.slope, "interval80": None if lock.interval80 is None else list(lock.interval80),
-        "n_hits": lock.hits, "n_blocks": lock.blocks, "code_sha12": lock.code_sha12,
-        "in_use": (f"the FITTED slope {lock.slope:g}, with its 80% interval as the range" if lock.switched
-                   else f"the ASSUMED slope {lock.assumed_slope:g}"),
-    }
-    if path is not None:
-        out["file"] = str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else path.name
-    return out
-
-
-def lock_refusal(tables: list[HitTable], label: str, *, now: datetime, existing: HeightLock | None) -> str | None:
-    """Why a lock can't be written now, or None. The rule: real clean drives from the data days only, on the
-    Sunday, by the deadline, once."""
-    if existing is not None:
-        return f"a lock already exists ({existing.describe()}), and a lock is written once"
-    for t in tables:
-        if t.mock:
-            continue  # refused as MOCK below
-        try:
-            name = parse(t.session, role="data")
-        except SessionNameError as exc:
-            return f"the slope comes from the data days only, never trial data: {exc}"
-        if not CLAIM_FROM <= name.date <= DEADLINE.date():
-            return (f"session {t.session} is not one of the data days ({CLAIM_FROM.isoformat()} to "
-                    f"{DEADLINE.date().isoformat()})")
-    if label != "MEASURED":
-        return f"the rows are {label}, and only MEASURED drives from the data days are locked"
-    if now < LOCK_OPENS:
-        return (f"the lock is written on Sunday, at the lock ({DEADLINE_WORDS}); before then, run without --lock "
-                "and look")
-    if now > DEADLINE:
-        return (f"the lock time has passed ({DEADLINE_WORDS}). By the rule the RULES height model keeps the "
-                f"ASSUMED {ASSUMED_SLOPE:g}")
-    return None
+    case = interval_case(lo, hi)
+    part = f"the fitted slope's 80% interval ({lo:g} to {hi:g})"
+    whole = f"the fitted slope's whole 80% interval ({lo:g} to {hi:g})"
+    found = {
+        "includes": f"{part} includes {assumed}" + (", and zero as well" if lo <= 0 <= hi else ""),
+        "steeper": f"{whole} is steeper than {assumed}",
+        "shallower": f"{whole} is shallower than {assumed} and below zero",
+        "reaches_zero": f"{part} is above {assumed} and reaches zero, so these drives can't rule out that forearm "
+                        f"roll does nothing to the launch",
+        "other_sign": f"{whole} is above zero, the other sign to {assumed}: on these drives more forearm roll went "
+                      f"with a higher launch",
+    }[case]
+    return out(case, found)
 
 
 # ---- the entry -------------------------------------------------------------------------------------
@@ -390,15 +378,18 @@ def result_line(label: str, launch: dict[str, Any], slope: dict[str, Any], verdi
             bits.append(f"launch per degree of forearm roll: FITTED {slope['slope']:g} over {slope['n_hits']} drives "
                         f"in {slope['n_blocks']} blocks (80% interval {lo:g} to {hi:g}), against the ASSUMED "
                         f"{slope['assumed']:g}")
+            bits.append(verdict_["words"])
         else:
             bits.append(f"roll slope: not enough yet ({slope['why']})")
-        line = "; ".join(bits) + f"; switch rule: {verdict_['words']}"
+            bits.append(f"reported only: the coach keeps the ASSUMED {ASSUMED_SLOPE:g}")
+        line = "; ".join(bits)
     return line if label == "MEASURED" else f"{label}: {line}"
 
 
-def check(tables: list[HitTable], *, lock: HeightLock | None = None, lock_file: Path | None = None,
-          clock: Callable[[], datetime] | None = None, draws: int = DRAWS, seed: int = SEED) -> dict[str, Any]:
-    """The `physics_check` entry for these hit tables (each from coach.hits.load_table)."""
+def check(tables: list[HitTable], *, clock: Callable[[], datetime] | None = None, draws: int = DRAWS,
+          seed: int = SEED) -> dict[str, Any]:
+    """The `physics_check` entry for these hit tables (each from coach.hits.load_table). Reported only: it
+    holds no lock, and writing it changes nothing the coach predicts."""
     if not tables:
         raise PhysicsCheckError("no hit tables")
     players = sorted({t.player for t in tables})
@@ -430,7 +421,7 @@ def check(tables: list[HitTable], *, lock: HeightLock | None = None, lock_file: 
             "interval": "80%: the 10th to 90th percentile of a block bootstrap (whole blocks drawn with replacement)",
             "draws": draws, "seed": seed,
         },
-        "launch": launch, "slope": slope, "verdict": v, "lock": lock_entry(lock, lock_file),
+        "launch": launch, "slope": slope, "verdict": v,
     }
 
 
@@ -451,8 +442,8 @@ def write_results(path: Path, entry: dict[str, Any]) -> None:
 
 
 __all__ = [
-    "ASSUMED_LAUNCH_DEG", "ASSUMED_SLOPE", "CLAIM_FROM", "DRAWS", "KEY", "MIN_BLOCKS", "MIN_BLOCK_HITS",
-    "MIN_LAUNCH_HITS", "MIN_SLOPE_HITS", "PhysicsCheckError", "RESULTS", "SEED", "block_bootstrap", "centred_blocks",
-    "check", "code_sha12", "label_for", "launch_check", "lock_entry", "lock_from", "lock_refusal", "slope_check",
-    "usable", "verdict", "within_block_slope", "write_results",
+    "ASSUMED_LAUNCH_DEG", "ASSUMED_RANGE", "ASSUMED_SLOPE", "CASES", "CLAIM_FROM", "DRAWS", "KEY", "MIN_BLOCKS",
+    "MIN_BLOCK_HITS", "MIN_LAUNCH_HITS", "MIN_SLOPE_HITS", "PhysicsCheckError", "RESULTS", "RULE", "SEED",
+    "block_bootstrap", "centred_blocks", "check", "code_sha12", "interval_case", "label_for", "launch_check",
+    "slope_check", "usable", "verdict", "within_block_slope", "write_results",
 ]
