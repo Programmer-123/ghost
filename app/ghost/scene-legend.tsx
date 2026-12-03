@@ -31,10 +31,11 @@ export function SceneLegend({
   /** REFERENCE on screen: its label ("REFERENCE · MEASURED" or "REFERENCE · MOCK") and whose hits. Null = hidden. */
   reference?: { shownAs: string; playerId: string | null; mock: boolean } | null;
   /**
-   * PRO SHAPE on screen: which pros, and `groupNote` when the setting fell back to all pros (too few
+   * PRO SHAPE on screen: which pros, how far to trust the template (`status`, e.g. "hand-checked, 32 pro
+   * swings, not independently validated"), and `groupNote` when the setting fell back to all pros (too few
    * of the group asked for are on file). Null = hidden.
    */
-  proShape?: { pros: string; groupNote: string } | null;
+  proShape?: { pros: string; status: string | null; groupNote: string } | null;
 }) {
   return (
     <div className="flex max-w-full flex-col gap-1.5 rounded-2xl border bg-background/90 px-3.5 py-3 text-[13px] shadow-[0_8px_30px_rgb(0_0_0/0.35)]">
@@ -70,6 +71,9 @@ export function SceneLegend({
       {proShape && (
         <>
           <LineKey name="PRO SHAPE · SHAPE ONLY" detail={proShape.pros} dashed />
+          {proShape.status && (
+            <p className="max-w-[18rem] pl-[26px] text-xs text-balance text-muted-foreground">{proShape.status}</p>
+          )}
           {proShape.groupNote && (
             <p className="max-w-[18rem] pl-[26px] text-xs text-balance text-muted-foreground">{proShape.groupNote}</p>
           )}

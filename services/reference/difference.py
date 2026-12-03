@@ -17,8 +17,8 @@ Against PRO SHAPE (posture only): the feature is one of PRO SHAPE's shape featur
 marks, measured the PRO SHAPE way on each of your hits (proshape.compare: peak hand speed for contact, the same
 feature code). The pros' template gives only a median and a 10th to 90th percentile range, so SUPPORTED means
 the 80% range of your median (a bootstrap over your hits) is wholly beyond the pros' range on the side the
-direction says: different from pros in general, not just from the middle pro. A feature the template marks
-not measurable is CANNOT MEASURE. PRO SHAPE never compares speed, timing or the ball.
+direction says: different from pros in general, not just from the middle pro. A feature the template shows
+as not measured is CANNOT MEASURE. PRO SHAPE never compares speed, timing or the ball.
 
 Directions:
     more, less                      a bigger or smaller number (each feature says what bigger means)
@@ -214,10 +214,10 @@ def check_pro(feature: str, phase: str, direction: str, per_hit: list[tuple[str,
             skipped.setdefault("no row for it", []).append(hid)
             continue
         pro_row = pro_row or row
-        if row.get("verdict") == "PROS NOT MEASURABLE":
+        if row.get("verdict") == "PROS NOT MEASURED":
             return {**out, "verdict": CANNOT, "group_note": note,
                     "why": f"the pro clips can't measure {feature} at {phase} at their frame rates "
-                           f"({row.get('pro_n')} pro swings had it safely), so PRO SHAPE marks it not measurable"}
+                           f"({row.get('pro_n')} pro swings had it safely), so PRO SHAPE shows it as not measured"}
         v = finite(row.get("you"))
         if row.get("verdict") == "YOUR CLIP TOO SLOW" or v is None:
             skipped.setdefault("your clip too slow for it", []).append(hid)

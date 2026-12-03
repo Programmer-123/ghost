@@ -7,6 +7,9 @@
     python -m proshape.run --skip-fetch --no-template   # swings and report only, no template written
     python -m proshape.run --skip-fetch --dedupe        # also mark strokes found twice (dupes.py; off until measured)
 
+A hand-checked template on file (one with a hand_checked record, docs/showcase/PROSHAPE.md) is never replaced by an
+automatic one unless --replace-hand-checked is given: the run then writes swings.json and report.md only.
+
 Only straight forehand drives go into the template: from clips whose source says
 so (shots=straight-drive), or from match play where the next ball says so
 (rally.py). --intent any keeps every forehand, for comparison only.
@@ -42,7 +45,7 @@ from proshape.match import analyse_match, set_intent, wanted
 from proshape.pose2 import is_two
 from proshape.rally import DRIVE
 from proshape.swings import analyse
-from proshape.template import MIN_GROUP_SWINGS, MIN_SAFE, build, swing_record, template_path
+from proshape.template import MIN_GROUP_SWINGS, MIN_SAFE, build, hand_checked_on_file, swing_record, template_path
 
 SHOT = "forehand"
 
@@ -252,6 +255,8 @@ def main() -> None:
                     help="write swings.json and report.md only (the template stays as it is)")
     ap.add_argument("--dedupe", action="store_true",
                     help="mark a follow-through found as its own swing (dupes.py; off until measured)")
+    ap.add_argument("--replace-hand-checked", action="store_true",
+                    help="write an automatic template even over a hand-checked one")
     a = ap.parse_args()
     clips = [c for c in load(a.manifest) if not a.ids or c.id in a.ids]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -288,7 +293,10 @@ def main() -> None:
     (OUT_DIR / "swings.json").write_text(json.dumps(_clean(summaries), indent=1))
     template, groups = None, {}
     all_path = OUT_DIR / "pro_template.json"
-    if records and not a.no_template:
+    keep = hand_checked_on_file(all_path) and not a.replace_hand_checked
+    if keep and not a.no_template:
+        print("pro_template.json is hand-checked: kept as it is (--replace-hand-checked writes an automatic one)")
+    if records and not a.no_template and not keep:
         template = build(records, min_safe=a.min_safe, sens=sens, intent=a.intent)
         all_path.write_text(json.dumps(_clean(template), indent=1))
         for g in ("men", "women"):
@@ -300,9 +308,10 @@ def main() -> None:
             elif path.exists():
                 path.unlink()   # stale from an earlier run
     (OUT_DIR / "report.md").write_text(report(summaries, template, groups))
-    print(f"\n{len(records)} pro swings accepted ({a.intent})" + (", template not written" if a.no_template else "")
+    print(f"\n{len(records)} pro swings accepted ({a.intent})"
+          + (", template not written" if a.no_template or keep else "")
           + ". Report: data/processed/pro_shape/report.md")
-    if a.player and template:
+    if a.player and (template or keep):
         from proshape.compare import compare, table
         from proshape.render import draw
         from proshape.skeleton import load as load_track

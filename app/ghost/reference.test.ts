@@ -143,6 +143,9 @@ test("a PRO SHAPE answer keeps a joint the pros never showed as missing, and onl
   assert.equal(layer.poses[0].joints[0], null);
   assert.deepEqual(layer.sources.map((s) => s.url), ["https://example.com/a", null]);
   assert.equal(prosWords(layer.group), "all pros");
+  assert.equal(layer.status, null); // a template nobody hand-checked carries no status
+  const checked = "hand-checked, 32 pro swings, not independently validated";
+  assert.equal(parseProShape(proAnswer({ status: checked })).status, checked);
   assert.throws(() => parseProShape(proAnswer({ compare_me_with: "juniors" })), LayerDataError);
   assert.throws(() => parseProShape(proAnswer({ label: "PRO SHAPE" })), LayerDataError);
 });
