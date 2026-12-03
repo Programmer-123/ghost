@@ -468,11 +468,13 @@ def test_the_report_and_the_ladder(day: Day, script: ModuleType, tmp_path: Path,
 
 
 def test_the_code_that_decided_is_stamped_with_its_commit(day: Day, script: ModuleType, tmp_path: Path) -> None:
-    stamp = script.code_version()
-    assert stamp == day.answers["code"] or stamp is None or day.answers["code"] is None or (
-        stamp["commit"] != day.answers["code"]["commit"] or stamp["changed_files"] != day.answers["code"]["changed_files"])
-    if stamp is not None:  # this checkout is a git repo
-        assert re.fullmatch(r"[0-9a-f]{40}", stamp["commit"]) and isinstance(stamp["changed_files"], list)
-        assert stamp["committed_at"] is None or stamp["committed_at"][:2] == "20"
+    stamp, saved = script.code_version(), day.answers["code"]
+    if stamp is None:  # no git here (the code unpacked from an archive, say): the answers say nothing, and say so
+        assert saved is None
+    else:
+        assert re.fullmatch(r"[0-9a-f]{40}", stamp["commit"]) and saved["commit"] == stamp["commit"]
+        assert saved["committed_at"] == stamp["committed_at"] and str(saved["committed_at"])[:2] == "20"
+        assert isinstance(saved["changed_files"], list)
+        assert all(f.startswith("services/") or f == "scripts/sensor_replay.py" for f in saved["changed_files"])
     assert script.code_version(tmp_path) is None  # not a repo: nothing to say, and no error
-    assert day.scored.entry["code"] == day.answers["code"]
+    assert day.scored.entry["code"] == saved  # the result carries the stamp of the code that decided
