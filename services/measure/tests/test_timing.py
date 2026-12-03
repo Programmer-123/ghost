@@ -7,7 +7,7 @@ import pytest
 
 from acoustic.geometry import ASSUMED
 from measure import fixes
-from measure.timing import row_wall_point, travel_s
+from measure.timing import moment_of_contact, row_wall_point, travel_s
 from sync.run import sound_delay
 
 
@@ -31,3 +31,13 @@ def test_the_wall_point_comes_from_the_row_when_it_has_one():
     _, t3_point = travel_s(geo, point)
     # Never further from the target's travel than the distance between the two points, at the speed of sound.
     assert abs(t3_point - t3_target) <= np.linalg.norm(point - geo.target) / geo.c + 1e-12
+
+
+def test_the_moment_of_contact_takes_off_the_travel_the_skeleton_file_records():
+    swing = {"metadata": {"sound_travel_s": 0.0146}}
+    assert moment_of_contact(12.5, swing) == pytest.approx(12.4854)
+    assert moment_of_contact(np.float32(12.5), swing) == pytest.approx(12.4854, abs=1e-6)  # numpy numbers too
+    assert moment_of_contact(12.5, {}) == 12.5  # a file from before 3 Dec 2026: taken as it is
+    assert moment_of_contact(12.5, {"metadata": {"sound_travel_s": None}}) == 12.5
+    for bad in (None, float("nan"), True, "late"):
+        assert moment_of_contact(bad, swing) is None

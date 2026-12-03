@@ -383,3 +383,41 @@ def test_check_swings_compares_plan_frames_with_every_frame(tmp_path, capsys):
     assert "1 stored swings at [120.0] fps: 38 frames posed per hit (median) of 97" in out  # 31 + 7: the file starts 0.4 s before
     assert "elbow_deg: 1 compared, plan frames minus every frame: max 0.00" in out
     assert "shoulder_turn_deg: 1 compared" in out and "empty because: nothing" in out
+
+
+def test_pose_plan_adds_every_4th_frame_of_the_follow_through_for_the_skeleton_file():
+    t = _clock()
+    plain = pose_plan(t, t[1000])
+    plan = pose_plan(t, t[1000], follow_s=0.4)
+    ahead = plan[plan > 1024]
+    assert ahead.tolist() == list(range(1028, 1097, 4))  # on to 400 ms after contact, counted from the last full-rate frame
+    assert np.array_equal(plan[plan <= 1024], plain)
+    assert np.array_equal(pose_plan(t, t[1000], follow_s=0.0), plain)
+    end = pose_plan(t, t[1990], follow_s=0.4)  # near the end of the clip: what there is
+    assert end.max() <= 1999
+
+
+def test_add_body_with_the_follow_through_reads_the_same_numbers_and_keeps_the_pose():
+    t = _clock(3000)
+    tc = float(t[1500])  # the moment of contact
+    delay = 3.5 / FPS
+    frames = FrameClock(t=t, fps=FPS, source="test")
+    seen = []
+
+    def fake(clip, plans, times):
+        seen.extend(plans)
+        return [pose_at(times, p, tc)[0] for p in plans]
+
+    plain, follow = _rows([tc + delay]), _rows([tc + delay])
+    r1 = add_body(plain, body.Path("c.mov"), frames, "right", 1.80, pose_fn=fake, sound_delay_s=delay)
+    r2 = add_body(follow, body.Path("c.mov"), frames, "right", 1.80, pose_fn=fake, sound_delay_s=delay, follow_s=0.4)
+    assert np.array_equal(seen[1], pose_plan(t, tc, 0.4)) and seen[1].size == seen[0].size + 18
+    assert r2["posed_frames"] == r1["posed_frames"] + 18 and r2["pose_height_m"] == r1["pose_height_m"]
+    for c in body.BODY_COLUMNS + ("scale_source",):
+        assert follow[0][c] == plain[0][c]  # the follow-through never reaches the body numbers
+    assert "_skeleton" not in plain[0]
+    sk = follow[0]["_skeleton"]
+    assert np.array_equal(sk["pose"].index, seen[1]) and sk["t_hit_s"] == pytest.approx(tc)
+    assert sk["sound_travel_s"] == pytest.approx(delay) and sk["hand"] == "R" and sk["fps"] == FPS
+    k, source, _ = body.body_scale(body._points(pose_at(t, pose_plan(t, tc), tc)[0]), 1.80)
+    assert sk["scale"] == pytest.approx(k) and sk["scale_source"] == source == "height"

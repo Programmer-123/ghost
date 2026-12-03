@@ -21,6 +21,10 @@ the moment it was heard:
                     d2 / c, so the fitted clock line already maps the moment of contact.
     wall frame      the frame nearest t_wall_s - d3 / c (the fix page's opening frame in
                     measure/fixes.py, and the pilot report's eye check in measure/pilot.py).
+    skeleton files  swings/<hit_id>.json's contactFrame (measure/hit_files.py). The file records the
+                    racket sound's travel it used (metadata.sound_travel_s), so a reader holding the hit
+                    table's t_contact_s, a hand-fixed one included, gets the moment of contact with
+                    moment_of_contact(t_contact_s, swing).
 
 Putting hits in order and minutes_since_warmup use t_contact_s as it is: 15 ms changes neither.
 
@@ -55,4 +59,27 @@ def row_wall_point(geo: Any, row: dict[str, Any]) -> np.ndarray | None:
     return np.array([geo.x_from_forehand(float(x)), float(y), 0.0])
 
 
-__all__ = ["row_wall_point", "travel_s"]
+def _finite(x: Any) -> float | None:
+    """x as a float when it is a real finite number (numpy's included), else None (NaN, None, bools, junk)."""
+    if isinstance(x, bool) or x is None:
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def moment_of_contact(t_contact_s: Any, swing: dict[str, Any]) -> float | None:
+    """The moment of contact on a skeleton file's clock, from the hit table's t_contact_s (when the racket's
+    sound reached the phone): t_contact_s less the racket sound's travel the file records
+    (metadata.sound_travel_s, written by measure.build). A file without one is taken at t_contact_s as it is.
+    None when t_contact_s is missing or not a finite number."""
+    tc = _finite(t_contact_s)
+    if tc is None:
+        return None
+    travel = _finite((swing.get("metadata") or {}).get("sound_travel_s"))
+    return tc - (travel or 0.0)
+
+
+__all__ = ["moment_of_contact", "row_wall_point", "travel_s"]

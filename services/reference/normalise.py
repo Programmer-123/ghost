@@ -14,9 +14,11 @@ Steps (Prompt 14, item 1):
 3. Every frame is centred on the mid-hip.
 4. Time zero is contact, and real milliseconds (t_ms) come from the frames' own time stamps, never from frame
    numbers:
-   - "sound" (the default, for every hit in the hit table): the hit's t_contact_s, the racket's sound on the
-     phone's audio clock, which is the clock the frame times are on. Without a t_contact_s inside the clip,
-     the swing's contactFrame is used and contact_from says so.
+   - "sound" (the default, for every hit in the hit table): the moment of contact from the hit's t_contact_s,
+     when the racket's sound reached the phone, on the phone's audio clock, which is the clock the frame times
+     are on: t_contact_s less the sound's travel the skeleton file records (measure.timing.moment_of_contact;
+     a file without one is taken at t_contact_s). Without a t_contact_s inside the clip, the swing's
+     contactFrame is used and contact_from says so.
    - "peak_speed": the frame where the racket hand moves fastest relative to the hips (proshape.phases).
      PRO SHAPE's clips have no sound, so a comparison with PRO SHAPE uses this rule on BOTH sides.
 5. Phase marks come from proshape.phases.phase_marks, the rule PRO SHAPE uses: top = the hand furthest from
@@ -46,7 +48,8 @@ from typing import Any
 
 import numpy as np
 
-from coach.hits import PROCESSED_SESSIONS, finite
+from coach.hits import PROCESSED_SESSIONS
+from measure.timing import moment_of_contact
 from physics.skeleton import L_HIP, R_HIP, court_axes, to_array
 from proshape import PHASES
 from proshape.phases import phase_marks
@@ -122,7 +125,8 @@ def normalise(swing: dict, *, hand: str | None = None, t_contact_s: float | None
     """The swing in the common frame (see the module docstring).
 
     hand: session.yaml's hand for the hit's block ("R"/"L" or "right"/"left"); it wins over the swing's own.
-    t_contact_s: the hit table's contact time (the racket's sound), on the frames' clock.
+    t_contact_s: the hit table's contact time (when the racket's sound reached the phone), on the frames' clock;
+        contact is that less the sound's travel the file records (measure.timing.moment_of_contact).
     """
     if contact_rule not in CONTACT_RULES:
         raise NormaliseError(f"contact_rule must be one of {CONTACT_RULES}, not {contact_rule!r}")
@@ -145,10 +149,10 @@ def normalise(swing: dict, *, hand: str | None = None, t_contact_s: float | None
     track = Track(id=str(swing.get("id")), t=t, world=Q[:, :33], fps_real=fps, hand="R")
 
     if contact_rule == "sound":
-        tc = finite(t_contact_s)
+        tc = moment_of_contact(t_contact_s, swing)
         if tc is not None and t[0] <= tc <= t[-1]:
             contact_t, frame = tc, int(np.argmin(np.abs(t - tc)))
-            contact_from = "sound (the hit's t_contact_s)"
+            contact_from = "sound (the hit's t_contact_s less the sound's travel to the phone)"
         else:
             cf = swing.get("contactFrame")
             if isinstance(cf, bool) or not isinstance(cf, int) or not 0 <= cf < len(t):
