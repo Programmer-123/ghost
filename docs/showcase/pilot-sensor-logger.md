@@ -78,6 +78,12 @@ Check three things:
 
 ## Build the hit table
 
+The build needs session.yaml. On the pilot evening, answer the court questions first (`pilot-report.md`, step 2):
+
+```
+python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+```
+
 First one clip, which prints without writing anything:
 
 ```
@@ -92,7 +98,11 @@ python -m measure.build ../data/raw/sessions/2026-12-03-pilot
 
 It writes `hits.parquet` and `summary.json` to `data/processed/sessions/2026-12-03-pilot/`.
 
+The build runs the pose model on the frames around each hit, so it takes a while. It prints one line per clip as it goes, like `[3/7] IMG_0412.MOV: 15 hits, 21.4 s`, then the summary.
+
 ## What a good summary looks like
+
+Expect `0 clean` on the pilot evening. `clean` needs the wall point, and the build doesn't measure that yet, so every hit says `wall point not measured yet`. Judge the session by the clip lines and the filled columns instead.
 
 Each clip gets a line naming its watch export, then a `watch:` line. On a good block:
 
@@ -145,4 +155,5 @@ If the watch can't record at all, strap a second phone to the forearm and record
 - [ ] After the session: wait until no files are waiting, export each recording as CSV in Zip, save to Files.
 - [ ] On the Mac: zips unchanged into `watch/`, clips and sidecars into `phone/`.
 - [ ] `python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/*`: `watch sensors`, the right times, `no gaps`.
+- [ ] `python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot`: every question answered, so session.yaml exists.
 - [ ] `python -m measure.build ../data/raw/sessions/2026-12-03-pilot`: each clip names its export, 2 calibration poses, `sync_unc_ms` filled.

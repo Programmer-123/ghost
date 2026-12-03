@@ -268,6 +268,23 @@ def test_pose_clip_reads_exactly_the_planned_frames_with_one_tracker_per_hit(tmp
         pose_clip(clip, [np.array([1])], t, model_path=str(tmp_path / "missing.task"))
 
 
+def test_quiet_native_logs_hides_lines_written_straight_to_stderr_and_puts_it_back():
+    # In a child process, so the test sees the real stderr file descriptor that MediaPipe's C++ code writes to.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = ("import os\nfrom measure.body import quiet_native_logs\nwith quiet_native_logs():\n"
+            "    os.write(2, b'native noise\\n')\nos.write(2, b'after\\n')\n"
+            "try:\n    with quiet_native_logs():\n        raise RuntimeError('real error')\n"
+            "except RuntimeError as e:\n    os.write(2, str(e).encode())\n")
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(body.__file__).resolve().parents[1],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert "native noise" not in out.stderr
+    assert out.stderr.splitlines() == ["after", "real error"]
+
+
 # ---- measure.build's step ------------------------------------------------------------------------------
 
 def _rows(tcs):
