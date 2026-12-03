@@ -2,6 +2,7 @@
 
     python -m proshape.labelpage            # opens http://127.0.0.1:8765 (about 150 swings, 10 to 15 minutes)
     python -m proshape.labelpage --score    # how often the current calls agree with you
+    python -m proshape.labelpage --template # only the swings the template would use: check them before trusting it
 
 Each swing loops in slow motion, cropped around the player who hits (orange box until contact), with the whole
 frame at contact beside it. Keys: f forehand, b backhand, x can't tell or not a swing; 1-8 an optional shot type
@@ -16,6 +17,10 @@ left-hander (players.py).
 The server listens on 127.0.0.1 only. Frames are cut from the clips on this computer as you go and never saved;
 labels go to data/processed/pro_shape/stroke_labels.jsonl (git-ignored, never committed). Your labels count most
 when the classifier is trained (python -m proshape.strokes --train).
+
+--template queues only the swings the PRO SHAPE template would use (straight forehand drives that pass every check),
+tagged "template" so they never count towards the random headline. --score then also says how many of the labelled
+template swings you called a forehand straight drive.
 
 --score compares your labels with the calls in swings.json. Once the classifier has been trained on your labels, those
 calls have seen them: read the leave-one-out "label page" rows of stroke_report.md instead, where each match's labels
@@ -107,13 +112,16 @@ def index_swings(summaries: list[dict]) -> dict:
     return by_slot
 
 
-def candidates(summaries: list[dict]) -> list[dict]:
+def candidates(summaries: list[dict], accepted_only: bool = False) -> list[dict]:
     """Swings worth labelling: tracking good, the hitter's hand known, the classifier's P(forehand) known, and in
-    match footage the hitter's feet on the court (not someone in the crowd)."""
+    match footage the hitter's feet on the court (not someone in the crowd). accepted_only: just the swings the
+    template would use."""
     out = []
     for s in summaries:
         for w in s.get("swings", []):
             if not w.get("ok") or not hand_known(w) or w.get("p_forehand") is None:
+                continue
+            if accepted_only and not w.get("accepted"):
                 continue
             if "slot" in w and w.get("floor") is None:
                 continue
@@ -121,8 +129,9 @@ def candidates(summaries: list[dict]) -> list[dict]:
     return out
 
 
-def queue(cands: list[dict], done: set[str], n: int = TARGET, seed: int = 0) -> list[dict]:
-    """Every other swing is the most uncertain left; the rest are random, spread across the matches."""
+def queue(cands: list[dict], done: set[str], n: int = TARGET, seed: int = 0, tag: str | None = None) -> list[dict]:
+    """Every other swing is the most uncertain left; the rest are random, spread across the matches.
+    With a tag, every swing is taken in the spread order and tagged with it (the template check)."""
     rng = random.Random(seed)
     todo = [c for c in cands if c["key"] not in done]
     by_clip: dict[str, list[dict]] = {}
@@ -137,6 +146,8 @@ def queue(cands: list[dict], done: set[str], n: int = TARGET, seed: int = 0) -> 
         for c in clips:
             if by_clip[c]:
                 spread.append(by_clip[c].pop())
+    if tag:
+        return [dict(c, pick=tag) for c in spread[:n]]
     unsure = sorted(todo, key=lambda c: abs(float(c["p_forehand"]) - 0.5))
     out, used = [], set()
     ri = ui = 0
@@ -187,8 +198,20 @@ def score(summaries: list[dict], records: list[dict]) -> dict:
                 "backhand_right": float(np.mean(right["backhand"])) if right["backhand"] else None,
                 "you_vs_call": conf}
 
+    used = []                       # every label on a swing the template uses, whatever queue it came from
+    for r in latest(records).values():
+        w = find_swing(by_slot, r["clip"], r.get("slot"), float(r["t_clip"]))
+        if w and w.get("accepted"):
+            used.append((r.get("stroke"), r.get("shot_type") or ""))
+    template = {"labelled": len(used),
+                "forehand_straight_drive": sum(s == "forehand" and t == "straight drive" for s, t in used),
+                "forehand_other_shot": sum(s == "forehand" and t not in ("", "straight drive") for s, t in used),
+                "forehand_no_shot_type": sum(s == "forehand" and t == "" for s, t in used),
+                "backhand": sum(s == "backhand" for s, t in used),
+                "skipped": sum(s == "skip" for s, t in used)}
     return {"random": agg([x for x in rows if x["pick"] == "random"]), "all": agg(rows),
-            "by_clip": {c: agg([x for x in rows if x["clip"] == c]) for c in sorted({x["clip"] for x in rows})}}
+            "by_clip": {c: agg([x for x in rows if x["clip"] == c]) for c in sorted({x["clip"] for x in rows})},
+            "template": template}
 
 
 # --- frames ------------------------------------------------------------------------------------------------------
@@ -317,16 +340,18 @@ def player_thumbs(video: Path, raw2: dict, samples: dict, cluster: np.ndarray, m
 
 class Labeller:
     def __init__(self, out_dir: Path, summaries: list[dict], clips: dict, raw_dir: Path, video_for, n: int,
-                 seed: int = 0):
+                 seed: int = 0, template: bool = False):
         self.out_dir, self.raw_dir, self.video_for = Path(out_dir), Path(raw_dir), video_for
         self.summaries, self.clips = summaries, clips
         self.path = labels_path(out_dir)
         self.lock = threading.Lock()
         self.windows: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self.cache: OrderedDict = OrderedDict()
-        done = set(latest(read_records(self.path)))
-        self.q = queue(candidates(summaries), done, n, seed)
-        self.target = len(done) + len(self.q)
+        recs = latest(read_records(self.path))
+        self.mode = "template" if template else "all"
+        self.q = queue(candidates(summaries, accepted_only=template), set(recs), n, seed,
+                       tag="template" if template else None)
+        self.target = self.done_count(recs) + len(self.q)
         self.pos = 0
         self.history: list[str] = []
         self.later: set[str] = set()     # mixed-hand clips you said "not sure" about this session
@@ -346,11 +371,15 @@ class Labeller:
                         self.windows[c["key"]] = window(raw, c)
             return self.windows[sw["key"]]
 
+    def done_count(self, recs: dict[str, dict]) -> int:
+        return sum(r.get("pick") == "template" for r in recs.values()) if self.mode == "template" else len(recs)
+
     def state(self) -> dict:
-        done = len(latest(read_records(self.path)))
+        done = self.done_count(latest(read_records(self.path)))
         cur = self.q[self.pos] if self.pos < len(self.q) else None
         nxt = self.q[self.pos + 1]["key"] if self.pos + 1 < len(self.q) else None
         return {"done": done, "target": self.target, "shot_types": SHOT_TYPES, "mixed": self.mixed_pending(),
+                "mode": self.mode,
                 "next": nxt,
                 "swing": None if cur is None else {"key": cur["key"], "clip": cur["clip"], "title": cur["title"],
                                                    "slot": cur.get("slot"), "t_clip": cur["t_clip"]}}
@@ -437,6 +466,7 @@ textarea{width:100%;min-height:56px;background:#0f1114;color:var(--text);border:
 .err{color:#ff8f8f}.done{font-size:18px;padding:40px;text-align:center}
 </style></head><body><main>
 <header><h1>Forehand or backhand?</h1><span class="muted" id="count">loading</span></header>
+<p id="mode" class="muted" hidden>Template check: these are the swings the PRO SHAPE template would use. Press F, B or X as usual, and 1 as well if it is a straight drive.</p>
 <div class="bar"><i id="prog"></i></div>
 <section id="mixed" class="panel" hidden></section>
 <section id="work" class="grid" hidden>
@@ -456,6 +486,7 @@ async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(await r.
 function say(t,bad){const m=document.getElementById('msg');m.textContent=t;m.className=bad?'err':'muted'}
 async function load(){st=await j('/api/state');document.getElementById('count').textContent=st.done+' of '+st.target+' labelled';
  document.getElementById('prog').style.width=(100*st.done/Math.max(1,st.target))+'%';
+ document.getElementById('mode').hidden=st.mode!=='template';
  if(st.mixed.length){return mixed(st.mixed[0])}
  document.getElementById('mixed').hidden=true;
  if(!st.swing){document.getElementById('work').hidden=true;document.getElementById('fin').hidden=false;return}
@@ -588,12 +619,18 @@ def main() -> None:
     ap.add_argument("--score", action="store_true")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     ap.add_argument("--manifest", default=str(MANIFEST_PATH))
+    ap.add_argument("--template", action="store_true",
+                    help="only the swings the template would use (check them before trusting the template)")
     a = ap.parse_args()
     summaries = json.loads((OUT_DIR / "swings.json").read_text())
     if a.score:
         result = score(summaries, read_records(labels_path(OUT_DIR)))
         (OUT_DIR / "stroke_label_score.json").write_text(json.dumps(result, indent=1))
-        r = result["random"]
+        r, tp = result["random"], result["template"]
+        if tp["labelled"]:
+            print(f"Template swings labelled: {tp['labelled']}; forehand straight drive {tp['forehand_straight_drive']}, "
+                  f"other forehand shot {tp['forehand_other_shot']}, forehand without a shot type "
+                  f"{tp['forehand_no_shot_type']}, backhand {tp['backhand']}, skipped {tp['skipped']}.")
         if not r["labelled"]:
             print("No random-pick labels yet: python -m proshape.labelpage")
             return
@@ -606,7 +643,7 @@ def main() -> None:
                   "stroke_report.md (leave-one-out) for the fair number.")
         return
     clips = {c.id: c for c in load_manifest(a.manifest)}
-    lab = Labeller(OUT_DIR, summaries, clips, RAW_DIR, lambda c: local_file(c, CLIP_DIR), a.n)
+    lab = Labeller(OUT_DIR, summaries, clips, RAW_DIR, lambda c: local_file(c, CLIP_DIR), a.n, template=a.template)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(lab))
     url = f"http://127.0.0.1:{a.port}/"
     print(f"Label page: {url}  ({len(lab.q)} swings queued; Ctrl+C to stop). Labels: {lab.path}", flush=True)

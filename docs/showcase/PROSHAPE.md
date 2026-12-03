@@ -106,7 +106,7 @@ Ghost coaches one shot, the straight forehand drive, so the template only uses t
 
 1. **Your label** (`label.py`).
 2. **The clip list**: `shots = straight-drive` when every forehand in the clip is one (for example a drill).
-3. **The next ball** (`rally.py`), for match play (`shots = mixed`). In squash the players hit alternately, so the next swing is the opponent's, and where they stand when they hit it says where the ball went:
+3. **The next ball** (`rally.py`), for match play (`shots = mixed`). In squash the players hit alternately, so the next hit is the opponent's, and where they stand when they hit it says where the ball went (swings by the player waiting at the T are left out first: see "Who hit it"):
 
 | Next hit | Same side as the hitter | Other side |
 |---|---|---|
@@ -145,14 +145,31 @@ The first two rows count swings that passed the quality checks; the classifier r
 
 Agreement with corner calls cannot tell a model that reads the stroke from one that reads where the player stands. On mid-court swings, which get no corner call, the classifier is just as sure (it calls 84% of them) and agrees with the side rule on 76% of those both call. Which of the two is right there is what your labels will show: that is what the label page is for.
 
+**Against aryan's labels (3 Dec, 150 swings on the label page).** The fair test is the 39 random picks where aryan saw a real shot, the boxed player hitting it and the contact in the right place:
+
+| On those 39 swings | Called | Right when called | Backhands caught |
+|---|---|---|---|
+| Shipped labels (2 Dec) | 38 | 63% | 0 of 12 |
+| Side rule | 28 | 64% | 6 of 12 |
+| Classifier, match never seen in training | 34 | 85% | 11 of 12 |
+| Classifier, every clip of both players left out of training | 33 | 85% | 11 of 12 |
+| The same, with aryan's labels from the other clips in training | 35 | 86% | 10 of 12 |
+
+In the match footage it made no wrong calls (17 of 17 right, 9 left unknown). All 5 wrong calls were forehands called backhand, in slow-motion clips read at normal speed (their slow-motion factor is still `auto`) or in coaching clips whose camera side is `unknown` (a camera in front, read as behind, mirrors the stroke). Training on the labels moved the result by one swing, so they are kept as the test set. The same random picks measure the swing finder: of 75, 22 were not a shot, 9 boxed the opponent instead of the hitter (always the other player on court, never the crowd), and in 10 the contact was far from the marked time. Shot type: when the next-ball rule names a shot it matched aryan's 9 of 9, but it named only 9 of the 54 shot types aryan gave. The scoring separates labels by aryan's comments ("wrong player tracked", "no shot", "shot happens way earlier"), so it is a reading of free text, checked by eye.
+
+**Who hit it.** Every swing the pose found used to count as a hit, so the player waiting at the T, moving the racket while the other hits, was boxed as the hitter or broke the chain of hits the shot type is read from. aryan's "no shot" swings stand a median 0.35 m from the middle line and the swings that boxed the opponent 0.58 m, against 1.22 m for real hits; the racket hand's speed does not separate them. So before the rally is chained, `rally.mark_hits` drops swings within 0.5 m of the middle line, and of swings closer together than 0.35 s keeps only the one farthest from it (`"hit": false` with the reason; nothing is deleted). On aryan's match labels: 33 of 46 "no shot" swings and 7 of 16 boxed-the-opponent swings are dropped, 27 of 36 real hits by the boxed player are kept, and the next-ball rule names 13 of the 37 shot types aryan gave in match footage instead of 9 (12 right; the miss is a boast called a straight drop). The 9 real hits it drops stand near the middle line, where no shot type is named anyway. The stroke classifier was trained before this rule and still learns from every corner swing.
+
 ### The label page
 
 ```
 python -m proshape.labelpage            # http://127.0.0.1:8765, about 150 swings, 10 to 15 minutes
 python -m proshape.labelpage --score
+python -m proshape.labelpage --template # only the swings the template would use
 ```
 
 Each swing loops in slow motion, cropped around the hitter (orange box until contact), with the whole frame at contact beside it. Keys: f forehand, b backhand, x can't tell or not a swing; 1 to 8 an optional shot type (straight drive, crosscourt drive, drop, lob, boast, volley, kill, other); u undo; space pause; s speed. There is an optional comment box, a progress bar, and the current call is never shown. Half the queue is random, spread across the clips, and only those count towards the headline score; the other half is the swings the classifier is least sure about, which teach it most. For an `R+L` match it first asks which shirt is the left-hander.
+
+`--template` queues only the swings the PRO SHAPE template would use (straight forehand drives that pass every check), tagged so they never count towards the random headline. Check them before trusting a rebuilt template: press F, B or X as usual and 1 for a straight drive, then `--score` says how many of the labelled template swings you called a forehand straight drive.
 
 The page listens on 127.0.0.1 only. Frames are cut from the clips on this Mac as you go, held in memory, and never saved or sent. Labels go to `stroke_labels.jsonl`. Then retrain (`python -m proshape.strokes --train`) and run again (`python -m proshape.run --skip-fetch`). After training on your labels, quote the leave-one-out "label page" rows of `stroke_report.md`, not `--score`, which compares with calls that have then seen your labels.
 
@@ -243,7 +260,7 @@ Add an object to `services/proshape/clips.json` (its fields are documented in `m
 
 ## Tested
 
-- `python -m pytest proshape -q`: 82 tests on synthetic swings and fake files (no clips, no network, no trained model), including the curve, the many-swings rule, the court map, every shot label, two synthetic players hitting alternately, replays, colour identity, the view gate, the label score, the men's/women's choice, the stroke features (a left-hander reads exactly like the mirrored right-hander, a camera in front swaps image sides), the stroke rule and a fake model, the classifier's leave-one-out report, a right-hander against a left-hander with shirt colours, and the label page served on 127.0.0.1 with labels, undo and the score.
+- `python -m pytest proshape -q`: 84 tests on synthetic swings and fake files (no clips, no network, no trained model), including the curve, the many-swings rule, the court map, every shot label, two synthetic players hitting alternately, replays, colour identity, the view gate, the label score, the men's/women's choice, the stroke features (a left-hander reads exactly like the mirrored right-hander, a camera in front swaps image sides), the stroke rule and a fake model, the classifier's leave-one-out report, a right-hander against a left-hander with shirt colours, and the label page served on 127.0.0.1 with labels, undo and the score.
 - Two-player smoke test in the cloud on a real phone clip of one person, shown twice side by side 0.8 s apart with a fake 1 s cut: over 99% of main-camera frames tracked for both, no identity swaps, the cut excluded, then swings, shot labels (meaningless here: it is not squash), the report and the review reel all ran. It also showed the swing finder misses some of the second copy's swings, which would leave more shots unknown in a real match: check item 2 in the reel.
 - Single-player end to end on a 48 s, 30 fps phone clip (not a pro): pose, 32 candidate swings, 4 accepted after the quality checks, template, compare and drawing.
 - Not tested: fetching from YouTube (blocked from the cloud), any real pro clip, and the court map, main-camera gate and shot labels on real broadcast footage. The review reel and your labels on the label page are how you test them.

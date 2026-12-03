@@ -255,6 +255,26 @@ def test_queue_alternates_random_and_uncertain_without_repeats():
     assert len(labelpage.queue(cands, set(), n=100)) == len(cands)
 
 
+def test_template_check_queues_only_template_swings_and_scores_them():
+    summaries = [{"clip": f"c{c}", "swings": [
+        {"id": f"c{c}-s{k}", "slot": 0, "t_clip": float(k), "ok": True, "hand": "R", "hand_from": "clip list",
+         "p_forehand": 0.9, "shot": "forehand", "floor": [5.0, 8.0], "accepted": k % 3 == 0} for k in range(9)]}
+        for c in range(2)]
+    q = labelpage.queue(labelpage.candidates(summaries, accepted_only=True), set(), n=50, tag="template")
+    assert len(q) == 6 and {x["pick"] for x in q} == {"template"}
+    assert all(x["t_clip"] % 3 == 0 for x in q) and len({x["key"] for x in q}) == 6
+    assert len(labelpage.candidates(summaries)) == 18
+    recs = [{"key": "a", "clip": "c0", "slot": 0, "t_clip": 0.0, "stroke": "forehand", "shot_type": "straight drive",
+             "pick": "template"},
+            {"key": "b", "clip": "c0", "slot": 0, "t_clip": 3.0, "stroke": "backhand", "pick": "template"},
+            {"key": "c", "clip": "c1", "slot": 0, "t_clip": 6.02, "stroke": "skip", "pick": "random"},
+            {"key": "d", "clip": "c1", "slot": 0, "t_clip": 1.0, "stroke": "forehand", "pick": "random"}]
+    r = labelpage.score(summaries, recs)
+    assert r["template"] == {"labelled": 3, "forehand_straight_drive": 1, "forehand_other_shot": 0,
+                             "forehand_no_shot_type": 0, "backhand": 1, "skipped": 1}
+    assert r["random"]["labelled"] == 1                     # template picks never count towards the headline
+
+
 def test_labels_append_undo_and_read_back(tmp_path):
     path = labelpage.labels_path(tmp_path)
     labelpage.append(path, {"key": "a", "stroke": "forehand", "clip": "c0", "t_clip": 1.0})
@@ -319,6 +339,9 @@ def test_label_page_serves_this_computer_only(tmp_path):
         assert labelpage.read_records(lab.path)[0]["shot_type"] == "drop"
         post("/api/undo", {})
         assert labelpage.read_labels(lab.path) == {}
+        assert st["mode"] == "all"
+        check = labelpage.Labeller(tmp_path, summaries, {}, tmp_path, lambda c: None, n=10, template=True)
+        assert check.q == [] and check.state()["mode"] == "template" and check.state()["done"] == 0
     finally:
         server.shutdown()
         server.server_close()
