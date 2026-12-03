@@ -1,4 +1,5 @@
-"""scripts/reliability_count.py against a stub service. The service answers here are MOCK data."""
+"""scripts/reliability_count.py: claim C6 from a temp reliability log, and the older upload count against a
+stub service. Every log line and service answer here is MOCK data, and every path is a temp folder."""
 
 from __future__ import annotations
 
@@ -139,7 +140,7 @@ def test_counts_only_uploads_where_the_coach_names_a_fault_the_ghost_fixes(rc, s
                       "c.mov": [(422, {"detail": "No swing found in the clip"})]}
     before = state(folder)
 
-    assert rc.main([str(folder), "--service", service.url]) == 0
+    assert rc.main(["upload", str(folder), "--service", service.url]) == 0
     out = capsys.readouterr().out.splitlines()
 
     assert out[-1] == "1 of 3 uploads ran end to end with a coach call and ghost"
@@ -163,7 +164,7 @@ def test_counts_only_uploads_where_the_coach_names_a_fault_the_ghost_fixes(rc, s
 def test_the_form_fields_go_with_every_clip(rc, service, tmp_path, capsys):
     folder = clips(tmp_path / "clips", {"one clip.mov": b"1", "two.m4v": b"2"})
     service.script = {"one_clip.mov": [(201, answer())], "two.m4v": [(201, answer())]}
-    assert rc.main([str(folder), "--service", service.url + "/", "--slowdown", "4", "--hand", "R",
+    assert rc.main(["upload", str(folder), "--service", service.url + "/", "--slowdown", "4", "--hand", "R",
                     "--stroke", "backhand"]) == 0
     assert [r["fields"] for r in service.received] == [{"slowdown": "4.0", "hand": "R", "stroke": "backhand"}] * 2
     assert capsys.readouterr().out.splitlines()[-1] == "2 of 2 uploads ran end to end with a coach call and ghost"
@@ -172,7 +173,7 @@ def test_the_form_fields_go_with_every_clip(rc, service, tmp_path, capsys):
 def test_a_busy_service_is_retried(rc, service, tmp_path, capsys):
     folder = clips(tmp_path / "clips", {"a.mov": b"A"})
     service.script = {"a.mov": [(429, {"detail": "A clip is already processing"}), (201, answer())]}
-    assert rc.main([str(folder), "--service", service.url]) == 0
+    assert rc.main(["upload", str(folder), "--service", service.url]) == 0
     assert len(service.received) == 2
     assert capsys.readouterr().out.splitlines()[-1] == "1 of 1 uploads ran end to end with a coach call and ghost"
 
@@ -180,7 +181,7 @@ def test_a_busy_service_is_retried(rc, service, tmp_path, capsys):
 def test_still_busy_after_the_wait_is_reported(rc, service, tmp_path, capsys):
     folder = clips(tmp_path / "clips", {"a.mov": b"A"})
     service.script = {"a.mov": [(429, {"detail": "A clip is already processing"})]}
-    assert rc.main([str(folder), "--service", service.url, "--busy-wait", "0"]) == 0
+    assert rc.main(["upload", str(folder), "--service", service.url, "--busy-wait", "0"]) == 0
     out = capsys.readouterr().out
     assert "HTTP 429: A clip is already processing" in out and out.endswith("0 of 1 uploads ran end to end with a coach call and ghost\n")
 
@@ -190,7 +191,7 @@ def test_empty_and_oversize_clips_are_not_sent_but_are_counted(rc, service, tmp_
     big = folder / "big.mov"
     with big.open("wb") as stream:
         stream.truncate(rc.MAX_UPLOAD_BYTES + 1)  # sparse: takes no disk space
-    assert rc.main([str(folder), "--service", service.url]) == 0
+    assert rc.main(["upload", str(folder), "--service", service.url]) == 0
     out = capsys.readouterr().out
     assert service.received == []
     assert "over the service's 250 MB upload limit; not sent" in out and "empty file; not sent" in out
@@ -206,7 +207,7 @@ def test_it_stops_when_public_swings_changes(rc, service, tmp_path, guarded, cap
         return answer()
 
     service.script = {"a.mov": [(201, save_into_public_swings)], "b.mov": [(201, answer())]}
-    assert rc.main([str(folder), "--service", service.url]) == 1
+    assert rc.main(["upload", str(folder), "--service", service.url]) == 1
     out = capsys.readouterr().out
     assert [r["name"] for r in service.received] == ["a.mov"]
     assert "FAIL  public/swings changed after a.mov (added live-123/manifest.json)" in out
@@ -218,7 +219,7 @@ def test_a_service_that_isnt_running_fails_before_anything_is_sent(rc, tmp_path,
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]  # closed again before the run: nothing listens there
     folder = clips(tmp_path / "clips", {"a.mov": b"A"})
-    assert rc.main([str(folder), "--service", f"http://127.0.0.1:{port}"]) == 1
+    assert rc.main(["upload", str(folder), "--service", f"http://127.0.0.1:{port}"]) == 1
     out = capsys.readouterr().out
     assert out.startswith(f"FAIL  the service at http://127.0.0.1:{port} isn't answering")
     assert "uploads ran end to end" not in out
@@ -227,7 +228,7 @@ def test_a_service_that_isnt_running_fails_before_anything_is_sent(rc, tmp_path,
 def test_a_service_that_dies_mid_run_stops_the_count(rc, service, tmp_path, capsys):
     folder = clips(tmp_path / "clips", {"a.mov": b"A", "b.mov": b"B", "c.mov": b"C"})
     service.script = {"a.mov": [(201, answer())], "b.mov": [(None, None)], "c.mov": [(201, answer())]}
-    assert rc.main([str(folder), "--service", service.url]) == 1
+    assert rc.main(["upload", str(folder), "--service", service.url]) == 1
     out = capsys.readouterr().out.splitlines()
     assert [r["name"] for r in service.received] == ["a.mov", "b.mov"]
     assert out[-1] == "INCOMPLETE: the service stopped answering; 1 clip(s) not sent"
@@ -283,11 +284,110 @@ def test_a_compare_that_doesnt_make_the_coachs_ghost_fix_isnt_counted(rc):
 def test_errors_without_any_clip(rc, tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(SystemExit):
-        rc.main([str(tmp_path / "empty")])
+        rc.main(["upload", str(tmp_path / "empty")])
     with pytest.raises(SystemExit):
-        rc.main([str(tmp_path / "missing")])
+        rc.main(["upload", str(tmp_path / "missing")])
 
 
 def test_the_upload_limit_matches_the_service(rc):
     server = (SCRIPT.parents[1] / "services" / "pipeline" / "server.py").read_text()
     assert "MAX_UPLOAD_BYTES = 250 * 1024 * 1024" in server and rc.MAX_UPLOAD_BYTES == 250 * 1024 * 1024
+
+
+# ---- claim C6 from the reliability log -------------------------------------------------------------------
+
+def logline(clip, *, stage=None, reason=None, app="GhostCapture", mock=False, session="2026-12-05-data1",
+            since=30.0, seconds=25.0, authenticated=True):
+    """A line made by the service's own writer (services/pipeline/reliability.py), so the format is shared."""
+    from pipeline import reliability
+
+    return reliability.line(clip=clip, session=session, stage_failed=stage, reason=reason, hits=0 if stage else 5,
+                            body_measured=0 if stage else 5, seconds=seconds, since_stop_s=since,
+                            stages={"upload": 0.1, "sound": 0.5, "pose": 20.0}, sidecar_app=app, mock=mock,
+                            authenticated=authenticated)
+
+
+def write_log(path, lines, junk=0):
+    path.write_text("".join(json.dumps(l) + "\n" for l in lines) + "not json\n" * junk)
+    return path
+
+
+def test_c6_counts_each_real_clip_once_by_its_first_try_failures_included(rc, tmp_path, capsys):
+    log = write_log(tmp_path / "reliability.jsonl", [
+        logline("GC_1_B01.mov"),
+        logline("GC_2_B02.mov", stage="pose", reason="pose found no body at 1 of 5 contacts"),
+        logline("GC_2_B02.mov"),  # sent again and worked: still the failure above
+        logline("GC_3_B03.mov", stage="sound", reason="slowed-down sound, refused: 4x"),
+        logline("GC_3_B03.json", stage="sidecar", reason="the sidecar is not readable JSON"),  # same clip, later
+        logline("GC_4_B04.mov", since=75.0),  # complete, but 75 s after the recording stopped
+        logline("old.mov", app="hand-written for a timing test"),
+        logline("mock.mov", mock=True),
+        logline("GC_5.mov", stage="upload", reason="the upload token doesn't match", app=None, authenticated=False),
+        logline("GC_6_B06.mov", stage="sidecar", reason="no sidecar: the phone sends the .json before the clip",
+                app=None),  # failed before any sidecar was read: still a real clip, still counted
+        logline("IMG_0001.mov", stage="sidecar", reason="no sidecar", app=None),  # not GhostCapture's name
+    ], junk=1)
+    results = tmp_path / "results.json"
+    results.write_text(json.dumps({"c1": {"claim": "C1"}}))
+    assert rc.main(["--log", str(log), "--results", str(results)]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert json.loads(results.read_text())["c1"] == {"claim": "C1"}  # other claims kept
+    assert c6["clips"] == 5 and c6["complete"] == 2 and c6["complete_within_60_s"] == 1
+    assert c6["result"].startswith("2 of 5 so far (1 within 60 s") and "needs 40" in c6["result"]
+    assert "1 log line(s) could not be read" in c6["result"] and c6["met"] is None
+    assert c6["failed_by_stage"] == {"sidecar": 1, "sound": 1, "pose": 1}  # in stage order
+    assert ["pose: pose found no body at 1 of 5 contacts", 1] in c6["reasons"]
+    assert ["sound: slowed-down sound, refused", 1] in c6["reasons"]
+    assert {f["clip"] for f in c6["failed_clips"]} == {"GC_2_B02.mov", "GC_3_B03.mov", "GC_6_B06.mov"}
+    assert c6["retries_left_out"] == 2 and c6["unreadable_lines"] == 1 and c6["label"] == "MEASURED"
+    assert c6["not_counted"]["MOCK data"] == 1 and sum(c6["not_counted"].values()) >= 4
+    assert c6["seconds_on_laptop"] == {"n": 2, "median": 25.0, "max": 25.0}
+    assert c6["stage_seconds_median"]["pose"] == 20.0
+    assert "C6: 2 of 5 so far" in capsys.readouterr().out
+
+
+def test_c6_is_the_last_40_and_says_whether_the_target_was_met(rc, tmp_path):
+    lines = [logline(f"GC_{i:02d}.mov", stage="hits", reason="no racket hits found in the sound") for i in range(5)]
+    lines += [logline(f"GC_{i:02d}.mov") for i in range(5, 41)]  # 36 complete
+    lines += [logline(f"GC_{i:02d}.mov", stage="watch", reason="no watch file") for i in range(41, 45)]
+    results = tmp_path / "results.json"
+    assert rc.main(["--log", str(write_log(tmp_path / "log.jsonl", lines)), "--results", str(results)]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["clips"] == 40 and c6["complete"] == 36 and c6["met"] is True  # the first 4 fell out of the window
+    assert c6["first"]["clip"] == "GC_05.mov" and c6["last"]["clip"] == "GC_44.mov"
+    assert c6["result"] == "36 of 40 consecutive clips gave a complete result (36 within 60 s of stopping the recording)"
+    assert c6["failed_by_stage"] == {"watch": 4}
+
+
+def test_no_real_clip_writes_nothing(rc, tmp_path, capsys):
+    results = tmp_path / "results.json"
+    log = write_log(tmp_path / "log.jsonl", [logline("old.mov", app="hand-written for a timing test"),
+                                              logline("mock.mov", mock=True)])
+    assert rc.main(["--log", str(log), "--results", str(results)]) == 2
+    assert rc.main(["--log", str(tmp_path / "missing.jsonl"), "--results", str(results)]) == 2
+    assert not results.exists() and "c6 not written" in capsys.readouterr().out
+
+
+def test_dry_run_and_since(rc, tmp_path, capsys):
+    early = logline("GC_1.mov", stage="pose", reason="pose not run: no pose model")
+    early["at_utc"] = "2026-12-04T10:00:00.000+00:00"
+    later = logline("GC_2.mov")
+    later["at_utc"] = "2026-12-05T09:00:00.000+00:00"
+    log = write_log(tmp_path / "log.jsonl", [early, later])
+    results = tmp_path / "results.json"
+    assert rc.main(["--log", str(log), "--results", str(results), "--dry-run"]) == 0
+    assert not results.exists() and '"complete": 1' in capsys.readouterr().out
+    assert rc.main(["--log", str(log), "--results", str(results), "--since", "2026-12-05"]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["clips"] == 1 and c6["complete"] == 1 and c6["not_counted"] == {"sent before 2026-12-05": 1}
+    with pytest.raises(SystemExit):
+        rc.main(["--log", str(log), "--since", "5 Dec"])
+
+
+def test_c6_shares_the_services_names_and_defaults_to_the_repo(rc):
+    from pipeline import capture_route, reliability
+
+    assert rc.LOG_SCHEMA == reliability.SCHEMA and rc.STAGE_ORDER == reliability.STAGES
+    assert rc.TARGET_S == capture_route.TARGET_S
+    assert rc.LOG == rc.REPO / "data" / "processed" / "reliability.jsonl" == reliability.DEFAULT_LOG
+    assert rc.RESULTS == rc.REPO / "docs" / "showcase" / "results.json"
