@@ -24,6 +24,24 @@ Claim C1, "The ghost was right", is tested by 20 blind trials on court on Wed 9 
 - All 20 trials are run unless time runs out. They are never stopped early because the count looks good (`CLAIMS.md`, C1).
 - `--offline` (no internet on court): the code's top fix is logged as the trial's answer, before the retest. Claude's turn on the same baseline balls is run later with `replay` and labelled REPLAYED. It is reported beside C1, never in it.
 
+### Two RULES rules changed on 3 Dec
+
+When the fix finder is RULES (see "The model gate"), `services/coach/rules_fix.py` lists the single changes the coach may name, the backed ones first. `--offline` logs the first backed change in that list. `log_prediction` refuses a change whose low end does not beat the bar below, whoever asks for it. Two of the rules behind that list were changed on **3 Dec 2026, before any counted data**. Each is one constant in `rules_fix.py`, and `services/coach/tests/test_backing_rule.py` checks both settings.
+
+- **The low end of a predicted gain** (`GAIN_LOW_END`, `low_end_of_gain`).
+  - RULES predicts each change on every baseline ball three times: with its model's slope, and with the slope at each end of its range. For an assumed slope the ends are half of it and one and a half times it (`AIM_K_SPREAD`). For a height slope fitted at Sunday's lock they are the ends of its own interval (`CLAIMS.md`, C2).
+  - The gain is how many cm closer to the target the ball lands. The low end is the lowest of the three mean gains over the baseline balls, one mean for each slope. It is never above the middle gain, which is the median at the model's slope.
+  - A change is backed only when that low end is above twice the standard error of the retest: the difference between the baseline balls' mean and the 5 retest balls' mean, from one ball's miss spread in the frozen baseline (`judge`, `baseline.DETECT_SE`).
+  - Before: the low end was the 10th percentile of every single ball's gain at every slope.
+  - Why: one ball's gain strays with that ball's own scatter, and the standard error it is held against is that same scatter. The old rule counted it twice. The retest compares two means, so the mean gain is the number the bar is for. The learned finder already takes the low end of the mean gain (`services/model/fix.py`).
+- **Two changes with the same predicted gain** (`TIES_BY_USUAL_SWING`, `_rank`).
+  - The order is as before: backed changes first, among them a change back to the usual swing, then the highest low end.
+  - New: when two low ends are the same to 0.1 cm (`TIE_DECIMALS`), the change whose own body number sits further from the usual swing goes first. Further is measured in spreads of the usual swing, on the side the change moves the number back from, so a change that would move a number away from usual goes last. A body number with no usual value in the frozen baseline counts as not moved. When nothing tells two changes apart, the order the rules list them in stands.
+  - Before: the listed order decided every tie, and the shoulder turn is listed before the contact point.
+  - Why: the aim rule sizes its shoulder change and its contact change to cancel the same aim error, so the two predict the same gain whenever neither is cut short by the player's own range. A late or early contact could then be answered with a shoulder fix, which names no fault in the scoring map. C1 asks the coach to name what changed, so the measured body decides.
+- What it costs: the new low end backs more changes, on play-normally trials too. A fix offered there is a false alarm (see "Scoring").
+- `python -m coach.contact_aim_check <sessions>` sets the aim rule's ASSUMED 60 degrees a metre beside the slope the hits themselves show. It is report only: it prints, writes no file, never reads a trial session, and no rule lets it change the coach.
+
 ## The secret order
 
 The order says which trial has which condition. It is drawn **before the trial day**, and its commitment hash is committed to git before the data day.
@@ -231,6 +249,7 @@ A held-out row counts for the gate only when all three hold. `store.unseen_real`
 - **3 Dec 2026, before any counted data.** aryan approved them at 05:25 London time (`DECISIONS.md`).
 - Counted data starts with Sat 5 Dec's data session. The model and C4 count sessions dated 2026-12-05 or later. C6 counts from when the wall point is switched on. C1 counts the trial session on Wed 9 Dec.
 - The pilot on Thu 3 Dec is not counted.
+- Later on 3 Dec 2026, still before any counted data, two of the RULES coach's rules were changed: the low end of a predicted gain, and the order of two changes with the same predicted gain ("Two RULES rules changed on 3 Dec", `DECISIONS.md`).
 
 ## What the code does not check
 
