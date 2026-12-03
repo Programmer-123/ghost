@@ -6,16 +6,19 @@
 // fixes.jsonl through the local service, and measure.build applies it on its next run, marked "hand".
 // Numbers on screen are the service's: frame numbers, frame times on the clip's audio clock, the ball's
 // pixel, and where the service mapped it on the wall.
+// The look is an editing bench (components/ghost/DESIGN.md): ruled rows, mono read-outs, the frame in a
+// viewfinder, bracketed tags for state and save feedback, one white action (Save and next).
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, RotateCcw, SkipForward, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../colours";
 import { look } from "../look";
-import { StateCard } from "../state-card";
 import "../swing-view.css";
 import {
   FixApiError,
@@ -111,56 +114,107 @@ function SessionPicker() {
   }, [attempt]);
 
   if (state.status === "loading") {
-    return <StateCard tone="loading" role="status">Looking for processed sessions…</StateCard>;
+    return (
+      <Notice tone="loading" tag="Loading" role="status">
+        <p>Looking for processed sessions…</p>
+      </Notice>
+    );
   }
   if (state.status === "error") {
     return (
-      <StateCard
+      <Notice
         tone="error"
+        tag="Error"
         role="alert"
         actions={
-          <Button variant="outline" className={look.pill} onClick={() => setAttempt((a) => a + 1)}>
-            <RotateCcw data-icon="inline-start" aria-hidden />
+          <Button variant="outline" onClick={() => setAttempt((a) => a + 1)}>
+            <RotateCcw data-icon="inline-start" aria-hidden strokeWidth={1.5} />
             Try again
           </Button>
         }
       >
         <p>{state.error}</p>
         <ServiceCommand />
-      </StateCard>
+      </Notice>
     );
   }
   if (state.sessions.length === 0) {
     return (
-      <StateCard tone="empty">
-        No session has a hit table yet. Run <code className="font-mono text-foreground">python -m measure.build</code> on a
-        session folder, then open this page again.
-      </StateCard>
+      <Notice tone="empty" tag="No session">
+        <p>
+          No session has a hit table yet. Run <code className="font-mono text-[0.92em] text-foreground">python -m measure.build</code> on a
+          session folder, then open this page again.
+        </p>
+      </Notice>
     );
   }
   return (
-    <StateCard tone="empty">
+    <Notice tone="empty" tag="Sessions">
       <p>Pick a session to fix. The page adds it to the address as ?session=.</p>
-      <ul className="mt-3 flex flex-wrap justify-center gap-2">
-        {state.sessions.map((s) => (
+      <ul className="mt-2 border-b">
+        {state.sessions.map((s, i) => (
           <li key={s}>
             <Link
               href={`/ghost/fix?session=${encodeURIComponent(s)}`}
-              className="inline-flex h-11 items-center rounded-full border px-4 font-mono text-sm text-foreground hover:bg-muted"
+              className="group flex min-h-12 items-center gap-4 border-t py-2 font-mono text-[13px] text-foreground transition-colors hover:bg-white/[0.04]"
             >
-              {s}
+              <span aria-hidden className="w-6 text-[10.5px] text-(--faint) tabular-nums">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span className="min-w-0 flex-1 break-all">{s}</span>
+              <ArrowRight aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </Link>
           </li>
         ))}
       </ul>
-    </StateCard>
+    </Notice>
+  );
+}
+
+/**
+ * A loading, empty, failed or finished state of the bench: an empty viewfinder (.ghost-hud corner marks)
+ * with a bracketed tag, the message, then what you can do about it. The wording always comes from the caller.
+ */
+function Notice({
+  tone,
+  tag,
+  role,
+  actions,
+  children,
+}: {
+  tone: "loading" | "error" | "empty";
+  /** The bracketed tag over the message, e.g. "Error". */
+  tag: string;
+  /** "status" for loading, "alert" for a failure; none for a plain empty list. */
+  role?: "status" | "alert";
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div role={role} className="ghost-hud relative flex min-h-64 flex-col justify-center gap-5 border px-5 py-9 sm:px-10 sm:py-12">
+      <Badge
+        variant={tone === "error" ? "destructive" : "secondary"}
+        className={cn(tone === "loading" && "motion-safe:animate-pulse")}
+      >
+        {tag}
+      </Badge>
+      <div
+        className={cn(
+          "flex max-w-2xl flex-col gap-2 text-[15px] leading-relaxed text-pretty",
+          tone === "error" ? "text-foreground" : "text-(--soft)",
+        )}
+      >
+        {children}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
   );
 }
 
 /** How to start the local service (from services/, with the Python environment active). */
 function ServiceCommand() {
   return (
-    <code className="mt-2 block rounded-lg bg-(--media) px-3 py-2 text-left font-mono text-[12px] break-all text-foreground">
+    <code className="mt-1 block w-fit max-w-full border px-3.5 py-2.5 text-left font-mono text-[12px] leading-relaxed break-all text-foreground">
       cd services && python -m uvicorn pipeline.server:app --port 8000
     </code>
   );
@@ -187,57 +241,58 @@ function FixSession({ session }: { session: string }) {
   const retry = (
     <Button
       variant="outline"
-      className={look.pill}
       onClick={() => {
         setState({ status: "loading" });
         setAttempt((a) => a + 1);
       }}
     >
-      <RotateCcw data-icon="inline-start" aria-hidden />
+      <RotateCcw data-icon="inline-start" aria-hidden strokeWidth={1.5} />
       Try again
     </Button>
   );
 
   if (state.status === "loading") {
-    return <StateCard tone="loading" role="status">Loading the flagged hits of {session}…</StateCard>;
+    return (
+      <Notice tone="loading" tag="Loading" role="status">
+        <p>Loading the flagged hits of {session}…</p>
+      </Notice>
+    );
   }
   if (state.status === "error") {
     const e = state.error;
     const missing = e instanceof FixApiError && e.kind === "missing";
     return (
-      <StateCard
+      <Notice
         tone="error"
+        tag="Error"
         role="alert"
         actions={
           <>
             {retry}
             {missing && (
-              <Link href="/ghost/fix" className="inline-flex h-11 items-center rounded-full border px-4 text-sm hover:bg-muted">
+              <Link href="/ghost/fix" data-slot="button" data-variant="outline" className={buttonVariants({ variant: "outline" })}>
                 Pick another session
               </Link>
             )}
           </>
         }
       >
-        <p className="font-semibold">{missing ? `Session ${session} can't be opened.` : "The hits couldn't be loaded."}</p>
-        <p className="mt-1">{e.message}</p>
+        <p className="text-[19px] font-light tracking-[-0.01em]">{missing ? `Session ${session} can't be opened.` : "The hits couldn't be loaded."}</p>
+        <p className="text-(--soft)">{e.message}</p>
         {e instanceof FixApiError && e.kind === "offline" && <ServiceCommand />}
-      </StateCard>
+      </Notice>
     );
   }
   const list = state.list;
   if (list.flagged.length === 0) {
     return (
-      <StateCard
-        tone="empty"
-        actions={retry}
-      >
-        <p className="font-semibold text-foreground">Nothing to fix in {list.session}.</p>
-        <p className="mt-1">
+      <Notice tone="empty" tag="Nothing to fix" actions={retry}>
+        <p className="text-[19px] font-light tracking-[-0.01em] text-foreground">Nothing to fix in {list.session}.</p>
+        <p>
           All {list.hits} hits are clean, with every source measured.
           {list.notListed.length > 0 && ` ${list.notListed.length} flagged hit(s) have no video to click, so they aren't listed.`}
         </p>
-      </StateCard>
+      </Notice>
     );
   }
   return <Fixer key={`${list.session}-${attempt}`} initial={list} />;
@@ -469,21 +524,28 @@ function Fixer({ initial }: { initial: HitList }) {
   const progress = useMemo(() => Math.round((Math.min(index, hits.length) / hits.length) * 100), [index, hits.length]);
 
   return (
-    <section aria-label={`Fix the flagged hits of ${session}`} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-          <p className="ghost-swing-title text-lg tabular-nums" aria-live="polite">
-            {done ? `All ${hits.length} flagged hits seen` : `Hit ${index + 1} of ${hits.length} flagged`}
-          </p>
-          <p className="text-[13px] text-muted-foreground tabular-nums">
-            {fixedCount} with a fix in force · {savedLog.length} saved this visit · {skipped.size} skipped
+    <section aria-label={`Fix the flagged hits of ${session}`} className="flex flex-col gap-6">
+      <div className="flex flex-col">
+        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 border-t pt-4 pb-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className={cn(look.label, "break-all text-muted-foreground")}>{session}</p>
+            <p className="ghost-swing-title text-[22px] leading-tight tracking-[-0.02em] tabular-nums" aria-live="polite">
+              {done ? `All ${hits.length} flagged hits seen` : `Hit ${index + 1} of ${hits.length} flagged`}
+            </p>
+          </div>
+          <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
+            <ReadOut label="With a fix in force" value={fixedCount} />
+            <ReadOut label="Saved this visit" value={savedLog.length} />
+            <ReadOut label="Skipped" value={skipped.size} />
             {initial.label === "MOCK" && (
-              <span className={cn(look.chip, "ml-2 inline-flex items-center border border-dashed")}>MOCK</span>
+              <Badge variant="outline" className="mb-1 text-amber-300">
+                MOCK
+              </Badge>
             )}
-          </p>
+          </dl>
         </div>
-        <div aria-hidden className="h-1 w-full overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${progress}%` }} />
+        <div aria-hidden className="h-px w-full bg-(--line)">
+          <div className="h-full bg-foreground transition-[width] motion-reduce:transition-none" style={{ width: `${progress}%` }} />
         </div>
       </div>
 
@@ -492,47 +554,29 @@ function Fixer({ initial }: { initial: HitList }) {
       ) : (
         <>
           <HitHeader hit={hit} />
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-            <div className="min-w-0">
-              {step === "wall" ? (
-                <WallPanel hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onPick={pickBall} />
-              ) : (
-                <ContactPanel hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} />
-              )}
-            </div>
-            <aside className="flex min-w-0 flex-col gap-4">
-              <StepSwitch step={step} onStep={setStep} edit={edit} />
-              {step === "wall" ? (
-                <ContactPanel compact hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onActivate={() => setStep("contact")} />
-              ) : (
-                <WallPanel compact hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onActivate={() => setStep("wall")} />
-              )}
-              <Keys />
-            </aside>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className={look.pill} onClick={() => move(step, -1)} aria-label={`${step === "wall" ? "Wall" : "Contact"} frame one earlier`}>
-              <ArrowLeft data-icon="inline-start" aria-hidden />
+          <div className="flex flex-wrap items-center gap-2 border-y py-3">
+            <Button variant="outline" onClick={() => move(step, -1)} aria-label={`${step === "wall" ? "Wall" : "Contact"} frame one earlier`}>
+              <ArrowLeft data-icon="inline-start" aria-hidden strokeWidth={1.5} />
               Earlier
             </Button>
-            <Button variant="outline" className={look.pill} onClick={() => move(step, 1)} aria-label={`${step === "wall" ? "Wall" : "Contact"} frame one later`}>
+            <Button variant="outline" onClick={() => move(step, 1)} aria-label={`${step === "wall" ? "Wall" : "Contact"} frame one later`}>
               Later
-              <ArrowRight data-icon="inline-end" aria-hidden />
+              <ArrowRight data-icon="inline-end" aria-hidden strokeWidth={1.5} />
             </Button>
-            <span className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden />
-            <Button variant="ghost" className={look.pill} onClick={previous} disabled={index === 0 || busy}>
+            <span className="mx-2 hidden h-6 w-px bg-(--line) sm:block" aria-hidden />
+            <Button variant="outline" onClick={previous} disabled={index === 0 || busy}>
               Previous
             </Button>
-            <Button variant="ghost" className={look.pill} onClick={() => void undo()} disabled={busy}>
-              <Undo2 data-icon="inline-start" aria-hidden />
+            <Button variant="outline" onClick={() => void undo()} disabled={busy}>
+              <Undo2 data-icon="inline-start" aria-hidden strokeWidth={1.5} />
               Undo
             </Button>
-            <Button variant="outline" className={look.pill} onClick={skip} disabled={busy}>
-              <SkipForward data-icon="inline-start" aria-hidden />
+            <Button variant="outline" onClick={skip} disabled={busy}>
+              <SkipForward data-icon="inline-start" aria-hidden strokeWidth={1.5} />
               Skip
             </Button>
-            <Button className={cn(look.pill, "ml-auto")} onClick={() => void save()} disabled={busy}>
-              <Check data-icon="inline-start" aria-hidden />
+            <Button className="w-full sm:ml-auto sm:w-auto" onClick={() => void save()} disabled={busy}>
+              <Check data-icon="inline-start" aria-hidden strokeWidth={1.5} />
               {busy ? "Saving…" : "Save and next"}
             </Button>
           </div>
@@ -543,18 +587,54 @@ function Fixer({ initial }: { initial: HitList }) {
         role="status"
         aria-live="polite"
         className={cn(
-          "min-h-5 text-[13px] leading-relaxed",
+          "-mt-3 flex min-h-5 flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-relaxed",
           status?.tone === "error" ? "text-destructive" : status?.tone === "saved" ? "text-foreground" : "text-muted-foreground",
         )}
       >
+        {status && (
+          <Badge aria-hidden variant={status.tone === "error" ? "destructive" : status.tone === "saved" ? "default" : "secondary"}>
+            {status.tone === "error" ? "Error" : status.tone === "saved" ? "Saved" : "Note"}
+          </Badge>
+        )}
         {status?.text ?? ""}
       </p>
+
+      {!done && hit && edit && (
+        <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+          <div className="min-w-0">
+            {step === "wall" ? (
+              <WallPanel hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onPick={pickBall} />
+            ) : (
+              <ContactPanel hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} />
+            )}
+          </div>
+          <aside className="flex min-w-0 flex-col gap-6">
+            <StepSwitch step={step} onStep={setStep} edit={edit} />
+            {step === "wall" ? (
+              <ContactPanel compact hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onActivate={() => setStep("contact")} />
+            ) : (
+              <WallPanel compact hit={hit} edit={edit} session={session} size={size} onSize={(s) => onSize(hit.clip, s)} onActivate={() => setStep("wall")} />
+            )}
+            <Keys />
+          </aside>
+        </div>
+      )}
       {initial.unreadableLines > 0 && (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="border-l border-(--line-strong) pl-3.5 text-[13px] text-muted-foreground">
           {initial.fixesFile} has {initial.unreadableLines} line(s) the service couldn&apos;t read; they are skipped.
         </p>
       )}
     </section>
+  );
+}
+
+/** A count in the bench's status row: a mono label over a thin numeral. */
+function ReadOut({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <dt className={cn(look.label, "text-muted-foreground")}>{label}</dt>
+      <dd className="ghost-display text-[26px] text-foreground tabular-nums">{value}</dd>
+    </div>
   );
 }
 
@@ -563,17 +643,28 @@ function Fixer({ initial }: { initial: HitList }) {
 function HitHeader({ hit }: { hit: FlaggedHit }) {
   const flags = hit.flags.slice(0, SHORT_FLAGS);
   return (
-    <div className={cn(look.card, "flex flex-col gap-2 px-4 py-3 sm:px-5")}>
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h2 className="ghost-swing-title text-[17px]">{hit.hit_id}</h2>
-        <p className="text-[13px] text-muted-foreground">
-          Block <span className="text-foreground">{hit.block ?? "–"}</span> · clip{" "}
-          <span className="font-mono text-foreground">{hit.clip}</span> · {hit.fps.toFixed(1)} fps ({hit.frame_times})
-          {hit.player_id && hit.player_id !== "player1" && <> · player <span className="text-foreground">{hit.player_id}</span></>}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
+        <h2 className="ghost-num text-[15px] tracking-[0.02em] text-foreground">{hit.hit_id}</h2>
+        <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-[13px] text-muted-foreground">
+          <span>
+            <span className={look.label}>Block</span> <span className="ghost-num text-foreground">{hit.block ?? "–"}</span>
+          </span>
+          <span className="min-w-0 break-all">
+            <span className={look.label}>Clip</span> <span className="ghost-num text-foreground">{hit.clip}</span>
+          </span>
+          <span className="ghost-num">
+            <span className="text-foreground">{hit.fps.toFixed(1)} fps</span> ({hit.frame_times})
+          </span>
+          {hit.player_id && hit.player_id !== "player1" && (
+            <span>
+              <span className={look.label}>Player</span> <span className="ghost-num text-foreground">{hit.player_id}</span>
+            </span>
+          )}
         </p>
       </div>
-      <p className="text-[13px] leading-relaxed text-muted-foreground">
-        <span className="text-foreground">Why it&apos;s here:</span> {hit.why.join(" · ") || "flagged"}
+      <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">
+        <span className={cn(look.label, "mr-2 text-foreground")}>Why it&apos;s here</span> {hit.why.join(" · ") || "flagged"}
         {flags.length > 0 && (
           <>
             {" "}
@@ -583,11 +674,9 @@ function HitHeader({ hit }: { hit: FlaggedHit }) {
         )}
       </p>
       {hit.hand && (
-        <p className="text-[13px] text-muted-foreground">
-          <span className="font-semibold" style={{ color: YOU_COLOUR }}>
-            HAND
-          </span>{" "}
-          A fix is in force{hit.hand.at ? ` (saved ${hit.hand.at.replace("T", " ").replace("Z", " UTC")})` : ""}: it opens on its frames.
+        <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">
+          <span className="ghost-tag is-you mr-2">HAND</span>A fix is in force
+          {hit.hand.at ? ` (saved ${hit.hand.at.replace("T", " ").replace("Z", " UTC")})` : ""}: it opens on its frames.
           {hit.hand.mapped ? ` ${mappedWords(hit.hand.mapped)}.` : ""}
         </p>
       )}
@@ -595,6 +684,7 @@ function HitHeader({ hit }: { hit: FlaggedHit }) {
   );
 }
 
+/** The two steps as a square segmented control, one row each; the current one has a white border. */
 function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => void; edit: Edit }) {
   const item = (s: Step, n: number, label: string, key: string, done: boolean) => (
     <button
@@ -602,22 +692,44 @@ function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => v
       aria-pressed={step === s}
       onClick={() => onStep(s)}
       className={cn(
-        "flex min-h-11 flex-1 items-center justify-between gap-2 rounded-full border px-4 text-left text-[13px] transition-colors",
-        step === s ? "border-primary/60 bg-accent text-foreground" : "text-muted-foreground hover:bg-muted",
+        "-mt-px flex min-h-12 w-full items-center justify-between gap-3 border px-4 text-left font-mono text-[10.5px] tracking-[0.16em] uppercase transition-colors first:mt-0",
+        step === s
+          ? "relative z-[1] border-foreground text-foreground"
+          : "border-(--line-strong) text-muted-foreground hover:text-foreground",
       )}
     >
-      <span>
-        {n} {label}
-        {done && <span className="sr-only"> (set)</span>}
+      <span className="flex items-baseline gap-3">
+        <span aria-hidden className="opacity-60">
+          {String(n).padStart(2, "0")}
+        </span>
+        <span>
+          <span className="sr-only">{n} </span>
+          {label}
+          {done && <span className="sr-only"> (set)</span>}
+        </span>
+        {done && (
+          <span aria-hidden className="ghost-tag is-you">
+            Set
+          </span>
+        )}
       </span>
-      <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground">{key}</kbd>
+      <Kbd>{key}</Kbd>
     </button>
   );
   return (
-    <div className="flex gap-2" role="group" aria-label="Step">
+    <div className="flex flex-col" role="group" aria-label="Step">
       {item("wall", 1, "Ball on the wall", "W", edit.ball !== null)}
       {item("contact", 2, "Contact", "C", edit.contactHand)}
     </div>
+  );
+}
+
+/** A key on the keyboard, as a square hairline cap. */
+function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="inline-flex min-w-6 items-center justify-center border border-(--line-strong) px-1.5 py-0.5 font-mono text-[10.5px] leading-none tracking-normal whitespace-nowrap text-(--soft) normal-case">
+      {children}
+    </kbd>
   );
 }
 
@@ -663,7 +775,7 @@ function WallPanel({
     >
       {!compact && (
         <>
-          <p className="text-muted-foreground">
+          <p className="text-(--soft)">
             Opened on frame {hit.wall.start}: {hit.wall.basis}.
             {moved !== 0 && ` Moved ${signed(moved)} (${frames(moved)}).`}{" "}
             {hit.wall.has_sound
@@ -672,13 +784,15 @@ function WallPanel({
                 : "The wall time stays the sound's."
               : "There's no wall sound, so this frame becomes the wall time (hand-clicked): step to where the ball touches the wall."}
           </p>
-          <p>
+          <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className={look.label} style={{ color: YOU_COLOUR }}>
               Ball
             </span>{" "}
             {edit.ball ? (
-              <span className="tabular-nums">
-                x {edit.ball[0].toFixed(1)}, y {edit.ball[1].toFixed(1)} px
+              <span>
+                <span className="ghost-num text-foreground">
+                  x {edit.ball[0].toFixed(1)}, y {edit.ball[1].toFixed(1)} px
+                </span>
                 {size && <span className="text-muted-foreground"> in the clip&apos;s {size.w} × {size.h} frame</span>}
               </span>
             ) : (
@@ -695,7 +809,7 @@ function WallPanel({
         </>
       )}
       {compact && (
-        <p className="text-muted-foreground">
+        <p className="ghost-num text-[12px] text-muted-foreground">
           {edit.ball ? `Ball at x ${edit.ball[0].toFixed(1)}, y ${edit.ball[1].toFixed(1)} px` : "Ball not clicked"}
         </p>
       )}
@@ -740,7 +854,7 @@ function ContactPanel({
     >
       {!compact && (
         <>
-          <p className="text-muted-foreground">
+          <p className="text-(--soft)">
             Opened on frame {hit.contact.start}: {hit.contact.basis}.
             {hit.contact.table_frame !== null && hit.contact.table_frame !== hit.contact.start &&
               ` The table's contact_frame is ${hit.contact.table_frame}, the frame nearest the heard sound.`}
@@ -758,7 +872,9 @@ function ContactPanel({
         </>
       )}
       {compact && (
-        <p className="text-muted-foreground">{edit.contactHand ? `Moved ${signed(moved)} from frame ${hit.contact.start}` : "Not moved"}</p>
+        <p className="ghost-num text-[12px] text-muted-foreground">
+          {edit.contactHand ? `Moved ${signed(moved)} from frame ${hit.contact.start}` : "Not moved"}
+        </p>
       )}
     </FramePanel>
   );
@@ -777,15 +893,15 @@ const KEYS: [string, string][] = [
 
 function Keys() {
   return (
-    <div className={cn(look.card, "px-4 py-3")}>
-      <p className={cn(look.label, "text-muted-foreground")}>Keys</p>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+    <div className="flex flex-col">
+      <p className={cn(look.label, "pb-2.5 text-foreground")}>Keys</p>
+      <dl className="border-b text-[12.5px]">
         {KEYS.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt>
-              <kbd className="rounded border px-1.5 py-px font-mono text-[11px] whitespace-nowrap">{k}</kbd>
+          <div key={k} className="flex items-baseline justify-between gap-4 border-t py-2">
+            <dt className="shrink-0">
+              <Kbd>{k}</Kbd>
             </dt>
-            <dd className="text-muted-foreground">{v}</dd>
+            <dd className="text-right text-muted-foreground">{v}</dd>
           </div>
         ))}
       </dl>
@@ -807,27 +923,28 @@ function DoneCard({
   onBack: () => void;
 }) {
   return (
-    <StateCard
+    <Notice
       tone="empty"
+      tag="All seen"
       actions={
         <>
-          <Button variant="outline" className={look.pill} onClick={onBack}>
-            <ArrowLeft data-icon="inline-start" aria-hidden />
+          <Button variant="outline" onClick={onBack}>
+            <ArrowLeft data-icon="inline-start" aria-hidden strokeWidth={1.5} />
             Last hit
           </Button>
-          <Button variant="outline" className={look.pill} onClick={onRestart}>
+          <Button variant="outline" onClick={onRestart}>
             Back to the first
           </Button>
         </>
       }
     >
-      <p className="font-semibold text-foreground">That&apos;s all {total} flagged hits. {saved} saved on this visit.</p>
-      <p className="mt-1">
-        The fixes are in data/processed/sessions/{session}/fixes.jsonl. The next rebuild applies them, marked hand:
+      <p className="text-[19px] font-light tracking-[-0.01em] text-foreground">
+        That&apos;s all {total} flagged hits. {saved} saved on this visit.
       </p>
-      <code className="mt-2 block rounded-lg bg-(--media) px-3 py-2 text-left font-mono text-[12px] break-all text-foreground">
+      <p>The fixes are in data/processed/sessions/{session}/fixes.jsonl. The next rebuild applies them, marked hand:</p>
+      <code className="mt-1 block w-fit max-w-full border px-3.5 py-2.5 text-left font-mono text-[12px] leading-relaxed break-all text-foreground">
         python -m measure.build ../data/raw/sessions/{session}
       </code>
-    </StateCard>
+    </Notice>
   );
 }
