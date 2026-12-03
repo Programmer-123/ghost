@@ -104,7 +104,7 @@ final class RemoteFlow: ObservableObject {
         coachTask = nil
         current = PendingClip(clip: clip, sidecar: sidecar)
         clipName = clip.lastPathComponent
-        block = RemoteFlow.block(ofClip: clip)
+        block = RemoteFlow.blockName(ofClip: clip)
         outcome = nil
         sentCount = nil
         coachReply = nil
@@ -475,7 +475,7 @@ final class RemoteFlow: ObservableObject {
     }
 
     /// The block in a clip's name: GC_<time>_<block>.mov. "" when the name is not GhostCapture's.
-    static func block(ofClip clip: URL) -> String {
+    static func blockName(ofClip clip: URL) -> String {
         let stem = clip.deletingPathExtension().lastPathComponent
         let parts = stem.split(separator: "_", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, String(parts[0]) == "GC" else { return "" }
