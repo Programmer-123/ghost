@@ -125,3 +125,29 @@ def solve_swing(raw_a: RawView | None, raw_b: RawView | None, tie: tuple[float, 
         except (FitError, np.linalg.LinAlgError) as e:
             sol.notes.append(f"ball: {e}")
     return sol
+
+
+def solve_joints(raw_a: RawView, raw_b: RawView, tie: tuple[float, float], delta: float, tc: float,
+                 cfg: SimSetup = SimSetup(), joints: list[int] | None = None, min_each: int = 4,
+                 readout_a: float | None = None, readout_b: float | None = None,
+                 robust: bool = True) -> tuple[dict[int, TrackFit], list[str]]:
+    """Fit every joint's path with the clock offset held at delta (the wrist's refined value).
+
+    A joint needs min_each detections in each camera; one seen by a single camera has no depth and is left
+    out. Returns the fits by joint index and a note for every joint that was left out.
+    """
+    both = [k for k in raw_a.tracks if k.isdigit() and k in raw_b.tracks]
+    names = both if joints is None else [str(j) for j in joints if str(j) in both]
+    fits: dict[int, TrackFit] = {}
+    notes: list[str] = []
+    for name in names:
+        views = track_views(raw_a, raw_b, [name], tie, readout_a=readout_a, readout_b=readout_b)
+        if len(views) < 2 or min(len(v.t) for v in views) < min_each:
+            notes.append(f"joint {name}: fewer than {min_each} detections in one of the cameras, left out")
+            continue
+        try:
+            fits[int(name)] = fit_track(views, tc + cfg.window[0], tc + cfg.window[1], cfg.joint_noise, delta0=delta,
+                                        robust=robust)
+        except (FitError, np.linalg.LinAlgError) as e:
+            notes.append(f"joint {name}: {e}")
+    return fits, notes

@@ -190,8 +190,8 @@ def fit_ball(views: list[View], t_ref: float, noise: NoiseModel = BALL_NOISE,
     x_ref[6] = mean
     sol = solve(lambda x: _assemble(views, x, t_ref, noise, robust), x0, P, x_ref, max_iter, "ball flight")
     return BallFit(t_ref=t_ref, p0=sol.x[:3], v0=sol.x[3:6], delta=float(sol.x[6]), cov=sol.cov, delta_free=free,
-                   cov_err=sol.cov_err, weaker=n_cams < 2, J=sol.J, cost=sol.cost, n_obs=n_obs, iterations=sol.iterations,
-                   converged=sol.converged)
+                   cov_err=sol.cov_err, weaker=n_cams < 2, J=sol.J, cost=sol.cost, n_obs=n_obs,
+                   iterations=sol.iterations, converged=sol.converged)
 
 
 def residuals_with(fit: BallFit, views: list[View], noise: NoiseModel) -> np.ndarray:

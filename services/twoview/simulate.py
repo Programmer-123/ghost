@@ -13,7 +13,7 @@ from typing import Callable
 
 import numpy as np
 
-from twoview.body import HOOP_NAMES, R_WRIST, Swing
+from twoview.body import CAPSULES, HOOP_NAMES, L_HIP, L_SHOULDER, R_HIP, R_SHOULDER, R_WRIST, Swing
 from twoview.camera import Camera
 from twoview.noise import BALL_NOISE, HOOP_NOISE, JOINT_NOISE, NoiseModel
 from twoview.occlusion import hidden
@@ -84,6 +84,22 @@ def observe(cam: Camera, clock: Clock, stamps: np.ndarray, path: Path, noise: No
     return np.where(ok[:, None], uv, np.nan), ok.astype(float)
 
 
+def own_capsules(joint: int) -> tuple[str, ...]:
+    """The body capsules a joint sits on or in, which therefore cannot hide it."""
+    if joint == R_WRIST:
+        return ("racket forearm",)
+    out = [name for name, a, b, _ in CAPSULES if joint in (a, b)]
+    if joint in (L_HIP, R_HIP, L_SHOULDER, R_SHOULDER):
+        out.append("torso")
+    if joint <= 10:
+        out.append("head")
+    for hand, arm in (((17, 19, 21), "other forearm"), ((18, 20, 22), "racket forearm"),
+                      ((29, 31), "left shank"), ((30, 32), "right shank")):
+        if joint in hand:
+            out.append(arm)
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class SimSetup:
     """How a swing is filmed in the simulator. Defaults are ASSUMED."""
@@ -118,9 +134,8 @@ def film(swing: Swing, cam: Camera, clock: Clock, setup: SimSetup, rng: np.rando
         raw.tracks[name], wts[name] = observe(cam, clock, stamps, path, noise, rng, p_miss, vis, setup.outliers)
 
     for j in joints:
-        skip = ("racket forearm",) if j == R_WRIST else ()
-        add(str(j), lambda t, d=0, j=j: swing.joint_pos(j, t, d), setup.joint_noise, setup.p_miss_joint, skip,
-            -np.inf, np.inf)
+        add(str(j), lambda t, d=0, j=j: swing.joint_pos(j, t, d), setup.joint_noise, setup.p_miss_joint,
+            own_capsules(j), -np.inf, np.inf)
     if racket:
         for k, name in enumerate(HOOP_NAMES):
             add(name, lambda t, d=0, k=k: swing.hoop_pos(k, t, d), setup.hoop_noise, setup.p_miss_hoop, (),

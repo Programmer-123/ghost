@@ -169,8 +169,9 @@ def _refine(cam0: Camera, X: np.ndarray, uv: np.ndarray, click_sd: float, prior:
         def jac(x: np.ndarray, base: Camera = base) -> np.ndarray:
             return np.vstack([base.shifted(x).project_jac(X, True)[2].reshape(-1, N_CAM_PARAMS) / click_sd, Jprior])
 
-        sol = least_squares(resid, np.zeros(N_CAM_PARAMS), jac=jac, method="trf", loss="soft_l1", f_scale=3.0,
-                            x_scale=scale, max_nfev=40)
+        with np.errstate(over="ignore", invalid="ignore"):  # scipy's step search can overflow far from the answer
+            sol = least_squares(resid, np.zeros(N_CAM_PARAMS), jac=jac, method="trf", loss="soft_l1", f_scale=3.0,
+                                x_scale=scale, max_nfev=40)
         base, cost, ok = base.shifted(sol.x), float(sol.cost), bool(sol.success)
         if np.max(np.abs(sol.x / scale)) < 1e-3:
             break

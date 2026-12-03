@@ -28,10 +28,8 @@ def segment_distance(p1: np.ndarray, q1: np.ndarray, p2: np.ndarray, q2: np.ndar
     return np.linalg.norm(p1 + d1 * s[..., None] - p2 - d2 * t[..., None], axis=-1)
 
 
-def sight_clearance(cam_pos: np.ndarray, points: np.ndarray, joints: np.ndarray,
-                    skip: tuple[str, ...] = ()) -> np.ndarray:
-    """How far (m) each sight line from a lens at cam_pos to points (n, 3) passes from the body's surface.
-    Negative means the line goes through the body (joints (n, 33, 3))."""
+def _gaps(cam_pos: np.ndarray, points: np.ndarray, joints: np.ndarray, skip: tuple[str, ...] = ()) -> np.ndarray:
+    """The gap (m) between each sight line and each capsule's surface, (n, capsules). Skipped capsules are +inf."""
     A, B, rad = capsules(joints)
     P = np.asarray(points, float)
     to_cam = cam_pos - P
@@ -39,7 +37,23 @@ def sight_clearance(cam_pos: np.ndarray, points: np.ndarray, joints: np.ndarray,
     P_short = P + to_cam / np.maximum(dist, 1e-9) * SIGHT_STOP_M
     d = segment_distance(np.broadcast_to(cam_pos, P.shape)[:, None, :], P_short[:, None, :], A, B) - rad[None, :]
     use = np.array([name not in skip for name, *_ in CAPSULES])
-    return np.min(d[:, use], axis=1)
+    return np.where(use[None, :], d, np.inf)
+
+
+def sight_clearance(cam_pos: np.ndarray, points: np.ndarray, joints: np.ndarray,
+                    skip: tuple[str, ...] = ()) -> np.ndarray:
+    """How far (m) each sight line from a lens at cam_pos to points (n, 3) passes from the body's surface.
+    Negative means the line goes through the body (joints (n, 33, 3))."""
+    return np.min(_gaps(cam_pos, points, joints, skip), axis=1)
+
+
+def nearest_part(cam_pos: np.ndarray, point: np.ndarray, joints: np.ndarray,
+                 skip: tuple[str, ...] = ()) -> tuple[float, str]:
+    """One sight line (point (1, 3), joints (1, 33, 3)): its gap (m) to the body's surface, and the name of the
+    capsule it passes closest to."""
+    d = _gaps(cam_pos, point, joints, skip)[0]
+    k = int(np.argmin(d))
+    return float(d[k]), CAPSULES[k][0]
 
 
 def hidden(cam_pos: np.ndarray, points: np.ndarray, joints: np.ndarray, skip: tuple[str, ...] = ()) -> np.ndarray:

@@ -102,7 +102,8 @@ class TrackFit:
     def points(self, view: View) -> tuple[np.ndarray, np.ndarray]:
         """Where the fit puts the point, and how fast, at each of a view's detections."""
         tt = view.t - view.shift * self.delta
-        return basis(tt, self.t0, self.knot_s, self.n) @ self.ctrl, basis(tt, self.t0, self.knot_s, self.n, 1) @ self.ctrl
+        return (basis(tt, self.t0, self.knot_s, self.n) @ self.ctrl,
+                basis(tt, self.t0, self.knot_s, self.n, 1) @ self.ctrl)
 
     def read_row(self, t: float, axis: int) -> np.ndarray:
         """The row vector that reads one coordinate at time t off the unknowns (for error propagation)."""
@@ -188,8 +189,8 @@ def fit_track(views: list[View], t0: float, t1: float, noise: NoiseModel = TWO_P
 
     sol = solve(assemble, np.concatenate([ctrl.T.ravel(), [mean]]), P, x_ref, max_iter, "path", P_soft)
     return TrackFit(t0=t0, knot_s=knot_s, ctrl=sol.x[:3 * n].reshape(3, n).T, delta=float(sol.x[-1]), cov=sol.cov,
-                    cov_err=sol.cov_err, delta_free=free, J=sol.J, cost=sol.cost, n_obs=n_obs, iterations=sol.iterations,
-                    converged=sol.converged)
+                    cov_err=sol.cov_err, delta_free=free, J=sol.J, cost=sol.cost, n_obs=n_obs,
+                    iterations=sol.iterations, converged=sol.converged)
 
 
 def residuals_with(fit: TrackFit, views: list[View], noise: NoiseModel) -> np.ndarray:

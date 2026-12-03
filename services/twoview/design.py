@@ -7,7 +7,8 @@ face and the ball's launch. Nothing is tuned to a Monte Carlo run: bar T6 checks
 
 Precision is nearly the same from many positions, so the ranking is by safety margin: the weakest of four
 ratios, each 1.0 when it is just comfortable (precision against its targets, the sight line to the racket
-hand under stress cases, the swing fitting the frame under stress cases, and the ball's distance).
+hand under stress cases, the swing fitting the frame under stress cases, and the ball's distance). Drives
+pulled or sliced 10 to 30 degrees off line are worked out and reported beside the margin, not ranked.
 
 Everything is worked out for a right-hander. A left-hander's court is the mirror image, and distances
 "from the front wall" and "from the backhand side wall" mean the same thing in both.
@@ -27,7 +28,7 @@ from twoview.camera import IPAD, N_CAM_PARAMS, PHONE, Camera, Device, look_at
 from twoview.court import L, W, landmark_array, to_tape
 from twoview.errors import FitError
 from twoview.noise import NoiseModel
-from twoview.occlusion import seen, segment_distance, sight_clearance
+from twoview.occlusion import nearest_part, seen, segment_distance, sight_clearance
 from twoview.pipeline import QUANTITIES, SwingSolution, solve_swing
 from twoview.rigid import pose_controls
 from twoview.simulate import Clock, RawView, SimSetup, film, frame_stamps
@@ -48,6 +49,12 @@ STRESS_MOVES_M = ((0.0, -0.5), (0.0, 0.5), (0.3, 0.0), (-0.3, 0.0))  # hitting s
 STRESS_FOV = 0.85  # the second camera's field of view may be this share of the assumed one
 SIGHT_COMFORT_M = 0.10  # the worst stress case should still leave this much between sight line and body
 BALL_COMFORT_M = 2.0  # a straight drive should pass at least this far away to be comfortable
+FLOOR_LENS_M = 0.25  # a lens this low means the device stands on the floor and leans on the wall behind it
+# Mis-hit drives, reported beside the margin but not part of it (ASSUMED angles). A pull goes towards the middle of
+# the court, a slice towards the forehand side wall. PULL_NEAR_M is the distance the report calls "within reach".
+PULL_DEG = (10, 15, 20, 25, 30)
+SLICE_DEG = (15, 20)
+PULL_NEAR_M = 1.0
 
 
 @dataclass(frozen=True)
@@ -77,7 +84,45 @@ class Scene:
         return look_at(self.phone, [self.phone[0], self.phone[1], 0.0], self.device_a, exposure_s=self.shutter_a)
 
     def camera_b(self, position: np.ndarray, aim: np.ndarray, portrait: bool = False) -> Camera:
-        return look_at(position, aim, self.device_b, portrait=portrait, fps=self.fps_b, exposure_s=self.shutter_b)
+        """The second camera at position, pointed at aim, or as near to it as its stand allows (floor_aim)."""
+        return look_at(position, floor_aim(position, aim), self.device_b, portrait=portrait, fps=self.fps_b,
+                       exposure_s=self.shutter_b)
+
+
+def stand_for(height_m: float) -> str:
+    """What the device has to stand on for its lens to be at a height."""
+    if height_m <= FLOOR_LENS_M:
+        return "the floor, leaning on the wall"
+    if height_m <= 0.7:
+        return "a chair"
+    return "a tripod or a high stool" if height_m <= 1.2 else "a tripod"
+
+
+def walls_behind(position: np.ndarray) -> list[np.ndarray]:
+    """The inward normals of the walls a position is standing against (within reach of WALL_GAP_M)."""
+    x, _, z = np.asarray(position, float)
+    near = WALL_GAP_M + 0.05
+    walls = [np.array([0.0, 0.0, 1.0])] if z <= near else ([np.array([0.0, 0.0, -1.0])] if z >= L - near else [])
+    if x <= near:
+        walls.append(np.array([1.0, 0.0, 0.0]))
+    elif x >= W - near:
+        walls.append(np.array([-1.0, 0.0, 0.0]))
+    return walls
+
+
+def floor_aim(position: np.ndarray, aim: np.ndarray) -> np.ndarray:
+    """Where a device at position can really point when asked to point at aim.
+
+    On a chair or a tripod it can be turned any way. On the floor it leans on the wall behind it, so its lens
+    looks straight out from that wall and only the lean (up or down) is free. In a corner it leans on both
+    walls and can be turned anywhere between them.
+    """
+    position, aim = np.asarray(position, float), np.asarray(aim, float)
+    walls = walls_behind(position)
+    if position[1] > FLOOR_LENS_M or len(walls) != 1:
+        return aim
+    out = max(float((aim - position) @ walls[0]), 1.0)
+    return position + out * walls[0] + np.array([0.0, aim[1] - position[1], 0.0])
 
 
 def swing_box(swing: Swing, window: tuple[float, float]) -> np.ndarray:
@@ -102,20 +147,55 @@ def frame_margin(cam: Camera, pts: np.ndarray) -> float:
                          1 - uv[:, 1] / cam.height]))
 
 
-def drive_paths(scene: Scene, racket_speed: float = 30.0) -> list[np.ndarray]:
-    """Where straight forehand drives and their rebounds travel: a small fan round the planted drive."""
+def drive_paths(scene: Scene, racket_speed: float = 30.0, azimuths: tuple[float, ...] = (-3.0, 2.3, 7.0)
+                ) -> list[np.ndarray]:
+    """Where forehand drives and their rebounds travel: by default a small fan round the planted straight drive
+    (about 5 degrees either way), at two speeds and three launch heights."""
     paths = []
     for speed in (0.7 * racket_speed, racket_speed):
         for elev in (6.0, 10.0, 16.0):
-            for az in (-3.0, 2.3, 7.0):
+            for az in azimuths:
                 paths.append(np.array(predict_ball_path(speed, elev, az, contact=tuple(scene.contact))["points"]))
     return paths
+
+
+def mishit_paths(scene: Scene) -> dict[str, dict[int, list[np.ndarray]]]:
+    """Drives that go off line, by how many degrees: {"pull": {deg: paths}, "slice": {deg: paths}}. A pull goes
+    towards the middle of the court, a slice towards the forehand side wall (physics.ball's azimuth, + = towards
+    the right wall, so the signs follow the side of the court the hitting spot is on)."""
+    to_middle = -1.0 if scene.contact[0] > W / 2 else 1.0
+    return {"pull": {d: drive_paths(scene, azimuths=(to_middle * d,)) for d in PULL_DEG},
+            "slice": {d: drive_paths(scene, azimuths=(-to_middle * d,)) for d in SLICE_DEG}}
+
+
+def mishit_clearance(position: np.ndarray, mishits: dict[str, dict[int, list[np.ndarray]]]
+                     ) -> dict[str, dict[int, float]]:
+    """The closest each off-line drive or its rebound comes to a position (m), worst of its speeds and heights."""
+    return {kind: {d: ball_clearance(position, paths) for d, paths in by_deg.items()}
+            for kind, by_deg in mishits.items()}
+
+
+def pull_within_reach(clear: dict[str, dict[int, float]]) -> int | None:
+    """The smallest pull (degrees towards the middle) whose drive passes within PULL_NEAR_M of the lens, or None."""
+    return next((d for d in sorted(clear.get("pull", {})) if clear["pull"][d] < PULL_NEAR_M), None)
 
 
 def ball_clearance(position: np.ndarray, paths: list[np.ndarray]) -> float:
     """The closest any drive or rebound path comes to a position, in metres."""
     p = np.asarray(position, float)[None, :]
     return float(min(segment_distance(p, p, path[:-1], path[1:]).min() for path in paths))
+
+
+def seen_share(views: list[View], cam: Camera, n_frames: int) -> float:
+    """The share of a camera's n_frames in which a track was found, read from that camera's own view.
+
+    track_views leaves out a camera that found nothing, so a view's place in the list does not say which camera
+    it is: the view is picked by its camera. No view from that camera gives 0."""
+    v = next((v for v in views if v.cam is cam), None)
+    if v is None or n_frames <= 0:
+        return 0.0
+    found = len(v.t) if v.w is None else int(np.sum(v.w > 0))
+    return float(found / n_frames)
 
 
 def candidates(heights: tuple[float, ...] = HEIGHTS_M) -> list[tuple[str, np.ndarray]]:
@@ -221,19 +301,27 @@ def scene_frames(cam: Camera, swing: Swing, cfg: SimSetup) -> np.ndarray:
     return frame_stamps(cam.fps, Clock(), swing.tc + cfg.window[0], swing.tc + cfg.window[1], 0.37)
 
 
+def sight_gap_part(position: np.ndarray, swing: Swing) -> tuple[float, str]:
+    """The smaller gap (m) between the body and the sight lines to the racket hand and to the strings at contact,
+    and the body part (a capsule's name) that sight line passes closest to."""
+    st = swing.state(np.array([swing.tc]))
+    return min(nearest_part(position, st["joints"][:, R_WRIST], st["joints"], ("racket forearm",)),
+               nearest_part(position, st["hoop"].mean(1), st["joints"]))
+
+
 def sight_gap(position: np.ndarray, swing: Swing) -> float:
     """The smaller gap (m) between the body and the sight lines to the racket hand and to the strings at contact."""
-    st = swing.state(np.array([swing.tc]))
-    return float(min(sight_clearance(position, st["joints"][:, R_WRIST], st["joints"], ("racket forearm",))[0],
-                     sight_clearance(position, st["hoop"].mean(1), st["joints"])[0]))
+    return sight_gap_part(position, swing)[0]
 
 
 def moved_swings(scene: Scene) -> list[tuple[str, Swing, np.ndarray]]:
     """The stress cases that move the player: (what moved, the swing there, the box that swing fills)."""
     out = []
     for dx, dz in STRESS_MOVES_M:
-        what = (f"player {abs(dz):.1f} m {'nearer the front wall' if dz < 0 else 'farther from the front wall'}" if dz
-                else f"player {abs(dx):.1f} m {'nearer the forehand wall' if dx > 0 else 'farther from the forehand wall'}")
+        if dz:
+            what = f"player {abs(dz):.1f} m {'nearer the' if dz < 0 else 'farther from the'} front wall"
+        else:
+            what = f"player {abs(dx):.1f} m {'nearer the' if dx > 0 else 'farther from the'} forehand wall"
         sw = make_swing(SwingSpec(contact=(scene.contact[0] + dx, scene.contact[1], scene.contact[2] + dz)))
         out.append((what, sw, swing_box(sw, scene.setup.window)))
     return out
@@ -242,7 +330,8 @@ def moved_swings(scene: Scene) -> list[tuple[str, Swing, np.ndarray]]:
 def stress(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool,
            moved: list[tuple[str, Swing, np.ndarray]] | None = None) -> list[dict[str, object]]:
     """What happens at a position when the player does not stand like the MOCK one. One dict per stress case:
-    the gap between sight line and body (m) and the spare frame, either None where the case does not change it."""
+    the gap between sight line and body (m) with the nearest body part, and the spare frame; None where the case
+    does not change it."""
     position = np.asarray(position, float)
     st = swing.state(np.array([swing.tc]))
     hip = 0.5 * (st["joints"][0, L_HIP] + st["joints"][0, R_HIP])
@@ -251,26 +340,31 @@ def stress(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool,
         c, sn = np.cos(np.radians(deg)), np.sin(np.radians(deg))
         d = position - hip  # turning the lens round the hips one way is turning the body the other way
         turned = hip + np.array([c * d[0] + sn * d[2], d[1], -sn * d[0] + c * d[2]])
-        cases.append({"case": f"body turned {STRESS_TURN_DEG:.0f} deg {way}", "clear_m": sight_gap(turned, swing),
+        gap, part = sight_gap_part(turned, swing)
+        cases.append({"case": f"body turned {STRESS_TURN_DEG:.0f} deg {way}", "clear_m": gap, "nearest": part,
                       "frame": None})
     aim = aim_point(swing, scene.setup.window)
     cam = scene.camera_b(position, aim, portrait)
     for what, sw, box in (moved_swings(scene) if moved is None else moved):
-        cases.append({"case": what, "clear_m": sight_gap(position, sw), "frame": frame_margin(cam, box)})
+        gap, part = sight_gap_part(position, sw)
+        cases.append({"case": what, "clear_m": gap, "nearest": part, "frame": frame_margin(cam, box)})
     narrow = replace(scene, device_b=replace(scene.device_b, fov_deg=STRESS_FOV * scene.device_b.fov_deg))
     cases.append({"case": f"field of view {100 * (1 - STRESS_FOV):.0f}% narrower than assumed", "clear_m": None,
-                  "frame": frame_margin(narrow.camera_b(position, aim, portrait), swing_box(swing, scene.setup.window))})
+                  "nearest": None, "frame": frame_margin(narrow.camera_b(position, aim, portrait),
+                                        swing_box(swing, scene.setup.window))})
     return cases
 
 
 def evaluate(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool, zone: str = "",
              filmed_a: tuple[RawView, dict] | None = None, paths: list[np.ndarray] | None = None,
              cal_a: np.ndarray | None = None,
-             moved: list[tuple[str, Swing, np.ndarray]] | None = None) -> dict[str, object]:
-    """Everything the placement table shows for one second-camera position and orientation."""
+             moved: list[tuple[str, Swing, np.ndarray]] | None = None,
+             mishits: dict[str, dict[int, list[np.ndarray]]] | None = None) -> dict[str, object]:
+    """Everything the placement table shows for one second-camera position and orientation. mishits (from
+    mishit_paths) adds how close off-line drives pass; they are reported, not ranked."""
     cfg, tc = scene.setup, swing.tc
     cam_a = filmed_a[0].cam if filmed_a is not None else scene.camera_a()
-    aim = aim_point(swing, cfg.window)
+    aim = floor_aim(position, aim_point(swing, cfg.window))
     cam_b = scene.camera_b(position, aim, portrait)
     st = swing.state(np.array([tc]))
     wrist = st["joints"][:, R_WRIST]
@@ -278,17 +372,22 @@ def evaluate(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool, z
     cases = stress(scene, swing, position, portrait, moved)
     out: dict[str, object] = {
         "zone": zone, "position": np.asarray(position, float), "portrait": portrait, "aim": aim,
+        "stand": stand_for(float(position[1])),
+        "turn_fixed": bool(position[1] <= FLOOR_LENS_M and len(walls_behind(position)) == 1),
         **to_tape(position, "R"),
         "crossing_deg": crossing_angle_deg(cam_a, cam_b, wrist[0]),
         "hand_seen": bool(seen(cam_b, wrist, st["joints"], ("racket forearm",))[0]),
         "hand_clear_m": float(sight_clearance(cam_b.C, wrist, st["joints"], ("racket forearm",))[0]),
+        "hand_nearest": nearest_part(cam_b.C, wrist, st["joints"], ("racket forearm",))[1],
         "racket_clear_m": float(sight_clearance(cam_b.C, st["hoop"].mean(1), st["joints"])[0]),
         "hoop_seen": hoop_seen,
         "frame_margin": frame_margin(cam_b, swing_box(swing, cfg.window)),
         "clearance_m": ball_clearance(position, paths if paths is not None else drive_paths(scene)),
+        "mishit_clear_m": {} if mishits is None else mishit_clearance(position, mishits),
         "blur_px": blur_at_contact(swing, cam_b),
         "stress": cases,
         "stress_clear_m": float(min(c["clear_m"] for c in cases if c["clear_m"] is not None)),
+        "stress_nearest": min((c for c in cases if c["clear_m"] is not None), key=lambda c: c["clear_m"])["nearest"],
         "stress_frame": float(min(c["frame"] for c in cases if c["frame"] is not None)),
     }
     marks = visible_landmarks(cam_b, min_line_px=scene.min_line_px)
@@ -299,8 +398,9 @@ def evaluate(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool, z
         sol, sd = None, {k: float("inf") for k in QUANTITIES} | {"delta_s": float("inf")}
     out["sd"] = sd
     out["session_sd"] = {}
-    out["hand_seen_share"] = (float(np.mean(sol.views["wrist"][-1].w > 0) * len(sol.views["wrist"][-1].t)
-                                    / max(len(scene_frames(cam_b, swing, cfg)), 1)) if sol is not None else 0.0)
+    out["pull_within_reach_deg"] = pull_within_reach(out["mishit_clear_m"])
+    out["hand_seen_share"] = (seen_share(sol.views["wrist"], cam_b, len(scene_frames(cam_b, swing, cfg)))
+                              if sol is not None else 0.0)
     if sol is not None and len(marks) >= MIN_LANDMARKS:
         marks_a = visible_landmarks(cam_a, min_line_px=scene.min_line_px)
         cov_a = cal_a if cal_a is not None else design_cov(cam_a, landmark_array(marks_a)[1], scene.click_sd_px,
@@ -321,16 +421,19 @@ def evaluate(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool, z
     out["limited_by"] = min(ratios, key=ratios.get)
     out["margin"] = float(ratios[out["limited_by"]])
     why = []
-    if not out["hand_seen"]:
+    lost = out["turn_fixed"] and out["frame_margin"] < scene.margin  # the picture misses the swing altogether
+    if lost:
+        why.append("on the floor it leans on the wall and looks straight out from it: the swing is not in that picture")
+    elif not out["hand_seen"]:
         why.append("the body hides the racket hand at contact")
     elif out["hand_clear_m"] < MIN_SIGHT_CLEAR_M or out["racket_clear_m"] < MIN_SIGHT_CLEAR_M:
         why.append(f"the sight line to the hand or racket passes within {100 * MIN_SIGHT_CLEAR_M:.0f} cm of the body "
                    f"at contact (hand {100 * out['hand_clear_m']:.0f} cm, racket {100 * out['racket_clear_m']:.0f} cm)")
     elif out["hand_seen_share"] < MIN_SEEN_SHARE:
         why.append(f"the racket hand is in view for only {100 * out['hand_seen_share']:.0f}% of the swing")
-    if hoop_seen < 3:
+    if hoop_seen < 3 and not lost:
         why.append(f"only {hoop_seen} of 4 hoop points in view at contact")
-    if out["frame_margin"] < scene.margin:
+    if out["frame_margin"] < scene.margin and not lost:
         why.append("the player and racket do not fit in the frame")
     if len(marks) < MIN_LANDMARKS:
         why.append(f"only {len(marks)} court landmarks can be clicked (calibration needs {MIN_LANDMARKS})")
@@ -338,7 +441,7 @@ def evaluate(scene: Scene, swing: Swing, position: np.ndarray, portrait: bool, z
         why.append(f"a straight drive or its rebound passes {out['clearance_m']:.1f} m away")
     if out["crossing_deg"] < MIN_CROSSING_DEG:
         why.append(f"its view is too like the phone's (the sight lines cross at {out['crossing_deg']:.0f} degrees)")
-    if not np.isfinite(out["score"]):
+    if not np.isfinite(out["score"]) and not lost:
         why.append("the racket or the ball cannot be solved from here")
     out["eligible"], out["why_not"] = not why, why
     return out
@@ -352,18 +455,29 @@ def survey(scene: Scene, heights: tuple[float, ...] = HEIGHTS_M,
            spots: list[tuple[str, np.ndarray]] | None = None) -> list[dict[str, object]]:
     """Evaluate every candidate position in both orientations and rank them: usable ones first, then by safety
     margin, the largest first. spots replaces the grid (used by the tests to keep them fast)."""
+    return survey_and_check(scene, heights, spots)[0]
+
+
+def survey_and_check(scene: Scene, heights: tuple[float, ...] = HEIGHTS_M,
+                     spots: list[tuple[str, np.ndarray]] | None = None,
+                     extra: list[tuple[str, np.ndarray]] | None = None
+                     ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """survey, plus the same evaluation for extra positions the user names (kept out of the ranking)."""
     swing = scene.swing()
     cam_a = scene.camera_a()
     filmed_a = film(swing, cam_a, Clock(), scene.setup, None)
     paths = drive_paths(scene)
+    mishits = mishit_paths(scene)
     moved = moved_swings(scene)
     cal_a = design_cov(cam_a, landmark_array(visible_landmarks(cam_a, min_line_px=scene.min_line_px))[1],
                        scene.click_sd_px, SIDECAR_PRIOR, scene.tape_sd_m)
-    rows = []
-    for zone, pos in (candidates(heights) if spots is None else spots):
-        both = [evaluate(scene, swing, pos, portrait, zone, filmed_a, paths, cal_a, moved) for portrait in (False, True)]
-        rows.append(min(both, key=_rank))
-    return sorted(rows, key=_rank)
+
+    def best_way(zone: str, pos: np.ndarray) -> dict[str, object]:
+        return min((evaluate(scene, swing, pos, portrait, zone, filmed_a, paths, cal_a, moved, mishits)
+                    for portrait in (False, True)), key=_rank)
+
+    rows = [best_way(zone, pos) for zone, pos in (candidates(heights) if spots is None else spots)]
+    return sorted(rows, key=_rank), [best_way(zone, pos) for zone, pos in (extra or [])]
 
 
 def with_shutter(scene: Scene, shutter_b: float | None = None, fps_b: float | None = None) -> Scene:
