@@ -248,7 +248,7 @@ A held-out row counts for the gate only when all three hold. `store.unseen_real`
 
 - **3 Dec 2026, before any counted data.** aryan approved them at 05:25 London time (`DECISIONS.md`).
 - Counted data starts with Sat 5 Dec's data session. The model and C4 count sessions dated 2026-12-05 or later. C6 counts from when the wall point is switched on. C1 counts the trial session on Wed 9 Dec.
-- The pilot on Thu 3 Dec is not counted.
+- The pilot on Fri 4 Dec (moved from Thu 3 Dec, because the courts were busy) is not counted. Its session is dated 2026-12-04, before counted data starts.
 - Later on 3 Dec 2026, still before any counted data, two of the RULES coach's rules were changed: the low end of a predicted gain, and the order of two changes with the same predicted gain ("Two RULES rules changed on 3 Dec", `DECISIONS.md`).
 
 ## What the code does not check
