@@ -13,6 +13,7 @@ import { MockChip, ScriptLink } from "./bits";
 import { C1Section } from "./c1-section";
 import { CLAIM_CARDS, COVERED, OTHER_CARDS, type CardSpec } from "./cards";
 import { ClaimCard } from "./claim-card";
+import { EyesSection } from "./eyes-section";
 import { loadClaimsDoc, loadResults, repoHas } from "./load";
 import { PhysicsCheckSection } from "./physics-check-section";
 import { CLAIMS_PATH, RESULTS_PATH, type Results } from "./results";
@@ -106,6 +107,7 @@ function Loaded({ results, doc, mock }: { results: Results; doc: (id: string) =>
   return (
     <>
       <C1Section slot={results.c1} doc={doc("C1")} mock={mock} linked={repoHas} />
+      <EyesSection slot={results.entries.get("eyes_vs_instruments")} c1={results.c1} doc={doc("C1")} mock={mock} linked={repoHas} />
 
       <section aria-labelledby="claims-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
