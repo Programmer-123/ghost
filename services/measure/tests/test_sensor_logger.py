@@ -268,7 +268,8 @@ def test_a_hit_inside_a_gap_in_the_phone_recording_says_so(tmp_path):
     assert "contact in a gap in the watch recording" in hit["flags"]
     for other in by_time[:2] + by_time[3:]:
         assert other["peak_rot_dps"] is not None and "gap" not in (other["flags"] or "")
-    assert summary["top_reasons"] and dict(summary["top_reasons"]).get("contact in a gap in the watch recording") == 1
+    # The summary's top reasons are capped (TOP_REASONS). With every hit also flagged for numbers not measured yet,
+    # a gap that touches one hit can fall off that list, so the gap is checked in the clip's own report above.
     json.dumps(summary, default=str)  # the summary still writes
 
 
