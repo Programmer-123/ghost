@@ -47,7 +47,10 @@ What it measures so far:
   --no-pose, keeps the "body not measured yet" flag.
 
 Still to come, each leaving its columns empty with a "not measured yet" flag until then: the contact
-spot on the floor (contact_x_m, contact_z_m), and the wall point with miss distance and launch angles.
+spot on the floor (contact_x_m, contact_z_m), and the launch angles. The wall point with its uncertainty and
+miss distance comes from a hand click (measure/fixes.py) or, only when session.yaml says wall_points: auto or
+--wall-points auto is given, from the video at the wall sound (measure/wall_point.py, after the hand fixes,
+which always win). It is off by default until it has been checked on the pilot footage.
 
 --only checks some clips and prints their rows without writing anything (unless --out is given),
 so a quick look never replaces the session's table with part of it.
@@ -78,6 +81,7 @@ from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
 from measure.timing import travel_s
+from measure.wall_point import WallPointError, add_wall_points, mode_for, summary_line
 from measure.watch import Track, WatchError, Zero, roll_zero, watch_numbers, watch_track
 
 TABLE_COLUMNS = HIT_TABLE_COLUMNS + EXTRA_COLUMNS
@@ -220,10 +224,12 @@ def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: Fram
 def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict] | None = None,
                  media_fn: Callable[[Path], dict] | None = None,
                  sync_fn: Callable[..., dict] | None = None, pose: bool = True,
-                 pose_fn: PoseFn | None = None, skeletons: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                 pose_fn: PoseFn | None = None, wall_points: str = "off",
+                 skeletons: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, report) for one clip. A clip that can't be measured gives no rows and says why in its report.
-    pose=False skips the body numbers; pose_fn stands in for measure.body.pose_clip (tests). skeletons: also pose
-    each hit's follow-through and leave its pose on the row for its skeleton file (finish_rows, build_session)."""
+    pose=False skips the body numbers; pose_fn stands in for measure.body.pose_clip (tests). wall_points="auto"
+    finds each hit's ball on the front wall in the video (measure/wall_point.py). skeletons: also pose each hit's
+    follow-through and leave its pose on the row for its skeleton file (finish_rows, build_session)."""
     from acoustic.audio import SlowedAudioError
     from reference.hands import geometry_for
 
@@ -273,6 +279,8 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
     rows = sound_rows(session, take, sound, frames, geo)
     if (fixed := apply_fixes(rows, session, take, frames, geo, sound)) is not None:  # /ghost/fix's hand clicks
         report["hand_fixes"] = fixed
+    if wall_points == "auto":  # after the hand fixes, which always win (measure/wall_point.py)
+        report["wall_points"] = add_wall_points(rows, session, take, frames, geo, sound)
     for row in rows:
         row["_start_utc_s"] = start
         if track is None:
@@ -412,7 +420,7 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
                   media_fn: Callable[[Path], dict] | None = None,
                   sync_fn: Callable[..., dict] | None = None,
                   syncs: dict[str, dict[str, Any] | None] | None = None, pose: bool = True,
-                  pose_fn: PoseFn | None = None,
+                  pose_fn: PoseFn | None = None, wall_points: str | None = None,
                   progress: Callable[[str], None] | None = None,
                   swings: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, summary) for the session folder; nothing is written. Given a dict as `syncs`, it also
@@ -420,8 +428,12 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     Given a dict as `swings` (and pose), it poses each hit's follow-through too and collects its skeleton file
     record by hit_id for hit_files.write_swings; summary["skeletons"] counts them and says why any posed hit
     has none. progress, when given, gets one line as each clip is done (main prints them, so a long build with
-    pose never looks stuck)."""
+    pose never looks stuck). wall_points: "auto" or "off" overrides session.yaml's wall_points (default off)."""
     session = load_session(folder)
+    try:
+        wall_mode, wall_basis = mode_for(session.raw, wall_points)
+    except WallPointError as exc:
+        raise SessionError(str(exc)) from exc
     takes = session.takes
     if only:
         wanted = {Path(o).name.lower() for o in only} | {Path(o).stem.lower() for o in only}
@@ -433,7 +445,7 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     for k, take in enumerate(takes, 1):
         started = time.monotonic()
         r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn, pose=pose,
-                              pose_fn=pose_fn, skeletons=swings is not None)
+                              pose_fn=pose_fn, wall_points=wall_mode, skeletons=swings is not None)
         if progress is not None:
             progress(f"[{k}/{len(takes)}] {take.clip.name}: {len(r)} hits, {time.monotonic() - started:.1f} s"
                      + (" (not measured: see the summary)" if rep.get("problem") else ""))
@@ -446,6 +458,7 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     posed: dict[str, tuple[dict[str, Any], dict[str, Any]]] | None = None if swings is None else {}
     rows = finish_rows(session, rows, w_end, posed)
     summary = summarise(session, rows, reports, w_basis)
+    summary["wall_points"] = {"mode": wall_mode, "basis": wall_basis}
     if swings is not None and posed is not None:
         summary["skeletons"] = skeleton_records(session, posed, swings)
     return rows, summary
@@ -590,6 +603,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
                       else f", body {body['measured']}/{body['hits']} ({body['posed_frames']} frames posed)")
         if rep.get("hand_fixes"):
             extra += f", {rep['hand_fixes']['applied']} hand fix(es) from fixes.jsonl"
+        if rep.get("wall_points"):
+            extra += summary_line(rep["wall_points"])
         fps = f"{rep['fps_real']:.1f} fps" if rep.get("fps_real") else "no frames"
         lines.append(f"  {rep['clip']}: block {rep['block']}, {rep['hits']} hits, {fps}, "
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
@@ -618,12 +633,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", nargs="+", metavar="CLIP", help="only these clips; prints without writing unless --out is given")
     ap.add_argument("--rows", type=int, default=10, help="rows to print (default 10)")
     ap.add_argument("--no-pose", action="store_true", help="skip the body numbers (no pose model run)")
+    ap.add_argument("--wall-points", choices=("auto", "off"),
+                    help="find each hit's ball on the front wall in the video (default: session.yaml's wall_points, "
+                         "else off; measure/wall_point.py)")
     args = ap.parse_args(argv)
     syncs: dict[str, dict[str, Any] | None] = {}
     writing = not (args.only and not args.out)
     swings: dict[str, dict[str, Any]] | None = {} if writing and not args.no_pose else None
     try:
         rows, summary = build_session(args.session, only=args.only, syncs=syncs, pose=not args.no_pose,
+                                      wall_points=args.wall_points,
                                       progress=lambda line: print(line, file=sys.stderr, flush=True), swings=swings)
     except SessionError as exc:
         print(f"measure.build: {exc}", file=sys.stderr)
