@@ -170,8 +170,8 @@ Claim C6 is "It works every time". `scripts/reliability_count.py` counts it. The
 - A clip with no count anywhere is **not complete for C6** (reason: hits played not given).
 - **C6's headline** is how many of the last 40 consecutive real session clips were complete within 60 s of the phone stopping the recording (the sidecar's clock against the laptop's). The target is 36 of 40, failures included. Plain "complete" (at any time) is reported beside it.
 - The wall numbers include the wall point (`wall_x_m`, `wall_y_m`). The wall point is OFF until aryan checks it on pilot footage and sets `wall_points: auto` in session.yaml. Until he switches it on, no clip can be complete, and the reply says so in plain words.
-- **PUT /capture answers 422 for every clip until `wall_points: auto` is switched on.** The phone shows "The Mac answered 422". The clip is still saved and measured, and the reply gives the reason: the wall point is off for this session.
-- **The phone never sends `played`.** For C6 the counts go in session.yaml's `played:`, for example `played: {B01: 12}`, before or after the upload.
+- **PUT /capture answers 422 for every clip until `wall_points: auto` is switched on.** The phone's Upload to Mac button shows "The Mac answered 422", and with "Send to Mac after Stop" the phone shows the clip as measured but not complete, with the reason. Either way the clip is still saved and measured, and the reply gives the reason: the wall point is off for this session.
+- **The phone asks for the count after Stop.** With "Send to Mac after Stop" on (GhostCapture, 3 Dec 2026), the phone asks how many hits were played and sends that count as the upload's `played`, which comes first, as above. "Send without a count" and the Upload to Mac button send none; then for C6 the count goes in session.yaml's `played:`, for example `played: {B01: 12}`, before or after the upload.
 - **C6 counting starts only once the wall point is switched on after the pilot check.** Clips sent before that are not among the 40. The code does not find that day by itself, so the count is run with `--since` set to it:
 
   ```
