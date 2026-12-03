@@ -297,14 +297,36 @@ def test_the_upload_limit_matches_the_service(rc):
 # ---- claim C6 from the reliability log -------------------------------------------------------------------
 
 def logline(clip, *, stage=None, reason=None, app="GhostCapture", mock=False, session="2026-12-05-data1",
-            since=30.0, seconds=25.0, authenticated=True):
-    """A line made by the service's own writer (services/pipeline/reliability.py), so the format is shared."""
+            since=30.0, seconds=25.0, authenticated=True, hits=None, played=5, played_source="upload",
+            numbers_complete=None, block=None):
+    """A line made by the service's own writer (services/pipeline/reliability.py), so the format is shared.
+    By default 5 hits were played (sent with the upload), and a complete clip gave 5 rows."""
     from pipeline import reliability
 
-    return reliability.line(clip=clip, session=session, stage_failed=stage, reason=reason, hits=0 if stage else 5,
-                            body_measured=0 if stage else 5, seconds=seconds, since_stop_s=since,
+    hits = (0 if stage else 5) if hits is None else hits
+    return reliability.line(clip=clip, session=session, stage_failed=stage, reason=reason, hits=hits,
+                            body_measured=hits, seconds=seconds, since_stop_s=since,
                             stages={"upload": 0.1, "sound": 0.5, "pose": 20.0}, sidecar_app=app, mock=mock,
-                            authenticated=authenticated)
+                            authenticated=authenticated, block=block, played=played,
+                            played_source=played_source if played is not None else None,
+                            rows_match_played=None if played is None else hits == played,
+                            numbers_complete=numbers_complete)
+
+
+def old_line(clip, **kw):
+    """A ghost-reliability/1 line, as the service wrote it before the complete-clip rule."""
+    line = logline(clip, **kw)
+    for key in ("block", "numbers_complete", "played", "played_source", "played_checked", "rows_match_played",
+                "coverage"):
+        line.pop(key)
+    line["schema"] = "ghost-reliability/1"
+    return line
+
+
+def session_yaml(root, text, session="2026-12-05-data1"):
+    (root / session).mkdir(parents=True, exist_ok=True)
+    (root / session / "session.yaml").write_text("hand: right\n" + text)
+    return root
 
 
 def write_log(path, lines, junk=0):
@@ -333,7 +355,9 @@ def test_c6_counts_each_real_clip_once_by_its_first_try_failures_included(rc, tm
     c6 = json.loads(results.read_text())["c6"]
     assert json.loads(results.read_text())["c1"] == {"claim": "C1"}  # other claims kept
     assert c6["clips"] == 5 and c6["complete"] == 2 and c6["complete_within_60_s"] == 1
-    assert c6["result"].startswith("2 of 5 so far (1 within 60 s") and "needs 40" in c6["result"]
+    assert c6["complete_after_60_s"] == 1
+    assert c6["result"].startswith("1 of 5 so far complete within 60 s (2 complete at any time)")
+    assert "needs 40" in c6["result"]
     assert "1 log line(s) could not be read" in c6["result"] and c6["met"] is None
     assert c6["failed_by_stage"] == {"sidecar": 1, "sound": 1, "pose": 1}  # in stage order
     assert ["pose: pose found no body at 1 of 5 contacts", 1] in c6["reasons"]
@@ -343,7 +367,7 @@ def test_c6_counts_each_real_clip_once_by_its_first_try_failures_included(rc, tm
     assert c6["not_counted"]["MOCK data"] == 1 and sum(c6["not_counted"].values()) >= 4
     assert c6["seconds_on_laptop"] == {"n": 2, "median": 25.0, "max": 25.0}
     assert c6["stage_seconds_median"]["pose"] == 20.0
-    assert "C6: 2 of 5 so far" in capsys.readouterr().out
+    assert "C6: 1 of 5 so far complete within 60 s" in capsys.readouterr().out
 
 
 def test_c6_is_the_last_40_and_says_whether_the_target_was_met(rc, tmp_path):
@@ -355,8 +379,117 @@ def test_c6_is_the_last_40_and_says_whether_the_target_was_met(rc, tmp_path):
     c6 = json.loads(results.read_text())["c6"]
     assert c6["clips"] == 40 and c6["complete"] == 36 and c6["met"] is True  # the first 4 fell out of the window
     assert c6["first"]["clip"] == "GC_05.mov" and c6["last"]["clip"] == "GC_44.mov"
-    assert c6["result"] == "36 of 40 consecutive clips gave a complete result (36 within 60 s of stopping the recording)"
-    assert c6["failed_by_stage"] == {"watch": 4}
+    assert c6["result"] == "36 of 40 consecutive clips complete within 60 s (36 complete at any time)"
+    assert c6["failed_by_stage"] == {"watch": 4} and c6["complete_within_60_s"] == 36
+    assert c6["target"].startswith("36 of 40 consecutive clips or better complete within 60 s")
+    assert "18 of 43" in c6["target"]
+
+
+def test_the_headline_is_complete_within_60_s_and_met_needs_36_of_them(rc, tmp_path):
+    lines = [logline(f"GC_{i:02d}.mov") for i in range(34)]  # complete within 60 s
+    lines += [logline(f"GC_{i:02d}.mov", since=75.0) for i in range(34, 36)]  # complete, but late
+    lines += [logline("GC_36.mov", since=None)]  # complete, but no sidecar clock: not shown within 60 s
+    lines += [logline(f"GC_{i:02d}.mov", stage="wall", reason="wall point off for this session: switch on "
+                      "wall_points: auto in session.yaml after the pilot check; 5 of 5 hits have no wall point")
+              for i in range(37, 40)]
+    results = tmp_path / "results.json"
+    assert rc.main(["--log", str(write_log(tmp_path / "log.jsonl", lines)), "--results", str(results),
+                    "--sessions", str(tmp_path / "no-sessions")]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["clips"] == 40 and c6["complete"] == 37 and c6["complete_within_60_s"] == 34
+    assert c6["met"] is False and c6["complete_after_60_s"] == 3
+    assert c6["result"] == "34 of 40 consecutive clips complete within 60 s (37 complete at any time)"
+    assert c6["reasons"] == [["wall: wall point off for this session", 3]]
+    assert c6["played_from"] == {"upload": 40} and c6["log_schema"] == "ghost-reliability/2"
+    assert c6["measured_at"] == lines[-1]["at_utc"]
+
+
+def test_no_hits_played_is_not_complete_until_session_yaml_gives_it(rc, tmp_path, capsys):
+    sessions = session_yaml(tmp_path / "sessions", "feed: tap\n")
+    log = write_log(tmp_path / "log.jsonl", [logline("GC_20261205T101500Z_B01.mov", played=None, block="B01"),
+                                              logline("GC_20261205T103000Z_B02.mov", played=None, block="B02")])
+    results = tmp_path / "results.json"
+    args = ["--log", str(log), "--results", str(results), "--sessions", str(sessions)]
+    assert rc.main(args) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["complete"] == 0 and c6["failed_by_stage"] == {"hits": 2}
+    assert c6["reasons"] == [["hits: hits played not given", 2]] and c6["played_from"] == {"not given": 2}
+    assert c6["failed_clips"][0]["reason"] == "hits played not given: no played: entry for it in session.yaml"
+    assert "2 clip(s) passed every other check but have no hits played" in capsys.readouterr().out
+    # The count is added to session.yaml after the upload: the next count reads it.
+    session_yaml(sessions, "feed: tap\nplayed:\n  B01: 5\n  GC_20261205T103000Z_B02: 6\n")
+    assert rc.main(args) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["complete"] == 1 and c6["complete_within_60_s"] == 1 and c6["played_from"] == {"session.yaml": 2}
+    assert c6["reasons"] == [["hits: hit count does not match hits played", 1]]
+    assert c6["failed_clips"][0]["reason"] == "hit count does not match hits played: 5 rows, 6 played (session.yaml)"
+    # No session.yaml for the session at all: still not given.
+    assert rc.main(["--log", str(log), "--results", str(results), "--sessions", str(tmp_path / "elsewhere")]) == 0
+    assert json.loads(results.read_text())["c6"]["reasons"] == [["hits: hits played not given", 2]]
+
+
+def test_a_count_read_from_session_yaml_at_upload_is_read_again_when_counting(rc, tmp_path):
+    from pipeline import capture_route
+
+    reason = capture_route.judge({"body": {"hits": 5, "measured": 5}}, 5, False, played=4)[1]
+    assert reason.split(":", 1)[0] == rc.MISMATCH
+    wrong = logline("GC_20261205T101500Z_B01.mov", stage="hits", reason=reason, hits=5, played=4,
+                    played_source="session.yaml", numbers_complete=True, block="B01")
+    right = logline("GC_20261205T103000Z_B02.mov", played=5, played_source="session.yaml", block="B02")
+    log = write_log(tmp_path / "log.jsonl", [wrong, right])
+    results = tmp_path / "results.json"
+    sessions = session_yaml(tmp_path / "sessions", "played:\n  B01: 5\n  B02: 5\n")  # corrected after the upload
+    assert rc.main(["--log", str(log), "--results", str(results), "--sessions", str(sessions)]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["complete"] == 2 and c6["failed_by_stage"] == {}
+    # Without session.yaml here, each line's own copy from upload time is used.
+    assert rc.main(["--log", str(log), "--results", str(results), "--sessions", str(tmp_path / "none")]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["complete"] == 1 and c6["played_from"] == {"session.yaml at upload": 2}
+    assert c6["reasons"] == [["hits: hit count does not match hits played", 1]]
+    # A count sent with the upload is the person's word for that clip: session.yaml doesn't change it.
+    sent = logline("GC_20261205T104500Z_B03.mov", stage="hits", reason=reason, hits=5, played=4,
+                   numbers_complete=True, block="B03")
+    session_yaml(sessions, "played:\n  B03: 5\n")
+    assert rc.main(["--log", str(write_log(tmp_path / "log2.jsonl", [sent])), "--results", str(results),
+                    "--sessions", str(sessions)]) == 0
+    assert json.loads(results.read_text())["c6"]["complete"] == 0
+
+
+def test_old_lines_are_left_out_and_a_later_try_of_their_clip_stays_a_later_try(rc, tmp_path):
+    log = write_log(tmp_path / "log.jsonl", [
+        old_line("GC_1_B01.mov", stage="pose", reason="pose found no body at 1 of 5 contacts"),
+        logline("GC_1_B01.mov"),  # sent again after the change: never turns the old failure into a success
+        old_line("GC_2_B02.mov"),
+        logline("GC_3_B03.mov"),
+        logline("GC_3_B03.mov", stage="upload", reason="this clip is already here, so it was not measured again",
+                app=None),  # a retry of a counted clip: counted once
+    ])
+    results = tmp_path / "results.json"
+    assert rc.main(["--log", str(log), "--results", str(results), "--sessions", str(tmp_path)]) == 0
+    c6 = json.loads(results.read_text())["c6"]
+    assert c6["clips"] == 1 and c6["complete"] == 1 and c6["first"]["clip"] == "GC_3_B03.mov"
+    assert c6["not_counted"] == {rc.OLD_LINE: 2} and c6["retries_left_out"] == 2
+    assert rc.OLD_LINE.startswith("written before the complete-clip rule of 3 Dec 2026 (ghost-reliability/1)")
+    only_old = write_log(tmp_path / "old.jsonl", [old_line("GC_9_B09.mov")])
+    assert rc.main(["--log", str(only_old), "--results", str(tmp_path / "r2.json")]) == 2  # nothing to count
+
+
+def test_the_results_table_reads_the_c6_entry(rc, tmp_path):
+    spec = importlib.util.spec_from_file_location("results_table", SCRIPT.parent / "results_table.py")
+    rt = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = rt
+    try:
+        spec.loader.exec_module(rt)
+    finally:
+        del sys.modules[spec.name]
+    line = logline("GC_1_B01.mov")
+    line["at_utc"] = "2026-12-05T10:20:00.000+00:00"
+    entry = rc.c6_entry([line], 0, "log", sessions=tmp_path)
+    [row] = rt.rows({"c6": entry}, [("C6", "It works every time")])
+    assert row.result == "1 of 1 so far complete within 60 s (1 complete at any time); the claim needs 40 " \
+                         "consecutive clips"
+    assert (row.label, row.measured) == ("MEASURED", "2026-12-05")
 
 
 def test_no_real_clip_writes_nothing(rc, tmp_path, capsys):
@@ -387,7 +520,12 @@ def test_dry_run_and_since(rc, tmp_path, capsys):
 def test_c6_shares_the_services_names_and_defaults_to_the_repo(rc):
     from pipeline import capture_route, reliability
 
+    from coach.hits import RAW_SESSIONS
+
     assert rc.LOG_SCHEMA == reliability.SCHEMA and rc.STAGE_ORDER == reliability.STAGES
+    from measure.coverage import MAX_PLAYED
+
+    assert rc.SESSIONS == RAW_SESSIONS and rc.MAX_PLAYED == MAX_PLAYED
     assert rc.TARGET_S == capture_route.TARGET_S
     assert rc.LOG == rc.REPO / "data" / "processed" / "reliability.jsonl" == reliability.DEFAULT_LOG
     assert rc.RESULTS == rc.REPO / "docs" / "showcase" / "results.json"

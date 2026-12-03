@@ -41,11 +41,14 @@ How each entry is read, the way its writer means it:
   declines.declined_when_nothing_backed of declines.nothing_backed when anything was not backed. Only turns on the
   real API and a real hit table count, so it is MEASURED. The date is scored_at. c5.vision
   (python -m coach.watch_both tally) is a separate result and is not shown.
-- C2, C4 and C6 have no writer yet (measure.build and the pilot report, Prompt 10's scripts/model_report.py,
-  Prompt 11's scripts/reliability_count.py), and so does any claim this script doesn't know. Their entry is read
-  through the keys every writer above uses: "result" (shown as written), "label" (or MOCK when "mock" is true;
-  "not stated" otherwise) and the first time stamp among scored_at, written_at, measured_at, date and *_scored_at
-  (else the date at the start of "session"). Give such a claim a reading of its own here when its writer lands.
+- C6 (scripts/reliability_count.py) is read through the keys below: its "result" leads with the headline, "N of
+  40 consecutive clips complete within 60 s (M complete at any time)", its label is MEASURED, and its date is
+  measured_at, when the last counted clip was sent.
+- C2 and C4 have no writer yet (measure.build and the pilot report, Prompt 10's scripts/model_report.py), and
+  so does any claim this script doesn't know. Their entry is read through the keys every writer above uses:
+  "result" (shown as written), "label" (or MOCK when "mock" is true; "not stated" otherwise) and the first time
+  stamp among scored_at, written_at, measured_at, date and *_scored_at (else the date at the start of
+  "session"). Give such a claim a reading of its own here when its writer lands.
 
 A row with no entry, or whose "result" starts with "not measured yet", says "not measured yet" (with the writer's
 progress note when it gives one) and has "—" for its label and date.
