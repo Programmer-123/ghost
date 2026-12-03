@@ -382,6 +382,7 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
     empty = {c: sum(row[c] is None for row in rows) for c in HIT_TABLE_COLUMNS}
     return {
         "session": session.name,
+        "warnings": [session.name_warning] if session.name_warning else [],  # an old name (measure/session_name.py)
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "label": "MOCK" if any(r.get("mock") for r in reports) else "MEASURED",
         "clips": len(reports),
@@ -542,6 +543,7 @@ def watch_line(rep: dict[str, Any]) -> str:
 def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: int = 10) -> str:
     lines = [f"Session {summary['session']}: {summary['hits']} hits in {summary['clips']} clips, "
              f"{summary['clean']} clean."]
+    lines += [f"WARNING: {w}" for w in summary.get("warnings") or []]
     for rep in summary["recordings"]:
         extra = f" PROBLEM: {rep['problem']}" if rep.get("problem") else ""
         body = rep.get("body")

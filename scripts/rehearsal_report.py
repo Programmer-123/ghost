@@ -18,6 +18,8 @@ records the whole time, and every phone recording starts and ends with 3 claps:
 session.yaml's `recordings:` says which clip is which. --init guesses it (the stock clips in
 time order are 1 to 3, a GhostCapture clip is 4) and writes the hand, the phone's height and
 its distance behind you as guesses to check; until `confirmed: true` the report says so.
+--init writes only into a folder named by the rule in services/measure/session_name.py (such as
+2026-12-07-pilot-home); the report still reads an older folder, such as 2026-12-02-home.
 
 It writes docs/showcase/rehearsal-report.md with one plot per answer in
 docs/showcase/img/rehearsal-*.png, every number in
@@ -250,6 +252,12 @@ def init_session(folder: Path) -> Path:
     path = folder / "session.yaml"
     if path.exists():
         raise FileExistsError(f"{path} already exists; edit it instead")
+    from measure.session_name import SessionNameError, parse  # a new session is named by the rule
+
+    try:
+        parse(folder.resolve().name)
+    except SessionNameError as exc:
+        raise ValueError(f"{exc} (rename the folder, then run --init again)") from None
     clips, _ = find_inputs(folder)
     if not clips:
         raise NothingToReport(f"no clips in {folder / 'phone'}: copy the recordings there first")

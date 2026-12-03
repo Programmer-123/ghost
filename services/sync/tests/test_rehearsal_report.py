@@ -67,20 +67,21 @@ def test_a_bad_session_yaml_fails_when_read(tmp_path, text):
 
 
 def test_init_writes_the_template_once_and_it_reads_back(tmp_path):
-    phone = tmp_path / "phone"
-    phone.mkdir()
+    folder = tmp_path / "2026-12-02-pilot-home"  # a new session.yaml needs a name by measure/session_name.py's rule
+    phone = folder / "phone"
+    phone.mkdir(parents=True)
     for name in ("IMG_0002.MOV", "IMG_0001.MOV", "IMG_0003.MOV", "GC_20261202T190500Z_B01.mov", "notes.txt"):
         (phone / name).write_bytes(b"")
     (phone / "GC_20261202T190500Z_B01.json").write_text("{}")
-    path = rr.init_session(tmp_path)
+    path = rr.init_session(folder)
     text = path.read_text(encoding="utf-8")
     for needle in ("feed: none", "confirmed: false", "hand: right", "behind_m: 3.5", "CHECK"):
         assert needle in text, needle
-    s = rr.load_session(tmp_path)
+    s = rr.load_session(folder)
     # No clock times in empty files, so the stock clips go in name order; the GhostCapture clip is 4.
     assert s["recordings"] == {1: "IMG_0001.MOV", 2: "IMG_0002.MOV", 3: "IMG_0003.MOV", 4: "GC_20261202T190500Z_B01.mov"}
     with pytest.raises(FileExistsError):
-        rr.init_session(tmp_path)
+        rr.init_session(folder)
     assert path.read_text(encoding="utf-8") == text
 
 

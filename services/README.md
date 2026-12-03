@@ -139,7 +139,7 @@ fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`,
 - `swings/<hit_id>.json` (`swing_record` and `write_swing`), read by `coach/own_swing.py` and the web app. It is a Swing as in `lib/ghost/types.ts`: 0.6 s before contact to 0.4 s after, metres, hip-centred and y up like the pipeline's own swings (MediaPipe's world is y down, so its x and y change sign, and `metadata.coordinateSystem` is `"hip-centred-y-up-metres"`), a lost joint written as `[0, 0, 0]`. Each frame has `clipFrame`, its frame number in the clip, and `px`, the 33 joints in the clip's pixels (null where one wasn't found) when the pixel landmarks are given; `reference/contact_sheet.py` draws its video panels from those two. Frame times are on the phone's audio clock (`frame_times_on_audio_clock(sidecar, video_minus_audio_s)`, from the phone's own frame time stamps), and `contactFrame` is the frame nearest the hit's `t_contact_s`.
 
 ```
-python -m measure.hit_files check 2026-12-05-sat
+python -m measure.hit_files check 2026-12-05-data1
 ```
 
 reads every file back the way the coach does (through `vision_check.load_overlay` and `own_swing.align` when there is a `hits.parquet`), checks each skeleton's contact against `t_contact_s`, and lists hits with no file. It exits 1 when a file has a problem.

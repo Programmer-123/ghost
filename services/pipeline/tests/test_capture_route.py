@@ -27,7 +27,7 @@ from pipeline.capture_route import judge, since_stop_s
 
 TOKEN = "test-token"
 STEM = "GC_20261205T101500Z_B01"
-SESSION = "2026-12-05-synth"
+SESSION = "2026-12-05-data-synth"  # named by measure/session_name.py's rule, or it is never picked
 SESSION_YAML = """\
 hand: right
 phone: {from_front_wall_m: 9.5, from_forehand_wall_m: 3.2, height_m: 1.3, spot: A}
@@ -257,19 +257,43 @@ def test_a_sidecar_sent_again_is_fine_but_a_different_or_broken_one_is_refused(e
 
 def test_the_newest_session_unless_one_is_named(env, tmp_path):
     raw = env["folder"].parent
-    older = raw / "2026-12-04-home"
+    older = raw / "2026-12-04-pilot-home"
     (older / "phone").mkdir(parents=True)
     (older / "session.yaml").write_text(SESSION_YAML)
-    (raw / "2026-12-06-no-yaml").mkdir()  # no session.yaml: never picked
+    (raw / "2026-12-06-data2").mkdir()  # no session.yaml: never picked
     data = json.dumps(sidecar(env["duration"])).encode()
     assert put(env, f"{STEM}.json", data).json()["session"] == SESSION
-    assert put(env, f"{STEM}.json", data, session="2026-12-04-home").json()["session"] == "2026-12-04-home"
+    assert put(env, f"{STEM}.json", data, session=older.name).json()["session"] == "2026-12-04-pilot-home"
     assert (older / "phone" / f"{STEM}.json").is_file()
-    assert put(env, f"{STEM}.json", data, session="2026-12-09-missing").status_code == 404
+    assert put(env, f"{STEM}.json", data, session="2026-12-09-trial").status_code == 404
     assert put(env, f"{STEM}.json", data, session="../x").status_code == 422
     shutil.rmtree(raw)
     r = put(env, f"{STEM}.json", data)
     assert r.status_code == 409 and r.json()["stage_failed"] == "session"
+
+
+def test_a_session_named_against_the_rule_is_refused_and_never_picked(env, monkeypatch):
+    """measure/session_name.py: a named session must be <date>-<role>; the newest is picked among those only."""
+    raw = env["folder"].parent
+    for name in ("2026-12-07-home", "mock-synthetic"):  # both sort after SESSION, and both have a session.yaml
+        (raw / name / "phone").mkdir(parents=True)
+        (raw / name / "session.yaml").write_text(SESSION_YAML)
+    data = json.dumps(sidecar(env["duration"])).encode()
+    assert put(env, f"{STEM}.json", data).json()["session"] == SESSION
+    r = put(env, f"{STEM}.json", data, session="2026-12-07-home")
+    assert r.status_code == 422 and r.json()["stage_failed"] == "session"
+    assert "Name it 2026-12-07-data1: the date, then pilot, data or trial" in r.json()["detail"]
+    monkeypatch.setenv("GHOST_CAPTURE_SESSION", "2026-12-07-Data1")  # the laptop's setting is checked the same way
+    r = put(env, f"{STEM}.json", data)
+    assert r.status_code == 422 and "in small letters" in r.json()["detail"]
+    assert not list((raw / "2026-12-07-home" / "phone").iterdir())
+    lines = log_lines(env)
+    assert [l["stage_failed"] for l in lines] == ["session", "session"]
+    assert lines[0]["session"] is None and lines[0]["reason"].startswith("the session name '2026-12-07-home'")
+    shutil.rmtree(raw / SESSION)
+    monkeypatch.delenv("GHOST_CAPTURE_SESSION")
+    r = put(env, f"{STEM}.json", data)  # only badly named folders left
+    assert r.status_code == 409 and "named like 2026-12-05-data1" in r.json()["detail"]
 
 
 def test_the_server_has_the_route():
