@@ -14,6 +14,7 @@ import { C1Section } from "./c1-section";
 import { CLAIM_CARDS, COVERED, OTHER_CARDS, type CardSpec } from "./cards";
 import { ClaimCard } from "./claim-card";
 import { loadClaimsDoc, loadResults, repoHas } from "./load";
+import { ModelCardSection } from "./model-card-section";
 import { CLAIMS_PATH, RESULTS_PATH, type Results } from "./results";
 
 export const metadata: Metadata = {
@@ -116,6 +117,7 @@ function Loaded({ results, doc, mock }: { results: Results; doc: (id: string) =>
         {/* Columns, not a grid: cards differ a lot in height, so each column packs its own (reading order is C2 down to the vision eval). */}
         <div className="-mb-4 gap-4 md:columns-2 2xl:columns-3">{CLAIM_CARDS.map(card)}</div>
       </section>
+      <ModelCardSection slot={results.entries.get("model_card")} mock={mock} linked={repoHas} />
 
       {others.length > 0 && (
         <section aria-labelledby="others-heading" className="flex flex-col gap-4">

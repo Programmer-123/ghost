@@ -151,6 +151,7 @@ export const COVERED = new Set<string>([
   "c1",
   ...CLAIM_CARDS.flatMap((c) => [c.key, ...c.subs.map((s) => s.key)]),
   ...OTHER_CARDS.map((c) => c.key),
+  "model_card", // has its own section: model-card-section.tsx
 ]);
 
 /** One figure as text, or null when the file doesn't have it (null in the file reads "none yet"). */
