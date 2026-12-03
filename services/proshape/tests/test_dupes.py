@@ -250,3 +250,15 @@ def test_the_eval_runs_on_tiny_files(tmp_path, capsys):
     res2 = dupes.evaluate(marked, labelpage.read_records(labels_file))
     assert res2["already"] == 1 and "WARNING: this swings.json already has 1 marks" in dupes.eval_text(res2)
     assert [r.get("kept_after") for r in res2["rows"]] == [r.get("kept_after") for r in res["rows"]]
+
+
+def test_the_eval_counts_template_swings_in_match_clips():
+    """A match swing in swings.json names its player's part ("m-p1") while its clip summary names the match ("m").
+    The template count keys both by the summary's clip: keyed by the swing's part, it raised KeyError on the Mac's
+    real swings.json."""
+    m1 = _sw("m-p1-s1", 1.0, slot=0, clip="m-p1", floor=[5.0, 8.0], hit=True, hit_score=1.0, accepted=True)
+    match = {"clip": "m", "shots": "mixed",
+             "swings": [m1, _follow("m-p1-s2", m1, floor=[5.2, 8.2], hit=True, hit_score=1.2, accepted=True)]}
+    res = dupes.evaluate([match], [_label("k1", "m", 0, 1.0)])
+    assert res["accepted"] == 2 and res["accepted_flagged"] == 1
+    assert res["rows"][0]["id"] == "m-p1-s1" and res["rows"][0]["kept_after"]
