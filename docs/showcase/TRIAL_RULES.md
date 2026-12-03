@@ -143,6 +143,13 @@ The rules are in `services/coach/trial_score.py` and `CLAIMS.md` (C1). `scripts/
   - A 95% bootstrap interval (10,000 resamples, fixed seed) is reported with it.
 - **Predicted direction:** C1's old target. It has no bar now.
 - **All trials come first.** Results on compliant trials only (the retest swing moved toward the ghost) come second, because they are picked after the result is known.
+- **Eyes against instruments** (added 3 Dec 2026, before any trial; `services/coach/eyes_score.py`): the fault trials scored twice, as a control for "code measures, Claude decides". `scripts/vision_eval.py` writes it as `eyes_vs_instruments` in `results.json`.
+  - The trials are C1's own: the fault trials played, from `trial_score.trial_records`. The instruments are the coach, right on each trial exactly as C1 scores it (`named_fault`), so its count is C1's.
+  - The eyes are Claude in `scripts/vision_eval.py`, shown only the trial's contact sheets. They are right on a fault trial when the answer logged for it is the trial's own condition. "Play normally", a refusal, a cut-off or unreadable reply and a trial with no contact sheet are each a miss.
+  - The bar for both is C1's, `trial_score.bar(n)` at chance 1 in 4: 8 of 16. The eyes pick from five answers, so an even guess is right 1 time in 5 on a fault trial, and a guess that never says "play normally" 1 time in 4, which no blind guess beats. The bar uses 1 in 4, the harder of the two for the eyes. The chance of guessing at least as well is reported at both, with the 95% Wilson interval.
+  - The paired table counts the same trials four ways: both right, only the instruments right, only the eyes right, both wrong. Its p is the exact two-sided McNemar test: a binomial test at 1 in 2 on the trials only one of them got right, and 1 when there are none. Below 0.05 the two differ by more than chance on these trials; otherwise these trials can't tell them apart, which doesn't show they are equal.
+  - It is written only when all 20 trials are finished, every vision answer was logged before the order was read, the order was checked against its commitment the way `scripts/trial_report.py` checks it (`trial_run.check_commitment`, refused on a mismatch), and `c1` in `results.json` holds the same count. It is never written from MOCK or a dry run. So `scripts/trial_report.py` runs first, then `scripts/vision_eval.py`.
+  - The honest reading: if the eyes reach the bar too, Ghost says the eyes alone named the fault.
 
 ### Labels
 
