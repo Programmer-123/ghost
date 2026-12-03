@@ -294,7 +294,7 @@ function Ready({ href, warnings }: { href: string; warnings: string[] }) {
         <Check aria-hidden className="size-5" style={{ color: GHOST_COLOUR }} />
         Your ghost is ready.
       </p>
-      <Link href={href} className={buttonVariants()}>
+      <Link href={href} data-slot="button" data-variant="default" className={buttonVariants()}>
         Open it in Ghost
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Link>
@@ -416,7 +416,7 @@ function Failure({ failure, slowdown }: { failure: ProcessFailure; slowdown: Slo
           </code>
         )}
         {copy.swingList && (
-          <Link href="/ghost" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 w-fit")}>
+          <Link href="/ghost" data-slot="button" data-variant="outline" data-size="sm" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 w-fit")}>
             <ListVideo data-icon="inline-start" aria-hidden />
             Open the swing list
           </Link>

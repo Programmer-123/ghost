@@ -2,14 +2,23 @@
 // PREDICTED ball paths. Court coordinates (metres): x across 0..6.40, y up, z back from the
 // front wall 0..9.75. Ball paths arrive in these coordinates already (services/physics/ball.py).
 // Imperative on purpose: the React component owns playback and calls setPoses() every frame.
+//
+// The look is motion capture drawn in light (the "Afterimage" look, components/ghost/ghost.css):
+// fine lines of one weight near or far, small hollow markers at the joints, the hitting wrist's
+// path as a trajectory with a few strobe poses of the arm behind it. Display only: every point is
+// a joint from the swing file, drawn where it is.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import type { Vec3 } from "@/lib/ghost/types";
 import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { BONES, HEAD, JOINT_DOTS, NECK, POINT_COUNT, sourceJoints } from "./skeleton-shape";
-import type { SkeletonPose, SwingCoordinates } from "./swing";
+import type { Hand, SkeletonPose, SwingCoordinates } from "./swing";
+import type { FigureMotion } from "./swing-motion";
 
 /** Standard squash court (World Squash singles), metres. */
 export const COURT = {
@@ -45,93 +54,277 @@ const T_SPOT = { x: COURT.width / 2, z: COURT.shortLine } as const;
 // Metres along x, towards the middle of the court: the ghost stays at the player's spot, just apart.
 const SIDE_BY_SIDE_OFFSET = 0.4;
 
-const BONE_RADIUS = 0.022;
-const JOINT_RADIUS = 0.032;
-const HEAD_RADIUS = 0.1;
+// Line weights in CSS pixels. Lines keep their weight at any distance, so the figure reads as a
+// drawing in the player view and in the court view alike.
+const YOU_LINE = 1.7;
+/** The ghost is drawn under the player and a little wider, so where the two coincide it shows as a cyan edge. */
+const GHOST_LINE = 2.7;
+/** The ghost's share of full light: translucent beside the player. */
+const GHOST_LEVEL = 0.62;
+const TRAIL_LINE = 1.5;
+const ECHO_LINE = 1;
+const LAYER_LINE = 1.3;
+const COURT_LINE = 1;
+const PATH_LINE = 1.6;
+const GHOST_PATH_LINE = 2.7;
+/** Joint markers, CSS pixels across. */
+const MARKER_PX = 8;
+const BOUNCE_PX = 9;
+/** The head: a small oval, metres, drawn in HEAD_STEPS straight pieces. */
+const HEAD_HALF_WIDTH = 0.062;
+const HEAD_HALF_HEIGHT = 0.084;
+/** The head is drawn a little finer than the bones, so it never reads as a cartoon head. */
+const HEAD_FINER = 0.8;
+const HEAD_STEPS = 24;
 
 // Guessed joints (the camera couldn't see them) and every bone touching one are drawn faded and
 // dashed, frame by frame, so a guess never looks like a measurement.
-const FADED_OPACITY = 0.35; // times the figure's own opacity
-const DASH_PERIOD = 0.07; // metres of bone per dash plus its gap
-const DASH_FILL = 0.55; // share of each period that is dash
-const DASH_THIN = 0.7; // dashed bones are thinner than measured ones
-const MAX_DASHES = 12; // per bone: enough for 0.84 m at DASH_PERIOD
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const FADED = 0.35; // times the figure's own light
+const DASH = { size: 0.035, gap: 0.03 } as const; // metres of line per dash and per gap
 
-// The reference layers (violet) are thin lines over the player's 22 mm bones: solid for REFERENCE,
-// dashed for PRO SHAPE, with longer dashes than a guessed bone's so the two never read alike.
-const LAYER_RADIUS = 0.0075;
-const LAYER_DASH_PERIOD = 0.09;
-const LAYER_DASH_FILL = 0.6;
+// The reference layers (violet) are finer than the player: solid for REFERENCE, dashed for PRO SHAPE,
+// with longer dashes than a guessed bone's so the two never read alike.
+const LAYER_DASH = { size: 0.055, gap: 0.035 } as const;
 
-const PATH_RADIUS = 0.012;
-const BOUNCE_RADIUS = 0.035;
+/** How faint the hitting wrist's path is ahead of the replay, as a share of the figure's light. */
+const TRAIL_AHEAD = 0.3;
+/** The newest strobe pose's share of the figure's light; older ones fade to nothing. */
+const ECHO_NEWEST = 0.5;
+
 const BALL_RADIUS = 0.03; // a squash ball is 40 mm across; drawn a little bigger to be seen
 
-const UP = new THREE.Vector3(0, 1, 0);
-const tmpDir = new THREE.Vector3();
-const tmpMid = new THREE.Vector3();
-const tmpScale = new THREE.Vector3();
-const tmpQuat = new THREE.Quaternion();
-const tmpMatrix = new THREE.Matrix4();
-const dashStart = new THREE.Vector3();
-const dashEnd = new THREE.Vector3();
+// What draws over what (nothing here tests depth, so order is all there is): the court, the ball
+// paths, the wrist paths and strobes, the ghost, the player, then the reference layers.
+const ORDER = { court: 0, path: 2, trail: 3, echo: 4, ghost: 5, you: 7, layer: 10 } as const;
 
-/** Matrix that turns a unit cylinder (height 1 along y) into a segment from a to b. */
-function segmentMatrix(a: THREE.Vector3, b: THREE.Vector3, thickness: number): THREE.Matrix4 {
-  tmpDir.subVectors(b, a);
-  const length = tmpDir.length();
-  if (length < 1e-6) return tmpMatrix.makeScale(0, 0, 0);
-  tmpQuat.setFromUnitVectors(UP, tmpDir.divideScalar(length));
-  tmpMid.addVectors(a, b).multiplyScalar(0.5);
-  tmpScale.set(thickness, length, thickness);
-  return tmpMatrix.compose(tmpMid, tmpQuat, tmpScale);
-}
+const pointA = new THREE.Vector3();
+const pointB = new THREE.Vector3();
+const headUp = new THREE.Vector3();
+const headSide = new THREE.Vector3();
+const headView = new THREE.Vector3();
+const shadeColour = new THREE.Color();
+
+type Rgb = { r: number; g: number; b: number };
 
 /**
- * Dashes along the bone from a to b, written into `mesh` from instance `next` on; returns the next free
- * instance. At most MAX_DASHES per bone.
+ * A colour at a share of its light. The stage is black, so dimmer reads as more see-through, and
+ * dim lines that overlap stay even where see-through ones would add up into beads at every joint.
  */
-function addDashes(
-  mesh: THREE.InstancedMesh,
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  next: number,
-  thickness: number,
-  period = DASH_PERIOD,
-  fill = DASH_FILL,
-): number {
-  const n = Math.min(MAX_DASHES, Math.max(1, Math.round(a.distanceTo(b) / period)));
-  for (let k = 0; k < n; k++) {
-    dashStart.lerpVectors(a, b, (k + (1 - fill) / 2) / n);
-    dashEnd.lerpVectors(a, b, (k + (1 + fill) / 2) / n);
-    mesh.setMatrixAt(next++, segmentMatrix(dashStart, dashEnd, thickness));
-  }
-  return next;
+function tone(colour: string, level: number): THREE.Color {
+  const c = new THREE.Color(colour);
+  const { r, g, b } = c.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+  return c.setRGB(r * level, g * level, b * level, THREE.SRGBColorSpace);
 }
 
-/** Frees the GPU memory of everything under `root` and removes its HTML tags. */
+type Dash = { size: number; gap: number };
+type Stroke = {
+  colour: string;
+  /** Weight in CSS pixels. */
+  width: number;
+  /** Share of the colour's full light, 1 when left out. */
+  level?: number;
+  dash?: Dash;
+  /** Each segment sets its own share of the light (add()'s `shade`). */
+  shaded?: boolean;
+  order: number;
+};
+
+/** A set of straight line segments of one pixel weight, rewritten in place. */
+class Segments {
+  readonly object: LineSegments2;
+  private readonly geometry = new LineSegmentsGeometry();
+  private readonly positions: Float32Array;
+  private readonly distances: Float32Array | null;
+  private readonly shades: Float32Array | null;
+  /** The stroke's colour at its level, as sRGB components. */
+  private readonly light: Rgb;
+  private count = 0;
+
+  constructor(
+    private readonly capacity: number,
+    stroke: Stroke,
+  ) {
+    const colour = tone(stroke.colour, stroke.level ?? 1);
+    this.light = colour.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    this.positions = new Float32Array(capacity * 6);
+    this.geometry.setPositions(this.positions);
+    this.buffer("instanceStart").setUsage(THREE.DynamicDrawUsage);
+    this.distances = stroke.dash ? new Float32Array(capacity * 2) : null;
+    if (this.distances) {
+      const buffer = new THREE.InstancedInterleavedBuffer(this.distances, 2, 1).setUsage(THREE.DynamicDrawUsage);
+      this.geometry.setAttribute("instanceDistanceStart", new THREE.InterleavedBufferAttribute(buffer, 1, 0));
+      this.geometry.setAttribute("instanceDistanceEnd", new THREE.InterleavedBufferAttribute(buffer, 1, 1));
+    }
+    this.shades = stroke.shaded ? new Float32Array(capacity * 6) : null;
+    if (this.shades) {
+      this.geometry.setColors(this.shades);
+      this.buffer("instanceColorStart").setUsage(THREE.DynamicDrawUsage);
+    }
+    const material = new LineMaterial({
+      color: stroke.shaded ? 0xffffff : colour.getHex(),
+      linewidth: stroke.width,
+      vertexColors: stroke.shaded === true,
+      dashed: stroke.dash !== undefined,
+      dashSize: stroke.dash?.size ?? 1,
+      gapSize: stroke.dash?.gap ?? 0,
+      // Opaque light, but sorted with the markers' pictures so `order` alone decides what is on top.
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.object = new LineSegments2(this.geometry, material);
+    this.object.frustumCulled = false; // segments move every frame; skip stale bounds
+    this.object.renderOrder = stroke.order;
+    this.geometry.instanceCount = 0;
+  }
+
+  private buffer(attribute: string): THREE.InterleavedBuffer {
+    return (this.geometry.getAttribute(attribute) as THREE.InterleavedBufferAttribute).data;
+  }
+
+  begin() {
+    this.count = 0;
+  }
+
+  /**
+   * One segment. `shade` is its share of the stroke's light (shaded strokes only). `from` is how
+   * far along a dashed line it starts, in metres: 0 starts a dash at `a`, so a bone's dashes
+   * don't crawl as it moves. Returns how far along the line `b` is.
+   */
+  add(a: THREE.Vector3, b: THREE.Vector3, shade = 1, from = 0): number {
+    const to = from + a.distanceTo(b);
+    if (this.count >= this.capacity) return to;
+    const i = this.count * 6;
+    a.toArray(this.positions, i);
+    b.toArray(this.positions, i + 3);
+    if (this.distances) {
+      this.distances[this.count * 2] = from;
+      this.distances[this.count * 2 + 1] = to;
+    }
+    if (this.shades) {
+      shadeColour.setRGB(this.light.r * shade, this.light.g * shade, this.light.b * shade, THREE.SRGBColorSpace);
+      shadeColour.toArray(this.shades, i);
+      shadeColour.toArray(this.shades, i + 3);
+    }
+    this.count++;
+    return to;
+  }
+
+  /** Draws the segments added since begin(), or only the first `drawn` of them. */
+  end(drawn = this.count) {
+    this.buffer("instanceStart").needsUpdate = true;
+    if (this.distances) this.buffer("instanceDistanceStart").needsUpdate = true;
+    if (this.shades) this.buffer("instanceColorStart").needsUpdate = true;
+    this.show(drawn);
+  }
+
+  /** How many of the segments to draw, without rewriting them. */
+  show(drawn: number) {
+    this.geometry.instanceCount = Math.max(0, Math.min(drawn, this.count));
+  }
+}
+
+/** A hollow marker, drawn once and tinted per figure: a ring with a black centre, so line ends stop cleanly inside it. */
+function markerPicture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d");
+  if (g) {
+    g.fillStyle = "#000";
+    g.beginPath();
+    g.arc(32, 32, 25, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "#fff";
+    g.lineWidth = 9;
+    g.beginPath();
+    g.arc(32, 32, 21, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Markers of one pixel size at up to `capacity` points, rewritten in place. */
+class Markers {
+  readonly object: THREE.Points;
+  private readonly positions: Float32Array;
+  private count = 0;
+
+  constructor(capacity: number, style: { colour: string; level: number; size: number; picture: THREE.Texture; order: number }) {
+    this.positions = new Float32Array(capacity * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setDrawRange(0, 0);
+    this.object = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({
+        color: tone(style.colour, style.level),
+        size: style.size,
+        sizeAttenuation: false,
+        map: style.picture,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    this.object.frustumCulled = false;
+    this.object.renderOrder = style.order;
+  }
+
+  begin() {
+    this.count = 0;
+  }
+
+  add(p: THREE.Vector3) {
+    p.toArray(this.positions, this.count * 3);
+    this.count++;
+  }
+
+  end() {
+    this.object.geometry.getAttribute("position").needsUpdate = true;
+    this.object.geometry.setDrawRange(0, this.count);
+  }
+}
+
+/** Frees the GPU memory of everything under `root` and removes its HTML tags. Shared pictures are freed by their owner. */
 function disposeTree(root: THREE.Object3D) {
   root.traverse((object) => {
     // A tag only removes its own element when it is removed directly, not via a parent group.
     if (object instanceof CSS2DObject) object.element.remove();
-    if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
       object.geometry.dispose();
       const materials: THREE.Material[] = Array.isArray(object.material) ? object.material : [object.material];
       materials.forEach((m) => m.dispose());
     }
-    if (object instanceof THREE.InstancedMesh) object.dispose();
   });
 }
 
+/** The bones a strobe pose draws: the shoulder line and the hitting arm down to the hand. */
+const ECHO_BONES: Record<Hand, ReadonlyArray<readonly [number, number]>> = {
+  R: [[11, 12], [12, 14], [14, 16], [16, 20]],
+  L: [[12, 11], [11, 13], [13, 15], [15, 19]],
+};
+const MAX_ECHOES = 10;
+
 type FigureStyle = {
   colour: string;
-  opacity: number;
-  /**
-   * Extra radius in metres. The ghost is slightly fatter and drawn back faces only, so where
-   * it overlaps the player it shows as a cyan rim and never tints the orange.
-   */
-  halo: number;
+  /** Line weight in CSS pixels. */
+  width: number;
+  /** Share of full light. */
+  level: number;
+  /** Render order of the bones; the markers go just above, the wrist path and strobes below. */
+  order: number;
+};
+
+type Trail = {
+  path: readonly Vec3[];
+  ahead: Segments;
+  played: Segments;
+  guessed: Segments;
+  /** reached[i]: how many measured segments end at or before path point i. */
+  reached: number[];
 };
 
 class SkeletonFigure {
@@ -139,56 +332,41 @@ class SkeletonFigure {
   private readonly points = Array.from({ length: POINT_COUNT }, () => new THREE.Vector3());
   /** Per drawn point (33 landmarks plus neck and head): guessed on the current frame. */
   private readonly guessed = new Array<boolean>(POINT_COUNT).fill(false);
-  private readonly bones: THREE.InstancedMesh;
-  private readonly dashes: THREE.InstancedMesh;
-  private readonly joints: THREE.InstancedMesh;
-  private readonly fadedJoints: THREE.InstancedMesh;
-  private readonly head: THREE.Mesh;
-  private readonly fadedHead: THREE.Mesh;
-  private readonly racket: THREE.Mesh;
-  private readonly thickness: number;
+  private readonly bones: Segments;
+  private readonly dashes: Segments;
+  private readonly joints: Markers;
+  private readonly fadedJoints: Markers;
+  private readonly head: Segments;
+  private readonly fadedHead: Segments;
+  private readonly echoes: Segments;
+  private readonly tip: Segments;
+  private trail: Trail | null = null;
 
-  constructor(style: FigureStyle) {
-    const colour = new THREE.Color(style.colour);
-    const transparent = style.opacity < 1;
-    const material = new THREE.MeshStandardMaterial({
-      color: colour,
-      emissive: colour,
-      emissiveIntensity: transparent ? 0.6 : 0.35,
-      roughness: 0.55,
-      metalness: 0,
-      transparent,
-      opacity: style.opacity,
-      depthWrite: !transparent,
-      side: transparent ? THREE.BackSide : THREE.FrontSide,
-    });
-    // Same colour, so orange stays the player and cyan the ghost, but faint.
-    const faded = material.clone();
-    faded.transparent = true;
-    faded.opacity = style.opacity * FADED_OPACITY;
-    faded.depthWrite = false;
-    this.thickness = (BONE_RADIUS + style.halo) / BONE_RADIUS;
-    const boneGeometry = new THREE.CylinderGeometry(BONE_RADIUS, BONE_RADIUS, 1, 10);
-    const jointGeometry = new THREE.SphereGeometry(JOINT_RADIUS + style.halo, 16, 12);
-    const headGeometry = new THREE.SphereGeometry(HEAD_RADIUS + style.halo, 24, 16);
-
-    this.bones = new THREE.InstancedMesh(boneGeometry, material, BONES.length);
-    this.dashes = new THREE.InstancedMesh(boneGeometry, faded, BONES.length * MAX_DASHES);
-    this.joints = new THREE.InstancedMesh(jointGeometry, material, JOINT_DOTS.length);
-    this.fadedJoints = new THREE.InstancedMesh(jointGeometry, faded, JOINT_DOTS.length);
-    this.head = new THREE.Mesh(headGeometry, material);
-    this.fadedHead = new THREE.Mesh(headGeometry, faded);
-    this.fadedHead.visible = false;
-    this.racket = new THREE.Mesh(boneGeometry, material);
-    this.racket.matrixAutoUpdate = false;
-    this.racket.visible = false;
-    for (const mesh of [this.bones, this.dashes, this.joints, this.fadedJoints]) {
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false; // instances move every frame; skip stale bounds
-    }
-    this.dashes.count = 0;
-    this.fadedJoints.count = 0;
-    this.group.add(this.bones, this.dashes, this.joints, this.fadedJoints, this.head, this.fadedHead, this.racket);
+  constructor(
+    private readonly style: FigureStyle,
+    marker: THREE.Texture,
+  ) {
+    const { colour, width, level, order } = style;
+    const faded = level * FADED;
+    this.bones = new Segments(BONES.length + 1, { colour, width, level, order }); // + the racket
+    this.dashes = new Segments(BONES.length, { colour, width, level: faded, dash: DASH, order });
+    this.head = new Segments(HEAD_STEPS, { colour, width: width * HEAD_FINER, level, order });
+    this.fadedHead = new Segments(HEAD_STEPS, { colour, width: width * HEAD_FINER, level: faded, dash: DASH, order });
+    this.joints = new Markers(JOINT_DOTS.length, { colour, level, size: MARKER_PX, picture: marker, order: order + 0.5 });
+    this.fadedJoints = new Markers(JOINT_DOTS.length, { colour, level: faded, size: MARKER_PX, picture: marker, order: order + 0.5 });
+    const under = order / 100; // the ghost's path and strobes under the player's
+    this.echoes = new Segments(MAX_ECHOES * ECHO_BONES.R.length, { colour, width: ECHO_LINE, level, shaded: true, order: ORDER.echo + under });
+    this.tip = new Segments(1, { colour, width: TRAIL_LINE, level, order: ORDER.trail + under + 0.001 });
+    this.group.add(
+      this.echoes.object,
+      this.tip.object,
+      this.bones.object,
+      this.dashes.object,
+      this.head.object,
+      this.fadedHead.object,
+      this.joints.object,
+      this.fadedJoints.object,
+    );
     this.group.visible = false; // until the first pose arrives
   }
 
@@ -224,77 +402,144 @@ class SkeletonFigure {
     for (let j = 0; j < pose.joints.length; j++) guessed[j] = pose.guessed[j] === true;
     for (const point of [NECK, HEAD]) guessed[point] = sourceJoints(point).some((j) => guessed[j]);
 
-    let dashes = 0;
-    BONES.forEach(([a, b], i) => {
-      if (guessed[a] || guessed[b]) {
-        this.bones.setMatrixAt(i, HIDDEN);
-        dashes = addDashes(this.dashes, p[a], p[b], dashes, this.thickness * DASH_THIN);
-      } else {
-        this.bones.setMatrixAt(i, segmentMatrix(p[a], p[b], this.thickness));
-      }
-    });
-    this.bones.instanceMatrix.needsUpdate = true;
-    this.dashes.count = dashes;
-    this.dashes.instanceMatrix.needsUpdate = true;
+    this.bones.begin();
+    this.dashes.begin();
+    for (const [a, b] of BONES) (guessed[a] || guessed[b] ? this.dashes : this.bones).add(p[a], p[b]);
+    if (pose.racket) this.bones.add(pointA.fromArray(pose.racket[0]), pointB.fromArray(pose.racket[1]));
+    this.bones.end();
+    this.dashes.end();
 
-    let fadedDots = 0;
-    JOINT_DOTS.forEach((j, i) => {
-      tmpMatrix.makeTranslation(p[j]);
-      if (guessed[j]) {
-        this.fadedJoints.setMatrixAt(fadedDots++, tmpMatrix);
-        this.joints.setMatrixAt(i, HIDDEN);
-      } else {
-        this.joints.setMatrixAt(i, tmpMatrix);
-      }
-    });
-    this.joints.instanceMatrix.needsUpdate = true;
-    this.fadedJoints.count = fadedDots;
-    this.fadedJoints.instanceMatrix.needsUpdate = true;
+    this.joints.begin();
+    this.fadedJoints.begin();
+    for (const j of JOINT_DOTS) (guessed[j] ? this.fadedJoints : this.joints).add(p[j]);
+    this.joints.end();
+    this.fadedJoints.end();
 
-    this.head.position.copy(p[HEAD]);
-    this.fadedHead.position.copy(p[HEAD]);
-    this.head.visible = !guessed[HEAD];
-    this.fadedHead.visible = guessed[HEAD];
-
-    this.racket.visible = pose.racket !== null;
-    if (pose.racket) {
-      const [throat, tip] = pose.racket.map((v: Vec3) => new THREE.Vector3().fromArray(v));
-      this.racket.matrix.copy(segmentMatrix(throat, tip, this.thickness * 0.6));
-    }
     this.group.visible = true;
+  }
+
+  /**
+   * The head: a small oval around the midpoint of the ears, tilted along the neck and turned to
+   * the camera so it never collapses to a line. Faded and dashed when its landmarks are guessed.
+   * Call after update(), once per drawn frame.
+   */
+  faceCamera(camera: THREE.Camera) {
+    this.head.begin();
+    this.fadedHead.begin();
+    if (this.group.visible) {
+      const centre = this.points[HEAD];
+      headUp.subVectors(centre, this.points[NECK]);
+      if (headUp.lengthSq() < 1e-8) headUp.set(0, 1, 0);
+      headUp.normalize();
+      // The camera, in the figure's own coordinates.
+      this.group.worldToLocal(headView.copy(camera.position)).sub(centre);
+      headSide.crossVectors(headUp, headView);
+      if (headSide.lengthSq() < 1e-8) headSide.set(1, 0, 0);
+      headSide.normalize();
+      const line = this.guessed[HEAD] || this.guessed[NECK] ? this.fadedHead : this.head;
+      let along = 0;
+      for (let k = 0; k <= HEAD_STEPS; k++) {
+        const angle = (k / HEAD_STEPS) * Math.PI * 2;
+        pointB
+          .copy(centre)
+          .addScaledVector(headSide, Math.cos(angle) * HEAD_HALF_WIDTH)
+          .addScaledVector(headUp, Math.sin(angle) * HEAD_HALF_HEIGHT);
+        if (k > 0) along = line.add(pointA, pointB, 1, along);
+        pointA.copy(pointB);
+      }
+    }
+    this.head.end();
+    this.fadedHead.end();
+  }
+
+  /** The long exposure behind the figure: the hitting wrist's path and strobe poses of the arm. Null clears it. */
+  setMotion(motion: FigureMotion | null) {
+    this.echoes.begin();
+    this.tip.begin();
+    if (this.trail && this.trail.path !== motion?.path) {
+      for (const part of [this.trail.ahead, this.trail.played, this.trail.guessed]) {
+        this.group.remove(part.object);
+        disposeTree(part.object);
+      }
+      this.trail = null;
+    }
+    if (motion) {
+      this.trail ??= this.buildTrail(motion.path, motion.pathGuessed);
+      const last = Math.max(0, Math.min(motion.played, motion.path.length) - 1);
+      this.trail.played.show(this.trail.reached[last] ?? 0);
+      if (motion.tip && motion.path.length > 0 && !motion.pathGuessed[last]) {
+        this.tip.add(pointA.fromArray(motion.path[last]), pointB.fromArray(motion.tip));
+      }
+      for (const { pose, age } of motion.echoes.slice(0, MAX_ECHOES)) {
+        const shade = ECHO_NEWEST * Math.max(0, 1 - age) ** 1.6;
+        if (shade < 0.01) continue;
+        // A bone with a guessed end isn't strobed at all.
+        for (const [a, b] of ECHO_BONES[motion.hand]) {
+          if (pose.guessed[a] === true || pose.guessed[b] === true) continue;
+          this.echoes.add(pointA.fromArray(pose.joints[a]), pointB.fromArray(pose.joints[b]), shade);
+        }
+      }
+    }
+    this.echoes.end();
+    this.tip.end();
+  }
+
+  /**
+   * The wrist's whole path, drawn once per swing: faint ahead of the replay, bright behind it. A
+   * stretch where the file marks the wrist guessed is drawn faded and dashed, never as a measured line.
+   */
+  private buildTrail(path: readonly Vec3[], pathGuessed: readonly boolean[]): Trail {
+    const { colour, level, order } = this.style;
+    const under = order / 100;
+    const capacity = Math.max(1, path.length - 1);
+    const ahead = new Segments(capacity, { colour, width: TRAIL_LINE, level: level * TRAIL_AHEAD, order: ORDER.trail + under });
+    const played = new Segments(capacity, { colour, width: TRAIL_LINE, level, order: ORDER.trail + under + 0.001 });
+    const guessed = new Segments(capacity, {
+      colour,
+      width: TRAIL_LINE,
+      level: level * FADED,
+      dash: DASH,
+      order: ORDER.trail + under,
+    });
+    const reached: number[] = [0];
+    let measured = 0;
+    let along = 0;
+    for (const part of [ahead, played, guessed]) part.begin();
+    for (let i = 1; i < path.length; i++) {
+      pointA.fromArray(path[i - 1]);
+      pointB.fromArray(path[i]);
+      if (pathGuessed[i - 1] || pathGuessed[i]) {
+        along = guessed.add(pointA, pointB, 1, along);
+      } else {
+        ahead.add(pointA, pointB);
+        played.add(pointA, pointB);
+        measured++;
+        along = 0;
+      }
+      reached.push(measured);
+    }
+    ahead.end();
+    played.end(0);
+    guessed.end();
+    this.group.add(ahead.object, played.object, guessed.object);
+    return { path, ahead, played, guessed, reached };
   }
 }
 
 /**
- * A thin line skeleton for a reference layer: solid (REFERENCE) or dashed (PRO SHAPE). Drawn over
- * everything, with no depth test, so it stays readable where it crosses the player's thicker bones. A
- * bone is drawn only when both its ends are known: a joint the layer doesn't have (null) is left out,
- * never drawn at zero.
+ * A fine line skeleton for a reference layer: solid (REFERENCE) or dashed (PRO SHAPE). Drawn over
+ * everything, so it stays readable where it crosses the player's bones. A bone is drawn only when
+ * both its ends are known: a joint the layer doesn't have (null) is left out, never drawn at zero.
  */
 class LineFigure {
   readonly group = new THREE.Group();
   private readonly points = Array.from({ length: POINT_COUNT }, () => new THREE.Vector3());
   private readonly known = new Array<boolean>(POINT_COUNT).fill(false);
-  private readonly bones: THREE.InstancedMesh;
+  private readonly bones: Segments;
 
-  constructor(
-    colour: string,
-    private readonly dashed: boolean,
-  ) {
-    const material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colour),
-      transparent: true,
-      opacity: 0.95,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const geometry = new THREE.CylinderGeometry(LAYER_RADIUS, LAYER_RADIUS, 1, 6);
-    this.bones = new THREE.InstancedMesh(geometry, material, BONES.length * (dashed ? MAX_DASHES : 1));
-    this.bones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.bones.frustumCulled = false; // instances move every frame; skip stale bounds
-    this.bones.renderOrder = 10; // after the figures and the ball paths, so it is on top
-    this.bones.count = 0;
-    this.group.add(this.bones);
+  constructor(colour: string, dashed: boolean) {
+    this.bones = new Segments(BONES.length, { colour, width: LAYER_LINE, dash: dashed ? LAYER_DASH : undefined, order: ORDER.layer });
+    this.group.add(this.bones.object);
     this.group.visible = false;
   }
 
@@ -314,18 +559,15 @@ class LineFigure {
       known[point] = known[a] && known[b];
       if (known[point]) p[point].addVectors(p[a], p[b]).multiplyScalar(0.5);
     }
-    let next = 0;
+    let drawn = 0;
+    this.bones.begin();
     for (const [a, b] of BONES) {
       if (!known[a] || !known[b]) continue;
-      if (this.dashed) {
-        next = addDashes(this.bones, p[a], p[b], next, 1, LAYER_DASH_PERIOD, LAYER_DASH_FILL);
-      } else {
-        this.bones.setMatrixAt(next++, segmentMatrix(p[a], p[b], 1));
-      }
+      this.bones.add(p[a], p[b]);
+      drawn++;
     }
-    this.bones.count = next;
-    this.bones.instanceMatrix.needsUpdate = true;
-    this.group.visible = next > 0;
+    this.bones.end();
+    this.group.visible = drawn > 0;
   }
 
   hide() {
@@ -344,12 +586,11 @@ export type BallPathView = {
   label: string;
 };
 
+/** The on-court tag of a path: a bracketed read-out on black, in the path's colour. */
 function pathTag(text: string, colour: string, above: boolean): CSS2DObject {
   const el = document.createElement("div");
-  el.className =
-    "rounded-full border bg-background/90 px-2.5 py-1 font-mono text-[11px] leading-none font-semibold tracking-wide whitespace-nowrap shadow-[0_4px_16px_rgb(0_0_0/0.45)]";
+  el.className = "ghost-tag bg-black px-1.5 py-1";
   el.style.color = colour;
-  el.style.borderColor = colour;
   el.textContent = text;
   const tag = new CSS2DObject(el);
   tag.center.set(0.5, above ? 1 : 0); // above or below its anchor so the two tags don't overlap
@@ -360,7 +601,7 @@ function pathTag(text: string, colour: string, above: boolean): CSS2DObject {
 const TAG_GAP = 6;
 /** How close a tag may come to the edge of the view (px). */
 const TAG_INSET = 8;
-/** Room between a PREDICTED tag and a figure's joints (px); also covers the head and joint spheres. */
+/** Room between a PREDICTED tag and a figure's joints (px); also covers the head and the joint markers. */
 const FIGURE_GAP = 14;
 const screenPoint = new THREE.Vector3();
 
@@ -400,53 +641,60 @@ function clearOf(wanted: Box, blocked: Box[], width: number, height: number): Bo
 
 const tagPoint = new THREE.Vector3();
 
+/** Fixed line segments from a flat list of point pairs (x, y, z, x, y, z, ...). */
+function strokes(points: number[], stroke: Stroke): THREE.Object3D {
+  const segments = new Segments(points.length / 6, stroke);
+  segments.begin();
+  for (let i = 0; i < points.length; i += 6) {
+    segments.add(pointA.fromArray(points, i), pointB.fromArray(points, i + 3));
+  }
+  segments.end();
+  return segments.object;
+}
+
 /**
- * Same trick as the skeletons: the ghost's path is fatter and drawn back faces only, so where
- * the two paths coincide it shows as a cyan rim around the orange instead of flickering.
+ * Same trick as the skeletons: the ghost's path is wider and drawn under yours, so where the two
+ * coincide it shows as a cyan edge along the orange.
  */
-type PathStyle = { colour: string; opacity: number; halo: number; tagAbove: boolean };
+type PathStyle = { colour: string; level: number; width: number; landing: number; order: number; tagAbove: boolean };
 
-function buildBallPath(path: BallPathView, style: PathStyle): THREE.Group {
-  const { colour, opacity, halo, tagAbove } = style;
+const RING_STEPS = 48;
+
+function buildBallPath(path: BallPathView, style: PathStyle, marker: THREE.Texture): THREE.Group {
+  const { colour, level, width, order, tagAbove } = style;
   const group = new THREE.Group();
-  const transparent = opacity < 1;
-  const material = new THREE.MeshBasicMaterial({
-    color: colour,
-    transparent,
-    opacity,
-    depthWrite: !transparent,
-    side: halo > 0 ? THREE.BackSide : THREE.FrontSide,
-  });
-  const points = path.points.map((p) => new THREE.Vector3().fromArray(p));
 
-  const segments = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(PATH_RADIUS + halo, PATH_RADIUS + halo, 1, 8),
-    material,
-    points.length - 1,
-  );
-  for (let i = 1; i < points.length; i++) segments.setMatrixAt(i - 1, segmentMatrix(points[i - 1], points[i], 1));
-  segments.instanceMatrix.needsUpdate = true;
-  segments.computeBoundingSphere();
-  group.add(segments);
+  const flight: number[] = [];
+  for (let i = 1; i < path.points.length; i++) flight.push(...path.points[i - 1], ...path.points[i]);
+  if (flight.length > 0) group.add(strokes(flight, { colour, width, level, order }));
 
   if (path.bounces.length > 0) {
-    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(BOUNCE_RADIUS + halo, 12, 8), material, path.bounces.length);
-    path.bounces.forEach((b, i) => dots.setMatrixAt(i, tmpMatrix.makeTranslation(b[0], b[1], b[2])));
-    dots.instanceMatrix.needsUpdate = true;
-    dots.computeBoundingSphere();
-    group.add(dots);
+    const dots = new Markers(path.bounces.length, { colour, level, size: BOUNCE_PX, picture: marker, order: order + 0.5 });
+    dots.begin();
+    for (const bounce of path.bounces) dots.add(pointA.fromArray(bounce));
+    dots.end();
+    group.add(dots.object);
   }
 
-  let anchor = points[points.length - 1];
+  const end = path.points[path.points.length - 1];
+  const anchor = new THREE.Vector3().fromArray(end);
   if (path.landing) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(tagAbove ? 0.11 : 0.17, tagAbove ? 0.16 : 0.21, 32), // ghost ring outside yours
-      new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(path.landing[0], 0.006, path.landing[1]);
-    group.add(ring);
-    anchor = ring.position;
+    // Where it lands: a fine ring on the floor with four ticks, like a survey mark.
+    const [x, z] = path.landing;
+    const y = 0.006;
+    const r = style.landing;
+    const mark: number[] = [];
+    for (let k = 0; k < RING_STEPS; k++) {
+      const from = (k / RING_STEPS) * Math.PI * 2;
+      const to = ((k + 1) / RING_STEPS) * Math.PI * 2;
+      mark.push(x + Math.cos(from) * r, y, z + Math.sin(from) * r, x + Math.cos(to) * r, y, z + Math.sin(to) * r);
+    }
+    const near = r + 0.05;
+    const far = r + 0.2;
+    mark.push(x - far, y, z, x - near, y, z, x + near, y, z, x + far, y, z);
+    mark.push(x, y, z - far, x, y, z - near, x, y, z + near, x, y, z + far);
+    group.add(strokes(mark, { colour, width: 1.2, level, order }));
+    anchor.set(x, y, z);
   }
   const tag = pathTag(path.label, colour, tagAbove);
   tag.position.copy(anchor);
@@ -454,41 +702,28 @@ function buildBallPath(path: BallPathView, style: PathStyle): THREE.Group {
   return group;
 }
 
-function lines(points: number[], colour: number, opacity: number): THREE.LineSegments {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-  const material = new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity });
-  return new THREE.LineSegments(geometry, material);
-}
-
 /** Pairs of [x, y, z] points; consecutive corners become segments of a closed loop. */
 function loop(corners: Vec3[]): number[] {
   return corners.flatMap((c, i) => [...c, ...corners[(i + 1) % corners.length]]);
 }
 
-/** Court line colour from the Figma court (frame 21:723): a teal grey, quieter than the figures. */
-const COURT_LINE = 0x547077;
+/** The court is drawn in neutral light, quieter than the figures: the colours belong to the swings. */
+const COURT_COLOUR = "#edeff5";
 
 function buildCourt(): THREE.Group {
   const { width: W, length: L } = COURT;
   const court = new THREE.Group();
+  const order = ORDER.court;
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, L),
-    new THREE.MeshBasicMaterial({ color: COURT_LINE, transparent: true, opacity: 0.12, depthWrite: false }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(W / 2, 0, L / 2);
-  court.add(floor);
-
-  // 1 m grid on the floor (court edges are drawn by the outline below).
+  // A 1 m grid on the floor and on the front wall (the court's own lines are drawn below).
   const grid: number[] = [];
-  for (let x = 1; x < W; x += 1) grid.push(x, 0.002, 0, x, 0.002, L);
-  for (let z = 1; z < L; z += 1) grid.push(0, 0.002, z, W, 0.002, z);
-  court.add(lines(grid, COURT_LINE, 0.22));
+  for (let x = 1; x < W; x += 1) grid.push(x, 0, 0, x, 0, L, x, 0, 0, x, COURT.frontWallOut, 0);
+  for (let z = 1; z < L; z += 1) grid.push(0, 0, z, W, 0, z);
+  for (let y = 1; y < COURT.frontWallOut; y += 1) grid.push(0, y, 0, W, y, 0);
+  court.add(strokes(grid, { colour: COURT_COLOUR, width: COURT_LINE, level: 0.085, order }));
 
   // Floor markings: outline, short line, half-court line, service boxes.
-  const y = 0.004;
+  const y = 0;
   const sl = COURT.shortLine;
   const box = COURT.serviceBox;
   const floorLines = [
@@ -500,7 +735,7 @@ function buildCourt(): THREE.Group {
     W - box, y, sl, W - box, y, sl + box,
     W - box, y, sl + box, W, y, sl + box,
   ];
-  court.add(lines(floorLines, COURT_LINE, 1));
+  court.add(strokes(floorLines, { colour: COURT_COLOUR, width: COURT_LINE, level: 0.36, order: order + 0.2 }));
 
   // Wall lines: front wall (out line, service line, tin), side-wall out lines, back wall.
   const { frontWallOut: fo, backWallOut: bo, serviceLine, tin } = COURT;
@@ -513,7 +748,7 @@ function buildCourt(): THREE.Group {
     0, 0, L, 0, bo, L, W, 0, L, W, bo, L,
     0, bo, L, W, bo, L,
   ];
-  court.add(lines(wallLines, COURT_LINE, 0.75));
+  court.add(strokes(wallLines, { colour: COURT_COLOUR, width: COURT_LINE, level: 0.26, order: order + 0.1 }));
   return court;
 }
 
@@ -591,8 +826,13 @@ export class SkeletonScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
-  private readonly you = new SkeletonFigure({ colour: YOU_COLOUR, opacity: 1, halo: 0 });
-  private readonly ghost = new SkeletonFigure({ colour: GHOST_COLOUR, opacity: 0.5, halo: 0.012 });
+  /** The one marker picture, tinted per figure and per ball path. */
+  private readonly marker = markerPicture();
+  private readonly you = new SkeletonFigure({ colour: YOU_COLOUR, width: YOU_LINE, level: 1, order: ORDER.you }, this.marker);
+  private readonly ghost = new SkeletonFigure(
+    { colour: GHOST_COLOUR, width: GHOST_LINE, level: GHOST_LEVEL, order: ORDER.ghost },
+    this.marker,
+  );
   /** The reference layers stand where the player stands: they arrive in the player's coordinates. */
   private readonly reference = new LineFigure(REFERENCE_COLOUR, false);
   private readonly proShape = new LineFigure(REFERENCE_COLOUR, true);
@@ -637,10 +877,8 @@ export class SkeletonScene {
     this.controls.maxPolarAngle = Math.PI * 0.495; // stay above the floor
     this.applyView();
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x1d2027, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(COURT.width / 2 + 3, 6, COURT.length + 2);
-    this.scene.add(sun, buildCourt(), this.you.group, this.ghost.group, this.reference.group, this.proShape.group);
+    // Nothing here is lit: every mark is its own light on a black stage.
+    this.scene.add(buildCourt(), this.you.group, this.ghost.group, this.reference.group, this.proShape.group);
     this.applyPlacement();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -679,13 +917,14 @@ export class SkeletonScene {
     if (this.view === "court") {
       // Aimed a little lower and further back, and pulled back ~10%, so landing rings in the back
       // court stay in view and the figures sit clear of the overlays at the top left.
-      target.set(COURT.width / 2, 1, COURT.length * 0.5);
-      this.camera.position.set(COURT.width / 2 + 2.86, 5.4, COURT.length * 0.5 + 11.6);
+      target.set(COURT.width / 2 - 0.7, 0.7, COURT.length * 0.56);
+      this.camera.position.set(COURT.width / 2 + 2.3, 5.9, COURT.length * 0.56 + 12.4);
     } else {
-      // From behind the player (they face the front wall, -z), a little towards the middle.
+      // From behind the player (they face the front wall, -z), a little towards the middle, close
+      // enough that the figure fills most of the view's height.
       const { x, z } = this.placement.spot;
-      target.set(x, 1, z);
-      this.camera.position.set(x + this.placement.towardsMiddle * 2.4, 1.9, z + 3.6);
+      target.set(x, 0.95, z);
+      this.camera.position.set(x + this.placement.towardsMiddle * 1.75, 1.6, z + 2.65);
     }
     this.controls.target.copy(target);
     this.controls.update();
@@ -708,14 +947,18 @@ export class SkeletonScene {
     if (ballPaths) {
       // Both paths as physics gave them, from the contact point, whichever layout the ghost is in.
       const group = new THREE.Group();
-      group.add(buildBallPath(ballPaths.you, { colour: YOU_COLOUR, opacity: 1, halo: 0, tagAbove: true }));
       if (ballPaths.ghost) {
-        group.add(buildBallPath(ballPaths.ghost, { colour: GHOST_COLOUR, opacity: 0.7, halo: 0.007, tagAbove: false }));
+        // The ghost's landing ring sits outside yours.
+        const ghostPath = { colour: GHOST_COLOUR, level: 0.8, width: GHOST_PATH_LINE, landing: 0.3, order: ORDER.path, tagAbove: false };
+        group.add(buildBallPath(ballPaths.ghost, ghostPath, this.marker));
       }
+      const yourPath = { colour: YOU_COLOUR, level: 1, width: PATH_LINE, landing: 0.2, order: ORDER.path + 0.6, tagAbove: true };
+      group.add(buildBallPath(ballPaths.you, yourPath, this.marker));
       const ball = new THREE.Mesh(
         new THREE.SphereGeometry(BALL_RADIUS, 16, 12),
-        new THREE.MeshBasicMaterial({ color: 0xf5f5f5 }),
+        new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, depthTest: false, depthWrite: false }),
       );
+      ball.renderOrder = ORDER.layer;
       ball.position.fromArray(ballPaths.you.points[0]);
       group.add(ball);
       group.traverse((object) => {
@@ -785,6 +1028,15 @@ export class SkeletonScene {
   }
 
   /**
+   * The long exposure behind each figure: the hitting wrist's path so far and strobe poses of the
+   * arm. Null draws none for that figure (the hitting hand isn't recorded, or the ghost is hidden).
+   */
+  setMotion(you: FigureMotion | null, ghost: FigureMotion | null) {
+    this.you.setMotion(you);
+    this.ghost.setMotion(ghost);
+  }
+
+  /**
    * The reference layers at this moment, in the player's coordinates (so they turn and move with the
    * player): REFERENCE's joints, and PRO SHAPE's pose. Null hides that layer.
    */
@@ -813,6 +1065,8 @@ export class SkeletonScene {
 
   render() {
     this.controls.update(); // needed every frame for damping
+    this.you.faceCamera(this.camera);
+    this.ghost.faceCamera(this.camera);
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.keepTagsInView();
@@ -822,6 +1076,7 @@ export class SkeletonScene {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     disposeTree(this.scene);
+    this.marker.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
