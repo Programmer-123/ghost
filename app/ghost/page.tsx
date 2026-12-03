@@ -8,7 +8,9 @@ import Link from "next/link";
 import { Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { AgentPanel } from "./agent-panel";
+import { CoachPredictionProvider } from "./coach-prediction";
 import { GhostDemoFromUrl } from "./ghost-demo";
+import { OnCourtPanel } from "./on-court-panel";
 import { WatchBothPanel } from "./watch-both-panel";
 
 export const metadata: Metadata = {
@@ -44,8 +46,13 @@ export default function GhostPage() {
         >
           <GhostDemoFromUrl />
         </Suspense>
-        {/* Claude runs a coaching session with tools (services/coach/session_agent.py); recorded runs replay without a key. */}
-        <AgentPanel />
+        {/* The coach panel shares its latest PREDICTED wall point with the front wall below (coach-prediction.tsx). */}
+        <CoachPredictionProvider>
+          {/* Claude runs a coaching session with tools (services/coach/session_agent.py); recorded runs replay without a key. */}
+          <AgentPanel />
+          {/* The front wall with every hit's MEASURED point and the ghost's PREDICTED ring, and one hit on three clocks (Prompt 11). */}
+          <OnCourtPanel />
+        </CoachPredictionProvider>
         {/* Claude looks at a hit beside a reference hit; the code checks each difference it names (services/coach/watch_both.py). */}
         <WatchBothPanel />
       </div>
