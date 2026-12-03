@@ -21,9 +21,9 @@
 #     {"error": ...}, which tells the page to fall back to the saved samples. A 500, an HTML error page, any
 #     other status or no answer within 15 s fails.
 #  4. With Playwright and a browser available (npm ci installs Playwright; `npx playwright install chromium`
-#     adds a browser), opens /ghost: the demo swing must open as a Sample at "The coach's call", then "Show the
-#     ghost" and "Show the court" must reach the PREDICTED ball paths, with no uncaught page error. Without a
-#     browser this step says SKIP.
+#     adds a browser), opens /ghost the way a judge does: "Start with the demo swing" must open the saved demo
+#     swing as a Sample at "The coach's call", then "Show the ghost" and "Show the court" must reach the
+#     PREDICTED ball paths, with no uncaught page error. Without a browser this step says SKIP.
 # Prints a PASS / FAIL list like scripts/check.sh. Exit 0 when nothing failed, 1 when something did, 2 on bad
 # arguments. It changes nothing in this repo.
 set -u
@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --keep) keep=1 ;;
     --no-browser) browser=0 ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     -*) echo "Unknown option: $1"; exit 2 ;;
     *) ref="$1" ;;
   esac
@@ -266,7 +266,10 @@ async function step(name, fn) {
 }
 try {
   await step("/ghost opens", () => page.goto(`${base}/ghost`, { waitUntil: "domcontentloaded", timeout: 30000 }));
-  await step("the demo swing opens as a Sample", () => page.getByText("Sample", { exact: true }).first().waitFor({ timeout: 30000 }));
+  const start = page.getByRole("button", { name: "Start with the demo swing" });
+  await step("the swing list offers the saved demo swing", () => start.waitFor({ timeout: 30000 }));
+  await step("\"Start with the demo swing\"", () => start.click({ timeout: 15000 }));
+  await step("the demo swing opens as a Sample", () => page.getByText("Sample", { exact: true }).first().waitFor({ timeout: 15000 }));
   await step("at \"The coach's call\"", () => page.getByRole("heading", { name: "The coach's call" }).first().waitFor({ timeout: 15000 }));
   await step("\"Show the ghost\"", () => page.getByRole("button", { name: "Show the ghost", exact: true }).click({ timeout: 15000 }));
   await step("\"Show the court\"", () => page.getByRole("button", { name: "Show the court", exact: true }).click({ timeout: 15000 }));

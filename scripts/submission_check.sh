@@ -4,6 +4,7 @@
 #   bash scripts/submission_check.sh --fresh-clone     # also the fresh-clone replay of HEAD (npm ci + build in a temp folder)
 #   bash scripts/submission_check.sh --fresh-clone --ref origin/main
 #   bash scripts/submission_check.sh --quick           # skip the production build here
+#   bash scripts/submission_check.sh --no-web          # skip npm ci, lint and build (a machine with no node_modules)
 #   bash scripts/submission_check.sh --history-repo /tmp/ghost-mirror.git   # scan that clone's history instead
 # Stop `npm run dev` first: the build and the dev server share the .next folder.
 #
@@ -17,21 +18,24 @@ set -u
 cd "$(dirname "$0")/.."
 
 quick=0
+web=1
 fresh=0
 ref=HEAD
 history_repo=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick) quick=1 ;;
+    --no-web) web=0 ;;
     --fresh-clone) fresh=1 ;;
     --ref) shift; ref="${1:?--ref needs a ref}" ;;
     --history-repo) shift; history_repo="${1:?--history-repo needs a path}" ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
 done
 results=()
+skipped=()
 fail=0
 
 step() {
@@ -54,18 +58,22 @@ fi
 history_args=()
 [ -n "$history_repo" ] && history_args=(--repo "$history_repo")
 
-[ -d node_modules ] || step "npm ci (first run)" npm ci
-step "Web lint" npm run lint
-if [ "$quick" = 0 ]; then step "Web build + TypeScript" npm run build; fi
+if [ "$web" = 1 ]; then
+  [ -d node_modules ] || step "npm ci (first run)" npm ci
+  step "Web lint" npm run lint
+  if [ "$quick" = 0 ]; then step "Web build + TypeScript" npm run build; else skipped+=("SKIP  Web build + TypeScript (--quick)"); fi
+else
+  skipped+=("SKIP  Web lint and build (--no-web; GitHub CI runs them on every pull request)")
+fi
 step "Python tests" bash -c "cd services && '$PY' -m pytest -q"
 step "Results table matches results.json" "$PY" scripts/results_table.py --check "${table_files[@]}"
 step "Every number traced to results.json" "$PY" scripts/check_numbers.py
 step "History scan: no media, data, weights or secrets" "$PY" scripts/history_scan.py ${history_args[@]+"${history_args[@]}"}
-if [ "$fresh" = 1 ]; then step "Fresh clone runs the replay ($ref)" bash scripts/fresh_clone_check.sh "$ref"; fi
+if [ "$fresh" = 1 ]; then step "Fresh clone runs the replay ($ref)" bash scripts/fresh_clone_check.sh "$ref"
+else skipped+=("SKIP  Fresh clone runs the replay (add --fresh-clone)"); fi
 
 echo
 echo "=== Summary ==="
-printf '%s\n' "${results[@]}"
-[ "$fresh" = 0 ] && echo "SKIP  Fresh clone runs the replay (add --fresh-clone)"
-[ "$fail" = 0 ] && echo "All submission checks passed." || echo "Some checks failed: scroll up to the first FAIL."
+printf '%s\n' "${results[@]}" ${skipped[@]+"${skipped[@]}"}
+[ "$fail" = 0 ] && echo "All submission checks that ran passed." || echo "Some checks failed: scroll up to the first FAIL."
 exit "$fail"
