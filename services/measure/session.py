@@ -28,11 +28,10 @@ the end of a GhostCapture name, as acoustic.geometry.feed_type does.
 A clip's watch files are the folder its sidecar names (watch.motion_folder), else <clip>_watch, as a
 folder or as the .zip the phone's Share button makes, in phone/ or watch/. When watch/ holds exactly one
 watch export and no clip has its own, every clip uses that one (one long recording from another app);
-the clock fit then finds each clip inside it. The one exception: when both the clip's clock time and
-the export's are known and the export was not recording anywhere near the clip (more than
-ONE_EXPORT_SLACK_S plus the clip's length away, since a creation time is to the second and may mark
-the clip's end), that clip gets no watch file and Take.watch_source names both times. Without this a
-block the watch never recorded searched the whole of another block's recording for its knocks.
+the clock fit then finds each clip inside it. The exception is a clip whose clock time is more than
+CLOCK_SLACK_S away from anything the export recorded (a morning clip and an evening export): the fit
+could only match knocks there by chance, so that clip gets no watch file, and Take.watch_source says
+how far apart they were.
 
 When watch/ has files but none of them is a motion export, or is empty, Take.watch_source says so,
 so "no watch file" never hides a Sensor Logger export the code could not read (python -m
@@ -64,8 +63,8 @@ CLIP_SUFFIXES = (".mov", ".mp4", ".m4v", ".wav")
 WARMUP_BLOCKS = ("warmup", "warm-up", "warm up", "warm_up")
 LOCAL_TZ = ZoneInfo("Europe/London")  # the court's time zone, for warmup_end given as a clock time
 CAM_SPOTS = ("A", "B")
-ONE_EXPORT_SLACK_S = 60.0  # the one-export rule: how far outside the clip (plus its length) the export may end
 PLAYER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+CLOCK_SLACK_S = 5.0  # a clip's and an export's clock times can each be a second or two out (creation time is to the second)
 
 
 class SessionError(ValueError):
@@ -211,6 +210,33 @@ def _clip_span(clip: Path, sidecar: dict[str, Any] | None) -> tuple[float, float
     return start, start + float(duration or 0.0)
 
 
+def _apart_s(clip: tuple[float, float], span: tuple[float, float]) -> float:
+    """Seconds between a clip and an export's recording, 0 when they overlap. A clip of unknown length
+    (start == end) is apart only when it started after the export ended."""
+    if clip[1] == clip[0]:
+        return max(0.0, clip[0] - span[1])
+    return max(0.0, span[0] - clip[1], clip[0] - span[1])
+
+
+def _how_far(seconds: float) -> str:
+    if seconds >= 3600:
+        return f"{seconds / 3600:.1f} h"
+    return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f} s"
+
+
+def _one_export(takes: list[Take], export: Path) -> None:
+    """Every clip uses the session's one export, unless the clock times say it wasn't recording then."""
+    span = _export_span(export)
+    for t in takes:
+        clip = _clip_span(t.clip, t.sidecar) if span is not None else None
+        apart = _apart_s(clip, span) if clip is not None else 0.0
+        if apart > CLOCK_SLACK_S:
+            t.watch_source = (f"none: the session's one watch export was recording {_how_far(apart)} away from "
+                              f"this clip's clock time")
+        else:
+            t.watch, t.watch_source = export, "the session's one watch export"
+
+
 def _match_by_time(takes: list[Take], exports: list[Path]) -> None:
     """Give each take without a watch file the export recorded over it (see the module docstring)."""
     spans = {e: _export_span(e) for e in exports}
@@ -234,24 +260,6 @@ def _match_by_time(takes: list[Take], exports: list[Path]) -> None:
             t.watch_source = "none: no watch export was recording at this clip's clock time"
         else:
             t.watch, t.watch_source = best, "the watch export recorded over this clip (clock times)"
-
-
-def _utc(unix_s: float) -> str:
-    return datetime.fromtimestamp(unix_s, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _away_from(take: Take, export: Path, span: tuple[float, float] | None) -> str | None:
-    """Why the session's one watch export can't be this clip's (see the module docstring), or None."""
-    if span is None:
-        return None
-    clip = _clip_span(take.clip, take.sidecar)
-    if clip is None:
-        return None
-    slack = ONE_EXPORT_SLACK_S + (clip[1] - clip[0])
-    if span[0] <= clip[1] + slack and span[1] >= clip[0] - slack:
-        return None
-    return (f"none: the session's one watch export ({export.name}, {_utc(span[0])} to {_utc(span[1])} UTC) "
-            f"was not recording at this clip's clock time ({_utc(clip[0])} UTC)")
 
 
 def _watch_for(clip: Path, sidecar: dict[str, Any] | None, dirs: list[Path]) -> Path | None:
@@ -356,10 +364,7 @@ def load_session(folder: str | Path) -> Session:
         entries = [p for p in sorted(watch_dir.iterdir()) if not p.name.startswith(".") and p.resolve() not in own]
         exports = [p for p in entries if _is_watch_export(p)]
         if len(exports) == 1 and not own:
-            span = _export_span(exports[0])
-            for t in takes:
-                why = _away_from(t, exports[0], span)
-                t.watch, t.watch_source = (None, why) if why else (exports[0], "the session's one watch export")
+            _one_export(takes, exports[0])
         elif exports:
             _match_by_time(takes, exports)
         else:

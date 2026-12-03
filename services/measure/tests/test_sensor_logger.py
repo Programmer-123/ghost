@@ -97,6 +97,26 @@ def test_a_phone_export_in_watch_is_the_sessions_watch_file(tmp_path):
     assert take.watch == export and take.watch_source == "the session's one watch export"
 
 
+def test_the_one_export_is_not_given_to_a_clip_recorded_hours_away(tmp_path):
+    """14 Nov: morning clips and an evening Sensor Logger export in one folder. Given the export anyway, the
+    clock fit searched the whole recording and matched 23 knocks by chance. The clock times rule it out."""
+    folder = _session(tmp_path)
+    _add_clip(folder, "GC_20261203T101500Z_A1", "A1", seed=1, n_hits=1)
+    _add_clip(folder, "GC_20261203T161500Z_A2", "A2", seed=1, n_hits=1, start_ms=START_MS + 6 * 3600_000.0)
+    _write_wav(folder / "phone" / "loose.wav", np.zeros(48000), 48000)  # no clock time: nothing rules it out
+    export = write_phone_export(folder / "watch" / "2026-12-03_10-14-50", _still(90.0), START_MS / 1000.0 - 10.0,
+                                as_zip=True)
+    by = {t.clip.stem: t for t in load_session(folder).takes}
+    assert by["GC_20261203T101500Z_A1"].watch == export
+    assert by["loose"].watch == export and by["loose"].watch_source == "the session's one watch export"
+    far = by["GC_20261203T161500Z_A2"]
+    assert far.watch is None
+    assert far.watch_source == "none: the session's one watch export was recording 6.0 h away from this clip's clock time"
+    rows, summary = build_session(folder, only=["GC_20261203T161500Z_A2"])
+    assert summary["recordings"][0]["watch_problem"].startswith("no watch file: the session's one watch export")
+    assert rows and all(r["sync_unc_ms"] is None for r in rows)
+
+
 def test_several_exports_each_clip_gets_the_one_recorded_over_it(tmp_path):
     folder = _session(tmp_path)
     s0 = START_MS / 1000.0

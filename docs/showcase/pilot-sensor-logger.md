@@ -106,6 +106,7 @@ Flags that mean something went wrong, and what to do:
 | Flag or line | What happened | What to do |
 |---|---|---|
 | `no watch file: no watch export was recording at this clip's clock time` | No export in `watch/` covers the clip | Check the export is in `watch/`, and compare its UTC times from the check command with the clip's time |
+| `no watch file: the session's one watch export was recording ... away from this clip's clock time` | The only export in `watch/` is from another time (another session) | Put the export from that block's time in `watch/` |
 | `no watch file: no clock time for this clip to pick a watch export by` | The clip has no sidecar and no creation time | Put that block's export beside the clip, named `<clip name>_watch.zip` |
 | `contact in a gap in the watch recording` | Sensor Logger wrote nothing around that hit | Nothing to fix afterwards; the block's other hits are fine |
 | `no calibration pose` | No still, level, palm-down hold near the start or end | `forearm_roll_deg` stays empty for that block. Hold the pose next time |

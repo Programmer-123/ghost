@@ -47,8 +47,9 @@ from pathlib import Path
 import numpy as np
 
 from pipeline.segment import _swing_pattern, _wrist_track, wrist_speed
+from proshape.court import MID_X
 from proshape.joints import L_HIP, L_SH, L_WR, R_HIP, R_SH, R_WR
-from proshape.rally import MAX_GAP_S, MIN_GAP_S, mark_hits
+from proshape.rally import MAX_GAP_S, MIN_GAP_S, NEAR_MID_M, mark_hits
 
 CURVE_S = (-0.80, 0.60)                    # speed curve read around the peak, real seconds
 STEP_S = 0.04
@@ -183,8 +184,8 @@ def pseudo_labels(swings: list[dict]) -> dict[str, int]:
         nxt = hits[i + 1] if i + 1 < len(hits) else None
         if alternate(prv, s) and alternate(s, nxt):
             out[s["id"]] = 1
-    for s in sw:
-        if not s["hit"] and s.get("not_hit_why", "").startswith("near the middle line"):
+    for s in sw:  # dropped, and standing near the middle line: the player waiting at the T
+        if not s["hit"] and s.get("floor") is not None and abs(float(s["floor"][0]) - MID_X) < NEAR_MID_M:
             out[s["id"]] = 0
     return out
 
