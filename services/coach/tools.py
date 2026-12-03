@@ -87,6 +87,7 @@ from coach.rules_fix import (
     smallest_fix,
 )
 from coach.trial_design import NAIVE_GUESS, RETEST_BALLS
+from model.agent import fix_finder_basis, learned_finder
 
 TRIALS_DIR = REPO_ROOT / "data" / "processed" / "trials"
 PLAYERS_DIR = REPO_ROOT / "data" / "processed" / "players"
@@ -385,6 +386,10 @@ class CoachTools:
     def noise(self) -> Noise:
         return noise_for(self.b)
 
+    def _learned(self) -> Any:
+        """The learned fix finder when the stored model's held-out result has earned it, else None: RULES."""
+        return learned_finder(self.t, blind=self.ctx.blind)
+
     def _baseline_info(self) -> dict[str, Any]:
         b = self.b
         if b is None:
@@ -554,7 +559,7 @@ class CoachTools:
                 "watch_sync_uncertainty_median": q(statistics.median(sync_unc) if sync_unc else None, "ms",
                                                    self.label),
             },
-            "fix_finder": RULES_BASIS,
+            "fix_finder": fix_finder_basis(self.t, blind=self.ctx.blind),
             "baseline": self._baseline_info(),
             "retest_noise": self._noise_info(),
         }
@@ -640,7 +645,8 @@ class CoachTools:
     def find_smallest_fix(self, hit_ids: list[str]) -> dict[str, Any]:
         rows = self._rows(hit_ids)
         self._straight_only(rows)
-        found = smallest_fix(self.t, rows, baseline=self.b, noise=self.noise)
+        learned = self._learned()  # the stored model's held-out result decides, every call (model/agent.py)
+        found = (learned.smallest_fix if learned else smallest_fix)(self.t, rows, baseline=self.b, noise=self.noise)
         noise: Noise = found["noise"]
         cands = []
         for i, c in enumerate(found["candidates"], start=1):
@@ -706,7 +712,8 @@ class CoachTools:
                 item["similar_swings"] = self._similar_swings(c, rows, pool, item)
         rec = next((c for c in cands if c["backed"]), None)
         result = {
-            **self._head(), "basis": RULES_BASIS, "label": "PREDICTED", "hit_ids": [r["hit_id"] for r in rows],
+            **self._head(), "basis": learned.basis if learned else RULES_BASIS, "label": "PREDICTED",
+            "hit_ids": [r["hit_id"] for r in rows],
             "baseline": self._baseline_info(), "retest_noise": self._noise_info(),
             "candidates": cands,
             "recommended": None if rec is None else {"fix": rec["fix"], "size": rec["size"], "rank": rec["rank"]},
@@ -900,9 +907,12 @@ class CoachTools:
         self._straight_only(rows)
         self._one_decision_per_trial()
         hypothesis = self._check_text(hypothesis, "hypothesis", MAX_NOTE_CHARS)
+        learned = self._learned()
+        basis = learned.basis if learned else RULES_BASIS
         try:
             ch = change_for(fix, size)
-            pred = predict_change(self.t, rows, ch, baseline=self.b, noise=self.noise)
+            pred = (learned.predict_change if learned else predict_change)(self.t, rows, ch, baseline=self.b,
+                                                                            noise=self.noise)
         except FixError as exc:
             raise ToolInputError(str(exc)) from None
         g = pred["gain"]
@@ -925,7 +935,7 @@ class CoachTools:
         pid = f"pred-{uuid.uuid4().hex[:10]}"
         entry = {
             "kind": "prediction", "id": pid, "time": self.ctx.clock().isoformat(timespec="seconds"),
-            "session": self.t.session, "player": self.t.player, "mock": self.t.mock, "basis": RULES_BASIS,
+            "session": self.t.session, "player": self.t.player, "mock": self.t.mock, "basis": basis,
             "hit_ids": [r["hit_id"] for r in rows], "fix": ch.fix, "column": ch.column,
             "size": round(ch.size, 2), "size_unit": unit,
             "column_before": None if pred["column_now"] is None else round(pred["column_now"], 2),
@@ -942,8 +952,9 @@ class CoachTools:
             # The retest is the drives after this hit: the last one (of the trial, in a blind trial) in the
             # table when this line was written.
             "last_hit_at_log": self._trial_rows()[-1]["hit_id"], "hits_in_table_at_log": len(self.t.rows),
-            "speed_change_mps": None,
-            "speed_note": "the RULES model changes aim or launch angle only; it predicts no change in speed",
+            "speed_change_mps": pred.get("speed_change_mps"),
+            "speed_note": pred.get("speed_note", "the RULES model changes aim or launch angle only; it predicts no "
+                                                 "change in speed"),
             "naive": self._naive(rows),
             "hypothesis": hypothesis, "model": pred["basis"],
         }
@@ -954,7 +965,7 @@ class CoachTools:
         self.ctx.logged_this_turn.append(pid)
         return {
             **self._head(), "logged": True, "prediction_id": pid, "time": written["time"],
-            "hash": written["hash"][:12], "basis": RULES_BASIS,
+            "hash": written["hash"][:12], "basis": basis,
             "fix": ch.fix, "size": q(ch.size, unit, "PREDICTED", sense=change_sense(ch.column), size_sign=ch.sign),
             "predicted_gain": self._gain(g["mid"], g["low"], g["high"], hits_used=g["hits"]),
             "retest_range": {"low": q(lo, "cm", "PREDICTED", sense="closer"),

@@ -66,7 +66,9 @@ from coach import trial_log, vision_check
 from coach.analysis import quotable
 from coach.hits import REPO_ROOT, HitTableError
 from coach.numbers import CUE_PREFIX, AllowedNumbers, cue_problems
+from coach.rules_fix import RULES_BASIS
 from coach.tools import CONDITION_WORDS, CoachTools, ToolContext, ToolInputError, source_label
+from model.agent import fix_finder_basis
 
 MODEL = "claude-opus-5-5"
 EFFORT = "high"  # several tool calls and one judgement per turn; high keeps it careful
@@ -329,7 +331,8 @@ def build_tools(impl: CoachTools, reference: Any = None) -> list[Any]:
         Among backed changes, one that moves a column back to the player's usual swing
         (change_from_usual) comes first. Returns the recommended change (the first backed one) with its
         retest range, or a decline when none is backed, and the fault rules it could not check, with the
-        reason. Today this is "RULES, not learned".
+        reason. Its basis says which fix finder answered: "RULES, not learned", or the model learned from the
+        player's own drives once it beats predict-the-average on held-out data.
 
         Args:
             hit_ids: The hits to fix, usually the last block (up to 30 hit ids).
@@ -503,9 +506,24 @@ def reference_tools(ctx: ToolContext, impl: CoachTools, asked: bool = False) -> 
     return reference_tools_for(ctx, impl, asked=asked)
 
 
+RULES_SENTENCE = ('The fix finder today is "RULES, not learned": its gains come from simple aim and height physics, '
+                  'so present them as predictions with their range, never as promises.')
+LEARNED_SENTENCE = ("The fix finder today is the model learned from the player's own drives ({basis}): its gains are "
+                    "predictions with a range, never promises.")
+
+
+def finder_basis(ctx: ToolContext) -> str:
+    """The fix finder's mark, decided at run time from the stored model's held-out result (model/agent.py)."""
+    return fix_finder_basis(ctx.table, blind=bool(ctx.blind))
+
+
 def system_prompt(ctx: ToolContext) -> str:
     """The system prompt for this session: each add-on's paragraph only when it is on."""
-    return (SYSTEM_PROMPT + (VISION_PROMPT if ctx.vision else "") + (ANALYSIS_PROMPT if ctx.analysis else "")
+    base = SYSTEM_PROMPT
+    basis = finder_basis(ctx)
+    if basis != RULES_BASIS:
+        base = base.replace(RULES_SENTENCE, LEARNED_SENTENCE.format(basis=basis))
+    return (base + (VISION_PROMPT if ctx.vision else "") + (ANALYSIS_PROMPT if ctx.analysis else "")
             + (OWN_SWING_PROMPT if ctx.own_swing else ""))
 
 
@@ -586,7 +604,7 @@ class SessionAgent:
         t = self.ctx.table
         event: Event = {"type": "session", "run_id": self.run_id, "session": t.session, "mock": t.mock,
                         "hit_table": source_label(t), "player": t.player, "model": MODEL,
-                        "fix_finder": "RULES, not learned", "mode": self.MODE}
+                        "fix_finder": finder_basis(self.ctx), "mode": self.MODE}
         if self.reference is not None:
             event["reference"] = self.reference.summary()
         return event
@@ -718,7 +736,7 @@ class SessionAgent:
             "label": "RECORDED", "run_id": self.run_id, "recorded_at": self.started_at, "model": MODEL,
             "live_api": self.live_api, "mode": self.MODE,
             "session": t.session, "mock": t.mock, "hit_table": source_label(t), "player": t.player,
-            "fix_finder": "RULES, not learned", "turns": self.turns,
+            "fix_finder": finder_basis(self.ctx), "turns": self.turns,
         })
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         path = self.runs_dir / f"{self.run_id}.json"
