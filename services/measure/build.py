@@ -56,6 +56,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -386,9 +387,12 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
                   media_fn: Callable[[Path], dict] | None = None,
                   sync_fn: Callable[..., dict] | None = None,
                   syncs: dict[str, dict[str, Any] | None] | None = None, pose: bool = True,
-                  pose_fn: PoseFn | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  pose_fn: PoseFn | None = None,
+                  progress: Callable[[str], None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, summary) for the session folder; nothing is written. Given a dict as `syncs`, it also
-    collects each clip's watch clock fit (sync.run's result, or None) by clip file name for write_syncs."""
+    collects each clip's watch clock fit (sync.run's result, or None) by clip file name for write_syncs.
+    progress, when given, gets one line as each clip is done (main prints them, so a long build with pose
+    never looks stuck)."""
     session = load_session(folder)
     takes = session.takes
     if only:
@@ -398,9 +402,13 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
             raise SessionError(f"none of {only} is a clip in {session.folder}")
     rows: list[dict[str, Any]] = []
     reports: list[dict[str, Any]] = []
-    for take in takes:
+    for k, take in enumerate(takes, 1):
+        started = time.monotonic()
         r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn, pose=pose,
                               pose_fn=pose_fn)
+        if progress is not None:
+            progress(f"[{k}/{len(takes)}] {take.clip.name}: {len(r)} hits, {time.monotonic() - started:.1f} s"
+                     + (" (not measured: see the summary)" if rep.get("problem") else ""))
         fit = rep.pop("_sync", None)  # never in summary.json: it lists every matched pair
         if syncs is not None:
             syncs[take.clip.name] = fit
@@ -549,9 +557,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     syncs: dict[str, dict[str, Any] | None] = {}
     try:
-        rows, summary = build_session(args.session, only=args.only, syncs=syncs, pose=not args.no_pose)
+        rows, summary = build_session(args.session, only=args.only, syncs=syncs, pose=not args.no_pose,
+                                      progress=lambda line: print(line, file=sys.stderr, flush=True))
     except SessionError as exc:
         print(f"measure.build: {exc}", file=sys.stderr)
+        if str(exc).startswith("no session.yaml"):  # the pilot evening's order: the questions come before the build
+            print(f"For the pilot, answer the court questions first: python -m measure.pilot ask {args.session}",
+                  file=sys.stderr)
         return 2
     print(format_summary(summary, rows, args.rows))
     if args.only and not args.out:
