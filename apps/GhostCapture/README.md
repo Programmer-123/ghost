@@ -173,7 +173,7 @@ Swing, the phone speaks the coach's cue, swing again. Nobody walks to the Mac.
 2. It sends the sidecar, then the clip with your count.
 3. It shows what the Mac measured: the session, the clip, hits measured against hits played, and **Complete** or **Measured, not complete** with the Mac's reason. Each hit shows its launch speed in km/h, its height on the front wall and its miss, under the Mac's own label, MEASURED or MOCK.
 4. It asks the coach, which takes 30 to 90 seconds. You can cancel. Then it shows the cue as a caption, speaks it in the coach's voice, and shows the fix with its PREDICTED gain and range.
-5. **Open the ghost** opens the Mac's ghost page in Safari at the coach panel. This turn is the newest recorded run there: tap **Replay**. The page does not draw this hit's ghost in 3D yet.
+5. **Open the ghost** opens the Mac's ghost page in Safari at the coach panel. This turn is the newest recorded run there: scroll down a little and tap **Replay**. The page does not draw this hit's ghost in 3D yet.
 6. Tap **Done**, then record the next swing. The record button does nothing while this screen is up.
 
 The three switches, all in **Upload to Mac**:
