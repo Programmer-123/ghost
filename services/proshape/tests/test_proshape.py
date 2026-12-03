@@ -19,7 +19,7 @@ from proshape.manifest import parse_row
 from proshape.phases import phase_frames, phase_marks
 from proshape.shape import FEATURES, band, is_safe, load_sensitivity, measure, series
 from proshape.skeleton import Y_UP_FILE, from_swing_json, guess_hand, is_y_up
-from proshape.swings import analyse, shot_of, snap_slowdown
+from proshape.swings import analyse, snap_slowdown
 from proshape.template import MIN_GROUP_SWINGS, build, choose, swing_record, template_path
 from proshape.tools import ProShapeTools
 
@@ -164,16 +164,6 @@ def test_features_have_expected_signs():
     assert 140 < s["knee_racket_deg"][m["contact"]] < 180
     assert s["hand_height_ratio"][m["contact"]] < 0          # hand below the shoulders
     assert 0.4 < s["stance_width_ratio"][m["contact"]] < 1.0
-    assert shot_of(tr, m["contact"]) == "forehand"
-
-
-def test_backhand_side_is_detected():
-    fps = 120
-    t = np.arange(int(1.2 * fps)) / fps
-    P = swing_gl(t)
-    P[:, R_WR, 0] = -abs(P[:, R_WR, 0]) - .3                # hand across the body
-    tr = from_swing_json(swing_json(P, fps), hand="R")
-    assert shot_of(tr, 50) == "backhand"
 
 
 def test_band_rules():

@@ -318,3 +318,22 @@ def test_your_labels_decide_the_shot_in_the_run(tmp_path, sens):
     drive_clip = parse_row({"id": "syn", "file": "x.mp4", "people": "1", "shots": "straight-drive"})
     _, recs = process([drive_clip], sens, raw_dir=tmp_path, labels={"syn-s1": "straight-drop"})
     assert recs == []                                              # your label beats the clip list
+
+
+def test_only_people_standing_on_the_court_become_players():
+    from proshape.pose2 import on_court_person
+
+    court = _court_from(np.diag([0.01, 0.01, 1.0]))  # 100 px per metre, the image laid on the floor
+
+    def person(fx: float, fy: float) -> dict:
+        img = np.full((33, 3), np.nan)
+        img[:, :2] = [fx, fy - 150]
+        img[[29, 30, 31, 32], :2] = [[fx - 10, fy], [fx + 10, fy], [fx - 12, fy + 5], [fx + 12, fy + 5]]
+        return {"img": img}
+
+    assert on_court_person(court, person(320, 700))  # mid-court
+    assert not on_court_person(court, person(320, 1200))  # behind the back wall: crowd, camera operators
+    assert not on_court_person(court, person(-150, 500))  # beside the court
+    lost = person(320, 700)
+    lost["img"][[27, 28, 29, 30, 31, 32]] = np.nan
+    assert not on_court_person(court, lost)  # feet never found: never taken for a player

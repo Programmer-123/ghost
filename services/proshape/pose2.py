@@ -10,7 +10,12 @@ player's ruler). What differs is how the people are found:
 - Finding players: when a slot is empty (start, after a cut, after losing a
   player) the frame is searched in overlapping tiles and new people are given
   to the empty slots, by shirt colour when the slot has seen its player before,
-  otherwise left to right.
+  otherwise left to right. Only people whose feet land on the court count
+  (on_court_person): crowd, officials and camera operators stand behind the
+  glass or beside the court, so they are never taken for a player.
+- Keeping players: a slot whose person's feet leave the court is treated as
+  lost, so a crop that drifts onto someone in the crowd is let go and the
+  player is found again.
 - Two crops locked onto the same person: the slot that jumped is emptied.
 - Main camera only: at each cut the new shot is compared with the reference view
   saved when the court corners were clicked (court.py) and with a running copy of
@@ -27,7 +32,7 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.pose import DEFAULT_MODEL
-from proshape.court import Court, similarity, thumbnail
+from proshape.court import Court, floor_position, similarity, thumbnail
 
 MAIN_VIEW_MIN = 0.5     # GUESS: similarity to the main view at the start of a shot, above this = main camera
 CUT_DIFF = 25.0         # mean grey change between thumbnails (0-255) above this = a cut
@@ -192,6 +197,12 @@ class Slots:
         return out
 
 
+def on_court_person(court: Court, det: dict) -> bool:
+    """A person counts as a player only when their feet map onto the court (court.on_court's margin). A person
+    whose feet can't be found never does."""
+    return floor_position(court, det["img"]) is not None
+
+
 def _detect(lm, frame_bgr, region, t_ms: int | None = None):
     """Run a landmarker on one region; landmarks come back in full-frame pixels."""
     import cv2
@@ -271,7 +282,8 @@ def extract_two(video_path: str, court: Court, start_s: float = 0.0, end_s: floa
                     for s in range(SLOTS):
                         if slots.box[s] is None:
                             continue
-                        dets = _detect(trackers[s], frame, crop_square(slots.box[s], w, h), t_ms)
+                        dets = [d for d in _detect(trackers[s], frame, crop_square(slots.box[s], w, h), t_ms)
+                                if on_court_person(court, d)]  # off the court: lost, found again below
                         if dets:
                             found[s] = dets[0]
                         else:
@@ -290,6 +302,8 @@ def extract_two(video_path: str, court: Court, start_s: float = 0.0, end_s: floa
                         cands = []
                         for region in tiles(w, h):
                             for d in _detect(finder, frame, region):
+                                if not on_court_person(court, d):
+                                    continue
                                 if all(iou(d["box"], c["box"]) < 0.3 for c in cands):
                                     d["colour"] = torso_colour(frame, d["img"])
                                     cands.append(d)

@@ -9,7 +9,11 @@ Fields:
   url       public page of the clip (https), or empty when `file` is given
   file      optional local path to a clip you already have (relative to the repo root)
   player    who is hitting, as the source names them
-  hand      R, L or auto (the faster wrist decides, per swing)
+  hand      the racket hand of the player(s): R or L; R+L for a match between a right-hander
+            and a left-hander (players.py tells who hits by shirt colour, and the label
+            page asks you once which colour is the left-hander); auto when nobody knows
+            (one hand for the whole clip by a vote over its swings; a match is then taken
+            as two right-handers and says so). Never decided swing by swing.
   start_s   optional start of the useful part, in clip seconds
   end_s     optional end
   slowdown  how many times slower than real time the clip plays, or auto
@@ -41,6 +45,7 @@ MANIFEST_PATH = Path(__file__).with_name("clips.json")
 VIEWS = {"behind", "side", "front", "above", "unknown"}
 GROUPS = {"men", "women", "unknown"}
 SHOTS = {"straight-drive", "mixed", "unknown"}
+HANDS = {"R", "L", "R+L", "auto"}
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{1,40}$")
 
 
@@ -86,8 +91,8 @@ def parse_row(row: dict) -> Clip:
     if url and not url.startswith("https://"):
         raise ValueError(f"{cid}: url must start with https://")
     hand = (row.get("hand") or "auto").strip()
-    if hand not in {"R", "L", "auto"}:
-        raise ValueError(f"{cid}: hand must be R, L or auto")
+    if hand not in HANDS:
+        raise ValueError(f"{cid}: hand must be R, L, R+L or auto")
     start, end = _num(row.get("start_s"), "start_s", cid), _num(row.get("end_s"), "end_s", cid)
     if start is not None and end is not None and end <= start:
         raise ValueError(f"{cid}: end_s must be after start_s")
@@ -108,6 +113,8 @@ def parse_row(row: dict) -> Clip:
         raise ValueError(f"{cid}: shots must be one of {sorted(SHOTS)}")
     if shots == "mixed" and people != 2:
         raise ValueError(f"{cid}: shots=mixed is for match play, so people must be 2")
+    if hand == "R+L" and people != 2:
+        raise ValueError(f"{cid}: hand R+L is for two players, so people must be 2")
     return Clip(cid, url, file, (row.get("player") or "").strip(), hand, start, end, slowdown,
                 view, people, group, shots, (row.get("credit") or "").strip(), (row.get("notes") or "").strip())
 

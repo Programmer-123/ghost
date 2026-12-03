@@ -2,14 +2,17 @@
 
     python -m proshape.review farag-momen-2021            # reel of 40 swings + sheet of kept swings
     python -m proshape.review farag-momen-2021 --n 80 --from-s 300
+    python -m proshape.review farag-momen-2021 --out review-strokes   # a separate folder, to compare
 
-Writes, for one processed match clip, into data/processed/pro_shape/review/
+Writes, for one processed match clip, into data/processed/pro_shape/review/ (or --out)
 (git-ignored, on this computer only):
 - <id>_reel.mp4: each swing from 1 s before contact to 0.6 s after, in time order
   so you can follow the rally. Both players' skeletons (P1 violet, P2 white), a
-  label at each hit (player, forehand or backhand, the shot the rule says was
-  played, KEPT or why not), and a court map with where the hitter stood and where
-  the next ball was hit. Frames that are not the main camera say so.
+  label at each hit (player, L for a left-hander, forehand or backhand with how
+  sure the stroke classifier is, or STROKE ? when it is not sure enough to say,
+  the shot the rule says was played, KEPT or why not), and a court map with where
+  the hitter stood and where the next ball was hit. Frames that are not the main
+  camera say so.
 - <id>_kept.png: every swing that went into the template, at contact, with its label.
 
 These files contain frames of the source video. Look at them here and delete them
@@ -32,6 +35,7 @@ from proshape.joints import BONES
 CHECKLIST = [
     "P1 and P2 stay on the same person through each rally (a swap now and then is fine; constant swaps are not).",
     "A HIT label appears every time a player hits the ball, and never when nobody hits.",
+    "FOREHAND or BACKHAND at each hit matches what you see (STROKE ? is allowed: the classifier was not sure).",
     "The shot named at each hit matches what you see: straight drive, crosscourt, drop, boast or lob.",
     "KEPT appears only on forehand straight drives hit from behind the short line.",
     "The court map dots sit where the players' feet are.",
@@ -52,9 +56,18 @@ def _why(s: dict) -> str:
     return "not kept: " + (reasons[-1] if reasons else "rejected")
 
 
+def stroke_text(s: dict) -> str:
+    """FOREHAND 94%, or STROKE ? when the classifier is not sure (strokes.call)."""
+    shot = s.get("shot") or "unknown"
+    p = s.get("p_forehand")
+    if shot not in ("forehand", "backhand"):
+        return "STROKE ?" if p is None else f"STROKE ? ({p:.0%} forehand)"
+    return shot.upper() if p is None else f"{shot.upper()} {max(p, 1 - p):.0%}"
+
+
 def hit_text(s: dict) -> str:
-    who = f"P{int(s.get('slot', 0)) + 1}"
-    shot = s.get("shot", "?").upper()
+    who = f"P{int(s.get('slot', 0)) + 1}" + (" L" if s.get("hand") == "L" else "")
+    shot = stroke_text(s)
     played = (s.get("outcome") or {}).get("label", "unknown")
     if played == "unknown":
         played = "shot unknown (" + (s.get("outcome") or {}).get("why", "") + ")"
@@ -215,6 +228,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=40, help="how many swings the reel shows")
     ap.add_argument("--from-s", type=float, default=0.0, help="start the reel at this clip time")
     ap.add_argument("--manifest", default=str(MANIFEST_PATH))
+    ap.add_argument("--out", default="review", help="folder inside data/processed/pro_shape for the reel and sheet")
     a = ap.parse_args()
     clips = {c.id: c for c in load_manifest(a.manifest)}
     clip = clips.get(a.id)
@@ -229,7 +243,7 @@ def main() -> None:
         raise SystemExit(f"{a.id}: not match footage (shots=mixed); the reel is for match clips")
     court = court_mod.load(court_path(a.id))
     swings = summaries[a.id]["swings"]
-    out_dir = OUT_DIR / "review"
+    out_dir = OUT_DIR / Path(a.out).name
     out_dir.mkdir(parents=True, exist_ok=True)
     n = reel(video, raw2, swings, court, out_dir / f"{a.id}_reel.mp4", a.n, a.from_s)
     k = kept_sheet(video, raw2, swings, out_dir / f"{a.id}_kept.png")
@@ -238,7 +252,8 @@ def main() -> None:
     print("\nWhat to check:")
     for i, line in enumerate(CHECKLIST, 1):
         print(f"  {i}. {line}")
-    print("\nThen label 50 swings: python -m proshape.label --n 50, and python -m proshape.label --score")
+    print("\nThen label about 150 swings forehand or backhand on the label page: python -m proshape.labelpage")
+    print("(python -m proshape.labelpage --score says how often the calls agree with you)")
     print("These files contain frames of the source video: delete them when you are done, never share them.")
 
 
