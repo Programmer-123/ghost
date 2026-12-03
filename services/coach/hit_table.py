@@ -59,10 +59,15 @@ GROUPS: dict[str, tuple[str, ...]] = {
 
 HIT_TABLE_COLUMNS: tuple[str, ...] = tuple(c for cols in GROUPS.values() for c in cols)
 
-# Written by measure.build beside the contract's columns; the loaders don't require it.
+# Written by the measuring step beside the contract's columns; the loaders don't require them.
 # flags: why a row isn't clean, as short reasons separated by "; ", the same words every time
 # so a session's summary can count them ("no wall sound", "possible feed", ...).
-EXTRA_COLUMNS: tuple[str, ...] = ("flags",)
+# row_source: who wrote the row, one of ROW_SOURCE_VALUES: "build" (python -m measure.build, the
+# whole session in time order) or "live" (PUT /capture, one clip as it arrived: measure/live_rows.py).
+# ready_utc: when a live row's clip was measured and its rows were ready, ISO 8601 UTC; empty for
+# build rows.
+EXTRA_COLUMNS: tuple[str, ...] = ("flags", "row_source", "ready_utc")
+ROW_SOURCE_VALUES = ("build", "live")
 
 # Allowed values of the three src_* flags.
 SOURCE_VALUES = ("auto", "hand", "failed")

@@ -531,12 +531,20 @@ def _replace(path: Path, write: Callable[[Path], None]) -> None:
 
 
 def write_table(rows: list[dict[str, Any]], path: Path) -> Path:
+    """Write the hit table at once: a temporary file in the same folder, then os.replace. A row that doesn't say
+    its row_source is a build row: "build", with no ready_utc.
+
+    PUT /capture adds "live" rows to the same file between builds (measure/live_rows.py, under its lock file).
+    A build doesn't take that lock and replaces the whole table, live rows and their ids included, so don't
+    build a session while the phone is uploading to it: a clip measured meanwhile can be missing from the
+    table the build writes until the next build."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     if not rows:
         raise BuildError("no hits to write: hits.parquet is never written empty")
-    table = pa.Table.from_pylist([{c: _cell(c, r.get(c)) for c in TABLE_COLUMNS} for r in rows], schema=_arrow_schema())
+    table = pa.Table.from_pylist([{c: _cell(c, (r.get(c) or "build") if c == "row_source" else r.get(c))
+                                   for c in TABLE_COLUMNS} for r in rows], schema=_arrow_schema())
     _replace(path, lambda tmp: pq.write_table(table, tmp))
     return path
 

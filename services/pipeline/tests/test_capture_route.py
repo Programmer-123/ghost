@@ -147,6 +147,40 @@ def test_a_clip_and_its_sidecar_give_the_clips_hit_rows_and_one_log_line(env):
     assert not list((env["folder"] / "phone").glob(".*part*"))  # no temporary file left behind
 
 
+def test_a_clips_rows_go_into_the_sessions_hit_table_at_once(env):
+    from coach.hits import load_table, read_parquet
+
+    body = send_both(env).json()
+    table = body["table"]
+    assert table["written"] is True and table["warnings"] == [] and table["label"] == "MEASURED"
+    assert table["path"].endswith(f"{SESSION}/hits.parquet") and table["rows_replaced"] == 0
+    assert table["hit_ids"] == [f"{SESSION}-{STEM}-{k:03d}" for k in range(1, N_HITS + 1)]
+    assert [r["hit_id"] for r in body["rows"]] == table["hit_ids"]  # the reply's rows carry the table's ids
+    assert "table" in body["stages"]
+    rows = read_parquet(env["out"] / SESSION / "hits.parquet")
+    assert [r["hit_id"] for r in rows] == table["hit_ids"] and [r["hit_no"] for r in rows] == [1, 2, 3]
+    assert {r["row_source"] for r in rows} == {"live"} and rows[0]["ready_utc"].endswith("+00:00")
+    saved = json.loads((env["out"] / SESSION / "live" / f"{STEM}.json").read_text())
+    assert saved["table"] == table
+    # A second clip carries on the numbering; the coach's loader reads the table as it stands.
+    stem2 = "GC_20261205T103000Z_B02"
+    assert put(env, f"{stem2}.json", json.dumps(sidecar(env["duration"]) | {"block": "B02"}).encode()).status_code == 201
+    second = put(env, f"{stem2}.mov", env["clip"].read_bytes()).json()["table"]
+    assert second["written"] and second["rows_in_table"] == 2 * N_HITS
+    t = load_table(SESSION, sessions_dir=env["out"])
+    assert [r["hit_no"] for r in t.rows] == list(range(1, 2 * N_HITS + 1))
+    assert [r["block"] for r in t.rows] == ["B01"] * N_HITS + ["B02"] * N_HITS
+    assert json.loads((env["out"] / SESSION / "summary.json").read_text())["hits"] == 2 * N_HITS
+    lines = log_lines(env)
+    assert len(lines) == 2 and not any(w.startswith("hit") for l in lines for w in l["warnings"])
+
+
+def test_a_clip_with_no_rows_leaves_the_table_alone(env):
+    r = put(env, f"{STEM}.mov", env["clip"].read_bytes())  # no sidecar: kept, not measured
+    assert r.status_code == 422 and r.json()["table"] is None
+    assert not (env["out"] / SESSION / "hits.parquet").exists()
+
+
 def test_the_stroke_comes_from_the_session_never_from_the_clip(env):
     (env["folder"] / "session.yaml").write_text(SESSION_YAML + "stroke: backhand\n")
     body = send_both(env).json()
