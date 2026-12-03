@@ -2,7 +2,9 @@
 
 The rule: with no lock, or a lock that kept the ASSUMED slope, every prediction is exactly as it was. Only a
 lock that switched changes one thing, the forearm-roll height model: its slope becomes the FITTED one and its
-range the slope's own 80% interval. Everything here runs on the MOCK hit table, in temporary folders.
+range the slope's own 80% interval. The switch is one-sided: scripts/physics_check.py writes a lock that
+switched only when the whole interval is steeper than -0.3, and a shallower fit is locked as "kept".
+Everything here runs on the MOCK hit table, in temporary folders.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import numpy as np
 import pytest
 
 from coach import height_lock
+from coach import physics_check as pc
 from coach.baseline import Baseline, Noise
 from coach.baseline import for_table as baseline_for_table
 from coach.baseline import save as save_baseline
@@ -27,6 +30,8 @@ from coach.rules_fix import (
     smallest_fix,
 )
 from coach.tests.test_blind_trials import LATE, NORMAL, blind_tools, call, real_trial
+from coach.tests.test_physics_check import exact
+from coach.tests.test_physics_check import table as made_table
 from coach.tests.test_rules_fix_contact_face import measured, shaped_table
 from coach.tools import CONDITION_WORDS, PREDICTIONS_FILE, BlindTrialError, CoachTools, ToolContext
 from coach import trial_log
@@ -39,13 +44,18 @@ QUIET = Noise(0.05, "ASSUMED", "a quiet player, for the test")
 def lock(switched: bool = True, slope: float | None = -0.6, interval: tuple[float, float] | None = (-0.8, -0.45),
          **kw: Any) -> HeightLock:
     base = dict(player="player1", sessions=DATA_DAYS, locked_at="2026-12-06T21:10:00+00:00", switched=switched,
-                why="its 80% interval excludes the ASSUMED -0.3" if switched else "its 80% interval includes it",
+                why=("its whole 80% interval is steeper than the ASSUMED -0.3" if switched
+                     else "the fitted slope's 80% interval includes it"),
                 assumed_slope=ASSUMED, slope=slope, interval80=interval, hits=187, blocks=18, draws=10_000,
                 seed=20261206, code_sha12="0123456789ab")
     return HeightLock(**{**base, **kw})
 
 
 KEPT = lock(switched=False, slope=-0.28, interval=(-0.36, -0.21))
+# What the rule locks for a fit shallower than -0.3: the fit stays on record, and the ASSUMED slope stays in use.
+KEPT_SHALLOWER = lock(switched=False, slope=-0.12, interval=(-0.18, -0.06), why="the fitted slope is shallower than it")
+NOT_SWITCHED = (None, KEPT, KEPT_SHALLOWER)
+NOT_SWITCHED_IDS = ["no lock", "a lock that kept -0.3", "a lock that kept -0.3 over a shallower fit"]
 FITTED = lock()
 
 
@@ -70,13 +80,13 @@ def high() -> HitTable:
 
 def test_the_assumed_model_is_still_the_hackathons_number() -> None:
     assert ASSUMED == -0.3 and AIM_K_SPREAD == 0.5
-    for height in (None, KEPT):
+    for height in NOT_SWITCHED:
         k_aim, k_elev, basis = ball_model("forearm_roll_deg", height)
         assert (k_aim, k_elev) == (0.0, ASSUMED) and basis.startswith("ASSUMED")
         assert basis == ELEV_MODELS["forearm_roll_deg"][1]
 
 
-@pytest.mark.parametrize("height", [None, KEPT], ids=["no lock", "a lock that kept -0.3"])
+@pytest.mark.parametrize("height", NOT_SWITCHED, ids=NOT_SWITCHED_IDS)
 def test_without_a_switch_one_hits_prediction_is_the_old_arithmetic_exactly(high: HitTable, height) -> None:
     row = measured(high)[0]
     elev = row["launch_elev_deg"]
@@ -93,12 +103,36 @@ def test_without_a_switch_the_fix_finder_and_the_logged_prediction_are_unchanged
     base = baseline_for_table(load_mock())
     for table, rows in ((high, high.rows), (load_mock(), load_mock().rows[8:16])):
         before = plain(smallest_fix(table, rows, baseline=base, noise=QUIET))
-        assert plain(smallest_fix(table, rows, baseline=base, noise=QUIET, height=None)) == before
-        assert plain(smallest_fix(table, rows, baseline=base, noise=QUIET, height=KEPT)) == before
+        for height in NOT_SWITCHED:
+            assert plain(smallest_fix(table, rows, baseline=base, noise=QUIET, height=height)) == before
     change = change_for("close_face", 6)
     before = plain(predict_change(high, high.rows, change, noise=QUIET))
-    assert plain(predict_change(high, high.rows, change, noise=QUIET, height=KEPT)) == before
-    assert plain(judge(high, high.rows, change, noise=QUIET, height=KEPT)) == plain(judge(high, high.rows, change, noise=QUIET))
+    judged = plain(judge(high, high.rows, change, noise=QUIET))
+    for height in NOT_SWITCHED:
+        assert plain(predict_change(high, high.rows, change, noise=QUIET, height=height)) == before
+        assert plain(judge(high, high.rows, change, noise=QUIET, height=height)) == judged
+
+
+def locked_from(slopes: list[float]) -> HeightLock:
+    """The lock `--lock` would write for made-up drives lying exactly on these per-block slopes."""
+    sunday = lambda: datetime(2026, 12, 6, 21, 0, tzinfo=timezone.utc)  # noqa: E731
+    return pc.lock_from(pc.check([made_table(exact(slopes))], clock=sunday), clock=sunday)
+
+
+def test_only_a_fit_wholly_steeper_than_the_assumed_slope_makes_a_lock_that_switches() -> None:
+    steeper = locked_from([-0.45, -0.55] * 4)
+    assert steeper.switched and steeper.sweep() == (-0.475, -0.5, -0.525)  # every slope it flies is below -0.3
+    assert all(k < ASSUMED for k in steeper.sweep()) and "is steeper than the ASSUMED -0.3" in steeper.why
+    assert ball_model("forearm_roll_deg", steeper)[1] == -0.5
+    kept = {"includes -0.3": [-0.25, -0.35] * 4, "shallower": [-0.1, -0.2] * 4, "reaches zero": [-0.05, +0.05] * 4,
+            "the other sign": [+0.35, +0.45] * 4}
+    for name, slopes in kept.items():
+        got = locked_from(slopes)
+        assert got.switched is False and got.slope is not None, name  # the fit is on record, and not used
+        assert height_lock.fitted(got, "forearm_roll_deg") is None, name
+        assert ball_model("forearm_roll_deg", got) == ball_model("forearm_roll_deg"), name
+        assert got.why.startswith("keep the ASSUMED -0.3") and not CONDITION_WORDS.search(got.why), name
+    assert "shallower than it" in locked_from(kept["shallower"]).why
 
 
 # ---- a lock that switched ---------------------------------------------------------------------------
@@ -123,6 +157,8 @@ def test_the_basis_says_fitted_with_its_hits_blocks_and_interval(high: HitTable)
     assert "80% interval -0.8 to -0.45 degrees" in basis and "ASSUMED 0.3 degrees" in basis
     assert hit_prediction(high, measured(high)[0], change_for("close_face", 5), height=FITTED)["basis"] == basis
     assert predict_change(high, high.rows, change_for("close_face", 5), noise=QUIET, height=FITTED)["basis"] == basis
+    # The rule never writes the next two locks (it switches only for a steeper fit). A lock is still only a
+    # file, so the reader's wording and arithmetic are checked for any slope one could hold.
     up = lock(slope=0.2, interval=(0.1, 0.3)).basis()
     assert "raises the launch 0.2 degrees" in up
     for text in (basis, up, lock(slope=-0.05, interval=(-0.2, 0.1)).basis()):
@@ -154,6 +190,8 @@ def test_the_height_rule_sizes_its_change_with_the_fitted_slope(high: HitTable) 
 
 
 def test_a_fitted_interval_that_includes_zero_backs_no_change_in_roll(high: HitTable) -> None:
+    """Not a lock the rule writes: a fit this shallow keeps -0.3 (test_only_a_fit_wholly_steeper...). If a lock
+    file ever said so anyway, the coach would decline a change in roll, and never divide by zero."""
     unsure = lock(slope=-0.05, interval=(-0.2, 0.1))
     assert unsure.sweep() == (0.1, -0.05, -0.2)
     found = smallest_fix(high, high.rows, noise=QUIET, height=unsure)
@@ -235,10 +273,11 @@ def roll_models(result: dict[str, Any]) -> list[str]:
 
 
 def test_a_blind_trials_predictions_change_only_by_the_rule(tmp_path: Path) -> None:
-    """The same trial with no lock, a lock that kept -0.3 and a lock that switched."""
+    """The same trial with no lock, a lock that kept -0.3 (twice: the fit included it, the fit was shallower)
+    and a lock that switched."""
     base = baseline_for_table(load_mock())
     results = {}
-    for name, height in (("none", None), ("kept", KEPT), ("switched", FITTED)):
+    for name, height in (("none", None), ("kept", KEPT), ("kept-shallower", KEPT_SHALLOWER), ("switched", FITTED)):
         tools = blind_tools(tmp_path / name, base, table=real_trial(), height_lock=height)
         tools.ctx.pin_trial("T01")  # one conversation is one trial; the second trial gets its own below
         out = {"T01": call(tools, "find_smallest_fix", hit_ids=NORMAL)}
@@ -249,6 +288,7 @@ def test_a_blind_trials_predictions_change_only_by_the_rule(tmp_path: Path) -> N
         out["T02"] = call(other, "find_smallest_fix", hit_ids=LATE[:5])
         results[name] = out
     assert results["kept"] == results["none"]  # a lock that kept the ASSUMED slope changes nothing at all
+    assert results["kept-shallower"] == results["none"]  # whatever the fit it kept it over
     switched, none = results["switched"], results["none"]
     assert switched["simulate"]["model"].startswith("FITTED") and none["simulate"]["model"].startswith("ASSUMED")
     assert switched["simulate"]["ball_after"]["wall_y_m"] != none["simulate"]["ball_after"]["wall_y_m"]

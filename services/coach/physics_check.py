@@ -33,12 +33,17 @@ Both intervals are a block bootstrap: whole blocks are drawn with replacement, a
 DRAWS times with the fixed SEED, and the interval is the 10th to 90th percentile of the draws. Hits in one
 block share that block's instruction, so the block is what is resampled, not the hit.
 
-The switch rule (docs/showcase/CLAIMS.md C2; coach/height_lock.py): at Sunday's lock, if the slope's 80%
-interval excludes -0.3, the RULES height model uses the fitted slope and its interval. Otherwise, or with
-no slope to report, it keeps -0.3. `verdict` says which way today's rows point; only `--lock` makes it so.
+The switch rule (docs/showcase/CLAIMS.md C2; coach/height_lock.py): at Sunday's lock, the RULES height model
+switches to the fitted slope and its interval only if the slope's whole 80% interval is steeper than -0.3
+(its upper end below -0.3). Otherwise it keeps -0.3: when the interval includes -0.3, when the fit is
+shallower than -0.3 (down to zero or the other sign), and with no slope to report. `verdict` says which
+case today's rows are; only `--lock` makes it so.
 
-What the slope is not: a cause. It is how launch angle goes with forearm roll inside a block, and noise in
-the watch's roll pulls it towards zero.
+Why one-sided: noise in the watch's roll can only pull a fitted slope towards zero. A fit shallower than
+-0.3 can't be told apart from that noise, so it is no reason to weaken the model. A fit steeper than -0.3
+is steeper in spite of the noise.
+
+What the slope is not: a cause. It is how launch angle goes with forearm roll inside a block.
 """
 
 from __future__ import annotations
@@ -92,11 +97,15 @@ CLAIM_FROM = date(2026, 12, 5)  # counted data starts with Sat 5 Dec's data sess
 DEG_DECIMALS = 2
 SLOPE_DECIMALS = 3
 
+assert ASSUMED_SLOPE < 0, "the switch rule's 'steeper' means further below zero than the ASSUMED slope"
 RULE = (f"docs/showcase/CLAIMS.md (C2), fixed 3 Dec 2026 before any counted data: at Sunday's lock "
-        f"({DEADLINE_WORDS}), if the fitted slope's 80% interval excludes the ASSUMED {ASSUMED_SLOPE:g}, the RULES "
-        f"height model uses the fitted slope, with the slope's own interval as its range in place of "
-        f"AIM_K_SPREAD. Otherwise it keeps {ASSUMED_SLOPE:g}. The slope comes from the data days only, never "
-        f"trial data. The launch-angle check is reported only.")
+        f"({DEADLINE_WORDS}), the RULES height model switches to the fitted slope only if the slope's whole 80% "
+        f"interval is steeper than the ASSUMED {ASSUMED_SLOPE:g} (both ends below it). It then uses the fitted "
+        f"slope, with the slope's own interval as its range in place of AIM_K_SPREAD. Otherwise it keeps "
+        f"{ASSUMED_SLOPE:g}: when the interval includes {ASSUMED_SLOPE:g}, when the fit is shallower (noise in the "
+        f"watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told apart from that "
+        f"noise), and with too little data. The slope comes from the data days only, never trial data. The "
+        f"launch-angle check is reported only.")
 
 
 class PhysicsCheckError(ValueError):
@@ -258,6 +267,7 @@ def slope_check(rows: list[dict[str, Any]], label: str, *, draws: int = DRAWS, s
     out.update(
         reported=True, why=None, fitted_label="FITTED", slope=slope, interval80=iv,
         excludes_assumed=not iv[0] <= ASSUMED_SLOPE <= iv[1],
+        steeper_than_assumed=iv[1] < ASSUMED_SLOPE,  # the whole interval: its end nearer zero is below the ASSUMED slope
         interval_includes_zero=iv[0] <= 0.0 <= iv[1], same_sign_as_assumed=(slope < 0) == (ASSUMED_SLOPE < 0),
         points=[[round(x, DEG_DECIMALS), round(y, DEG_DECIMALS)] for b in blocks for x, y in b["points"]],
     )
@@ -267,24 +277,37 @@ def slope_check(rows: list[dict[str, Any]], label: str, *, draws: int = DRAWS, s
 # ---- the verdict and the lock -----------------------------------------------------------------------
 
 def verdict(slope: dict[str, Any]) -> dict[str, Any]:
-    """Which way the switch rule points on these rows. It takes effect only through a lock."""
+    """Which way the switch rule points on these rows, and which case it is. It takes effect only through a
+    lock. Switch only when the whole 80% interval is steeper than the ASSUMED slope; every other case keeps it.
+
+    case: "steeper" (switch); "includes" (the interval includes the ASSUMED slope); "shallower" (the whole
+    interval is nearer zero than the ASSUMED slope, reaches zero, or has the other sign); "no_slope" (too
+    little data to report one). No word here may name a blind trial's condition (coach/tools.py
+    CONDITION_WORDS): the words are kept in the lock file."""
     applies = (f"this is the verdict on these rows; it takes effect only when `{SCRIPT} --lock` writes it, on "
                f"Sunday by {DEADLINE_WORDS}")
+    keep = f"keep the ASSUMED {ASSUMED_SLOPE:g}"
+
+    def out(switch: bool, case: str, words: str) -> dict[str, Any]:
+        return {"switch": switch, "case": case, "words": words, "applies": applies}
+
     if not slope.get("reported"):
-        return {"switch": False, "words": f"keep the ASSUMED {ASSUMED_SLOPE:g}: no fitted slope to compare "
-                                          f"({slope['why']})", "applies": applies}
+        return out(False, "no_slope", f"{keep}: no fitted slope to compare ({slope['why']})")
     lo, hi = slope["interval80"]
+    if slope["steeper_than_assumed"]:
+        return out(True, "steeper", f"switch to the FITTED slope {slope['slope']:g}: its whole 80% interval ({lo:g} to "
+                                    f"{hi:g}) is steeper than the ASSUMED {ASSUMED_SLOPE:g}")
     if not slope["excludes_assumed"]:
-        return {"switch": False, "words": f"keep the ASSUMED {ASSUMED_SLOPE:g}: the fitted slope's 80% interval "
-                                          f"({lo:g} to {hi:g}) includes it", "applies": applies}
-    words = (f"switch to the FITTED slope {slope['slope']:g}: its 80% interval ({lo:g} to {hi:g}) excludes the "
-             f"ASSUMED {ASSUMED_SLOPE:g}")
+        return out(False, "includes", f"{keep}: the fitted slope's 80% interval ({lo:g} to {hi:g}) includes it")
+    words = (f"{keep}: the fitted slope {slope['slope']:g} (80% interval {lo:g} to {hi:g}) is shallower than it, and "
+             "noise in the watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told "
+             "apart from that noise")
     if slope["interval_includes_zero"]:
-        words += ("; the interval includes zero, so these drives can't show that forearm roll moves the launch "
-                  "at all, and no change in roll will be backed")
-    elif not slope["same_sign_as_assumed"]:
-        words += "; the fitted slope has the opposite sign to the assumed one"
-    return {"switch": True, "words": words, "applies": applies}
+        words += "; the interval reaches zero"
+    elif lo > 0:
+        words += ("; the whole interval has the other sign, which that noise alone would not do, and the rule "
+                  "still keeps the assumed slope")
+    return out(False, "shallower", words)
 
 
 def lock_from(entry: dict[str, Any], *, clock: Callable[[], datetime] | None = None) -> HeightLock:

@@ -2,11 +2,11 @@
  "physics_check": {
   "claim": "Assumed against measured (beside C2)",
   "about": "Two numbers the hackathon assumed, set beside what the showcase hit table measured: a forehand's launch angle, and how much the launch drops for each degree the forearm rolls over.",
-  "result": "MOCK: launch angle: median 9.11 deg over 184 drives (80% interval 8.57 to 9.43 deg), against the ASSUMED 12 deg; launch per degree of forearm roll: FITTED -0.259 over 184 drives in 10 blocks (80% interval -0.276 to -0.24), against the ASSUMED -0.3; switch rule: switch to the FITTED slope -0.259: its 80% interval (-0.276 to -0.24) excludes the ASSUMED -0.3",
+  "result": "MOCK: launch angle: median 9.11 deg over 184 drives (80% interval 8.57 to 9.43 deg), against the ASSUMED 12 deg; launch per degree of forearm roll: FITTED -0.259 over 184 drives in 10 blocks (80% interval -0.276 to -0.24), against the ASSUMED -0.3; switch rule: keep the ASSUMED -0.3: the fitted slope -0.259 (80% interval -0.276 to -0.24) is shallower than it, and noise in the watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told apart from that noise",
   "label": "MOCK",
   "script": "scripts/physics_check.py",
-  "scored_at": "2026-12-03T07:26:45+00:00",
-  "rule": "docs/showcase/CLAIMS.md (C2), fixed 3 Dec 2026 before any counted data: at Sunday's lock (Sun 6 Dec 2026, 21:30 London time), if the fitted slope's 80% interval excludes the ASSUMED -0.3, the RULES height model uses the fitted slope, with the slope's own interval as its range in place of AIM_K_SPREAD. Otherwise it keeps -0.3. The slope comes from the data days only, never trial data. The launch-angle check is reported only.",
+  "scored_at": "2026-12-03T07:56:50+00:00",
+  "rule": "docs/showcase/CLAIMS.md (C2), fixed 3 Dec 2026 before any counted data: at Sunday's lock (Sun 6 Dec 2026, 21:30 London time), the RULES height model switches to the fitted slope only if the slope's whole 80% interval is steeper than the ASSUMED -0.3 (both ends below it). It then uses the fitted slope, with the slope's own interval as its range in place of AIM_K_SPREAD. Otherwise it keeps -0.3: when the interval includes -0.3, when the fit is shallower (noise in the watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told apart from that noise), and with too little data. The slope comes from the data days only, never trial data. The launch-angle check is reported only.",
   "inputs": {
    "player": "player1",
    "sessions": [
@@ -34,7 +34,7 @@
     "scripts/physics_check.py",
     "services/coach/physics_check.py"
    ],
-   "code_sha12": "62f6da8a21d9"
+   "code_sha12": "dcbfa72f3244"
   },
   "method": {
    "rows": "clean drives (`clean` true, `event` drive) outside REF blocks, read through coach.hits.load_table",
@@ -292,6 +292,7 @@
     -0.24
    ],
    "excludes_assumed": true,
+   "steeper_than_assumed": false,
    "interval_includes_zero": false,
    "same_sign_as_assumed": true,
    "points": [
@@ -1034,8 +1035,9 @@
    ]
   },
   "verdict": {
-   "switch": true,
-   "words": "switch to the FITTED slope -0.259: its 80% interval (-0.276 to -0.24) excludes the ASSUMED -0.3",
+   "switch": false,
+   "case": "shallower",
+   "words": "keep the ASSUMED -0.3: the fitted slope -0.259 (80% interval -0.276 to -0.24) is shallower than it, and noise in the watch's roll can only pull a fitted slope towards zero, so a shallower fit can't be told apart from that noise",
    "applies": "this is the verdict on these rows; it takes effect only when `scripts/physics_check.py --lock` writes it, on Sunday by Sun 6 Dec 2026, 21:30 London time"
   },
   "lock": {

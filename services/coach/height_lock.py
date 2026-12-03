@@ -7,9 +7,13 @@ every drive, so scripts/physics_check.py fits the slope (coach/physics_check.py)
 
 The switch rule, fixed on 3 Dec 2026 before any counted data (docs/showcase/CLAIMS.md, C2):
 
-- At Sunday's lock (Sun 6 Dec 21:30 London, the model gate's deadline), if the fitted slope's 80%
-  interval excludes -0.3, the RULES height model uses the fitted slope: its central value, with the
-  slope's own interval as the range in place of AIM_K_SPREAD. Otherwise it keeps -0.3.
+- At Sunday's lock (Sun 6 Dec 21:30 London, the model gate's deadline), the RULES height model
+  switches only if the fitted slope's whole 80% interval is steeper than -0.3 (both ends below it).
+  It then uses the fitted slope: its central value, with the slope's own interval as the range in
+  place of AIM_K_SPREAD.
+- Otherwise it keeps -0.3: when the interval includes -0.3, and when the fit is shallower than -0.3
+  (down to zero or the other sign). Noise in the watch's roll can only pull a fitted slope towards
+  zero, so a shallower fit can't be told apart from that noise.
 - The slope comes from the data days only, never trial data.
 - No lock by then, or too little data to report a slope, also keeps -0.3.
 

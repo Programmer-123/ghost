@@ -15,11 +15,12 @@ player's) and sets two measurements beside the two numbers the hackathon assumed
 The method and its fixed numbers are in services/coach/physics_check.py. It prints what it found and writes
 `physics_check` into docs/showcase/results.json, keeping every other entry.
 
---lock applies the switch rule (docs/showcase/CLAIMS.md, C2), once: if the slope's 80% interval excludes the
-ASSUMED -0.3, the coach's RULES height model uses the fitted slope from then on; otherwise it keeps -0.3. The
-verdict is written next to the frozen baseline (data/processed/baselines/<player>.height-slope.json) and
-never overwritten. It is refused unless every session is a data session from Sat 5 or Sun 6 Dec, it is that
-Sunday, and it is not yet 21:30 London time. With no lock the coach is exactly as it was.
+--lock applies the switch rule (docs/showcase/CLAIMS.md, C2), once: only if the slope's whole 80% interval is
+steeper than the ASSUMED -0.3 does the coach's RULES height model use the fitted slope from then on; a fit
+that includes -0.3 or is shallower than it keeps -0.3. The verdict is written next to the frozen baseline
+(data/processed/baselines/<player>.height-slope.json) and never overwritten. It is refused unless every
+session is a data session from Sat 5 or Sun 6 Dec, it is that Sunday, and it is not yet 21:30 London time.
+With no lock the coach is exactly as it was.
 
 Never from made-up data: results.json is written only when every session is a real data session dated
 2026-12-05 or later. A pilot or a rehearsal (DRY RUN) and --mock (made-up drives with a known slope, for
