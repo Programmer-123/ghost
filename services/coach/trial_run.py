@@ -809,6 +809,11 @@ def preflight(paths: TrialPaths, session: str, *, offline: bool) -> list[str]:
         trial_log.verify_chain(paths.log)
     except trial_log.TrialLogError as exc:
         problems.append(f"the trial log is broken: {exc}")
+    else:
+        drawn_for = [str(e.get("session")) for e in trial_log.read_log(paths.log) if e.get("kind") == ORDER_KIND]
+        if paths.order.exists() and drawn_for and session not in drawn_for:
+            problems.append(f"the secret order was drawn for {', '.join(drawn_for)}, not {session}: its commitment "
+                            f"covers that session only, so run with --session {drawn_for[0]}")
     table: HitTable | None = None
     try:
         table = load_table(session, sessions_dir=paths.sessions_dir)

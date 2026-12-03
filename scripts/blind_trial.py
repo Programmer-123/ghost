@@ -2,6 +2,7 @@
 
 Run from services/, with the environment active:
 
+    python ../scripts/blind_trial.py draw --session 2026-12-09-trial            # before the trial day, once
     python ../scripts/blind_trial.py run --session 2026-12-09-trial             # on court, with Claude
     python ../scripts/blind_trial.py run --session 2026-12-09-trial --offline   # on court with no internet
     python ../scripts/blind_trial.py replay --session 2026-12-09-trial          # later, online: Claude, REPLAYED
@@ -13,11 +14,15 @@ Rehearse at home (everything goes to data/processed/trials-dryrun/<session>/, ne
     python ../scripts/blind_trial.py run --dry-run                              # made-up hits, Claude's real turn
     python ../scripts/blind_trial.py run --dry-run --hits ../data/processed/sessions/<old session>/hits.parquet
 
-The first run makes the secret order (four each of late contact, early contact, open face, closed face and
-play normally, shuffled) and writes its commitment to the trial log. The order is never made twice and the
-coach never reads it. The screen is a page on this computer (http://127.0.0.1:8765, F for full screen), or
-the terminal with --screen terminal. Stop with Ctrl-C at any time and run the same command again: it carries
-on where each trial was. The routine and its rules are in services/coach/trial_run.py, and the scoring in
+`draw` makes the secret order (four each of late contact, early contact, open face, closed face and play
+normally, shuffled) ahead of the day, without starting a trial: it writes the order's commitment to the trial
+log and to docs/showcase/trial-commitment.txt, which aryan commits and pushes before Sat 5 Dec
+(docs/showcase/TRIAL_RULES.md). If there is no order on the day, the first run makes it the same way. The
+order is never made twice and the coach never reads it.
+
+The screen is a page on this computer (http://127.0.0.1:8765, F for full screen), or the terminal with
+--screen terminal. Stop with Ctrl-C at any time and run the same command again: it carries on where each
+trial was. The routine and its rules are in services/coach/trial_run.py, and the scoring in
 scripts/trial_report.py.
 """
 
@@ -35,6 +40,9 @@ sys.path.insert(0, str(ROOT / "services"))
 from coach import trial_log  # noqa: E402
 from coach import trial_run as tr  # noqa: E402
 from coach.hits import load_table  # noqa: E402
+
+COMMITMENT_FILE = ROOT / "docs" / "showcase" / "trial-commitment.txt"  # committed before the data day
+DRY_COMMITMENT = "commitment.txt"  # a dry run's copy, in its own trials folder
 
 
 def dry_session(name: str | None) -> str:
@@ -83,6 +91,46 @@ def make_screen(args: argparse.Namespace):  # noqa: ANN201 - one of the trial_sc
     if args.screen == "terminal":
         return ts.TerminalScreen()
     return tr.NullScreen()
+
+
+def commitment_text(line: dict, session: str) -> str:
+    """The text committed to git before the trials: the order's hash, never the order or its salt."""
+    return (f"Ghost blind trials (claim C1): the commitment to the secret order, drawn before the trial day.\n"
+            f"session: {session}\n"
+            f"sha256: {line['sha256']}\n"
+            f"drawn at: {line['time']} (UTC, by the drawing computer's clock)\n"
+            f"trial log line: {line['id']}, line hash {line['hash']}\n"
+            "The sha256 is SHA-256 of the order (sorted, compact JSON), a newline and its salt "
+            "(services/coach/trial_run.py, commitment). The order and the salt stay unopened in "
+            "data/processed/trials/ until the trials are over. Rules: docs/showcase/TRIAL_RULES.md.\n")
+
+
+def cmd_draw(args: argparse.Namespace) -> int:
+    """Make the secret order ahead of the trial day, without starting a trial, and print its commitment."""
+    paths, session = make_paths(args)
+    out = paths.trials_dir / DRY_COMMITMENT if args.dry_run else COMMITMENT_FILE
+    if paths.order.exists():
+        print(f"Not drawn: there is already a secret order for these trials ({paths.order}). It is never drawn "
+              "twice; its commitment is the first order line in the trial log.", file=sys.stderr)
+        return 1
+    if out.exists():
+        print(f"Not drawn: {out} already holds a commitment, so an order was drawn before. Find that order; never "
+              "draw a new one.", file=sys.stderr)
+        return 1
+    try:
+        line = tr.create_order(paths, session)
+    except (tr.TrialRunError, trial_log.TrialLogError) as exc:
+        print(f"Not drawn: {exc}", file=sys.stderr)
+        return 1
+    text = commitment_text(line, session)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("x", encoding="utf-8") as f:  # never overwrite a commitment
+        f.write(text)
+    print(text)
+    print(f"Wrote {out}. The order is in {paths.order}: never open it before the trials are over.")
+    if not args.dry_run:
+        print("Now commit that file and push it, before the data day (docs/showcase/TRIAL_RULES.md has the commands).")
+    return 0
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -165,10 +213,12 @@ def cmd_status(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run claim C1's 20 blind trials on court.")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "replay", "status"):
+    for name in ("draw", "run", "replay", "status"):
         p = sub.add_parser(name)
         p.add_argument("--session", help="the trial session, e.g. 2026-12-09-trial (dry run: <today>-dryrun-trial)")
         p.add_argument("--dry-run", action="store_true", help="rehearse in data/processed/trials-dryrun/")
+        if name == "draw":
+            continue
         p.add_argument("--trial", action="append", help="only this trial (repeat for more), e.g. --trial T07")
         if name != "run":
             continue
@@ -191,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run" and not args.dry_run and (args.auto or args.hits or args.fresh or args.pace
                                                        or args.seed is not None):
         parser.error("--auto, --hits, --fresh, --seed and --pace are for --dry-run only")
-    return {"run": cmd_run, "replay": cmd_replay, "status": cmd_status}[args.command](args)
+    return {"draw": cmd_draw, "run": cmd_run, "replay": cmd_replay, "status": cmd_status}[args.command](args)
 
 
 if __name__ == "__main__":
