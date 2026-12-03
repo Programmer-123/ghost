@@ -21,7 +21,7 @@ import numpy as np
 
 from proshape.court import Court, floor_position
 from proshape.pose2 import SLOTS, slot_raw
-from proshape.rally import DRIVE, drop_replays, label_rally
+from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits
 from proshape.swings import analyse
 
 MIXED = "R+L"
@@ -78,6 +78,7 @@ def analyse_match(raw2: dict, sens: dict, court: Court, clip_id: str = "match",
             swings.append(s)
         if note:
             notes.append(note)
+    mark_hits(swings)
     swings = label_rally(swings, np.asarray(raw2["t"]), raw2.get("main"), raw2.get("cut"))
     replays = drop_replays(swings)
     fps = float(raw2["fps"])

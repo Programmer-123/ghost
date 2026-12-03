@@ -13,7 +13,7 @@ from proshape.manifest import parse_row
 from proshape.match import analyse_match, set_intent, wanted
 from proshape.phases import phase_marks
 from proshape.pose2 import Slots, ViewGate, crop_square, iou, slot_raw, tiles
-from proshape.rally import DRIVE, drop_replays, label_rally, outcome
+from proshape.rally import DRIVE, drop_replays, label_rally, mark_hits, outcome
 from proshape.review import CHECKLIST, hit_text
 from proshape.shape import FEATURES, empirical_error, load_sensitivity, timing_stats
 from proshape.skeleton import Track, from_swing_json
@@ -172,6 +172,25 @@ def test_lobs_breaks_and_cuts_are_handled():
     assert outcome(_hit(0, 0, 5.2, 7.8), _hit(1.0, 1, 5.0, 8.6), t, None, cut)["label"] == "unknown"
     rally = label_rally([_hit(1.0, 1, 5.0, 8.6), _hit(0.0, 0, 5.2, 7.8), _hit(2.1, 0, 5.1, 8.0)])
     assert [s["outcome"]["label"] for s in rally] == ["straight-drive", "straight-drive", "unknown"]
+
+
+def test_the_player_waiting_at_the_t_is_not_a_hit():
+    hitter = _hit(0.0, 0, 5.2, 7.8)          # 2.0 m from the middle line
+    waiting = _hit(0.1, 1, 3.4, 6.5)         # 0.2 m from it: the player at the T
+    echo = _hit(0.2, 0, 5.0, 7.9)            # the same swing found twice
+    reply = _hit(1.0, 1, 1.0, 8.6)           # the opponent's reply, 2.2 m from the middle line
+    t_player = _hit(1.1, 0, 3.9, 6.0)        # 0.7 m from it, at the same moment as the reply
+    swings = [hitter, waiting, echo, reply, t_player]
+    mark_hits(swings)
+    assert [s["hit"] for s in swings] == [True, False, False, True, False]
+    assert "middle line" in waiting["not_hit_why"] and "farther" in t_player["not_hit_why"]
+    label_rally(swings)
+    assert hitter["outcome"]["label"] == "crosscourt-drive"          # chained to the reply, not the waiting player
+    assert waiting["outcome"]["label"] == "unknown" and waiting["outcome"]["why"].startswith("not a hit")
+    lost = _hit(5.0, 0, 3.3, 7.0)
+    lost["floor"] = None                                             # feet not on the court map: kept
+    mark_hits([lost])
+    assert lost["hit"]
 
 
 def test_intent_and_template_filter():
