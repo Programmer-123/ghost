@@ -346,10 +346,23 @@ def test_a_real_clip_without_a_sidecar_uses_its_container_frame_times(tmp_path):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=gray:s=32x32:r=240:d={audio.duration_s:.3f}",
                     "-i", str(wav), "-c:v", "mpeg4", "-q:v", "31", "-c:a", "pcm_s16le", "-shortest", str(clip)],
                    check=True, timeout=120)
-    rows, summary = build_session(folder)
+    from measure.tests.test_body import skeleton
+    from measure.body import Pose
+
+    def fake_pose(clip, plans, times):  # the frames' own times, a synthetic swing at each sound's contact
+        assert clip.name == "IMG_0001.mov" and len(plans) == 2
+        return [Pose(p, times[p], skeleton(times[p], tc)[0], np.full((p.size, 33), 0.95))
+                for p, tc in zip(plans, truth["racket"])]
+
+    rows, summary = build_session(folder, pose_fn=fake_pose)
     assert len(rows) == 2
     rep = summary["recordings"][0]
     assert rep["frames_source"].startswith("container") and rep["fps_real"] == pytest.approx(240.0, abs=0.5)
+    assert rep["body"]["measured"] == 2 and rep["body"]["scale_source"] == ["height"]
     for r, t in zip(rows, truth["racket"]):
         assert r["contact_frame"] == pytest.approx(round(t * 240), abs=2)
         assert "no video (sound only)" not in r["flags"]
+        assert r["elbow_deg"] is not None and r["scale_source"] == "height"
+        assert "body not measured yet" not in r["flags"] and "contact spot not measured yet" in r["flags"]
+    rows, summary = build_session(folder, pose=False)  # --no-pose
+    assert "body" not in summary["recordings"][0] and all("body not measured yet" in r["flags"] for r in rows)

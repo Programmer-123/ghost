@@ -34,9 +34,14 @@ What it measures so far:
   (sync.run), forearm roll from the clip's calibration pose, roll rate, heading change, peak
   rotation speed and the clock's uncertainty. With the clock fitted, the sound is labelled again
   with the watch's turning speed, so a racket sound with the arm still is flagged not swinging.
+- the body numbers at contact (measure/body.py): pose only on the frames around each contact (every
+  frame from 150 ms before to 100 ms after, every 4th frame for the second before that), then the
+  elbow, shoulder turn, stance, hand against the front foot, hand speed and contact height, scaled to
+  session.yaml's player_height_m when it is given. A clip with no video, or a build run with
+  --no-pose, keeps the "body not measured yet" flag.
 
-Still to come, each leaving its columns empty with a "not measured yet" flag until then: the body
-numbers, and the wall point with miss distance and launch angles.
+Still to come, each leaving its columns empty with a "not measured yet" flag until then: the contact
+spot on the floor (contact_x_m, contact_z_m), and the wall point with miss distance and launch angles.
 
 --only checks some clips and prints their rows without writing anything (unless --out is given),
 so a quick look never replaces the session's table with part of it.
@@ -60,6 +65,7 @@ import numpy as np
 
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS
+from measure.body import PoseFn, add_body
 from measure.frames import FrameClock, FrameError, frame_clock
 from measure.session import Session, SessionError, Take, is_warmup, load_session
 from measure.watch import Track, WatchError, Zero, roll_zero, watch_numbers, watch_track
@@ -71,10 +77,12 @@ SEP = "; "
 
 # Reasons that make a hit doubtful whatever else was measured (they come from acoustic.run).
 DOUBT_REASONS = ("possible feed", "not swinging")
-# Columns each later stage fills; until then they stay empty with this reason.
+# Columns each later stage fills; until then they stay empty with this reason. Once the body stage has
+# run on a hit, its empty columns carry measure/body.py's own reasons instead of "body not measured yet".
 NOT_YET = {
     "body not measured yet": ("elbow_deg", "shoulder_turn_deg", "stance_deg", "hand_vs_front_foot_m", "hand_speed_mps",
-                               "contact_height_m", "contact_x_m", "contact_z_m", "scale_source"),
+                               "contact_height_m", "scale_source"),
+    "contact spot not measured yet": ("contact_x_m", "contact_z_m"),
     "wall point not measured yet": ("wall_x_m", "wall_y_m", "wall_unc_m", "miss_m", "launch_elev_deg", "launch_dir_deg"),
 }
 TOP_REASONS = 8
@@ -197,8 +205,10 @@ def sound_rows(session: Session, take: Take, sound: dict[str, Any], frames: Fram
 
 def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict] | None = None,
                  media_fn: Callable[[Path], dict] | None = None,
-                 sync_fn: Callable[..., dict] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """(rows, report) for one clip. A clip that can't be measured gives no rows and says why in its report."""
+                 sync_fn: Callable[..., dict] | None = None, pose: bool = True,
+                 pose_fn: PoseFn | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(rows, report) for one clip. A clip that can't be measured gives no rows and says why in its report.
+    pose=False skips the body numbers; pose_fn stands in for measure.body.pose_clip (tests)."""
     from acoustic.audio import SlowedAudioError
     from reference.hands import geometry_for
 
@@ -251,6 +261,8 @@ def measure_take(session: Session, take: Take, *, analyse_fn: Callable[..., dict
             nums, why = watch_numbers(track, row["t_contact_s"], zero)
             row.update(nums)
             row["_reasons"] += why
+    if pose and frames is not None and rows:
+        report["body"] = add_body(rows, take.clip, frames, take.hand, session.player_height_m, pose_fn=pose_fn)
     report["hits"] = len(rows)
     return rows, report
 
@@ -311,6 +323,7 @@ def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: floa
         reasons = list(row.pop("_reasons"))
         row.pop("_take", None)
         start = row.pop("_start_utc_s")
+        body_ran = row.pop("_body", False)
         if row["event"] == "drive":
             n += 1
             row["hit_no"] = n
@@ -318,7 +331,7 @@ def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: floa
         if warmup_utc_s is not None and finite(start):
             row["minutes_since_warmup"] = round((start + row["t_contact_s"] - warmup_utc_s) / 60.0, 3)
         for reason, cols in NOT_YET.items():
-            if all(row[c] is None for c in cols):
+            if all(row[c] is None for c in cols) and not (body_ran and reason == "body not measured yet"):
                 reasons.append(reason)
         if row["src_wall_point"] is None and row["wall_x_m"] is None:
             row["src_wall_point"] = "failed"
@@ -372,7 +385,8 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
                   analyse_fn: Callable[..., dict] | None = None,
                   media_fn: Callable[[Path], dict] | None = None,
                   sync_fn: Callable[..., dict] | None = None,
-                  syncs: dict[str, dict[str, Any] | None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  syncs: dict[str, dict[str, Any] | None] | None = None, pose: bool = True,
+                  pose_fn: PoseFn | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(rows, summary) for the session folder; nothing is written. Given a dict as `syncs`, it also
     collects each clip's watch clock fit (sync.run's result, or None) by clip file name for write_syncs."""
     session = load_session(folder)
@@ -385,7 +399,8 @@ def build_session(folder: str | Path, *, only: list[str] | None = None,
     rows: list[dict[str, Any]] = []
     reports: list[dict[str, Any]] = []
     for take in takes:
-        r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn)
+        r, rep = measure_take(session, take, analyse_fn=analyse_fn, media_fn=media_fn, sync_fn=sync_fn, pose=pose,
+                              pose_fn=pose_fn)
         fit = rep.pop("_sync", None)  # never in summary.json: it lists every matched pair
         if syncs is not None:
             syncs[take.clip.name] = fit
@@ -499,6 +514,10 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
              f"{summary['clean']} clean."]
     for rep in summary["recordings"]:
         extra = f" PROBLEM: {rep['problem']}" if rep.get("problem") else ""
+        body = rep.get("body")
+        if body:
+            extra += (f", body: {body['problem']}" if body.get("problem")
+                      else f", body {body['measured']}/{body['hits']} ({body['posed_frames']} frames posed)")
         fps = f"{rep['fps_real']:.1f} fps" if rep.get("fps_real") else "no frames"
         lines.append(f"  {rep['clip']}: block {rep['block']}, {rep['hits']} hits, {fps}, "
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
@@ -526,10 +545,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", help="where to write (default data/processed/sessions/<name>)")
     ap.add_argument("--only", nargs="+", metavar="CLIP", help="only these clips; prints without writing unless --out is given")
     ap.add_argument("--rows", type=int, default=10, help="rows to print (default 10)")
+    ap.add_argument("--no-pose", action="store_true", help="skip the body numbers (no pose model run)")
     args = ap.parse_args(argv)
     syncs: dict[str, dict[str, Any] | None] = {}
     try:
-        rows, summary = build_session(args.session, only=args.only, syncs=syncs)
+        rows, summary = build_session(args.session, only=args.only, syncs=syncs, pose=not args.no_pose)
     except SessionError as exc:
         print(f"measure.build: {exc}", file=sys.stderr)
         return 2
