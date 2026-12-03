@@ -33,7 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from coach.env import load_env
 from coach.hits import HitTableError, load_table
 from coach.session_agent import MODEL, SessionAgent
-from coach.tools import ToolContext
+from coach.tools import ToolContext, is_blind_table
+from model.agent import fix_finder_basis
 
 MAX_SESSIONS = 20
 
@@ -108,7 +109,7 @@ def status() -> dict[str, Any]:
         "hit_table": table.source,
         "hits": len(table.rows),
         "blocks": list(dict.fromkeys(str(r.get("block")) for r in table.rows)),
-        "fix_finder": "RULES, not learned",
+        "fix_finder": fix_finder_basis(table, blind=is_blind_table(table)),
         "watch_both": _watch_both_available(table),
     }
 
