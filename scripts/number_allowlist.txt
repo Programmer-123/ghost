@@ -1,0 +1,24 @@
+# Fixed facts that may be written in README.md and docs/showcase/submission/ without being in results.json.
+# Read by scripts/check_numbers.py. Results never go here: a result belongs in results.json, written by a script.
+#
+# One entry per line:   number | unit | near word | reason
+#   number     a plain number, or physics.ball:NAME to read that constant from services/physics/ball.py
+#   unit       the unit as written in the text (m, cm, ms, fps, kHz, Hz, m/s), or "count" for a bare number
+#   near word  optional: the entry applies only when this word is within three words of the number
+#   reason     required: why this number is a fixed fact and not a result
+#
+# The number matches at the precision written, like a result does: "6.4 m" matches 6.40.
+
+240 | fps | | the iPhone's slow-motion capture rate, a recording setting (SHOWCASE.md), not a result
+48 | kHz | | the phone's audio sample rate, a recording setting (SHOWCASE.md), not a result
+4 | count | Series | the watch model: Apple Watch Series 4 (SHOWCASE.md)
+8 | count | Series | the watch generation the 800 Hz mode needs (Series 8 or later), a device fact (SHOWCASE.md)
+800 | Hz | | the high-rate watch mode a Series 4 does not have, a device fact (SHOWCASE.md)
+100 | count | samples | the Series 4's motion rate, about 100 samples a second, a device setting (SHOWCASE.md)
+343 | m/s | | the speed of sound the code assumes unless session.yaml gives a temperature (SHOWCASE.md conventions)
+physics.ball:COURT_LENGTH_M | m | | court length, front wall to back wall, a court constant in services/physics/ball.py
+physics.ball:COURT_WIDTH_M | m | | court width, side wall to side wall, a court constant in services/physics/ball.py
+physics.ball:FRONT_OUT_M | m | | height of the front-wall out line, a court constant in services/physics/ball.py
+physics.ball:TIN_M | m | | height of the top of the tin, a court constant in services/physics/ball.py
+physics.ball:BACK_OUT_M | m | | height of the back-wall out line, a court constant in services/physics/ball.py
+physics.ball:SHORT_LINE_M | m | | front wall to the short line, a court constant in services/physics/ball.py
