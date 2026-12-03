@@ -264,19 +264,13 @@ def refine(x: np.ndarray, y: np.ndarray, fit_drift: bool) -> dict[str, Any]:
     return {"offset_s": offset, "slope": slope, "keep": keep, "residual_s": y - (offset + slope * x)}
 
 
-def line_up(ta: np.ndarray, tb: np.ndarray, guess: float | None) -> dict[str, Any] | str:
-    """Match two lists of sound times and fit the line between their clocks. A string says why it could not."""
-    result, errors, searched = None, [], ""
-    for window in ((COARSE_WINDOW_S, None) if guess is not None else (None,)):
-        try:
-            result = fit_clocks(ta, tb, guess=guess or 0.0, window=window)
-        except SyncFitError as exc:
-            errors.append(str(exc))
-            continue
-        searched = "near the devices' own clock times" if window is not None else "the whole recording"
-        break
-    if result is None:
-        return "; ".join(errors)
+def _line_up_within(ta: np.ndarray, tb: np.ndarray, guess: float | None,
+                    window: float | None) -> dict[str, Any] | str:
+    """One search (window None: the whole recording) and the line through what it matched, or why it failed."""
+    try:
+        result = fit_clocks(ta, tb, guess=guess or 0.0, window=window)
+    except SyncFitError as exc:
+        return str(exc)
     fit = result["fit"]
     line = refine(fit.phone_s, fit.watch_s, fit.drift_fitted)
     keep = line["keep"]
@@ -293,9 +287,24 @@ def line_up(ta: np.ndarray, tb: np.ndarray, guess: float | None) -> dict[str, An
         "drift_fitted": bool(fit.drift_fitted and kept >= 3), "kept": kept, "left_out": left_out,
         "rms_ms": float(np.sqrt(np.mean(res_ms[keep] ** 2))) if kept else float("nan"),
         "worst_ms": float(np.abs(res_ms[keep]).max()) if kept else float("nan"),
-        "searched": searched, "two_line_ups": bool(coarse["ambiguous"]),
-        "sure": bool(not coarse["ambiguous"] or agrees),
+        "searched": "near the devices' own clock times" if window is not None else "the whole recording",
+        "two_line_ups": bool(coarse["ambiguous"]), "sure": bool(not coarse["ambiguous"] or agrees),
     }
+
+
+def line_up(ta: np.ndarray, tb: np.ndarray, guess: float | None) -> dict[str, Any] | str:
+    """Match two lists of sound times and fit the line between their clocks. A string says why it could not.
+
+    With the devices' own clock times known, two searches are run: near those times, and over the whole
+    recording. The one that keeps more matched sounds wins, and the one near the clock times wins a draw. So a
+    device whose own clock is seconds out cannot pull the answer to a line-up that fits only half the claps.
+    """
+    windows = (COARSE_WINDOW_S, None) if guess is not None else (None,)
+    found = [_line_up_within(ta, tb, guess, w) for w in windows]
+    good = [f for f in found if not isinstance(f, str)]
+    if not good:
+        return "; ".join(str(f) for f in found)
+    return max(good, key=lambda f: f["kept"])  # max keeps the first of equals: the search near the clock times
 
 
 def tie(main: Clip, second: Clip, main_distance_m: float | None = None, second_distance_m: float | None = None,
