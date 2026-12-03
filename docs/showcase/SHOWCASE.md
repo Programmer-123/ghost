@@ -32,16 +32,16 @@ These are targets set before the data exists, not results. A miss is reported as
 ```
 data/raw/bench/                               bench tests
 data/raw/audio/                               old hackathon audio
-data/raw/sessions/<date>-<name>/session.yaml  court facts for that session
-data/raw/sessions/<date>-<name>/phone/        .mov files and their .json sidecars
-data/raw/sessions/<date>-<name>/watch/        watch exports
-data/processed/sessions/<date>-<name>/hits.parquet
-data/processed/sessions/<date>-<name>/summary.json  what measure.build found: hits, clean hits, top reasons
-data/processed/sessions/<date>-<name>/overlays/  each hit's tracking overlay (measure/hit_files.py)
-data/processed/sessions/<date>-<name>/swings/    each hit's skeleton (measure/hit_files.py)
+data/raw/sessions/<date>-<role>/session.yaml  court facts for that session
+data/raw/sessions/<date>-<role>/phone/        .mov files and their .json sidecars
+data/raw/sessions/<date>-<role>/watch/        watch exports
+data/processed/sessions/<date>-<role>/hits.parquet
+data/processed/sessions/<date>-<role>/summary.json  what measure.build found: hits, clean hits, top reasons
+data/processed/sessions/<date>-<role>/overlays/  each hit's tracking overlay (measure/hit_files.py)
+data/processed/sessions/<date>-<role>/swings/    each hit's skeleton (measure/hit_files.py)
 ```
 
-`<date>` is `YYYY-MM-DD`, for example `data/raw/sessions/2026-12-03-pilot/`.
+`<date>` is a real date, `YYYY-MM-DD`. `<role>` is `pilot`, `data` or `trial`, and it may be followed by up to two digits and then one short lowercase suffix after a hyphen: `2026-12-03-pilot`, `2026-12-05-data1`, `2026-12-06-data2`, `2026-12-09-trial`, `2026-12-03-pilot-home`. The exact rule is in `services/measure/session_name.py`. The capture route, `measure.pilot ask`, `scripts/rehearsal_report.py --init` and a real `scripts/blind_trial.py` run (role `trial`) refuse a name that breaks it and say what to name the folder; `measure.build` still measures an older folder named otherwise and warns about it in its summary and in `summary.json`.
 
 If the GhostCapture watch app won't install, Sensor Logger records the wrist: its exports go in `watch/` unchanged, and `pilot-sensor-logger.md` has the steps and an on-court checklist.
 
