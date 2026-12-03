@@ -76,6 +76,7 @@ final class RemoteFlow: ObservableObject {
     private var uploadTask: Task<Void, Never>?
     private var coachTask: Task<Void, Never>?
     private var cueAudio: Data?
+    private var mostSent: Int64 = 0  // the furthest the upload's progress has been, so a late report can't undo it
 
     init() {
         speaker = CueSpeaker()
@@ -135,6 +136,7 @@ final class RemoteFlow: ObservableObject {
         stage = .uploading
         uploadText = "Sending the sidecar…"
         uploadFraction = nil
+        mostSent = 0
         let address = RemoteFlow.address
         let token = RemoteFlow.token
         let progress: @Sendable (Int64, Int64) -> Void = { [weak self] sent, total in
@@ -178,8 +180,10 @@ final class RemoteFlow: ObservableObject {
     }
 
     private func uploadProgress(sent: Int64, total: Int64) {
-        guard stage == .uploading else { return }
-        if total <= 0 {
+        guard stage == .uploading, sent >= mostSent else { return }
+        mostSent = sent
+        if total <= 0 || sent <= 0 {
+            // Nothing counted yet (or iOS reports no progress for this upload): a spinner, not an empty bar.
             uploadFraction = nil
             uploadText = "Sending the clip…"
         } else if sent < total {
