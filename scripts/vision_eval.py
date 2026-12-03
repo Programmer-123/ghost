@@ -24,6 +24,13 @@ The order of things, so no answer can be fitted to the secret order:
 3. Only when every trial has its line does it read the secret order (order.json beside the trial log) and score:
    right out of all 20 trials against chance at 1 in 5, with the 95% Wilson interval and the chance of doing at
    least as well by guessing. A trial with no answer counts as wrong, and no trial is dropped.
+4. Beside that score, and never changing it, it sets these answers against the coach's on C1's own trials: eyes
+   against instruments (coach/eyes_score.py holds the rules, fixed on 3 Dec 2026). The trials are the fault trials
+   C1 counts, and the coach is right or wrong on each exactly as coach/trial_score.py scores C1. The eyes are
+   right when the answer logged here is the trial's own condition: "play normally", a refusal and no answer are
+   misses. Both are held to C1's bar at chance 1 in 4, with the paired table and an exact McNemar p. Before it
+   compares anything it checks the order against the commitment written before the trials, the way
+   scripts/trial_report.py does (trial_run.check_commitment), and refuses the comparison on a mismatch.
 
 The baseline hits, fixed before any trial: the trial block's drives in hit order, up to the last hit that was in
 the table when the prediction was logged (its last_hit_at_log; for an older line without one, the latest of its own
@@ -39,6 +46,16 @@ ANTHROPIC_API_KEY in .env.local at the repo root while there are trials to ask. 
 last hash can go somewhere with a time stamp you don't control:
 
     python -m coach.trial_log anchor --log ../data/processed/trials/vision_eval.jsonl
+
+It writes the comparison as `eyes_vs_instruments`, under the same conditions and three more: never from a dry run,
+only when the order matches its commitment, and only when `c1` in results.json is this session's finished count,
+so the page never shows two counts for the coach. So run scripts/trial_report.py first:
+
+    python ../scripts/trial_report.py
+    python ../scripts/vision_eval.py
+
+Run in the other order, it writes `vision_eval`, says the comparison is waiting for c1, and writes it on the next
+run. A second run asks Claude nothing: every trial already has its answer line.
 """
 
 from __future__ import annotations
@@ -60,13 +77,16 @@ import anthropic
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services"))
 
-from coach import trial_log  # noqa: E402
+from coach import eyes_score, trial_log, trial_run  # noqa: E402
 from coach.env import load_env  # noqa: E402
+from coach.eyes_score import EyesScoreError  # noqa: E402
 from coach.hits import PROCESSED_SESSIONS, RAW_SESSIONS, HitTable, HitTableError, load_mock, load_table  # noqa: E402
 from coach.tools import MOCK_DIR, PREDICTIONS_FILE, TRIALS_DIR  # noqa: E402
 from coach.trial_design import BASELINE_BALLS, CONDITIONS, TRIALS  # noqa: E402
 from coach.trial_log import DECISIONS, TrialLogError  # noqa: E402
-from coach.trial_score import ALPHA, TrialScoreError, bar, binomial_tail, read_order, wilson  # noqa: E402
+from coach.trial_score import (  # noqa: E402
+    ALPHA, TrialScoreError, bar, binomial_tail, read_order, trial_records, wilson,
+)
 from coach.vision_check import image_block  # noqa: E402
 
 RESULTS = ROOT / "docs" / "showcase" / "results.json"
@@ -408,7 +428,55 @@ def score(answers: dict[str, dict[str, Any]], order: dict[str, str], *, session:
     }
 
 
+# ---- 5. eyes against instruments, on C1's own trials -------------------------------------------------
+
+def eyes_vs_instruments(log_path: Path, order_path: Path, order: dict[str, str], vision: dict[str, Any], *,
+                        session: str, answers_path: Path, allow_mock: bool = False,
+                        clock: Callable[[], datetime] = _now) -> dict[str, Any]:
+    """The eyes_vs_instruments entry: the vision answers just scored, set against the coach's on the fault trials C1
+    counts (coach/eyes_score.py). Call it only after score(), so every answer was logged before the order was read.
+    It checks the order against its commitment first, the way scripts/trial_report.py does, and raises
+    TrialScoreError on a mismatch. Raises EyesScoreError when the two don't cover the same finished trials."""
+    commitment = trial_run.check_commitment(log_path, order_path, session=session)
+    if commitment.get("verified") is False:
+        raise TrialScoreError(f"the secret order does not match its commitment in the trial log "
+                              f"({commitment['committed'][:16]}..., written {commitment.get('committed_at')}): "
+                              "the order was changed after the trials began, so the eyes are not set against the "
+                              "instruments")
+    entries = trial_log.read_log(log_path)
+    # finished() has already found every trial's decision in the log, so every trial counts as played whatever
+    # the hit table holds: these are the fault trials scripts/trial_report.py counts for C1.
+    records = trial_records(order, entries, session=session, allow_mock=allow_mock)
+    unplayed = [t.trial for t in records if not t.played]
+    if unplayed:  # never reached through run(): finished() refuses first
+        raise EyesScoreError(f"{', '.join(unplayed)} not played yet: nothing is compared until every trial is finished")
+    entry = eyes_score.compare(records, vision["trials"], mock=allow_mock or vision["label"] != "MEASURED")
+    entry["dry_run"] = any(e.get("dry_run") for e in entries if e.get("session") == session)
+    if entry["dry_run"]:
+        entry["result"] = f"DRY RUN on made-up or old hits, not a result: {entry['result']}"
+    return {**entry, "session": session, "model": vision["model"], "order_commitment": commitment,
+            "trial_log": _shown(log_path), "trial_log_last_hash": entries[-1]["hash"] if entries else None,
+            "answers_log": _shown(answers_path), "answers_last_hash": vision["answers_last_hash"],
+            "script": "scripts/vision_eval.py", "scored_at": clock().isoformat(timespec="seconds")}
+
+
+def c1_in(results_path: Path) -> Any:
+    """The `c1` entry scripts/trial_report.py wrote, or None when there is none to read."""
+    try:
+        results = json.loads(results_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return results.get("c1") if isinstance(results, dict) else None
+
+
 # ---- the run -----------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Scored:
+    vision: dict[str, Any]  # the vision_eval entry: right out of all 20
+    eyes: dict[str, Any] | None  # the eyes_vs_instruments entry, or None when it was refused
+    eyes_refused: str | None = None  # why
+
 
 def make_client() -> Any:
     """The API client, once the key is in the environment (.env.local at the repo root; never printed)."""
@@ -430,10 +498,11 @@ def table_for(session: str, *, allow_mock: bool, sessions_dir: Path) -> HitTable
 def run(log_path: Path, *, answers_path: Path | None = None, order_path: Path | None = None,
         session: str | None = None, allow_mock: bool = False, sessions_dir: Path = PROCESSED_SESSIONS,
         raw_dir: Path = RAW_SESSIONS, clock: Callable[[], datetime] = _now,
-        out: Callable[[str], None] = print) -> dict[str, Any]:
-    """Check the trial log, ask about every trial not asked yet, then read the order and score. Raises NotFinished
-    (nothing asked or written), VisionEvalError, TrialLogError, HitTableError, TrialScoreError (every answer is
-    logged, nothing scored) and anthropic.APIError (the answers so far are logged)."""
+        out: Callable[[str], None] = print) -> Scored:
+    """Check the trial log, ask about every trial not asked yet, then read the order and score, and set the eyes
+    against the instruments. Raises NotFinished (nothing asked or written), VisionEvalError, TrialLogError,
+    HitTableError, TrialScoreError (every answer is logged, nothing scored) and anthropic.APIError (the answers so
+    far are logged). A comparison that is refused doesn't stop the all-20 score: Scored says why."""
     trial_log.verify_chain(log_path)
     done = finished(trial_log.read_log(log_path), session=session, allow_mock=allow_mock)
     out(f"All {TRIALS} trials of session {done.session} are finished in the trial log.")
@@ -453,18 +522,24 @@ def run(log_path: Path, *, answers_path: Path | None = None, order_path: Path | 
     if len(have) < TRIALS:  # pragma: no cover - ask_all gives every trial a line or raises
         raise VisionEvalError("not every trial has an answer line, so the order is not read")
     order = read_order(order_path)  # the first time the secret order is opened
-    return score(have, order, session=done.session, answers_path=answers_path, clock=clock)
+    vision = score(have, order, session=done.session, answers_path=answers_path, clock=clock)
+    try:
+        eyes = eyes_vs_instruments(log_path, order_path, order, vision, session=done.session,
+                                   answers_path=answers_path, allow_mock=allow_mock, clock=clock)
+    except (TrialScoreError, EyesScoreError) as exc:
+        return Scored(vision, None, str(exc))
+    return Scored(vision, eyes)
 
 
-def write_results(path: Path, entry: dict[str, Any]) -> None:
-    """Set results["vision_eval"], keeping every other entry as it is."""
+def write_results(path: Path, entry: dict[str, Any], key: str = "vision_eval") -> None:
+    """Set results["vision_eval"] (or another key of this script's), keeping every other entry as it is."""
     try:
         results = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(results, dict):
             raise ValueError("results.json is not an object")
     except FileNotFoundError:
         results = {}
-    results["vision_eval"] = entry
+    results[key] = entry
     path.write_text(json.dumps(dict(sorted(results.items())), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
@@ -484,8 +559,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     log_path = args.log or (MOCK_DIR / "trials" if args.mock else TRIALS_DIR) / PREDICTIONS_FILE
     try:
-        entry = run(log_path, answers_path=args.answers, order_path=args.order, session=args.session,
-                    allow_mock=args.mock, sessions_dir=args.sessions_dir, raw_dir=args.raw_dir)
+        scored = run(log_path, answers_path=args.answers, order_path=args.order, session=args.session,
+                     allow_mock=args.mock, sessions_dir=args.sessions_dir, raw_dir=args.raw_dir)
     except NotFinished as exc:
         print(f"Not run: {exc}. Nothing was asked or written.", file=sys.stderr)
         return 2
@@ -499,12 +574,31 @@ def main(argv: list[str] | None = None) -> int:
     except (VisionEvalError, TrialLogError, HitTableError) as exc:
         print(f"Not run: {exc}", file=sys.stderr)
         return 1
+    entry, eyes = scored.vision, scored.eyes
     print(entry["result"])
+    if eyes is not None:
+        print(f"Eyes against instruments: {eyes['result']}")
+        print(eyes["reading"])
     if args.mock or args.no_write or entry["label"] != "MEASURED":
         print("results.json not touched.")
         return 0
     write_results(args.results, entry)
     print(f"wrote vision_eval to {_shown(args.results)}")
+    # The comparison is written only when it is real, its order was checked, and c1 holds the same count.
+    key = eyes_score.KEY
+    if eyes is None:
+        print(f"{key} not written: {scored.eyes_refused}.", file=sys.stderr)
+        return 1
+    if eyes["label"] != "MEASURED" or eyes["dry_run"]:
+        print(f"{key} not written: a dry run or MOCK never goes into results.json.")
+        return 0
+    waiting = eyes_score.c1_mismatch(c1_in(args.results), eyes)
+    if waiting is not None:
+        print(f"{key} not written yet: {waiting}. It stands beside c1, so run scripts/trial_report.py first, then "
+              "this again: nothing is asked twice.")
+        return 0
+    write_results(args.results, eyes, key)
+    print(f"wrote {key} to {_shown(args.results)}")
     return 0
 
 

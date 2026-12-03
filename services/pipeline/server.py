@@ -26,6 +26,7 @@ from coach.agent import coach_swing
 from coach.live_voice import voice_for_swing
 from measure.fixes_api import router as fix_router
 from measure.wall_clocks import router as measure_router
+from model.whatif_api import router as whatif_router
 from physics.compare import GuessedFixError, compare
 from physics.ghost import FIXES
 from pipeline.capture_route import router as capture_router
@@ -74,6 +75,7 @@ app.include_router(capture_router)  # GhostCapture's Upload button: PUT /capture
 app.include_router(fix_router)  # the click-to-fix page (/ghost/fix): /fix/... (measure/fixes.py)
 app.include_router(measure_router)  # read-only: /measure/wall, /measure/clocks/{hit_id} (measure/wall_clocks.py)
 app.include_router(remote_router)  # the phone as the remote: POST /remote/coach, the coach's cue for an uploaded clip
+app.include_router(whatif_router)  # read-only: the ghost page's what-if slider, /whatif, /whatif/options (model/whatif.py)
 
 
 class CompareRequest(BaseModel):

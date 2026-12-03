@@ -14,7 +14,7 @@ from proshape import LABEL, PHASES
 from proshape.compare import DEFAULT_TEMPLATE, compare
 from proshape.shape import FEATURES, load_sensitivity
 from proshape.skeleton import load
-from proshape.template import GROUPS, choose
+from proshape.template import GROUPS, choose, status
 
 _GROUP = {"type": "string", "enum": list(GROUPS),
           "description": "all pros, men's pros or women's pros (the player's choice in settings)"}
@@ -37,7 +37,7 @@ TOOL_SPECS = [
     {
         "name": "compare_to_pro_shape",
         "description": "Compare one of the player's swings with the PRO SHAPE template at four phases. "
-                       "Returns per-feature verdicts (inside, above or below the pro range, or not measurable). "
+                       "Returns per-feature verdicts (inside, above or below the pro range, or not measured). "
                        "Informs the explanation only; the fix still comes from find_smallest_fix.",
         "input_schema": {"type": "object", "properties": {"swing_path": {"type": "string"}, "group": _GROUP},
                          "required": ["swing_path"], "additionalProperties": False},
@@ -62,8 +62,8 @@ class ProShapeTools:
         if isinstance(picked, dict):
             return picked
         t, note = picked
-        return {"label": LABEL, "group": t.get("group", "all"), "note": note,
-                "sources": t["sources"], "n_swings": t["n_swings"]}
+        return {"label": LABEL, "group": t.get("group", "all"), "note": note, "status": status(t),
+                "what": t.get("what"), "sources": t["sources"], "n_swings": t["n_swings"]}
 
     def get_pro_shape(self, phase: str, group: str = "all") -> dict:
         if phase not in PHASES:
@@ -73,8 +73,9 @@ class ProShapeTools:
             return picked
         t, note = picked
         feats = t["phases"][phase]["features"]
-        return {"label": LABEL, "phase": phase, "group": t.get("group", "all"), "note": note,
-                "features": {f: dict(v, label=FEATURES[f]["label"], note=FEATURES[f]["note"])
+        return {"label": LABEL, "phase": phase, "group": t.get("group", "all"), "note": note, "status": status(t),
+                "features": {f: dict(v, label=FEATURES[f]["label"], note=FEATURES[f]["note"],
+                                     **({} if v.get("measurable") else {"shown_as": "not measured"}))
                              for f, v in feats.items()}}
 
     def compare_to_pro_shape(self, swing_path: str, group: str = "all") -> dict:

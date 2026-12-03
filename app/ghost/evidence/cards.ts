@@ -149,8 +149,12 @@ export const OTHER_CARDS: CardSpec[] = [
 /** Keys every card above already covers, so they don't get a plain card too. */
 export const COVERED = new Set<string>([
   "c1",
+  "eyes_vs_instruments", // its own section under C1 (eyes-section.tsx)
   ...CLAIM_CARDS.flatMap((c) => [c.key, ...c.subs.map((s) => s.key)]),
   ...OTHER_CARDS.map((c) => c.key),
+  "model_card", // has its own section: model-card-section.tsx
+  // "Assumed against measured" has its own section (physics-check-section.tsx), so it gets no plain card.
+  "physics_check",
 ]);
 
 /** One figure as text, or null when the file doesn't have it (null in the file reads "none yet"). */

@@ -62,6 +62,8 @@ from typing import Any, Protocol
 from coach import trial_log
 from coach.baseline import BASELINES_DIR
 from coach.baseline import load as load_baseline
+from coach.height_lock import HeightLockError
+from coach.height_lock import load as load_height_lock
 from coach.hits import PROCESSED_SESSIONS, RAW_SESSIONS, REPO_ROOT, HitTable, HitTableError, finite, load_table
 from coach.tools import (
     PLAYERS_DIR, PREDICTIONS_FILE, TRIALS_DIR, BlindTrialError, CoachTools, ToolContext, ToolInputError,
@@ -829,6 +831,14 @@ def preflight(paths: TrialPaths, session: str, *, offline: bool) -> list[str]:
             check_blind_table(table, baseline)
         except BlindTrialError as exc:
             problems.append(str(exc))
+    try:  # the RULES height slope locked on Sunday (coach/height_lock.py); no lock at all is fine
+        lock = load_height_lock(player, paths.baselines_dir)
+    except HeightLockError as exc:
+        problems.append(f"the height-slope lock can't be used: {exc}")
+    else:
+        if lock is not None and session in lock.sessions:
+            problems.append(f"the height-slope lock was fitted on {session} itself: it must come from the data days "
+                            "only, never trial data")
     if "trial" not in session.lower():
         problems.append(f"the session name {session!r} should hold 'trial' (for example 2026-12-09-trial), so "
                         "every tool treats it as blind")

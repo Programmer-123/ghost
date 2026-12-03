@@ -13,7 +13,10 @@ import { MockChip, ScriptLink } from "./bits";
 import { C1Section } from "./c1-section";
 import { CLAIM_CARDS, COVERED, OTHER_CARDS, type CardSpec } from "./cards";
 import { ClaimCard } from "./claim-card";
+import { EyesSection } from "./eyes-section";
 import { loadClaimsDoc, loadResults, repoHas } from "./load";
+import { ModelCardSection } from "./model-card-section";
+import { PhysicsCheckSection } from "./physics-check-section";
 import { CLAIMS_PATH, RESULTS_PATH, type Results } from "./results";
 
 export const metadata: Metadata = {
@@ -105,6 +108,7 @@ function Loaded({ results, doc, mock }: { results: Results; doc: (id: string) =>
   return (
     <>
       <C1Section slot={results.c1} doc={doc("C1")} mock={mock} linked={repoHas} />
+      <EyesSection slot={results.entries.get("eyes_vs_instruments")} c1={results.c1} doc={doc("C1")} mock={mock} linked={repoHas} />
 
       <section aria-labelledby="claims-heading" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
@@ -116,6 +120,9 @@ function Loaded({ results, doc, mock }: { results: Results; doc: (id: string) =>
         {/* Columns, not a grid: cards differ a lot in height, so each column packs its own (reading order is C2 down to the vision eval). */}
         <div className="-mb-4 gap-4 md:columns-2 2xl:columns-3">{CLAIM_CARDS.map(card)}</div>
       </section>
+      <ModelCardSection slot={results.entries.get("model_card")} mock={mock} linked={repoHas} />
+
+      <PhysicsCheckSection slot={results.entries.get("physics_check")} mock={mock} linked={repoHas} />
 
       {others.length > 0 && (
         <section aria-labelledby="others-heading" className="flex flex-col gap-4">
