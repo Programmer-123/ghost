@@ -74,11 +74,11 @@ BAD = [
     "Your speed dropped by 9 km/h.",  # the audit's example
     "Your speed dropped by 6 km/h.",  # 6 km/h is the speed's uncertainty, not a change
     "Your speed dropped by 1.9 m/s.",  # 1.9 m/s is a spread over eight hits, not a change
-    "That's a range 59 cm wide.",  # 102 - 43
+    "That's a range 58 cm wide.",  # 102 - 44
     "From 11.7 to 22.1 degrees is a 10.5 degree change.",
     "Your miss would shrink by 0.79 m.",  # 1.3 - 0.51
     "The speed drops 3.7 m/s between the racket and the wall.",  # 42.9 - 39.2; 3.7 is a number in degrees
-    "The low end clears the 30 cm a retest can see by 13 cm.",  # 43 - 30
+    "The low end clears the 30 cm a retest can see by 14 cm.",  # 44 - 30
     # Units Claude converted.
     "It should land 0.84 m closer.",
     "Your launch speed was 96 mph.",
@@ -107,7 +107,7 @@ GOOD = [
      "on a 5-ball retest. These hits are MOCK data."),
     "Your shoulders turned 4.3 spreads less than your usual swing.",
     "Turning 10.4° more should land the ball 84 cm closer, with a retest range of 39 to 110 cm.",
-    "The low end is 43 cm closer, and a 5-ball retest can only tell 30 cm from noise.",
+    "The low end is 44 cm closer, and a 5-ball retest can only tell 30 cm from noise.",
     "Your usual turn is 23.5 degrees; these hits held 13.1 degrees.",
     "Your hand was 0.24 m in front of your front foot.",
     "The ball left 13 degrees left of straight.",

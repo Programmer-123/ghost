@@ -111,11 +111,17 @@ def test_no_claim_headings_is_an_error(rt: ModuleType, tmp_path: Path) -> None:
         rt.read_claims(tmp_path / "c.md")
 
 
-def test_todays_results_say_not_measured_yet(rt: ModuleType) -> None:
-    """The committed results.json: c1 and c5 are written but nothing is measured yet, the rest are missing."""
+def test_the_committed_results_give_one_row_per_claim(rt: ModuleType) -> None:
+    """The committed results.json, whatever it holds on the day: one row per claim, and a row that is not measured
+    yet says so with no label or date. (It used to assert that nothing was measured, which fails as soon as the
+    data days write real results.)"""
     rows = rt.rows(rt.read_results(), rt.read_claims())
     assert [r.claim[:2] for r in rows] == ["C1", "C2", "C3", "C4", "C5", "C6"]
-    assert all(r.result.startswith("not measured yet") and r.label == "—" and r.measured == "—" for r in rows)
+    for r in rows:
+        if r.result.startswith("not measured yet"):
+            assert r.label == "—" and r.measured == "—", r
+        else:
+            assert r.result and r.label != "—", r
 
 
 def test_c1_reads_named_fault_then_miss_shrank_and_error(rt: ModuleType) -> None:

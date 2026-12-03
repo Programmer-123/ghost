@@ -1,106 +1,152 @@
 /*
- * The swing view (ghost-demo.tsx and everything inside it) in the GHOST look: #71 and the Figma
- * file's Results frames (21:651, 21:723). Inside GhostShell (/demo) it uses the shell's tokens and
- * fonts as they are. /ghost has no shell, so there the view brings the same palette (the values
- * of .ghost-theme in components/ghost/ghost.css) and page.tsx loads the same two fonts.
+ * The swing view (ghost-demo.tsx and everything inside it) in the Ghost look ("Afterimage", see
+ * components/ghost/ghost.css). Inside the site shell it uses the shell's tokens and fonts as they
+ * are. Anywhere else the view brings the same palette (the values of .ghost-theme).
  * Class names are prefixed because the installed CSS loader treats all CSS as global.
  */
 .ghost-swing:not(.ghost-theme .ghost-swing) {
-  --background: #0b0f12;
-  --foreground: #f0f5f4;
-  --card: #151c22;
-  --card-foreground: #f0f5f4;
-  --popover: #151c22;
-  --popover-foreground: #f0f5f4;
-  --primary: #64f4c0;
-  --primary-foreground: #0b0f12;
-  --secondary: #202b32;
-  --secondary-foreground: #f0f5f4;
-  --muted: #202b32;
-  --muted-foreground: #94a3ab;
-  --accent: #15231f;
-  --accent-foreground: #64f4c0;
-  --border: #29343d;
-  --input: #29343d;
-  --ring: #64f4c0;
-  --panel: #10191e;
-  --media: #0b1419;
-  --destructive: #ffb4b4;
+  --background: #000;
+  --foreground: #edeff5;
+  --card: #000;
+  --card-foreground: #edeff5;
+  --popover: #07080b;
+  --popover-foreground: #edeff5;
+  --primary: #edeff5;
+  --primary-foreground: #000;
+  --secondary: #111318;
+  --secondary-foreground: #edeff5;
+  --muted: #111318;
+  --muted-foreground: #8a92a3;
+  --accent: #0e1015;
+  --accent-foreground: #edeff5;
+  --border: rgb(237 239 245 / 0.14);
+  --input: rgb(237 239 245 / 0.26);
+  --ring: #edeff5;
+  --panel: #000;
+  --media: #000;
+  --destructive: #ff8f8f;
+  --you: #ff8a3d;
+  --ghost: #5be7f0;
+  --reference: #9c86f2;
+  --soft: #a9b0be;
+  --faint: #4a5060;
+  --line: rgb(237 239 245 / 0.14);
+  --line-strong: rgb(237 239 245 / 0.36);
+  --radius: 0px;
   color-scheme: dark;
 }
 
 .ghost-swing {
   color: var(--foreground);
-  font-family: var(--ghost-body), Arial, sans-serif;
+  font-family: var(--ghost-body), system-ui, sans-serif;
 }
 
-/* Manrope, as the #71 headings. Two classes deep so the shell's h2/h3 rule doesn't set the weight. */
+/* Thin Sora for headings. Two classes deep so the shell's heading rule doesn't set the weight. */
 .ghost-swing .ghost-swing-display {
-  font-family: var(--ghost-heading), Arial, sans-serif;
-  font-weight: 800;
+  font-family: var(--ghost-body), system-ui, sans-serif;
+  font-weight: 200;
+  letter-spacing: -0.035em;
 }
 .ghost-swing .ghost-swing-title {
-  font-family: var(--ghost-heading), Arial, sans-serif;
-  font-weight: 700;
+  font-family: var(--ghost-body), system-ui, sans-serif;
+  font-weight: 300;
 }
 
-/* Keyboard focus is always visible, in the shell's mint, on /ghost as well as /demo. */
+/* Keyboard focus is always visible, in white. */
 .ghost-swing :is(a, button, input, select, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 1px solid var(--ring);
   outline-offset: 3px;
 }
 .ghost-swing [data-slot="button"] {
   min-height: 44px;
 }
 
-/* The replay scrubber: a 3px track filled to the thumb (--fill), a 16px mint thumb (THUMB_PX). */
+/*
+ * Sliders. A plain one (the what-if size) is a hairline with a white playhead: the part before the
+ * thumb is lit (--fill, set by the component). THUMB_PX in the components is the thumb's 16px hit width.
+ */
 .ghost-swing .ghost-swing-range {
   -webkit-appearance: none;
   appearance: none;
   display: block;
   width: 100%;
-  height: 32px;
+  height: 28px;
   margin: 0;
-  background: transparent;
-  cursor: pointer;
+  background:
+    linear-gradient(var(--foreground), var(--foreground)) 0 50% / var(--fill, 0%) 1px no-repeat,
+    linear-gradient(var(--line-strong), var(--line-strong)) 0 50% / 100% 1px no-repeat;
+  cursor: ew-resize;
 }
 .ghost-swing .ghost-swing-range:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 .ghost-swing .ghost-swing-range::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--primary) var(--fill, 0%), var(--border) var(--fill, 0%));
+  height: 100%;
+  background: transparent;
 }
 .ghost-swing .ghost-swing-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
   width: 16px;
-  height: 16px;
-  margin-top: -6.5px;
+  height: 20px;
+  margin-top: 4px;
   border: 0;
-  border-radius: 50%;
-  background: var(--primary);
-  box-shadow: 0 0 0 3px var(--media);
+  border-radius: 0;
+  background: linear-gradient(90deg, transparent 7px, #fff 7px 9px, transparent 9px);
 }
 .ghost-swing .ghost-swing-range::-moz-range-track {
-  height: 3px;
-  border-radius: 3px;
-  background: var(--border);
-}
-.ghost-swing .ghost-swing-range::-moz-range-progress {
-  height: 3px;
-  border-radius: 3px;
-  background: var(--primary);
+  height: 100%;
+  background: transparent;
 }
 .ghost-swing .ghost-swing-range::-moz-range-thumb {
   box-sizing: border-box;
   width: 16px;
-  height: 16px;
+  height: 20px;
   border: 0;
-  border-radius: 50%;
-  background: var(--primary);
-  box-shadow: 0 0 0 3px var(--media);
+  border-radius: 0;
+  background: linear-gradient(90deg, transparent 7px, #fff 7px 9px, transparent 9px);
+}
+.ghost-swing .ghost-swing-range:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 6px;
+}
+
+/*
+ * The replay scrubber as a strip of film (ghost-stage.tsx): a ruled band with a tick per frame
+ * group, the part already played washed in the player's orange (--fill on the band), and the
+ * slider laid over it with a white playhead taller than the band.
+ */
+.ghost-swing .ghost-swing-film {
+  position: relative;
+  height: 44px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background:
+    repeating-linear-gradient(90deg, rgb(237 239 245 / 0.3) 0 1px, transparent 1px 12.5%) 0 0 / 100% 100% no-repeat,
+    repeating-linear-gradient(90deg, rgb(237 239 245 / 0.12) 0 1px, transparent 1px 1.25%) 0 50% / 100% 14px no-repeat;
+}
+.ghost-swing .ghost-swing-film::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill, 0%);
+  background: linear-gradient(90deg, rgb(255 138 61 / 0), rgb(255 138 61 / 0.2));
+  pointer-events: none;
+}
+.ghost-swing .ghost-swing-film .ghost-swing-range {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  background: transparent;
+}
+.ghost-swing .ghost-swing-film .ghost-swing-range::-webkit-slider-thumb {
+  height: 56px;
+  margin-top: -7px;
+  background: linear-gradient(90deg, transparent 7.5px, #fff 7.5px 8.5px, transparent 8.5px);
+}
+.ghost-swing .ghost-swing-film .ghost-swing-range::-moz-range-thumb {
+  height: 56px;
+  background: linear-gradient(90deg, transparent 7.5px, #fff 7.5px 8.5px, transparent 8.5px);
 }
