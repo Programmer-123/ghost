@@ -27,6 +27,15 @@ def test_forbidden_places_are_refused(tmp_path, rel):
     assert not (tmp_path / rel).exists()
 
 
+@pytest.mark.parametrize("rel", ["data/processed/sessions/s1/x.json", "data/processed/x.json"])
+def test_data_processed_is_refused_outside_frontier(tmp_path, rel):
+    with pytest.raises(MechanicsError, match="only inside data/processed/frontier"):
+        mio.write_report(tmp_path / rel, REPORT)
+    assert not (tmp_path / rel).exists()
+    out = mio.write_report(tmp_path / "data/processed/frontier/mechanics/x.json", REPORT)
+    assert out.is_file()
+
+
 def test_a_report_needs_its_label_and_a_json_name(tmp_path):
     with pytest.raises(MechanicsError, match="report_only"):
         mio.write_report(tmp_path / "r.json", {"label": "MOCK"})

@@ -27,7 +27,9 @@ breaks only the hit-by-hit link the law is about. alpha = 0.05.
 Beside it, all report only:
   - b's 95% interval (profile likelihood), and a bootstrap that redraws hits within blocks
   - the ceiling: all the scatter seen caps the jitter, whatever the spread of rho
-  - the power this very session had to see a 2 ms jitter, which decides between "falsified" and "could not tell"
+  - the power this very session had to see a 2 ms slip planted in the residuals, which decides between
+    "falsified" and "could not tell". Planted that way, the slip never reaches the roll-angle feature, so even a
+    FALSIFIED verdict does not falsify a player jitter (B2)
   - a block-level check (blocks' mean rho^2 against their residual variance): weak, and its power is printed
   - the same law with hand speed squared added to the variance: faster swings scatter for other reasons too
   - the law on residuals centred within blocks, and on residuals of a model that is not shown the forearm's
@@ -559,6 +561,35 @@ def direct_check(windows: list[dict[str, Any]]) -> dict[str, Any]:
 
 # ---- the report ------------------------------------------------------------------------------------------------------
 
+def verdict(p: float, b_low: float, power_mid: float, settings: ScatterSettings = DEFAULT) -> tuple[str, str]:
+    """(code, words) of the court test: SUPPORTED, FALSIFIED or NOT DECIDED. The words never claim the test sees
+    the player's timing jitter: with the roll angle among the nine features it mainly sees the watch clock (B2)."""
+    powered = power_mid >= settings.power_bar
+    if p < settings.alpha:
+        code, words = "SUPPORTED", (f"the scatter left after the nine features grows with the roll rate (p = "
+                                    f"{p:.3f} < {settings.alpha}). This rho-scaled scatter includes the watch "
+                                    "clock's per-hit error times the roll rate (B2), so it is not the player's timing "
+                                    "jitter; the row for the model not shown the roll angle is the read of the player")
+    elif b_low == 0.0 and powered:
+        code, words = "FALSIFIED", (f"no rho-scaled scatter is left after the nine features (p = {p:.3f}, b's "
+                                    "interval includes 0) while this session's simulated power for a "
+                                    f"{1000 * settings.jitter_s:g} ms slip was "
+                                    f"{100 * power_mid:.0f}%. This does not falsify a player jitter: "
+                                    "the simulated power plants the slip where the nine features cannot absorb it, "
+                                    "and a slip the watch's roll angle sees is absorbed by them (B2)")
+    elif powered:
+        code, words = "NOT DECIDED", (f"the test and the interval disagree: p = {p:.3f} finds no growth with "
+                                      "the roll rate, but b's 95% interval excludes 0, with simulated power "
+                                      f"{100 * power_mid:.0f}% (the bar is "
+                                      f"{100 * settings.power_bar:.0f}%): no verdict")
+    else:
+        code, words = "NOT DECIDED", (f"no growth with the roll rate was seen (p = {p:.3f}), but this session's "
+                                      f"simulated power for a {1000 * settings.jitter_s:g} ms slip is only "
+                                      f"{100 * power_mid:.0f}% (the bar is "
+                                      f"{100 * settings.power_bar:.0f}%): it could not tell either way")
+    return code, words
+
+
 def _law_block(e: np.ndarray, rho: np.ndarray, codes: np.ndarray, k_launch: float, settings: ScatterSettings,
                rng: np.random.Generator) -> dict[str, Any]:
     """One fit with its test and its jitter at the middle share (used for the sensitivities)."""
@@ -589,19 +620,7 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
              for name, share in (("low_share", low_share), ("mid_share", mid_share), ("high_share", high_share))}
     b_mid = jitter_to_c(settings.jitter_s, mid_share, k) ** 2
     reject = test["p"] < settings.alpha
-    if reject:
-        code, words = "SUPPORTED", (f"the scatter grows with the roll rate (p = {test['p']:.3f} < {settings.alpha}): "
-                                    "the law is supported. Read the limits before calling it the player's jitter.")
-    elif b_low == 0.0 and power["mid_share"]["power"] >= settings.power_bar:
-        code, words = "FALSIFIED", (f"no growth with the roll rate (p = {test['p']:.3f}), b's interval includes 0, and "
-                                    f"this session would have seen a {1000 * settings.jitter_s:g} ms jitter "
-                                    f"{100 * power['mid_share']['power']:.0f}% of the time: the law is falsified at "
-                                    f"{1000 * settings.jitter_s:g} ms")
-    else:
-        code, words = "NOT DECIDED", (f"no growth with the roll rate was seen (p = {test['p']:.3f}), but this session "
-                                      f"would have seen a {1000 * settings.jitter_s:g} ms jitter only "
-                                      f"{100 * power['mid_share']['power']:.0f}% of the time (the bar is "
-                                      f"{100 * settings.power_bar:.0f}%): it could not tell either way")
+    code, words = verdict(test["p"], b_low, power["mid_share"]["power"], settings)
     blind = None
     if ROLL_COLUMN in data.ds.features and len(data.ds.features) > 1:
         blind_e = out_of_fold_residuals(data.ds.with_features(tuple(f for f in data.ds.features if f != ROLL_COLUMN)))
@@ -633,7 +652,9 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
             "interval95_at_mid_share": [1000 * c_to_jitter(math.sqrt(b_low), mid_share, k),
                                         1000 * c_to_jitter(math.sqrt(b_high), mid_share, k)
                                         if math.isfinite(b_high) else None],
-            "assumed": f"share {low_share:g} to {high_share:g} ({ASSUMED})"},
+            "assumed": f"share {low_share:g} to {high_share:g} ({ASSUMED})",
+            "reading": "the rho-scaled scatter left after the nine features, written as a jitter. It includes the "
+                       "watch clock's per-hit error (B2), so it is not the player's timing jitter"},
         "ceiling": {
             "what": "the jitter that would by itself give ALL the scatter seen: the true jitter is below it",
             "jitter_ms_at_mid_share": 1000 * c_to_jitter(ceiling_c, mid_share, k),
@@ -671,7 +692,8 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
         direct["compared_with_the_law"] = {
             "implied_s_t_ms": report["timing_jitter_ms"]["at_mid_share"], "implied_range_ms": implied,
             "law_within_the_bound": bool(implied[0] <= direct["sd_ms"]),
-            "reading": "the direct sd is an upper bound on the jitter, so the law's s_t should not exceed it"}
+            "reading": "the direct sd is an upper bound on the jitter plus the watch clock's error, so the "
+                       "rho-scaled scatter as a jitter should not exceed it"}
     if power["mid_share"]["power"] < settings.power_bar:
         report["notes"].append("The power to see a 2 ms jitter is under the bar. A roll-rate block in a January "
                                "session (the forearm rolled slower and faster on purpose) would raise it: see "
@@ -707,7 +729,8 @@ def format_report(r: dict[str, Any], width: int = WIDTH) -> str:
         f"Primary test  [{label}]: likelihood ratio {test['lr']:.3f}, p = {test['p']:.4f} from {test['shuffles']} "
         f"shuffles of rho within blocks; alpha {test['alpha']}  ->  "
         f"{'REJECT b = 0' if test['reject'] else 'b = 0 stands'}",
-        f"Timing jitter s_t  [{label}, share {ASSUMED}]: {jit['at_mid_share']:.2f} ms at the middle share "
+        f"Rho-scaled scatter as a jitter (includes the watch clock's error, B2)  [{label}, share {ASSUMED}]: "
+        f"{jit['at_mid_share']:.2f} ms at the middle share "
         f"(95% interval {rng_(jit['interval95_at_mid_share'])} ms); {rng_(jit['range_over_share'])} ms over the "
         "share's range",
         f"Ceiling  [{label}]: a jitter above {ceil['jitter_ms_at_mid_share']:.2f} ms (middle share; "
@@ -738,11 +761,13 @@ def format_report(r: dict[str, Any], width: int = WIDTH) -> str:
                  f"p = {hs['p']:.3f} "
                  f"(rho and hand speed correlate {hs['rho_speed_correlation']:+.2f})")
     for key, name in (("residuals_centred_within_blocks", "residuals centred within blocks"),
-                      ("model_not_shown_the_roll_angle", "model not shown the roll angle (and centred within blocks)")):
+                      ("model_not_shown_the_roll_angle", "model not shown the roll angle, centred within blocks "
+                       "(the pre-registered secondary read of the player; REPORT only, no verdict, power not "
+                       "computed)")):
         s = sens.get(key)
         if s:
             lines.append(f"Sensitivity  [{label}]: {name}: s0 = {s['s0_m']:.4f} m, c = {s['c_m_s_per_rad']:.5f}, "
-                         f"p = {s['p']:.3f}, s_t = {s['jitter_ms_at_mid_share']:.2f} ms at the middle share")
+                         f"p = {s['p']:.3f}, as a jitter {s['jitter_ms_at_mid_share']:.2f} ms at the middle share")
     d = r["direct_check"]
     if d.get("available"):
         lines.append(f"Direct check  [{label}]: sd of (contact minus peak roll rate) = {d['sd_ms']:.2f} ms over "
@@ -750,7 +775,8 @@ def format_report(r: dict[str, Any], width: int = WIDTH) -> str:
                      f"{d['mean_lead_ms']:+.1f} ms on average). {d['reading']}")
         cmp_ = d.get("compared_with_the_law")
         if cmp_:
-            lines.append(f"Direct check against the law  [{label}]: the law's s_t is {cmp_['implied_s_t_ms']:.2f} ms "
+            lines.append(f"Direct check against the law  [{label}]: the rho-scaled scatter as a jitter is "
+                         f"{cmp_['implied_s_t_ms']:.2f} ms "
                          f"at the middle share ({cmp_['implied_range_ms'][0]:.2f} to {cmp_['implied_range_ms'][1]:.2f}"
                          f" ms over the share); the direct sd {d['sd_ms']:.2f} ms is an upper bound, so the law "
                          + ("fits under it" if cmp_["law_within_the_bound"] else "exceeds it even at the largest "
@@ -792,7 +818,7 @@ __all__ = ["ALPHA", "DEFAULT", "JITTER_TEST_S", "LawFit", "OUTCOME", "POWER_BAR"
            "c_to_jitter", "direct_check", "dps_to_rad_s", "fit_law", "format_report", "grid_lr", "jitter_to_c", "main",
            "out_of_fold_residuals", "peak_roll_time", "permutation_p", "primary_test", "profile_loglik",
            "roll_scatter_m", "scatter_data", "scatter_report", "session_power", "simulated_sessions",
-           "speed_sensitivity", "wall_height_per_launch_rad", "within_block_orders"]
+           "speed_sensitivity", "verdict", "wall_height_per_launch_rad", "within_block_orders"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

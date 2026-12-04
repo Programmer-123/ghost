@@ -37,6 +37,7 @@ from mechanics.labels import MOCK, PREDICTED, fit_width, stamp
 
 PASS, FAIL, REPORT, NOT_RUN, UNDECIDED = "PASS", "FAIL", "REPORT", "NOT RUN", "UNDECIDED"
 BASE_SEED = 20261203  # seed set 0, fixed before any check was run
+B5_RUNS = 100  # noise redraws for each fixed session in B5
 REAL_SWINGS = ("public/swings/swing_fh_over_rotation.json", "public/swings/swing_2116_bh_stereo.json",
                "data/samples/swing_sample.json")
 UP = np.array([0.0, 1.0, 0.0])
@@ -152,6 +153,34 @@ def check_m2(run: dict[str, Any]) -> Check:
                  marginal=_near_max(worst, 3.0))
 
 
+def late_turns(q: cs.ChainParams) -> cs.ChainParams:
+    """The same swing with the pelvis and trunk still turning at contact: their peaks 45 and 35 ms before it
+    (the reviewer's variant, so the pelvis and trunk carry a larger share)."""
+    return replace(q, yaw=replace(q.yaw, peak_s=-0.045), twist=replace(q.twist, peak_s=-0.035),
+                   lean=replace(q.lean, peak_s=-0.030))
+
+
+def check_m2b(seed: int, n: int = 100) -> Check:
+    """M2 again on swings whose pelvis and trunk peak late, so that their shares are not tiny. REPORT: M2 keeps
+    the spec's bar; this row only shows how the split does when the pelvis and trunk matter more."""
+    rng = np.random.default_rng([seed, 22])
+    errs, truth = [], []
+    for q in cs.population(seed + 999, n):
+        q = late_turns(q)
+        t = cs.frame_times(240.0, phase=float(rng.uniform()))
+        got = ch.chain_numbers(t, ch.chain_joints(cs.joints_at(q, t), "R"), 0.0, UP, "R")
+        tr = cs.true_split(q)["percent"]
+        truth.append([tr[p] for p in ch.PARTS])
+        errs.append([float(got[f"part_pct.{p}"]) - tr[p] for p in ch.PARTS])
+    err, med = np.abs(np.array(errs)), np.median(np.array(truth), axis=0)
+    return Check("M2b", "M2 on swings whose pelvis and trunk peak 45 and 35 ms before contact, no noise, 240 fps "
+                        "(worst error of each share)",
+                 ", ".join(f"{p} {err[:, i].max():.2f}" for i, p in enumerate(ch.PARTS))
+                 + f" points over {n} swings (median true shares: pelvis {med[0]:.1f}%, trunk {med[1]:.1f}%)", "",
+                 REPORT, numbers={"worst_points": {p: float(err[:, i].max()) for i, p in enumerate(ch.PARTS)},
+                                  "median_true_percent": {p: float(med[i]) for i, p in enumerate(ch.PARTS)}})
+
+
 def check_m3(run: dict[str, Any]) -> Check:
     clean, noisy = float(run["order_clean"].mean()), float(run["order_noisy"].mean())
     return Check("M3", "order of the five peaks right: without noise, and with 5 mm joint noise (15 mm in depth)",
@@ -205,7 +234,9 @@ def check_m6(n: int, seed: int) -> Check:
 def check_m7(run: dict[str, Any]) -> Check:
     worst = float(np.abs(run["diff_thin"]).max())
     return Check("M7", "frames thinned to every 4th outside the contact window: change in each part's share (worst)",
-                 f"{worst:.1e} points over {run['n']} swings", "at most 2 points", _verdict(worst <= 2.0),
+                 f"{worst:.1e} points over {run['n']} swings. It passes by construction: the contact fit (+-18 ms) "
+                 "stays inside the window a hit file keeps whole (150 ms before to 100 ms after contact); A2 is the "
+                 "informative number", "at most 2 points", _verdict(worst <= 2.0),
                  numbers={"worst_points": worst}, marginal=_near_max(worst, 2.0))
 
 
@@ -215,8 +246,8 @@ def chain_reports(run: dict[str, Any], seed: int, slide_swings: int = 60) -> lis
     truth, split = cs.true_peaks(cs.RIGID), cs.true_split(cs.RIGID)
     rates = ", ".join(f"{ch.SIGNAL_NAMES[s]} {math.degrees(truth[s]['value']):.0f} deg/s at "
                       f"{1000 * truth[s]['t_s']:+.0f} ms" for s in ch.ANGULAR)
-    out.append(Check("A0", "the nominal made-up swing's planted truth (chosen before any check ran; 200 swings are "
-                           "drawn around it)",
+    out.append(Check("A0", "the nominal made-up swing's planted truth (set by hand to look like a club drive; 200 "
+                           "swings are drawn around it)",
                      f"true peaks {rates}; hand speed peaks at {truth['hand_speed']['value']:.1f} m/s, "
                      f"{split['hand_speed_mps']:.1f} m/s at contact; true shares at contact "
                      + ", ".join(f"{q} {split['percent'][q]:.1f}%" for q in ch.PARTS), "", REPORT,
@@ -445,15 +476,18 @@ def scatter_reports(world: dict[str, float], worlds: dict[str, tuple[list[ss.Des
         alone = ss.power_cell(2.0, spread, made[0].n, own, runs, seed=seed + 2)["power"]
         parts.append(f"{name}: {100 * whole:.0f}% on {copies * len(made)} whole sessions, {100 * alone:.0f}% from "
                      "residuals alone")
-        fixed += [float(np.mean(ss.pipeline_p_values(0.0, [d], 100, seed=seed + 6 + k) < sc.ALPHA))
+        fixed += [float(np.mean(ss.pipeline_p_values(0.0, [d], B5_RUNS, seed=seed + 6 + k) < sc.ALPHA))
                   for k, d in enumerate(made)]
     out.append(Check("B1", "the power table's shortcut against whole made-up sessions (2 ms jitter, n = 190)",
                      "; ".join(parts), "", REPORT))
+    worst = max(fixed)
+    se = math.sqrt(worst * (1.0 - worst) / B5_RUNS)
     out.append(Check("B5", "false alarms when the swings AND their roll rates are held fixed and only the noise is "
                            "redrawn (one figure for each made-up session)",
-                     ", ".join(f"{100 * r:.0f}%" for r in fixed) + ": scatter that differs from hit to hit for other "
-                     "reasons can line up with the roll rate in one session, and the shuffle cannot tell", "", REPORT,
-                     numbers={"rates": fixed}))
+                     ", ".join(f"{100 * r:.0f}%" for r in fixed) + f" ({B5_RUNS} runs each; the largest, "
+                     f"{100 * worst:.0f}%, has a standard error of +-{100 * se:.1f} points): scatter that differs from "
+                     "hit to hit for other reasons can line up with the roll rate in one session, and the shuffle "
+                     "cannot tell", "", REPORT, numbers={"rates": fixed, "runs_each": B5_RUNS, "se_of_largest": se}))
     made = worlds["a 30% spread of rho"][0]
     rows = [ss.identification(j, c, made, runs=24, seed=seed + 3) for j, c in ((2.0, 0.0), (0.0, 2.0), (2.0, 2.0))]
     out.append(Check("B2", "what the fit reads when the WATCH sees the slip in the roll angle it reports (median fit)",
@@ -604,6 +638,7 @@ def synthetic_checks(sizes: Sizes = FULL, say: Any = None) -> list[Check]:
     run = chain_population(sizes.swings, seed, sizes.noise_draws)
     add(check_m1(run), check_m2(run), check_m3(run), check_m4(run), check_m5(run),
         check_m6(sizes.mirror_swings, seed), check_m7(run), check_m8())
+    add(check_m2b(seed))
     add(*chain_reports(run, seed, sizes.slide_swings))
     worlds = {"a 30% spread of rho": (ss.designs(sizes.designs, 0.30, seed=seed % 1000 + 31), 0.30),
               "the made-up session's own spread": (ss.designs(sizes.designs, None, seed=seed % 1000 + 32),
@@ -686,7 +721,7 @@ def main(argv: list[str] | None = None) -> int:
             print(text)
 
     name = "synthetic" if args.synthetic else "real"
-    labels = (f"every number is MOCK; seed set {args.seed_set}"
+    labels = (f"every number is MOCK except M8 (PREDICTED); seed set {args.seed_set}"
               + (" (pre-registered)" if args.seed_set == 0 else " (a re-run on fresh seeds)") if args.synthetic
               else "model output on real recordings is PREDICTED")
     print(f"mechanics.validate --{name}: {labels}; report only")
@@ -712,9 +747,9 @@ def main(argv: list[str] | None = None) -> int:
 
 __all__ = ["BASE_SEED", "COURT_MIN_HITS", "COURT_SESSIONS", "Check", "FULL", "REAL_SWINGS", "Sizes", "WORKED",
            "as_report", "chain_population", "chain_reports", "check_court", "check_m1", "check_m2", "check_m3",
-           "check_m4", "check_m5", "check_m6", "check_m7", "check_m8", "check_r1", "check_r2", "check_s1", "check_s2",
-           "check_s3", "check_s4", "check_s5", "check_s6", "exit_code", "held_out_is_blind", "main", "real_checks",
-           "scatter_reports", "seed_set", "summary", "synthetic_checks"]
+           "check_m2b", "check_m4", "check_m5", "check_m6", "check_m7", "check_m8", "check_r1", "check_r2",
+           "check_s1", "check_s2", "check_s3", "check_s4", "check_s5", "check_s6", "exit_code", "held_out_is_blind",
+           "late_turns", "main", "real_checks", "scatter_reports", "seed_set", "summary", "synthetic_checks"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

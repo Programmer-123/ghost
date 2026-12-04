@@ -154,7 +154,8 @@ def _plain(value: Any) -> Any:
 
 def write_report(path: str | Path, report: dict[str, Any]) -> Path:
     """Write a report as JSON to `path` and return where it went. The report must say "report_only": true and
-    carry a label. A path under data/raw, data/processed/trials or docs/showcase is refused."""
+    carry a label. A path under data/raw, data/processed/trials or docs/showcase is refused, and so is any path
+    under data/processed that is not under data/processed/frontier."""
     if report.get("report_only") is not True or not report.get("label"):
         raise MechanicsError("a mechanics report must carry \"report_only\": true and a label before it is written")
     p = Path(path).expanduser().resolve()
@@ -162,6 +163,9 @@ def write_report(path: str | Path, report: dict[str, Any]) -> Path:
     for bad in FORBIDDEN:
         if f"/{bad}/" in posix + "/":
             raise MechanicsError(f"mechanics never writes under {bad}: choose another path for --json")
+    if "/data/processed/" in posix + "/" and "/data/processed/frontier/" not in posix + "/":
+        raise MechanicsError("under data/processed, mechanics writes only inside data/processed/frontier/ (the "
+                             "measuring step owns the rest): choose a path there, or outside data/")
     if p.suffix.lower() != ".json":
         raise MechanicsError(f"reports are JSON: give --json a path that ends in .json, not {p.name}")
     p.parent.mkdir(parents=True, exist_ok=True)

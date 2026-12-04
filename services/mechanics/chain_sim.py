@@ -19,8 +19,8 @@ Axes are a swing file's (measure/hit_files.py): metres, hip-centred, y up, +z to
 away from a phone behind the player, so z is the camera's depth axis and the player's right is -x. A
 left-hander is the mirror image (`mirror_swing`).
 
-The nominal swing was fixed from three targets before any estimator was run on it, and has not been
-touched since: (1) the textbook order with the peaks of the five timed signals about 20 ms or more apart
+The nominal swing was set by hand to three targets (nothing in the git history shows when, relative to the
+first run of the estimator): (1) the textbook order with the peaks of the five timed signals about 20 ms or more apart
 (pelvis, thorax, upper arm, then the hand and the forearm), (2) peak rates of a club player's drive (pelvis
 about 500, thorax about 800, upper arm about 1300, forearm about 1800 degrees a second), (3) a hand moving
 at about 10 m/s at contact, a little after its own peak. `population` then varies every angle, time, width

@@ -24,6 +24,10 @@ def test_the_chain_bars_on_a_small_run(small_run):
     assert va.check_m3(small_run).numbers["clean"] == 1.0
     assert set(va.check_m4(small_run).numbers["median_abs_ms"]) == set(va.ch.SIGNALS)
     assert va.check_m6(2, 99).status == "PASS"
+    assert "passes by construction" in va.check_m7(small_run).value
+    m2b = va.check_m2b(99, n=3)
+    assert m2b.status == "REPORT" and m2b.numbers["median_true_percent"]["pelvis"] > 5.0
+    assert max(m2b.numbers["worst_points"].values()) <= 3.0
 
 
 def test_the_real_swings_run_and_keep_the_identities():

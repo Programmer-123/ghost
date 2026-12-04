@@ -82,7 +82,7 @@ def test_s2_fast_false_alarm_rate_under_the_null():
         x = rho ** 2
         ps.append(sc.permutation_p(e * e, x / x.mean(), codes, 99, rng)[0])
     rate = float(np.mean(np.array(ps) < 0.05))
-    assert 0.0 <= rate <= 0.10  # 200 runs only: the 400-run bar (2% to 8%) is in validate
+    assert 0.01 <= rate <= 0.10  # 200 runs only (binomial 99.9% range): the 400-run bar (2% to 8%) is in validate
 
 
 def test_s1_fast_a_planted_jitter_comes_back(wide_design):
@@ -112,7 +112,8 @@ def test_s5_the_report_runs_on_the_mock_session_and_its_null(mock_report, mock_t
         lo, hi = report["timing_jitter_ms"]["range_over_share"]
         assert lo <= report["timing_jitter_ms"]["at_mid_share"] <= hi
     text = sc.format_report(mock_report)
-    assert "SCATTER LAW  [MOCK]" in text and "LOW POWER" in text
+    assert "SCATTER LAW  [MOCK]" in text and "LOW POWER" in text and "Timing jitter" not in text
+    assert "Rho-scaled scatter as a jitter (includes the watch clock's error, B2)" in text
 
 
 def test_the_direct_check_is_compared_with_the_law(mock_table):
@@ -122,6 +123,18 @@ def test_the_direct_check_is_compared_with_the_law(mock_table):
     assert cmp_["implied_range_ms"][0] <= cmp_["implied_s_t_ms"] <= cmp_["implied_range_ms"][1]
     assert "Direct check against the law  [MOCK]" in sc.format_report(report)
     assert any("January" in n and "Saturday's plan does not change" in n for n in report["notes"])
+
+
+def test_the_verdict_words_never_claim_the_player():
+    settings = sc.DEFAULT
+    code, words = sc.verdict(0.01, 0.0, 0.2, settings)
+    assert code == "SUPPORTED" and "watch clock" in words and "not the player's timing jitter" in words
+    code, words = sc.verdict(0.4, 0.0, 0.9, settings)
+    assert code == "FALSIFIED" and "does not falsify a player jitter" in words and "falsified at" not in words
+    code, words = sc.verdict(0.4, 1e-6, 0.9, settings)
+    assert code == "NOT DECIDED" and "disagree" in words and "only" not in words
+    code, words = sc.verdict(0.4, 0.0, 0.2, settings)
+    assert code == "NOT DECIDED" and "could not tell" in words
 
 
 def test_the_block_level_check_and_the_speed_sensitivity_report_their_numbers(mock_data):
