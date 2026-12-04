@@ -4,8 +4,9 @@ Frontier build 1. Code: `services/fusion/`. Owner: aryan.
 
 **REPORT ONLY.** Nothing here is read by the coach, the trial runner, the hit table or
 `docs/showcase/results.json`. Every result on this page was printed by `python -m fusion.validate` and carries
-its label: **MOCK** for simulated swings, **MEASURED** where the inputs were real recordings. Settings (a 2 mm
-bone tolerance, say) are design choices, not results, and carry no label.
+its label: **MOCK** for simulated swings; for real recordings, **MEASURED** on a number read off the recorded
+joints alone and **PREDICTED** on a number read off the fused estimate (the estimator's output for a real swing).
+Settings (a 2 mm bone tolerance, say) are design choices, not results, and carry no label.
 
 ## 1. What it is
 
@@ -134,7 +135,9 @@ python -m pytest -q fusion/tests                      fast versions of every bar
 ```
 
 One line per check: id, PASS / FAIL / REPORT (a REPORT line has no bar), value, bar, plain words, label. The
-exit code is 1 when any line FAILs. `--json PATH` or `--out [DIR]` also writes the table.
+exit code is 1 when any line FAILs. `--json PATH` or `--out [DIR]` also writes the table. The fast tests ran
+114 passing and 2 marked as expected failures (the two F4 misses of section 3.2, kept visible, not skipped),
+in 22.96 s on one thread.
 
 ### 3.1 Simulated swings (MOCK)
 
@@ -194,8 +197,8 @@ F7d   REPORT        4.593  bar: none                   the same turn for a perfe
 F8    PASS          1.057  bar: <= 1.15                racket-arm error with 5% outliers / with none, camera and gyro  [MOCK]
 F9a   PASS         0.8467  bar: <= 1.05                the 53 swings that clip the gyro: arm error with gyro / camera alone  [MOCK]
 F9b   PASS        0.02083  bar: > 0                    the smallest saturated_s reported on a swing that clips (s)  [MOCK]
-F10a  PASS         0.1576  bar: <= 3                   one swing with gyro, median wall-clock seconds on one thread  [MOCK]
-F10b  REPORT       0.1568  bar: none                   one swing with gyro, median processor seconds  [MOCK]
+F10a  PASS          0.158  bar: <= 3                   one swing with gyro, median wall-clock seconds on one thread  [MOCK]
+F10b  REPORT       0.1564  bar: none                   one swing with gyro, median processor seconds  [MOCK]
 F10c  REPORT         7.25  bar: none                   solver iterations with gyro, mean  [MOCK]
 F10d  REPORT       0.9993  bar: none                   share of all solves that converged  [MOCK]
 F12   PASS         0.3755  bar: <= 0.5                 arm depth error with 3D points added / camera alone  [MOCK]
@@ -220,10 +223,11 @@ S1.9  REPORT       -1.021  bar: none                   camera alone, 60 swings: 
 S1.10 REPORT      -0.6953  bar: none                   the same swings with no noise and the same scales: shoulder-past-hip turn, mean error (deg): the smoother's own bias  [MOCK]
 S1.11 REPORT       0.9644  bar: none                   shoulder-past-hip turn: sd of z once each swing's own bias is taken off  [MOCK]
 S1.12 REPORT       0.1166  bar: none                   shoulder-past-hip turn: |mean of z| once it is taken off  [MOCK]
-75 lines, 23 PASS, 6 FAIL (F4.3, F4.6, F4c.3, F4c.4, F4c.6, F5.3), 300 s
+75 lines, 23 PASS, 6 FAIL (F4.3, F4.6, F4c.3, F4c.4, F4c.6, F5.3), 308 s
 ```
 
-75 lines: 23 PASS, 6 FAIL, the rest REPORT. The run took 300 s on one thread.
+75 lines: 23 PASS, 6 FAIL, the rest REPORT. The run took 308 s on one thread (exit code 1, because lines
+FAIL). The command is seeded: run again, it prints the same values, all but the timing lines F10a and F10b.
 
 ### 3.2 What passed, what failed, and why
 
@@ -233,7 +237,12 @@ are 1.1 cm off (F1c), a ratio of 0.1476 against a bar of 0.60 (F1a), and 0.1516 
 at contact from 3.78 degrees to 1.963 degrees, a ratio of 0.5193 against 0.70 (F3). Bones are exact (F6a) and
 their lengths are right to 2.1 mm (F6b, bar 1 cm). 5% outliers cost 5.7% (F8, bar 15%). On the 53 swings that
 clip the gyro, fusing with it is still better than without (F9a 0.8467, bar 1.05) and every one reports its
-saturated time (F9b). One swing takes 0.16 s (F10a, bar 3 s). F11, F12 and F13 pass.
+saturated time (F9b). One swing takes 0.158 s (F10a, bar 3 s). F11, F12 and F13 pass.
+
+**Two passes are narrow** (within 10% of the bar): F4.1, the elbow angle's spread of z with the gyro, 0.9145
+against a floor of 0.85, and F7a, the mounting, 5.457 degrees against 6 (limit 4 says why F7a is weak
+evidence). F4c.4 fails narrowly the other way: 0.2052 against 0.2. A second set of 200 seeds
+(`--first-seed 200`) was not run for this page, so whether these three flip is not known.
 
 **The default noise model was chosen by bar F5, as the brief asked.** Under Markov depth noise the white-noise
 model's error bars are 2.5 to 3.4 times too narrow (F5p.1 2.519, F5p.5 3.384). With the wandering depth error
@@ -271,34 +280,37 @@ For use: read the wrist-speed standard deviation as an upper bound, and expect t
 read about 1 degree low. The fix is a prior that fits a swing (section 5), which the brief did not ask for and
 this build does not have.
 
-### 3.3 Real swings (inputs MEASURED, report only)
+### 3.3 Real swings (inputs MEASURED, fused numbers PREDICTED, report only)
 
 No truth exists for these, so the checks are about consistency: R1 bone lengths, R3 the wrist path's jerk
 (mean squared third difference), R4 the standard deviations stated at contact, R5 what noise was found. R2
 needs a watch and did not run.
 
-The three swing files in the repo
-(`public/swings/swing_fh_over_rotation.json`, `public/swings/swing_2116_bh_stereo.json`,
-`data/samples/swing_sample.json`):
+The three swing files in the repo, run from `services/` with
 
 ```
-fusion.validate --real: report only; inputs MEASURED
+python -m fusion.validate --real ../public/swings/swing_fh_over_rotation.json \
+    ../public/swings/swing_2116_bh_stereo.json ../data/samples/swing_sample.json
+```
+
+```
+fusion.validate --real: report only; inputs MEASURED; lines that read the fused estimate are PREDICTED
 R1a   REPORT    0.0001671  bar: none                   raw bone lengths: wobble across frames, sd / mean, median bone, median of 3 swings  [MEASURED]
-R1b   PASS      5.071e-16  bar: <= 1e-06               fused bone lengths: the same wobble, worst bone of any swing  [MEASURED]
+R1b   PASS      5.071e-16  bar: <= 1e-06               fused bone lengths: the same wobble, worst bone of any swing  [PREDICTED]
 R3a   REPORT    0.0004052  bar: none                   wrist path, raw: mean squared third difference (m^2), median of swings  [MEASURED]
-R3b   REPORT    6.446e-05  bar: none                   wrist path, fused: the same  [MEASURED]
-R3c   REPORT       0.2051  bar: none                   wrist path: fused / raw, median of swings  [MEASURED]
-R4a   REPORT        1.351  bar: none                   stated sd of the elbow angle at contact (deg), median of swings  [MEASURED]
-R4b   REPORT       0.3819  bar: none                   stated sd of the wrist speed at contact (m/s), median of swings  [MEASURED]
-R4.1  REPORT    see words  bar: none                   swing_fh_over_rotation.json: elbow 141.7 +- 1.4 deg, wrist 8.07 +- 0.49 m/s (95 frames, hand R)  [MEASURED]
-R4.2  REPORT    see words  bar: none                   swing_2116_bh_stereo.json: elbow 146.4 +- 1.4 deg, wrist 8.61 +- 0.38 m/s (132 frames, hand R)  [MEASURED]
-R4.3  REPORT    see words  bar: none                   swing_sample.json: elbow 147.7 +- 0.8 deg, wrist 8.70 +- 0.29 m/s (132 frames, hand R assumed)  [MEASURED]
+R3b   REPORT    6.446e-05  bar: none                   wrist path, fused: the same  [PREDICTED]
+R3c   REPORT       0.2051  bar: none                   wrist path: fused / raw, median of swings  [PREDICTED]
+R4a   REPORT        1.351  bar: none                   stated sd of the elbow angle at contact (deg), median of swings  [PREDICTED]
+R4b   REPORT       0.3819  bar: none                   stated sd of the wrist speed at contact (m/s), median of swings  [PREDICTED]
+R4.1  REPORT    see words  bar: none                   swing_fh_over_rotation.json: elbow 141.7 +- 1.4 deg, wrist 8.07 +- 0.49 m/s (95 frames, hand R)  [PREDICTED]
+R4.2  REPORT    see words  bar: none                   swing_2116_bh_stereo.json: elbow 146.4 +- 1.4 deg, wrist 8.61 +- 0.38 m/s (132 frames, hand R)  [PREDICTED]
+R4.3  REPORT    see words  bar: none                   swing_sample.json: elbow 147.7 +- 0.8 deg, wrist 8.70 +- 0.29 m/s (132 frames, hand R assumed)  [PREDICTED]
 R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run  [MEASURED]
-R5a   REPORT        0.002  bar: none                   noise found across the image (m), median of swings  [MEASURED]
-R5b   REPORT        0.002  bar: none                   white noise found along the depth axis (m), median of swings  [MEASURED]
-R5c   REPORT       0.3333  bar: none                   share of swings where the wandering depth error was kept  [MEASURED]
+R5a   REPORT        0.002  bar: none                   noise found across the image (m), median of swings  [PREDICTED]
+R5b   REPORT        0.002  bar: none                   white noise found along the depth axis (m), median of swings  [PREDICTED]
+R5c   REPORT       0.3333  bar: none                   share of swings where the wandering depth error was kept  [PREDICTED]
 R5d   REPORT            1  bar: none                   share of swings whose solve converged  [MEASURED]
-R5e   REPORT       0.1897  bar: none                   seconds for one swing, median  [MEASURED]
+R5e   REPORT       0.2417  bar: none                   seconds for one swing, median  [MEASURED]
 16 lines, 1 PASS, 0 FAIL, 1 s
 ```
 
@@ -307,25 +319,26 @@ wobble by 0.017%, R1a). There is almost no noise left in them to find, so the fi
 floor (R5a) and the standard deviations in R4 rest on that floor. They are not evidence of accuracy.
 
 20 swing windows cut from the professional pose files (`data/processed/pro_shape`; one window per clip, 0.6 s
-before the swing's peak to 0.4 s after; raw pose-model output at broadcast frame rates). The 20 per-window
-lines R4.1 to R4.20 are left out here:
+before the swing's peak to 0.4 s after; raw pose-model output at broadcast frame rates), run with
+`python -m fusion.validate --real --pro 20 --pro-dir <the pro_shape folder>` (in the build container the folder
+is outside the repo, so `--pro-dir` names it). The 20 per-window lines R4.1 to R4.20 are left out here:
 
 ```
-fusion.validate --real: report only; inputs MEASURED
+fusion.validate --real: report only; inputs MEASURED; lines that read the fused estimate are PREDICTED
 R1a   REPORT      0.05062  bar: none                   raw bone lengths: wobble across frames, sd / mean, median bone, median of 20 swings  [MEASURED]
-R1b   PASS      5.366e-16  bar: <= 1e-06               fused bone lengths: the same wobble, worst bone of any swing  [MEASURED]
+R1b   PASS      5.366e-16  bar: <= 1e-06               fused bone lengths: the same wobble, worst bone of any swing  [PREDICTED]
 R3a   REPORT      0.03084  bar: none                   wrist path, raw: mean squared third difference (m^2), median of swings  [MEASURED]
-R3b   REPORT     0.003286  bar: none                   wrist path, fused: the same  [MEASURED]
-R3c   REPORT      0.08075  bar: none                   wrist path: fused / raw, median of swings  [MEASURED]
-R4a   REPORT        2.831  bar: none                   stated sd of the elbow angle at contact (deg), median of swings  [MEASURED]
-R4b   REPORT       0.4017  bar: none                   stated sd of the wrist speed at contact (m/s), median of swings  [MEASURED]
+R3b   REPORT     0.003286  bar: none                   wrist path, fused: the same  [PREDICTED]
+R3c   REPORT      0.08075  bar: none                   wrist path: fused / raw, median of swings  [PREDICTED]
+R4a   REPORT        2.831  bar: none                   stated sd of the elbow angle at contact (deg), median of swings  [PREDICTED]
+R4b   REPORT       0.4017  bar: none                   stated sd of the wrist speed at contact (m/s), median of swings  [PREDICTED]
 R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run  [MEASURED]
-R5a   REPORT     0.002893  bar: none                   noise found across the image (m), median of swings  [MEASURED]
-R5b   REPORT     0.005583  bar: none                   white noise found along the depth axis (m), median of swings  [MEASURED]
-R5c   REPORT          0.7  bar: none                   share of swings where the wandering depth error was kept  [MEASURED]
+R5a   REPORT     0.002893  bar: none                   noise found across the image (m), median of swings  [PREDICTED]
+R5b   REPORT     0.005583  bar: none                   white noise found along the depth axis (m), median of swings  [PREDICTED]
+R5c   REPORT          0.7  bar: none                   share of swings where the wandering depth error was kept  [PREDICTED]
 R5d   REPORT            1  bar: none                   share of swings whose solve converged  [MEASURED]
-R5e   REPORT       0.1218  bar: none                   seconds for one swing, median  [MEASURED]
-33 lines, 1 PASS, 0 FAIL, 4 s
+R5e   REPORT       0.1353  bar: none                   seconds for one swing, median  [MEASURED]
+33 lines, 1 PASS, 0 FAIL, 9 s
 ```
 
 How to read it: raw bone lengths wobble by 5.062% from frame to frame (R1a) and are exact after fusion (R1b).
@@ -371,6 +384,10 @@ It prints R2a (the share, PASS or FAIL against 0.8), R2b to R2e (both root-mean-
 correlations, median hit) and R2f (the range the share is known to on that many hits). Report only: the
 result goes on this page and changes nothing else.
 
+**What it does today.** No session with a watch exists yet. `--real --session NAME` on a session that has no
+hit table stops with exit code 2 and says so; on swing files alone, R2 prints `not run` and no verdict. It
+never prints PASS on nothing.
+
 **Rehearsal (MOCK).** On the 200 simulated swings fusion wins every time (R2m.a = 1): 138.7 deg/s against
 2875 deg/s (R2m.b, R2m.c). This is a rehearsal of the code, not a forecast. Simulated raw joints get 6 cm of
 fresh depth noise in every frame, which wrecks their differences. A real pose model smooths its own output,
@@ -413,7 +430,7 @@ checking that windows load and the clocks line up, not by watching R2a, and then
 8. **A swing file that was smoothed upstream gives error bars that mean little** (the three files in 3.3).
 9. **A carried landmark goes missing** in a frame where the raw joints of its segment are missing, even though
    the 12 joints themselves are always filled.
-10. **`--synthetic` takes 300 s on one thread**, above the 4 minutes asked for: each of the 200 swings is fused
+10. **`--synthetic` takes 308 s on one thread**, above the 4 minutes asked for: each of the 200 swings is fused
     7 ways. The time grows in step with the number of swings, so `--swings 150` should fit.
 11. The optional clock-offset solve (`estimate_offset=True`, off by default) has one light test and no bar.
 

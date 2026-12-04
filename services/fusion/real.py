@@ -9,6 +9,10 @@
 
 The small functions take arrays and are also run on simulated swings (fusion/checks.py), where the gyro is MOCK.
 run() is what `python -m fusion.validate --real` calls; it reads files through fusion/io.py only.
+
+Labels: a line that only reads the recorded joints or the gyro keeps the inputs' label (MEASURED). A line that
+reads the fused estimate is the estimator's output for a real swing, so it is PREDICTED. Made-up inputs make
+every line MOCK.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ import numpy as np
 
 from fusion import noise, readoff
 from fusion.checks import Check
-from fusion.config import ARM, BONES, MEASURED, MOCK, SOLVED, FusionConfig, FusionError, WatchWindow
+from fusion.config import ARM, BONES, MEASURED, MOCK, PREDICTED, SOLVED, FusionConfig, FusionError, WatchWindow
 from fusion.config import nominal_mounting
 from fusion.core import FusionResult, fuse
 from fusion.sources.gyro import gaps
@@ -106,6 +110,12 @@ def _report(id_: str, words: str, value: float | str, label: str) -> Check:
     return Check(id_, words, value, "none", "REPORT", label)
 
 
+def fused_label(label: str) -> str:
+    """The label of a number the estimator made from inputs labelled `label`: PREDICTED for recorded inputs,
+    MOCK for made-up ones."""
+    return PREDICTED if label == MEASURED else label
+
+
 def share_range(wins: int, hits: int, z: float = 1.96) -> tuple[float, float]:
     """The range a share seen as `wins` out of `hits` is known to (Wilson's 95% interval, hits taken as
     independent). Hits of one session share a player and a camera, so the true range is wider still."""
@@ -119,7 +129,8 @@ def share_range(wins: int, hits: int, z: float = 1.96) -> tuple[float, float]:
 
 def held_out_lines(held: Sequence[Mapping[str, float]], label: str) -> list[Check]:
     """Check R2's lines from each hit's held_out_gyro(): the registered share against its bar (R2a), the medians
-    behind it (R2b to R2e) and the range that share is known to on this many hits (R2f)."""
+    behind it (R2b to R2e) and the range that share is known to on this many hits (R2f). The raw joints' lines
+    keep `label`; the lines that read the fused forearm are fused_label(label)."""
     if not held:
         raise FusionError("check R2 needs at least one hit with a watch window")
     hits = len(held)
@@ -129,14 +140,15 @@ def held_out_lines(held: Sequence[Mapping[str, float]], label: str) -> list[Chec
     few = f" (only {hits} hit{'' if hits == 1 else 's'}: a first look, see R2f)" if hits < R2_FIRST_LOOK else ""
     out = [Check("R2a", f"held-out gyro: share of {hits} hits where the camera-only fused forearm agrees with the "
                  f"gyro better than the raw joints do{few}", share, f">= {R2_BAR:g}",
-                 "PASS" if share >= R2_BAR else "FAIL", label)]
+                 "PASS" if share >= R2_BAR else "FAIL", fused_label(label))]
     for id_, key, words in (("R2b", "fused_rms_dps", "fused against gyro, root mean square (deg/s), median hit"),
                             ("R2c", "raw_rms_dps", "raw joints against gyro, root mean square (deg/s), median hit"),
                             ("R2d", "fused_corr", "fused against gyro, correlation, median hit"),
                             ("R2e", "raw_corr", "raw joints against gyro, correlation, median hit")):
-        out.append(_report(id_, f"held-out gyro: {words}", float(np.nanmedian([h[key] for h in held])), label))
+        out.append(_report(id_, f"held-out gyro: {words}", float(np.nanmedian([h[key] for h in held])),
+                           fused_label(label) if key.startswith("fused") else label))
     out.append(_report("R2f", f"held-out gyro: {wins} of {hits} hits pin the share down to between {low:.2f} and "
-                       f"{high:.2f} (95% range, hits taken as independent)", "see words", label))
+                       f"{high:.2f} (95% range, hits taken as independent)", "see words", fused_label(label)))
     return out
 
 
@@ -159,6 +171,7 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
     if not swings:
         raise FusionError("nothing to check: give swing .json paths, --session NAME or --pro N")
     label = MOCK if any(s.label == MOCK or (w is not None and w.mock) for s, w in swings) else MEASURED
+    est = fused_label(label)  # the label of every line that reads the fused estimate
     rows: list[dict[str, Any]] = []
     for swing, watch in swings:
         hand = swing.hand or "R"
@@ -182,23 +195,23 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
         _report("R1a", f"raw bone lengths: wobble across frames, sd / mean, median bone, median of {n} swings",
                 float(np.median([r["raw_cv"] for r in rows])), label),
         Check("R1b", "fused bone lengths: the same wobble, worst bone of any swing", max(r["fused_cv"] for r in rows),
-              "<= 1e-06", "PASS" if max(r["fused_cv"] for r in rows) <= 1e-6 else "FAIL", label),
+              "<= 1e-06", "PASS" if max(r["fused_cv"] for r in rows) <= 1e-6 else "FAIL", est),
         _report("R3a", "wrist path, raw: mean squared third difference (m^2), median of swings",
                 float(np.nanmedian([r["raw_jerk"] for r in rows])), label),
-        _report("R3b", "wrist path, fused: the same", float(np.nanmedian([r["fused_jerk"] for r in rows])), label),
+        _report("R3b", "wrist path, fused: the same", float(np.nanmedian([r["fused_jerk"] for r in rows])), est),
         _report("R3c", "wrist path: fused / raw, median of swings",
                 float(np.nanmedian([r["fused_jerk"] / r["raw_jerk"] for r in rows if r["raw_jerk"] > 0] or [np.nan])),
-                label),
+                est),
         _report("R4a", "stated sd of the elbow angle at contact (deg), median of swings",
-                float(np.median([r["elbow"][1] for r in rows])), label),
+                float(np.median([r["elbow"][1] for r in rows])), est),
         _report("R4b", "stated sd of the wrist speed at contact (m/s), median of swings",
-                float(np.median([r["speed"][1] for r in rows])), label),
+                float(np.median([r["speed"][1] for r in rows])), est),
     ]
     for i, r in enumerate(rows):
         words = (f"{Path(r['source']).name}: elbow {r['elbow'][0]:.1f} +- {r['elbow'][1]:.1f} deg, wrist "
                  f"{r['speed'][0]:.2f} +- {r['speed'][1]:.2f} m/s ({r['frames']} frames, hand {r['hand']}"
                  f"{'' if r['hand_given'] else ' assumed'})")
-        out.append(_report(f"R4.{i + 1}", words, "see words", label))
+        out.append(_report(f"R4.{i + 1}", words, "see words", est))
     held = [r["held_out"] for r in rows if r["held_out"] is not None]
     if held:
         out += held_out_lines(held, label)
@@ -207,11 +220,11 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
                            "not run", label))
     out += [
         _report("R5a", "noise found across the image (m), median of swings",
-                float(np.median([r["noise"]["sd_plane_m"] for r in rows])), label),
+                float(np.median([r["noise"]["sd_plane_m"] for r in rows])), est),
         _report("R5b", "white noise found along the depth axis (m), median of swings",
-                float(np.median([r["noise"]["sd_depth_m"] for r in rows])), label),
+                float(np.median([r["noise"]["sd_depth_m"] for r in rows])), est),
         _report("R5c", "share of swings where the wandering depth error was kept",
-                float(np.mean([r["noise"]["depth_bias_sd_m"] > 0 for r in rows])), label),
+                float(np.mean([r["noise"]["depth_bias_sd_m"] > 0 for r in rows])), est),
         _report("R5d", "share of swings whose solve converged", float(np.mean([r["converged"] for r in rows])), label),
         _report("R5e", "seconds for one swing, median", float(np.median([r["seconds"] for r in rows])), label),
     ]
@@ -219,5 +232,5 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
     return out, extra
 
 
-__all__ = ["R2_BAR", "R2_FIRST_LOOK", "bone_variation", "held_out_gyro", "held_out_lines", "run", "share_range",
-           "third_differences", "wrist_jerk"]
+__all__ = ["R2_BAR", "R2_FIRST_LOOK", "bone_variation", "fused_label", "held_out_gyro", "held_out_lines", "run",
+           "share_range", "third_differences", "wrist_jerk"]

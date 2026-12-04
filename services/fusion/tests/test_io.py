@@ -232,7 +232,7 @@ def test_r2_runs_end_to_end_on_a_session(session: tuple[Path, Path, synth.SynthS
     assert lines["R2a"].bar == ">= 0.8" and lines["R2a"].value == 1.0 and lines["R2a"].verdict == "PASS"
     assert "only 1 hit: a first look" in lines["R2a"].words and "1 of 1 hits" in lines["R2f"].words
     assert lines["R2b"].value < 0.5 * lines["R2c"].value
-    assert all(c.label == "MOCK" for c in table) and extra["label"] == "MOCK"
+    assert all(c.label == "MOCK" for c in table) and extra["label"] == "MOCK"  # a made-up watch: never PREDICTED
     assert extra["swings"][0]["held_out"]["frames"] >= 30
     # Through the files, the check gives what it gives straight from the simulator's arrays.
     direct = runs[swing.seed]["camera"].held_out
@@ -254,7 +254,8 @@ def test_r2_verdict_is_the_registered_bar_whatever_the_number_of_hits() -> None:
     assert passed["R2a"].verdict == "PASS" and passed["R2a"].value == 0.8 and "first look" not in passed["R2a"].words
     assert [c.verdict for c in passed.values()] == ["PASS"] + ["REPORT"] * 5
     assert passed["R2b"].value == 100.0 and passed["R2c"].value == 300.0 and passed["R2d"].value == 0.9
-    assert all(c.label == "MEASURED" for c in passed.values())
+    assert {i for i, c in passed.items() if c.label == "MEASURED"} == {"R2c", "R2e"}  # the raw joints' lines
+    assert all(c.label == "PREDICTED" for i, c in passed.items() if i not in ("R2c", "R2e"))  # the fused ones
     failed = {c.id: c for c in real.held_out_lines(hits(15, 5), "MEASURED")}
     assert failed["R2a"].verdict == "FAIL" and failed["R2a"].value == 0.75
     small = {c.id: c for c in real.held_out_lines(hits(3, 2), "MOCK")}
@@ -319,10 +320,17 @@ def test_validate_real_reads_files_and_labels_them(tmp_path: Path, capsys: pytes
     path.write_text(json.dumps(swing), encoding="utf-8")
     code = validate.main(["--real", str(path), "--out", str(tmp_path / "reports")])
     printed = capsys.readouterr().out
-    assert code == 0 and "inputs MEASURED" in printed and "R1a" in printed and "R4.1" in printed
+    heading = printed.splitlines()[0]
+    assert heading == ("fusion.validate --real: report only; inputs MEASURED; lines that read the fused estimate "
+                       "are PREDICTED")
+    assert code == 0 and "R1a" in printed and "R4.1" in printed and "[MOCK]" not in printed
     payload = json.loads((tmp_path / "reports" / "fusion_validate_real.json").read_text(encoding="utf-8"))
     assert payload["report_only"] is True and payload["label"] == "MEASURED"
-    assert all(c["label"] == "MEASURED" for c in payload["checks"])
+    label = {c["id"]: c["label"] for c in payload["checks"]}
+    assert label["R1a"] == label["R3a"] == label["R2"] == "MEASURED"  # read off the recorded joints alone
+    fused = ["R1b", "R3b", "R3c", "R4a", "R4b", "R4.1", "R5a", "R5b", "R5c"]
+    assert all(label[i] == "PREDICTED" for i in fused)  # the estimator's output for a real swing
+    assert all(c["report_only"] is True for c in payload["checks"])
     assert validate.main(["--real", str(tmp_path / "missing.json")]) == 2
     with pytest.raises(SystemExit):
         validate.main([])

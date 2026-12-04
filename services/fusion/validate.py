@@ -6,7 +6,9 @@
     python -m fusion.validate --real --session NAME          every hit of a session with its watch window (adds R2)
     python -m fusion.validate --real --pro 20                swing windows cut from the professional pose files
 
-One line per check: an id, PASS, FAIL or REPORT (no bar), the value, the bar and plain words. The exit code is 1
+One line per check: an id, PASS, FAIL or REPORT (no bar), the value, the bar, plain words and a label (with
+recorded inputs, a line that reads the fused estimate is PREDICTED, as it is the estimator's output for a real
+swing; a line that reads only the recordings is MEASURED; made-up inputs are MOCK). The exit code is 1
 when any check FAILs. --json PATH also writes the table, with labels, to that new file; --out [DIR] writes it
 into a folder (data/processed/frontier/fusion when no folder is named). Nothing is written otherwise, and a
 file that exists is never replaced. Everything here is REPORT ONLY: no number it prints goes to the coach, the
@@ -97,7 +99,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except FusionError as err:
         print(f"fusion.validate: {err}", file=sys.stderr)
         return 2
-    print(f"fusion.validate --{mode}: report only; inputs {label}")
+    print(f"fusion.validate --{mode}: report only; inputs {label}"
+          + ("; lines that read the fused estimate are PREDICTED" if label == MEASURED else ""))
     for check in table:
         print(check.line())
     failed = [c.id for c in table if c.verdict == "FAIL"]
