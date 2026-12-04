@@ -29,7 +29,7 @@ def test_units_and_the_worked_example():
     c = sc.jitter_to_c(0.002, 0.3, 5.0)
     assert sc.c_to_jitter(c, 0.3, 5.0) == pytest.approx(0.002, abs=1e-15)
     check = va.check_s4()  # S4: the doc's worked example against the code
-    assert check.status == "PASS" and float(check.value) <= 1e-9
+    assert check.status == "PASS" and float(check.value.split()[0]) <= 1e-9 and "31.4159 rad/s" in check.value
 
 
 def test_the_fit_finds_a_planted_law():
@@ -59,10 +59,9 @@ def test_the_fit_is_the_maximum_likelihood():
 def test_no_law_gives_b_near_zero_and_an_interval_from_zero():
     e, rho = _law(400, 0.004, 0.0, seed=3)
     fit = sc.fit_law(e, rho)
-    if fit.b == 0.0:
-        assert fit.lr == 0.0
-    low, _ = sc.b_interval(e, rho, fit)
-    assert low == 0.0 or fit.lr > 0
+    assert fit.lr < 3.84  # this seeded draw is not significant at 5% by the chi-square cut
+    low, high = sc.b_interval(e, rho, fit)
+    assert low == 0.0 and high > fit.b
 
 
 def test_shuffles_never_leave_their_block():

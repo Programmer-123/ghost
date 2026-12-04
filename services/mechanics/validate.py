@@ -366,9 +366,12 @@ def check_s4() -> Check:
         "total_sd_m": abs(math.sqrt(w["s0_m"] ** 2 + roll_sd ** 2) - w["total_sd_m"]),
     }
     worst = max(errors.values())
+    example = (f"rho {w['rho_dps']:g} deg/s = {rho:.4f} rad/s; c = {w['share']:g} x {w['k_launch']:g} m/rad x "
+               f"{1000 * w['jitter_s']:g} ms = {c:.4f} m per rad/s; roll term sd c x rho = {roll_sd:.4f} m; with "
+               f"s0 = {w['s0_m']:g} m the total sd is {math.sqrt(w['s0_m'] ** 2 + roll_sd ** 2):.4f} m")
     return Check("S4", "the worked example of the units in the doc against the code (worst difference)",
-                 f"{worst:.1e}", "at most 1e-9", _verdict(worst <= 1e-9), numbers={"errors": errors, "worked": w},
-                 marginal=_near_max(worst, 1e-9))
+                 f"{worst:.1e} ({example})", "at most 1e-9", _verdict(worst <= 1e-9),
+                 numbers={"errors": errors, "worked": w}, marginal=_near_max(worst, 1e-9))
 
 
 def check_s5(settings: sc.ScatterSettings) -> Check:
