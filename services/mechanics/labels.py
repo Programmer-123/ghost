@@ -33,7 +33,8 @@ def fit_width(lines: list[str] | str, width: int = WIDTH, indent: int = 4) -> li
             out.append(line)
             continue
         lead = len(line) - len(line.lstrip(" "))
-        out += textwrap.wrap(line, width=width, initial_indent=" " * lead, subsequent_indent=" " * (lead + indent),
+        out += textwrap.wrap(line.strip(), width=width, initial_indent=" " * lead,
+                             subsequent_indent=" " * (lead + indent),
                              break_long_words=True, break_on_hyphens=False)
     return out
 

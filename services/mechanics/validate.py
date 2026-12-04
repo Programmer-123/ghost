@@ -77,8 +77,9 @@ def _near_max(value: float, bar: float) -> bool:
 
 
 def _near_min(value: float, bar: float, best: float = 1.0) -> bool:
-    """A value that must reach at least `bar` and sits within 10% of it (never when it is at its best)."""
-    return bar <= value < min(1.1 * bar, best)
+    """A share that must reach at least `bar` and sits close above it: within 10% of the bar, or within half the
+    room left between the bar and `best` (100%), whichever is nearer the bar."""
+    return bar <= value < min(1.1 * bar, bar + 0.5 * (best - bar))
 
 
 # ---- part A: the kinetic chain on made-up swings -------------------------------------------------------------------
@@ -346,7 +347,8 @@ def check_s3(world: dict[str, float], runs: int, seed: int) -> Check:
     lines = ["power of the primary test (share of made-up sessions with p < 0.05), residuals drawn from the law:",
              f"  s0 = {world['s0_m']:.4f} m, mean roll rate {math.degrees(world['rho_mean_rad_s']):.0f} deg/s, "
              "k_launch "
-             f"{world['k_launch_m_per_rad']:.3f} m/rad (the made-up session's own), share {sc.SHARES[1]:g} (ASSUMED)",
+             f"{world['k_launch_m_per_rad']:.3f} m/rad (the made-up session's own), share {sc.SHARES[1]:g} (ASSUMED; "
+             f"the reports use {sc.SHARES[0]:g} to {sc.SHARES[2]:g})",
              *ss.format_power_table(first),
              f"  {runs} sessions a cell, so a cell is good to about +-{100 * 0.5 / math.sqrt(runs):.0f} points"]
     return Check("S3", "the power table comes out the same when drawn again from its seed",
@@ -483,7 +485,8 @@ def scatter_reports(world: dict[str, float], worlds: dict[str, tuple[list[ss.Des
 
 COURT_SESSIONS = ("2026-12-05-data1", "2026-12-06-data2")  # Saturday and Sunday, pooled (docs/showcase/SHOWCASE.md)
 COURT_MIN_HITS = 150  # fixed in advance: fewer usable clean drives than this and the court test gives no verdict
-COURT_WHAT = "court test: wall-height scatter grows with the roll rate (H-scatter, primary test, alpha 0.05)"
+COURT_WHAT = ("court test: wall-height scatter grows with the roll rate (H-scatter; likelihood ratio, p from "
+              f"{sc.DEFAULT.perms} shuffles within blocks; alpha {sc.ALPHA})")
 COURT_BAR = f"p < 0.05 supports; falsified if b's interval holds 0 at 80% power for 2 ms; >= {COURT_MIN_HITS} hits"
 
 

@@ -579,7 +579,8 @@ def format_report(report: dict[str, Any], width: int = WIDTH) -> str:
         f"KINETIC CHAIN  [{label}]  report only  swing {report.get('swing_id')}  hand {report['hand']}",
         f"contact at {report['contact']['t_s']} s (from {report['contact']['from']}); "
         f"{report['frames']['usable']} of {report['frames']['total']} frames usable; fit at contact uses "
-        f"{report['frames']['at_contact_fit']} frames, +-{report['frames']['half_window_ms']} ms",
+        f"{report['frames']['at_contact_fit']} frames, +-{report['frames']['half_window_ms']} ms (asked for "
+        f"+-{1000 * report['settings']['half_window_s']:g} ms)",
         f"hand speed at contact, relative to the hips: {_pm(hs['mps'], hs['sd_mps'], '{:.2f}')} m/s  [{label}]",
         "",
         f"Where the hand's speed comes from  [{label}]      share +- sd        m/s +- sd     lever view share",

@@ -80,7 +80,7 @@ def test_seed_sets_and_marks():
     close = va.Check("X1", "a check", "2.8", "at most 3", "PASS", marginal=True)
     assert "MARGINAL" in close.line()[-1] and va.summary([close]).endswith("MARGINAL: X1")
     assert va._near_max(2.8, 3.0) and not va._near_max(2.0, 3.0)
-    assert va._near_min(0.85, 0.80) and not va._near_min(1.0, 0.95)
+    assert va._near_min(0.85, 0.80) and not va._near_min(1.0, 0.95) and not va._near_min(0.995, 0.95)
     assert va.exit_code([replace(close, status="FAIL")], real=False) == 1
 
 
