@@ -188,6 +188,7 @@ def run_clipping(plan: Plan, log: Any) -> dict[str, Any]:
     config = ev.Config(num_features=plan.num_features)
     gains_clean, gains_clip = [], []
     gyro_over, gyro_flagged, acc_over, acc_flagged, false_flags, below, hits, flagged_any, frac = (0,) * 8 + ([],)
+    gyro_by_any, acc_by_any = 0, 0
     finite = True
     for seed in plan.w4_seeds:
         t0 = time.perf_counter()
@@ -209,11 +210,13 @@ def run_clipping(plan: Plan, log: Any) -> dict[str, Any]:
             over_gyro = h.raw_peak_dps >= GYRO_FULL_SCALE_DPS
             over_acc = h.raw_peak_g >= ACC_FULL_SCALE_G
             quiet = h.near_peak_dps < CLIP_SHARE * GYRO_FULL_SCALE_DPS and h.near_peak_g < CLIP_SHARE * ACC_FULL_SCALE_G
-            flag = h.window.clipped_samples > 0
+            flag = h.window.clipped_samples > 0  # either sensor's flag
             gyro_over += over_gyro
-            gyro_flagged += over_gyro and flag
+            gyro_flagged += over_gyro and h.window.clipped_gyro > 0  # the gyro's own flag
+            gyro_by_any += over_gyro and flag
             acc_over += over_acc
-            acc_flagged += over_acc and flag
+            acc_flagged += over_acc and h.window.clipped_acc > 0  # the accelerometer's own flag
+            acc_by_any += over_acc and flag
             below += quiet
             false_flags += quiet and flag
             flagged_any += flag
@@ -222,6 +225,7 @@ def run_clipping(plan: Plan, log: Any) -> dict[str, Any]:
             f"({time.perf_counter() - t0:.1f} s)")
     return {"gain_clean": gains_clean, "gain_clipped": gains_clip, "gyro_clipped": gyro_over,
             "gyro_clipped_flagged": gyro_flagged, "acc_clipped": acc_over, "acc_clipped_flagged": acc_flagged,
+            "gyro_clipped_flagged_by_either": gyro_by_any, "acc_clipped_flagged_by_either": acc_by_any,
             "below_98": below, "false_flags": false_flags, "hits": hits, "flagged": flagged_any,
             "clipped_sample_fraction": float(np.mean(frac)), "finite": finite}
 
@@ -310,6 +314,10 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
                               "3 numbers", _fmt_gain(g), ">= 0.10", "PASS" if g.mean() >= 0.10 else "FAIL",
                         {"gains": g.tolist(), "sessions": n_sessions, "draws_per_session": plan.w1_draws,
                          "r2_mean": {k: float(np.mean(v)) for k, v in base.w1_r2.items()}}))
+    by_session = g.reshape(n_sessions, plan.w1_draws).mean(axis=1)  # the draws of one session share its swings
+    se = float(np.std(by_session, ddof=1) / np.sqrt(n_sessions))
+    checks.append(Check("W1s", f"  same runs: standard error of W1's mean, clustered by session ({n_sessions})",
+                        f"{se:.3f}", "", "REPORT", {"session_means": by_session.tolist()}))
     checks.append(Check("W1d", "  same runs: share with shuffle p < 0.05 (detection rate)",
                         f"{np.mean(p < 0.05):.0%} of {p.size}", "", "REPORT"))
     for name in ("minirocket", "scalar", "summary", "pca", "nine", "nine+window"):
@@ -342,13 +350,17 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     log("simulating the fast world with and without the watch's limits (MOCK) ...")
     clip = run_clipping(plan, log)
     flag_ok = clip["gyro_clipped_flagged"] == clip["gyro_clipped"] > 0 and clip["false_flags"] == 0
-    checks.append(Check("W4", "clipping at 2000 deg/s flagged; no flag where all is below 98% of full scale",
+    checks.append(Check("W4", "2000 deg/s clipping flagged by the gyro's flag; no flag below 98% of full scale",
                         f"{clip['gyro_clipped_flagged']}/{clip['gyro_clipped']} flagged, {clip['false_flags']} false",
                         "all, 0 false", "PASS" if flag_ok else "FAIL", clip))
+    checks.append(Check("W4e", "  same gyro clips, flagged by either sensor's flag",
+                        f"{clip['gyro_clipped_flagged_by_either']}/{clip['gyro_clipped']} flagged", "", "REPORT"))
     acc_ok = clip["acc_clipped_flagged"] == clip["acc_clipped"] > 0
-    checks.append(Check("W4a", "  added: accelerometer clipping at 32 g (assumed full scale) flagged",
+    checks.append(Check("W4a", "  added: accelerometer clipping at 32 g (assumed) flagged by its own flag",
                         f"{clip['acc_clipped_flagged']}/{clip['acc_clipped']} flagged", "all",
                         "PASS" if acc_ok else "FAIL"))
+    checks.append(Check("W4b", "  same accelerometer clips, flagged by either sensor's flag",
+                        f"{clip['acc_clipped_flagged_by_either']}/{clip['acc_clipped']} flagged", "", "REPORT"))
     checks.append(Check("W4f", "  features and the 3 numbers stay finite with clipping", str(clip["finite"]), "True",
                         "PASS" if clip["finite"] else "FAIL"))
     checks.append(Check("W4c", "  fast world: windows flagged; share of window samples flagged",
@@ -407,17 +419,25 @@ def real_checks(train: str = wio.SATURDAY, test: str = wio.SUNDAY, log: Any = pr
         return [Check("C1", what, "0 of 0 hits compared", bar, "NOT RUN",
                       {"missing": missing, "command": command, "message": msg})], 3
     try:
-        report = wfit.score(wio.windows(train), "wall_y_m", wio.windows(test))
-    except (wio.SessionDataError, wfit.FitError, ev.EvaluationError) as exc:
-        msg = f"NOT RUN: the court test could not score: {exc}. Nothing was compared, so nothing passed."
-        return [Check("C1", what, "could not score", bar, "NOT RUN",
+        parts = [wio.windows(train), wio.windows(test)]
+    except wio.SessionDataError as exc:
+        msg = f"NOT RUN: the watch windows could not be cut: {exc}. Nothing was compared, so nothing passed."
+        return [Check("C1", what, "no windows: 0 hits compared", bar, "NOT RUN",
                       {"why": str(exc), "command": command, "message": msg})], 3
-    log(wfit.format_report(report))
-    status, g = wfit.court_status(report), report["gain"]
-    n = report["usable"][test]
-    value = f"{g['value']:+.3f} (p {g['p_within_block_shuffle']:.3f}; {n['usable']} of {n['of']} hits)"
-    return [Check("C1", "court test: MiniRocket+ridge R2 gain over 3 numbers on Sunday's wall height", value,
-                  f"{bar}, >= {wfit.COURT_MIN_TEST_HITS} hits", status,
+    counts = wfit.usable_counts(parts, wfit.WATCH_FEATURES + (wfit.COURT_TARGET,))
+    n = counts[test]
+    try:
+        report = wfit.score(parts[0], wfit.COURT_TARGET, parts[1])
+    except (wfit.FitError, ev.EvaluationError) as exc:
+        said = "; ".join(f"{name}: {c['usable']} of {c['of']} hits usable" for name, c in counts.items())
+        msg = f"NOT RUN: the court test could not score ({said}): {exc}. Nothing was compared, so nothing passed."
+        return [Check("C1", what, f"could not score: {n['usable']} of {n['of']} Sunday hits", bar, "NOT RUN",
+                      {"why": str(exc), "usable": counts, "command": command, "message": msg})], 3
+    status = wfit.court_status(report)
+    if status != "NOT RUN":  # with too few Sunday hits the scores stay in the JSON only
+        log(wfit.format_report(report))
+    return [Check("C1", "court test: MiniRocket+ridge R2 gain over 3 numbers on Sunday's wall height",
+                  wfit.court_value(report), f"{bar}, >= {wfit.COURT_MIN_TEST_HITS} hits", status,
                   {"report": report, "verdict": wfit.court_verdict(report)})], {"PASS": 0, "FAIL": 1}.get(status, 3)
 
 
@@ -449,14 +469,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         checks, code = real_checks(args.session, args.test_session, log=_progress)
         court = checks[0].details.get("report")
-        label = None if court is None else "PREDICTED"  # scores exist only when the court test ran
+        label = None if court is None else court["label"]  # PREDICTED, or MOCK for MOCK inputs; None if unscored
         inputs_label = None if court is None else court["inputs_label"]
     runtime = time.perf_counter() - started
     if args.synthetic:
         labels = f"every number is MOCK; seed set {args.seed_set}" + (" (pre-registered)" if args.seed_set == 0
                                                                           else " (a re-run on fresh seeds)")
     elif court is not None:
-        labels = f"inputs {court['inputs_label']}, scores PREDICTED"
+        labels = f"inputs {court['inputs_label']}, scores {court['label']}" + (
+            " in the JSON only (no verdict)" if checks[0].result == "NOT RUN" else "")
     else:
         labels = "court test NOT RUN: nothing was scored"
     print(f"wristnet validate --{'synthetic' if args.synthetic else 'real'}: {labels}; report only")

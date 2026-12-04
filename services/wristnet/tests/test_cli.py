@@ -35,19 +35,22 @@ def test_validate_real_that_cannot_score_exits_3(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(wio, "windows", no_windows)
     assert validate.main(["--real", "--session", "a", "--test-session", "b"]) == 3
     text = capsys.readouterr().out
-    assert "NOT RUN: the court test could not score: no watch clock fits for a" in text
+    assert "NOT RUN: the watch windows could not be cut: no watch clock fits for a" in text
     assert "0 PASS, 0 FAIL, 0 REPORT, 1 NOT RUN" in text and not any(ln.endswith(" PASS") for ln in text.splitlines())
 
 
 def _court(n_test: int, gain: float, p: float) -> dict:
-    return {"test_session": "sun", "target": "wall_y_m", "gain": {"value": gain, "p_within_block_shuffle": p},
+    return {"test_session": "sun", "target": "wall_y_m", "label": "PREDICTED",
+            "gain": {"value": gain, "p_within_block_shuffle": p},
             "usable": {"sat": {"usable": 40, "of": 50}, "sun": {"usable": n_test, "of": 30}}}
 
 
 def test_court_verdict_needs_enough_test_hits_before_it_can_pass_or_fail():
     few = _court(wfit.COURT_MIN_TEST_HITS - 1, 0.3, 0.001)
     assert wfit.court_status(few) == "NOT RUN" and wfit.court_verdict(few).startswith("NOT RUN")
-    assert "sun: 19 of 30 hits usable" in wfit.court_verdict(few)
+    assert "sun: 19 of 30 hits usable" in wfit.court_verdict(few) and "0.300" not in wfit.court_verdict(few)
+    assert wfit.court_value(few) == "no verdict: 19 of 30 Sunday hits (need 20)"
+    assert wfit.court_value(_court(20, 0.3, 0.001)).startswith("+0.300 (p 0.001")
     assert wfit.court_status(_court(20, 0.3, 0.001)) == "PASS"
     assert wfit.court_status(_court(20, 0.3, 0.05)) == "FAIL"  # p must be below 0.05
     assert wfit.court_status(_court(20, -0.01, 0.001)) == "FAIL"

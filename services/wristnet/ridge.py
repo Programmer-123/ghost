@@ -82,6 +82,9 @@ def decompose(Z_train: np.ndarray, groups_train: np.ndarray, Z_new: np.ndarray |
         U, s = U[:, keep], s[keep]
     groups_train = np.asarray(groups_train)
     inner = [np.flatnonzero(groups_train == g) for g in dict.fromkeys(groups_train.tolist())]
+    if len(inner) < 2:
+        raise RidgeError("the penalty is chosen by leaving one training block out at a time, so the training rows "
+                         f"need at least 2 blocks, not {len(inner)}: record or keep more blocks")
     level = float(np.trace(K)) / Z_train.shape[0]
     K_new = None if Z_new is None else scaler.apply(np.asarray(Z_new, dtype=float)) @ Zs.T
     return Decomposition(U=U, s=s, level=level if level > 0 else 1.0, inner=inner, K_new=K_new), scaler

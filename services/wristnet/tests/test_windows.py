@@ -42,8 +42,9 @@ def test_clip_flags_mark_grid_samples_next_to_a_reading_at_98_percent_of_full_sc
     i = int(np.searchsorted(t, 5.0))
     gyro[i, 2] = np.radians(0.985 * wn.GYRO_FULL_SCALE_DPS)  # one reading over 98%
     w = wn.cut(t, gyro, acc, 5.0)
-    assert 1 <= w.clipped_samples <= 2
+    assert 1 <= w.clipped_samples <= 2 and w.clipped_gyro == w.clipped_samples and w.clipped_acc == 0
     gyro[i, 2] = np.radians(0.97 * wn.GYRO_FULL_SCALE_DPS)  # under 98%: no flag
     assert wn.cut(t, gyro, acc, 5.0).clipped_samples == 0
     acc[i, 0] = 0.99 * wn.ACC_FULL_SCALE_G * wn.G
-    assert wn.cut(t, gyro, acc, 5.0).clipped_samples >= 1
+    w = wn.cut(t, gyro, acc, 5.0)
+    assert w.clipped_samples >= 1 and w.clipped_acc == w.clipped_samples and w.clipped_gyro == 0

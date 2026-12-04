@@ -4,10 +4,11 @@
     python -m wristnet.fit --session 2026-12-05-data1 --test-session 2026-12-06-data2 --json   # the court test
 
 One session: leave one block out. With --test-session: train on the first session, test on the second (the
-pre-registered court test in docs/frontier/WRISTNET.md). Everything is report only: inputs are MEASURED, every
-score and prediction is PREDICTED, and nothing in Ghost's coach, trials or model reads this.
-Exit codes: 0 scored (the court test prints PASS or FAIL), 2 could not score (the message says why), 3 the court
-test gave no verdict (NOT RUN: fewer than 20 usable hits in the test session).
+pre-registered court test in docs/frontier/WRISTNET.md). Everything is report only: inputs from real recordings
+are MEASURED and every score is PREDICTED (MOCK when the inputs are MOCK); nothing in Ghost's coach, trials or model
+reads this. Exit codes: 0 scored (the court test prints PASS or FAIL), 2 one session that could not be scored (the
+message says why), 3 the court test gave no verdict (NOT RUN: it could not score, or the test session has fewer
+than 20 usable hits; its scores then stay in the JSON only).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import numpy as np
 from model.data import CAMERA_FEATURES, WATCH_FEATURES
 from wristnet import evaluate as ev
 from wristnet import io as wio
+from wristnet import ridge
 from wristnet.minirocket import NUM_FEATURES
 
 OUTCOMES = ("speed_launch_mps", "wall_y_m", "wall_x_m")  # coach/hit_table.py OUTCOME_COLUMNS
@@ -30,6 +32,7 @@ TEACHERS = ("hand_vs_front_foot_m", "elbow_deg", "contact_height_m")
 DEFAULT_SHUFFLES = 999
 COURT_ALPHA = 0.05
 COURT_MIN_TEST_HITS = 20  # fewer usable Sunday hits than this: the court test gives no verdict (NOT RUN)
+COURT_TARGET = "wall_y_m"
 
 
 class FitError(ValueError):
@@ -91,11 +94,15 @@ def score(train: wio.SessionWindows, target: str, test: wio.SessionWindows | Non
     y = _matrix(rows, (target,))[:, 0]
     rng = np.random.default_rng(seed)
     report_models = ("summary", "pca") + (("nine", "nine+window") if nine is not None else ())
-    main = ev.gain_test(engine, y, shuffles, rng, report=report_models)
+    try:
+        main = ev.gain_test(engine, y, shuffles, rng, report=report_models)
+    except ridge.RidgeError as exc:
+        raise FitError(f"could not fit ridge on these hits: {exc}") from exc
     models = {name: {"r2": float(main.r2[name][0]), "mae": float(main.mae[name][0])} for name in main.r2}
+    inputs_label = parts[0].label if all(p.label == parts[0].label for p in parts) else "MOCK"
+    scores_label = "MOCK" if inputs_label == "MOCK" else "PREDICTED"  # a model's output on MOCK inputs is MOCK
     out: dict[str, Any] = {
-        "label": "PREDICTED", "report_only": True, "inputs_label": parts[0].label if all(
-            p.label == parts[0].label for p in parts) else "MOCK",
+        "label": scores_label, "scores_label": scores_label, "report_only": True, "inputs_label": inputs_label,
         "what": "held-out scores of models on the watch window around contact (wristnet)",
         "target": target, "train_session": train.session, "test_session": None if test is None else test.session,
         "split": "leave one block out" if test is None else "train on the first session, test on the second",
@@ -116,13 +123,13 @@ def score(train: wio.SessionWindows, target: str, test: wio.SessionWindows | Non
                               "value": float(beyond.gain[0]), "p_within_block_shuffle": float(beyond.p[0])}
     else:
         out["beyond_nine"] = {"what": "not run: some hits lack one of the nine features", "value": None}
-    out["teachers"] = teacher_scores(parts, seed, num_features, test)
+    out["teachers"] = teacher_scores(parts, seed, num_features, test, scores_label)
     out["runtime_s"] = round(time.perf_counter() - started, 1)
     return out
 
 
 def teacher_scores(parts: list[wio.SessionWindows], seed: int, num_features: int,
-                   test: wio.SessionWindows | None) -> dict[str, Any]:
+                   test: wio.SessionWindows | None, scores_label: str = "PREDICTED") -> dict[str, Any]:
     """Watch alone against the camera's numbers (the watch-only mode): held-out R^2 per camera number."""
     out: dict[str, Any] = {}
     for col in TEACHERS:
@@ -141,9 +148,14 @@ def teacher_scores(parts: list[wio.SessionWindows], seed: int, num_features: int
         folds = ev.block_folds(groups) if test is None else ev.session_fold(
             np.array([s == test.session for s in sessions]), name=test.session)
         engine = ev.Engine(data, ev.Config(num_features=num_features, seed=seed), folds)
-        res = ev.gain_test(engine, _matrix(rows, (col,))[:, 0], 0, np.random.default_rng(seed), report=("summary",))
+        try:
+            res = ev.gain_test(engine, _matrix(rows, (col,))[:, 0], 0, np.random.default_rng(seed),
+                               report=("summary",))
+        except ridge.RidgeError as exc:
+            out[col] = {"r2": None, "why": str(exc)}
+            continue
         out[col] = {"r2_minirocket": float(res.r2["minirocket"][0]), "r2_scalar": float(res.r2["scalar"][0]),
-                    "r2_summary": float(res.r2["summary"][0]), "n_hits": len(rows), "label": "PREDICTED"}
+                    "r2_summary": float(res.r2["summary"][0]), "n_hits": len(rows), "label": scores_label}
     return out
 
 
@@ -159,23 +171,33 @@ def court_status(report: dict[str, Any]) -> str:
 
 def court_verdict(report: dict[str, Any]) -> str:
     """The pre-registered court test's wording (docs/frontier/WRISTNET.md), led by court_status."""
-    status, g = court_status(report), report["gain"]
+    status, g, label = court_status(report), report["gain"], report["label"]
     counts = "; ".join(f"{name}: {c['usable']} of {c['of']} hits usable" for name, c in report["usable"].items())
-    if status == "NOT RUN":
-        return (f"NOT RUN: a verdict needs a test session with at least {COURT_MIN_TEST_HITS} usable hits ({counts}). "
-                "Nothing was compared, so nothing passed.")
+    if status == "NOT RUN":  # no gain or p here: with too few hits they are not a result
+        n = (report.get("usable") or {}).get(report.get("test_session"), {}).get("usable", 0)
+        return (f"NOT RUN: only {n} usable Sunday hits ({counts}; a verdict needs {COURT_MIN_TEST_HITS}); "
+                "the scores in the JSON are not a result.")
     if status == "PASS":
         return (f"PASS: the raw window beat the three numbers on {report['target']} by {g['value']:+.3f} R^2 "
-                f"(PREDICTED; within-block shuffle p = {g['p_within_block_shuffle']:.3f}; {counts}). "
+                f"({label}; within-block shuffle p = {g['p_within_block_shuffle']:.3f}; {counts}). "
                 "Report only: nothing in Ghost changes.")
-    return (f"FAIL: gain {g['value']:+.3f} R^2 (PREDICTED), p = {g['p_within_block_shuffle']:.3f} ({counts}). "
+    return (f"FAIL: gain {g['value']:+.3f} R^2 ({label}), p = {g['p_within_block_shuffle']:.3f} ({counts}). "
             "The three numbers stay: the raw signal added nothing measurable at this sample rate.")
+
+
+def court_value(report: dict[str, Any]) -> str:
+    """The court row's value: gain and p only when there is a verdict, else the count of usable Sunday hits."""
+    n = report["usable"][report["test_session"]]
+    if court_status(report) == "NOT RUN":
+        return f"no verdict: {n['usable']} of {n['of']} Sunday hits (need {COURT_MIN_TEST_HITS})"
+    g = report["gain"]
+    return f"{g['value']:+.3f} (p {g['p_within_block_shuffle']:.3f}; {n['usable']} of {n['of']} hits)"
 
 
 def format_report(report: dict[str, Any]) -> str:
     lines = [f"wristnet fit: {report['train_session']}" + (f" -> {report['test_session']}" if report["test_session"]
                                                            else "") + f", target {report['target']}",
-             f"  inputs {report['inputs_label']}, scores PREDICTED, report only; {report['n_hits']} hits, "
+             f"  inputs {report['inputs_label']}, scores {report['label']}, report only; {report['n_hits']} hits, "
              f"{report['n_held_out']} held out ({report['split']})",
              "  " + "; ".join(f"{name}: {c['usable']} of {c['of']} hits usable"
                               for name, c in report["usable"].items()),
@@ -215,15 +237,22 @@ def main(argv: list[str] | None = None) -> int:
         test = wio.windows(args.test_session) if args.test_session else None
         report = score(train, args.target, test, shuffles=args.shuffles, seed=args.seed)
     except (wio.SessionDataError, FitError, ev.EvaluationError) as exc:
+        if args.test_session:  # the court test, as validate --real reports it: no verdict, exit 3
+            print(f"wristnet fit: NOT RUN: {exc}. Nothing was compared, so nothing passed.", file=sys.stderr)
+            return 3
         print(f"wristnet fit: {exc}", file=sys.stderr)
         return 2
-    print(format_report(report))
     code = 0
-    if test is not None:
+    if test is None:
+        print(format_report(report))
+    else:
         report["court_status"] = court_status(report)
         report["court_test"] = court_verdict(report)
+        if report["court_status"] == "NOT RUN":
+            code = 3  # too few test hits: the scores go to the JSON only, never to the screen as a result
+        else:
+            print(format_report(report))
         print(report["court_test"])
-        code = 3 if report["court_status"] == "NOT RUN" else 0
     if args.json is not None:
         to = f"-to-{args.test_session}" if args.test_session else ""
         name = f"fit-{args.session}{to}-{args.target}.json"

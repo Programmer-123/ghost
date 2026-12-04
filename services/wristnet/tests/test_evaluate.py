@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from wristnet import evaluate as ev
+from wristnet import ridge
 from wristnet import simulate as sim
 
 CONFIG = ev.Config(num_features=1008, seed=0)
@@ -25,7 +26,8 @@ def engine(session: sim.Session) -> ev.Engine:
 def full_size_gains() -> tuple[float, float]:
     """Mean gain over five strong plants (share 0.5) on one 200-hit session, read aligned and with +-10 ms jitter.
 
-    Small fast versions of W1 and W3 with the spec's own bars. validate holds the real ones: share 0.25 and 50 draws.
+    The easy case of W1 and W3 (share 0.5, twice validate's planted share) with the spec's own bars. validate holds
+    the real ones: share 0.25 and 50 draws, where W3 passes on seed set 0 and fails on set 1.
     """
     s = sim.simulate_session(2026)
     m = sim.paired(s, misalign_ms=10.0)
@@ -99,11 +101,44 @@ def test_w8_leaks_change_the_score_and_the_fold_fit_ignores_held_out_rows(sessio
         ev.leaky_minirocket(engine, y[:, None], "targets")
 
 
-def test_w1_small_a_strong_timing_plant_beats_the_three_numbers(full_size_gains: tuple[float, float]):
+def test_w1_easy_case_share_half_beats_the_three_numbers(full_size_gains: tuple[float, float]):
     aligned, _ = full_size_gains
     assert aligned >= 0.10
 
 
-def test_w3_small_ten_ms_of_misalignment_costs_at_most_a_fifth_of_the_gain(full_size_gains: tuple[float, float]):
+def test_w3_easy_case_share_half_ten_ms_misalignment_costs_at_most_a_fifth(full_size_gains: tuple[float, float]):
     aligned, misaligned = full_size_gains
     assert aligned > 0 and 1.0 - misaligned / aligned <= 0.20
+
+
+def test_w8_engine_path_ignores_held_out_rows_and_targets(session: sim.Session, engine: ev.Engine):
+    """The scoring path itself (not fold_fit, its copy): training kernel, penalty and held-out predictions."""
+    y = sim.planted_wall(session, 0.25, np.random.default_rng(4))
+    folds = ev.block_folds(session.groups)
+    train, test, _ = folds[0]
+    X2, y2 = session.X.copy(), y.copy()
+    X2[test] = np.random.default_rng(5).normal(size=X2[test].shape) * 5
+    y2[test] = 99.0
+    for name in ("minirocket", "pca", "summary"):
+        e1 = ev.Engine(ev.Data(X=session.X, scalars=session.scalars, groups=session.groups), CONFIG, [folds[0]])
+        e2 = ev.Engine(ev.Data(X=X2, scalars=session.scalars, groups=session.groups), CONFIG, [folds[0]])
+        d1, d2 = e1.decomposition(name, 0), e2.decomposition(name, 0)
+        assert np.array_equal(d1.U, d2.U) and np.array_equal(d1.s, d2.s) and d1.level == d2.level
+        c1 = ridge.cross_validate(d1, y[train], CONFIG.grid)
+        c2 = ridge.cross_validate(d2, y2[train], CONFIG.grid)
+        assert np.array_equal(c1.alpha, c2.alpha)
+    models = ["minirocket", "scalar", "pca"]
+    p1 = engine.predict(y, models)
+    for k, (_, test_k, _) in enumerate(folds):
+        yy = y.copy()
+        yy[test_k] = -50.0
+        one = ev.Engine(ev.Data(X=session.X, scalars=session.scalars, groups=session.groups), CONFIG, [folds[k]])
+        p2 = one.predict(yy, models)
+        assert all(np.array_equal(p1[m][test_k], p2[m][test_k]) for m in models)
+
+
+def test_one_training_block_is_refused_for_the_penalty_search(session: sim.Session, engine: ev.Engine):
+    train, test, _ = engine.folds[0]
+    F = engine.prepared.features(engine.prepared.fit(train))
+    with pytest.raises(ridge.RidgeError, match="at least 2 blocks"):
+        ridge.decompose(F[train], np.zeros(train.size, dtype=int), F[test])

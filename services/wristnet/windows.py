@@ -44,6 +44,8 @@ class Window:
     sync_unc_ms: float | None  # the clock mapping's stated uncertainty at this contact
     label: str  # "MEASURED" for a real recording, "MOCK" for the simulator
     reasons: list[str] = field(default_factory=list)
+    clipped_gyro: int = 0  # of clipped_samples: those next to a rotation-rate reading at or above 98% of full scale
+    clipped_acc: int = 0  # of clipped_samples: those next to an acceleration reading at or above 98% of full scale
 
     @property
     def clipped_fraction(self) -> float:
@@ -56,9 +58,15 @@ class Window:
 
 def clip_flags(gyro: np.ndarray, acc: np.ndarray) -> np.ndarray:
     """(N,) True where any axis is at or above 98% of full scale: gyro (rad/s) or acc (m/s^2)."""
+    over_gyro, over_acc = sensor_clip_flags(gyro, acc)
+    return over_gyro | over_acc
+
+
+def sensor_clip_flags(gyro: np.ndarray, acc: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(N,) and (N,): any gyro axis, and any acc axis, at or above 98% of its full scale."""
     over_gyro = np.abs(np.degrees(gyro)) >= CLIP_SHARE * GYRO_FULL_SCALE_DPS
     over_acc = np.abs(acc / G) >= CLIP_SHARE * ACC_FULL_SCALE_G
-    return over_gyro.any(axis=1) | over_acc.any(axis=1)
+    return over_gyro.any(axis=1), over_acc.any(axis=1)
 
 
 def cut(t: np.ndarray, gyro: np.ndarray, acc: np.ndarray, t_contact: float,
@@ -92,14 +100,16 @@ def cut(t: np.ndarray, gyro: np.ndarray, acc: np.ndarray, t_contact: float,
     for c in range(3):
         data[c] = np.interp(times, t, gyro[:, c])
         data[3 + c] = np.interp(times, t, acc[:, c]) / G
-    flags = clip_flags(gyro, acc)
+    flag_gyro, flag_acc = sensor_clip_flags(gyro, acc)
     hi = np.clip(np.searchsorted(t, times, side="right"), 0, t.size - 1)
     lo = np.clip(hi - 1, 0, t.size - 1)
-    clipped = int((flags[lo] | flags[hi]).sum())
+    near_gyro, near_acc = flag_gyro[lo] | flag_gyro[hi], flag_acc[lo] | flag_acc[hi]
+    clipped = int((near_gyro | near_acc).sum())
     if clipped:
         reasons.append(f"{clipped} of {N_SAMPLES} samples next to a clipped reading (at or above "
                        f"{CLIP_SHARE:.0%} of full scale)")
-    return Window(hit_id, block, data, clipped, False, sync_unc_ms, label, reasons)
+    return Window(hit_id, block, data, clipped, False, sync_unc_ms, label, reasons,
+                  clipped_gyro=int(near_gyro.sum()), clipped_acc=int(near_acc.sum()))
 
 
 @dataclass
@@ -138,4 +148,4 @@ class WindowSet:
 
 __all__ = ["ACC_FULL_SCALE_G", "CHANNELS", "CLIP_SHARE", "CONTACT_INDEX", "GRID_S", "GYRO_FULL_SCALE_DPS",
            "N_SAMPLES", "POST_S", "PRE_S", "RATE_HZ", "UNITS", "Window", "WindowError", "WindowSet", "clip_flags",
-           "cut"]
+           "cut", "sensor_clip_flags"]
