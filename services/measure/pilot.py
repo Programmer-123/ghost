@@ -974,7 +974,7 @@ def pilot_numbers(session: str, *, processed: Path = PROCESSED_SESSIONS, raw_dir
         "contact time": lambda r: r.get("src_contact") == "auto",
         "ball speed": lambda r: _f(r.get("speed_launch_mps")) is not None,
         "wall point": lambda r: r.get("src_wall_point") == "auto",
-        "launch angle": lambda r: _f(r.get("launch_elev_deg")) is not None,
+        "launch angle": lambda r: r.get("src_wall_point") == "auto" and _f(r.get("launch_elev_deg")) is not None,
         "forearm roll": lambda r: _f(r.get("forearm_roll_deg")) is not None,
         "body pose": lambda r: _f(r.get("elbow_deg")) is not None,
     }
