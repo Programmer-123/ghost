@@ -78,7 +78,8 @@ def cut(t: np.ndarray, gyro: np.ndarray, acc: np.ndarray, t_contact: float,
     gap = False
     if times[0] < t[0] or times[-1] > t[-1]:
         gap = True
-        reasons.append(f"window {times[0]:.2f} to {times[-1]:.2f} s runs off the recording ({t[0]:.2f} to {t[-1]:.2f} s)")
+        reasons.append(f"window {times[0]:.2f} to {times[-1]:.2f} s runs off the recording "
+                       f"({t[0]:.2f} to {t[-1]:.2f} s)")
     for a, b in gaps:
         if a < times[-1] and b > times[0]:
             gap = True
@@ -136,4 +137,5 @@ class WindowSet:
 
 
 __all__ = ["ACC_FULL_SCALE_G", "CHANNELS", "CLIP_SHARE", "CONTACT_INDEX", "GRID_S", "GYRO_FULL_SCALE_DPS",
-           "N_SAMPLES", "POST_S", "PRE_S", "RATE_HZ", "UNITS", "Window", "WindowError", "WindowSet", "clip_flags", "cut"]
+           "N_SAMPLES", "POST_S", "PRE_S", "RATE_HZ", "UNITS", "Window", "WindowError", "WindowSet", "clip_flags",
+           "cut"]

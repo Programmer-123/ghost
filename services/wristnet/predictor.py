@@ -1,4 +1,4 @@
-"""One deployable wrist model: MiniRocket fitted on training windows, then ridge; one window predicts in milliseconds. Owner: aryan.
+"""One deployable wrist model: MiniRocket fitted on training windows, then ridge. Owner: aryan.
 
 Report only: nothing in the coach, the trial runner, the measuring code or the trials' model imports this.
 """

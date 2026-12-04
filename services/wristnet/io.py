@@ -1,4 +1,4 @@
-"""All of wristnet's file reading and writing: a real session's windows from the repo's own watch alignment, and reports. Owner: aryan.
+"""All of wristnet's file reading and writing: real windows via the repo's watch alignment, and reports. Owner: aryan.
 
 windows(session) reads the session's hit table (coach/hits.py), the watch clock fit that measure/build.py wrote for
 each clip (data/processed/sessions/<session>/sync/<clip stem>.json), and the watch export each fit names. It puts
@@ -63,7 +63,7 @@ def find_syncs(session: str, sessions_dir: Path) -> dict[str, tuple[Path, dict[s
 
 
 def resolve_watch(named: str, session: str, raw_dir: Path) -> Path | None:
-    """The watch export a clock fit names: as written, from services/ or the repo, or by name in the session's raw folder."""
+    """The watch export a clock fit names: as written, from services/ or the repo, or by name in the raw folder."""
     p = Path(named)
     candidates = [p] if p.is_absolute() else [SERVICES / p, REPO_ROOT / p, Path.cwd() / p]
     candidates += [raw_dir / session / sub / p.name for sub in ("watch", "phone", "")]

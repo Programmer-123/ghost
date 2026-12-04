@@ -1,4 +1,4 @@
-"""Fit and score the wrist window on a real session: MiniRocket plus ridge against the three numbers, held out. Owner: aryan.
+"""Score the wrist window on a real session: MiniRocket plus ridge against the three numbers, held out. Owner: aryan.
 
     python -m wristnet.fit --session NAME [--target wall_y_m] [--json [PATH]]
     python -m wristnet.fit --session 2026-12-05-data1 --test-session 2026-12-06-data2 --json   # the court test
@@ -195,7 +195,8 @@ def main(argv: list[str] | None = None) -> int:
         report["court_test"] = court_verdict(report)
         print(report["court_test"])
     if args.json is not None:
-        name = f"fit-{args.session}" + (f"-to-{args.test_session}" if args.test_session else "") + f"-{args.target}.json"
+        to = f"-to-{args.test_session}" if args.test_session else ""
+        name = f"fit-{args.session}{to}-{args.target}.json"
         path = wio.write_report(report, wio.DEFAULT_OUT / name if args.json == "" else args.json)
         print(f"wrote {path}")
     return 0

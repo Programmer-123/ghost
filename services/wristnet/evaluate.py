@@ -1,4 +1,4 @@
-"""Held-out evaluation: the same block folds for every model, R squared and MAE, and the within-block shuffle test. Owner: aryan.
+"""Held-out scoring on the same block folds for every model, with the within-block shuffle test. Owner: aryan.
 
 Each model is fitted inside every training fold and scored on the rows it never saw:
 
@@ -238,6 +238,8 @@ def gain_test(engine: Engine, Y: np.ndarray, B: int, rng: np.random.Generator,
 
 def leaky_minirocket(engine: Engine, Y: np.ndarray, leak: str) -> np.ndarray:
     """Held-out MiniRocket predictions with one thing deliberately fitted on ALL rows: 'biases' or 'scaling'."""
+    if leak not in ("biases", "scaling"):
+        raise EvaluationError(f"leak must be 'biases' or 'scaling', not {leak!r}")
     prep, groups = engine.prepared, engine.data.groups
     Y = np.asarray(Y, dtype=float)
     pred = np.full(Y.shape, np.nan)
@@ -247,11 +249,12 @@ def leaky_minirocket(engine: Engine, Y: np.ndarray, leak: str) -> np.ndarray:
         if leak == "biases":
             assert F_all is not None
             dec, _ = ridge.decompose(F_all[train], groups[train], F_all[test])
-        elif leak == "scaling":
-            F = prep.features(prep.fit(train))
-            dec, _ = ridge.decompose(F[train], groups[train], F[test], scaler=ridge.fit_scaler(F))
         else:
-            raise EvaluationError(f"leak must be 'biases' or 'scaling', not {leak!r}")
+            # Spreads from every row; centring stays on the training rows, as an unpenalised intercept does, so
+            # the spreads are the only thing that leaks.
+            F = prep.features(prep.fit(train))
+            leaky = ridge.Scaler(mean=F[train].mean(axis=0), scale=ridge.fit_scaler(F).scale)
+            dec, _ = ridge.decompose(F[train], groups[train], F[test], scaler=leaky)
         res = ridge.cross_validate(dec, Y[train], engine.config.grid)
         assert res.pred_new is not None
         pred[test] = res.pred_new

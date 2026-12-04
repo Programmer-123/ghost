@@ -19,6 +19,7 @@ def test_validate_real_without_sessions_says_so_and_exits_0(tmp_path: Path, monk
     assert validate.main(["--real", "--json", str(out_json)]) == 0
     text = capsys.readouterr().out
     assert "No court session exists yet" in text and "--test-session 2026-12-06-data2" in text
+    assert "MEASURED" not in text  # nothing was measured
     report = json.loads(out_json.read_text())
     assert report["report_only"] is True and report["checks"][0]["result"] == "REPORT"
 

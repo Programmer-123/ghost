@@ -407,5 +407,6 @@ class Prepared:
 
 
 __all__ = ["KERNEL_INDICES", "KERNEL_WEIGHTS", "MiniRocket", "MiniRocketError", "NUM_FEATURES", "Pool", "Prepared",
-           "Skeleton", "channel_members", "check_windows", "count_above", "count_direct", "count_sorted", "fit", "fit_dilations", "linear_quantiles", "make_skeleton",
-           "pair_outputs", "quantile_levels", "transform", "uses_padding"]
+           "Skeleton", "channel_members", "check_windows", "count_above", "count_direct", "count_sorted", "fit",
+           "fit_dilations", "linear_quantiles", "make_skeleton", "pair_outputs", "quantile_levels", "transform",
+           "uses_padding"]

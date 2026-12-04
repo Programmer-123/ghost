@@ -1,4 +1,4 @@
-"""Held-out evaluation: folds, shuffles, the null (W2, small), learning (W1, W9 sanity) and leaks (W8). Owner: aryan."""
+"""Held-out evaluation: folds, shuffles, small W1, W2 and W3, the W9 sanity check and leaks (W8). Owner: aryan."""
 
 from __future__ import annotations
 
@@ -19,6 +19,23 @@ def session() -> sim.Session:
 @pytest.fixture(scope="module")
 def engine(session: sim.Session) -> ev.Engine:
     return ev.Engine(ev.Data(X=session.X, scalars=session.scalars, groups=session.groups, nine=session.nine), CONFIG)
+
+
+@pytest.fixture(scope="module")
+def full_size_gains() -> tuple[float, float]:
+    """Mean gain over five strong plants (share 0.5) on one 200-hit session, read aligned and with +-10 ms jitter.
+
+    Small fast versions of W1 and W3 with the spec's own bars. validate holds the real ones: share 0.25 and 50 draws.
+    """
+    s = sim.simulate_session(2026)
+    m = sim.paired(s, misalign_ms=10.0)
+    rng = np.random.default_rng(7)
+    Y = np.column_stack([sim.planted_wall(s, 0.5, rng) for _ in range(5)])
+    gains = []
+    for x in (s, m):
+        eng = ev.Engine(ev.Data(X=x.X, scalars=x.scalars, groups=x.groups, nine=x.nine), CONFIG)
+        gains.append(float(ev.gain_test(eng, Y, 0, np.random.default_rng(0)).gain.mean()))
+    return gains[0], gains[1]
 
 
 def test_shuffles_stay_inside_blocks():
@@ -80,3 +97,13 @@ def test_w8_leaks_change_the_score_and_the_fold_fit_ignores_held_out_rows(sessio
     assert r1.alpha == r2.alpha and np.array_equal(r1.scaler.mean, r2.scaler.mean)
     with pytest.raises(ev.EvaluationError):
         ev.leaky_minirocket(engine, y[:, None], "targets")
+
+
+def test_w1_small_a_strong_timing_plant_beats_the_three_numbers(full_size_gains: tuple[float, float]):
+    aligned, _ = full_size_gains
+    assert aligned >= 0.10
+
+
+def test_w3_small_ten_ms_of_misalignment_costs_at_most_a_fifth_of_the_gain(full_size_gains: tuple[float, float]):
+    aligned, misaligned = full_size_gains
+    assert aligned > 0 and 1.0 - misaligned / aligned <= 0.20

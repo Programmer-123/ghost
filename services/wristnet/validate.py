@@ -1,4 +1,4 @@
-"""Check wristnet's pass bars W1 to W9 on MOCK sessions, or run the pre-registered court test when it exists. Owner: aryan.
+"""Check wristnet's pass bars W1 to W9 on MOCK sessions, or run the pre-registered court test. Owner: aryan.
 
     python -m wristnet.validate --synthetic [--json [PATH]]
     python -m wristnet.validate --real [--json [PATH]]
@@ -106,7 +106,8 @@ def run_base(plan: Plan, log: Any) -> BaseRun:
         engine = ev.Engine(ev.Data(X=s.X, scalars=s.scalars, groups=s.groups, nine=s.nine), config)
         rng = np.random.default_rng([seed, 7])
         w1 = [sim.planted_wall(s, plan.w1_share, rng) for _ in range(plan.w1_draws)]
-        sweep = [(share, sim.planted_wall(s, share, rng)) for share in plan.sweep_shares for _ in range(plan.sweep_draws)]
+        sweep = [(share, sim.planted_wall(s, share, rng))
+                 for share in plan.sweep_shares for _ in range(plan.sweep_draws)]
         null = [sim.planted_wall(s, 0.0, rng) for _ in range(plan.null_draws)]
         Y = np.column_stack(w1 + [y for _, y in sweep] + null)
         res = ev.gain_test(engine, Y, plan.shuffles, rng, report=("summary", "pca", "nine", "nine+window"))
@@ -150,7 +151,7 @@ def run_base(plan: Plan, log: Any) -> BaseRun:
 
 
 def leak_check(engine: ev.Engine, s: sim.Session, y: np.ndarray, config: ev.Config) -> dict[str, Any]:
-    """W8: fitting biases or scaling on all rows changes the held-out score; the code's own fit ignores held-out rows."""
+    """W8: biases or scaling fitted on all rows change the held-out score; the code's own fit ignores held-out rows."""
     rows = engine.held_out_rows()
     proper = float(ev.r2_columns(y[:, None], engine.predict(y, ["minirocket"])["minirocket"], rows)[0])
     leaky_b = float(ev.r2_columns(y[:, None], ev.leaky_minirocket(engine, y[:, None], "biases"), rows)[0])
@@ -174,7 +175,7 @@ def leak_check(engine: ev.Engine, s: sim.Session, y: np.ndarray, config: ev.Conf
 def run_clipping(plan: Plan, log: Any) -> dict[str, Any]:
     config = ev.Config(num_features=plan.num_features)
     gains_clean, gains_clip = [], []
-    truly, flagged_true, false_flags, below, hits, flagged_any, frac = 0, 0, 0, 0, 0, 0, []
+    gyro_over, gyro_flagged, acc_over, acc_flagged, false_flags, below, hits, flagged_any, frac = (0,) * 8 + ([],)
     finite = True
     for seed in plan.w4_seeds:
         t0 = time.perf_counter()
@@ -193,20 +194,24 @@ def run_clipping(plan: Plan, log: Any) -> dict[str, Any]:
         finite = finite and bool(np.isfinite(F).all()) and bool(np.isfinite(fc.scalars).all())
         for h in fc.hits:
             hits += 1
-            over = h.raw_peak_dps >= GYRO_FULL_SCALE_DPS or h.raw_peak_g >= ACC_FULL_SCALE_G
+            over_gyro = h.raw_peak_dps >= GYRO_FULL_SCALE_DPS
+            over_acc = h.raw_peak_g >= ACC_FULL_SCALE_G
             quiet = h.near_peak_dps < CLIP_SHARE * GYRO_FULL_SCALE_DPS and h.near_peak_g < CLIP_SHARE * ACC_FULL_SCALE_G
             flag = h.window.clipped_samples > 0
-            truly += over
-            flagged_true += over and flag
+            gyro_over += over_gyro
+            gyro_flagged += over_gyro and flag
+            acc_over += over_acc
+            acc_flagged += over_acc and flag
             below += quiet
             false_flags += quiet and flag
             flagged_any += flag
             frac.append(h.window.clipped_fraction)
         log(f"  fast session {seed}: {sum(h.window.clipped_samples > 0 for h in fc.hits)} of {fc.n} windows flagged "
             f"({time.perf_counter() - t0:.1f} s)")
-    return {"gain_clean": gains_clean, "gain_clipped": gains_clip, "truly_clipped": truly,
-            "truly_clipped_flagged": flagged_true, "below_98": below, "false_flags": false_flags, "hits": hits,
-            "flagged": flagged_any, "clipped_sample_fraction": float(np.mean(frac)), "finite": finite}
+    return {"gain_clean": gains_clean, "gain_clipped": gains_clip, "gyro_clipped": gyro_over,
+            "gyro_clipped_flagged": gyro_flagged, "acc_clipped": acc_over, "acc_clipped_flagged": acc_flagged,
+            "below_98": below, "false_flags": false_flags, "hits": hits, "flagged": flagged_any,
+            "clipped_sample_fraction": float(np.mean(frac)), "finite": finite}
 
 
 # ---- W5, W6, W7 ------------------------------------------------------------------------------------------------
@@ -324,10 +329,14 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
                             "FAIL"))
     log("simulating the fast world with and without the watch's limits (MOCK) ...")
     clip = run_clipping(plan, log)
-    flag_ok = clip["truly_clipped_flagged"] == clip["truly_clipped"] and clip["false_flags"] == 0
-    checks.append(Check("W4", "clipping at 2000 deg/s (and 32 g) flagged; no flag below 98% of full scale",
-                        f"{clip['truly_clipped_flagged']}/{clip['truly_clipped']} flagged, {clip['false_flags']} false",
-                        "all, 0 false", "PASS" if flag_ok and clip["truly_clipped"] > 0 else "FAIL", clip))
+    flag_ok = clip["gyro_clipped_flagged"] == clip["gyro_clipped"] > 0 and clip["false_flags"] == 0
+    checks.append(Check("W4", "clipping at 2000 deg/s flagged; no flag where all is below 98% of full scale",
+                        f"{clip['gyro_clipped_flagged']}/{clip['gyro_clipped']} flagged, {clip['false_flags']} false",
+                        "all, 0 false", "PASS" if flag_ok else "FAIL", clip))
+    acc_ok = clip["acc_clipped_flagged"] == clip["acc_clipped"] > 0
+    checks.append(Check("W4a", "  added: accelerometer clipping at 32 g (assumed full scale) flagged",
+                        f"{clip['acc_clipped_flagged']}/{clip['acc_clipped']} flagged", "all",
+                        "PASS" if acc_ok else "FAIL"))
     checks.append(Check("W4f", "  features and the 3 numbers stay finite with clipping", str(clip["finite"]), "True",
                         "PASS" if clip["finite"] else "FAIL"))
     checks.append(Check("W4c", "  fast world: windows flagged; share of window samples flagged",
@@ -412,7 +421,13 @@ def main(argv: list[str] | None = None) -> int:
         label = "PREDICTED"
         checks, code = real_checks(log=lambda m: print(m, file=sys.stderr, flush=True))
     runtime = time.perf_counter() - started
-    labels = "every number is MOCK" if args.synthetic else "inputs MEASURED, scores PREDICTED"
+    court = None if args.synthetic else checks[0].details.get("report")
+    if args.synthetic:
+        labels = "every number is MOCK"
+    elif court is not None:
+        labels = f"inputs {court['inputs_label']}, scores PREDICTED"
+    else:
+        labels = "no court session yet, so nothing was measured or scored"
     print(f"wristnet validate --{'synthetic' if args.synthetic else 'real'}: {labels}; report only")
     print(f"{'id':<4} {'what':<66} {'value':>30}  {'bar':>13}  result")
     for c in checks:

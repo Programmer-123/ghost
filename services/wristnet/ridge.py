@@ -1,4 +1,4 @@
-"""Ridge regression for many target columns at once, the penalty chosen by leave-one-block-out CV in the training rows. Owner: aryan.
+"""Ridge for many target columns at once, penalty chosen by leave-one-block-out CV on training rows. Owner: aryan.
 
 Everything that learns from data happens on the training rows only: the feature means and spreads, the penalty, the
 weights. The intercept is not penalised. Written in the dual (kernel) form, so 9,996 features cost no more than

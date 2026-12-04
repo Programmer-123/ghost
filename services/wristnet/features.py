@@ -1,4 +1,4 @@
-"""The baselines' features: the three watch numbers, summary statistics of the window, and PCA fitted in the fold. Owner: aryan.
+"""The baselines' features: the three numbers, window summary statistics, PCA fitted in the fold. Owner: aryan.
 
     scalar     the three numbers Ghost reads at contact (model/data.py WATCH_FEATURES), straight from the hit table
     summary    per channel, in three sub-windows (-0.50 to -0.15 s, -0.15 to +0.05 s, +0.05 to +0.20 s): mean,
