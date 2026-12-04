@@ -1,6 +1,6 @@
 // The coach's call beside the 3D view (under it on phones): the top fault, its cue and, when the
 // ghost shows a different fix, the coach's ghost_note. Orange = what the player did (the
-// fault), cyan = the fix (the cue). "No fault" never claims more than the coach checked.
+// fault), cyan = the fix (the cue, set in the coach's own serif italic). "No fault" never claims more than the coach checked.
 // Once the coach's voice (#60) loads, its cue replaces the plain one, with a play button when
 // there's audio and "worded by Claude" when Claude wrote it. The clip stops when the caption goes.
 // While it plays, the cue's words light up in step with it (display only; the words don't change).
@@ -98,85 +98,69 @@ export function CoachCaptionBar({
   const cue = state.kind === "ready" ? (partial ? PARTIAL_CHECK_CUE : (voice?.cue ?? state.caption.cue)) : "";
   const fraction = voice?.audioUrl && progress?.url === voice.audioUrl ? progress.fraction : null;
   return (
-    <div className="flex justify-center">
-      <figure
-        className={cn(
-          "w-full max-w-3xl rounded-[20px] border bg-background/92 text-center shadow-[0_12px_40px_rgb(0_0_0/0.4)]",
-          large ? "px-4 py-3.5 sm:px-8 sm:py-5" : "px-3 py-2.5 sm:px-6 sm:py-3",
-        )}
-        aria-live="polite"
-      >
-        <figcaption className={cn(look.label, "text-muted-foreground")}>
-          Coach&apos;s call
-          {state.kind === "ready" && state.caption.fault && (
-            <span className="font-normal tracking-normal normal-case"> · {state.caption.fault.confidence} confidence</span>
+    <figure className="w-full" aria-live="polite">
+      <figcaption className={cn(look.label, "flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-muted-foreground")}>
+        <span className="text-foreground">Coach&apos;s call</span>
+        {state.kind === "ready" && state.caption.fault && <span>{state.caption.fault.confidence} confidence</span>}
+      </figcaption>
+      {state.kind === "loading" && <p className="mt-3 text-sm text-muted-foreground">Reading the coach&apos;s call…</p>}
+      {state.kind === "error" && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="text-sm text-muted-foreground">The coach&apos;s call didn&apos;t load: {state.message}</p>
+          <Button variant="outline" size="sm" onClick={state.onRetry}>
+            <RotateCcw data-icon="inline-start" />
+            Try again
+          </Button>
+        </div>
+      )}
+      {state.kind === "ready" && (
+        <>
+          <p className={cn("text-balance", large ? "mt-5 text-lg sm:text-xl" : "mt-4 text-base sm:text-[17px]")} style={{ color: YOU_COLOUR }}>
+            {state.caption.fault
+              ? tidyLabel(state.caption.fault.label)
+              : checkedEverything(state.caption)
+                ? "No fault found"
+                : "No fault found in what was checked"}
+          </p>
+          {/* The coach's own words, in the coach's own face. */}
+          <blockquote
+            className={cn(
+              "ghost-voice mt-2 text-balance",
+              large ? "text-[34px] leading-[1.06] sm:text-[42px]" : "text-[27px] leading-[1.1] sm:text-[32px]",
+            )}
+            style={{ color: GHOST_COLOUR }}
+          >
+            “
+            {fraction === null
+              ? cue
+              : revealWords(cue, fraction).map((w, i) => (
+                  <span key={i} className={cn("transition-opacity duration-150", !w.lit && "opacity-60")}>
+                    {w.text}
+                  </span>
+                ))}
+            ”
+          </blockquote>
+          {voice && (voice.audioUrl || voice.wordedByClaude) && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {voice.audioUrl && <PlayVoice url={voice.audioUrl} large={large} onProgress={setProgress} />}
+              {voice.wordedByClaude && <span className={cn(look.label, "text-muted-foreground")}>worded by Claude</span>}
+            </div>
           )}
-        </figcaption>
-        {state.kind === "loading" && <p className="mt-1 text-sm text-muted-foreground">Reading the coach&apos;s call…</p>}
-        {state.kind === "error" && (
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-            <p className="text-sm text-muted-foreground">The coach&apos;s call didn&apos;t load: {state.message}</p>
-            <Button variant="outline" size="sm" className={look.pill} onClick={state.onRetry}>
-              <RotateCcw data-icon="inline-start" />
-              Try again
-            </Button>
-          </div>
-        )}
-        {state.kind === "ready" && (
-          <>
-            <p
-              className={cn("mt-1.5 font-medium text-balance", large ? "text-lg sm:text-[22px]" : "text-sm sm:text-base")}
-              style={{ color: YOU_COLOUR }}
-            >
-              {state.caption.fault
-                ? tidyLabel(state.caption.fault.label)
-                : checkedEverything(state.caption)
-                  ? "No fault found"
-                  : "No fault found in what was checked"}
-            </p>
-            <blockquote
-              className={cn(
-                "ghost-swing-title mt-1 leading-tight text-balance",
-                large ? "text-2xl tracking-[-0.5px] sm:text-[34px]" : "text-lg sm:text-2xl",
-              )}
-              style={{ color: GHOST_COLOUR }}
-            >
-              “
-              {fraction === null
-                ? cue
-                : revealWords(cue, fraction).map((w, i) => (
-                    <span key={i} className={cn("transition-opacity duration-150", !w.lit && "opacity-60")}>
-                      {w.text}
-                    </span>
-                  ))}
-              ”
-            </blockquote>
-            {explain && !partial && (
-              <details className="mt-1.5 text-muted-foreground">
-                <summary className="mx-auto w-fit cursor-pointer rounded-sm text-xs underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                  How physics got this
-                </summary>
-                <p className={cn("mt-1.5 text-left text-pretty", large ? "text-sm sm:text-base" : "text-xs sm:text-sm")}>
-                  Physics: {explain}
-                </p>
-              </details>
-            )}
-            {voice && (voice.audioUrl || voice.wordedByClaude) && (
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                {voice.audioUrl && <PlayVoice url={voice.audioUrl} large={large} onProgress={setProgress} />}
-                {voice.wordedByClaude && <span className="text-xs text-muted-foreground">worded by Claude</span>}
-              </div>
-            )}
-            {state.caption.ghostNote && (
-              <p className={cn("mt-1.5 text-balance text-muted-foreground", large ? "text-sm sm:text-base" : "text-xs sm:text-sm")}>
-                {state.caption.ghostNote}
-              </p>
-            )}
-            <UncheckedNote caption={state.caption} large={large} />
-          </>
-        )}
-      </figure>
-    </div>
+          {explain && !partial && (
+            <details className="mt-4 border-t pt-3 text-(--soft)">
+              <summary className={cn(look.label, "w-fit cursor-pointer text-muted-foreground hover:text-foreground")}>
+                How physics got this
+              </summary>
+              <p className="mt-2 text-sm leading-relaxed text-pretty">Physics: {explain}</p>
+            </details>
+          )}
+          {state.caption.ghostNote && (
+            <p className="mt-3 text-sm leading-relaxed text-pretty text-(--soft)">{state.caption.ghostNote}</p>
+          )}
+          <UncheckedNote caption={state.caption} />
+        </>
+      )}
+    </figure>
   );
 }
 
@@ -258,13 +242,7 @@ function PlayVoice({
   }
 
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size={large ? "sm" : "xs"}
-      className={look.pill}
-      onClick={play}
-    >
+    <Button type="button" variant="outline" size={large ? "sm" : "xs"} onClick={play}>
       <Volume2 data-icon="inline-start" />
       {busy ? "Playing…" : "Hear the coach"}
     </Button>
@@ -276,7 +254,7 @@ function PlayVoice({
  * couldn't check (only when it names no fault; the details list them either way), then how many
  * checks it skipped and which joints the camera couldn't see.
  */
-function UncheckedNote({ caption, large }: { caption: CoachCaption; large: boolean }) {
+function UncheckedNote({ caption }: { caption: CoachCaption }) {
   const groups = groupNotJudged(caption.notJudged);
   const checks = new Set(groups.flatMap((g) => g.checks)).size;
   const joints = [...new Set(groups.map((g) => g.joint).filter((j): j is string => j !== null))];
@@ -291,8 +269,6 @@ function UncheckedNote({ caption, large }: { caption: CoachCaption; large: boole
   ].filter(Boolean);
   if (lines.length === 0) return null;
   return (
-    <p className={cn("mt-1.5 text-balance text-muted-foreground", large ? "text-sm sm:text-base" : "text-xs sm:text-sm")}>
-      {lines.join(" ")}
-    </p>
+    <p className="mt-3 text-sm leading-relaxed text-pretty text-muted-foreground">{lines.join(" ")}</p>
   );
 }

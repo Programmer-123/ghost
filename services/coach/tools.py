@@ -269,10 +269,10 @@ class ToolContext:
     baselines_dir: Path = BASELINES_DIR
     baseline: Baseline | None | str = AUTO  # AUTO finds it; None means no baseline
     blind: bool | str = AUTO  # AUTO: blind when the table is a trial session (is_blind_table)
-    # The RULES height model's slope, locked once from the data days (coach/height_lock.py). AUTO reads the
-    # player's lock from baselines_dir, but only when the baseline is found there too: a context handed its
-    # baseline (tests, dry runs) gets no lock unless it is handed one. None, or a lock that kept the ASSUMED
-    # slope, changes nothing.
+    # A height-slope lock (coach/height_lock.py). Unused since 3 Dec 2026: no lock changes a prediction, whatever
+    # it says (height_lock.fitted answers None), and nothing writes one. The reading is left in place until after
+    # the showcase: AUTO still reads the player's lock file from baselines_dir, but only when the baseline is
+    # found there too. A context handed its baseline (tests, dry runs) gets no lock unless it is handed one.
     height_lock: HeightLock | None | str = AUTO
     trial_block: str | None = None  # a blind conversation's one trial (see pin_trial)
     # The tracking check (coach/vision_check.py). AUTO: offered when the session has overlay files, or on the
@@ -306,13 +306,17 @@ class ToolContext:
             self.blind = is_blind_table(self.table)
         self.blind = bool(self.blind)
         if lock_error is not None:
-            # A lock that can't be read is never taken as "no lock": that would change what the coach predicts.
+            # A lock file that can't be read still stops the coach, as it did under the dropped rule. It could
+            # change no prediction now (height_lock.fitted); moving or deleting the stray file clears this.
             raise BlindTrialError(f"blind trial: {lock_error}") if self.blind else lock_error
         if self.blind:
             check_blind_table(self.table, self.baseline)
             if isinstance(self.height_lock, HeightLock) and self.table.session in self.height_lock.sessions:
-                raise BlindTrialError(f"blind trial: the height-slope lock was fitted on this trial session "
-                                      f"({self.table.session}); it must come from the data days only")
+                # Left from the dropped rule too: no lock changes a prediction, but one that names the trial's own
+                # session is still refused until this reading goes, after the showcase.
+                raise BlindTrialError(f"blind trial: a leftover height-slope lock file names this trial session "
+                                      f"({self.table.session}). No lock is used any more (docs/showcase/CLAIMS.md, "
+                                      f"C2): move or delete the file")
         if self.vision == AUTO:
             on_mock = os.environ.get(vision_check.VISION_ENV, "").strip().lower() in ("1", "true", "yes")
             self.vision = (self.table.mock and on_mock) or vision_check.has_overlays(self.table)
@@ -408,7 +412,8 @@ class CoachTools:
 
     @property
     def height(self) -> HeightLock | None:
-        """The height-slope lock RULES predicts with, or None: the ASSUMED slope (coach/height_lock.py)."""
+        """A height-slope lock the context was handed or found on disk, or None. RULES predicts with the ASSUMED
+        slope either way: no lock changes it (coach/height_lock.py)."""
         return self.ctx.height_lock if isinstance(self.ctx.height_lock, HeightLock) else None
 
     def _learned(self) -> Any:

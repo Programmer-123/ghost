@@ -1,14 +1,13 @@
 // "Claude's own analysis": the model card session (services/coach/model_card.py, showcase add-on 2, claims C4
 // and C5), read from results.json's "model_card". Claude answered four questions about the hits by running its
 // own code, then wrote the card from those results only. The page shows each answer in Claude's words with a
-// script-hash chip after every number, what Claude says the model cannot predict, and every run with the
+// script-hash tag after every number, what Claude says the model cannot predict, and every run with the
 // numbers it returned. Nothing here computes a number. Data shape: model-card.ts. Server component; no state.
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { LabelTag } from "../agent-values";
 import { look } from "../look";
-import { Chip, Figure, MockChip, PathTag, Prose, ScriptLink, StatusChip } from "./bits";
+import { Chip, Disclosure, Figure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Prose, Raw, Rows, ScriptLink, SectionHead, StatusChip, Tag, WrittenBy } from "./bits";
 import { when } from "./claim-card";
 import {
   cardBlocks,
@@ -47,43 +46,57 @@ export function ModelCardSection({ slot, mock, linked }: { slot: Slot<Entry> | u
   // A path is linked only when it is a file in this checkout (never a path from another computer).
   const inRepo: Linked = (p) => !p.startsWith("/") && linked(p);
   return (
-    <section aria-labelledby="model-card-heading" className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className={cn(look.label, "text-muted-foreground")}>Claims C4 and C5 · the model card</p>
-          <h2 id="model-card-heading" className="ghost-swing-display text-[24px] leading-tight tracking-[-0.4px] sm:text-[28px]">
-            Claude&apos;s own analysis
-          </h2>
-          <p className="max-w-3xl text-sm leading-relaxed text-pretty text-muted-foreground">
-            {card ? (
+    <section aria-labelledby="model-card-heading" className="flex flex-col gap-8 border-t border-(--line-strong) pt-6">
+      <div className="flex flex-col gap-1">
+        <SectionHead
+          id="model-card-heading"
+          eyebrow="Claims C4 and C5 · the model card"
+          title="Claude's own analysis"
+          tags={
+            <>
+              <StatusChip status={parsed.state === "invalid" ? "invalid" : (card?.entry.status ?? "not-measured")} />
+              {card?.entry.label && card.entry.label !== "MOCK" && <Chip>{card.entry.label}</Chip>}
+              {isMock && <MockChip />}
+            </>
+          }
+          checked={
+            card ? (
               <>
-                Claude answered four questions about the hits by writing and running its own code, then wrote a model card from
-                those results only. Every number below is followed by the start of the SHA-256 of the script that returned it, and
-                the card was refused while any number matched no run.
+                Claude answered four questions about the hits by writing and running its own code, then wrote a model card from those results
+                only.
               </>
             ) : (
               <>
-                In one session Claude answers four questions about the hits by writing and running its own code, then writes a
-                model card from those results only. Every number in it is shown with the start of the SHA-256 of the script that
-                returned it, and the card is refused while any number matches no run.
+                In one session Claude answers four questions about the hits by writing and running its own code, then writes a model card from
+                those results only.
+              </>
+            )
+          }
+        />
+        <Disclosure summary="How every number is traced" className="mt-2 max-w-3xl border-b">
+          <p className="text-pretty">
+            {card ? (
+              <>
+                Every number below is followed by the start of the SHA-256 of the script that returned it, and the card was refused while any
+                number matched no run.
+              </>
+            ) : (
+              <>
+                Every number in it is shown with the start of the SHA-256 of the script that returned it, and the card is refused while any
+                number matches no run.
               </>
             )}
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StatusChip status={parsed.state === "invalid" ? "invalid" : (card?.entry.status ?? "not-measured")} />
-          {card?.entry.label && card.entry.label !== "MOCK" && <Chip>{card.entry.label}</Chip>}
-          {isMock && <MockChip />}
-        </div>
-      </header>
+        </Disclosure>
+      </div>
 
       {parsed.state === "invalid" ? (
-        <div role="alert" className={cn(look.card, look.pad, "flex flex-col gap-2 border-destructive/50 text-sm")}>
+        <div role="alert" className="flex flex-col gap-2 border border-destructive/50 p-4 text-sm leading-relaxed">
           <p>
             <code className="font-mono">{MODEL_CARD_KEY}</code> is in results.json but not in the shape{" "}
             <code className="font-mono">{MODEL_CARD_SCRIPT}</code> writes, so none of it is shown: {parsed.reason}.
           </p>
-          <Raw value={parsed.raw} />
+          <Raw path={MODEL_CARD_KEY} value={parsed.raw} />
         </div>
       ) : card === null ? (
         <NotMeasured />
@@ -92,39 +105,24 @@ export function ModelCardSection({ slot, mock, linked }: { slot: Slot<Entry> | u
       )}
 
       {card && card.warnings.length > 0 && (
-        <div className="rounded-2xl border border-dashed px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-          <p className="font-semibold text-foreground">Left out of this section, because results.json doesn&apos;t have them in the shape it reads:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {card.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
+        <Note tone="error" className="text-xs">
+          <span className="font-medium text-foreground">Left out of this section, because results.json doesn&apos;t have them in the shape it reads:</span>
+          {card.warnings.map((w) => (
+            <span key={w} className="mt-1 block">
+              – {w}
+            </span>
+          ))}
+        </Note>
       )}
 
-      <footer className="flex flex-col gap-1">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>Written by</span>
-          <ScriptLink path={MODEL_CARD_SCRIPT} linked={inRepo(MODEL_CARD_SCRIPT)} />
-          <span>The whole card:</span>
+      <footer className="flex flex-col gap-2 border-t pt-3">
+        <WrittenBy paths={[MODEL_CARD_SCRIPT]} linked={inRepo}>
+          <span className={cn(look.label, "text-muted-foreground")}>The whole card</span>
           <ScriptLink path={card?.card ?? MODEL_CARD_DOC} linked={inRepo(card?.card ?? MODEL_CARD_DOC)} />
-        </p>
-        {card && <Raw value={card.entry.raw} />}
+        </WrittenBy>
+        {card && <Raw path={MODEL_CARD_KEY} value={card.entry.raw} className="border-t-0" />}
       </footer>
     </section>
-  );
-}
-
-function Raw({ value }: { value: unknown }) {
-  return (
-    <details className="text-xs">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-md text-muted-foreground select-none hover:text-foreground">
-        Raw entry: <code className="ml-1 font-mono">{MODEL_CARD_KEY}</code>
-      </summary>
-      <pre className="mt-1 max-h-96 overflow-auto rounded-xl border bg-(--media) p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
-        {JSON.stringify(value, null, 1)}
-      </pre>
-    </details>
   );
 }
 
@@ -132,7 +130,7 @@ function Raw({ value }: { value: unknown }) {
 
 function Command({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-xl border bg-(--media) px-3 py-2 font-mono text-[13px] leading-relaxed">
+    <pre className="overflow-x-auto border px-3 py-2 font-mono text-[12.5px] leading-relaxed text-foreground">
       <code>{children}</code>
     </pre>
   );
@@ -140,63 +138,65 @@ function Command({ children }: { children: string }) {
 
 function NotMeasured() {
   return (
-    <div className={cn(look.card, look.pad, "grid gap-x-8 gap-y-6 border-dashed lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2">
-          <p className={cn(look.label, "text-muted-foreground")}>Result</p>
-          <p className="ghost-swing-display text-[28px] leading-tight sm:text-[36px]">Not measured yet</p>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            No script has written <code className="font-mono">{MODEL_CARD_KEY}</code> to results.json yet, so there is no answer to show.
+    <div className="flex flex-col gap-8">
+      <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <GroupLabel>Result</GroupLabel>
+          <NotYet />
+          <p className="max-w-[56ch] text-sm leading-relaxed text-pretty text-muted-foreground">
+            No script has written <code className="font-mono text-(--soft)">{MODEL_CARD_KEY}</code> to results.json yet, so there is no answer to show.
           </p>
         </div>
-        <div className="flex flex-col gap-1.5 text-sm leading-relaxed">
-          <p className="font-semibold">The four questions it will answer</p>
-          <ul className="flex flex-col gap-1 text-muted-foreground">
+        <div className="flex min-w-0 flex-col gap-3">
+          <GroupLabel>The four questions it will answer</GroupLabel>
+          <ul className="flex flex-col [&>*:last-child]:border-b">
             {QUESTIONS_IN_SHORT.map(([key, words]) => (
-              <li key={key} className="grid grid-cols-[2rem_minmax(0,1fr)]">
-                <span className="font-mono text-foreground">({key})</span>
-                <span>{words}</span>
+              <li key={key} className="grid grid-cols-[2.75rem_minmax(0,1fr)] items-baseline border-t py-3">
+                {/* no ligatures: the display font draws "(c)" as a copyright sign */}
+                <span className="font-mono text-[13px] text-foreground [font-variant-ligatures:none]">({key})</span>
+                <span className="text-[15px] leading-snug text-pretty text-foreground">{words}</span>
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground">Then a section on what the model cannot predict. A card without one is refused.</p>
+          <p className="text-sm text-muted-foreground">Then a section on what the model cannot predict. A card without one is refused.</p>
         </div>
       </div>
-      <div className="flex flex-col gap-2 text-sm leading-relaxed">
-        <p className="font-semibold">To write it, on the Mac</p>
-        <p className="text-muted-foreground">
+      <Disclosure summary="To write it, on the Mac" className="border-b">
+        <p className="max-w-[68ch] text-pretty">
           Once the hit tables are measured and frozen, with the Python environment active and{" "}
-          <code className="font-mono">ANTHROPIC_API_KEY</code> in <code className="font-mono">.env.local</code>:
+          <code className="font-mono text-foreground">ANTHROPIC_API_KEY</code> in <code className="font-mono text-foreground">.env.local</code>:
         </p>
-        <Command>cd services</Command>
-        <Command>{`python -m coach.model_card --session ${EXAMPLE_SESSION}`}</Command>
-        <p className="text-muted-foreground">
-          After <code className="font-mono whitespace-nowrap">--session</code> goes the folder name of one of the player&apos;s data
-          sessions under <code className="font-mono">data/processed/sessions/</code>;{" "}
-          <code className="font-mono whitespace-nowrap">{EXAMPLE_SESSION}</code> is the plan&apos;s first. Left out, the newest session
+        <div className="flex max-w-2xl flex-col gap-2">
+          <Command>cd services</Command>
+          <Command>{`python -m coach.model_card --session ${EXAMPLE_SESSION}`}</Command>
+        </div>
+        <p className="max-w-[68ch] text-pretty">
+          After <code className="font-mono whitespace-nowrap text-foreground">--session</code> goes the folder name of one of the player&apos;s data
+          sessions under <code className="font-mono text-foreground">data/processed/sessions/</code>;{" "}
+          <code className="font-mono whitespace-nowrap text-foreground">{EXAMPLE_SESSION}</code> is the plan&apos;s first. Left out, the newest session
           is used, and a blind trial session is refused.
         </p>
-        <p className="text-muted-foreground">
-          That writes <code className="font-mono">{MODEL_CARD_DOC}</code> and the <code className="font-mono">{MODEL_CARD_KEY}</code> entry in
-          results.json. With <code className="font-mono whitespace-nowrap">--mock</code> it runs on made-up hits and never writes
+        <p className="max-w-[68ch] text-pretty">
+          That writes <code className="font-mono text-foreground">{MODEL_CARD_DOC}</code> and the <code className="font-mono text-foreground">{MODEL_CARD_KEY}</code> entry in
+          results.json. With <code className="font-mono whitespace-nowrap text-foreground">--mock</code> it runs on made-up hits and never writes
           results.json.
         </p>
-      </div>
+      </Disclosure>
     </div>
   );
 }
 
 // ---- Claude's markdown ----------------------------------------------------------------------------------
 
-const RUN_CHIP = "rounded-[5px] border bg-(--media) px-1 py-px font-mono text-[10.5px] leading-4 whitespace-nowrap text-muted-foreground";
+const RUN_CHIP = "border border-(--line-strong) px-1 py-px font-mono text-[10.5px] leading-4 whitespace-nowrap text-muted-foreground";
 
-/** The hash chips after a number: each links to its run below when the run is in the entry. */
+/** The hash tags after a number: each links to its run below when the run is in the entry. */
 function RunChips({ hashes, known, stacked }: { hashes: string[]; known: Set<string>; stacked?: boolean }) {
   return (
     <span className={stacked ? "mt-1 flex flex-col items-start gap-0.5" : "inline-flex flex-wrap items-baseline gap-1 align-baseline"}>
       {hashes.map((h) =>
         known.has(h) ? (
-          <a key={h} href={`#run-${h}`} className={cn(RUN_CHIP, "hover:border-primary hover:text-primary")}>
+          <a key={h} href={`#run-${h}`} className={cn(RUN_CHIP, "transition-colors hover:border-foreground hover:text-foreground")}>
             <span className="sr-only">run </span>
             {h}
           </a>
@@ -218,7 +218,7 @@ function Tokens({ tokens, known, stacked }: { tokens: Inline[]; known: Set<strin
         return t.text;
       case "strong":
         return (
-          <strong key={i} className="font-semibold text-foreground">
+          <strong key={i} className="font-medium text-foreground">
             <Tokens tokens={t.children} known={known} stacked={stacked} />
           </strong>
         );
@@ -230,7 +230,7 @@ function Tokens({ tokens, known, stacked }: { tokens: Inline[]; known: Set<strin
         );
       case "code":
         return (
-          <code key={i} className="rounded bg-(--media) px-1 py-px font-mono text-[0.9em]">
+          <code key={i} className="font-mono text-[0.88em] text-foreground">
             {t.text}
           </code>
         );
@@ -247,7 +247,7 @@ function CardText({ text, known, name, className }: { text: string; known: Set<s
 
 function Blocks({ blocks, known, name, className }: { blocks: Block[]; known: Set<string>; name: string; className?: string }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-3 text-[15px] leading-relaxed", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-3 text-[15px] leading-relaxed text-(--soft)", className)}>
       {blocks.map((b, i) => {
         switch (b.kind) {
           case "p":
@@ -258,14 +258,14 @@ function Blocks({ blocks, known, name, className }: { blocks: Block[]; known: Se
             );
           case "heading":
             return (
-              <h4 key={i} className="ghost-swing-title mt-1 text-[15px] leading-snug">
+              <h4 key={i} className="ghost-swing-title mt-1 text-[15px] leading-snug text-foreground">
                 <Tokens tokens={b.inline} known={known} />
               </h4>
             );
           case "list": {
             const List = b.ordered ? "ol" : "ul";
             return (
-              <List key={i} className={cn("flex flex-col gap-1.5 pl-5 marker:text-muted-foreground", b.ordered ? "list-decimal" : "list-disc")}>
+              <List key={i} className={cn("flex flex-col gap-1.5 pl-5 marker:text-muted-foreground", b.ordered ? "list-decimal" : "list-[square]")}>
                 {b.items.map((it, j) => (
                   <li key={j} className={cn("text-pretty", it.depth > 0 && "ml-5")}>
                     <Tokens tokens={it.inline} known={known} />
@@ -276,12 +276,12 @@ function Blocks({ blocks, known, name, className }: { blocks: Block[]; known: Se
           }
           case "table":
             return (
-              <div key={i} role="region" aria-label={`Table in ${name}`} tabIndex={0} className="relative overflow-x-auto rounded-xl border">
+              <div key={i} role="region" aria-label={`Table in ${name}`} tabIndex={0} className="relative overflow-x-auto border-y">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b text-xs text-muted-foreground">
                     <tr className="align-bottom">
                       {b.head.map((cell, j) => (
-                        <th key={j} scope="col" className="min-w-[7.5rem] px-3 py-2.5 font-medium">
+                        <th key={j} scope="col" className="min-w-[7.5rem] px-3 py-2.5 font-normal">
                           <Tokens tokens={cell} known={known} stacked />
                         </th>
                       ))}
@@ -291,7 +291,7 @@ function Blocks({ blocks, known, name, className }: { blocks: Block[]; known: Se
                     {b.rows.map((row, r) => (
                       <tr key={r} className="border-b align-top last:border-b-0">
                         {row.map((cell, j) => (
-                          <td key={j} className={cn("min-w-[7.5rem] px-3 py-2.5", j === 0 ? "font-medium" : "tabular-nums")}>
+                          <td key={j} className={cn("min-w-[7.5rem] px-3 py-2.5", j === 0 ? "text-foreground" : "font-mono text-[13px] text-foreground tabular-nums")}>
                             <Tokens tokens={cell} known={known} stacked />
                           </td>
                         ))}
@@ -303,13 +303,13 @@ function Blocks({ blocks, known, name, className }: { blocks: Block[]; known: Se
             );
           case "quote":
             return (
-              <blockquote key={i} className="border-l-2 pl-3 text-muted-foreground">
+              <blockquote key={i} className="border-l pl-3 text-muted-foreground">
                 <Blocks blocks={b.blocks} known={known} name={name} />
               </blockquote>
             );
           case "code":
             return (
-              <pre key={i} className="overflow-x-auto rounded-xl border bg-(--media) p-3 font-mono text-xs leading-relaxed">
+              <pre key={i} className="overflow-x-auto border p-3 font-mono text-xs leading-relaxed text-foreground">
                 {b.text}
               </pre>
             );
@@ -326,21 +326,65 @@ function Written({ card, mock, linked }: { card: ModelCard; mock: boolean; linke
   const check = card.numberCheck;
   const label = mock ? "MOCK" : (card.entry.label ?? "MEASURED");
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-10">
       {mock && (
-        <p role="note" className="rounded-2xl border border-dashed px-4 py-2.5 text-sm">
-          <span className="font-semibold">MOCK.</span> This card was written from made-up hits, for building the tools. None of its numbers is
-          a measurement.
-        </p>
+        <Note tone="mock">
+          <span className="font-mono text-[0.92em] tracking-[0.08em] text-foreground">MOCK.</span> This card was written from made-up hits, for building
+          the tools. None of its numbers is a measurement.
+        </Note>
       )}
 
-      <div className={cn(look.card, look.pad, "flex flex-col gap-5")}>
-        <div className="flex flex-col gap-1">
-          <p className={cn(look.label, "text-muted-foreground")}>Result</p>
-          <p className="text-[15px] leading-relaxed text-pretty first-letter:uppercase">{stripMock(card.entry.result ?? "")}</p>
-          <PathTag path={`${MODEL_CARD_KEY}.result`} />
+      <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <GroupLabel>Result</GroupLabel>
+            <p className="text-[19px] leading-snug text-pretty text-foreground first-letter:uppercase sm:text-[22px]">{stripMock(card.entry.result ?? "")}</p>
+            <PathTag path={`${MODEL_CARD_KEY}.result`} />
+          </div>
+          <div className="flex flex-col gap-1.5 border-t pt-4 text-sm leading-relaxed">
+            <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <span className="text-muted-foreground">The hits:</span>
+              <LabelTag label={label} />
+              {card.player && <code className="font-mono text-[13px] text-foreground">{card.player}</code>}
+              {card.sessions.length > 0 && (
+                <span>
+                  <span className="text-muted-foreground">from </span>
+                  {card.sessions.map((s, i) => (
+                    <span key={s}>
+                      {i > 0 && ", "}
+                      <code className="font-mono text-[13px] text-foreground">{s}</code>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </p>
+            {card.heldOutSessions.length > 0 && (
+              <p className="text-muted-foreground">
+                Kept out of every run unless a run says otherwise, as the held-out day:{" "}
+                {card.heldOutSessions.map((s, i) => (
+                  <span key={s}>
+                    {i > 0 && ", "}
+                    <code className="font-mono text-[13px] text-foreground">{s}</code>
+                  </span>
+                ))}
+                .
+              </p>
+            )}
+            {check?.rule && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                The check
+                {check.checker && (
+                  <>
+                    , in <ScriptLink path={check.checker} linked={linked(check.checker)} />
+                  </>
+                )}
+                : <Prose text={check.rule} />.
+              </p>
+            )}
+            <PathTag path={`${MODEL_CARD_KEY}.label, .player, .sessions, .held_out_sessions, .number_check.rule`} />
+          </div>
         </div>
-        <div className="grid grid-cols-1 gap-x-5 gap-y-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
+        <Rows>
           <Figure
             label="Number check"
             value={check ? <span className="inline-block first-letter:uppercase">{check.verdict}</span> : "–"}
@@ -390,70 +434,28 @@ function Written({ card, mock, linked }: { card: ModelCard; mock: boolean; linke
             }
             path={`${MODEL_CARD_KEY}.written_at, .model, .effort`}
           />
-        </div>
-        <div className="flex flex-col gap-1 border-t pt-4 text-sm leading-relaxed">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-muted-foreground">The hits:</span>
-            <LabelTag label={label} />
-            {card.player && <code className="font-mono text-[13px]">{card.player}</code>}
-            {card.sessions.length > 0 && (
-              <span>
-                <span className="text-muted-foreground">from </span>
-                {card.sessions.map((s, i) => (
-                  <span key={s}>
-                    {i > 0 && ", "}
-                    <code className="font-mono text-[13px]">{s}</code>
-                  </span>
-                ))}
-              </span>
-            )}
-          </p>
-          {card.heldOutSessions.length > 0 && (
-            <p className="text-muted-foreground">
-              Kept out of every run unless a run says otherwise, as the held-out day:{" "}
-              {card.heldOutSessions.map((s, i) => (
-                <span key={s}>
-                  {i > 0 && ", "}
-                  <code className="font-mono text-[13px] text-foreground">{s}</code>
-                </span>
-              ))}
-              .
-            </p>
-          )}
-          {check?.rule && (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              The check
-              {check.checker && (
-                <>
-                  , in <ScriptLink path={check.checker} linked={linked(check.checker)} />
-                </>
-              )}
-              : <Prose text={check.rule} />.
-            </p>
-          )}
-          <PathTag path={`${MODEL_CARD_KEY}.label, .player, .sessions, .held_out_sessions, .number_check.rule`} />
-        </div>
+        </Rows>
       </div>
 
       <CannotPredict card={card} known={known} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col">
         {card.answers.map((a, i) => (
           <AnswerCard key={a.question} answer={a} index={i} known={known} card={card.card ?? MODEL_CARD_DOC} />
         ))}
       </div>
 
       {card.otherSections.length > 0 && (
-        <div className={cn(look.card, look.pad, "flex flex-col gap-4")}>
-          <div className="flex flex-col gap-1">
-            <h3 className={look.title}>The rest of the card</h3>
-            <p className="text-sm leading-relaxed text-muted-foreground">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <h3 className="ghost-swing-display text-[24px] leading-tight sm:text-[28px]">The rest of the card</h3>
+            <p className="max-w-[72ch] text-sm leading-relaxed text-pretty text-muted-foreground">
               What Claude wrote outside the four answers and the limits, so that nothing in the card is left off this page.
             </p>
           </div>
           {card.otherSections.map((p, i) => (
             <div key={i} className="flex flex-col gap-2 border-t pt-4">
-              {p.heading && <h4 className="ghost-swing-title text-[15px] leading-snug">{p.heading}</h4>}
+              {p.heading && <h4 className="ghost-swing-title text-[15px] leading-snug text-foreground">{p.heading}</h4>}
               <CardText text={p.text} known={known} name={p.heading ?? "the card's opening"} className="text-sm" />
               <PathTag path={`${MODEL_CARD_KEY}.other_sections[${i}]`} />
             </div>
@@ -461,25 +463,25 @@ function Written({ card, mock, linked }: { card: ModelCard; mock: boolean; linke
         </div>
       )}
 
-      <div className={cn(look.card, look.pad, "flex flex-col gap-4")}>
-        <div className="flex flex-col gap-1">
-          <h3 id="model-card-runs" className={look.title}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h3 id="model-card-runs" className="ghost-swing-display text-[24px] leading-tight sm:text-[28px]">
             The runs behind every number
           </h3>
-          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          <p className="max-w-[72ch] text-sm leading-relaxed text-pretty text-muted-foreground">
             Each run is one script Claude wrote, named by the start of the SHA-256 of its code and saved with its result. A hash after a
             number above jumps to its run here. When more than one run returned a number of the same size and unit, the number
             carries each of their hashes.
           </p>
         </div>
         {card.runs.length > 0 ? (
-          <ol className="grid gap-3 lg:grid-cols-2">
+          <ol className="grid border-t border-l lg:grid-cols-2">
             {card.runs.map((r, i) => (
               <RunRow key={`${r.sha12}-${i}`} run={r} index={i} anchor={card.runs.findIndex((x) => x.sha12 === r.sha12) === i} linked={linked} />
             ))}
           </ol>
         ) : (
-          <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">The runs are not in results.json.</p>
+          <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">The runs are not in results.json.</p>
         )}
         <PathTag path={`${MODEL_CARD_KEY}.runs`} />
       </div>
@@ -493,22 +495,22 @@ function CannotPredict({ card, known }: { card: ModelCard; known: Set<string> })
   return (
     <article
       aria-labelledby="cannot-predict-heading"
-      className="grid gap-x-8 gap-y-4 rounded-[20px] border-2 border-foreground/70 bg-(--panel) p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+      className="grid gap-x-16 gap-y-5 border border-(--line-strong) p-5 sm:p-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"
     >
-      <div className="flex flex-col gap-2">
-        <p className={cn(look.label, "text-muted-foreground")}>The limits, in Claude&apos;s words</p>
-        <h3 id="cannot-predict-heading" className="ghost-swing-display text-[30px] leading-[1.05] tracking-[-0.6px] text-balance sm:text-[40px]">
+      <div className="flex flex-col gap-3">
+        <p className={cn(look.label, "text-foreground")}>The limits, in Claude&apos;s words</p>
+        <h3 id="cannot-predict-heading" className="ghost-swing-display text-[32px] leading-[1.04] text-balance sm:text-[44px]">
           What it cannot predict
         </h3>
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
           A card that leaves this out is refused. A null result is reported as a result, not left off.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         {cannot ? (
           <>
-            {ownHeading && <p className="ghost-swing-title text-[15px] leading-snug">{ownHeading}</p>}
-            <CardText text={cannot.text} known={known} name="What it cannot predict" className="text-base" />
+            {ownHeading && <p className="ghost-swing-title text-[15px] leading-snug text-foreground">{ownHeading}</p>}
+            <CardText text={cannot.text} known={known} name="What it cannot predict" className="text-base text-foreground" />
             {cannot.foundBy === "text" && (
               <p className="text-xs leading-relaxed text-muted-foreground">
                 No heading in the card says “cannot predict”, so this is the section that says it.
@@ -517,7 +519,7 @@ function CannotPredict({ card, known }: { card: ModelCard; known: Set<string> })
             <PathTag path={`${MODEL_CARD_KEY}.cannot_predict.text, .numbers`} />
           </>
         ) : (
-          <p className="rounded-2xl border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+          <p className="border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
             The card says what it cannot predict (it is refused otherwise), but not in a section of its own, so it can&apos;t be picked out
             here. Read it in the answers below or in the whole card.
           </p>
@@ -531,14 +533,14 @@ function AnswerCard({ answer, index, known, card }: { answer: Answer; index: num
   const id = `model-card-answer-${answer.question}`;
   const path = `${MODEL_CARD_KEY}.answers[${index}]`;
   return (
-    <article aria-labelledby={id} className={cn(look.card, look.pad, "grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]")}>
+    <article aria-labelledby={id} className="grid gap-x-16 gap-y-4 border-t py-8 last:border-b lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="flex flex-col gap-2">
-        <p className="flex items-baseline gap-2.5">
+        <p className="flex items-baseline gap-3">
           {/* no ligatures: the display font draws "(c)" as a copyright sign */}
-          <span className="ghost-swing-display text-[30px] leading-none [font-variant-ligatures:none]">({answer.question})</span>
+          <span className="ghost-display text-[40px] leading-none [font-variant-ligatures:none]">({answer.question})</span>
           <span className={cn(look.label, "text-muted-foreground")}>The question, as asked</span>
         </p>
-        <p className="text-sm leading-relaxed text-muted-foreground">{answer.asked}</p>
+        <p className="text-sm leading-relaxed text-pretty text-muted-foreground">{answer.asked}</p>
         <PathTag path={`${path}.asked`} />
         {answer.runs.length > 0 && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -551,7 +553,7 @@ function AnswerCard({ answer, index, known, card }: { answer: Answer; index: num
         <p className={cn(look.label, "text-muted-foreground")}>Claude&apos;s answer</p>
         {answer.text !== null ? (
           <>
-            <h3 id={id} className={cn(look.title, "text-balance")}>
+            <h3 id={id} className="text-[20px] leading-snug text-balance text-foreground">
               {answer.heading ?? `(${answer.question})`}
             </h3>
             <CardText text={answer.text} known={known} name={`answer (${answer.question})`} />
@@ -559,10 +561,10 @@ function AnswerCard({ answer, index, known, card }: { answer: Answer; index: num
           </>
         ) : (
           <>
-            <h3 id={id} className={cn(look.title, "text-muted-foreground")}>
+            <h3 id={id} className="text-[20px] leading-snug text-muted-foreground">
               No section headed ({answer.question})
             </h3>
-            <p className="rounded-2xl border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+            <p className="border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
               No heading in the card names this question, so its answer can&apos;t be picked out here. Nothing is guessed: the card&apos;s
               sections are shown as written under “The rest of the card”, and the whole card is in <code className="font-mono">{card}</code>.
             </p>
@@ -578,11 +580,11 @@ function NumberLine({ n }: { n: RunNumber }) {
   return (
     <li className={cn("flex flex-wrap items-baseline gap-x-2", n.quoted ? "text-foreground" : "text-muted-foreground")}>
       <span className="break-all">{shortKey(n.key)}</span>
-      <span className={cn(look.value, "font-semibold")}>
+      <span className={look.value}>
         {shown(n.value)}
         {n.unit ? (n.unit === "%" ? "%" : ` ${n.unit}`) : ""}
       </span>
-      {n.quoted && <span className="rounded-full border px-1.5 text-[10px] font-sans tracking-wide text-muted-foreground">quoted</span>}
+      {n.quoted && <Tag tone="muted">quoted</Tag>}
     </li>
   );
 }
@@ -594,15 +596,15 @@ function RunRow({ run, index, anchor, linked }: { run: Run; index: number; ancho
   return (
     <li
       id={anchor ? `run-${run.sha12}` : undefined}
-      className="flex min-w-0 scroll-mt-6 flex-col gap-3 rounded-2xl border bg-(--media) p-4 target:border-primary target:outline-2 target:outline-offset-2 target:outline-primary/40"
+      className="flex min-w-0 scroll-mt-6 flex-col gap-3 border-r border-b p-5 target:outline target:outline-1 target:-outline-offset-1 target:outline-foreground sm:p-6"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="font-mono text-[15px] font-semibold tracking-tight">{run.sha12}</code>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <code className="font-mono text-[15px] tracking-tight text-foreground">{run.sha12}</code>
         {run.question ? <Chip>question ({run.question})</Chip> : <Chip dashed>no question named</Chip>}
         {run.label === "MOCK" ? <MockChip /> : run.label && <Chip>{run.label}</Chip>}
       </div>
-      <p className="text-sm leading-relaxed text-pretty">{run.purpose}</p>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+      <p className="text-sm leading-relaxed text-pretty text-foreground">{run.purpose}</p>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
         {run.script && (
           <>
             <dt className="text-muted-foreground">Script</dt>
@@ -614,7 +616,7 @@ function RunRow({ run, index, anchor, linked }: { run: Run; index: number; ancho
         {run.rows !== null && (
           <>
             <dt className="text-muted-foreground">Rows it was given</dt>
-            <dd className={look.value}>
+            <dd className={cn(look.value, "text-foreground")}>
               {run.rows}
               {run.sessions.length > 0 && (
                 <span className="whitespace-normal text-muted-foreground">
@@ -628,17 +630,17 @@ function RunRow({ run, index, anchor, linked }: { run: Run; index: number; ancho
         {run.heldOutIncluded !== null && (
           <>
             <dt className="text-muted-foreground">Held-out day in</dt>
-            <dd>{run.heldOutIncluded ? "Yes" : "No"}</dd>
+            <dd className="text-foreground">{run.heldOutIncluded ? "Yes" : "No"}</dd>
           </>
         )}
         {run.ranAt && (
           <>
             <dt className="text-muted-foreground">Ran</dt>
-            <dd>{when(run.ranAt)} (London)</dd>
+            <dd className="text-foreground">{when(run.ranAt)} (London)</dd>
           </>
         )}
       </dl>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 border-t pt-3">
         <p className="text-xs text-muted-foreground">What the script returned</p>
         {returned.length > 0 ? (
           <ul className="flex flex-col gap-1 font-mono text-[12px] leading-5">

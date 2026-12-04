@@ -44,7 +44,7 @@ One long watch recording for the whole session also works (the build finds each 
 4. Put them, **unchanged and with the names Sensor Logger gave them** (like `2026-12-03_10-15-00.zip`), in:
 
 ```
-data/raw/sessions/2026-12-03-pilot/watch/
+data/raw/sessions/2026-12-04-pilot/watch/
 ```
 
 The GhostCapture clips and their `.json` sidecars go in `phone/` as usual. Don't unzip or rename the exports: the build picks the right export for each clip from the clock times. A folder works too, and macOS's `._` copies are skipped.
@@ -56,7 +56,7 @@ cd ~/ghost/services && source ~/ghost-env/bin/activate
 ```
 
 ```
-python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/*
+python -m wrist.watch_export ../data/raw/sessions/2026-12-04-pilot/watch/*
 ```
 
 For each export it prints what the measuring step will read. A watch export looks like this (a synthetic one, so it says MOCK):
@@ -78,31 +78,31 @@ Check three things:
 
 ## Build the hit table
 
-The build needs session.yaml. On the pilot evening, answer the court questions first (`pilot-report.md`, step 2):
+The build needs session.yaml. On the pilot day, answer the court questions first (`pilot-report.md`, step 2):
 
 ```
-python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+python -m measure.pilot ask ../data/raw/sessions/2026-12-04-pilot
 ```
 
 First one clip, which prints without writing anything:
 
 ```
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot --only <clip name>
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot --only <clip name>
 ```
 
 Then the whole session:
 
 ```
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot
 ```
 
-It writes `hits.parquet` and `summary.json` to `data/processed/sessions/2026-12-03-pilot/`.
+It writes `hits.parquet` and `summary.json` to `data/processed/sessions/2026-12-04-pilot/`.
 
 The build runs the pose model on the frames around each hit, so it takes a while. It prints one line per clip as it goes, like `[3/7] IMG_0412.MOV: 15 hits, 21.4 s`, then the summary.
 
 ## What a good summary looks like
 
-Expect `0 clean` on the pilot evening. `clean` needs the wall point, and the build doesn't measure that yet, so every hit says `wall point not measured yet`. Judge the session by the clip lines and the filled columns instead.
+Expect `0 clean` on the pilot day. `clean` needs the wall point, and the build doesn't measure that yet, so every hit says `wall point not measured yet`. Judge the session by the clip lines and the filled columns instead.
 
 Each clip gets a line naming its watch export, then a `watch:` line. On a good block:
 
@@ -154,6 +154,6 @@ If the watch can't record at all, strap a second phone to the forearm and record
 - [ ] Each block: watch Start, GhostCapture Record, pose 2 s, 3 claps, play, 3 claps, pose 2 s, GhostCapture stop, watch stop.
 - [ ] After the session: wait until no files are waiting, export each recording as CSV in Zip, save to Files.
 - [ ] On the Mac: zips unchanged into `watch/`, clips and sidecars into `phone/`.
-- [ ] `python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/*`: `watch sensors`, the right times, `no gaps`.
-- [ ] `python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot`: every question answered, so session.yaml exists.
-- [ ] `python -m measure.build ../data/raw/sessions/2026-12-03-pilot`: each clip names its export, 2 calibration poses, `sync_unc_ms` filled.
+- [ ] `python -m wrist.watch_export ../data/raw/sessions/2026-12-04-pilot/watch/*`: `watch sensors`, the right times, `no gaps`.
+- [ ] `python -m measure.pilot ask ../data/raw/sessions/2026-12-04-pilot`: every question answered, so session.yaml exists.
+- [ ] `python -m measure.build ../data/raw/sessions/2026-12-04-pilot`: each clip names its export, 2 calibration poses, `sync_unc_ms` filled.

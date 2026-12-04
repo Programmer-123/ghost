@@ -2,8 +2,8 @@
 
 From inside services/, with the Python environment active:
 
-    python ../scripts/physics_check.py 2026-12-05-data1                              # Saturday: run it and look
-    python ../scripts/physics_check.py 2026-12-05-data1 2026-12-06-data2 --lock      # Sunday, at the lock
+    python ../scripts/physics_check.py 2026-12-05-data1                      # Saturday: run it and look
+    python ../scripts/physics_check.py 2026-12-05-data1 2026-12-06-data2     # Sunday: both data days
 
 It reads the sessions' hit tables (coach.hits.load_table: my clean forehand drives only, never a reference
 player's) and sets two measurements beside the two numbers the hackathon assumed:
@@ -15,11 +15,14 @@ player's) and sets two measurements beside the two numbers the hackathon assumed
 The method and its fixed numbers are in services/coach/physics_check.py. It prints what it found and writes
 `physics_check` into docs/showcase/results.json, keeping every other entry.
 
---lock applies the switch rule (docs/showcase/CLAIMS.md, C2), once: if the slope's 80% interval excludes the
-ASSUMED -0.3, the coach's RULES height model uses the fitted slope from then on; otherwise it keeps -0.3. The
-verdict is written next to the frozen baseline (data/processed/baselines/<player>.height-slope.json) and
-never overwritten. It is refused unless every session is a data session from Sat 5 or Sun 6 Dec, it is that
-Sunday, and it is not yet 21:30 London time. With no lock the coach is exactly as it was.
+Reported only (docs/showcase/CLAIMS.md, C2). Nothing this script finds changes what the coach predicts: its
+RULES height model keeps the ASSUMED -0.3 through the data days and the blind trials, whatever the fit says.
+The script says where the fitted slope's 80% interval lies against -0.3 (it includes it, is steeper, is
+shallower, reaches zero, or has the other sign) and writes that beside the numbers.
+
+There is no --lock any more. A rule fixed early on 3 Dec 2026 let the fitted slope replace -0.3 at Sunday's
+lock; it was dropped later that day, before any counted data. Run with --lock, the script stops, says so and
+writes nothing. It never reads or writes a lock file.
 
 Never from made-up data: results.json is written only when every session is a real data session dated
 2026-12-05 or later. A pilot or a rehearsal (DRY RUN) and --mock (made-up drives with a known slope, for
@@ -38,10 +41,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services"))
 
-from coach import height_lock  # noqa: E402
 from coach import physics_check as pc  # noqa: E402
-from coach.baseline import BASELINES_DIR  # noqa: E402
 from coach.hits import PROCESSED_SESSIONS, HitTableError, load_table  # noqa: E402
+
+# What a run with --lock says. The flag is still read, so an old command gets this and not a usage error.
+NO_LOCK = (f"There is no --lock any more, and nothing was read or written. The fitted slope is reported only: the "
+           f"coach's RULES height model keeps the ASSUMED {pc.ASSUMED_SLOPE:g} through the data days and the blind "
+           f"trials, whatever the fit says (docs/showcase/CLAIMS.md, C2). Run the same command without --lock to see "
+           f"the fit.")
 
 
 def _rel(p: Path) -> Path:
@@ -50,7 +57,7 @@ def _rel(p: Path) -> Path:
 
 def summary(entry: dict[str, Any]) -> str:
     """What the run found, in plain lines."""
-    i, launch, slope, lock = entry["inputs"], entry["launch"], entry["slope"], entry["lock"]
+    i, launch, slope = entry["inputs"], entry["launch"], entry["slope"]
     dropped = ", ".join(f"{k} {v}" for k, v in i["dropped"].items()) or "none"
     out = [f"Sessions: {', '.join(i['sessions'])} ({i['player']}). {i['rows']} rows, {i['drives']} drives, "
            f"{i['clean_drives']} clean drives in {len(i['blocks'])} blocks. Left out: {dropped}. Label: {entry['label']}.",
@@ -79,15 +86,15 @@ def summary(entry: dict[str, Any]) -> str:
         out.append(f"   not enough yet: {slope['why']}")
     for block, why in slope["blocks_left_out"].items():
         out.append(f"   block left out: {block}, {why}")
-    out += ["", f"Switch rule: {entry['verdict']['words']}.",
-            f"In use now: {lock['in_use']}." + (f" Locked {lock['locked_at']}." if lock["locked"] else "")]
+    words = entry["verdict"]["words"]  # starts "reported only: ..."
+    out += [f"   {words[:1].upper()}{words[1:]}.", "",
+            "Both checks are reported only (docs/showcase/CLAIMS.md, C2). Nothing here is read back into the coach."]
     return "\n".join(out)
 
 
 def run(args: argparse.Namespace, clock: Callable[[], datetime] | None = None) -> int:
     clock = clock or (lambda: datetime.now(timezone.utc))
     sessions_dir = Path(args.sessions_dir) if args.sessions_dir else PROCESSED_SESSIONS
-    baselines_dir = Path(args.baselines) if args.baselines else BASELINES_DIR
     results = Path(args.results) if args.results else pc.RESULTS
     try:
         if args.mock:
@@ -95,32 +102,13 @@ def run(args: argparse.Namespace, clock: Callable[[], datetime] | None = None) -
             tables = [synthetic.session()]
         else:
             tables = [load_table(s, sessions_dir=sessions_dir, player=args.player) for s in args.sessions]
-        player = tables[0].player
-        # The MOCK run never reads the real lock: its entry is about made-up drives.
-        existing = None if args.mock else height_lock.load(player, baselines_dir)
-        entry = pc.check(tables, lock=existing, clock=clock,
-                         lock_file=None if existing is None else height_lock.lock_path(player, baselines_dir))
-    except (HitTableError, pc.PhysicsCheckError, height_lock.HeightLockError) as exc:
+        entry = pc.check(tables, clock=clock)
+    except (HitTableError, pc.PhysicsCheckError) as exc:
         print(f"Can't run the check: {exc}\nNothing was written.")
         return 2
     print(summary(entry))
 
     real_file = results.resolve() == pc.RESULTS.resolve()
-    if args.lock:
-        why = pc.lock_refusal(tables, entry["label"], now=clock(), existing=existing)
-        if why is not None:
-            print(f"\nNot locked: {why}. Nothing was written.")
-            return 3
-        try:
-            path = height_lock.save(pc.lock_from(entry, clock=clock), baselines_dir)
-            written = height_lock.load(player, baselines_dir)  # read back what the coach will read
-        except height_lock.HeightLockError as exc:
-            print(f"\nNot locked: {exc}\nNothing was written to results.json.")
-            return 3
-        entry["lock"] = pc.lock_entry(written, path)
-        print(f"\nLOCKED in {_rel(path)}: {written.describe()}.\n"
-              f"From now on the coach's RULES height model uses {entry['lock']['in_use']}. The lock is never "
-              "written again.")
     if args.no_write:
         print("\nresults.json not touched (--no-write).")
         return 0
@@ -140,21 +128,20 @@ def run(args: argparse.Namespace, clock: Callable[[], datetime] | None = None) -
 def main(argv: list[str] | None = None, clock: Callable[[], datetime] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("sessions", nargs="*", help="the data sessions, as named in data/processed/sessions")
-    ap.add_argument("--lock", action="store_true",
-                    help="apply the switch rule and write the verdict, once (Sunday, by 21:30 London)")
+    ap.add_argument("--lock", action="store_true", help=argparse.SUPPRESS)  # dropped on 3 Dec 2026: refused below
     ap.add_argument("--mock", action="store_true", help="made-up drives with a known slope; never the real results.json")
     ap.add_argument("--player", help="whose rows (default: the session's player)")
     ap.add_argument("--sessions-dir", help="where the session folders are (default data/processed/sessions)")
-    ap.add_argument("--baselines", help="where the lock goes, next to the frozen baseline (default data/processed/baselines)")
     ap.add_argument("--results", help=f"results.json (default {_rel(pc.RESULTS)})")
     ap.add_argument("--no-write", action="store_true", help="print only")
     args = ap.parse_args(argv)
-    if args.mock and (args.sessions or args.lock):
-        ap.error("--mock takes no sessions and is never locked")
+    if args.lock:
+        print(NO_LOCK)
+        return 2
+    if args.mock and args.sessions:
+        ap.error("--mock takes no sessions")
     if not args.mock and not args.sessions:
         ap.error("name the data sessions, for example 2026-12-05-data1 2026-12-06-data2")
-    if args.lock and args.no_write:
-        ap.error("--lock writes the verdict; it can't be run with --no-write")
     return run(args, clock)
 
 

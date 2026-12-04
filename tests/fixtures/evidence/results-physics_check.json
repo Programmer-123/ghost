@@ -2,11 +2,11 @@
  "physics_check": {
   "claim": "Assumed against measured (beside C2)",
   "about": "Two numbers the hackathon assumed, set beside what the showcase hit table measured: a forehand's launch angle, and how much the launch drops for each degree the forearm rolls over.",
-  "result": "MOCK: launch angle: median 9.11 deg over 184 drives (80% interval 8.57 to 9.43 deg), against the ASSUMED 12 deg; launch per degree of forearm roll: FITTED -0.259 over 184 drives in 10 blocks (80% interval -0.276 to -0.24), against the ASSUMED -0.3; switch rule: switch to the FITTED slope -0.259: its 80% interval (-0.276 to -0.24) excludes the ASSUMED -0.3",
+  "result": "MOCK: launch angle: median 9.11 deg over 184 drives (80% interval 8.57 to 9.43 deg), against the ASSUMED 12 deg; launch per degree of forearm roll: FITTED -0.259 over 184 drives in 10 blocks (80% interval -0.276 to -0.24), against the ASSUMED -0.3; reported only: the fitted slope's whole 80% interval (-0.276 to -0.24) is shallower than the ASSUMED -0.3 and below zero; the coach keeps the ASSUMED -0.3",
   "label": "MOCK",
   "script": "scripts/physics_check.py",
-  "scored_at": "2026-12-03T07:26:45+00:00",
-  "rule": "docs/showcase/CLAIMS.md (C2), fixed 3 Dec 2026 before any counted data: at Sunday's lock (Sun 6 Dec 2026, 21:30 London time), if the fitted slope's 80% interval excludes the ASSUMED -0.3, the RULES height model uses the fitted slope, with the slope's own interval as its range in place of AIM_K_SPREAD. Otherwise it keeps -0.3. The slope comes from the data days only, never trial data. The launch-angle check is reported only.",
+  "scored_at": "2026-12-03T14:27:22+00:00",
+  "rule": "docs/showcase/CLAIMS.md (C2): reported only. The RULES height model keeps the ASSUMED -0.3, with its range -0.45 to -0.15, through the data days and the blind trials whatever the fit says. Nothing reads the fit back into the coach. Changed later on 3 Dec 2026, before any counted data: a rule fixed earlier that day let the fitted slope replace -0.3 at Sunday's lock, and it is dropped. Why: noise in the watch's roll pulls a fitted slope towards zero by an amount this data can't measure; the fit is how launch and roll move together from one hit to the next, which is not what a deliberate change in roll does; and measured data can replace RULES only through the model gate (C4), which has a held-out test. The launch-angle check is reported only too.",
   "inputs": {
    "player": "player1",
    "sessions": [
@@ -34,7 +34,7 @@
     "scripts/physics_check.py",
     "services/coach/physics_check.py"
    ],
-   "code_sha12": "62f6da8a21d9"
+   "code_sha12": "6f09f1469ce2"
   },
   "method": {
    "rows": "clean drives (`clean` true, `event` drive) outside REF blocks, read through coach.hits.load_table",
@@ -274,6 +274,7 @@
     -0.45,
     -0.15
    ],
+   "reported_only": true,
    "label": "MOCK",
    "n_hits": 184,
    "n_blocks": 10,
@@ -1034,14 +1035,9 @@
    ]
   },
   "verdict": {
-   "switch": true,
-   "words": "switch to the FITTED slope -0.259: its 80% interval (-0.276 to -0.24) excludes the ASSUMED -0.3",
-   "applies": "this is the verdict on these rows; it takes effect only when `scripts/physics_check.py --lock` writes it, on Sunday by Sun 6 Dec 2026, 21:30 London time"
-  },
-  "lock": {
-   "locked": false,
-   "deadline": "2026-12-06T21:30:00+00:00",
-   "in_use": "the ASSUMED slope -0.3: no lock has been written"
+   "switch": false,
+   "case": "shallower",
+   "words": "reported only: the fitted slope's whole 80% interval (-0.276 to -0.24) is shallower than the ASSUMED -0.3 and below zero; the coach keeps the ASSUMED -0.3"
   }
  }
 }
