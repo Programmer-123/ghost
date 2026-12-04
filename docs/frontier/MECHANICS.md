@@ -88,20 +88,21 @@ Commands, from `services/`:
     python -m mechanics.validate --synthetic --seed-set 1    # every check again on fresh seeds
     python -m mechanics.validate --real                      # the committed swings, and the court test
 
-Both seed sets print 13 PASS, 0 FAIL and 13 REPORT, exit 0, and took 103 s each on one thread. A PASS within
-10% of its bar is printed MARGINAL (for a share, within 10% of the bar or half the room left to 100%, whichever
-is nearer the bar); none was. Every value is MOCK except M8, R1 and R2 (PREDICTED).
+Both seed sets print 13 PASS, 0 FAIL and 14 REPORT, exit 0, in 134 s (set 0) and 118 s (set 1) on one thread.
+A PASS within 10% of its bar is printed MARGINAL (for a share, within 10% of the bar or half the room left to
+100%, whichever is nearer the bar); none was. Every value is MOCK except M8, R1 and R2 (PREDICTED).
 
 | Bar | What | Bar value | Set 0 (MOCK) | Set 1 (MOCK) | Result |
 |---|---|---|---|---|---|
 | M1 | parts sum to the hand's speed, with and without noise, 200 swings | <= 1e-9 | 4.9e-16 | 5.3e-16 | PASS |
 | M2 | each share against the truth, no noise, 240 fps (worst part, worst swing) | <= 3 points | 2.05 | 1.97 | PASS |
+| M2b | as M2, pelvis and trunk peaking 45 and 35 ms before contact (worst) | REPORT | 1.80 | 2.12 | REPORT |
 | M3 | peak order right: clean / 5 mm noise (15 mm in depth) | >= 95% / 80% | 100.0% / 94.8% | 99.5% / 94.2% | PASS |
 | M4 | median peak-time error with that noise (worst of five signals) | <= 8 ms | 5.3 ms | 5.0 ms | PASS |
 | M5 | 60 fps against 240 fps, change in each share (worst) | <= 10 points | 6.97 | 6.55 | PASS |
 | M6 | a mirrored left-hander's swing, 20 noisy swings (worst difference) | <= 1e-9 | 0.0e+00 | 0.0e+00 | PASS |
-| M7 | frames thinned to every 4th outside the contact window (worst) | <= 2 points | 2.0e-13 | 1.4e-13 | PASS |
-| M8 | the three committed real swings run end to end (PREDICTED) | REPORT | 3 of 3 | 3 of 3 | REPORT |
+| M7 | thinned to every 4th outside the contact window (by construction) | <= 2 points | 2.0e-13 | 1.4e-13 | PASS |
+| M8 | the three committed swing files (two recordings) run end to end (PREDICTED) | REPORT | 3 of 3 | 3 of 3 | REPORT |
 | S1 | planted s_t 1, 2, 3 ms, n = 190, 30% spread (median error) | <= 30% | 22, 12, 8% | 26, 10, 9% | PASS |
 | S2 | false alarms with no law, 400 sessions each, two spreads of rho | 2% to 8% | 5.5%, 6.2% | 3.5%, 5.8% | PASS |
 | S3 | the power table drawn again from its seed | identical | identical | identical | PASS |
@@ -121,6 +122,12 @@ weakest (26% on set 1, against a bar of 30%).
   -120 ms, thorax 802 deg/s at -98 ms, upper arm 1265 deg/s at -61 ms, forearm 1844 deg/s at -19 ms; hand speed
   14.5 m/s at its peak and 9.5 m/s at contact; true shares at contact pelvis 1.9%, trunk 2.8%, rest 0.0%, upper
   arm 24.4%, forearm 70.9%.
+- M2b, the reviewer's late-turn variant of M2 (100 swings, no noise, 240 fps; median true shares pelvis 9.1% /
+  9.1%, trunk 6.0% / 6.1%): worst errors pelvis 0.39 / 0.50, trunk 0.45 / 0.47, rest 0.19 / 0.21, upper arm 1.11 /
+  1.34, forearm 1.80 / 2.12 points. M2's bar is unchanged; this row shows the split when the pelvis and trunk
+  matter more.
+- M7 prints that it passes by construction: the contact fit (+-18 ms) stays inside the window a hit file keeps
+  whole (150 ms before to 100 ms after contact). A2 is the informative number.
 - A1, one swing's noise on the nominal swing: sd of the shares pelvis 7.6 / 7.8, trunk 9.8 / 10.5, rest 3.5 /
   3.2, upper arm 5.2 / 5.1, forearm 4.5 / 4.2 points; hand speed 0.39 / 0.41 m/s.
 - A2, files thinned like a real hit file, with noise: order right 93.8% / 90.5%; thinning alone moves a peak by
@@ -150,7 +157,8 @@ weakest (26% on set 1, against a bar of 30%).
   95% / 91% whole against 93% / 94% from residuals alone at a 30% spread; 17% / 12% against 16% / 19% at the
   made-up session's own spread.
 - B5, false alarms when one session's swings and roll rates are held fixed and only the noise is redrawn: 2% to
-  10% (set 0) and 4% to 9% (set 1) across the eight sessions.
+  10% (set 0) and 4% to 9% (set 1) across the eight sessions, from 100 runs each; the largest has a standard error
+  of +-3.0 points (set 0) and +-2.9 points (set 1).
 - B2, a watch that sees the slip in the roll angle it reports (median fit): a 2 ms player jitter with a perfect
   watch clock reads 0.00 ms from the nine-feature residuals and 1.91 / 2.01 ms with the roll angle left out; a
   2 ms watch clock error with no player jitter reads 1.70 / 1.81 ms from the nine features.
@@ -174,15 +182,27 @@ compared), and exits 3.
   model uses (model.data.dataset), with a measured wall height and a watch roll rate. Blocks are held out whole
   and shuffles stay inside a block (a block is session plus block when sessions are pooled).
 - **Metric.** The likelihood ratio for b = 0, with its p value from 999 shuffles of rho within blocks.
-  alpha 0.05.
+  alpha 0.05. For one fixed session the real false-alarm rate measured up to about 10% (B5: up to 10% over 100
+  noise redraws of each of eight made-up sessions), so a p just under 0.05 carries more risk than 5%.
+- **What this test measures.** The roll angle at contact is one of the nine features (measure/watch.py builds
+  it from the watch's orientation at the moment of contact). A timing slip changes that angle, so the nine-feature
+  model absorbs the slip. What the primary test mainly sees is the watch clock's per-hit error times rho, not the
+  player's timing jitter (B2: a planted 2 ms player jitter reads 0.00 ms; a 2 ms clock error alone reads 1.70 ms).
+  The row "model not shown the roll angle" (residuals of a model without the roll angle, centred within blocks)
+  is the pre-registered secondary read of the player. It is REPORT only, with no verdict. Its power has not been
+  computed, and it is expected to be lower than B3's, because the planned spread of roll angle moves into s0.
 - **Minimum.** At least 150 usable hits, fixed on 4 Dec before any court data exists. Below that the row prints
   NOT RUN with "N of M hits usable" and no effect size or p value; the fit stays in the JSON under `not_a_result`.
-- **Supported** (row PASS, exit 0): p < 0.05.
-- **Falsified** (row FAIL, exit 1): p >= 0.05, b's 95% interval includes 0, and this session's own power to see
-  a 2 ms jitter at the middle share is at least 80%. The power is the power table worked out for the session
-  itself (its own hits, blocks and roll rates), not the generic table above.
-- **Not decided** (row UNDECIDED, exit 3): p >= 0.05 but that power is under 80%. Missing sessions also give NOT
-  RUN and exit 3. The command never exits 0 after comparing nothing.
+- **Supported** (row PASS, exit 0): p < 0.05. It means the scatter left after the nine features grows with the
+  roll rate. That scatter includes the watch clock's per-hit error (B2), so it is not a measure of the player's
+  jitter, and the false-alarm risk for one session is nearer 10% than 5% (B5).
+- **Falsified** (row FAIL, exit 1): p >= 0.05, b's 95% interval includes 0, and this session's own simulated
+  power for a 2 ms slip at the middle share is at least 80% (the power table worked out for the session itself:
+  its own hits, blocks and roll rates). It says only that no rho-scaled scatter is left after the nine features.
+  It does not falsify a player jitter, because the simulated power plants the slip in the residuals, where the
+  nine features cannot absorb it, while a real slip moves the roll angle and is absorbed (B2).
+- **Not decided** (row UNDECIDED, exit 3): p >= 0.05 but that power is under 80%, or the test and b's interval
+  disagree. Missing sessions also give NOT RUN and exit 3. The command never exits 0 after comparing nothing.
 - **Command**, from `services/`, once both sessions are built:
 
       python -m mechanics.validate --real --session 2026-12-05-data1 2026-12-06-data2 --json
@@ -198,38 +218,45 @@ compared), and exits 3.
 
 ## 5. Limits and assumptions, most serious first
 
-1. **The nine features can hide the player's jitter.** The nine features include the forearm's roll angle at
-   contact. If the watch reads that angle at the true moment of contact, the model already explains the timing
-   slip, and the residuals carry the watch clock's error instead (B2: a planted 2 ms jitter reads 0.00 ms; a 2 ms
-   clock error with no jitter reads 1.70 ms). So a SUPPORTED result says scatter grows with roll rate; it does not
-   by itself measure the player. The row "model not shown the roll angle" and the direct check are the cleaner
-   reads, and both are report only.
-2. **Low power at a normal spread of roll rate.** With the made-up session's 5.6% within-block spread, the
-   primary test sees a 2 ms jitter in 11% to 15% of sessions (B3). The court test will most likely not decide.
-3. **The share is ASSUMED.** How much of a forearm roll reaches the launch angle is not measured (0.3, varied
+1. **The primary test mainly sees the watch clock, not the player.** The nine features include the forearm's roll
+   angle at contact. If the watch reads that angle at the true moment of contact, the model already explains the
+   timing slip, and the residuals carry the watch clock's error instead (B2: a planted 2 ms jitter reads 0.00 ms; a
+   2 ms clock error with no jitter reads 1.70 ms). So neither SUPPORTED nor FALSIFIED is a statement about the
+   player. The row "model not shown the roll angle" and the direct check are the reads of the player, and both are
+   report only.
+2. **False alarms in one fixed session can reach about 10%** (B5), not the nominal 5%: scatter that differs from
+   hit to hit for other reasons can line up with the roll rate, and a within-block shuffle cannot tell. S2's 5.5%
+   and 6.2% are averages over many sessions.
+3. **Low power at a normal spread of roll rate.** With the made-up session's 5.6% within-block spread, the
+   primary test sees a 2 ms slip in 11% to 15% of sessions (B3). The court test will most likely not decide.
+4. **The share is ASSUMED.** How much of a forearm roll reaches the launch angle is not measured (0.3, varied
    from 0.15 to 0.45). Every jitter scales as 1 / share. S1 plants and fits with the same share, so it does not
    test this.
-4. **One camera's depth.** The split uses the pose model's depth, the weakest axis. With the ASSUMED noise one
+5. **One camera's depth.** The split uses the pose model's depth, the weakest axis. With the ASSUMED noise one
    swing's pelvis and trunk shares carry an sd of 7.6 to 10.5 points (A1). The noise model is white and
    independent frame to frame; real pose noise is correlated in time and may be larger.
-5. **The simulator is simple and its swing was chosen.** Rigid segments, each angle a smooth step with a
-   bell-shaped rate. The nominal swing was chosen before any check ran, to look like a club drive (A0: peaks of
-   508, 802, 1265 and 1844 deg/s, a hand at 9.5 m/s at contact); 200 swings are drawn around it. In it the pelvis
-   and trunk give only 1.9% and 2.8% of the hand's speed at contact (their turns peak 100 ms and more before
-   contact), so M2's 3-point bar tests those two parts weakly. The bars pass on this simulator; a real body (a
-   moving shoulder blade, a bending spine) puts motion into "rest" (A4: a 3 cm slide changes the shares by up to
-   1.9 points).
-6. **M7 passes by construction.** The split at contact uses only frames within 18 ms of contact, all of which a
+6. **The simulator is simple and its swing was set by hand.** Rigid segments, each angle a smooth step with a
+   bell-shaped rate. The nominal swing was set by hand to look like a club drive (A0: peaks of 508, 802, 1265 and
+   1844 deg/s, a hand at 9.5 m/s at contact); nothing shows it was fixed before the estimator first ran. 200 swings
+   are drawn around it. In it the pelvis and trunk give only 1.9% and 2.8% of the hand's speed at contact (their
+   turns peak 100 ms and more before contact), so M2's 3-point bar tests those two parts weakly. M2b runs the same
+   split on swings whose pelvis and trunk peak late, so they matter more; it is REPORT only. A real body (a moving
+   shoulder blade, a bending spine) puts motion into "rest" (A4: a 3 cm slide changes the shares by up to 1.9
+   points).
+7. **M7 passes by construction.** The split at contact uses only frames within 18 ms of contact, all of which a
    thinned file keeps, so thinning cannot move it. Thinning does move the peak times (by up to 10.7 ms, A2).
-7. **Peak values read low** by 2.7% to 10.3% (A6) because the curves are smoothed before their peaks are read.
+8. **Peak values read low** by 2.7% to 10.3% (A6) because the curves are smoothed before their peaks are read.
    Peaks at the edge of the search span are flagged EDGE.
-8. **Racket-head speed is a wide band** with two ASSUMED inputs and no racket in the file. It is relative to the
+9. **Racket-head speed is a wide band** with two ASSUMED inputs and no racket in the file. It is relative to the
    hips. It is never one number.
-9. **The real swings are old hackathon recordings** at a lower frame rate (the fit at contact spans +-20.83 ms
-   and +-20.75 ms on the first two, against the 18 ms asked for). M8, R1 and R2 only show that the code runs on
-   them and that the identities hold. No claim is made from their tables.
-10. **False alarms in one fixed session** can reach 10% (B5): scatter that differs from hit to hit for other
-    reasons can line up with the roll rate, and a within-block shuffle cannot tell.
+10. **The "3 of 3" real swings are two recordings from the old hackathon: one forehand and one backhand.**
+    public/swings/swing_fh_over_rotation.json is a forehand from iPhone clip IMG_2115 with an acted, flagged
+    over-rotation (public/swings/catalogue.json labels it "Forehand · over-rotation (acted and flagged)").
+    public/swings/swing_2116_bh_stereo.json and data/samples/swing_sample.json are the same backhand recording
+    (IMG_2116, id sample_2116_backhand_stereo, the same hips and shoulders); in the public copy the hitting wrist was
+    guessed (its metadata says so). They are at a lower frame rate (the fit at contact spans +-20.83 ms and +-20.75
+    ms on the first two, against the 18 ms asked for). M8, R1 and R2 only show that the code runs on them and that
+    the identities hold. No claim is made from their tables.
 11. **The direct check is an upper bound.** It holds the watch clock's error and the error of finding a peak at
     100 samples a second (a 0.84 to 0.90 ms floor in B4). Watch windows must be supplied as JSON (`--windows`);
     this package does not cut them from a session.

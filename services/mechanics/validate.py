@@ -722,9 +722,10 @@ def main(argv: list[str] | None = None) -> int:
 
     name = "synthetic" if args.synthetic else "real"
     labels = (f"every number is MOCK except M8 (PREDICTED); seed set {args.seed_set}"
-              + (" (pre-registered)" if args.seed_set == 0 else " (a re-run on fresh seeds)") if args.synthetic
+              + (" (pre-registered)" if args.seed_set == 0 else " (fresh seeds)") if args.synthetic
               else "model output on real recordings is PREDICTED")
-    print(f"mechanics.validate --{name}: {labels}; report only")
+    for text in fit_width([f"mechanics.validate --{name}: {labels}; report only"]):
+        print(text)
     print("id   status [label] what: value   bar")
     if args.synthetic:
         checks = synthetic_checks(seed_set(args.seed_set), say=say)
