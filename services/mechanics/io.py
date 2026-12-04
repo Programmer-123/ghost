@@ -55,7 +55,8 @@ def read_watch_window(path: str | Path) -> dict[str, Any]:
     length (wrist.metrics.roll_series writes t_ms and roll_deg)."""
     raw = read_json(path, "watch window")
     if not isinstance(raw, dict):
-        raise SwingFileError(f"the watch window at {path} must be a JSON object with t_ms and roll_rate_dps or roll_deg")
+        raise SwingFileError(f"the watch window at {path} must be a JSON object with t_ms and roll_rate_dps or "
+                             "roll_deg")
     if raw.get("t_s") is not None:
         t = np.asarray(raw["t_s"], dtype=float)
     elif raw.get("t_ms") is not None:
@@ -84,7 +85,8 @@ def read_watch_windows(path: str | Path) -> list[dict[str, Any]]:
     raw = read_json(path, "watch windows file")
     hits = raw.get("hits") if isinstance(raw, dict) else raw
     if not isinstance(hits, list) or not hits:
-        raise SwingFileError(f"{path} holds no hits: it needs {{\"hits\": [{{\"block\", \"t_ms\", \"roll_rate_dps\"}}, ...]}}")
+        raise SwingFileError(f"{path} holds no hits: it needs "
+                             '{"hits": [{"block", "t_ms", "roll_rate_dps"}, ...]}')
     out = []
     for i, hit in enumerate(hits):
         if not isinstance(hit, dict) or hit.get("roll_rate_dps") is None:
@@ -99,6 +101,15 @@ def read_watch_windows(path: str | Path) -> list[dict[str, Any]]:
     return out
 
 
+def session_exists(name: str, sessions_dir: Path | None = None) -> bool:
+    """True when data/processed/sessions/<name>/hits.parquet is there (only its presence is checked)."""
+    from coach.hits import PROCESSED_SESSIONS
+
+    if not name or "/" in name or name.startswith("."):
+        return False
+    return ((PROCESSED_SESSIONS if sessions_dir is None else Path(sessions_dir)) / name / "hits.parquet").is_file()
+
+
 def load_tables(sessions: list[str], sessions_dir: Path | None = None) -> list[Any]:
     """The hit tables of these sessions, each through coach.hits.load_table (data/processed/sessions/<name>)."""
     from coach.hits import HitTableError, load_table
@@ -108,7 +119,8 @@ def load_tables(sessions: list[str], sessions_dir: Path | None = None) -> list[A
     tables = []
     for name in sessions:
         if not name or "/" in name or name.startswith("."):
-            raise MechanicsError(f"{name!r} is not a session name: give the folder's name under data/processed/sessions")
+            raise MechanicsError(f"{name!r} is not a session name: give the folder's name under "
+                                 "data/processed/sessions")
         try:
             tables.append(load_table(name, sessions_dir))
         except HitTableError as exc:
@@ -158,4 +170,4 @@ def write_report(path: str | Path, report: dict[str, Any]) -> Path:
 
 
 __all__ = ["DEFAULT_OUT_DIR", "REPO", "load_tables", "read_json", "read_swing", "read_watch_window",
-           "read_watch_windows", "synthetic_tables", "write_report"]
+           "read_watch_windows", "session_exists", "synthetic_tables", "write_report"]

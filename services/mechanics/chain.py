@@ -1,4 +1,4 @@
-"""Splits the racket hand's speed at contact between the pelvis, the trunk and the arm, and times the chain. Owner: aryan.
+"""Splits the racket hand's speed at contact between pelvis, trunk and arm, and times the chain. Owner: aryan.
 
 A swing file holds the joints relative to the hip centre, so every speed here is relative to the hips. How
 the whole body travels across the floor is not in the file, and it is not guessed.
@@ -59,7 +59,7 @@ import numpy as np
 
 from mechanics import io as mio
 from mechanics.errors import ChainError, MechanicsError
-from mechanics.labels import ASSUMED, MOCK, PREDICTED, label_for, stamp
+from mechanics.labels import ASSUMED, MOCK, WIDTH, fit_width, label_for, stamp
 from mechanics.localfit import DEFAULT_HALF_WINDOW_S, LocalFitError, local_fit
 from physics.metrics import contact_frame
 from physics.skeleton import ARM, L_HIP, L_SH, R_HIP, R_SH, swing_hand, to_array, up_vector
@@ -223,7 +223,8 @@ def split_at_contact(m: Motion) -> dict[str, Any]:
             "lever_sum_error": np.abs(sum(lever.values()) - speed) / speed}
 
 
-def chain_signals(m: Motion, up: np.ndarray, sense: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], np.ndarray]:
+def chain_signals(m: Motion, up: np.ndarray,
+                  sense: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """({signal: (..., G)}, sense). Turn rates are about the vertical in rad/s, signed so that the way the
     thorax turns when it turns fastest counts as positive (`sense` is that sign, so a backhand or a
     left-hander reads the same as a right-hander's forehand; pass one in to keep it across curves).
@@ -494,7 +495,8 @@ def analyse(inp: ChainInput, settings: ChainSettings = DEFAULT, watch: dict[str,
                        "relative_to": "the hip centre"},
         "contributions": table("part"),
         "lever_view": table("lever"),
-        "sum_check": {"relative_error": float(best["sum_error"]), "lever_relative_error": float(best["lever_sum_error"]),
+        "sum_check": {"relative_error": float(best["sum_error"]),
+                      "lever_relative_error": float(best["lever_sum_error"]),
                       "worst_in_redraws": float(np.max(draws["sum_error"])) if draws else None},
         "peaks": peaks,
         "order": order,
@@ -546,7 +548,8 @@ def watch_peak(watch: dict[str, Any], settings: ChainSettings = DEFAULT) -> dict
     if watch.get("roll_rate_dps") is not None:
         rate, source = fit.value(np.asarray(watch["roll_rate_dps"], dtype=float)), "roll_rate_dps"
     else:
-        rate, source = fit.rate(np.degrees(np.unwrap(np.radians(np.asarray(watch["roll_deg"], dtype=float))))), "roll_deg"
+        unwrapped = np.degrees(np.unwrap(np.radians(np.asarray(watch["roll_deg"], dtype=float))))
+        rate, source = fit.rate(unwrapped), "roll_deg"
     when, value, edge = peak_of(at, np.abs(rate))
     return {"t_ms": _r(1000 * float(when), 2), "value": _r(float(value), 1), "unit": "deg/s", "from": source,
             "at_edge": bool(edge), "sign": "+" if float(rate[int(np.argmax(np.abs(rate)))]) >= 0 else "-"}
@@ -568,8 +571,8 @@ def _pm(value: float | None, sd: float | None, fmt: str = "{:7.2f}") -> str:
     return fmt.format(value) + (f" +-{sd:5.2f}" if sd is not None else "")
 
 
-def format_report(report: dict[str, Any]) -> str:
-    """The report as plain text, every block under its label."""
+def format_report(report: dict[str, Any], width: int = WIDTH) -> str:
+    """The report as plain text, every block under its label, no line longer than `width`."""
     label = report["label"]
     hs = report["hand_speed"]
     lines = [
@@ -590,17 +593,20 @@ def format_report(report: dict[str, Any]) -> str:
         "  lever view: the pelvis and trunk act on the whole lever from the hips to the wrist; the arm gets",
         "  what it does on top of the thorax",
         "",
-        f"When each part peaks  [{label}]            ms from contact +- sd     peak value +- sd          window   if halved",
+        f"When each part peaks  [{label}]    ms from contact +- sd     peak value +- sd    window  if halved",
     ]
     for name in report["order"]:
         p = report["peaks"][name]
-        edge = "   (at the edge of the search span)" if p["at_edge"] else ""
+        edge = "  EDGE" if p["at_edge"] else ""
         lines.append(f"  {SIGNAL_NAMES[name]:<26} {_pm(p['t_ms'], p['sd_ms'], '{:8.1f}')}    "
                      f"{_pm(p['value'], p['sd_value'], '{:8.1f}')} {p['unit']:<5} {p['window_ms']:5.0f} ms "
                      f"{p['moves_if_window_halved_ms']:+6.1f} ms{edge}")
+    if any(report["peaks"][name]["at_edge"] for name in report["order"]):
+        lines.append("  EDGE: the peak sits at the edge of the search span, so the true peak may lie outside it")
     if report.get("watch_roll_rate_peak"):
         w = report["watch_roll_rate_peak"]
-        lines.append(f"  {SIGNAL_NAMES['watch_roll_rate']:<26} {w['t_ms']:8.1f}             {w['value']:8.1f} {w['unit']}")
+        lines.append(f"  {SIGNAL_NAMES['watch_roll_rate']:<26} {w['t_ms']:8.1f}             "
+                     f"{w['value']:8.1f} {w['unit']}")
     score = report["sequence_score"]
     kept = report.get("order_kept_in_redraws")
     lines.append(f"  hips-to-hand score {_pm(score['value'], score['sd'], '{:+.2f}')} (+1 = pelvis, thorax, upper arm, "
@@ -621,11 +627,12 @@ def format_report(report: dict[str, Any]) -> str:
         "  lower edge: racket rigid along the forearm line. Never read this band as one number.",
         "",
         f"Uncertainty  [{ASSUMED}]: {report['uncertainty']['draws']} redraws with "
-        f"{1000 * report['uncertainty']['noise_m']:.0f} mm joint noise, {report['uncertainty']['depth_factor']:g} times "
+        f"{1000 * report['uncertainty']['noise_m']:.0f} mm joint noise, "
+        f"{report['uncertainty']['depth_factor']:g} times "
         f"that along {report['uncertainty']['depth_axis']} (the camera's depth axis)",
     ]
     lines += [f"note: {n}" for n in report["notes"]]
-    return "\n".join(lines)
+    return "\n".join(fit_width(lines, width=width))
 
 
 def main(argv: list[str] | None = None) -> int:

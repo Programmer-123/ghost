@@ -13,6 +13,7 @@ the model.
 
 from __future__ import annotations
 
+import textwrap
 from typing import Any
 
 MOCK = "MOCK"
@@ -20,6 +21,21 @@ PREDICTED = "PREDICTED"
 ASSUMED = "ASSUMED"
 REPORT_ONLY = "report_only"
 LABELS = (MOCK, PREDICTED)
+WIDTH = 120  # no printed line is longer than this
+
+
+def fit_width(lines: list[str] | str, width: int = WIDTH, indent: int = 4) -> list[str]:
+    """The lines with any line longer than `width` wrapped at spaces, its follow-on lines indented by `indent`
+    more spaces than it. Lines that fit are kept exactly as they are."""
+    out: list[str] = []
+    for line in lines.splitlines() if isinstance(lines, str) else lines:
+        if len(line) <= width:
+            out.append(line)
+            continue
+        lead = len(line) - len(line.lstrip(" "))
+        out += textwrap.wrap(line, width=width, initial_indent=" " * lead, subsequent_indent=" " * (lead + indent),
+                             break_long_words=True, break_on_hyphens=False)
+    return out
 
 
 def label_for(mock: bool) -> str:

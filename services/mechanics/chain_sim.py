@@ -17,7 +17,7 @@ answer. The slide is a stress test: it shows how far a moving shoulder blade pul
 
 Axes are a swing file's (measure/hit_files.py): metres, hip-centred, y up, +z towards the front wall and
 away from a phone behind the player, so z is the camera's depth axis and the player's right is -x. A
-left-hander is the mirror image (reference.mirror).
+left-hander is the mirror image (`mirror_swing`).
 
 The nominal swing was fixed from three targets before any estimator was run on it, and has not been
 touched since: (1) the textbook order with the peaks of the five timed signals about 20 ms or more apart
@@ -150,7 +150,8 @@ def chain_velocities(p: ChainParams, t: np.ndarray) -> dict[str, np.ndarray]:
     t = np.atleast_1d(np.asarray(t, float))
     h = STEP_S
     a, b, c, d = (chain_points(p, t + k * h) for k in (-2.0, -1.0, 1.0, 2.0))
-    return {k: (a[k] - 8.0 * b[k] + 8.0 * c[k] - d[k]) / (12.0 * h) for k in ("l_hip", "r_hip", "l_sh", "r_sh", "elbow", "wrist")}
+    return {k: (a[k] - 8.0 * b[k] + 8.0 * c[k] - d[k]) / (12.0 * h)
+            for k in ("l_hip", "r_hip", "l_sh", "r_sh", "elbow", "wrist")}
 
 
 def true_rates(p: ChainParams, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -312,6 +313,30 @@ def swing_file(p: ChainParams, t: np.ndarray, *, t_contact_s: float = 0.0, joint
                          "note": "MOCK: a made-up forehand with known joint rotations (mechanics/chain_sim.py)"}}
 
 
+# ---- a left-hander: the mirror image ----------------------------------------------------------------------
+
+LR_PAIRS = ((1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22),
+            (23, 24), (25, 26), (27, 28), (29, 30), (31, 32))  # MediaPipe's left and right joints
+
+
+def mirror_swing(swing: dict[str, Any]) -> dict[str, Any]:
+    """A copy of a swing reflected left to right (x to -x, each left joint swapped with its right partner, the
+    hand flipped): a right-hander's swing as a left-hander's. Written here so the check needs no other package.
+    The input is not changed."""
+    swap = list(range(N_JOINTS))
+    for a, b in LR_PAIRS:
+        swap[a], swap[b] = b, a
+    meta = dict(swing.get("metadata") or {})
+    hand = meta.get("hand", swing.get("hand"))
+    meta["hand"] = {"R": "L", "L": "R"}.get(hand, hand)
+    frames = []
+    for frame in swing["frames"]:
+        joints = frame["joints"]
+        frames.append({**frame, "joints": [[-joints[swap[j]][0], joints[swap[j]][1], joints[swap[j]][2]]
+                                           for j in range(N_JOINTS)]})
+    return {**swing, "frames": frames, "metadata": meta}
+
+
 # ---- many made-up swings ------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -345,5 +370,6 @@ def population(seed: int, n: int, base: ChainParams = RIGID, spread: Spread = Sp
 
 
 __all__ = ["PARTS", "RIGID", "SEARCH_S", "SIGNALS", "ChainParams", "Course", "Spread", "add_noise", "chain_points",
-           "chain_velocities", "frame_times", "joints_at", "population", "swing_file", "thinned", "true_order",
+           "chain_velocities", "frame_times", "joints_at", "mirror_swing", "population", "swing_file", "thinned",
+           "true_order",
            "true_peaks", "true_rates", "true_signals", "true_split"]

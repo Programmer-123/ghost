@@ -1,4 +1,4 @@
-"""Made-up sessions with a known timing jitter, to check the scatter law's code and to size its power. All MOCK. Owner: aryan.
+"""Made-up sessions with a known timing jitter, to check the scatter law and size its power. All MOCK. Owner: aryan.
 
 Three kinds of made-up data, each with the answer planted:
 
@@ -49,7 +49,7 @@ def draw_rho_dps(n: int, spread: float, rng: np.random.Generator, mean_dps: floa
     return np.maximum(mean_dps * (1.0 + spread * rng.normal(size=n)), 0.2 * mean_dps)
 
 
-# ---- 1. a whole made-up session ------------------------------------------------------------------------------------------
+# ---- 1. a whole made-up session --------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Design:
@@ -157,7 +157,8 @@ def made_up_sessions(made: list[Design], jitter_ms: float, copies: int, seed: in
     return out
 
 
-def recover(jitter_ms: float, made: list[Design], copies: int = 30, seed: int = 1, spread: float | None = 0.30) -> dict[str, Any]:
+def recover(jitter_ms: float, made: list[Design], copies: int = 30, seed: int = 1,
+            spread: float | None = 0.30) -> dict[str, Any]:
     """Plant a jitter in made-up sessions and fit it back, start to finish. Returns the middle of the fitted
     jitters in ms (at the share the jitter was planted with) and how far the fits are from the truth."""
     fitted_ms = np.array([1000.0 * sc.c_to_jitter(sc.fit_law(e, rho).c, sc.SHARES[1], d.k_launch)
@@ -179,7 +180,7 @@ def pipeline_p_values(jitter_ms: float, made: list[Design], copies: int = 100, p
     return np.array(ps)
 
 
-# ---- 2. residuals alone: the power table --------------------------------------------------------------------------------------
+# ---- 2. residuals alone: the power table -----------------------------------------------------------------------------
 
 def reference_world(seed: int = 0) -> dict[str, float]:
     """The made-up session's own numbers that the power table stands on: its out-of-fold residual sd (s0), its
@@ -232,13 +233,15 @@ def format_power_table(cells: list[dict[str, Any]]) -> list[str]:
     lines = ["      n   spread of rho   " + "   ".join(f"{j:g} ms" for j in jitters)]
     for key in dict.fromkeys((c["n"], c["spread"]) for c in cells):
         row = {c["jitter_ms"]: c["power"] for c in cells if (c["n"], c["spread"]) == key}
-        lines.append(f"    {key[0]:3d}        {100 * key[1]:4.1f}%      " + "   ".join(f"{100 * row[j]:4.0f}%" for j in jitters))
+        lines.append(f"    {key[0]:3d}        {100 * key[1]:4.1f}%      "
+                     + "   ".join(f"{100 * row[j]:4.0f}%" for j in jitters))
     return lines
 
 
-# ---- 3. a watch that sees the slip -----------------------------------------------------------------------------------------------
+# ---- 3. a watch that sees the slip -----------------------------------------------------------------------------------
 
-def identification(jitter_ms: float, clock_ms: float, made: list[Design], runs: int = 30, seed: int = 4) -> dict[str, Any]:
+def identification(jitter_ms: float, clock_ms: float, made: list[Design], runs: int = 30,
+                   seed: int = 4) -> dict[str, Any]:
     """What the law's fit says when the slip is in the roll ANGLE the watch reports.
 
     Every hit's true roll angle at contact is its planned angle plus rho x dt (dt ~ N(0, jitter^2), the
@@ -271,7 +274,7 @@ def identification(jitter_ms: float, clock_ms: float, made: list[Design], runs: 
             "n": int(made[0].n)}
 
 
-# ---- the out-of-fold proof ------------------------------------------------------------------------------------------------------
+# ---- the out-of-fold proof -------------------------------------------------------------------------------------------
 
 def in_sample_bias(n: int = 60, blocks: int = 6, copies: int = 400, seed: int = 5, u: float = 0.6,
                    spread: float = 0.30) -> dict[str, Any]:
@@ -297,7 +300,7 @@ def in_sample_bias(n: int = 60, blocks: int = 6, copies: int = 400, seed: int = 
     return out
 
 
-# ---- watch windows for the direct check ---------------------------------------------------------------------------------------------
+# ---- watch windows for the direct check ------------------------------------------------------------------------------
 
 def watch_windows(jitter_ms: float, hits: int = 120, blocks: int = 6, seed: int = 6, rate_hz: float = 100.0,
                   lead_ms: float = 12.0, width_ms: float = 30.0, noise_dps: float = 20.0) -> list[dict[str, Any]]:
@@ -317,5 +320,6 @@ def watch_windows(jitter_ms: float, hits: int = 120, blocks: int = 6, seed: int 
 
 __all__ = ["BLOCKS", "Design", "JITTERS_MS", "NORMAL_SPREAD", "RHO_MEAN_DPS", "SIZES", "SPREADS", "design",
            "designs", "draw_rho_dps", "format_power_table", "held_out_residuals", "identification", "in_sample_bias",
-           "in_sample_residuals", "made_up_sessions", "pipeline_p_values", "planted_heights", "power_cell", "power_table", "recover",
+           "in_sample_residuals", "made_up_sessions", "pipeline_p_values", "planted_heights", "power_cell",
+           "power_table", "recover",
            "reference_world", "watch_windows"]

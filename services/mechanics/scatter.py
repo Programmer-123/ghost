@@ -1,4 +1,4 @@
-"""Tests one law fixed before the court data exists: wall-height scatter grows with the forearm's roll rate. Owner: aryan.
+"""Tests a law fixed before the court data exists: wall-height scatter grows with forearm roll rate. Owner: aryan.
 
 The idea. At contact the forearm is rolling at rho radians a second. If the player meets the ball dt too
 early or too late, the racket face is off by rho x dt. A share of that reaches the ball's launch angle,
@@ -55,7 +55,7 @@ from coach.hits import HitTable, finite
 from coach.rules_fix import AIM_K_SPREAD, ELEV_MODELS, FixError, fly_to_front_wall
 from mechanics import io as mio
 from mechanics.errors import MechanicsError, ScatterError
-from mechanics.labels import ASSUMED, label_for, stamp
+from mechanics.labels import ASSUMED, WIDTH, fit_width, label_for, stamp
 from mechanics.localfit import LocalFitError, local_fit
 from model.data import Dataset, ModelDataError, dataset
 from model.evaluate import held_out_predictions, lobo
@@ -200,7 +200,8 @@ def _loglik(a: float, b: float, e2: np.ndarray, x: np.ndarray) -> float:
 def _best_over_a(b: float, e2: np.ndarray, x: np.ndarray) -> float:
     """The log-likelihood at this b with a at its best value (a >= 0)."""
     var = float(e2.mean())
-    res = minimize_scalar(lambda t: -_loglik(math.exp(t), b, e2, x), bounds=(math.log(var * 1e-10), math.log(var * 10.0)),
+    res = minimize_scalar(lambda t: -_loglik(math.exp(t), b, e2, x),
+                          bounds=(math.log(var * 1e-10), math.log(var * 10.0)),
                           method="bounded", options={"xatol": 1e-10})
     return -float(res.fun)
 
@@ -228,7 +229,7 @@ def b_interval(e: np.ndarray, rho: np.ndarray, fit: LawFit | None = None, cut: f
     return low, high
 
 
-# ---- shuffling within blocks ------------------------------------------------------------------------------------------
+# ---- shuffling within blocks -----------------------------------------------------------------------------------------
 
 def block_codes(blocks: Any) -> np.ndarray:
     """Whole numbers 0, 1, 2, ... for the blocks, in the order they first appear."""
@@ -424,7 +425,7 @@ def speed_sensitivity(e: np.ndarray, rho: np.ndarray, speed: np.ndarray, codes: 
             "rho_speed_correlation": float(np.corrcoef(rho, speed)[0, 1])}
 
 
-# ---- from hit tables to residuals --------------------------------------------------------------------------------------
+# ---- from hit tables to residuals ------------------------------------------------------------------------------------
 
 def out_of_fold_residuals(ds: Dataset) -> np.ndarray:
     """(n,) wall height minus the ridge's prediction for each hit, the model fitted WITHOUT that hit's block
@@ -506,7 +507,7 @@ def scatter_data(tables: HitTable | list[HitTable]) -> ScatterData:
                        k_launch=k, k_by_session=by_session, mock=any(t.mock for t in tables))
 
 
-# ---- the direct check ---------------------------------------------------------------------------------------------------
+# ---- the direct check ------------------------------------------------------------------------------------------------
 
 def peak_roll_time(t_s: np.ndarray, roll_rate_dps: np.ndarray, window_s: float = 0.030) -> float | None:
     """When |roll rate| peaks, in seconds from contact, on a watch series around one hit. The series is smoothed
@@ -556,7 +557,7 @@ def direct_check(windows: list[dict[str, Any]]) -> dict[str, Any]:
                        "of finding a peak on 100 samples a second"}
 
 
-# ---- the report -----------------------------------------------------------------------------------------------------------
+# ---- the report ------------------------------------------------------------------------------------------------------
 
 def _law_block(e: np.ndarray, rho: np.ndarray, codes: np.ndarray, k_launch: float, settings: ScatterSettings,
                rng: np.random.Generator) -> dict[str, Any]:
@@ -636,7 +637,8 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
         "ceiling": {
             "what": "the jitter that would by itself give ALL the scatter seen: the true jitter is below it",
             "jitter_ms_at_mid_share": 1000 * c_to_jitter(ceiling_c, mid_share, k),
-            "range_over_share": [1000 * c_to_jitter(ceiling_c, high_share, k), 1000 * c_to_jitter(ceiling_c, low_share, k)],
+            "range_over_share": [1000 * c_to_jitter(ceiling_c, high_share, k),
+                                 1000 * c_to_jitter(ceiling_c, low_share, k)],
             "upper95_ms_at_mid_share": 1000 * c_to_jitter(ceiling_c_95, mid_share, k),
             "scatter_a_2ms_jitter_gives_m": roll_scatter_m(math.sqrt(b_mid), mean_rho)},
         "power": {"for_jitter_ms": 1000 * settings.jitter_s, "bar": settings.power_bar, **power,
@@ -644,7 +646,8 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
                             f"({settings.power_runs} sessions, {settings.power_perms} shuffles each)"},
         "verdict": {"code": code, "words": words},
         "secondary_block_level": {**block_level(e, rho, codes, rng),
-                                  "power_for_test_jitter_at_mid_share": block_level_power(e, rho, codes, b_mid, settings, rng)},
+                                  "power_for_test_jitter_at_mid_share": block_level_power(e, rho, codes, b_mid,
+                                                                                          settings, rng)},
         "sensitivity": {
             "hand_speed_in_the_variance": speed_sensitivity(e, rho, data.speed, codes, settings.speed_perms, rng),
             "residuals_centred_within_blocks": _law_block(e - block_means(e, codes), rho, codes, k, settings, rng),
@@ -665,9 +668,10 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
     return stamp(report, label)
 
 
-def format_report(r: dict[str, Any]) -> str:
-    """The report as plain text."""
-    label, fit, test, jit, ceil, power = r["label"], r["fit"], r["primary_test"], r["timing_jitter_ms"], r["ceiling"], r["power"]
+def format_report(r: dict[str, Any], width: int = WIDTH) -> str:
+    """The report as plain text, no line longer than `width`."""
+    label, fit, test = r["label"], r["fit"], r["primary_test"]
+    jit, ceil, power = r["timing_jitter_ms"], r["ceiling"], r["power"]
     share = r["units"]["share"]
 
     def rng_(pair: list[float | None], fmt: str = "{:.2f}") -> str:
@@ -678,7 +682,8 @@ def format_report(r: dict[str, Any]) -> str:
         f"H-scatter: {r['hypothesis']}",
         f"{r['data']['hits_used']} clean drives in {r['data']['blocks']} blocks; out-of-fold residual sd "
         f"{r['data']['residual_sd_m']:.4f} m  [{label}]",
-        f"roll rate at contact: mean {r['roll_rate']['mean_dps']:.0f} deg/s ({r['roll_rate']['mean_rad_s']:.2f} rad/s), "
+        f"roll rate at contact: mean {r['roll_rate']['mean_dps']:.0f} deg/s "
+        f"({r['roll_rate']['mean_rad_s']:.2f} rad/s), "
         f"spread within blocks {100 * r['roll_rate']['spread_within_blocks']:.1f}%  [{label}]",
         f"k_launch {r['units']['k_launch_m_per_rad']:.3f} m of wall height per radian of launch angle  [{label}]; "
         f"share {share['low']:g} to {share['high']:g}, middle {share['mid']:g}  [{ASSUMED}]",
@@ -686,16 +691,21 @@ def format_report(r: dict[str, Any]) -> str:
         f"Fit  [{label}]",
         f"  s0 = {fit['s0_m']:.4f} m    c = {fit['c_m_s_per_rad']:.5f} m per rad/s (95% interval "
         f"{rng_(fit['c_interval95'], '{:.5f}')}; bootstrap {rng_(fit['c_bootstrap95'], '{:.5f}')})",
-        f"  the roll term carries {100 * fit['share_of_variance_at_mean_rho']:.0f}% of the variance at the mean roll rate",
+        f"  the roll term carries {100 * fit['share_of_variance_at_mean_rho']:.0f}% of the variance at the mean "
+        "roll rate",
         f"Primary test  [{label}]: likelihood ratio {test['lr']:.3f}, p = {test['p']:.4f} from {test['shuffles']} "
-        f"shuffles of rho within blocks; alpha {test['alpha']}  ->  {'REJECT b = 0' if test['reject'] else 'b = 0 stands'}",
+        f"shuffles of rho within blocks; alpha {test['alpha']}  ->  "
+        f"{'REJECT b = 0' if test['reject'] else 'b = 0 stands'}",
         f"Timing jitter s_t  [{label}, share {ASSUMED}]: {jit['at_mid_share']:.2f} ms at the middle share "
-        f"(95% interval {rng_(jit['interval95_at_mid_share'])} ms); {rng_(jit['range_over_share'])} ms over the share's range",
+        f"(95% interval {rng_(jit['interval95_at_mid_share'])} ms); {rng_(jit['range_over_share'])} ms over the "
+        "share's range",
         f"Ceiling  [{label}]: a jitter above {ceil['jitter_ms_at_mid_share']:.2f} ms (middle share; "
         f"{rng_(ceil['range_over_share'])} ms over the range) would by itself scatter the ball more than all the "
-        f"scatter seen. A {power['for_jitter_ms']:g} ms jitter alone gives {ceil['scatter_a_2ms_jitter_gives_m']:.3f} m.",
+        f"scatter seen. A {power['for_jitter_ms']:g} ms jitter alone gives "
+        f"{ceil['scatter_a_2ms_jitter_gives_m']:.3f} m.",
         f"Power of this session to see a {power['for_jitter_ms']:g} ms jitter  [{label}]: "
-        + ", ".join(f"{100 * power[k]['power']:.0f}% at the {k.split('_')[0]} share" for k in ("low_share", "mid_share", "high_share"))
+        + ", ".join(f"{100 * power[k]['power']:.0f}% at the {k.split('_')[0]} share"
+                    for k in ("low_share", "mid_share", "high_share"))
         + f" (bar {100 * power['bar']:.0f}%)",
         f"VERDICT  [{label}]: {r['verdict']['code']}: {r['verdict']['words']}",
         "",
@@ -705,13 +715,16 @@ def format_report(r: dict[str, Any]) -> str:
         pw = sec.get("power_for_test_jitter_at_mid_share")
         lines.append(f"Secondary, block level  [{label}]: rank correlation {sec['rank_correlation']:+.2f} over "
                      f"{sec['blocks']} blocks, one-sided p = {sec['p_one_sided']:.3f}. LOW POWER: it would see a "
-                     f"{power['for_jitter_ms']:g} ms jitter " + (f"{100 * pw:.0f}% of the time" if pw is not None else "rarely")
-                     + f" (mean rho^2 differs by only {100 * sec['mean_rho2_spread_across_blocks']:.1f}% across blocks)")
+                     f"{power['for_jitter_ms']:g} ms jitter "
+                     + (f"{100 * pw:.0f}% of the time" if pw is not None else "rarely")
+                     + f" (mean rho^2 differs by only {100 * sec['mean_rho2_spread_across_blocks']:.1f}% "
+                     "across blocks)")
     else:
         lines.append(f"Secondary, block level: not run ({sec.get('why')})")
     sens = r["sensitivity"]
     hs = sens["hand_speed_in_the_variance"]
-    lines.append(f"Sensitivity  [{label}]: with hand speed squared in the variance, c = {hs['c']:.5f}, p = {hs['p']:.3f} "
+    lines.append(f"Sensitivity  [{label}]: with hand speed squared in the variance, c = {hs['c']:.5f}, "
+                 f"p = {hs['p']:.3f} "
                  f"(rho and hand speed correlate {hs['rho_speed_correlation']:+.2f})")
     for key, name in (("residuals_centred_within_blocks", "residuals centred within blocks"),
                       ("model_not_shown_the_roll_angle", "model not shown the roll angle (and centred within blocks)")):
@@ -727,7 +740,7 @@ def format_report(r: dict[str, Any]) -> str:
     else:
         lines.append(f"Direct check: not run ({d.get('why')})")
     lines += [f"note: {n}" for n in r["notes"]]
-    return "\n".join(lines)
+    return "\n".join(fit_width(lines, width=width))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -735,7 +748,8 @@ def main(argv: list[str] | None = None) -> int:
         "Test the scatter law: does wall-height scatter grow with the forearm's roll rate at contact? Report only."))
     parser.add_argument("--session", nargs="+", metavar="NAME", help="one or more sessions to pool (hits.parquet)")
     parser.add_argument("--synthetic", action="store_true", help="run on model.synthetic's made-up session (MOCK)")
-    parser.add_argument("--null", action="store_true", help="with --synthetic: the variant where nothing predicts the ball")
+    parser.add_argument("--null", action="store_true",
+                        help="with --synthetic: the variant where nothing predicts the ball")
     parser.add_argument("--windows", help="JSON of watch windows, one per hit, for the direct check")
     parser.add_argument("--seed", type=int, default=DEFAULT.seed)
     parser.add_argument("--json", help="also write the report to this path")
