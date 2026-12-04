@@ -177,13 +177,31 @@ def load_session_hits(session: str, processed: str | Path | None = None, raw: st
 # Inferred from measure/build.py (_watch, write_syncs), measure/watch.py (watch_track, clock_fit_from_sync,
 # watch_numbers), measure/session.py (Take.watch) and wrist/load.py:
 #   - data/raw/sessions/<session>/ holds the clips and the watch exports; measure.session.load_session pairs
-#     each clip with its export (Take.clip, Take.watch) and reference.watch.watch_wear gives the wrist and crown;
+#     each clip with its export (Take.clip, Take.watch) and the racket hand (Take.hand); session.yaml's watch.crown
+#     is read by watch_crown() below, the way reference/watch.py's watch_wear reads it. Only coach/reference_tools.py
+#     and measure may import the reference package (reference/tests/test_mirror.py), so this package does not;
 #   - data/processed/sessions/<session>/sync/<clip stem>.json is sync.run's clock fit for that clip, which maps a
 #     time on the phone's audio clock (the swing file's clock) to the watch recording's clock;
 #   - wrist.load.load_recording(export) gives the gyro in rad/s about the watch's own axes on that clock.
 # The hit row needs "clip" and may carry "sync_unc_ms". Tested against a synthetic session only
 # (tests/test_io.py); the first court session with a watch may show a detail this gets wrong.
 # ====================================================================================================================
+
+CROWN_SIDES = ("right", "left")
+
+
+def watch_crown(geo: Any) -> str:
+    """session.yaml's watch.crown (right when it is not given), checked as reference/watch.py's watch_wear checks it.
+    geo: measure.session's loaded geometry (its .raw is session.yaml) or session.yaml as a dict."""
+    raw = geo if isinstance(geo, Mapping) else (getattr(geo, "raw", None) or {})
+    watch = raw.get("watch") or {}
+    if not isinstance(watch, Mapping):
+        raise ValueError("session.yaml: watch must be a mapping, for example {crown: right}")
+    crown = str(watch.get("crown", "right")).strip().lower()
+    if crown not in CROWN_SIDES:
+        raise ValueError(f"session.yaml: watch.crown must be right or left, not {watch.get('crown')!r}")
+    return crown
+
 
 def load_watch_window(session: str, hit_row: Mapping[str, Any], *, times: np.ndarray | None = None,
                       processed: str | Path | None = None, raw: str | Path | None = None) -> WatchWindow | None:
@@ -202,7 +220,6 @@ def watch_window_or_reason(session: str, hit_row: Mapping[str, Any], *, times: n
     """load_watch_window(), with the reason in plain words when there is no window ("" when there is one)."""
     from measure.session import load_session
     from measure.watch import clock_fit_from_sync
-    from reference.watch import watch_wear
     from sync.interp import time_unc_s
     from wrist.load import load_recording
 
@@ -223,7 +240,7 @@ def watch_window_or_reason(session: str, hit_row: Mapping[str, Any], *, times: n
         if take is None or take.watch is None:
             return None, f"no watch export paired with clip {clip}"
         recording = load_recording(take.watch, device="auto")
-        wrist, crown = watch_wear(loaded.geo, take.block, take.clip)
+        wrist, crown = take.hand, watch_crown(loaded.geo)  # measure.session sets Take.hand from the session's hands
     except (OSError, ValueError, KeyError) as err:  # the repo's readers raise ValueError subclasses
         raise FusionError(f"session {session!r}, clip {clip}: the watch could not be read ({err})") from err
     if recording.device != "watch":  # a strapped-on phone's axes: the mounting is not known

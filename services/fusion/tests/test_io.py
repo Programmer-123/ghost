@@ -388,3 +388,24 @@ def test_the_court_test_exits_3_when_it_gives_no_verdict(session: tuple[Path, Pa
     assert "R2 NO VERDICT: 1 of 1 hits had a usable watch window; a verdict needs 10" in printed
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert payload["r2_status"] == "too_few" and payload["failed"] == [] and payload["report_only"] is True
+
+
+def test_watch_crown_reads_session_yaml_without_the_reference_package():
+    """The crown is read here, not imported from reference/watch.py: only coach/reference_tools.py and measure may
+    import the reference package (reference/tests/test_mirror.py). Same rules as reference's watch_wear."""
+    assert io.watch_crown({}) == "right"  # not given: the default
+    assert io.watch_crown({"watch": {"crown": " Left "}}) == "left"
+    assert io.watch_crown({"watch": None}) == "right"
+    for bad in ({"watch": "right"}, {"watch": {"crown": "up"}}):
+        with pytest.raises(ValueError):
+            io.watch_crown(bad)
+    from types import SimpleNamespace
+    assert io.watch_crown(SimpleNamespace(raw={"watch": {"crown": "right"}})) == "right"
+
+
+def test_this_package_never_imports_the_reference_package():
+    import re
+    importer = re.compile(r"^[ \t]*(?:from|import)[ \t]+reference\b", re.M)
+    package = Path(io.__file__).resolve().parent
+    users = [p.name for p in package.rglob("*.py") if importer.search(p.read_text(encoding="utf-8"))]
+    assert users == []
