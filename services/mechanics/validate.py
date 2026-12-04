@@ -212,6 +212,16 @@ def check_m7(run: dict[str, Any]) -> Check:
 def chain_reports(run: dict[str, Any], seed: int, slide_swings: int = 60) -> list[Check]:
     """Numbers with no bar that a reader of the chain needs: its noise, thinned files, a sliding shoulder."""
     out = []
+    truth, split = cs.true_peaks(cs.RIGID), cs.true_split(cs.RIGID)
+    rates = ", ".join(f"{ch.SIGNAL_NAMES[s]} {math.degrees(truth[s]['value']):.0f} deg/s at "
+                      f"{1000 * truth[s]['t_s']:+.0f} ms" for s in ch.ANGULAR)
+    out.append(Check("A0", "the nominal made-up swing's planted truth (chosen before any check ran; 200 swings are "
+                           "drawn around it)",
+                     f"true peaks {rates}; hand speed peaks at {truth['hand_speed']['value']:.1f} m/s, "
+                     f"{split['hand_speed_mps']:.1f} m/s at contact; true shares at contact "
+                     + ", ".join(f"{q} {split['percent'][q]:.1f}%" for q in ch.PARTS), "", REPORT,
+                     numbers={"peaks": truth, "hand_speed_at_contact_mps": split["hand_speed_mps"],
+                              "shares_percent": split["percent"]}))
     t = cs.frame_times(240.0)
     C = ch.chain_joints(cs.joints_at(cs.RIGID, t), "R")
     spread = ch.chain_spread(t, C, 0.0, UP, "R", replace(ch.DEFAULT, draws=400, seed=seed))
@@ -490,6 +500,16 @@ COURT_WHAT = ("court test: wall-height scatter grows with the roll rate (H-scatt
 COURT_BAR = f"p < 0.05 supports; falsified if b's interval holds 0 at 80% power for 2 ms; >= {COURT_MIN_HITS} hits"
 
 
+def _usable_hits(tables: list[Any]) -> int:
+    """How many of these hits the model's clean-drive rules keep (0 when none can be read)."""
+    from model.data import ModelDataError, dataset
+
+    try:
+        return int(dataset(tables).n)
+    except (ModelDataError, ValueError):
+        return 0
+
+
 def court_command(sessions: tuple[str, ...]) -> str:
     return f"python -m mechanics.validate --real --session {' '.join(sessions)} --json"
 
@@ -516,9 +536,10 @@ def check_court(sessions: tuple[str, ...] = COURT_SESSIONS, windows: str | None 
     of = sum(len(t.rows) for t in tables)
     try:
         report = sc.scatter_report(tables, settings, mio.read_watch_windows(windows) if windows else None)
-    except MechanicsError as exc:
-        return Check("C1", COURT_WHAT, f"could not fit: ? of {of} hits usable", COURT_BAR, NOT_RUN, label=PREDICTED,
-                     numbers={"why": str(exc), "command": command, "usable": None, "of": of},
+    except (MechanicsError, ValueError) as exc:
+        usable = _usable_hits(tables)
+        return Check("C1", COURT_WHAT, f"could not fit: {usable} of {of} hits usable", COURT_BAR, NOT_RUN,
+                     label=PREDICTED, numbers={"why": str(exc), "command": command, "usable": usable, "of": of},
                      lines=(f"NOT RUN: {exc}. Nothing was compared, so nothing passed.",))
     usable = int(report["data"]["hits_used"])
     count = f"{usable} of {of} hits usable"

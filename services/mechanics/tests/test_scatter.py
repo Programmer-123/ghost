@@ -115,6 +115,15 @@ def test_s5_the_report_runs_on_the_mock_session_and_its_null(mock_report, mock_t
     assert "SCATTER LAW  [MOCK]" in text and "LOW POWER" in text
 
 
+def test_the_direct_check_is_compared_with_the_law(mock_table):
+    windows = [dict(w, block=str(r["block"])) for w, r in zip(ss.watch_windows(2.0, hits=40, seed=4), mock_table.rows)]
+    report = sc.scatter_report(mock_table, QUICK, windows)
+    cmp_ = report["direct_check"]["compared_with_the_law"]
+    assert cmp_["implied_range_ms"][0] <= cmp_["implied_s_t_ms"] <= cmp_["implied_range_ms"][1]
+    assert "Direct check against the law  [MOCK]" in sc.format_report(report)
+    assert any("January" in n and "Saturday's plan does not change" in n for n in report["notes"])
+
+
 def test_the_block_level_check_and_the_speed_sensitivity_report_their_numbers(mock_data):
     rng = np.random.default_rng(0)
     block = sc.block_level(mock_data.e, mock_data.rho, mock_data.codes, rng, draws=2000)

@@ -665,6 +665,17 @@ def scatter_report(tables: HitTable | list[HitTable], settings: ScatterSettings 
             f"The share is {ASSUMED}: s_t scales as 1 / share.",
         ],
     }
+    direct = report["direct_check"]
+    if direct.get("available"):
+        implied = report["timing_jitter_ms"]["range_over_share"]
+        direct["compared_with_the_law"] = {
+            "implied_s_t_ms": report["timing_jitter_ms"]["at_mid_share"], "implied_range_ms": implied,
+            "law_within_the_bound": bool(implied[0] <= direct["sd_ms"]),
+            "reading": "the direct sd is an upper bound on the jitter, so the law's s_t should not exceed it"}
+    if power["mid_share"]["power"] < settings.power_bar:
+        report["notes"].append("The power to see a 2 ms jitter is under the bar. A roll-rate block in a January "
+                               "session (the forearm rolled slower and faster on purpose) would raise it: see "
+                               "validate B3. Saturday's plan does not change.")
     return stamp(report, label)
 
 
@@ -737,6 +748,13 @@ def format_report(r: dict[str, Any], width: int = WIDTH) -> str:
         lines.append(f"Direct check  [{label}]: sd of (contact minus peak roll rate) = {d['sd_ms']:.2f} ms over "
                      f"{d['hits']} hits (robust {d['robust_sd_ms']:.2f} ms; the peak leads contact by "
                      f"{d['mean_lead_ms']:+.1f} ms on average). {d['reading']}")
+        cmp_ = d.get("compared_with_the_law")
+        if cmp_:
+            lines.append(f"Direct check against the law  [{label}]: the law's s_t is {cmp_['implied_s_t_ms']:.2f} ms "
+                         f"at the middle share ({cmp_['implied_range_ms'][0]:.2f} to {cmp_['implied_range_ms'][1]:.2f}"
+                         f" ms over the share); the direct sd {d['sd_ms']:.2f} ms is an upper bound, so the law "
+                         + ("fits under it" if cmp_["law_within_the_bound"] else "exceeds it even at the largest "
+                            "share"))
     else:
         lines.append(f"Direct check: not run ({d.get('why')})")
     lines += [f"note: {n}" for n in r["notes"]]
