@@ -6,9 +6,10 @@
 
 import type { ReactNode } from "react";
 import { Check, Eye, Ruler, X } from "lucide-react";
+import { HonestyTag, Pips, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Disclosure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Pips, Prose, Raw, SectionHead, StatusChip, Tag, WrittenBy } from "./bits";
+import { Disclosure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { IntervalStrip } from "./c1-section";
 import { when } from "./claim-card";
 import { agreesWithC1, EYES_KEY, parseEyes, type Eyes, type EyesTrial } from "./eyes";
@@ -227,7 +228,7 @@ function Side({
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="ghost-display text-[72px] leading-[0.9] tabular-nums sm:text-[88px]">{count.right}</span>
         <span className="font-mono text-[13px] tracking-[0.04em] text-(--soft)">of {count.of} fault trials</span>
-        {mock && <LabelTag label="MOCK" />}
+        {mock && <HonestyTag label="MOCK" />}
       </p>
       {count.of <= PIP_MAX && <Pips lit={count.right} hollow={count.of - count.right} />}
       <IntervalStrip count={count} />
@@ -360,7 +361,7 @@ function Scored({ eyes, mock }: { eyes: Eyes; mock: boolean }) {
                 p {paired.mcnemar_p === 0 ? "" : "= "}
                 {pWords(paired.mcnemar_p)}
               </span>
-              {mock && <LabelTag label="MOCK" />}
+              {mock && <HonestyTag label="MOCK" />}
             </p>
             <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
               {paired.discordant === 0 ? (
@@ -388,7 +389,7 @@ function Scored({ eyes, mock }: { eyes: Eyes; mock: boolean }) {
         <div className="flex min-w-0 flex-col gap-10">
           <div className="flex flex-col gap-3 border-l border-(--line-strong) pl-5">
             <p className={cn(look.label, "inline-flex flex-wrap items-center gap-3 text-foreground")}>
-              The honest reading {mock && <LabelTag label="MOCK" />}
+              The honest reading {mock && <HonestyTag label="MOCK" />}
             </p>
             <p className="text-[19px] leading-snug text-pretty text-foreground sm:text-[22px]">{eyes.reading ?? stripMock(eyes.entry.result ?? "")}</p>
             <p className="text-xs leading-relaxed text-pretty text-muted-foreground">

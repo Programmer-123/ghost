@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "./colours";
 import { checkedEverything, tidyLabel, type CaptionState } from "./coach-caption";
@@ -46,7 +47,7 @@ export function CoachDetails({ state }: { state: CaptionState }) {
                 : "No fault found in what was checked: every measurement the coach could make is inside its threshold. What it couldn't check is below."}
             </p>
           ) : (
-            <ol aria-label="Faults, worst first" className="flex flex-col border-b">
+            <ol aria-label="Faults, worst first" className="ghost-rows flex flex-col">
               {state.caption.faults.map((fault, i) => (
                 <FaultRow key={fault.id} fault={fault} rank={i + 1} shown={fault.fix === state.caption.ghostFix} />
               ))}
@@ -66,7 +67,7 @@ export function CoachDetails({ state }: { state: CaptionState }) {
  */
 function FaultRow({ fault, rank, shown }: { fault: CoachFault; rank: number; shown: boolean }) {
   return (
-    <li className="flex flex-col gap-3 border-t py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8">
+    <li className="flex flex-col gap-3 py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8">
       <p className="flex items-baseline gap-3">
         <span className={cn(look.value, "w-7 shrink-0 text-xs text-muted-foreground")}>#{rank}</span>
         <span className="text-[15px] leading-snug text-balance" style={{ color: YOU_COLOUR }}>
@@ -91,7 +92,7 @@ function FaultRow({ fault, rank, shown }: { fault: CoachFault; rank: number; sho
         <Cell label="Fix" wide>
           <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <span>{fixName(fault.fix).toLowerCase()}</span>
-            {shown && <span className="ghost-tag is-ghost">the ghost shows this</span>}
+            {shown && <Tag tone="ghost">the ghost shows this</Tag>}
           </span>
         </Cell>
       </dl>

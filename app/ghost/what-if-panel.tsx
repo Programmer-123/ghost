@@ -9,7 +9,7 @@
 
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { words } from "./agent-events";
@@ -17,7 +17,6 @@ import { useSharedFixChoice } from "./coach-prediction";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import { fmtM } from "./front-wall";
 import { look } from "./look";
-import { fieldClass, HonestyTag, summaryClass } from "./on-court-tag";
 import type { Async } from "./use-async";
 import {
   fetchOptions,
@@ -240,7 +239,7 @@ export function WhatIfPanel({
                     setUserShare(null);
                   }}
                   disabled={available.length === 0}
-                  className={fieldClass}
+                  className="ghost-field"
                 >
                   {available.length === 0 && <option value="">No fix can be explored</option>}
                   {available.map((f) => (
@@ -253,7 +252,7 @@ export function WhatIfPanel({
               </label>
               <label className="flex min-w-0 flex-col gap-1.5">
                 <span className={cn(look.label, "text-muted-foreground")}>Hits</span>
-                <select value={hitsValue} onChange={(e) => onHits(e.target.value)} className={fieldClass}>
+                <select value={hitsValue} onChange={(e) => onHits(e.target.value)} className="ghost-field">
                   {coach && <option value="coach">The coach&apos;s hits ({coach.hit_ids.length})</option>}
                   {options.blocks.map((b) => (
                     <option key={b.block} value={`block:${b.block}`}>
@@ -333,7 +332,7 @@ export function WhatIfPanel({
 
           {unavailable.length > 0 && (
             <details className="-mt-2">
-              <summary className={summaryClass}>
+              <summary className="ghost-summary">
                 {unavailable.length} {unavailable.length === 1 ? "fix" : "fixes"} can&apos;t be explored on these hits
               </summary>
               <ul className="m-0 flex list-none flex-col p-0">
@@ -383,9 +382,7 @@ function Refused({ title, why, children }: { title: string; why: string; childre
   return (
     <div role="status" className="flex flex-col items-start gap-2 border border-destructive/50 px-4 py-3">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] text-foreground">
-        <Badge variant="outline" className="text-destructive">
-          REFUSED
-        </Badge>
+        <Tag tone="error">REFUSED</Tag>
         {title}
       </p>
       <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">{sentence(why.replace(/^[a-z][a-z0-9_]*: /, ""))}</p>
@@ -447,10 +444,12 @@ function Numbers({ result, fresh }: { result: WhatIfResult; fresh: boolean }) {
         </p>
       )}
       <details>
-        <summary className="w-fit cursor-pointer py-3 text-[12.5px] leading-snug text-muted-foreground hover:text-foreground">
-          <span className={cn(look.label, "mr-2 text-[10px] text-(--soft)")}>How it was predicted:</span>
-          <span className="text-(--soft)">{sentence(result.basis)}</span>
-          {/\bASSUMED\b/.test(how) && <HonestyTag label="ASSUMED" className="ml-2.5" />}
+        <summary className="ghost-summary items-baseline py-3 leading-snug">
+          <span className="min-w-0">
+            <span className="mr-2 text-[10px] text-(--soft)">How it was predicted:</span>
+            <span className="font-sans text-[12.5px] tracking-normal text-(--soft) normal-case">{sentence(result.basis)}</span>
+            {/\bASSUMED\b/.test(how) && <HonestyTag label="ASSUMED" className="ml-2.5" />}
+          </span>
         </summary>
         {how && <p className="pb-1 text-[12px] leading-relaxed text-pretty text-muted-foreground">{how.trim()}</p>}
       </details>

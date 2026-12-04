@@ -147,11 +147,9 @@ export function CoachCaptionBar({
             </div>
           )}
           {explain && !partial && (
-            <details className="mt-4 border-t pt-3 text-(--soft)">
-              <summary className={cn(look.label, "w-fit cursor-pointer text-muted-foreground hover:text-foreground")}>
-                How physics got this
-              </summary>
-              <p className="mt-2 text-sm leading-relaxed text-pretty">Physics: {explain}</p>
+            <details className="mt-4 border-t pt-1 text-(--soft)">
+              <summary className="ghost-summary">How physics got this</summary>
+              <p className="mt-1 text-sm leading-relaxed text-pretty">Physics: {explain}</p>
             </details>
           )}
           {state.caption.ghostNote && (

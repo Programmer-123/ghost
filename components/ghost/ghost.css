@@ -3,12 +3,14 @@
  * for words and big numerals, DM Mono for read-outs and labels, Instrument Serif for the coach's voice,
  * sharp corners, hairline rules instead of cards.
  *
- * Colour rule (CLAUDE.md): orange = what the player did, cyan = the ghost or the fix, violet = a reference.
- * White is the only other accent: it marks what you can press and where you are.
+ * Colour rule (CLAUDE.md): orange = what the player did, cyan = the ghost or the fix, violet = a reference,
+ * amber = MOCK, red = an error. White is the only other accent: it marks what you can press and where you are.
  *
- * This file is not in a cascade layer, so its rules beat Tailwind's utilities whatever their specificity.
- * That is on purpose for the few things the look must own everywhere (corner radius, button and badge
- * type). Everything else comes from the tokens below, which the utilities read as usual.
+ * Most of this file is not in a cascade layer, so its rules beat Tailwind's utilities whatever their
+ * specificity. That is on purpose for the few things the look must own everywhere (corner radius, button and
+ * badge type, a tag's colour). Everything else comes from the tokens below, which the utilities read as usual.
+ * The building blocks at the end (summary, segments, rows, pips, field) sit in `@layer components`, so a
+ * utility on the same element (a width, a padding) still applies; their meaning comes from data attributes.
  * Class names are prefixed because the installed CSS loader treats all CSS as global.
  */
 :root {
@@ -23,7 +25,7 @@
   --accent:#0e1015; --accent-foreground:#edeff5; --border:rgb(237 239 245 / .14); --input:rgb(237 239 245 / .26); --ring:#edeff5;
   --comparison:#9c86f2; --panel:#000; --studio:#000; --media:#000; --destructive:#ff8f8f;
   /* The look's own tokens. */
-  --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2;
+  --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2; --mock:#ffd236;
   --soft:#a9b0be; --faint:#4a5060; --line:rgb(237 239 245 / .14); --line-strong:rgb(237 239 245 / .36);
   --radius:0px;
   --ghost-gutter:48px;
@@ -88,14 +90,23 @@
 /* ---- Pieces of the look, used by name ---- */
 /* A mono capitals label: "COACH'S CALL". */
 .ghost-label { font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:400; line-height:1.4; letter-spacing:.2em; text-transform:uppercase; color:var(--muted-foreground); }
-/* A bracketed read-out: [ PREDICTED ]. Tone classes follow the colour rule. */
+/*
+ * A bracketed read-out: [ PREDICTED ]. Drawn by `Tag` and `HonestyTag` (blocks.tsx). Its colour is owned here,
+ * so a text-* utility can't recolour it: pick a tone, which follows the colour rule. No tone = soft grey.
+ */
 .ghost-tag { display:inline-block; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:500; line-height:1.3; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap; color:var(--soft); }
 .ghost-tag::before { content:"[\00a0"; opacity:.55; }
 .ghost-tag::after { content:"\00a0]"; opacity:.55; }
-.ghost-tag.is-you { color:var(--you); }
-.ghost-tag.is-ghost { color:var(--ghost); }
-.ghost-tag.is-reference { color:var(--reference); }
-.ghost-tag.is-plain { color:var(--foreground); }
+.ghost-tag[data-tone=you] { color:var(--you); }
+.ghost-tag[data-tone=ghost] { color:var(--ghost); }
+.ghost-tag[data-tone=reference] { color:var(--reference); }
+.ghost-tag[data-tone=mock] { color:var(--mock); }
+.ghost-tag[data-tone=plain] { color:var(--foreground); }
+.ghost-tag[data-tone=muted] { color:var(--muted-foreground); }
+.ghost-tag[data-tone=error] { color:var(--destructive); }
+/* A long label (a model's basis line) may break inside its brackets. */
+.ghost-tag[data-wrap] { white-space:normal; }
+.ghost-tag > svg { display:inline-block; width:12px; height:12px; margin:-2px 6px 0 0; vertical-align:middle; }
 /* A big thin numeral or headline. */
 .ghost-display { font-family:var(--ghost-body),system-ui,sans-serif; font-weight:200; letter-spacing:-.035em; line-height:1.02; }
 /* The coach's own words. */
@@ -160,4 +171,50 @@
   .ghost-step, .ghost-step + .ghost-step { padding:22px 0 26px; border-left:0; }
   .ghost-step + .ghost-step { border-top:1px solid var(--line); }
 }
+/*
+ * ---- Building blocks (components/ghost/blocks.tsx, DESIGN.md) ----
+ * In Tailwind's components layer, so a utility on the same element (w-full, px-4, min-h-14) still applies.
+ */
+@layer components {
+  /* A disclosure's summary: a quiet mono label, 44 px to tap, "+" while closed and "−" while open, lit while open. */
+  .ghost-summary { display:flex; align-items:center; gap:12px; width:fit-content; max-width:100%; min-height:44px; cursor:pointer; list-style:none; user-select:none; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:400; line-height:1.4; letter-spacing:.2em; text-transform:uppercase; color:var(--muted-foreground); transition:color .15s ease; }
+  .ghost-summary::-webkit-details-marker { display:none; }
+  .ghost-summary:hover, details[open] > .ghost-summary { color:var(--foreground); }
+  /* The marker. A summary laid out as a row of its own (a tool call) puts a span.ghost-mark where the marker goes. */
+  .ghost-summary::before, .ghost-mark::before { content:"+"; flex:none; display:inline-block; width:10px; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:13px; font-weight:400; line-height:1; letter-spacing:0; text-align:center; }
+  details[open] > .ghost-summary::before, details[open] > summary .ghost-mark::before { content:"\2212"; }
+
+  /*
+   * A square segmented control. Cells are native radios (label > input.sr-only + span.ghost-segment) or buttons
+   * with aria-pressed. Neighbours share a hairline; the chosen cell has a white border and white text.
+   */
+  .ghost-segments { display:flex; max-width:100%; }
+  .ghost-segments[data-orientation=vertical] { flex-direction:column; }
+  .ghost-segments > label { position:relative; display:flex; }
+  .ghost-segments > * + * { margin-left:-1px; }
+  .ghost-segments[data-orientation=vertical] > * + * { margin-left:0; margin-top:-1px; }
+  .ghost-segment { position:relative; display:flex; align-items:center; justify-content:center; gap:12px; min-width:58px; min-height:44px; padding:0 16px; border:1px solid var(--line-strong); background:transparent; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:11px; font-weight:400; line-height:1.2; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap; color:var(--muted-foreground); cursor:pointer; user-select:none; transition:color .15s ease, border-color .15s ease; }
+  button.ghost-segment:enabled:hover, :enabled + .ghost-segment:hover { color:var(--foreground); }
+  .ghost-segment[aria-pressed=true], :checked + .ghost-segment { z-index:1; border-color:var(--foreground); color:var(--foreground); }
+  .ghost-segment:focus-visible, :focus-visible + .ghost-segment { z-index:2; outline:1px solid var(--ring); outline-offset:3px; }
+  .ghost-segment:disabled, :disabled + .ghost-segment { cursor:not-allowed; opacity:.38; }
+
+  /* Ruled rows: a hairline over each row and under the last. For a stack of rows, not a grid of loose cells. */
+  .ghost-rows > * { border-top:1px solid var(--line); }
+  .ghost-rows > :last-child { border-bottom:1px solid var(--line); }
+
+  /* A count as square pips: lit (a right answer), hollow (a miss), dim (not run yet). Display only. */
+  .ghost-pips { display:flex; flex-wrap:wrap; gap:3px; }
+  .ghost-pip { flex:none; width:9px; height:9px; border:1px solid var(--line-strong); opacity:.6; }
+  .ghost-pip[data-state=lit] { border-color:var(--foreground); background:var(--foreground); opacity:1; }
+  .ghost-pip[data-state=hollow] { border-color:rgb(237 239 245 / .7); opacity:1; }
+
+  /* A native select: square, hairline, mono, 44 px tall, as wide as its column unless a utility says otherwise. */
+  .ghost-field { display:block; width:100%; min-width:0; height:44px; padding:0 12px; border:1px solid var(--line-strong); background:transparent; color:var(--foreground); font-family:var(--ghost-mono),ui-monospace,monospace; font-size:12.5px; letter-spacing:.02em; text-transform:none; }
+  .ghost-field:disabled { cursor:not-allowed; opacity:.6; }
+
+  /* A MOCK note: amber, dashed, so it can't be missed or read as a measurement. */
+  .ghost-mock-note { padding:12px 16px; border:1px dashed color-mix(in srgb, var(--mock) 40%, transparent); color:var(--soft); font-size:13px; line-height:1.625; text-wrap:pretty; }
+}
+
 @media (prefers-reduced-motion:reduce) { .ghost-theme *, .ghost-theme *::before, .ghost-theme *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

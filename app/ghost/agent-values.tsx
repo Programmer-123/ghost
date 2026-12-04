@@ -1,41 +1,28 @@
 "use client";
 
 // How the coach agent's numbers and cue look, shared by the coach panel, the watch-both panel and the
-// evidence pages: MEASURED numbers orange, PREDICTED cyan, MOCK amber, ASSUMED plain, each a mono
-// read-out with its bracketed label ([ PREDICTED ], a Badge). The cue is the coach's own words: the
+// evidence pages: MEASURED numbers orange, PREDICTED cyan, anything else white, each a mono read-out with its
+// honesty label beside it (`HonestyTag`, components/ghost/blocks.tsx). The cue is the coach's own words: the
 // serif italic face, cyan because it is the fix.
 
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { formatQuantity, type Quantity } from "./agent-events";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import { look } from "./look";
 
-const LABEL_STYLE: Record<string, { color?: string; className: string }> = {
-  MEASURED: { color: YOU_COLOUR, className: "" },
-  PREDICTED: { color: GHOST_COLOUR, className: "" },
-  MOCK: { className: "text-amber-300" },
-  ASSUMED: { className: "text-(--soft)" },
-};
-
-export function LabelTag({ label }: { label: string }) {
-  const style = LABEL_STYLE[label] ?? LABEL_STYLE.ASSUMED;
-  return (
-    <Badge variant="outline" className={style.className} style={style.color ? { color: style.color } : undefined}>
-      {label}
-    </Badge>
-  );
-}
+/** A number's own colour: orange when MEASURED, cyan when PREDICTED. Its label carries MOCK and ASSUMED. */
+const NUMBER_COLOUR: Record<string, string> = { MEASURED: YOU_COLOUR, PREDICTED: GHOST_COLOUR };
 
 export function Value({ value }: { value: Quantity | null }) {
   if (!value) return <span className="text-muted-foreground">not measured</span>;
-  const style = LABEL_STYLE[value.label];
+  const colour = NUMBER_COLOUR[value.label];
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <span className={cn(look.value, "text-foreground")} style={style?.color ? { color: style.color } : undefined}>
+      <span className={cn(look.value, "text-foreground")} style={colour ? { color: colour } : undefined}>
         {formatQuantity(value)}
       </span>
-      <LabelTag label={value.label} />
+      <HonestyTag label={value.label} />
     </span>
   );
 }

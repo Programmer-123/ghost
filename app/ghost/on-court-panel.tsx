@@ -12,11 +12,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HonestyTag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { useSharedPrediction } from "./coach-prediction";
 import { describeWall, FrontWall, FrontWallKey, FrontWallTable, showsHalo } from "./front-wall";
 import { look } from "./look";
-import { fieldClass, HonestyTag, mockNoteClass } from "./on-court-tag";
 import { ThreeClockStrip } from "./three-clock-strip";
 import { useAsync } from "./use-async";
 import { mockClocks, parseClocks, parseWall, STANDARD_COURT, type ThreeClocks, type WallData } from "./wall-clocks";
@@ -127,7 +127,7 @@ export function OnCourtPanel() {
       </header>
 
       {wall?.mock && (
-        <p className={cn(mockNoteClass, "flex flex-wrap items-baseline gap-x-3 gap-y-1")}>
+        <p className="ghost-mock-note flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <HonestyTag label="MOCK" />
           <span className="min-w-0 flex-1 basis-64">
             These hits are made up (the MOCK table the coach is built on), so every wall point here is MOCK. A real session replaces
@@ -145,7 +145,7 @@ export function OnCourtPanel() {
               value={hit ?? ""}
               onChange={(e) => setChosen(e.target.value)}
               disabled={hits.length === 0}
-              className={cn(fieldClass, "sm:w-[22rem]")}
+              className="ghost-field sm:w-[22rem]"
             >
               {hits.length === 0 && <option value="">{wallState.status === "ready" ? "No hits listed" : "Loading hits…"}</option>}
               {blocks.map(([block, list]) => (
@@ -286,7 +286,7 @@ function ClocksBody({ hit, load, loading, wallReady }: { hit: string | null; loa
     <ThreeClockStrip
       data={example}
       notice={
-        <p className={cn(mockNoteClass, "flex flex-wrap items-baseline gap-x-3 gap-y-1")}>
+        <p className="ghost-mock-note flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <HonestyTag label="MOCK EXAMPLE" />
           <span className="min-w-0 flex-1 basis-64">
             Made-up numbers, shown only so the strip&apos;s layout can be seen. Not a measurement. Why: {why.replace(/\.$/, "")}.

@@ -4,9 +4,10 @@
 // worded from it. Long wording (the full target, the rule, how it will be measured) sits behind a disclosure.
 
 import type { ReactNode } from "react";
+import { Rows } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, MockChip, NotYet, PathTag, Prose, Raw, Rows, StatusChip, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, MockChip, NotYet, PathTag, Prose, Raw, StatusChip, WrittenBy } from "./bits";
 import { figureText, plainFigures, type CardSpec, type FigureSpec, type SubSpec } from "./cards";
 import { bullet, stripMock, type ClaimDoc, type Entry, type Slot } from "./results";
 

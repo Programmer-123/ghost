@@ -5,9 +5,10 @@
 // numbers it returned. Nothing here computes a number. Data shape: model-card.ts. Server component; no state.
 
 import type { ReactNode } from "react";
+import { HonestyTag, Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Prose, Raw, Rows, ScriptLink, SectionHead, StatusChip, Tag, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, ScriptLink, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { when } from "./claim-card";
 import {
   cardBlocks,
@@ -344,7 +345,7 @@ function Written({ card, mock, linked }: { card: ModelCard; mock: boolean; linke
           <div className="flex flex-col gap-1.5 border-t pt-4 text-sm leading-relaxed">
             <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <span className="text-muted-foreground">The hits:</span>
-              <LabelTag label={label} />
+              <HonestyTag label={label} />
               {card.player && <code className="font-mono text-[13px] text-foreground">{card.player}</code>}
               {card.sessions.length > 0 && (
                 <span>

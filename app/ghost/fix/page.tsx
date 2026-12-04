@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
 import { FixPageFromUrl } from "./fix-page";
@@ -35,18 +36,8 @@ export default function FixPage() {
           <p className="max-w-3xl text-[15px] leading-relaxed text-pretty text-(--soft)">
             Click the ball where it meets the front wall, check the ball is on the strings at contact, press Enter.
           </p>
-          <details className="group w-fit max-w-3xl">
-            <summary
-              className={cn(
-                look.label,
-                "inline-flex min-h-11 cursor-pointer list-none items-center gap-2.5 text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden",
-              )}
-            >
-              <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
-                ▸
-              </span>
-              Where each fix goes
-            </summary>
+          <details className="w-fit max-w-3xl">
+            <summary className="ghost-summary">Where each fix goes</summary>
             <p className="border-l border-(--line) pb-1 pl-4 text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
               Each fix is saved to the session&apos;s fixes.jsonl and marked hand-clicked when the table is rebuilt.
             </p>
@@ -55,7 +46,7 @@ export default function FixPage() {
         <Suspense
           fallback={
             <p role="status" className="ghost-hud relative border px-5 py-9 sm:px-10">
-              <span className="ghost-tag">Loading…</span>
+              <Tag>Loading…</Tag>
             </p>
           }
         >
