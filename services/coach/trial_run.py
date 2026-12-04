@@ -831,14 +831,18 @@ def preflight(paths: TrialPaths, session: str, *, offline: bool) -> list[str]:
             check_blind_table(table, baseline)
         except BlindTrialError as exc:
             problems.append(str(exc))
-    try:  # the RULES height slope locked on Sunday (coach/height_lock.py); no lock at all is fine
+    # A height-slope lock file (coach/height_lock.py). No lock changes a prediction since 3 Dec 2026 and nothing
+    # writes one, so there should be none, and none is fine. The coach still stops on one it can't read, or one
+    # that names the trial's own session (tools.ToolContext), so a stray file is named here before the trial.
+    clear_it = "No lock is used any more (docs/showcase/CLAIMS.md, C2): move or delete the file"
+    try:
         lock = load_height_lock(player, paths.baselines_dir)
     except HeightLockError as exc:
-        problems.append(f"the height-slope lock can't be used: {exc}")
+        problems.append(f"a leftover height-slope lock file stops the coach: {exc}. {clear_it}")
     else:
         if lock is not None and session in lock.sessions:
-            problems.append(f"the height-slope lock was fitted on {session} itself: it must come from the data days "
-                            "only, never trial data")
+            problems.append(f"a leftover height-slope lock file names {session} itself, and the coach stops a blind "
+                            f"trial on that. {clear_it}")
     if "trial" not in session.lower():
         problems.append(f"the session name {session!r} should hold 'trial' (for example 2026-12-09-trial), so "
                         "every tool treats it as blind")

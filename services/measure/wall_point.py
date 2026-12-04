@@ -76,7 +76,7 @@ doesn't turn), turn more than MAX_GAP_FRAMES frames from the wall sound (pass 1 
 further away), two ball-like tracks, found point off the front wall, found point too uncertain, frames
 unreadable. A found point gets src_wall_point
 "auto", the speed is solved again with it (measure.build.ball_numbers, as for a clicked point, with wall_unc_m),
-and flags says "launch angles not measured yet".
+and so are the launch angles (measure/launch.py), which flags says "use the taped hitting spot".
 
 Order with hand fixes: measure.build applies fixes.jsonl first (measure/fixes.py), then this. A hit with a hand
 wall click in force (src_wall_point "hand", or a click that couldn't be mapped or maps off the wall) is never
@@ -771,7 +771,6 @@ def add_wall_points(rows: list[dict[str, Any]], session: Any, take: Any, frames:
             continue
         row.update(wall_x_m=f.wall_x_m, wall_y_m=f.wall_y_m, wall_unc_m=f.wall_unc_m, miss_m=f.miss_m,
                    src_wall_point=AUTO)
-        row["_reasons"].append("launch angles not measured yet")
         _solve_speed(row, f, geo, frames, sound)
         rep["found"] += 1
     rep["why_failed"] = dict(why_failed)
@@ -779,12 +778,14 @@ def add_wall_points(rows: list[dict[str, Any]], session: Any, take: Any, frames:
 
 
 def _solve_speed(row: dict[str, Any], f: Found, geo: Any, frames: Any, sound: dict[str, Any] | None) -> None:
-    """The speed again with the found wall point (as fixes.apply_one does for a click). The times keep their
-    heard meaning: ball_numbers takes t_contact_s and t_wall_s as they are in the row."""
+    """The speed again with the found wall point, and the launch angles (as fixes.apply_one does for a click).
+    The times keep their heard meaning: ball_numbers takes t_contact_s and t_wall_s as they are in the row."""
     from measure.build import ball_numbers
     from measure.fixes import BALL_COLUMNS, BALL_REASONS, _drop, _finite
+    from measure.launch import LAUNCH_COLUMNS, LAUNCH_REASONS, NO_LAUNCH_TIME
 
     if not (_finite(row.get("t_contact_s")) and _finite(row.get("t_wall_s"))):
+        row["_reasons"].append(NO_LAUNCH_TIME)
         return
     hits = (sound or {}).get("hits") or []
     tw = float(row["t_wall_s"])
@@ -794,9 +795,9 @@ def _solve_speed(row: dict[str, Any], f: Found, geo: Any, frames: Any, sound: di
     c_unc = half if row.get("src_contact") == HAND else float((sound_hit or {}).get("t_racket_unc_ms") or 0.0) / 1000.0
     w_unc = half if row.get("src_wall_time") == HAND else float((sound_hit or {}).get("t_wall_unc_ms") or 0.0) / 1000.0
     reasons = row["_reasons"]
-    for col in BALL_COLUMNS:
+    for col in BALL_COLUMNS + LAUNCH_COLUMNS:
         row[col] = None
-    _drop(reasons, *BALL_REASONS, "no ball speed")
+    _drop(reasons, *BALL_REASONS, "no ball speed", *LAUNCH_REASONS)
     ball, why = ball_numbers(geo, float(row["t_contact_s"]), c_unc, tw, w_unc, wall_xyz=f.point, wall_unc_m=f.wall_unc_m)
     row.update(ball)
     reasons += why

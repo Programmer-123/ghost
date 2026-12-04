@@ -1,5 +1,9 @@
 # Shared shell and upload contract
 
+> 3 December 2026: the look described here (charcoal, mint pills, rounded cards) was replaced by
+> "Afterimage", see `components/ghost/DESIGN.md`. The shell's structure and the upload behaviour
+> below still hold; the colours, radii and fonts no longer do.
+
 The user enters through Home, Demo or Try your swing and keeps the same GHOST
 identity through the existing replay. One root shell owns navigation, footer and
 local fonts; route components retain all interaction state and main landmarks.

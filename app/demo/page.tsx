@@ -1,5 +1,23 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { GhostDemoFromUrl } from "@/app/ghost/ghost-demo";
-export const metadata: Metadata = { title: "Demo — GHOST" };
-export default function DemoPage() { return <main className="site-demo"><header className="site-page-heading"><p className="site-eyebrow">The Ghost demo</p><h1>Explore a sample swing.</h1><p>See the coach’s call, watch your ghost make the fix, and explore the PREDICTED ball paths.</p></header><Suspense fallback={<p role="status">Loading swings…</p>}><GhostDemoFromUrl /></Suspense></main>; }
+
+export const metadata: Metadata = { title: "Demo · GHOST" };
+
+export default function DemoPage() {
+  return (
+    <main className="site-demo">
+      {/* The site header names the product and the steps head the page, so the 3D view fits the first screen. */}
+      <h1 className="sr-only">The Ghost demo: the coach&apos;s call, your ghost making the fix, and the PREDICTED ball paths</h1>
+      <Suspense
+        fallback={
+          <p role="status" className="ghost-label border p-6">
+            Loading swings…
+          </p>
+        }
+      >
+        <GhostDemoFromUrl />
+      </Suspense>
+    </main>
+  );
+}

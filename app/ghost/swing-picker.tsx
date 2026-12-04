@@ -37,7 +37,7 @@ export function SwingPicker({
         <div>
           <Button
             size="lg"
-            className="h-12 rounded-full px-6 text-base sm:h-14 sm:px-8 sm:text-[17px]"
+            className="min-h-[52px] w-full px-[26px] text-[11.5px] tracking-[0.22em] sm:w-auto"
             onClick={() => onPick(demo.key)}
           >
             <Play data-icon="inline-start" />
@@ -55,7 +55,7 @@ export function SwingPicker({
           tone="error"
           role="alert"
           actions={
-            <Button variant="outline" className={look.pill} onClick={catalogue.onRetry}>
+            <Button variant="outline" onClick={catalogue.onRetry}>
               <RotateCcw data-icon="inline-start" />
               Try again
             </Button>
@@ -66,45 +66,42 @@ export function SwingPicker({
       )}
       {catalogue.status === "ready" && entries.length === 0 && <StateCard tone="empty">No swings yet.</StateCard>}
       {entries.length > 0 && (
-        <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {entries.map((entry) => {
             const picked = entry.key === selectedKey;
             return (
-              <li key={entry.key}>
+              <li key={entry.key} className="flex">
                 <button
                   type="button"
                   onClick={() => onPick(entry.key)}
                   aria-current={picked ? "true" : undefined}
                   className={cn(
-                    look.card,
-                    "group flex h-full w-full items-start gap-3 p-5 text-left transition-colors hover:border-primary/50",
-                    picked && "border-primary bg-accent",
+                    "group flex w-full flex-col gap-4 border p-5 text-left transition-colors hover:border-(--line-strong) sm:p-6",
+                    picked && "border-foreground hover:border-foreground",
                   )}
                 >
-                  <span className="flex min-w-0 flex-1 flex-col gap-2">
-                    <span className="flex flex-wrap gap-1.5">
-                      <Badge variant={entry.origin === "api" ? "default" : "secondary"} className={cn(look.chip, "uppercase")}>
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="flex flex-wrap gap-x-3 gap-y-1">
+                      <Badge variant={entry.origin === "api" ? "default" : "secondary"}>
                         {entry.origin === "api" ? "Live" : "Saved sample"}
                       </Badge>
-                      {entry.isDefault && (
-                        <Badge variant="outline" className={cn(look.chip, "uppercase")}>
-                          Demo swing
-                        </Badge>
-                      )}
+                      {entry.isDefault && <Badge variant="default">Demo swing</Badge>}
                     </span>
+                    <ArrowUpRight
+                      aria-hidden
+                      className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                    />
+                  </span>
+                  <span className="flex flex-col gap-2">
                     <span className={cn(look.title, "text-balance")}>{entry.label}</span>
-                    <span className="text-sm leading-relaxed text-muted-foreground">
+                    <span className="text-[13px] leading-relaxed text-pretty text-muted-foreground">
                       {entry.origin === "api"
                         ? "The coach measures it live; ghosts are computed on request"
                         : "Coach's call and ghosts saved from the Python service"}
                     </span>
-                    <span className="font-mono text-xs break-all text-muted-foreground">{entry.id}</span>
                   </span>
-                  <span
-                    aria-hidden
-                    className="grid size-9 shrink-0 place-items-center rounded-full border text-muted-foreground transition-colors group-hover:border-primary group-hover:text-primary"
-                  >
-                    <ArrowUpRight className="size-4" />
+                  <span className={cn(look.value, "mt-auto border-t pt-3 text-[11.5px] break-all whitespace-normal text-muted-foreground")}>
+                    {entry.id}
                   </span>
                 </button>
               </li>
@@ -119,7 +116,7 @@ export function SwingPicker({
 
 function ApiStatus({ api, onRetry }: { api: ApiState; onRetry: () => void }) {
   const retry = (
-    <Button variant="outline" size="sm" className={look.pill} onClick={onRetry} disabled={api.status === "checking"}>
+    <Button variant="outline" size="sm" onClick={onRetry} disabled={api.status === "checking"}>
       <RotateCcw data-icon="inline-start" />
       Check again
     </Button>
@@ -128,14 +125,15 @@ function ApiStatus({ api, onRetry }: { api: ApiState; onRetry: () => void }) {
     <span
       aria-hidden
       className={cn(
-        "mt-1.5 size-2 shrink-0 rounded-full",
-        api.status === "online" ? "bg-primary" : "bg-muted-foreground",
+        "mt-[7px] size-1.5 shrink-0 rounded-full",
+        api.status === "online" ? "bg-foreground" : "bg-muted-foreground",
         api.status === "checking" && "motion-safe:animate-pulse",
       )}
     />
   );
   return (
-    <div className="flex flex-col gap-3 rounded-[20px] border border-dashed p-4 text-sm leading-relaxed text-muted-foreground sm:p-5">
+    <div className="flex flex-col gap-3 border-t pt-4 text-[13px] leading-relaxed text-muted-foreground">
+      <p className={cn(look.label, "text-foreground")}>Live swings</p>
       {api.status === "checking" && (
         <p role="status" className="flex gap-2.5">
           {dot}
@@ -144,27 +142,29 @@ function ApiStatus({ api, onRetry }: { api: ApiState; onRetry: () => void }) {
       )}
       {api.status === "offline" && (
         <>
-          <p role="status" className="flex gap-2.5">
-            {dot}
-            <span>The live Python service isn&apos;t running, so these are the saved samples.</span>
-          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+            <p role="status" className="flex gap-2.5">
+              {dot}
+              <span>The live Python service isn&apos;t running, so these are the saved samples.</span>
+            </p>
+            <div className="shrink-0">{retry}</div>
+          </div>
           {/* The shell command is for the team, not judges: folded away, word for word. */}
-          <details className="pl-[18px]">
-            <summary className="w-fit cursor-pointer rounded-sm text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <details className="pl-4">
+            <summary className={cn(look.label, "w-fit cursor-pointer py-3.5 text-muted-foreground hover:text-foreground")}>
               For developers
             </summary>
-            <div className="mt-2 flex flex-col gap-2">
+            <div className="flex flex-col gap-2 pb-1">
               <p>To add live swings, run this from the repo folder:</p>
-              <code className="w-fit max-w-full rounded-xl border bg-(--media) px-3 py-2 font-mono text-xs break-all text-foreground">
+              <code className="w-fit max-w-full border px-3 py-2 font-mono text-xs break-all text-foreground">
                 python -m uvicorn pipeline.server:app --app-dir services --port 8000
               </code>
             </div>
           </details>
-          <div>{retry}</div>
         </>
       )}
       {api.status === "online" && (
-        <>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <p role="status" className="flex gap-2.5">
             {dot}
             <span>
@@ -173,8 +173,8 @@ function ApiStatus({ api, onRetry }: { api: ApiState; onRetry: () => void }) {
                 : `${api.swings.length} live ${api.swings.length === 1 ? "swing" : "swings"} from the Python service.`}
             </span>
           </p>
-          <div>{retry}</div>
-        </>
+          <div className="shrink-0">{retry}</div>
+        </div>
       )}
     </div>
   );

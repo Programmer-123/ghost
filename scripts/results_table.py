@@ -2,9 +2,12 @@
 
 From the repo root (or anywhere: the paths are the repo's), with the Python environment active:
 
-    python scripts/results_table.py                     # print the table
-    python scripts/results_table.py --write README.md   # put it between the markers in README.md
-    python scripts/results_table.py --check README.md   # fail if the table there is missing or out of date
+    python scripts/results_table.py                # print the table
+    python scripts/results_table.py --write FILE   # put it between the markers in FILE
+    python scripts/results_table.py --check FILE   # fail if the table there is missing or out of date
+
+FILE is a submission text under docs/showcase/submission/. README.md is not one of them: scripts/readme.py writes
+the whole README, with its own claims table, from docs/showcase/README.template.md.
 
 The table has one row per claim, in the order of the "## C1 ..." headings in CLAIMS.md:
 
