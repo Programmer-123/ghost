@@ -46,7 +46,7 @@ shoulder, elbow and wrist, r_S = S - H:
 - Racket-head speed is a band, labelled PREDICTED (MOCK on a made-up swing), relative to the hips. The lower
   edge treats the racket as rigid along the forearm line, at the ASSUMED reach (wrist to the middle of the
   strings, 0.40 to 0.50 m) that gives least. The upper edge adds the fastest ASSUMED release of the wrist
-  (0 to 35 rad/s, about 0 to 2000 deg/s) times the reach.
+  (0 to 35 rad/s) times the reach.
 - Uncertainty: the joints are redrawn 200 times with ASSUMED noise of 5 mm on each axis and three times that
   (15 mm) along the camera's depth axis, and everything is worked out again. The spread is the sd printed beside
   each number.
@@ -59,7 +59,7 @@ shoulder, elbow and wrist, r_S = S - H:
   (model.evaluate.lobo and held_out_predictions), each hit predicted with its whole block held out. Scaling and
   the ridge penalty are chosen inside the training fold by the repo's own learner.
 - rho is |roll_rate_dps| at contact in rad/s. k_launch is metres of wall height per radian of launch angle,
-  from flying the repo's ball (coach.rules_fix.fly_to_front_wall) half a degree up and down at the session's
+  from flying the repo's ball (coach.rules_fix.fly_to_front_wall) a little above and below the session's
   median launch. The share of a forearm roll that reaches the launch angle is ASSUMED: 0.3 from
   coach/rules_fix.py ELEV_MODELS, varied by 50% either way (AIM_K_SPREAD), so s_t is reported as a range over
   0.15 to 0.45. s_t scales as 1 / share.
@@ -88,8 +88,9 @@ Commands, from `services/`:
     python -m mechanics.validate --synthetic --seed-set 1    # every check again on fresh seeds
     python -m mechanics.validate --real                      # the committed swings, and the court test
 
-Both seed sets print 13 PASS, 0 FAIL and 12 REPORT, exit 0, and took 106 s and 101 s on one thread. A PASS within
-10% of its bar is printed MARGINAL; none was. Every value is MOCK except M8, R1 and R2 (PREDICTED).
+Both seed sets print 13 PASS, 0 FAIL and 13 REPORT, exit 0, and took 103 s each on one thread. A PASS within
+10% of its bar is printed MARGINAL (for a share, within 10% of the bar or half the room left to 100%, whichever
+is nearer the bar); none was. Every value is MOCK except M8, R1 and R2 (PREDICTED).
 
 | Bar | What | Bar value | Set 0 (MOCK) | Set 1 (MOCK) | Result |
 |---|---|---|---|---|---|
@@ -101,7 +102,7 @@ Both seed sets print 13 PASS, 0 FAIL and 12 REPORT, exit 0, and took 106 s and 1
 | M6 | a mirrored left-hander's swing, 20 noisy swings (worst difference) | <= 1e-9 | 0.0e+00 | 0.0e+00 | PASS |
 | M7 | frames thinned to every 4th outside the contact window (worst) | <= 2 points | 2.0e-13 | 1.4e-13 | PASS |
 | M8 | the three committed real swings run end to end (PREDICTED) | REPORT | 3 of 3 | 3 of 3 | REPORT |
-| S1 | planted s_t 1, 2, 3 ms n = 190, 30% spread (median error) | <= 30% | 22, 12, 8% | 26, 10, 9% | PASS |
+| S1 | planted s_t 1, 2, 3 ms, n = 190, 30% spread (median error) | <= 30% | 22, 12, 8% | 26, 10, 9% | PASS |
 | S2 | false alarms with no law, 400 sessions each, two spreads of rho | 2% to 8% | 5.5%, 6.2% | 3.5%, 5.8% | PASS |
 | S3 | the power table drawn again from its seed | identical | identical | identical | PASS |
 | S4 | the worked example above against the code | <= 1e-9 | 1.4e-17 | 1.4e-17 | PASS |
@@ -116,6 +117,10 @@ weakest (26% on set 1, against a bar of 30%).
 
 **Reports with no bar** (set 0, then set 1, all MOCK):
 
+- A0, the nominal made-up swing's planted truth, the same in both sets: true peaks pelvis turn rate 508 deg/s at
+  -120 ms, thorax 802 deg/s at -98 ms, upper arm 1265 deg/s at -61 ms, forearm 1844 deg/s at -19 ms; hand speed
+  14.5 m/s at its peak and 9.5 m/s at contact; true shares at contact pelvis 1.9%, trunk 2.8%, rest 0.0%, upper
+  arm 24.4%, forearm 70.9%.
 - A1, one swing's noise on the nominal swing: sd of the shares pelvis 7.6 / 7.8, trunk 9.8 / 10.5, rest 3.5 /
   3.2, upper arm 5.2 / 5.1, forearm 4.5 / 4.2 points; hand speed 0.39 / 0.41 m/s.
 - A2, files thinned like a real hit file, with noise: order right 93.8% / 90.5%; thinning alone moves a peak by
@@ -208,10 +213,12 @@ compared), and exits 3.
    swing's pelvis and trunk shares carry an sd of 7.6 to 10.5 points (A1). The noise model is white and
    independent frame to frame; real pose noise is correlated in time and may be larger.
 5. **The simulator is simple and its swing was chosen.** Rigid segments, each angle a smooth step with a
-   bell-shaped rate. The nominal swing's peak rates were chosen from targets before any check ran (pelvis about
-   500, thorax about 800, upper arm about 1300, forearm about 1800 deg/s, hand about 10 m/s); 200 swings are drawn
-   around it. The bars pass on this simulator; a real body (a moving shoulder blade, a bending spine) puts motion
-   into "rest" (A4 shows a 3 cm slide changes the shares by up to 1.9 points).
+   bell-shaped rate. The nominal swing was chosen before any check ran, to look like a club drive (A0: peaks of
+   508, 802, 1265 and 1844 deg/s, a hand at 9.5 m/s at contact); 200 swings are drawn around it. In it the pelvis
+   and trunk give only 1.9% and 2.8% of the hand's speed at contact (their turns peak 100 ms and more before
+   contact), so M2's 3-point bar tests those two parts weakly. The bars pass on this simulator; a real body (a
+   moving shoulder blade, a bending spine) puts motion into "rest" (A4: a 3 cm slide changes the shares by up to
+   1.9 points).
 6. **M7 passes by construction.** The split at contact uses only frames within 18 ms of contact, all of which a
    thinned file keeps, so thinning cannot move it. Thinning does move the peak times (by up to 10.7 ms, A2).
 7. **Peak values read low** by 2.7% to 10.3% (A6) because the curves are smoothed before their peaks are read.
