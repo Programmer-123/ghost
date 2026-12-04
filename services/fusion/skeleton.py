@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from fusion.config import (BONES, CARRIED, L_ANKLE, L_EL, L_HIP, L_KNEE, L_SH, L_WR, N_LANDMARKS, R_ANKLE, R_EL,
+from fusion.config import (BONES, CARRIED, L_ANKLE, L_EL, L_HIP, L_KNEE, L_SH, L_WR, R_ANKLE, R_EL,
                           R_HIP, R_KNEE, R_SH, R_WR, SLOT, SOLVED)
 
 BONE_A = np.array([SLOT[a] for a, _ in BONES])

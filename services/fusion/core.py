@@ -78,12 +78,13 @@ class FusionResult:
 
     # ---- numbers with error bars ----------------------------------------------------------------------------
 
-    def read_off(self, t: float) -> dict[str, tuple[Any, float, str]]:
+    def read_off(self, t: float, rigid: bool = True) -> dict[str, tuple[Any, float, str]]:
         """The read-offs at time t (s, on the frames' clock), each as (value, standard deviation, unit).
 
         The standard deviation is the delta method's: the read-off's numerical Jacobian in the two frames around
         t and the bone lengths, times their covariance from the Laplace approximation, plus what the motion prior
-        leaves unknown between two frames."""
+        leaves unknown between two frames. rigid=False reads the joints as solved, without the last exact step
+        onto the bone lengths (for a check in a made-up world that has no bones)."""
         lay, sol = self._layout, self._solution
         k, dt, s = self._gap(t)
         st = sol.state
@@ -112,7 +113,7 @@ class FusionResult:
                     row += 1
                 h[(row - 2) // 2] = steps[name]
         Pt, Vt = _between(stack["pa"], stack["va"], stack["pb"], stack["vb"], dt, s)
-        values = readoff.scalars(skeleton.project(Pt, stack["L"]), Vt, hand)
+        values = readoff.scalars(skeleton.project(Pt, stack["L"]) if rigid else Pt, Vt, hand)
         if with_R:
             roll = readoff.roll_rate_dps(stack["Ra"], stack["Rb"], dt, hand)
             values = np.concatenate([values, roll[:, None]], axis=1)
@@ -173,6 +174,14 @@ class FusionResult:
         cov = self._solution.system.covariance(np.zeros((0, len(places))), Gs, lay.nb)
         return np.sqrt(np.clip(np.diag(cov), 0.0, None))
 
+    def block(self, name: str) -> np.ndarray:
+        """The solved values of one block of unknowns, as a copy: "p", "v", "L", the gyro's "R", "Rm" and "bg", or
+        a block that a source of your own declared (a sensor's bias, say)."""
+        state = self._solution.state
+        if name not in state:
+            raise FusionError(f"{name!r} is not a block of this swing's unknowns ({sorted(state)})")
+        return state[name].copy()
+
     # ---- output for the web stage ---------------------------------------------------------------------------
 
     def to_swing_json(self, base_swing: dict[str, Any]) -> dict[str, Any]:
@@ -192,7 +201,9 @@ class FusionResult:
             raw = self._raw[k][solved] if self._raw is not None else None
             for key in ("racketTip", "racketThroat"):
                 point = frame.get(key)
-                if raw is None or not isinstance(point, list) or len(point) != 3 or not np.isfinite(raw[[el, wr]]).all():
+                if raw is None or not isinstance(point, list) or len(point) != 3:
+                    continue
+                if not np.isfinite(raw[[el, wr]]).all():
                     continue
                 turn = skeleton.smallest_turn(_unit(raw[wr] - raw[el]), _unit(J[solved][wr] - J[solved][el]))
                 moved = J[solved][wr] + turn @ (np.asarray(point, dtype=float) - raw[wr])
@@ -293,7 +304,8 @@ def fuse(times: np.ndarray, joints: np.ndarray, visibility: np.ndarray | None = 
         gyro = GyroSource(watch, hand, config)
         built.append(gyro)
     built += list(sources)
-    specs = [BlockSpec("p", P0.reshape(-1, 3), per_frame=N_SOLVED), BlockSpec("v", V0.reshape(-1, 3), per_frame=N_SOLVED)]
+    specs = [BlockSpec("p", P0.reshape(-1, 3), per_frame=N_SOLVED),
+             BlockSpec("v", V0.reshape(-1, 3), per_frame=N_SOLVED)]
     start: State = {s.name: s.init for s in specs}
     for source in built:
         for spec in source.blocks(times, start):

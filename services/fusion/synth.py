@@ -83,7 +83,8 @@ class Motion:
     shank: tuple[float, float]
     heading: float  # rad, the whole stance turned about the vertical
     time_scale: float  # every curve is stretched by this, to set the peak wrist speed
-    curves: dict[str, tuple[float, tuple[tuple[float, float, float], ...]]]  # name -> (start, ((size, centre, width), ..))
+    # name -> (start, ((size, centre, width), ..))
+    curves: dict[str, tuple[float, tuple[tuple[float, float, float], ...]]]
     feet: np.ndarray  # (2, 3) left and right ankle on the floor, in the stance frame, relative to the first hip centre
     extras: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # (21, 3) offsets of the other landmarks
 

@@ -120,13 +120,17 @@ class FusionConfig:
     sd_floor: float = 0.002  # m, the smallest noise the estimate may claim
     huber_k: float = 2.5  # the Huber loss turns linear beyond this many sd
     visibility_gain: float = 2.0  # a joint at visibility v has its sd multiplied by 1 + gain * (1 - v)
-    depth_bias: bool = False  # a slowly varying depth error per joint (first-order Markov)
-    depth_bias_sd: float | None = None  # m; None = estimated from the swing
+    depth_bias: bool = True  # try a slowly wandering depth error per joint (first-order Markov) and keep it
+    #                          when the swing's own data prefer it (fusion/noise.py); False = white noise only
+    depth_bias_sd: float | None = None  # m, its long-run size; None = estimated from the swing
     depth_bias_tau_s: float | None = None  # s, its correlation time; None = estimated from the swing
 
     # The motion prior: white noise on acceleration, strength q (m^2 / s^3) per joint group.
     q: dict[str, float] | None = None  # {"arm": .., "trunk": .., "leg": ..}; None = estimated from the swing
     q_bounds: tuple[float, float] = (1e-2, 1e5)
+    q_per: str = "group"  # "group": one q per joint group (the design); "joint": one per joint
+    q_frames: str = "dense"  # the frames the scales are fitted on: "dense" = the stretch the swing file keeps
+    #                          at the full frame rate, where the swing happens; "all" = every frame
 
     # The bones.
     bone_sd: float = 0.002  # m
@@ -142,13 +146,11 @@ class FusionConfig:
     rate_prior_dps: float = 3000.0  # a weak prior on the forearm's turn rate: keeps a clipped stretch well posed
     estimate_offset: bool = False  # also solve the watch-to-video clock offset (prior sd = watch.sync_unc_s)
     offset_prior_floor_s: float = 0.0005
-    offset_margin_s: float = 0.02  # with the offset solved, gaps this close to the gyro's first or last sample are left out
+    offset_margin_s: float = 0.02  # with the offset solved, gaps this near the gyro's first or last sample are left out
 
     # The solver.
     max_iterations: int = 40
-    cost_tol: float = 1e-7  # stop when the cost falls by less than this share ...
-    step_tol: float = 1e-5  # ... and no unknown moves by more than this (m, m/s scaled by 0.01, rad)
-    max_gap_fill_s: float = 0.25  # a joint missing for longer than this still gets a state, held by the prior
+    cost_tol: float = 1e-7  # stop when the next step would lower the cost by less than this share of it
 
     extra: dict[str, float] = field(default_factory=dict)  # room for a new source's own settings
 

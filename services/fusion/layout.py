@@ -16,7 +16,7 @@ end, in a border the solver treats on its own (fusion/linalg.py).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -191,14 +191,4 @@ class FactorSource:
         raise NotImplementedError
 
 
-@dataclass
-class Diagnostics:
-    """What the solver reports about one solve."""
-
-    cost: float = float("nan")
-    iterations: int = 0
-    converged: bool = False
-    extra: dict[str, Any] = field(default_factory=dict)
-
-
-__all__ = ["BlockSpec", "Diagnostics", "Factor", "FactorSource", "Layout", "State"]
+__all__ = ["BlockSpec", "Factor", "FactorSource", "Layout", "State"]

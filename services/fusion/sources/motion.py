@@ -75,12 +75,10 @@ class MotionSource(FactorSource):
             return np.concatenate([c1 * rp - c2 * rv, c3 * rv], axis=1)
 
         eye = np.eye(3)
-        zero = np.zeros((len(e1), 3, 3))
 
         def block(top: np.ndarray, bottom: np.ndarray) -> np.ndarray:
             return np.concatenate([top[:, :, None] * eye, bottom[:, :, None] * eye], axis=1)
 
         J = (block(-c1, 0 * c1), block(-c1 * dt + c2, -c3), block(c1, 0 * c1), block(-c2, c3))
-        del zero
         return [Factor("motion", ("p", "v", "p", "v"), (e1, e1, e2, e2), residual=residual,
                        jacobian=lambda p1, v1, p2, v2: J, sd=1.0, linear=True)]

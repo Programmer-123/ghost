@@ -6,14 +6,16 @@ minimises
 
     cost(x) = sum over factors and residuals of rho(|e|)
 
-by repeatedly solving (J^T w J + damping) step = -J^T w e, where w is 1 or, past the Huber point, huber / |e|.
-Rotations move on their manifold (R <- R Exp(step)). The matrix is banded with a small dense border
-(fusion/linalg.py), so one step on a 110-frame swing costs a few hundredths of a second.
+by repeatedly solving H step = -J^T w e. The first step uses the safe matrix H = J^T w J, where w is 1 or, past
+the Huber point, huber / |e|: it can only overestimate the curvature. Later steps use the cost's true second
+derivative (Newton's method): past the Huber point a residual keeps weight huber / |e| across its own direction
+and none along it, and a factor that gives its own `curvature` (the bone factor, whose residual bends) adds
+it. A step that does not lower the cost is shortened along its own line, and damping (Levenberg-Marquardt) is
+the last resort. Rotations move on their manifold (R <- R Exp(step)). The matrix is banded with a small dense
+border (fusion/linalg.py), so one step on a 110-frame swing costs a few hundredths of a second.
 
 At the answer the same matrix H is the inverse covariance of the Laplace approximation, and is kept factorised
-in the Solution so that read-offs can ask for the covariance of a few numbers without inverting it. For that
-last matrix the Huber loss's true curvature is used: past the Huber point a residual keeps weight huber / |e|
-across its own direction and none along it.
+in the Solution so that read-offs can ask for the covariance of a few numbers without inverting it.
 """
 
 from __future__ import annotations

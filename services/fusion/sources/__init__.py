@@ -10,6 +10,8 @@
 A new sensor is one more class like these; the solver (fusion/solver.py) is never edited.
 """
 
+from __future__ import annotations
+
 from fusion.sources.bones import BoneSource
 from fusion.sources.camera import CameraSource
 from fusion.sources.gyro import GyroSource

@@ -40,7 +40,11 @@ class CameraSource(FactorSource):
     def blocks(self, times: np.ndarray, start: State) -> list[BlockSpec]:
         if self.depth_bias_sd <= 0.0:
             return []
-        return [BlockSpec("db", np.zeros((len(times) * N_SOLVED, 1)), per_frame=N_SOLVED)]
+        # Start the wandering error where it explains the depth the starting joints leave over (within 3 of its
+        # own sd), so that the solver does not begin with every joint looking like an outlier in depth.
+        gap = self.z[..., 2] - start["p"].reshape(len(times), N_SOLVED, 3)[..., 2]
+        gap = np.clip(np.nan_to_num(gap), -3.0 * self.depth_bias_sd, 3.0 * self.depth_bias_sd)
+        return [BlockSpec("db", gap.reshape(-1, 1), per_frame=N_SOLVED)]
 
     def factors(self, layout: Layout) -> list[Factor]:
         K = layout.K

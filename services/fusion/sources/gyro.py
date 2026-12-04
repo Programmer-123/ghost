@@ -122,36 +122,38 @@ def gaps(times: np.ndarray, watch: WatchWindow, config: FusionConfig, offset_s: 
                     saturated_s=float(np.sum(dt[saturated])))
 
 
-def start_rotations(times: np.ndarray, u: np.ndarray, watch: WatchWindow, nominal: np.ndarray, usable: np.ndarray
+def start_rotations(times: np.ndarray, u: np.ndarray, watch: WatchWindow, nominal: np.ndarray
                     ) -> tuple[np.ndarray, np.ndarray]:
     """Starting values (forearm rotations (K, 3, 3), mounting (3, 3)) from the integrated gyro.
 
-    The gyro gives each frame's rotation relative to the first frame of its stretch (a stretch ends where the
-    gyro is saturated or missing). Each stretch is then turned as a whole so that the forearm's long axis, as
-    the watch carries it round, follows u, the line from elbow to wrist (K, 3). The long axis in the watch's
-    own coordinates is found at the same time, and gives the mounting its starting value."""
+    Over the frames the gyro covers, it gives each frame's rotation relative to the first. Saturated samples
+    are integrated too, as they are: clipped readings turn a little too slowly, but they keep the start on the
+    right side of a full turn, which the solver could not find again by itself. The whole run is then turned so
+    that the forearm's long axis, as the watch carries it round, follows u, the line from elbow to wrist
+    (K, 3). The long axis in the watch's own coordinates is found at the same time and gives the mounting its
+    starting value. Frames the gyro does not reach follow u by the smallest turn from their neighbour."""
     K = len(times)
     a, b = times[:-1], times[1:]
-    ok = usable & (a >= watch.t[0]) & (b <= watch.t[-1])
-    turn = np.broadcast_to(np.eye(3), (K - 1, 3, 3)).copy()
-    if np.any(ok):
-        turn[ok] = preintegrate(a[ok], b[ok], watch.t, watch.gyro, np.zeros(3)).dR
-    stretch = np.concatenate([[0], np.cumsum(~ok)])
+    covered = np.flatnonzero((a >= watch.t[0]) & (b <= watch.t[-1]))
+    first, last = (int(covered[0]), int(covered[-1]) + 1) if len(covered) else (0, 0)
     rel = np.broadcast_to(np.eye(3), (K, 3, 3)).copy()
-    for k in range(K - 1):
-        rel[k + 1] = rel[k] @ turn[k] if ok[k] else np.eye(3)
+    if len(covered):
+        turn = preintegrate(a[covered], b[covered], watch.t, watch.gyro, np.zeros(3)).dR
+        for i, k in enumerate(covered):
+            rel[k + 1] = rel[k] @ turn[i]
+    run = slice(first, last + 1)
     axis = nominal.T @ E1  # the forearm's long axis in the watch's coordinates
-    world = np.broadcast_to(np.eye(3), (K, 3, 3)).copy()
+    world = np.eye(3)
     for _ in range(12):
-        carried = rel @ axis
-        for s in np.unique(stretch):
-            sel = stretch == s
-            world[sel] = so3.align_vectors(carried[sel], u[sel])
-        back = np.einsum("kji,kj->i", world @ rel, u)  # sum of (A W)^T u
+        world = so3.align_vectors(rel[run] @ axis, u[run])
+        back = np.einsum("kji,kj->i", world @ rel[run], u[run])  # sum of (world rel)^T u
         axis = back / np.linalg.norm(back)
     mounting = nominal @ smallest_turn(axis, nominal.T @ E1)
     R = world @ rel @ mounting.T
-    R = smallest_turn(R[:, :, 0], u) @ R  # put e1 exactly on the joints' line
+    for k in range(last + 1, K):
+        R[k] = smallest_turn(R[k - 1, :, 0], u[k]) @ R[k - 1]
+    for k in range(first - 1, -1, -1):
+        R[k] = smallest_turn(R[k + 1, :, 0], u[k]) @ R[k + 1]
     return so3.project(R), mounting
 
 
@@ -177,7 +179,7 @@ class GyroSource(FactorSource):
         p = start["p"].reshape(K, N_SOLVED, 3)
         d = p[:, wr] - p[:, el]
         u = d / np.linalg.norm(d, axis=1, keepdims=True)
-        R, mounting = start_rotations(times, u, self.watch, self.nominal, self.gaps.usable)
+        R, mounting = start_rotations(times, u, self.watch, self.nominal)
         out = [BlockSpec("R", R, kind="so3", per_frame=1), BlockSpec("Rm", mounting[None], kind="so3"),
                BlockSpec("bg", np.zeros((1, 3)))]
         if self.config.estimate_offset:
