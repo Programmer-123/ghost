@@ -24,7 +24,8 @@ def test_tape_is_never_advised_on_counted_hits_and_only_as_2cm_squares_on_a_sepa
     text = "\n".join(observe.decision_text(d))
     assert "NO TAPE ON COUNTED HITS" in text and "separate, non-counted block" in text
     assert "three 2 cm squares" in text and "never bands" in text
-    assert "only ever checked on footage without tape" in text
+    assert "only ever checked on footage without tape" in text and "could cause" in text
+    assert "look like a second ball" not in text
     for gone in ("PUT TAPE ON", "1 px or better", "1 cm", "Better still", "wrap each piece"):
         assert gone not in text, gone
     assert chr(0x2014) not in text  # no em-dashes

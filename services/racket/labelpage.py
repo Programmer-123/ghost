@@ -15,9 +15,10 @@ ends with "Done, thank you".
 Frames are cut from the session's phone clips (data/raw/sessions/<session>/phone/) as you go and never saved.
 The crop is centred on the racket wrist that the measuring code found at contact (its overlays). --score runs
 the tape detector on every clicked frame (and, with --detector PATH, any other detector's points in the same
-jsonl format) and prints how far it lands from your clicks, plus your own click repeatability. The tape's colour
-is --colour R,G,B (0 to 255) when given, else learned from the pixels you clicked on the tape points, else the
-documented default pure green 51,255,64; the output says which.
+jsonl format) and prints how far it lands from your clicks, plus your own click repeatability (a lower bound, with
+a 95% interval). The tape's colour is --colour R,G,B (0 to 255) when given, else learned for each hit from the
+pixels you clicked on the other hits' tape points (never its own), else the documented default pure green
+51,255,64; the output says which.
 """
 
 from __future__ import annotations
@@ -290,12 +291,27 @@ def score(records: list[dict], detections: dict[str, dict[int, dict[str, list | 
            "points": {k: {"clicked": v["clicked"], "cant_see": v["cant_see"], "found_within_px": NEAR_PX,
                           "found": v["detected"], "median_dist_px": float(np.median(v["dist"])) if v["dist"] else None}
                       for k, v in per.items()},
-           "repeat_pairs": len(rep), "repeat_median_px": float(np.median(rep)) if rep else None,
-           # two clicks that each carry noise s differ by s * sqrt(2); the median of a 2D distance is 1.18 s * sqrt(2)
-           "click_sd_px": float(np.median(rep) / (1.1774 * np.sqrt(2.0))) if rep else None}
+           "repeat_pairs": len(rep), "repeat_median_px": float(np.median(rep)) if rep else None}
+    out.update(click_sd(rep))
     out["break_even_bare_px"] = BREAK_EVEN_PX
     out["tape_buys_little"] = None if out["click_sd_px"] is None else bool(out["click_sd_px"] <= BREAK_EVEN_PX)
     return out
+
+
+def click_sd(gaps: list[float]) -> dict:
+    """One click's sd (per axis) from the distances between repeated clicks, with a 95% interval.
+
+    Each axis of a click carries noise s, so a repeat pair's difference has 2 s^2 per axis and the sum of n squared
+    distances over 2 s^2 is chi-square with 2n degrees of freedom. A lower bound on the click error: repeats see
+    only its random part, not a habit of clicking beside the point."""
+    if not gaps:
+        return {"click_sd_px": None, "click_sd_interval_px": None, "click_sd_is_lower_bound": True}
+    from scipy.stats import chi2
+
+    n, ss = len(gaps), float(np.sum(np.square(gaps)))
+    lo, hi = (float(np.sqrt(ss / (2.0 * chi2.ppf(q, 2 * n)))) for q in (0.975, 0.025))
+    return {"click_sd_px": float(np.sqrt(ss / (4.0 * n))), "click_sd_interval_px": [lo, hi],
+            "click_sd_is_lower_bound": True}
 
 
 def parse_colour(text: str) -> np.ndarray:
@@ -314,12 +330,11 @@ def rgb255(rgb: np.ndarray) -> str:
     return ",".join(str(int(round(255.0 * float(c)))) for c in rgb)
 
 
-def learn_colour(records: list[dict], source, radius: int = 2) -> tuple[np.ndarray | None, int]:
-    """The tape's colour from the clicks: at each clicked tape point, the most vivid pixel (largest max minus min of
-    red, green, blue) within `radius` px of the click, then the median of those over every click. (None, 0) when
-    no tape point was clicked."""
+def colour_samples(records: list[dict], source, radius: int = 2) -> dict[str, list[np.ndarray]]:
+    """hit_id -> at each clicked tape point of that hit, the most vivid pixel (largest max minus min of red, green,
+    blue) within `radius` px of the click."""
     tasks = {t.key: t for t in make_tasks(source.hits)}
-    samples = []
+    out: dict[str, list[np.ndarray]] = {}
     for hit, frames in latest_clicks(records).items():
         for off, pts in frames.items():
             task = tasks.get(f"{hit}@{off}")
@@ -334,29 +349,48 @@ def learn_colour(records: list[dict], source, radius: int = 2) -> tuple[np.ndarr
                 if x1 <= x0 or y1 <= y0:
                     continue
                 patch = image[y0:y1, x0:x1, :3].reshape(-1, 3)
-                samples.append(patch[int(np.argmax(patch.max(axis=1) - patch.min(axis=1)))])
-    if not samples:
-        return None, 0
-    return np.median(np.array(samples), axis=0), len(samples)
+                out.setdefault(hit, []).append(patch[int(np.argmax(patch.max(axis=1) - patch.min(axis=1)))])
+    return out
 
 
-def choose_colour(colour: np.ndarray | None, records: list[dict], source) -> tuple[np.ndarray, str]:
-    """The tape colour for --score and where it came from: --colour when given, else learned from the clicked
-    tape points, else the documented default pure green (render.TAPE_RGB)."""
+def choose_colours(colour: np.ndarray | None, records: list[dict], source) -> tuple[np.ndarray, dict, str]:
+    """The tape colour for --score: (the fallback colour, a colour per hit, where they came from).
+
+    --colour when given. Else each hit gets the median colour of the clicked tape points of the OTHER hits, so no
+    hit is scored with a colour learned from its own clicks. A hit with no other hit's tape clicks, or no clicks
+    at all, falls back to the documented default pure green (render.TAPE_RGB)."""
+    default = render.TAPE_RGB.copy()
     if colour is not None:
-        return np.asarray(colour, float), f"{rgb255(colour)}, from --colour"
-    learned, n = learn_colour(records, source)
-    if learned is not None:
-        how = f"{rgb255(learned)}, learned from {n} clicked tape points ({tape.LABEL})"
-        if float(learned.max() - learned.min()) < MIN_CHROMA:
-            how += "; it does not look like bright tape, so these frames may have none"
-        return learned, how
-    return render.TAPE_RGB.copy(), (f"{rgb255(render.TAPE_RGB)}, the documented default pure green (ASSUMED): no "
-                                    "--colour was given and no tape point was clicked")
+        c = np.asarray(colour, float)
+        return c, {}, f"{rgb255(c)}, from --colour"
+    samples = colour_samples(records, source)
+    hits = list(latest_clicks(records))
+    per_hit = {}
+    for hit in hits:
+        others = [x for h, xs in samples.items() if h != hit for x in xs]
+        if others:
+            per_hit[hit] = np.median(np.array(others), axis=0)
+    if not per_hit:
+        why = ("no tape point was clicked" if not samples else
+               "only one hit has tape clicks, and a hit is never scored with a colour learned from its own clicks")
+        return default, {}, (f"{rgb255(default)}, the documented default pure green (ASSUMED): no --colour was given "
+                             f"and {why}")
+    every = np.median(np.array([x for xs in samples.values() for x in xs]), axis=0)
+    how = (f"learned for each hit from the other hits' clicked tape points, leaving that hit out ("
+           f"{sum(len(xs) for xs in samples.values())} points over {len(samples)} hits, {rgb255(every)} all together; "
+           f"{tape.LABEL})")
+    left = [h for h in hits if h not in per_hit]
+    if left:
+        how += f"; {len(left)} hit(s) with no other hit's tape clicks use the default pure green {rgb255(default)}"
+    if float(every.max() - every.min()) < MIN_CHROMA:
+        how += "; it does not look like bright tape, so these frames may have none"
+    return default, per_hit, how
 
 
-def tape_detections(records: list[dict], source, colour: np.ndarray = render.TAPE_RGB) -> dict:
-    """Run the tape detector on each clicked frame, predicting each marker at its click (search 25 px)."""
+def tape_detections(records: list[dict], source, colour: np.ndarray = render.TAPE_RGB,
+                    per_hit: dict[str, np.ndarray] | None = None) -> dict:
+    """Run the tape detector on each clicked frame, predicting each marker at its click (search 25 px), with the
+    hit's own colour from `per_hit` where it has one, else `colour`."""
     out: dict[str, dict[int, dict]] = {}
     tasks = {t.key: t for t in make_tasks(source.hits)}
     for hit, frames in latest_clicks(records).items():
@@ -366,7 +400,7 @@ def tape_detections(records: list[dict], source, colour: np.ndarray = render.TAP
             if task is None or not names:
                 continue
             image = source.image(task)
-            xy, _, seen = tape.detect(image, colour, np.array([pts[n] for n in names]))
+            xy, _, seen = tape.detect(image, (per_hit or {}).get(hit, colour), np.array([pts[n] for n in names]))
             out.setdefault(hit, {})[off] = {n: (xy[i].tolist() if seen[i] else None) for i, n in enumerate(names)}
     return out
 
@@ -612,12 +646,13 @@ def main(argv: list[str] | None = None) -> int:
         if a.detector:
             dets = read_detections(a.detector)
         else:
-            rgb, how = choose_colour(colour, records, source)
+            rgb, per_hit, how = choose_colours(colour, records, source)
             print(f"Tape colour: {how}.")
-            dets = tape_detections(records, source, rgb)
+            dets = tape_detections(records, source, rgb, per_hit)
         result = score(records, dets)
         if not a.detector:
-            result["tape_colour_rgb255"], result["tape_colour_source"] = rgb255(rgb), how
+            result["tape_colour_source"], result["tape_colour_rgb255_fallback"] = how, rgb255(rgb)
+            result["tape_colour_rgb255_by_hit"] = {h: rgb255(c) for h, c in per_hit.items()}
         io.write_json(io.OUT_DIR / f"label_score_{a.session}.json", result)
         print(f"Label: {result['label']}. Report only.")
         print(f"Detector against your clicks ({'file ' + str(a.detector) if a.detector else 'tape detector'}):")
@@ -626,12 +661,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {name:<11s} clicked {r['clicked']:>3d}, can't see {r['cant_see']:>3d}, found within "
                   f"{NEAR_PX:g} px {r['found']:>3d}, median distance {med}")
         if result["click_sd_px"] is not None:
+            lo, hi = result["click_sd_interval_px"]
             print(f"Your click repeatability: {result['repeat_pairs']} repeated points, median "
-                  f"{result['repeat_median_px']:.1f}"
-                  f" px apart, so one click is good to about {result['click_sd_px']:.1f} px.")
+                  f"{result['repeat_median_px']:.1f} px apart, so one click is good to about "
+                  f"{result['click_sd_px']:.1f} px (95% interval {lo:.1f} to {hi:.1f} px). This is a lower bound: "
+                  "repeats see only the random part of a click, not a habit of clicking beside the point.")
             side = "at or below" if result["tape_buys_little"] else "above"
+            verdict = ("tape may buy little, but the true click error can be larger" if result["tape_buys_little"]
+                       else "tape would help")
             print(f"On frames without tape, that is {side} the break-even of about {BREAK_EVEN_PX:g} px (PREDICTED "
-                  f"from MOCK swings): {'tape buys little' if result['tape_buys_little'] else 'tape would help'}.")
+                  f"from MOCK swings): {verdict}.")
+            if lo <= BREAK_EVEN_PX <= hi:
+                print(f"The interval straddles {BREAK_EVEN_PX:g} px, so this is not settled: click more repeats.")
         return 0
     lab = Labeller(a.session, source, path, a.hits)
     server = serve(lab, a.port)

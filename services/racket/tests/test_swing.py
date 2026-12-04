@@ -46,11 +46,25 @@ def test_r4_clipping_is_flagged_and_the_stated_sd_grows(session):
     assert sd_clip > sd_clear
 
 
-@pytest.mark.xfail(reason="R3 FAILS in simulation: with the plan's camera spot the back camera sees the face about "
-                          "27 deg off its normal at contact, so the camera alone is already near 1 deg (see the doc)",
-                   strict=False)
-def test_r3_hand_over_halves_the_camera_only_error(session):
+@pytest.fixture(scope="module")
+def camera_only(session):
+    ses, _ = session
+    return swing.estimate_session([s.data for s in ses.swings], ses.model, swing.Config(use_gyro=False))
+
+
+def test_the_watch_does_not_make_face_open_worse(session, camera_only):
+    """A stable true check, not R3 itself. R3 (the watch halves the camera-only error) FAILS and lives only in
+    validate --synthetic, like R5b and R6; a 4-swing version of it passes or fails by chance."""
     ses, res = session
-    cam = swing.estimate_session([s.data for s in ses.swings], ses.model, swing.Config(use_gyro=False))
-    a, b = validate.face_stats(cam, ses), validate.face_stats(res, ses)
-    assert b["median_abs_open_deg"] <= 0.5 * a["median_abs_open_deg"]
+    a, b = validate.face_stats(camera_only, ses), validate.face_stats(res, ses)
+    assert b["median_abs_open_deg"] <= a["median_abs_open_deg"]
+    for cam, wat in zip(camera_only.readoffs, res.readoffs):
+        assert wat.face_sd[0] <= cam.face_sd[0]  # more information never states a larger sd
+
+
+def test_r3_and_r5_rows_print_the_convergence_flags(session, camera_only):
+    ses, res = session
+    runs = validate.Runs(A=ses, B=ses, res={"A_cam": camera_only, "A_watch": res})
+    r3, r5 = validate.check_r3(runs)[0], validate.check_r5(runs)[0]
+    assert "converged: camera" in r3.value and "joint solve: camera" in r3.value
+    assert "joint solve converged" in r5.value and "sd of z" in validate.check_r3(runs)[2].value

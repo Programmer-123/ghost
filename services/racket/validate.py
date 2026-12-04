@@ -155,17 +155,21 @@ def check_r3(runs: Runs) -> list[Check]:
     cam, wat = face_stats(runs.res["A_cam"], runs.A), face_stats(runs.res["A_watch"], runs.A)
     clipped = [s.truth.clipped_ms for s in runs.A.swings]
     ratio = wat["median_abs_open_deg"] / max(cam["median_abs_open_deg"], 1e-9)
-    nums = {"camera": cam, "camera_watch": wat, "max_clipped_ms": float(max(clipped))}
+    joint = {k: bool(runs.res[k].joint_converged) for k in ("A_cam", "A_watch")}
+    nums = {"camera": cam, "camera_watch": wat, "max_clipped_ms": float(max(clipped)), "joint_converged": joint}
+    flags = (f"converged: camera {cam['converged']}, watch {wat['converged']}; joint solve: camera "
+             f"{joint['A_cam']}, watch {joint['A_watch']}")
     return [
         Check("R3", "hand-over: median |face_open error| at contact, back camera + watch over back camera alone",
               f"{ratio:.2f} ({wat['median_abs_open_deg']:.2f} / {cam['median_abs_open_deg']:.2f} deg, "
-              f"{wat['n']} swings)", "at most 0.5", _status(ratio <= 0.5), nums),
+              f"{wat['n']} swings; {flags})", "at most 0.5", _status(ratio <= 0.5), nums),
         Check("R3b", "back camera + watch: sd of z = error / stated sd, face_open",
               f"{wat['sd_z_open']:.2f} (face_side {wat['sd_z_side']:.2f})", "0.8 to 1.3",
               _status(0.8 <= wat["sd_z_open"] <= 1.3), nums),
-        Check("R3c", "errors (median |error|): camera alone; camera + watch",
+        Check("R3c", "errors (median |error|): camera alone; camera + watch; camera alone's sd of z",
               f"open {cam['median_abs_open_deg']:.2f} / {wat['median_abs_open_deg']:.2f} deg, side "
-              f"{cam['median_abs_side_deg']:.2f} / {wat['median_abs_side_deg']:.2f} deg", "REPORT", "REPORT", nums),
+              f"{cam['median_abs_side_deg']:.2f} / {wat['median_abs_side_deg']:.2f} deg; camera alone sd of z, "
+              f"face_open {cam['sd_z_open']:.2f}", "REPORT", "REPORT", nums),
     ]
 
 
@@ -209,10 +213,12 @@ def check_r5(runs: Runs) -> list[Check]:
     nums = {"hand_to_racket_err_deg": hand_err, "mount_err_deg": m_err, "grip_err_deg": g_err, "n": n,
             "mount_sd_deg": float(np.degrees(
         np.sqrt(np.trace(res.cov_consts[3:5, 3:5])))), "grip_sd_deg": float(np.degrees(
-            np.sqrt(np.trace(res.cov_consts[0:3, 0:3])))), "joint_converged": res.joint_converged}
+            np.sqrt(np.trace(res.cov_consts[0:3, 0:3])))), "joint_converged": res.joint_converged,
+            "converged": res.converged}
+    flags = f"converged {bool(res.converged)}, joint solve converged {bool(res.joint_converged)}"
     return [
-        Check("R5", f"session constants from {n} swings: mounting rotation error", f"{m_err:.2f} deg", "at most 5 deg",
-              _status(m_err <= 5.0), nums),
+        Check("R5", f"session constants from {n} swings: mounting rotation error", f"{m_err:.2f} deg ({flags})",
+              "at most 5 deg", _status(m_err <= 5.0), nums),
         Check("R5b", f"session constants from {n} swings: grip rotation error", f"{g_err:.2f} deg (stated sd "
               f"{nums['grip_sd_deg']:.1f} deg)", "at most 3 deg", _status(g_err <= 3.0), nums),
         Check("R5c", "hand-to-racket turn at contact, W(w) G, the part of the grip the face angle depends on",
@@ -283,16 +289,19 @@ def check_r7(n_hits: int = 60, seed: int = 31, est_sd_deg: float = 1.2, v_head_s
                         "incoming_ball": "default used, truth varies by 1 m/s per axis"}}
     k_worst = max(med_bias["k +30%"][0], med_bias["k -30%"][0])
     return [
-        Check("R7", "ball-implied face normal with the planted impact, 0.5 deg launch noise (median angle)",
+        Check("R7", "ball-implied face normal with the planted impact, 0.5 deg launch noise, using the true racket "
+              "velocity and incoming ball (median angle)",
               f"{np.median(ang):.2f} deg ({n_hits} hits)", "at most 1 deg", _status(float(np.median(ang)) <= 1.0),
               nums),
         Check("R7b", "bias of the ball-implied face if k or e is 30% wrong (median |bias| open, side)",
               "; ".join(f"{k}: {v[0]:.2f}, {v[1]:.2f}" for k, v in med_bias.items()) + " deg", "REPORT", "REPORT",
               nums),
         Check("R7c", f"session calibration recovers a planted {PLANTED_ZERO_DEG:g} deg zero, blocks held out (worst "
-              "block)", f"{worst:.2f} deg off ({len(rec)} blocks, {n_hits} hits)", "at most 1 deg",
+              "block); the estimator's angles are simulated estimator noise at its stated sd, not a solve",
+              f"{worst:.2f} deg off ({len(rec)} blocks, {n_hits} hits)", "at most 1 deg",
               _status(worst <= 1.0), nums),
-        Check("R7d", "held-out rms error of face_open: calibrated estimator vs calibrated plain forearm_roll_deg",
+        Check("R7d", "held-out rms error of face_open: calibrated estimator vs calibrated plain forearm_roll_deg; the "
+              "estimator's angles are simulated estimator noise at its stated sd, not a solve",
               f"{nums['heldout_rms_estimator_deg']:.2f} vs {nums['heldout_rms_roll_deg']:.2f} deg (k off 30% would "
               f"add a shared {k_worst:.1f} deg)", "REPORT", "REPORT", nums),
     ]
@@ -558,9 +567,13 @@ def run_real(session: str, label_dir: Path = io.LABEL_DIR, input_dir: Path = io.
 
 # ---- command line -----------------------------------------------------------------------------------------------
 
-def render_table(checks: list[Check], title: str) -> str:
-    lines = [title, "Every number is MOCK (simulated swings, ASSUMED noise) unless its label says otherwise. "
-             "Report only.", ""]
+SYNTHETIC_NOTE = "Every number is MOCK (simulated swings, ASSUMED noise) unless its label says otherwise. Report only."
+REAL_NOTE = ("Numbers come from your clicks on real frames and the session's gyro; the gyro carry is PREDICTED; each "
+             "check's label says which. Report only.")
+
+
+def render_table(checks: list[Check], title: str, note: str = SYNTHETIC_NOTE) -> str:
+    lines = [title, note, ""]
     lines += [c.line() for c in checks]
     n_fail = sum(c.status == "FAIL" for c in checks)
     lines += ["", f"{sum(c.status == 'PASS' for c in checks)} PASS, {n_fail} FAIL, "
@@ -586,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("--real needs --session NAME")
         checks = run_real(args.session)
         title = f"racket.validate --real --session {args.session}"
-    print(render_table(checks, title))
+    print(render_table(checks, title, SYNTHETIC_NOTE if args.synthetic else REAL_NOTE))
     print(f"({time.perf_counter() - t0:.0f} s on this machine)")
     if args.json:
         io.write_json(args.json, {"title": title, "report_only": True, "label": LABEL if args.synthetic else

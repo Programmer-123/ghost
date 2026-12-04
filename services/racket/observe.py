@@ -238,7 +238,8 @@ def decision_text(d: dict) -> list[str]:
     cw, cam, a = d["camera_watch"], d["camera"], d["assumed"]
     lines = [f"Saturday tape decision: NO TAPE ON COUNTED HITS (label: {d['label']}).",
              "  Why: the counted wall-point finder (measure/wall_point.py) was only ever checked on footage without "
-             "tape. A review on MOCK frames found that bright bands round the frame can look like a second ball to it."]
+             "tape. A review on MOCK frames found that bright bands round the frame make ball-sized candidates for "
+             "it, which could cause a wrong wall point or a clip marked incomplete."]
     if d["advice"] != "no tape":
         lines += [
             "  Optional: tape only on a separate, non-counted block at the end of the day, after the last counted "
