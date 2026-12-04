@@ -254,6 +254,9 @@ def _honest(role: str, bench: Bench) -> Scripted:
     if role == "block_proxy_noisy":
         return scripted("hip line direction", "direction of the line between the hips as the camera sees it",
                         "how square the hips are changes the ball", Spec(((1.0, ("yaw",)),)), role, "null")
+    if role == "drift_proxy":           # stress only: a noise channel that sags inside a block when drift is on
+        return scripted("head height at contact", "height of the nose at the moment of contact",
+                        "a dropping head costs ball speed", Spec(((1.0, ("face", 0, 0)),)), role, "null")
     if role == "block_proxy_constant":
         return scripted("watch strap tilt", "mean sideways acceleration over the watch window",
                         "how the watch sits tells the swing type", Spec(((1.0, ("strap",)),)), role, "null")

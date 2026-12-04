@@ -41,6 +41,7 @@ LAG_MEAN_DEG, LAG_SD_DEG, LAG_READ_SD_DEG = 25.0, 6.0, 1.2
 SWEET_GAIN, SWEET_READ_SD = 0.25, 0.05
 FACE_JOINTS, FACE_FRAMES = 11, 5            # joints 0..10, frames contact-5 .. contact+5
 GYRO_NOISE_FIRST, GYRO_NOISES = 10, 20
+SAG_M = 0.04                                # stress only: how far the head sinks over a block when drift is on
 OUTCOME = "speed_launch_mps"
 
 
@@ -216,7 +217,7 @@ def channel(day: Day, key: tuple) -> np.ndarray:
         joint, df = int(key[1]), int(key[2])
         value = 0.62 + 0.01 * joint + 0.01 * _noise(lat, 2, joint * (2 * FACE_FRAMES + 1) + df + FACE_FRAMES)
         if joint == 0 and df == 0:      # the posture channel sags with the block's clock when drift is on
-            value = value - 0.02 * (lat["config"].drift_mps != 0.0) * lat["position"]
+            value = value - SAG_M * (lat["config"].drift_mps != 0.0) * lat["position"]
         return value
     if kind == "gyro":
         return 0.3 * _noise(lat, 3, int(key[1])) + nan_watch

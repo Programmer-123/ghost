@@ -57,8 +57,8 @@ def run_mock(out: Path, budget: int, seed: int) -> dict[str, Any]:
     """Stage 1 on a made-up day with scripted proposers, every instrument through the real sandbox."""
     from discovery import proposers, study
 
-    rng_roles = list(proposers.MIX)[:max(budget, 1)] if budget < len(proposers.MIX) else list(proposers.MIX)
-    registry, _, result = study.stage_one(seed, out, roles=rng_roles, sandbox=True, durable=True,
+    roles = list(proposers.MIX)[:min(max(budget, 1), len(proposers.MIX))]
+    registry, _, result = study.stage_one(seed, out, roles=roles, sandbox=True, durable=True,
                                           drift_check=True, name="registry.jsonl")
     return {"label": "MOCK", "report_only": True, "session": registry.params["discovery_session"],
             "seed": seed, "proposals": result.rows, "registry": str(registry.path), "last_hash": registry.head}
