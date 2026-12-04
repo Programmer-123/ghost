@@ -4,6 +4,9 @@ Report only. Every number below is MOCK (simulated swings) or PREDICTED (a model
 noise levels and racket sizes. No real clip has racket points yet, so nothing here is validated on real data and
 nothing here may be shown as MEASURED.
 
+In short: `python -m racket.validate --synthetic` gives 16 PASS, **3 FAIL (R3, R5b, R6)** and 11 REPORT (section 4).
+The Saturday advice is **no tape on counted hits** (section 2).
+
 ## 1. What it is
 
 Two things decide where the ball goes and Ghost measures neither: the angle of the racket face at contact and
@@ -12,18 +15,27 @@ watch on the racket wrist, an optional second camera and the measured ball. It s
 (services/racket/, imported by nothing in the coach, the trials or the model), and its outputs carry
 `"report_only": true`.
 
-## 2. The Saturday decision: tape on the racket
+## 2. The Saturday decision: no tape on counted hits
 
-**Do it: put tape on the racket before Saturday's session.** (PREDICTED from MOCK swings with ASSUMED pixel noise.)
+**No tape on any counted hit.** The counted wall-point finder (services/measure/wall_point.py, a dark-blob ball
+finder in Saturday's counted path) was only ever checked on footage without tape. A review's probe on MOCK frames
+found that 1 cm bands wrapped round the frame, as bright as the wall or brighter, split the hoop into arcs that the
+finder took for ball-sized blobs: "two ball-like tracks" or a wrong wall point. Small squares added no candidates
+there, but nothing on the counted footage is worth that risk.
 
-- **What:** three 1 cm squares of bright green (or fluorescent) tape on the racket **frame**, never on the strings.
+**Optional: a separate, non-counted tape block.** If you want racket points, tape the racket only for about 12
+hits at the very end of the day, after the last counted clip, under their own session name (for example
+`2026-12-05-racket`). (PREDICTED from MOCK swings with ASSUMED pixel noise.)
+
+- **What:** three **2 cm squares** of bright green (or fluorescent) tape on the racket **frame**, never on the
+  strings and **never bands** wrapped round the frame. A 1 cm square is only about 2.8 px across at the plan's
+  5.06 m from the phone; a 2 cm square is about 5.5 px.
 - **Where:** (1) the very top of the hoop (the tip, on the bumper guard); (2) and (3) one on each side of the hoop
-  at its widest point. If you are willing, wrap each piece right round the frame as a 1 cm band, so it shows from
-  the back, the front and edge-on through the downswing.
-- **Cost (computed, ASSUMED tape 0.25 kg/m2 and a 165 kg cm2 racket):** three squares weigh 0.075 g and add
-  0.17 kg cm2 of swing weight (0.10%); three wrapped bands weigh 0.45 g and add 1.03 kg cm2 (0.63%).
-- **What it buys** (`python -m racket.observe`, sd at contact, error propagation on 30 MOCK swings, tape blob 1 px
-  against an ASSUMED 3 px on a bare frame):
+  at its widest point.
+- **Cost (computed, ASSUMED tape 0.25 kg/m2 and a 165 kg cm2 racket):** three 2 cm squares weigh 0.30 g and add
+  0.69 kg cm2 of swing weight (0.42%). (Three 1 cm squares: 0.075 g, 0.10%.)
+- **What it buys on that block** (`python -m racket.observe`, sd at contact, error propagation on 30 MOCK swings,
+  tape blob 1 px against an ASSUMED 3 px on a bare frame):
 
 | sensors | face_open sd, no tape | face_open sd, tape | face_side sd, no tape / tape | contact point sd (worse axis), no tape / tape |
 |---|---|---|---|---|
@@ -32,15 +44,28 @@ watch on the racket wrist, an optional second camera and the measured ball. It s
 | back + second camera | 2.39 deg | 1.05 deg | 1.31 / 1.21 deg | 6.1 / 5.3 mm |
 | everything | 1.42 deg | 0.86 deg | 1.34 / 1.24 deg | 6.0 / 5.3 mm |
 
-  With the phone and watch you would have on Saturday, tape cuts the face_open doubt from about 2.0 to 1.2 degrees
-  (0.58 of it) and the contact point's from about 7 to 5 mm. The detector found 98.5% of rendered 3 px squares
-  with 0 to 12 px of blur and a same-colour distractor (bar R9, MOCK frames).
-- **The weak point:** the gain rests on the ASSUMED 3 px for clicking a bare, blurred frame. A 1 cm square is only
-  about 2.8 px across at the plan's 5.06 m from the phone.
-- **What on court would prove it wrong:** (a) `python -m racket.labelpage --session <name> --score` finds the
-  squares in under 95% of the clicked frames from 20 frames before contact to contact (too small, too blurred, or
-  hidden), or (b) the label page's repeated frames show your bare-frame clicks agree to 1 px or better, in which
-  case tape buys little and can come off.
+  With the phone and watch, tape cuts the face_open doubt from about 2.0 to 1.2 degrees (0.58 of it) and the
+  contact point's from about 7 to 5 mm. The detector found 98.5% of rendered 3 px pure-green squares with 0 to
+  12 px of blur and a same-colour distractor (bar R9, MOCK frames).
+- **The weak points:**
+  - The gain rests on the ASSUMED 3 px for clicking a bare, blurred frame. **Break-even is about 2 px**: the
+    review's re-run of observe's Table B (PREDICTED, MOCK) gave a face_open sd ratio, tape over no tape, of 0.585
+    at 3 px, 0.775 at 2 px and 0.94 at 1.5 px (no gain).
+  - It also rests on other ASSUMED settings in sim.py: a blob's centre is lost along its blur streak by 0.15 of
+    the streak for tape and 0.29 for a bare frame; a fixed 10% chance that any point is unseen in a frame; and 3
+    tape points against 6 bare-frame points.
+  - The detector looks for one colour. The review's probe (MOCK frames with a phone-codec stand-in, 4:2:0 and
+    JPEG quality 70, and a duller tape colour than pure green) found 1 cm squares only 25.9% of the time and 2 cm
+    squares 94.1%, just under the 95% bar, with the detector still looking for pure green. So
+    `racket.labelpage --score` now takes `--colour R,G,B` (0 to 255), or else learns the tape's colour from the
+    pixels you clicked on the tape points; it falls back to the old pure green (51,255,64) only when neither
+    exists, and says which it used. Whether this closes the gap on codec frames is not checked yet.
+- **What on court would prove it wrong:** (a) on the taped block, `python -m racket.labelpage --session <block>
+  --score` finds the squares in under 95% of the clicked frames from 20 frames before contact to contact (too
+  small, too blurred, or hidden), or (b) on a counted session without tape, the label page's repeated frames show
+  your clicks agree to **about 2 px or better**, in which case tape buys little. `--score` prints that comparison.
+
+`racket.observe` prints this decision itself.
 
 ## 3. How it works
 
@@ -98,6 +123,9 @@ prediction is returned unseen.
 racket wrist from the measuring code's overlays, plus 2 frames shown twice to measure click repeatability. Points
 in a fixed order with a diagram; keys x (can't see it), u (undo), n (next frame); a comment box. Every click is
 appended and synced to `data/processed/frontier/racket/labels/<session>.jsonl` at once, so a reload loses nothing.
+`--score` runs the tape detector on the clicked frames with the colour from `--colour R,G,B`, else the colour
+learned from your clicks on the tape points (the most vivid pixel within 2 px of each click, median over clicks),
+else pure green 51,255,64; it prints which, and compares your click repeatability with the 2 px break-even.
 
 ## 4. The checks
 
@@ -142,14 +170,19 @@ Copied from `python -m racket.validate --synthetic` (one thread). All MOCK.
   the back camera sees the face about 27 degrees off its normal at contact, not flat-on, so the camera alone
   already reaches 1.01 degrees and the watch only takes it to 0.96. The spec's premise (flat-on at contact) holds
   for a camera straight behind the hitting spot, which was not simulated here. The watch does help face_side
-  (1.09 to 0.74 degrees) and keeps the stated sd honest (R3b). The test's small 4-swing version passes by chance
-  (marked xfail, not strict).
+  (1.09 to 0.74 degrees) and keeps the stated sd honest (R3b). The test suite has a small 4-swing version of R3.
+  It is marked xfail (not strict) because the bar fails at 30 swings; on its 4 swings it happens to pass, so pytest
+  reports it as XPASS. That XPASS is chance, not a pass: the 30-swing check in validate is the one that counts,
+  and it fails. The bar was not changed.
 - **R5b (grip).** A constant offset in the wrist's two angles trades almost freely against the grip's turn: only
   their product W(w) G sets the face, and that is right to 2.07 degrees (R5c). The grip alone is 7.38 degrees off
   while stating 2.5, so its stated sd is too small. The face read-off does not depend on the split.
 - **R6 (two cameras).** face_open is over-confident (sd of z 1.82) although the errors are small (0.62 degrees
   median). The second camera enters as rays with a 3 m doubt along the line of sight, not as triangulated points,
   and with no clock offset between the cameras. Not diagnosed further.
+
+No bar was loosened and no failing check was removed. R5b and R6 have no unit test of their own; they live only in
+`validate --synthetic`.
 
 ## 5. What each sensor can and cannot see
 
@@ -199,7 +232,10 @@ as a command yet; it needs V2's bridge first.
 2. **The simulator and the estimator share one model** (R = F W(w) G, rigid racket, the same impact model).
    The checks show the estimator inverts its own model with honest error bars, not that the model is right. A
    flexing racket, a strap that slips mid-block, a grip that changes between hits are not modelled.
-3. **The tape advice rests on the 3 px assumption** for a bare frame. The label page's repeated frames measure it.
+3. **The tape advice rests on the 3 px assumption** for a bare frame; break-even is about 2 px. The label page's
+   repeated frames measure it. It also rests on the ASSUMED blur shares (0.15 tape, 0.29 bare), a fixed 10% miss
+   rate and 3 tape points against 6 bare-frame points (section 2). Tape stays off counted hits whatever it buys:
+   the counted wall-point finder was only checked on footage without tape.
 4. **k is ASSUMED** (0.4 to 0.8). If it is 30% off, the ball-implied face_open carries a shared 2.3 to 3.4 degree
    bias (R7b) that no per-session calibration on the ball itself can remove.
 5. **R3, R5b and R6 fail** (see section 4).
@@ -212,8 +248,9 @@ as a command yet; it needs V2's bridge first.
 9. **The label page** is tested only on made-up frames (no video in this container). The crop is centred on the
    racket wrist at contact, so 20 frames earlier the racket may leave it ("can't see it" covers that). Frames are
    read by seeking with OpenCV, which can land a frame off on some .mov files; not checked here.
-10. **The tape detector** is tested on rendered squares on a plain dark background; real court light, the ball,
-    shirts and the red tin are untested.
+10. **The tape detector** is tested on rendered pure-green squares on a plain dark background; real court light,
+    the phone's video codec, a duller real tape colour, the ball, shirts and the red tin are untested. The colour
+    learned from clicks (or `--colour`) is tested only on made-up frames.
 
 ## 8. Later ground truth
 

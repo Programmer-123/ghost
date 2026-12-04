@@ -13,8 +13,9 @@ standard deviations it would state for face_open, face_side and the contact poin
 tape markers and for a bare frame. These are PREDICTED by error propagation on MOCK swings with ASSUMED
 noise levels. Whether the estimator reaches them is what racket.validate checks.
 
-The tape decision. From Table B and the tape's cost in swing weight: whether three squares of bright tape are
-worth putting on the racket before a session, where, and what would show the advice was wrong.
+The tape decision. Never tape on counted hits: the counted wall-point finder was only checked on footage
+without tape. From Table B and the tape's cost in swing weight: whether three 2 cm squares of bright tape are
+worth it on a separate, non-counted block, where they go, and what would show the advice was wrong.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ import numpy as np
 from racket import ball as ballmod
 from racket import contact, io, sim, swing
 from racket.camera import DEFAULT_FOCAL_PX, Camera
-from racket.model import TAPE_PLACES, RacketModel, face_angles, tape_cost
+from racket.labelpage import BREAK_EVEN_PX
+from racket.model import TAPE_KG_PER_M2, TAPE_PLACES, RacketModel, face_angles, tape_cost
 from racket.pose import Pose, refine, residual_jac, tilt_sensitivity, whiten
 
 SIX = ("butt", "grip_top", "throat", "hoop_left", "hoop_right", "tip")
@@ -36,6 +38,7 @@ N_CALIBRATION = 50  # hits behind a session's ball calibration when one block of
 SCENE_RANGE_M = float(np.linalg.norm(sim.PHONE_POSITION - sim.HITTING_SPOT))
 BARE_PX = 3.0  # ASSUMED click or detector noise on a bare, blurred frame; the label page's repeats measure it
 WORTH_IT = 0.8  # tape is advised when it cuts the face_open sd (back camera + watch) to below this share
+SQUARE_M = 0.02  # the advised square's side: 2 cm is about 5.5 px at the plan's 5.06 m (1 cm, about 2.8 px, is missed)
 
 
 def view_scene(angle_deg: float, azimuth_deg: float, range_m: float, focal_px: float = DEFAULT_FOCAL_PX,
@@ -202,8 +205,9 @@ def table_b(n_swings: int = 30, focal_px: float = DEFAULT_FOCAL_PX, tape_px: flo
 
 # ---- the tape decision ------------------------------------------------------------------------------------------
 
-def decision(rows: list[dict], cost_squares: dict, cost_wrapped: dict) -> dict:
-    """Should the player put three squares of tape on the racket? A plain answer from Table B and the cost."""
+def decision(rows: list[dict], cost_squares: dict, tape_px: float = 1.0) -> dict:
+    """No tape on counted hits. Whether three squares of tape are worth it on a separate, non-counted block:
+    a plain answer from Table B and the cost of the squares."""
     pick = {(r["sensors"][0], r["markers"].split(",")[0]): r for r in rows}
     out = {"label": "PREDICTED from MOCK swings with ASSUMED pixel noise; not MEASURED", "report_only": True}
     for key, sensors in (("camera", "1"), ("camera_watch", "2"), ("two_cameras", "4")):
@@ -215,37 +219,55 @@ def decision(rows: list[dict], cost_squares: dict, cost_wrapped: dict) -> dict:
     cw = out["camera_watch"]
     ratio = cw["open_tape"] / max(cw["open_none"], 1e-9)
     out["ratio_open_camera_watch"] = ratio
-    out["advice"] = "tape" if (ratio < WORTH_IT and cost_squares["swing_weight_added_pct"] < 1.0) else "no tape"
+    out["counted_hits"] = "no tape"
+    worth = ratio < WORTH_IT and cost_squares["swing_weight_added_pct"] < 1.0
+    out["advice"] = "tape on a separate non-counted block only" if worth else "no tape"
     out["places"] = list(TAPE_PLACES)
+    out["square_cm"] = 100.0 * SQUARE_M
     out["swing_weight_pct_squares"] = cost_squares["swing_weight_added_pct"]
-    out["swing_weight_pct_wrapped"] = cost_wrapped["swing_weight_added_pct"]
-    out["mass_g_squares"], out["mass_g_wrapped"] = cost_squares["tape_mass_g"], cost_wrapped["tape_mass_g"]
+    out["mass_g_squares"] = cost_squares["tape_mass_g"]
+    out["racket_swing_weight_kg_cm2"] = cost_squares["racket_swing_weight_kg_cm2"]
+    cfg = sim.SimConfig()
+    out["assumed"] = {"label": "ASSUMED", "tape_px": tape_px, "bare_px": BARE_PX, "break_even_bare_px": BREAK_EVEN_PX,
+                      "blur_share_tape": cfg.blur_tape, "blur_share_bare": cfg.blur_bare, "miss_share": cfg.miss,
+                      "points_tape": len(TAPE_PLACES), "points_bare": len(SIX), "tape_kg_per_m2": TAPE_KG_PER_M2}
     return out
 
 
 def decision_text(d: dict) -> list[str]:
-    cw, cam = d["camera_watch"], d["camera"]
-    head = ("PUT TAPE ON" if d["advice"] == "tape" else "NO TAPE NEEDED") + f" (label: {d['label']})"
-    lines = [f"Saturday tape decision: {head}."]
-    if d["advice"] == "tape":
+    cw, cam, a = d["camera_watch"], d["camera"], d["assumed"]
+    lines = [f"Saturday tape decision: NO TAPE ON COUNTED HITS (label: {d['label']}).",
+             "  Why: the counted wall-point finder (measure/wall_point.py) was only ever checked on footage without "
+             "tape. A review on MOCK frames found that bright bands round the frame can look like a second ball to it."]
+    if d["advice"] != "no tape":
         lines += [
-            "  What: three 1 cm squares of bright green (or fluorescent) tape on the racket FRAME, not the strings:",
+            "  Optional: tape only on a separate, non-counted block at the end of the day, after the last counted "
+            "clip, under its own session name (for example 2026-12-05-racket).",
+            f"  What: three {d['square_cm']:g} cm squares of bright green (or fluorescent) tape on the racket FRAME, "
+            "never the strings, and never bands wrapped round the frame:",
             "    1. at the very top of the hoop (tip);  2. and 3. one on each side of the hoop at its widest point.",
-            "  Better still, wrap each piece right round the frame as a 1 cm band, so it shows from the back, the "
-            "front and edge-on.",
-            f"  Cost: squares {d['mass_g_squares']:.2f} g, +{d['swing_weight_pct_squares']:.2f}% swing weight; "
-            f"bands {d['mass_g_wrapped']:.2f} g, +{d['swing_weight_pct_wrapped']:.2f}% (of an ASSUMED 165 kg cm2 "
-            "racket).",
+            f"  Cost (computed from ASSUMED tape {a['tape_kg_per_m2']:g} kg/m2 and a "
+            f"{d['racket_swing_weight_kg_cm2']:.0f} kg cm2 racket): {d['mass_g_squares']:.2f} g, "
+            f"+{d['swing_weight_pct_squares']:.2f}% swing weight.",
         ]
+    else:
+        lines.append(f"  Not worth it on a separate block either: tape cuts the face_open sd only to "
+                     f"{d['ratio_open_camera_watch']:.2f} of the bare value (PREDICTED; bar: below {WORTH_IT:g}).")
     lines += [
-        f"  Gain (sd at contact, back camera + watch): face_open {cw['open_none']:.1f} -> {cw['open_tape']:.1f} deg, "
-        f"face_side {cw['side_none']:.1f} -> {cw['side_tape']:.1f} deg, contact point {cw['contact_none_mm']:.0f} -> "
-        f"{cw['contact_tape_mm']:.0f} mm; back camera alone: face_open {cam['open_none']:.1f} -> "
-        f"{cam['open_tape']:.1f} deg.",
-        f"  This rests on an ASSUMED {BARE_PX:g} px click noise on a bare frame against 1 px for a tape blob.",
-        "  It is wrong if, on court: the tape detector finds the squares in under 95% of the frames 20 to 0 frames "
-        "before contact (python -m racket.labelpage --score), or your repeated clicks on the bare frame agree to "
-        "1 px or better (then tape buys little).",
+        f"  Gain with tape (PREDICTED sd at contact, back camera + watch): face_open {cw['open_none']:.1f} -> "
+        f"{cw['open_tape']:.1f} deg, face_side {cw['side_none']:.1f} -> {cw['side_tape']:.1f} deg, contact point "
+        f"{cw['contact_none_mm']:.0f} -> {cw['contact_tape_mm']:.0f} mm; back camera alone: face_open "
+        f"{cam['open_none']:.1f} -> {cam['open_tape']:.1f} deg.",
+        f"  This rests on an ASSUMED {a['bare_px']:g} px click noise on a bare frame against {a['tape_px']:g} px for a "
+        f"tape blob. Break-even is about {a['break_even_bare_px']:g} px of bare-frame click noise: below that, tape "
+        "buys little.",
+        f"  Also ASSUMED: a blob's centre is lost along its blur streak by {a['blur_share_tape']:.2f} of the streak "
+        f"(tape) and {a['blur_share_bare']:.2f} (bare frame); a fixed {100 * a['miss_share']:.0f}% chance a point is "
+        f"unseen in any frame; {a['points_tape']} tape points against {a['points_bare']} bare-frame points.",
+        "  It is wrong if: on the taped block, the tape detector finds the squares in under 95% of the frames 20 to 0 "
+        "frames before contact (python -m racket.labelpage --session <block> --score), or, on a counted session "
+        f"without tape, your repeated clicks agree to about {a['break_even_bare_px']:g} px or better (then tape buys "
+        "little).",
     ]
     return lines
 
@@ -262,8 +284,8 @@ def build(range_m: float, focal_px: float, noise_px: float, n_swings: int, with_
         out["r1"] = check_r1(range_m, focal_px, noise_px)
     out["table_b"], out["ball"] = table_b(n_swings, focal_px, noise_px)
     out["tape_one_face"] = tape_cost()
-    out["tape_wrapped"] = tape_cost(side_m=0.01, faces=6)  # a 1 cm band right round the frame is about 6 cm of tape
-    out["decision"] = decision(out["table_b"], out["tape_one_face"], out["tape_wrapped"])
+    out["tape_squares_2cm"] = tape_cost(side_m=SQUARE_M)
+    out["decision"] = decision(out["table_b"], out["tape_squares_2cm"], noise_px)
     return out
 
 
@@ -310,13 +332,13 @@ def render(out: dict) -> str:
                  f"(side) if the ASSUMED tangential factor is 30% off. A hit's own ball gives "
                  f"{b['own_ball_sd_open_deg']:.1f} and {b['own_ball_sd_side_deg']:.1f} deg (diagnosis only, never "
                  "used to predict that ball).")
-    a, w = out["tape_one_face"], out["tape_wrapped"]
+    a, w = out["tape_one_face"], out["tape_squares_2cm"]
     L.append("")
-    L.append(f"Tape cost (ASSUMED tape 0.25 kg/m2, racket swing weight {a['racket_swing_weight_kg_cm2']:.0f} kg cm2): "
-             f"three 1 cm squares weigh {a['tape_mass_g']:.3f} g and add {a['swing_weight_added_kg_cm2']:.2f} kg cm2 "
-             f"({a['swing_weight_added_pct']:.2f}%); three 1 cm bands wrapped right round the frame weigh "
-             f"{w['tape_mass_g']:.2f} g and add {w['swing_weight_added_kg_cm2']:.2f} kg cm2 "
-             f"({w['swing_weight_added_pct']:.2f}%).")
+    L.append(f"Tape cost (computed from ASSUMED tape {TAPE_KG_PER_M2:g} kg/m2, racket swing weight "
+             f"{a['racket_swing_weight_kg_cm2']:.0f} kg cm2): three 1 cm squares weigh {a['tape_mass_g']:.3f} g and "
+             f"add {a['swing_weight_added_kg_cm2']:.2f} kg cm2 ({a['swing_weight_added_pct']:.2f}%); three "
+             f"{100 * SQUARE_M:g} cm squares (the advised size) weigh {w['tape_mass_g']:.2f} g and add "
+             f"{w['swing_weight_added_kg_cm2']:.2f} kg cm2 ({w['swing_weight_added_pct']:.2f}%).")
     L.append(f"Pixel noise: tape markers 1 px (a bright blob's centre); no markers {BARE_PX:g} px ASSUMED (a careful "
              "click or a good")
     L.append("detector on a thin, blurred frame; to be replaced by the label page's measured click repeatability).")

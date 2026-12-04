@@ -2,6 +2,7 @@
 
     python -m racket.labelpage --session 2026-12-03-pilot            # opens http://127.0.0.1:8770
     python -m racket.labelpage --session 2026-12-03-pilot --score    # compare a detector with your clicks
+    python -m racket.labelpage --session 2026-12-05-racket --score --colour 230,250,40    # say the tape's colour
 
 About 12 hits spread over the session, 4 frames each (20, 10 and 5 frames before contact, then contact),
 enlarged around the racket hand, plus 2 frames shown a second time to measure how repeatable a click is.
@@ -14,7 +15,9 @@ ends with "Done, thank you".
 Frames are cut from the session's phone clips (data/raw/sessions/<session>/phone/) as you go and never saved.
 The crop is centred on the racket wrist that the measuring code found at contact (its overlays). --score runs
 the tape detector on every clicked frame (and, with --detector PATH, any other detector's points in the same
-jsonl format) and prints how far it lands from your clicks, plus your own click repeatability.
+jsonl format) and prints how far it lands from your clicks, plus your own click repeatability. The tape's colour
+is --colour R,G,B (0 to 255) when given, else learned from the pixels you clicked on the tape points, else the
+documented default pure green 51,255,64; the output says which.
 """
 
 from __future__ import annotations
@@ -40,6 +43,8 @@ CROP_PX = 400  # side of the crop around the racket hand, in video pixels
 VIEW_PX = 640  # side of the enlarged crop on the page
 PORT = 8770
 NEAR_PX = 10.0  # a detector point within this of the click counts as found
+BREAK_EVEN_PX = 2.0  # PREDICTED (MOCK swings): with bare-frame clicks this good or better, tape buys little
+MIN_CHROMA = 0.2  # a learned tape colour less vivid than this (max minus min of red, green, blue) is doubtful
 
 
 class LabelError(ValueError):
@@ -288,7 +293,66 @@ def score(records: list[dict], detections: dict[str, dict[int, dict[str, list | 
            "repeat_pairs": len(rep), "repeat_median_px": float(np.median(rep)) if rep else None,
            # two clicks that each carry noise s differ by s * sqrt(2); the median of a 2D distance is 1.18 s * sqrt(2)
            "click_sd_px": float(np.median(rep) / (1.1774 * np.sqrt(2.0))) if rep else None}
+    out["break_even_bare_px"] = BREAK_EVEN_PX
+    out["tape_buys_little"] = None if out["click_sd_px"] is None else bool(out["click_sd_px"] <= BREAK_EVEN_PX)
     return out
+
+
+def parse_colour(text: str) -> np.ndarray:
+    """--colour R,G,B (each 0 to 255) as red, green, blue in 0..1, the frames' scale."""
+    try:
+        vals = np.array([float(p) for p in str(text).split(",")])
+    except ValueError:
+        vals = np.array([])
+    if vals.shape != (3,) or not np.all(np.isfinite(vals)) or np.any(vals < 0) or np.any(vals > 255):
+        raise LabelError(f"--colour needs three numbers from 0 to 255 as R,G,B (for example 51,255,64); got {text!r}")
+    return vals / 255.0
+
+
+def rgb255(rgb: np.ndarray) -> str:
+    """A 0..1 colour as "R,G,B" in 0 to 255."""
+    return ",".join(str(int(round(255.0 * float(c)))) for c in rgb)
+
+
+def learn_colour(records: list[dict], source, radius: int = 2) -> tuple[np.ndarray | None, int]:
+    """The tape's colour from the clicks: at each clicked tape point, the most vivid pixel (largest max minus min of
+    red, green, blue) within `radius` px of the click, then the median of those over every click. (None, 0) when
+    no tape point was clicked."""
+    tasks = {t.key: t for t in make_tasks(source.hits)}
+    samples = []
+    for hit, frames in latest_clicks(records).items():
+        for off, pts in frames.items():
+            task = tasks.get(f"{hit}@{off}")
+            names = [n for n in render_names() if pts.get(n) is not None]
+            if task is None or not names:
+                continue
+            image = np.asarray(source.image(task), float)
+            h, w = image.shape[:2]
+            for n in names:
+                x, y = int(round(pts[n][0])), int(round(pts[n][1]))
+                x0, x1, y0, y1 = max(x - radius, 0), min(x + radius + 1, w), max(y - radius, 0), min(y + radius + 1, h)
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                patch = image[y0:y1, x0:x1, :3].reshape(-1, 3)
+                samples.append(patch[int(np.argmax(patch.max(axis=1) - patch.min(axis=1)))])
+    if not samples:
+        return None, 0
+    return np.median(np.array(samples), axis=0), len(samples)
+
+
+def choose_colour(colour: np.ndarray | None, records: list[dict], source) -> tuple[np.ndarray, str]:
+    """The tape colour for --score and where it came from: --colour when given, else learned from the clicked
+    tape points, else the documented default pure green (render.TAPE_RGB)."""
+    if colour is not None:
+        return np.asarray(colour, float), f"{rgb255(colour)}, from --colour"
+    learned, n = learn_colour(records, source)
+    if learned is not None:
+        how = f"{rgb255(learned)}, learned from {n} clicked tape points ({tape.LABEL})"
+        if float(learned.max() - learned.min()) < MIN_CHROMA:
+            how += "; it does not look like bright tape, so these frames may have none"
+        return learned, how
+    return render.TAPE_RGB.copy(), (f"{rgb255(render.TAPE_RGB)}, the documented default pure green (ASSUMED): no "
+                                    "--colour was given and no tape point was clicked")
 
 
 def tape_detections(records: list[dict], source, colour: np.ndarray = render.TAPE_RGB) -> dict:
@@ -521,11 +585,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--session", required=True, help="the session folder's name, e.g. 2026-12-03-pilot")
     ap.add_argument("--score", action="store_true", help="compare a detector with the clicks")
     ap.add_argument("--detector", type=Path, default=None, help="another detector's points (jsonl) for --score")
+    ap.add_argument("--colour", default=None, metavar="R,G,B",
+                    help="the tape's colour for --score, each 0 to 255 (default: learned from your clicks on the tape "
+                         "points, else pure green 51,255,64)")
     ap.add_argument("--hand", default="right", help="the racket hand (right or left)")
     ap.add_argument("--hits", type=int, default=N_HITS, help="how many hits to click")
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     a = ap.parse_args(argv)
+    try:
+        colour = parse_colour(a.colour) if a.colour else None
+    except LabelError as exc:
+        print(f"Cannot start: {exc}")
+        return 2
     path = io.labels_path(a.session)
     try:
         source = RealFrames(a.session, a.hand)
@@ -537,9 +609,17 @@ def main(argv: list[str] | None = None) -> int:
         if not records:
             print(f"No clicks yet in {path}: run python -m racket.labelpage --session {a.session}")
             return 0
-        dets = read_detections(a.detector) if a.detector else tape_detections(records, source)
+        if a.detector:
+            dets = read_detections(a.detector)
+        else:
+            rgb, how = choose_colour(colour, records, source)
+            print(f"Tape colour: {how}.")
+            dets = tape_detections(records, source, rgb)
         result = score(records, dets)
+        if not a.detector:
+            result["tape_colour_rgb255"], result["tape_colour_source"] = rgb255(rgb), how
         io.write_json(io.OUT_DIR / f"label_score_{a.session}.json", result)
+        print(f"Label: {result['label']}. Report only.")
         print(f"Detector against your clicks ({'file ' + str(a.detector) if a.detector else 'tape detector'}):")
         for name, r in result["points"].items():
             med = "n/a" if r["median_dist_px"] is None else f"{r['median_dist_px']:.1f} px"
@@ -549,6 +629,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Your click repeatability: {result['repeat_pairs']} repeated points, median "
                   f"{result['repeat_median_px']:.1f}"
                   f" px apart, so one click is good to about {result['click_sd_px']:.1f} px.")
+            side = "at or below" if result["tape_buys_little"] else "above"
+            print(f"On frames without tape, that is {side} the break-even of about {BREAK_EVEN_PX:g} px (PREDICTED "
+                  f"from MOCK swings): {'tape buys little' if result['tape_buys_little'] else 'tape would help'}.")
         return 0
     lab = Labeller(a.session, source, path, a.hits)
     server = serve(lab, a.port)
