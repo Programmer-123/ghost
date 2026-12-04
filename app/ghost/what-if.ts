@@ -82,7 +82,10 @@ export type WhatIfResult = {
     label: "PREDICTED";
     range: { wall_x_m: Percentiles; wall_y_m: Percentiles; basis: string | null };
   };
-  /** How much closer to the target, cm: the 10th, 50th and 90th percentile. Negative = further away. */
+  /**
+   * How much closer to the target, cm. Negative = further away. Learned: the 10th, 50th and 90th percentile.
+   * RULES: the lowest of the three mean gains, the median and the 90th percentile (coach/rules_fix.py).
+   */
   gain_cm: { low: number; middle: number; high: number; hits: number };
   retest: { detectable_cm: number; balls_before: number; balls_after: number; beats_noise: boolean; noise_label: string } | null;
 };

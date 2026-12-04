@@ -1,17 +1,20 @@
 :root {
   --font-geist-sans: var(--ghost-body);
-  --font-geist-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-geist-mono: var(--ghost-mono), ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 /* --site-page-top: the one gap from the header's bottom edge to each page's first heading block.
-   The shell owns it, so pages add no top padding of their own. */
-.site-shell { --site-page-top: 16px; display: flex; flex-direction: column; min-height: 100dvh; }
+   The shell owns it, so pages add no top padding of their own. --site-header-h lets a page fill the
+   screen under the header (the home page does). */
+.site-shell { --site-page-top: 20px; --site-header-h: 64px; display: flex; flex-direction: column; min-height: 100dvh; }
 .site-content { flex: 1; min-width: 0; outline: none; padding-top: var(--site-page-top); }
+/* The home page's long exposure starts right under the header. */
+.site-shell[data-home=true] { --site-page-top: 0px; }
 /* The header is not sticky, so an in-page anchor target lands the same gap below the window's top edge. */
 .site-content [id] { scroll-margin-top: var(--site-page-top); }
-/* app/upload/upload.css still sets its own top padding; tests/ghost-ui.mjs keeps app/upload identical to main. */
+/* app/upload/upload.css still sets its own top padding. */
 .site-content .upload-container { padding-top: 0; }
-/* Protected replay pages declare .dark locally. Inherit the shell's semantic palette there. */
+/* Replay pages declare .dark locally. Inherit the shell's semantic palette there. */
 .site-content > main.dark {
   --background: inherit; --foreground: inherit; --card: inherit; --card-foreground: inherit;
   --popover: inherit; --popover-foreground: inherit; --primary: inherit; --primary-foreground: inherit;
@@ -19,54 +22,45 @@
   --accent: inherit; --accent-foreground: inherit; --border: inherit; --input: inherit; --ring: inherit;
   --destructive: inherit;
 }
-.site-skip { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 20px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); }
+.site-skip { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 20px; background: var(--primary); color: var(--primary-foreground); font: 400 11px var(--ghost-mono), monospace; letter-spacing: .18em; text-transform: uppercase; }
 .site-skip:focus-visible { top: 12px; }
-.site-header { display: flex; align-items: center; gap: 48px; height: 104px; padding: 0 64px; width: 100%; max-width: 1600px; margin: 0 auto; }
-.site-brand { display: inline-flex; align-items: center; min-height: 44px; font: 700 24px var(--ghost-wordmark), sans-serif; letter-spacing: -1px; }
-/* Home shows the 44px logo, other pages the 71px "GHOST" wordmark. One fixed slot keeps the nav links at the same x on every page. */
-.site-header > .site-brand { flex: none; width: 71px; }
-.site-nav { display: flex; gap: 48px; }
-.site-nav a { display: flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; color: var(--muted-foreground); }
-.site-nav a:hover, .site-nav a[aria-current=page] { color: var(--foreground); border-color: var(--primary); }
-.site-menu-trigger { display: none; min-height: 44px; min-width: 88px; border-radius: 999px; margin-left: auto; }
-.site-menu { max-width: none !important; width: 100vw !important; height: 100dvh; overflow-y: auto; top: 0 !important; left: 0 !important; transform: none !important; border-radius: 0 !important; padding: 24px !important; display: flex !important; flex-direction: column; gap: 24px !important; }
+
+/* The header: the wordmark set wide, the destinations as a camera's mode dial, the line the product stands on. */
+.site-header { display: flex; align-items: center; gap: 44px; height: var(--site-header-h); padding: 0 var(--ghost-gutter); width: 100%; max-width: 1600px; margin: 0 auto; }
+.site-brand { display: inline-flex; align-items: center; min-height: 44px; font: 300 16px var(--ghost-body), sans-serif; letter-spacing: .62em; color: var(--foreground); }
+.site-nav { display: flex; gap: 30px; }
+.site-nav a { position: relative; display: flex; align-items: center; min-height: 44px; font: 400 11px var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; color: var(--muted-foreground); transition: color .15s ease; }
+.site-nav a:hover { color: var(--foreground); }
+.site-nav a[aria-current=page] { color: var(--foreground); }
+.site-nav a[aria-current=page]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 9px; height: 1px; background: var(--foreground); }
+.site-tagline { margin-left: auto; font: 400 10.5px var(--ghost-mono), monospace; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; color: var(--muted-foreground); }
+.site-shell .site-header :focus-visible { outline-offset: 0; }
+.site-menu-trigger { display: none; margin-left: auto; }
+.site-menu { max-width: none !important; width: 100vw !important; height: 100dvh; overflow-y: auto; top: 0 !important; left: 0 !important; transform: none !important; border: 0 !important; border-radius: 0 !important; padding: 20px !important; display: flex !important; flex-direction: column; gap: 28px !important; background: #000 !important; }
 .site-menu-heading { display: flex; justify-content: space-between; align-items: center; }
-.site-menu-close { min-height: 44px; border-radius: 999px; padding: 12px 24px; }
-.site-eyebrow { color: var(--primary); font-size: 11px; text-transform: uppercase; letter-spacing: 1.76px; }
-.site-menu nav { display: flex; flex-direction: column; gap: 8px; }
-.site-menu nav a { min-height: 60px; padding: 12px 16px; font: 800 24px var(--ghost-heading), sans-serif; border-radius: 12px; }
-.site-menu nav a[aria-current=page] { background: var(--accent); color: var(--primary); }
-.site-footer { display: flex; justify-content: space-between; gap: 24px; padding: 28px 64px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; }
-.site-demo { max-width: 1600px; margin: auto; padding: 0 64px 64px; }
-.site-page-heading { display: flex; flex-direction: column; gap: 24px; margin-bottom: 32px; }
-.site-page-heading h1 { font-size: 48px; line-height: 1.2; letter-spacing: -1.5px; }
-.site-page-heading > p:last-child { max-width: 800px; color: var(--muted-foreground); font-size: 17px; line-height: 1.6; }
-.site-demo > .site-page-heading { gap: 8px; margin-bottom: 16px; }
-.site-demo > .site-page-heading h1 { font-size: 30px; letter-spacing: -.8px; }
-@media (min-width: 1001px) {
-  /* One compact header on every page, so the nav never moves when you switch pages. It also keeps /demo's replay above the fold. */
-  .site-header { height: 44px; }
-  /* The 44px links touch the window's top edge; keep their focus ring inside it.
-     Needs (0,3,0) to beat ghost.css's `.ghost-theme :is(a,button,…):focus-visible { outline-offset: 4px }`. */
-  .site-shell .site-header :focus-visible { outline-offset: -2px; }
-  .site-demo > .ghost-swing { gap: 12px; }
-}
+.site-eyebrow { font: 400 10.5px var(--ghost-mono), monospace; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .2em; }
+.site-menu nav { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.site-menu nav a { display: flex; align-items: baseline; gap: 16px; min-height: 68px; padding: 20px 2px; border-bottom: 1px solid var(--line); font: 200 30px/1.1 var(--ghost-body), sans-serif; letter-spacing: -.03em; color: var(--soft); }
+.site-menu nav a[aria-current=page] { color: var(--foreground); }
+.site-menu nav a span { font: 400 10.5px var(--ghost-mono), monospace; letter-spacing: .2em; color: var(--faint); }
+.site-footer { display: flex; justify-content: space-between; gap: 24px; margin: 0 var(--ghost-gutter); padding: 22px 0 26px; border-top: 1px solid var(--line); font: 400 10.5px var(--ghost-mono), monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted-foreground); }
+.site-footer span:first-child { letter-spacing: .5em; color: var(--soft); }
+
+.site-demo { width: 100%; max-width: 1600px; margin: 0 auto; padding: 0 var(--ghost-gutter) 56px; }
+.site-page-heading { display: flex; flex-direction: column; gap: 18px; margin-bottom: 32px; }
+.site-page-heading h1 { font-size: clamp(34px, 4.4vw, 60px); font-weight: 200; line-height: 1.04; letter-spacing: -.04em; text-wrap: balance; }
+.site-page-heading > p:last-child { max-width: 720px; color: var(--soft); font-size: 15.5px; line-height: 1.6; text-wrap: pretty; }
 @media (max-width: 1000px) {
-  .site-shell { --site-page-top: 24px; }
-  .site-header { padding: 0 32px; gap: 28px; }
-  .site-nav { gap: 28px; }
-  .site-demo { padding: 0 32px 48px; }
-  .site-page-heading h1 { font-size: 40px; }
-  .site-demo > .site-page-heading h1 { font-size: 28px; }
+  .site-header { gap: 28px; }
+  .site-nav { gap: 22px; }
+  .site-tagline { display: none; }
 }
-@media (max-width: 600px) {
-  .site-header { height: 88px; padding: 0 24px; }
+@media (max-width: 720px) {
   .site-nav { display: none; }
   .site-menu-trigger { display: inline-flex; }
-  .site-footer { padding: 24px; font-size: 11px; }
-  .site-demo { padding: 0 24px 48px; }
-  .site-page-heading { gap: 20px; }
-  .site-page-heading h1 { font-size: 32px; letter-spacing: -.8px; }
-  .site-demo > .site-page-heading h1 { font-size: 26px; }
-  .site-page-heading > p:last-child { font-size: 15px; }
+}
+@media (max-width: 600px) {
+  .site-shell { --site-page-top: 12px; }
+  .site-footer { flex-direction: column; gap: 8px; }
+  .site-demo { padding-bottom: 40px; }
 }
