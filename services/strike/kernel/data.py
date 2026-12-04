@@ -85,6 +85,9 @@ def build(pack: SportPack, events: Sequence[StrikeEvent], features: Sequence[str
     X = np.array([[float(e.features[c]) for c in features] for e in kept], dtype=float)
     Y = np.array([[float(e.outcomes[c]) for c in outcomes] for e in kept], dtype=float)
     if several is None:
+        # Counted over every strike given, dropped ones too, as model/data.py counts the tables it is given: if only
+        # one session's strikes survive, the groups still read session/block. They make the same folds, and K1
+        # compares the groups with model/data.py's, so a mismatch would fail loudly.
         several = len({str(e.session) for e in events}) > 1
     groups = np.array([f"{e.session}/{e.block}" if several else str(e.block) for e in kept])
     counts["blocks"] = dict(Counter(groups.tolist()))

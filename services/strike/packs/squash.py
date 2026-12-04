@@ -144,8 +144,16 @@ OUTCOMES: tuple[Outcome, ...] = tuple(Outcome(c, unit_of(c) or "", BALL_SENSOR, 
 GATES = (Gate("event", "drive", "not a drive", default="drive"), Gate("clean", True, "not clean"))
 BLOCKS = tuple(Block(name, INSTRUCTIONS[name], tuple(shift)) for name, shift in synthetic.BLOCKS.items())
 
+# The pack's default target only fills its declaration (the lint reads it). Its aim is model/synthetic.py's made-up
+# target point, so it is labelled MOCK. A real session's fix always uses that session's own target (target_for of the
+# table's geometry), as model/fix.py does, and so do the checks.
+DEFAULT_TARGET = replace(target_for(geometry_from_dict(synthetic.INFO)),
+                         name="miss distance on the front wall (MOCK default target)",
+                         description="MOCK: aimed at model/synthetic.py's made-up target point; a real session's fix "
+                                     "uses that session's own target")
+
 PACK = SportPack(name="squash", title="Squash forehand straight drive", features=FEATURES, outcomes=OUTCOMES,
-                 target=target_for(geometry_from_dict(synthetic.INFO)), gates=GATES, blocks=BLOCKS,
+                 target=DEFAULT_TARGET, gates=GATES, blocks=BLOCKS,
                  world=SquashWorld(to_event=to_event, target=miss_target, features=FEATURE_COLUMNS))
 
 
@@ -156,5 +164,5 @@ def pack_keeping_sessions() -> SportPack:
     return replace(PACK, world=SquashWorld(to_event=to_event, target=miss_target, features=FEATURE_COLUMNS, kept={}))
 
 
-__all__ = ["FEATURES", "GATES", "OUTCOMES", "PACK", "events_from_table", "miss_target", "pack_keeping_sessions",
-           "target_for", "to_event", "to_row"]
+__all__ = ["DEFAULT_TARGET", "FEATURES", "GATES", "OUTCOMES", "PACK", "events_from_table", "miss_target",
+           "pack_keeping_sessions", "target_for", "to_event", "to_row"]

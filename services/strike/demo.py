@@ -1,9 +1,10 @@
 """python -m strike.demo [--json [PATH]]: one kernel, three sports, in one table (MOCK). Owner: aryan.
 
-For each pack it prints what the pack declares and its lines of code beside the kernel's; how well the kernel's GP
-predicts held-out blocks of the pack's synthetic world against predict-the-average, with the shuffle test; and the
-smallest fix the kernel finds for one simulated player, beside the fix planted in that player's last strikes.
-Every number is MOCK: the worlds are made up. Nothing is MEASURED. --json writes the same as a report
+For each pack it prints what the pack declares and its lines of code beside the kernel's, and how much of today's code
+the kernel itself stands on (the repo modules it imports by name, and every repo module importing it loads); how well
+the kernel's GP predicts held-out blocks of the pack's synthetic world against predict-the-average, with the shuffle
+test; and the smallest fix the kernel finds for one simulated player, beside the fix planted in that player's last
+strikes. Every result is MOCK: the worlds are made up. Nothing is MEASURED. --json writes the same as a report
 (report_only), by default to data/processed/frontier/strike/.
 """
 
@@ -11,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
+import subprocess
 import sys
 import tokenize
 from collections.abc import Sequence
@@ -53,9 +56,37 @@ def fix_name(key: tuple[str, int] | None) -> str:
     return "none" if key is None else f"{key[0]} {'+' if key[1] > 0 else '-'}"
 
 
+def reused_code() -> dict[str, int]:
+    """Each repo module (outside strike) a kernel file imports by name, as services/<path>: its code lines. The whole
+    file is counted, though the kernel may call only part of it."""
+    out: dict[str, int] = {}
+    for p in strike_io.kernel_files():
+        for node in ast.walk(ast.parse(strike_io.read_source(p))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else []
+            for name in names:
+                path = strike_io.module_file(name)
+                if path is not None:
+                    out[str(path.relative_to(strike_io.SERVICES_DIR))] = code_lines(strike_io.read_source(path))
+    return dict(sorted(out.items()))
+
+
+def kernel_imports() -> list[str]:
+    """Every repo module (outside strike) that importing all the kernel's modules loads, from a fresh process."""
+    names = ", ".join(f"strike.kernel.{p.stem}" for p in strike_io.kernel_files() if p.stem != "__init__")
+    probe = (f"import json, sys; before = set(sys.modules); import {names}; "
+             f"print(json.dumps(sorted(set(sys.modules) - before)))")
+    done = subprocess.run([sys.executable, "-c", probe], cwd=strike_io.SERVICES_DIR, capture_output=True, text=True,
+                          timeout=120, check=True)
+    tops = strike_io.repo_packages()
+    return [m for m in json.loads(done.stdout) if m.split(".")[0] in tops]
+
+
 def lines_of_code() -> dict[str, Any]:
-    """The kernel's code lines, and each pack's (its declaration and its synthetic world)."""
-    out: dict[str, Any] = {"kernel": sum(code_lines(strike_io.read_source(p)) for p in strike_io.kernel_files())}
+    """The kernel's code lines, the repo code it stands on, and each pack's (its declaration and its world)."""
+    reused = reused_code()
+    out: dict[str, Any] = {"kernel": sum(code_lines(strike_io.read_source(p)) for p in strike_io.kernel_files()),
+                           "reused": reused, "reused_total": sum(reused.values()), "loads": kernel_imports()}
     for name in packs():
         out[name] = {"pack": code_lines(strike_io.read_source(strike_io.pack_file(name))),
                      "world": code_lines(strike_io.read_source(strike_io.pack_file(name, world=True)))}
@@ -118,9 +149,15 @@ def _num(x: float | None, digits: int = 3) -> str:
 def render(result: dict[str, Any]) -> str:
     """The demo's printed table."""
     lines = result["lines"]
-    out = ["strike: one kernel, three sports. Report only. Every number below is MOCK (made-up worlds); "
-           "none is MEASURED.", "",
+    loads = lines["loads"]
+    tops = sorted({m.split(".")[0] for m in loads})
+    out = ["strike: one kernel, three sports. Report only. Every result below is MOCK (made-up worlds); "
+           "none is MEASURED. Line counts, modules and sensors are read from the code.", "",
            f"Lines of code (not blank, comments or docstrings): the kernel {lines['kernel']}, shared by every pack.",
+           f"The kernel stands on {lines['reused_total']} code lines of today's code it imports by name (whole files: "
+           + ", ".join(f"{k} {v}" for k, v in lines["reused"].items()) + ").",
+           f"Importing the kernel loads {len(loads)} of the repo's modules, squash code included "
+           f"(packages: {', '.join(tops)}).",
            *_table(["pack", "features", "changeable", "outcomes", "pack lines", "world lines", "title"],
                    [[p["pack"], p["features"], p["changeable"], p["outcomes"], lines[p["pack"]]["pack"],
                      lines[p["pack"]]["world"], p["title"]] for p in result["packs"]]),

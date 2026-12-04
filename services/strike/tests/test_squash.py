@@ -19,6 +19,8 @@ def test_k1_the_kernel_is_model_evaluate_on_the_synthetic_session(table: HitTabl
     assert c.data["largest_difference"] <= 1e-9 and c.data["numbers"] > 5000
     assert c.data["strikes"] == 184 and len(c.data["evaluation"]["folds"]) == 10
     assert c.data["predicted"] == "MOCK"
+    assert "data path" in c.value and "evaluation (the same model/evaluate.py code on both sides)" in c.value
+    assert c.data["data_path"]["numbers"] > 0 and c.data["evaluation_numbers"]["numbers"] > 0
     planted = k3_planted("squash", c.data["evaluation"]["shuffle"]["gp"], c.data["strikes"], "K3a")
     assert all(p == 1 / 21 for p in planted.data["p"].values())
 
@@ -32,6 +34,16 @@ def test_k1_on_the_fixture_and_on_odd_rows(table: HitTable, fixture_table: HitTa
 def test_k1_notices_a_pack_that_drops_a_gate(table: HitTable, monkeypatch) -> None:
     monkeypatch.setattr(checks.squash, "PACK", replace(squash.PACK, gates=squash.GATES[:1]))
     assert k1(odd_table(table), shuffles=0).status == "FAIL"
+
+
+def test_k1_is_not_run_when_both_sides_refuse(fixture_table: HitTable) -> None:
+    one_clean = replace(fixture_table, rows=[dict(r, clean=(i == 0)) for i, r in enumerate(fixture_table.rows)])
+    c = k1(one_clean, shuffles=0)
+    assert c.status == "NOT RUN" and set(c.data["errors"]) == {"model.evaluate", "kernel"}, c.line()
+
+
+def test_the_default_target_is_labelled_mock() -> None:
+    assert "MOCK" in squash.PACK.target.name and "MOCK" in squash.PACK.target.description
 
 
 def test_k2_rows_round_trip(table: HitTable, fixture_table: HitTable) -> None:

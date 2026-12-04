@@ -102,6 +102,22 @@ def service_files() -> list[Path]:
     return out
 
 
+def repo_packages() -> set[str]:
+    """The top-level packages under services/ other than strike: the repo's own code."""
+    return {p.name for p in SERVICES_DIR.iterdir() if (p / "__init__.py").is_file()} - {"strike"}
+
+
+def module_file(module: str) -> Path | None:
+    """The source file of one of the repo's own modules (a dotted name under services/), or None."""
+    if module.split(".")[0] not in repo_packages():
+        return None
+    base = SERVICES_DIR.joinpath(*module.split("."))
+    for p in (base.with_suffix(".py"), base / "__init__.py"):
+        if p.is_file():
+            return p
+    return None
+
+
 def mock_table() -> HitTable:
     """The MOCK fixture, coach/tests/fixtures/mock_hits.json, read by coach.hits.load_mock."""
     return load_mock()
@@ -166,5 +182,5 @@ def write_json(path: Path, obj: Any) -> Path:
 
 
 __all__ = ["REPORT_DIR", "SERVICES_DIR", "find_session", "format_csv", "kernel_files", "load_session", "mock_table",
-           "pack_file", "parse_csv", "read_column_map", "read_csv", "read_source", "report_path", "service_files",
-           "write_csv", "write_json"]
+           "module_file", "pack_file", "parse_csv", "read_column_map", "read_csv", "read_source", "repo_packages",
+           "report_path", "service_files", "write_csv", "write_json"]

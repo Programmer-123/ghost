@@ -8,7 +8,7 @@ import numpy as np
 
 from strike.checks import k3_null, k3_planted, null_runs, planted
 from strike.kernel.event import MOCK
-from strike.packs import golf_iron, tennis_serve
+from strike.packs import golf_iron, squash, tennis_serve
 from strike.packs.golf_iron_world import FEATURES as GOLF_FEATURES
 from strike.packs.golf_iron_world import flight
 from strike.packs.tennis_serve_world import AIM, K_PER_M, NET_HEIGHT_M, serve, usual_serve
@@ -63,3 +63,10 @@ def test_k3_small_null_p_values_look_uniform() -> None:
     p = np.array([r["p"] for r in runs])
     assert ((p > 0) & (p <= 1)).all() and 0.3 < p.mean() < 0.7
     assert k3_null(golf_iron.PACK, runs, "K3d").data["runs"] == 20
+
+
+def test_k3_small_squash_null_runs() -> None:
+    runs = null_runs(squash.PACK, runs=3, per_block=3, shuffles=19)
+    assert [r["outcome"] for r in runs] == list(squash.PACK.outcome_names)
+    assert all(0 < r["p"] <= 1 and r["strikes"] > 20 for r in runs)
+    assert "squash null world" in k3_null(squash.PACK, runs, "K3f").what

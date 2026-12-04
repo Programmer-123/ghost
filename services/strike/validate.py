@@ -1,12 +1,15 @@
 """python -m strike.validate --synthetic | --real | --calibrate PACK [--json [PATH]]: the pass bars. Owner: aryan.
 
-    --synthetic   K1 to K7 on the synthetic worlds and the MOCK fixture (every number MOCK), in about three minutes
+    --synthetic   K1 to K7 on the synthetic worlds and the MOCK fixture (every number MOCK), in about four minutes
     --real        the pre-registered check (docs/frontier/STRIKE.md): K1 and K2 on a real court session's hit table,
-                  the newest under data/processed/sessions or --session NAME. With none, it says so and passes
+                  --session NAME (by default the newest under data/processed/sessions). With no session at all it
+                  says so (R0, REPORT). When both model.evaluate and the kernel refuse the table (fewer than two
+                  usable strikes), R1 is NOT RUN: nothing was compared
     --calibrate   how often a perfect predictor picks each candidate fault's planted fix: how the faults were chosen
 
-One line per check: id | what | value | bar | PASS, FAIL or REPORT. The exit code is 1 when any line FAILs.
---json writes the lines as a report (report_only) to PATH, by default data/processed/frontier/strike/.
+One line per check: id | what | value | bar | PASS, FAIL, REPORT or NOT RUN. The exit code is 1 when any line FAILs,
+else 3 when any line is NOT RUN, else 0. --json writes the lines as a report (report_only) to PATH, by default
+data/processed/frontier/strike/; its label is NOT RUN when no real number was compared.
 """
 
 from __future__ import annotations
@@ -22,9 +25,9 @@ from typing import Any
 from coach.hits import PROCESSED_SESSIONS
 from model import synthetic
 from strike import io as strike_io
-from strike.checks import (Check, calibrate, fix_trials, k1, k2, k3_null, k3_planted, k4, k4_matches_repo,
-                           k5_imports, k5_lint, k5_report_only, k5_words, k6, k7, null_runs, odd_rows, odd_table,
-                           planted)
+from strike.checks import (ALL_SHIFTS_SEED, NOT_RUN, Check, calibrate, fix_trials, k1, k2, k3_null, k3_planted, k4,
+                           k4_all, k4_matches_repo, k5_imports, k5_lint, k5_report_only, k5_words, k6, k7,
+                           null_runs, odd_rows, odd_table, planted)
 from strike.kernel.event import MEASURED, MOCK
 from strike.kernel.learn import SHUFFLES
 from strike.kernel.search import DRAWS
@@ -33,6 +36,9 @@ from strike.packs import packs, squash
 EXTRA_SHUFFLES = 200  # K1b and K1c: the fixture and the odd rows
 PLAYERS = {"squash": (8, 1), "golf_iron": (15, 15), "tennis_serve": (10, 5)}  # pack -> (per fault, perfect ones)
 CALIBRATION_SEEDS = 40
+ALL_SHIFTS_PLAYERS = 5  # K4ba and K4ca: players per shift, every shift with the perfect predictor beside the GP
+SQUASH_NULL_RUNS = 150  # K3f: fewer than the toy worlds' 600, because one squash session takes about 0.5 s to make
+NOT_RUN_EXIT = 3  # not 1 (a FAIL) and not 2 (argparse's own code for a bad command line)
 Emit = Callable[[Check], None]
 
 
@@ -70,11 +76,15 @@ def synthetic_checks(emit: Emit) -> list[Check]:
         add(k3_planted(name, result, strikes, cid))
     for cid, name in (("K3d", "golf_iron"), ("K3e", "tennis_serve")):
         add(k3_null(by_name[name], null_runs(by_name[name]), cid))
+    add(k3_null(squash.PACK, null_runs(squash.PACK, runs=SQUASH_NULL_RUNS), "K3f"))
     add(k4_matches_repo([table, fixture], DRAWS, "K4r"))
     for cid, name in (("K4a", "squash"), ("K4b", "golf_iron"), ("K4c", "tennis_serve")):
         per_fault, perfect = PLAYERS[name]
         pack = squash.pack_keeping_sessions() if name == "squash" else by_name[name]
         add(*k4(pack, fix_trials(pack, per_fault, perfect), cid, per_fault if name == "squash" else None))
+        if tuple(pack.world.faults) != tuple(pack.world.candidates):
+            add(k4_all(pack, fix_trials(pack, ALL_SHIFTS_PLAYERS, ALL_SHIFTS_PLAYERS, first_seed=ALL_SHIFTS_SEED,
+                                        faults=pack.world.candidates), cid + "a"))
     add(k5_words(), k5_imports(), k5_report_only(), k5_lint())
     add(k6(*run_demo()))
     add(*k7())
@@ -83,7 +93,7 @@ def synthetic_checks(emit: Emit) -> list[Check]:
 
 def real_checks(emit: Emit, session: str | None = None, sessions_dir: Path | None = None) -> list[Check]:
     """The pre-registered check on real data: K1 and K2 on a court session's hit table, or a plain REPORT that
-    none exists yet."""
+    none exists yet. R1 is NOT RUN when both sides refuse the table (fewer than two usable strikes)."""
     name = strike_io.find_session(session, sessions_dir)
     if name is None:
         where = PROCESSED_SESSIONS if sessions_dir is None else Path(sessions_dir)
@@ -143,15 +153,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     failed = [c.id for c in checks if c.status == "FAIL"]
     seconds = time.monotonic() - start
+    not_run = [c.id for c in checks if c.status == NOT_RUN]
     print(f"{len(checks)} checks: {sum(c.status == 'PASS' for c in checks)} PASS, {len(failed)} FAIL, "
-          f"{sum(c.status == 'REPORT' for c in checks)} REPORT, in {seconds:.0f} s")
+          f"{sum(c.status == 'REPORT' for c in checks)} REPORT, {len(not_run)} NOT RUN, in {seconds:.0f} s")
+    if not_run and not failed:
+        print(f"NOT RUN: {', '.join(not_run)} compared nothing. Name a session with at least two clean drives: "
+              f"--session NAME. Exit code {NOT_RUN_EXIT}.")
     if args.json is not None:
         path = Path(args.json) if args.json else strike_io.REPORT_DIR / f"validate-{name}.json"
         report: dict[str, Any] = {"report_only": True, "command": "python -m strike.validate " + " ".join(
-            sys.argv[1:] if argv is None else argv), "label": MEASURED if args.real else MOCK,
-            "checks": [c.to_json() for c in checks], "failed": failed, "seconds": round(seconds, 1)}
+            sys.argv[1:] if argv is None else argv), "label": report_label(args.real, checks),
+            "checks": [c.to_json() for c in checks], "failed": failed, "not_run": not_run,
+            "seconds": round(seconds, 1)}
         print(f"wrote {strike_io.write_json(path, report)}")
-    return 1 if failed else 0
+    return 1 if failed else (NOT_RUN_EXIT if not_run else 0)
+
+
+def report_label(real: bool, checks: Sequence[Check]) -> str:
+    """The JSON report's label: MOCK for synthetic worlds; for --real, NOT RUN when no real number was compared
+    (no session, R0, or a table both sides refuse), else the table's own label, MEASURED for a court session (the
+    kernel's predictions on it are PREDICTED)."""
+    if not real:
+        return MOCK
+    compared = [c for c in checks if c.id == "R1" and c.status in ("PASS", "FAIL")]
+    if not compared:
+        return NOT_RUN
+    return str(compared[0].data.get("label") or MEASURED)
 
 
 if __name__ == "__main__":

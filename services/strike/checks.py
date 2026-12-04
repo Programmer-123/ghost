@@ -2,12 +2,16 @@
 
     K1  through the squash pack, the kernel reproduces model/evaluate.py's held-out predictions, scores and shuffle
         test (average, ridge, GP; the same folds) on model/synthetic.py's session, to 1e-9 (k1). Also run on the
-        MOCK fixture and on a table of odd rows
+        MOCK fixture and on a table of odd rows. The data path (rows, reasons, arrays, folds) is printed apart
+        from the evaluation numbers, which come from the same model/evaluate.py code on both sides. A table both
+        sides refuse is NOT RUN: nothing was compared
     K2  squash rows round trip without loss (k2)
-    K3  each world's planted relations: the GP's shuffle p below 0.01 (k3_planted); each toy world's null
-        variant: p above 0.05 in at least 93% of runs (k3_null)
+    K3  each world's planted relations: the GP's shuffle p below 0.01 (k3_planted); each world's null variant
+        (squash included): p above 0.05 in at least 93% of runs (k3_null)
     K4  the fix search finds the planted fix in at least 90% of simulated players, per pack (k4); and it is
-        model/fix.py's search when there are no skeleton files (k4_matches_repo)
+        model/fix.py's search when there are no skeleton files (k4_matches_repo). In the toy worlds only the
+        shifts a perfect predictor undoes count as faults (oracle-filtered), so k4_all reports, with no bar,
+        every shift: the GP's pick against the perfect predictor's
     K5  no sport word and no pack import in the kernel, nothing outside strike imports strike, every pack lints
     K6  python -m strike.demo runs and prints the table (k6)
     K7  the column-map importer round trips a made-up launch-monitor file and refuses a missing mapped column
@@ -41,11 +45,11 @@ from strike.demo import fix_name
 from strike.kernel.columns import ColumnMapError, column_map, factors, to_events, to_rows
 from strike.kernel.data import build
 from strike.kernel.event import MOCK, StrikeEvent
-from strike.kernel.learn import LEARNERS, SHUFFLES, learn, shuffle
+from strike.kernel.learn import LEARNERS, SHUFFLES, Learned, learn, shuffle
 from strike.kernel.learn import evaluate as kernel_evaluate
 from strike.kernel.lint import lint
-from strike.kernel.pack import SportPack
-from strike.kernel.search import DRAWS, search, truth_changes
+from strike.kernel.pack import SimPlayer, SportPack
+from strike.kernel.search import DRAWS, Candidate, _gain, search, truth_changes
 from strike.packs import packs, squash
 
 TOLERANCE = 1e-9
@@ -60,6 +64,8 @@ NULL_PER_BLOCK = 6
 NULL_SHUFFLES = 99
 NULL_SEED = 10_000
 CALIBRATION_SEED = 1_000
+ALL_SHIFTS_SEED = 2_000  # the all-shifts K4 report: seeds no other check or calibration uses
+NOT_RUN = "NOT RUN"  # a check that compared nothing; validate exits with its own code (never 0) when one appears
 FIXED_CLOCK = datetime(2026, 12, 3, tzinfo=timezone.utc)  # the stored model's "built" field, never the time now
 
 
@@ -71,7 +77,7 @@ class Check:
     what: str
     value: str
     bar: str
-    status: str  # PASS, FAIL or REPORT
+    status: str  # PASS, FAIL, REPORT or NOT RUN
     data: dict[str, Any] = field(default_factory=dict)
 
     def line(self) -> str:
@@ -174,26 +180,37 @@ def k1(table: HitTable, shuffles: int = SHUFFLES, check_id: str = "K1", what: st
     except ValueError as exc:
         errors["kernel"] = str(exc)
     if errors:
-        if len(errors) == 2:
-            return Check(check_id, what, f"both refuse the table ({errors['kernel']})", bar, "REPORT",
-                         {"errors": errors})
+        if len(errors) == 2:  # nothing was compared, so nothing passed: NOT RUN, never a quiet REPORT
+            return Check(check_id, what, f"NOT RUN: both refuse the table, nothing was compared "
+                                         f"({errors['kernel']})", bar, NOT_RUN, {"errors": errors})
         (who, why), = errors.items()
         return Check(check_id, what, f"only {who} refuses the table: {why}", bar, "FAIL", {"errors": errors})
-    pairs = {
+    # The data path is what the adapter and the pack's gates decide. The evaluation numbers come from the same
+    # model/evaluate.py code on both sides, so they agree whenever the data path does; they are printed apart.
+    data_pairs = {
         "row ids": ([r.get("hit_id") for r in ds.rows], [e.id for e in data.events]),
         "X": (ds.X, data.X), "Y": (ds.Y, data.Y), "groups": (ds.groups, data.groups), "label": (ds.label, data.label),
         "used": (ds.counts["used"], data.counts["used"]), "dropped": (ds.counts["dropped"], data.counts["dropped"]),
         "blocks": (ds.counts["blocks"], data.counts["blocks"]),
         "folds": (split.folds, got.split.folds), "skipped": (split.skipped, got.split.skipped),
+    }
+    eval_pairs = {
         "predictions": (ref["_preds"], got.predictions), "scores": (ref["table"], got.table),
         "shuffle": (ref.get("shuffle", {}), got.shuffle),
     }
-    d = Diff()
-    for name, (a, b) in pairs.items():
-        compare(a, b, name, d)
-    value = f"{_diff_text(d)} ({data.n} strikes, {len(split.folds)} folds, {shuffles} shuffles, {data.label})"
-    return Check(check_id, what, value, bar, verdict(not d.problems and d.largest <= TOLERANCE),
-                 {"largest_difference": d.largest, "numbers": d.numbers, "problems": d.problems[:20],
+    d_data, d_eval = Diff(), Diff()
+    for d, pairs in ((d_data, data_pairs), (d_eval, eval_pairs)):
+        for name, (a, b) in pairs.items():
+            compare(a, b, name, d)
+    ok = all(not d.problems and d.largest <= TOLERANCE for d in (d_data, d_eval))
+    value = (f"data path (rows, reasons, arrays, folds): {_diff_text(d_data)}; evaluation (the same "
+             f"model/evaluate.py code on both sides): {_diff_text(d_eval)} ({data.n} strikes, {len(split.folds)} "
+             f"folds, {shuffles} shuffles, {data.label})")
+    return Check(check_id, what, value, bar, verdict(ok),
+                 {"largest_difference": max(d_data.largest, d_eval.largest), "numbers": d_data.numbers + d_eval.numbers,
+                  "problems": (d_data.problems + d_eval.problems)[:20],
+                  "data_path": {"largest_difference": d_data.largest, "numbers": d_data.numbers},
+                  "evaluation_numbers": {"largest_difference": d_eval.largest, "numbers": d_eval.numbers},
                   "strikes": data.n, "label": data.label, "predicted": got.predicted, "counts": data.counts,
                   "evaluation": got.to_json()})
 
@@ -302,13 +319,29 @@ def k3_null(pack: SportPack, runs: list[dict[str, Any]], check_id: str) -> Check
 
 # ---- K4: the smallest fix --------------------------------------------------------------------------------------
 
+def true_gain(model: Learned, player: SimPlayer, fix: Candidate) -> float:
+    """What one fix (its feature, way and size) is really worth on the player's strikes: the world's own noiseless
+    change in each target outcome, through the same loss and averaging as the search (MOCK)."""
+    outcomes = player.target.outcomes
+    rows = [e for e in player.strikes if all(e.value(c) is not None for c in (*model.features, *outcomes))]
+    X0 = np.array([[float(e.features[c]) for c in model.features] for e in rows], dtype=float)
+    X1 = X0.copy()
+    j = model.features.index(fix.feature)
+    X1[:, j] = X0[:, j] + fix.direction * fix.size
+    Y0 = {c: np.array([float(e.outcomes[c]) for e in rows], dtype=float) for c in outcomes}
+    loss0 = np.asarray(player.target.loss(Y0), dtype=float)
+    change = truth_changes(player.truth, outcomes)(rows, X0, X1, np.random.default_rng(0))
+    return float(_gain(player.target, Y0, loss0, change)["mid"])
+
+
 def fix_trials(pack: SportPack, per_fault: int, oracle_per_fault: int = 0, draws: int = DRAWS,
-               first_seed: int = 0) -> list[dict[str, Any]]:
-    """Simulated players, per_fault for each of the world's faults: the GP learns their ten blocks and the kernel
-    searches their faulty strikes. For the first oracle_per_fault of each, the same search with the world's own
-    noiseless rules in place of the GP (a perfect predictor) says what the true best fix is."""
+               first_seed: int = 0, faults: Sequence[str] | None = None) -> list[dict[str, Any]]:
+    """Simulated players, per_fault for each of the world's faults (or the faults given): the GP learns their ten
+    blocks and the kernel searches their faulty strikes. For the first oracle_per_fault of each, the same search with
+    the world's own noiseless rules in place of the GP (a perfect predictor) says what the true best fix is, and how
+    much of its true gain the GP's pick gets."""
     out = []
-    for fault in pack.world.faults:
+    for fault in pack.world.faults if faults is None else faults:
         for i in range(per_fault):
             player = pack.world.player(first_seed + i, fault)
             model = learn(build(pack, player.training))
@@ -321,6 +354,9 @@ def fix_trials(pack: SportPack, per_fault: int, oracle_per_fault: int = 0, draws
                 truth = search(pack, model, player.target, player.strikes,
                                changes=truth_changes(player.truth, player.target.outcomes))
                 row["oracle"] = fix_name(truth.best.key if truth.best else None)
+                # The perfect predictor's single draw makes its gain the true gain of the best fix on offer.
+                row["best_true_gain"] = None if truth.best is None else truth.best.gain["mid"]
+                row["found_true_gain"] = 0.0 if found.best is None else true_gain(model, player, found.best)
             out.append(row)
     return out
 
@@ -335,8 +371,11 @@ def k4(pack: SportPack, trials: list[dict[str, Any]], check_id: str, players: in
     wrong = Counter(f"{t['fault']}: {t['found']}" for t in trials if t["found"] != t["planted"])
     who = f"{len(trials)} trials of {players} simulated players" if players else \
         f"{len(trials)} simulated players"
-    checks = [Check(check_id, f"{pack.name}: the fix search finds the planted fix ({who}, faults "
-                              f"{', '.join(pack.world.faults)}) (MOCK)",
+    faults, candidates = pack.world.faults, pack.world.candidates
+    which = "faults" if tuple(faults) == tuple(candidates) else \
+        f"{len(faults)} of {len(candidates)} shifts (oracle-filtered):"
+    checks = [Check(check_id, f"{pack.name}: the fix search finds the planted fix ({who}, {which} "
+                              f"{', '.join(faults)}) (MOCK)",
                     f"{share:.1%} ({right}/{len(trials)}); by fault {by_fault}"
                     + (f"; missed: {dict(wrong)}" if wrong else ""), f">= {FIX_SHARE:.0%}",
                     verdict(share >= FIX_SHARE), {"share": share, "by_fault": by_fault, "trials": trials})]
@@ -350,6 +389,36 @@ def k4(pack: SportPack, trials: list[dict[str, Any]], check_id: str, players: in
                             "the planted fix is the true best", "REPORT",
                             {"oracle_agrees": agrees, "gp_matches_oracle": same, "players": len(checked)}))
     return checks
+
+
+def k4_all(pack: SportPack, trials: list[dict[str, Any]], check_id: str) -> Check:
+    """REPORT, no bar: on every shift the world can plant (the K4 faults and the shifts the oracle filter left out),
+    the GP's pick against a perfect predictor's: how often it is the same fix, and how much of the best true gain
+    the GP's pick really gets (its true gain over the best true gain)."""
+    checked = [t for t in trials if "oracle" in t]
+    same = sum(t["found"] == t["oracle"] for t in checked)
+    ratios = np.array([t["found_true_gain"] / t["best_true_gain"] for t in checked
+                       if t["best_true_gain"] is not None and t["best_true_gain"] > 0], dtype=float)
+    shifts = list(dict.fromkeys(t["fault"] for t in checked))
+    by_shift = {f: f"{sum(t['found'] == t['oracle'] for t in checked if t['fault'] == f)}/"
+                   f"{sum(t['fault'] == f for t in checked)}" for f in shifts}
+    seeds = sorted({t["seed"] for t in checked})
+    seed_text = f"seeds {seeds[0]} to {seeds[-1]}" if seeds else "no seeds"
+    if len(ratios):
+        ratio_text = (f"GP pick's true gain / best true gain: median {np.median(ratios):.2f}, lowest "
+                      f"{ratios.min():.2f}, >= 0.9 in {np.mean(ratios >= 0.9):.0%} of {len(ratios)} players")
+    else:
+        ratio_text = "no player has a fix with a true gain above zero"
+    share = same / len(checked) if checked else 0.0
+    return Check(check_id, f"{pack.name}: all {len(shifts)} shifts, not only the {len(pack.world.faults)} K4 "
+                           f"faults ({len(checked)} simulated players, {seed_text}): the GP's pick against a "
+                           f"perfect predictor's (MOCK)",
+                 f"same fix {same}/{len(checked)} ({share:.0%}); {ratio_text}; same fix by shift {by_shift}",
+                 "no bar: what the oracle filter leaves out of K4", "REPORT",
+                 {"same_fix": same, "players": len(checked), "by_shift": by_shift, "seeds": seeds,
+                  "gain_ratio": ratios.tolist(),
+                  "gain_ratio_median": float(np.median(ratios)) if len(ratios) else None,
+                  "gain_ratio_share_at_least_0_9": float(np.mean(ratios >= 0.9)) if len(ratios) else None})
 
 
 def _key(fix: str) -> str:
@@ -621,7 +690,8 @@ def k7(folder: Path | None = None) -> list[Check]:
     return [first, second]
 
 
-__all__ = ["CALIBRATION_SHARE", "Check", "Diff", "FIX_SHARE", "KERNEL_WORDS", "MOCK_COLUMN_MAP", "NULL_P", "NULL_RUNS",
-           "NULL_SHARE", "PLANTED_P", "TOLERANCE", "calibrate", "compare", "fix_trials", "k1", "k2", "k3_null",
-           "k3_planted", "k4", "k4_matches_repo", "k5_imports", "k5_lint", "k5_report_only", "k5_words", "k6",
-           "k7", "mock_launch_monitor", "null_runs", "odd_rows", "odd_table", "planted", "verdict"]
+__all__ = ["ALL_SHIFTS_SEED", "CALIBRATION_SHARE", "Check", "Diff", "FIX_SHARE", "KERNEL_WORDS", "MOCK_COLUMN_MAP",
+           "NOT_RUN", "NULL_P", "NULL_RUNS", "NULL_SHARE", "PLANTED_P", "TOLERANCE", "calibrate", "compare",
+           "fix_trials", "k1", "k2", "k3_null", "k3_planted", "k4", "k4_all", "k4_matches_repo", "k5_imports",
+           "k5_lint", "k5_report_only", "k5_words", "k6", "k7", "mock_launch_monitor", "null_runs", "odd_rows",
+           "odd_table", "planted", "true_gain", "verdict"]
