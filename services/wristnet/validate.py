@@ -1,11 +1,13 @@
 """Check wristnet's pass bars W1 to W9 on MOCK sessions, or run the pre-registered court test. Owner: aryan.
 
     python -m wristnet.validate --synthetic [--json [PATH]]
-    python -m wristnet.validate --real [--json [PATH]]
+    python -m wristnet.validate --real [--session SATURDAY] [--test-session SUNDAY] [--json [PATH]]
 
-One line per check: id, what it checks, the value measured, the bar, and PASS, FAIL or REPORT. Exits 1 if any
-check fails. Everything --synthetic prints is MOCK and report only. The plan below (sessions, seeds, draws,
-shuffles) was fixed before any result was looked at; docs/frontier/WRISTNET.md copies the numbers it prints.
+One line per check: id, what it checks, the value measured, the bar, and PASS, FAIL, REPORT or NOT RUN. Exits 1 if
+any check fails. --real exits 3 when the court test could not give a verdict (no session, or too few usable hits):
+it never exits 0 after comparing nothing. Everything --synthetic prints is MOCK and report only. The plan below
+(sessions, seeds, draws, shuffles) was fixed before any result was looked at; docs/frontier/WRISTNET.md copies
+the numbers it prints.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -54,6 +56,16 @@ class Plan:
 
 
 PLAN = Plan()
+
+
+def seed_set(k: int) -> Plan:
+    """PLAN with fresh simulation seeds for the base and fast sessions: set 0 is the pre-registered run, set 1 and
+    up re-run the same checks on other draws, to show which results hold and which were one draw's luck."""
+    if k < 0:
+        raise ValueError("--seed-set must be 0 or more")
+    n, m = len(PLAN.base_seeds), len(PLAN.w4_seeds)
+    return replace(PLAN, base_seeds=tuple(range(1000 + n * k, 1000 + n * (k + 1))),
+                   w4_seeds=tuple(range(2000 + m * k, 2000 + m * (k + 1))))
 
 
 @dataclass
@@ -380,28 +392,37 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     return checks
 
 
-def real_checks(log: Any = print) -> tuple[list[Check], int]:
-    """The court test if both sessions exist, else a plain statement that they don't (exit 0 either way)."""
-    missing = [s for s in (wio.SATURDAY, wio.SUNDAY) if not wio.session_exists(s)]
-    command = (f"python -m wristnet.fit --session {wio.SATURDAY} --test-session {wio.SUNDAY} --target wall_y_m --json")
-    if missing:
-        msg = (f"No court session exists yet: no hit table for {', '.join(missing)} in data/processed/sessions. "
-               f"After Saturday's and Sunday's sessions are built, run: {command}")
-        return [Check("C1", "court test (train Saturday, test Sunday, wall height)", "no session yet", "", "REPORT",
-                      {"missing": missing, "command": command, "message": msg})], 0
+def real_checks(train: str = wio.SATURDAY, test: str = wio.SUNDAY, log: Any = print) -> tuple[list[Check], int]:
+    """The court test. Exit code 0 PASS, 1 FAIL, 3 NOT RUN (no session, could not score, or too few test hits)."""
     from wristnet import fit as wfit
 
+    what = "court test (train Saturday, test Sunday, wall height)"
+    bar = "> 0, p < 0.05"
+    command = f"python -m wristnet.validate --real --session {train} --test-session {test} --json"
+    missing = [s for s in (train, test) if not wio.session_exists(s)]
+    if missing:
+        msg = (f"NOT RUN: no court session exists yet: no hit table for {', '.join(missing)} in "
+               f"data/processed/sessions. 0 hits were compared, so nothing passed. After Saturday's and Sunday's "
+               f"sessions are built, run: {command}")
+        return [Check("C1", what, "0 of 0 hits compared", bar, "NOT RUN",
+                      {"missing": missing, "command": command, "message": msg})], 3
     try:
-        report = wfit.score(wio.windows(wio.SATURDAY), "wall_y_m", wio.windows(wio.SUNDAY))
+        report = wfit.score(wio.windows(train), "wall_y_m", wio.windows(test))
     except (wio.SessionDataError, wfit.FitError, ev.EvaluationError) as exc:
-        return [Check("C1", "court test (train Saturday, test Sunday, wall height)", "could not run", "", "REPORT",
-                      {"why": str(exc), "command": command})], 0
-    g = report["gain"]
-    verdict = wfit.court_verdict(report)
+        msg = f"NOT RUN: the court test could not score: {exc}. Nothing was compared, so nothing passed."
+        return [Check("C1", what, "could not score", bar, "NOT RUN",
+                      {"why": str(exc), "command": command, "message": msg})], 3
     log(wfit.format_report(report))
-    return [Check("C1", "court test: MiniRocket+ridge gain over 3 numbers on Sunday's wall height",
-                  f"{g['value']:+.3f} (p {g['p_within_block_shuffle']:.3f})", "> 0, p < 0.05", "REPORT",
-                  {"report": report, "verdict": verdict})], 0
+    status, g = wfit.court_status(report), report["gain"]
+    n = report["usable"][test]
+    value = f"{g['value']:+.3f} (p {g['p_within_block_shuffle']:.3f}; {n['usable']} of {n['of']} hits)"
+    return [Check("C1", "court test: MiniRocket+ridge R2 gain over 3 numbers on Sunday's wall height", value,
+                  f"{bar}, >= {wfit.COURT_MIN_TEST_HITS} hits", status,
+                  {"report": report, "verdict": wfit.court_verdict(report)})], {"PASS": 0, "FAIL": 1}.get(status, 3)
+
+
+def _progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -409,25 +430,35 @@ def main(argv: list[str] | None = None) -> int:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--synthetic", action="store_true", help="the MOCK simulations (W1 to W9)")
     mode.add_argument("--real", action="store_true", help="the court test, when Saturday's and Sunday's sessions exist")
+    ap.add_argument("--seed-set", type=int, default=0,
+                    help="--synthetic: 0 is the pre-registered seeds; 1 and up re-run every check on fresh seeds")
+    ap.add_argument("--session", default=wio.SATURDAY, help=f"--real: the session to train on ({wio.SATURDAY})")
+    ap.add_argument("--test-session", default=wio.SUNDAY, help=f"--real: the session to test on ({wio.SUNDAY})")
     ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                     help=f"write the table here (default folder {wio.DEFAULT_OUT})")
     args = ap.parse_args(argv)
     started = time.perf_counter()
+    plan: Plan | None = None
+    court: dict[str, Any] | None = None
     if args.synthetic:
-        label = LABEL
-        checks = synthetic_checks(PLAN, log=lambda m: print(m, file=sys.stderr, flush=True))
+        plan = seed_set(args.seed_set)
+        checks = synthetic_checks(plan, log=_progress)
         code = 1 if any(c.result == "FAIL" for c in checks) else 0
+        label: str | None = LABEL
+        inputs_label: str | None = LABEL
     else:
-        label = "PREDICTED"
-        checks, code = real_checks(log=lambda m: print(m, file=sys.stderr, flush=True))
+        checks, code = real_checks(args.session, args.test_session, log=_progress)
+        court = checks[0].details.get("report")
+        label = None if court is None else "PREDICTED"  # scores exist only when the court test ran
+        inputs_label = None if court is None else court["inputs_label"]
     runtime = time.perf_counter() - started
-    court = None if args.synthetic else checks[0].details.get("report")
     if args.synthetic:
-        labels = "every number is MOCK"
+        labels = f"every number is MOCK; seed set {args.seed_set}" + (" (pre-registered)" if args.seed_set == 0
+                                                                          else " (a re-run on fresh seeds)")
     elif court is not None:
         labels = f"inputs {court['inputs_label']}, scores PREDICTED"
     else:
-        labels = "no court session yet, so nothing was measured or scored"
+        labels = "court test NOT RUN: nothing was scored"
     print(f"wristnet validate --{'synthetic' if args.synthetic else 'real'}: {labels}; report only")
     print(f"{'id':<4} {'what':<66} {'value':>30}  {'bar':>13}  result")
     for c in checks:
@@ -437,14 +468,17 @@ def main(argv: list[str] | None = None) -> int:
             msg = c.details.get("message") or c.details.get("verdict") or c.details.get("why")
             if msg:
                 print(msg)
+    not_run = sum(c.result == "NOT RUN" for c in checks)
     print(f"{sum(c.result == 'PASS' for c in checks)} PASS, {sum(c.result == 'FAIL' for c in checks)} FAIL, "
-          f"{sum(c.result == 'REPORT' for c in checks)} REPORT in {runtime:.0f} s")
+          f"{sum(c.result == 'REPORT' for c in checks)} REPORT" + (f", {not_run} NOT RUN" if not_run else "")
+          + f" in {runtime:.0f} s" + (f"; exit {code}" if args.real else ""))
     if args.json is not None:
-        report = {"label": label, "report_only": True, "mode": "synthetic" if args.synthetic else "real",
-                  "runtime_s": round(runtime, 1), "plan": PLAN.__dict__ if args.synthetic else None,
+        report = {"label": label, "inputs_label": inputs_label, "report_only": True,
+                  "mode": "synthetic" if args.synthetic else "real", "exit_code": code,
+                  "runtime_s": round(runtime, 1), "plan": None if plan is None else plan.__dict__,
                   "checks": [{"id": c.id, "what": c.what.strip(), "value": c.value, "bar": c.bar, "result": c.result,
                               "label": label, "details": c.details} for c in checks]}
-        name = "validate-synthetic.json" if args.synthetic else "validate-real.json"
+        name = f"validate-synthetic-set{args.seed_set}.json" if args.synthetic else "validate-real.json"
         path = wio.write_report(report, wio.DEFAULT_OUT / name if args.json == "" else args.json)
         print(f"wrote {path}")
     return code

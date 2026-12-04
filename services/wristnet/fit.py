@@ -6,6 +6,8 @@
 One session: leave one block out. With --test-session: train on the first session, test on the second (the
 pre-registered court test in docs/frontier/WRISTNET.md). Everything is report only: inputs are MEASURED, every
 score and prediction is PREDICTED, and nothing in Ghost's coach, trials or model reads this.
+Exit codes: 0 scored (the court test prints PASS or FAIL), 2 could not score (the message says why), 3 the court
+test gave no verdict (NOT RUN: fewer than 20 usable hits in the test session).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ NINE = WATCH_FEATURES + CAMERA_FEATURES  # coach/hit_table.py FEATURE_COLUMNS
 TEACHERS = ("hand_vs_front_foot_m", "elbow_deg", "contact_height_m")
 DEFAULT_SHUFFLES = 999
 COURT_ALPHA = 0.05
+COURT_MIN_TEST_HITS = 20  # fewer usable Sunday hits than this: the court test gives no verdict (NOT RUN)
 
 
 class FitError(ValueError):
@@ -44,6 +47,12 @@ def _clean_drive(row: dict[str, Any]) -> bool:
 def _usable(sw: wio.SessionWindows, columns: tuple[str, ...]) -> list[int]:
     """Indices of windows whose row is a clean drive with every named column finite (model/data.select_rows' rule)."""
     return [i for i, r in enumerate(sw.rows) if _clean_drive(r) and all(_finite(r.get(c)) for c in columns)]
+
+
+def usable_counts(parts: list[wio.SessionWindows], columns: tuple[str, ...]) -> dict[str, dict[str, int]]:
+    """Per session: hit-table rows usable for these columns (clean drive, watch window, all finite) of all rows."""
+    return {sw.session: {"usable": len(_usable(sw, columns)), "of": len(sw.rows) + len(sw.windows.left_out)}
+            for sw in parts}
 
 
 def _matrix(rows: list[dict[str, Any]], columns: tuple[str, ...]) -> np.ndarray:
@@ -91,6 +100,7 @@ def score(train: wio.SessionWindows, target: str, test: wio.SessionWindows | Non
         "target": target, "train_session": train.session, "test_session": None if test is None else test.session,
         "split": "leave one block out" if test is None else "train on the first session, test on the second",
         "n_hits": len(rows), "n_held_out": main.n_held_out, "blocks": sorted(set(groups.tolist())),
+        "usable": usable_counts(parts, WATCH_FEATURES + (target,)),
         "models": models,
         "gain": {"what": "R^2(minirocket) - R^2(scalar), pooled over held-out rows", "value": float(main.gain[0]),
                  "p_within_block_shuffle": float(main.p[0]), "shuffles": shuffles},
@@ -137,14 +147,29 @@ def teacher_scores(parts: list[wio.SessionWindows], seed: int, num_features: int
     return out
 
 
-def court_verdict(report: dict[str, Any]) -> str:
-    """The pre-registered court test's wording (docs/frontier/WRISTNET.md)."""
+def court_status(report: dict[str, Any]) -> str:
+    """The pre-registered court test's result: PASS, FAIL, or NOT RUN (no test session, or too few hits in it)."""
+    test = report.get("test_session")
+    n_test = (report.get("usable") or {}).get(test, {}).get("usable", 0) if test else 0
+    if test is None or n_test < COURT_MIN_TEST_HITS:
+        return "NOT RUN"
     g = report["gain"]
-    if g["value"] > 0 and g["p_within_block_shuffle"] < COURT_ALPHA:
+    return "PASS" if g["value"] > 0 and g["p_within_block_shuffle"] < COURT_ALPHA else "FAIL"
+
+
+def court_verdict(report: dict[str, Any]) -> str:
+    """The pre-registered court test's wording (docs/frontier/WRISTNET.md), led by court_status."""
+    status, g = court_status(report), report["gain"]
+    counts = "; ".join(f"{name}: {c['usable']} of {c['of']} hits usable" for name, c in report["usable"].items())
+    if status == "NOT RUN":
+        return (f"NOT RUN: a verdict needs a test session with at least {COURT_MIN_TEST_HITS} usable hits ({counts}). "
+                "Nothing was compared, so nothing passed.")
+    if status == "PASS":
         return (f"PASS: the raw window beat the three numbers on {report['target']} by {g['value']:+.3f} R^2 "
-                f"(within-block shuffle p = {g['p_within_block_shuffle']:.3f}). Report only: nothing in Ghost changes.")
-    return (f"NOT SHOWN: gain {g['value']:+.3f} R^2, p = {g['p_within_block_shuffle']:.3f}. The three numbers stay: "
-            "the raw signal added nothing measurable at this sample rate.")
+                f"(PREDICTED; within-block shuffle p = {g['p_within_block_shuffle']:.3f}; {counts}). "
+                "Report only: nothing in Ghost changes.")
+    return (f"FAIL: gain {g['value']:+.3f} R^2 (PREDICTED), p = {g['p_within_block_shuffle']:.3f} ({counts}). "
+            "The three numbers stay: the raw signal added nothing measurable at this sample rate.")
 
 
 def format_report(report: dict[str, Any]) -> str:
@@ -152,6 +177,8 @@ def format_report(report: dict[str, Any]) -> str:
                                                            else "") + f", target {report['target']}",
              f"  inputs {report['inputs_label']}, scores PREDICTED, report only; {report['n_hits']} hits, "
              f"{report['n_held_out']} held out ({report['split']})",
+             "  " + "; ".join(f"{name}: {c['usable']} of {c['of']} hits usable"
+                              for name, c in report["usable"].items()),
              f"  {'model':<12} {'R^2':>8} {'MAE':>8}"]
     for name, m in report["models"].items():
         lines.append(f"  {name:<12} {m['r2']:>8.3f} {m['mae']:>8.3f}")
@@ -191,15 +218,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wristnet fit: {exc}", file=sys.stderr)
         return 2
     print(format_report(report))
+    code = 0
     if test is not None:
+        report["court_status"] = court_status(report)
         report["court_test"] = court_verdict(report)
         print(report["court_test"])
+        code = 3 if report["court_status"] == "NOT RUN" else 0
     if args.json is not None:
         to = f"-to-{args.test_session}" if args.test_session else ""
         name = f"fit-{args.session}{to}-{args.target}.json"
         path = wio.write_report(report, wio.DEFAULT_OUT / name if args.json == "" else args.json)
         print(f"wrote {path}")
-    return 0
+    return code
 
 
 if __name__ == "__main__":
