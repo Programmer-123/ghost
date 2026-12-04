@@ -57,7 +57,8 @@ class Check:
 
     def line(self) -> str:
         value = self.value if isinstance(self.value, str) else f"{self.value:.4g}"
-        return f"{self.id:<5} {self.verdict:<6} {value:>12}  bar: {self.bar:<22} {self.words}  [{self.label}]"
+        tag = f"  [{self.label}]" if self.label else ""  # no label on a line that carries no number about a swing
+        return f"{self.id:<5} {self.verdict:<6} {value:>12}  bar: {self.bar:<22} {self.words}{tag}"
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,8 @@
     R1  bone lengths: how much each wobbles from frame to frame in the raw joints; the fused ones do not
     R2  held-out gyro: fuse with the camera alone, then set the forearm's turn rate across its own axis against
         the watch's gyro, which the fit never saw; the same for the raw joints' finite differences. The bar
-        (fusion wins in at least 80% of hits) was registered before any court data existed
+        (fusion wins in at least 80% of hits) was registered before any court data existed; on 4 Dec, still before
+        any, it was amended to need at least 10 hits with a result for a verdict
     R3  the wrist path's jerk (mean squared third difference), raw against fused
     R4  the standard deviations the estimator states for elbow angle and wrist speed at contact
 
@@ -12,7 +13,7 @@ run() is what `python -m fusion.validate --real` calls; it reads files through f
 
 Labels: a line that only reads the recorded joints or the gyro keeps the inputs' label (MEASURED). A line that
 reads the fused estimate is the estimator's output for a real swing, so it is PREDICTED. Made-up inputs make
-every line MOCK.
+every line MOCK. A line that carries no number about a swing (a check that did not run, a run time) has no label.
 """
 
 from __future__ import annotations
@@ -26,14 +27,16 @@ import numpy as np
 
 from fusion import noise, readoff
 from fusion.checks import Check
-from fusion.config import ARM, BONES, MEASURED, MOCK, PREDICTED, SOLVED, FusionConfig, FusionError, WatchWindow
+from fusion.config import ARM, BONES, MEASURED, MOCK, SOLVED, FusionConfig, FusionError, WatchWindow, fused_label
 from fusion.config import nominal_mounting
 from fusion.core import FusionResult, fuse
 from fusion.sources.gyro import gaps
 
 PRO_DIR = Path(__file__).resolve().parents[2] / "data" / "processed" / "pro_shape"
 R2_BAR = 0.80  # pre-registered for court data: fused beats raw in at least this share of hits
-R2_FIRST_LOOK = 20  # with fewer hits than this, the line says the verdict is a first look (the verdict stands)
+R2_MIN_HITS = 10  # below this many hits with a result, R2a gives no verdict (REPORT, and validate exits 3)
+R2_FIRST_LOOK = 20  # from R2_MIN_HITS to here, the line says the verdict is a first look (the verdict stands)
+UNLABELLED = ""  # a line that carries no number about a swing (a check that did not run, a run time)
 
 
 def bone_variation(joints: np.ndarray) -> np.ndarray:
@@ -110,12 +113,6 @@ def _report(id_: str, words: str, value: float | str, label: str) -> Check:
     return Check(id_, words, value, "none", "REPORT", label)
 
 
-def fused_label(label: str) -> str:
-    """The label of a number the estimator made from inputs labelled `label`: PREDICTED for recorded inputs,
-    MOCK for made-up ones."""
-    return PREDICTED if label == MEASURED else label
-
-
 def share_range(wins: int, hits: int, z: float = 1.96) -> tuple[float, float]:
     """The range a share seen as `wins` out of `hits` is known to (Wilson's 95% interval, hits taken as
     independent). Hits of one session share a player and a camera, so the true range is wider still."""
@@ -127,20 +124,34 @@ def share_range(wins: int, hits: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
-def held_out_lines(held: Sequence[Mapping[str, float]], label: str) -> list[Check]:
+def held_out_lines(held: Sequence[Mapping[str, float]], label: str, of_hits: int | None = None) -> list[Check]:
     """Check R2's lines from each hit's held_out_gyro(): the registered share against its bar (R2a), the medians
     behind it (R2b to R2e) and the range that share is known to on this many hits (R2f). The raw joints' lines
-    keep `label`; the lines that read the fused forearm are fused_label(label)."""
+    keep `label`; the lines that read the fused forearm are fused_label(label). of_hits: how many hits were
+    tried (default len(held)); R2a says how many of them had a usable watch window.
+
+    With fewer than R2_MIN_HITS hits, R2a states the share but gives no verdict (REPORT): a handful of hits can
+    pass or fail the bar by luck."""
     if not held:
         raise FusionError("check R2 needs at least one hit with a watch window")
     hits = len(held)
+    tried = hits if of_hits is None else of_hits
+    if tried < hits:
+        raise FusionError(f"of_hits ({tried}) cannot be fewer than the hits with a result ({hits})")
     wins = sum(h["fused_rms_dps"] < h["raw_rms_dps"] for h in held)
     share = wins / hits
     low, high = share_range(wins, hits)
-    few = f" (only {hits} hit{'' if hits == 1 else 's'}: a first look, see R2f)" if hits < R2_FIRST_LOOK else ""
-    out = [Check("R2a", f"held-out gyro: share of {hits} hits where the camera-only fused forearm agrees with the "
-                 f"gyro better than the raw joints do{few}", share, f">= {R2_BAR:g}",
-                 "PASS" if share >= R2_BAR else "FAIL", fused_label(label))]
+    windows = f"; {hits} of {tried} hits had a usable watch window"
+    if hits < R2_MIN_HITS:
+        out = [Check("R2a", f"held-out gyro: share of {hits} hits where the camera-only fused forearm agrees with "
+                     f"the gyro better than the raw joints do{windows}; too few for a verdict (needs "
+                     f"{R2_MIN_HITS}), see R2f", share, f">= {R2_BAR:g} on >= {R2_MIN_HITS} hits", "REPORT",
+                     fused_label(label))]
+    else:
+        few = f" (a first look on {hits} hits, see R2f)" if hits < R2_FIRST_LOOK else ""
+        out = [Check("R2a", f"held-out gyro: share of {hits} hits where the camera-only fused forearm agrees with "
+                     f"the gyro better than the raw joints do{windows}{few}", share, f">= {R2_BAR:g}",
+                     "PASS" if share >= R2_BAR else "FAIL", fused_label(label))]
     for id_, key, words in (("R2b", "fused_rms_dps", "fused against gyro, root mean square (deg/s), median hit"),
                             ("R2c", "raw_rms_dps", "raw joints against gyro, root mean square (deg/s), median hit"),
                             ("R2d", "fused_corr", "fused against gyro, correlation, median hit"),
@@ -162,9 +173,11 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
     from fusion import io
 
     swings: list[tuple[io.SwingArrays, WatchWindow | None]] = [(io.load_swing_json(p), None) for p in (paths or [])]
+    tried: list[tuple[int, str, str]] = []  # (index in swings, hit id, why it has no watch window or "")
     if session:
         for row, swing in io.load_session_hits(session, processed, raw):
-            window = io.load_watch_window(session, row, times=swing.times, processed=processed, raw=raw)
+            window, why = io.watch_window_or_reason(session, row, times=swing.times, processed=processed, raw=raw)
+            tried.append((len(swings), str(row.get("hit_id")), why))
             swings.append((swing, window))
     if pro:
         swings += [(s, None) for s in io.load_pro_windows(pro_dir or PRO_DIR, pro)]
@@ -213,11 +226,28 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
                  f"{'' if r['hand_given'] else ' assumed'})")
         out.append(_report(f"R4.{i + 1}", words, "see words", est))
     held = [r["held_out"] for r in rows if r["held_out"] is not None]
-    if held:
-        out += held_out_lines(held, label)
+    notes: list[str] = []
+    if session:  # the court test was asked for: say how many hits it could use, and why each other one dropped out
+        m = len(tried)
+        reasons = [(hit, why or "a watch window, but fewer than 5 full-rate frames the gyro covers without "
+                    "clipping") for i, hit, why in tried if rows[i]["held_out"] is None]
+        windows = sum(1 for _, _, why in tried if not why)
+        if held:
+            out += held_out_lines(held, label, of_hits=m)
+            status = "verdict" if len(held) >= R2_MIN_HITS else "too_few"
+        else:
+            out.append(_report("R2", f"held-out gyro: NOT RUN: 0 of {m} hits had a usable watch window "
+                               f"({windows} had a window at all)", "NOT RUN", UNLABELLED))
+            status = "not_run"
+        if status != "verdict":
+            notes.append(f"R2 NOT RUN: 0 of {m} hits had a usable watch window" if status == "not_run" else
+                         f"R2 NO VERDICT: {len(held)} of {m} hits had a usable watch window; a verdict needs "
+                         f"{R2_MIN_HITS}")
+        notes += [f"  {hit}: {why}" for hit, why in reasons]
     else:
+        status = "no_session"
         out.append(_report("R2", "held-out gyro: no swing here has a watch window, so this check did not run",
-                           "not run", label))
+                           "not run", UNLABELLED))
     out += [
         _report("R5a", "noise found across the image (m), median of swings",
                 float(np.median([r["noise"]["sd_plane_m"] for r in rows])), est),
@@ -225,12 +255,13 @@ def run(paths: Sequence[str] | None, session: str | None = None, processed: str 
                 float(np.median([r["noise"]["sd_depth_m"] for r in rows])), est),
         _report("R5c", "share of swings where the wandering depth error was kept",
                 float(np.mean([r["noise"]["depth_bias_sd_m"] > 0 for r in rows])), est),
-        _report("R5d", "share of swings whose solve converged", float(np.mean([r["converged"] for r in rows])), label),
-        _report("R5e", "seconds for one swing, median", float(np.median([r["seconds"] for r in rows])), label),
+        _report("R5d", "share of swings whose solve converged", float(np.mean([r["converged"] for r in rows])), est),
+        _report("R5e", "seconds for one swing, median", float(np.median([r["seconds"] for r in rows])), UNLABELLED),
     ]
-    extra = {"swings": [{k: v for k, v in r.items() if k not in ("noise",)} for r in rows], "label": label}
+    extra = {"swings": [{k: v for k, v in r.items() if k not in ("noise",)} for r in rows], "inputs_label": label,
+             "r2_status": status, "r2_hits": len(held), "r2_hits_tried": len(tried), "notes": notes}
     return out, extra
 
 
-__all__ = ["R2_BAR", "R2_FIRST_LOOK", "bone_variation", "fused_label", "held_out_gyro", "held_out_lines", "run",
-           "share_range", "third_differences", "wrist_jerk"]
+__all__ = ["R2_BAR", "R2_FIRST_LOOK", "R2_MIN_HITS", "UNLABELLED", "bone_variation", "fused_label", "held_out_gyro",
+           "held_out_lines", "run", "share_range", "third_differences", "wrist_jerk"]

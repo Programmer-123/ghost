@@ -18,6 +18,13 @@ import numpy as np
 REPORT_ONLY = True  # nothing in this package feeds the coach, the trial runner or the hit table
 MEASURED, PREDICTED, MOCK = "MEASURED", "PREDICTED", "MOCK"
 
+
+def fused_label(inputs_label: str) -> str:
+    """The label of a number the estimator made from inputs labelled `inputs_label`: it is the estimator's output,
+    so PREDICTED for recorded (MEASURED) inputs; MOCK stays MOCK and PREDICTED stays PREDICTED."""
+    return PREDICTED if inputs_label == MEASURED else inputs_label
+
+
 L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 11, 12, 13, 14, 15, 16
 L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE = 23, 24, 25, 26, 27, 28
 N_LANDMARKS = 33
@@ -157,4 +164,4 @@ class FusionConfig:
 
 __all__ = ["ARM", "BONES", "BONE_NAMES", "CARRIED", "GROUPS", "GROUP_OF", "MEASURED", "MOCK", "N_LANDMARKS",
            "PREDICTED", "REPORT_ONLY", "SLOT", "SOLVED", "FusionConfig", "FusionError", "WatchWindow",
-           "nominal_mounting", "pronation_sign"]
+           "fused_label", "nominal_mounting", "pronation_sign"]

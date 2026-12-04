@@ -22,7 +22,7 @@ import numpy as np
 
 from fusion import noise, readoff, skeleton, so3
 from fusion.config import (ARM, BONE_NAMES, L_HIP, MEASURED, MOCK, N_LANDMARKS, PREDICTED, R_HIP, REPORT_ONLY, SLOT,
-                           SOLVED, FusionConfig, FusionError, WatchWindow)
+                           SOLVED, FusionConfig, FusionError, WatchWindow, fused_label)
 from fusion.layout import BlockSpec, FactorSource, Layout, State
 from fusion.solver import Problem, Solution, solve
 from fusion.sources.bones import BoneSource
@@ -48,7 +48,8 @@ class FusionResult:
     gyro_bias: np.ndarray | None  # (3,) rad/s
     diagnostics: dict[str, Any]
     hand: str = "R"
-    label: str = MOCK  # MEASURED when the inputs were real recordings, MOCK when they were simulated
+    label: str = MOCK  # the result's own label: PREDICTED for recorded inputs (it is an estimate), MOCK if simulated
+    inputs_label: str = MOCK  # the inputs' label as given: MEASURED for real recordings, MOCK when made up
     report_only: bool = REPORT_ONLY
     _layout: Layout | None = field(default=None, repr=False)
     _solution: Solution | None = field(default=None, repr=False)
@@ -210,7 +211,7 @@ class FusionResult:
                 frame[key] = [round(float(x), 5) for x in moved]
         meta = out.setdefault("metadata", {})
         meta["fusion"] = {
-            "label": self.label, "report_only": True, "hand": self.hand,
+            "label": self.label, "inputs_label": self.inputs_label, "report_only": True, "hand": self.hand,
             "bone_lengths_m": {name: round(float(v), 5) for name, v in zip(BONE_NAMES, self.bone_lengths)},
             "converged": bool(self.diagnostics.get("converged")), "noise": self.diagnostics.get("noise"),
             "note": "joints replaced by fusion.core.fuse(); report only, not used by the coach or the hit table",
@@ -265,12 +266,15 @@ def fuse(times: np.ndarray, joints: np.ndarray, visibility: np.ndarray | None = 
     swing file's frame; a missing joint is NaN or [0, 0, 0]. visibility: (K, 33) the pose model's confidence, when
     it gave one. watch: the gyro window around the swing, or None for the camera alone. hand: the racket hand.
     sources: extra FactorSource objects (a second camera, a depth sensor, ...), added without touching the solver.
-    label: say MEASURED when the inputs are real recordings; the default, MOCK, never claims a measurement."""
+    label: the inputs' label. Say MEASURED when they are real recordings; the default, MOCK, never claims a
+    measurement. The result is the estimator's output, so its own label is PREDICTED for MEASURED inputs (see
+    config.fused_label) and the inputs' label is kept beside it as inputs_label. A MOCK watch makes both MOCK."""
     times, raw, vis = _inputs(times, joints, visibility, hand)
     if label not in (MEASURED, PREDICTED, MOCK):
         raise FusionError(f"label must be MEASURED, PREDICTED or MOCK, not {label!r}")
     if watch is not None and watch.mock:
         label = MOCK
+    inputs_label, label = label, fused_label(label)
     K = len(times)
     solved = list(SOLVED)
     z = raw[:, solved]
@@ -327,11 +331,12 @@ def fuse(times: np.ndarray, joints: np.ndarray, visibility: np.ndarray | None = 
         "noise": scales.as_dict(), "frames": K, "unknowns": int(layout.n), "bandwidth": int(problem.u),
         "factors": {f.name: int(f.size) for f in problem.factors},
         "numerical_jacobians": list(solution.numerical), "sources": [s.name for s in built],
-        "label": label, "report_only": True,
+        "label": label, "inputs_label": inputs_label, "report_only": True,
     }
     result = FusionResult(times=times, joints=skeleton.carry(raw, P), velocities=velocities, bone_lengths=L.copy(),
                           forearm_R=None, mounting_R=None, gyro_bias=None, diagnostics=diagnostics, hand=hand,
-                          label=label, _layout=layout, _solution=solution, _q=q, _raw=raw)
+                          label=label, inputs_label=inputs_label, _layout=layout, _solution=solution, _q=q,
+                          _raw=raw)
     if gyro is not None:
         result.forearm_R = st["R"].copy()
         result.mounting_R = st["Rm"][0].copy()

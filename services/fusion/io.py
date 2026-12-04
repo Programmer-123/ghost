@@ -192,7 +192,14 @@ def load_watch_window(session: str, hit_row: Mapping[str, Any], *, times: np.nda
     hit_row: the hit table's row (it needs "clip"). times: the swing's frame times; without them the window is
     the hit's t_contact_s less 0.7 s to plus 0.5 s. None is returned, never an error, when there is no clock
     fit, no watch file, a gap in the recording inside the window, or a phone was strapped on in place of a watch
-    (its axes are not the watch's)."""
+    (its axes are not the watch's). watch_window_or_reason() says which."""
+    return watch_window_or_reason(session, hit_row, times=times, processed=processed, raw=raw)[0]
+
+
+def watch_window_or_reason(session: str, hit_row: Mapping[str, Any], *, times: np.ndarray | None = None,
+                           processed: str | Path | None = None, raw: str | Path | None = None
+                           ) -> tuple[WatchWindow | None, str]:
+    """load_watch_window(), with the reason in plain words when there is no window ("" when there is one)."""
     from measure.session import load_session
     from measure.watch import clock_fit_from_sync
     from reference.watch import watch_wear
@@ -201,37 +208,41 @@ def load_watch_window(session: str, hit_row: Mapping[str, Any], *, times: np.nda
 
     clip = hit_row.get("clip")
     if not clip:
-        return None
+        return None, "the hit table's row names no clip"
     folder, raw_folder = _session_folders(session, processed, raw)
     sync_path = folder / "sync" / f"{Path(str(clip)).stem}.json"
-    if not sync_path.is_file() or not raw_folder.is_dir():
-        return None
+    if not sync_path.is_file():
+        return None, f"no clock fit {sync_path.name} for this clip (run sync first)"
+    if not raw_folder.is_dir():
+        return None, f"no raw session folder {raw_folder}"
     try:
         sync = json.loads(sync_path.read_text(encoding="utf-8"))
         fit = clock_fit_from_sync(sync)
         loaded = load_session(raw_folder)
         take = next((t for t in loaded.takes if Path(t.clip).name == Path(str(clip)).name), None)
         if take is None or take.watch is None:
-            return None
+            return None, f"no watch export paired with clip {clip}"
         recording = load_recording(take.watch, device="auto")
         wrist, crown = watch_wear(loaded.geo, take.block, take.clip)
     except (OSError, ValueError, KeyError) as err:  # the repo's readers raise ValueError subclasses
         raise FusionError(f"session {session!r}, clip {clip}: the watch could not be read ({err})") from err
-    if recording.device != "watch" or crown != "right":
-        return None  # a strapped-on phone's axes, or an unchecked crown setting: the mounting is not known
+    if recording.device != "watch":  # a strapped-on phone's axes: the mounting is not known
+        return None, f"the motion file is from a {recording.device}, not a watch: its mounting is not known"
+    if crown != "right":  # an unchecked crown setting: the watch's axes are turned and the mounting is not known
+        return None, f"the watch's crown is {crown!r}, not 'right': the nominal mounting would be wrong"
     if times is not None and len(times):
         first, last = float(np.min(times)), float(np.max(times))
     else:
         contact = _finite(hit_row.get("t_contact_s"))
         if contact is None:
-            return None
+            return None, "no frame times and no t_contact_s to place the window"
         first, last = contact - 0.7, contact + 0.5
     lo, hi = (float(fit.to_watch(first - WATCH_MARGIN_S)), float(fit.to_watch(last + WATCH_MARGIN_S)))
     if recording.gap_overlapping(lo, hi) is not None:
-        return None
+        return None, "the watch recording has a gap inside the swing's window"
     keep = (recording.t >= lo) & (recording.t <= hi)
     if keep.sum() < 4:
-        return None
+        return None, f"the watch recording holds {int(keep.sum())} samples in the swing's window (needs 4)"
     unc = _finite(hit_row.get("sync_unc_ms"))
     middle = 0.5 * (first + last)
     unc_s = unc / 1000.0 if unc is not None else float(
@@ -240,7 +251,8 @@ def load_watch_window(session: str, hit_row: Mapping[str, Any], *, times: np.nda
     return WatchWindow(t=np.asarray(fit.to_phone(recording.t[keep]), dtype=float),
                        gyro=np.asarray(recording.gyro[keep], dtype=float), sync_unc_s=float(unc_s),
                        mounting=nominal_mounting(hand), mock=bool(recording.mock) or sync.get("label") == MOCK,
-                       source=f"{take.watch} via {sync_path.name}")
+                       source=f"{take.watch} via {sync_path.name}"), ""
 
 
-__all__ = ["SwingArrays", "load_pro_windows", "load_session_hits", "load_swing_json", "load_watch_window"]
+__all__ = ["SwingArrays", "load_pro_windows", "load_session_hits", "load_swing_json", "load_watch_window",
+           "watch_window_or_reason"]

@@ -227,11 +227,18 @@ def test_bad_inputs_are_refused_in_plain_words(swing: synth.SynthSwing) -> None:
 
 
 def test_a_mock_watch_makes_the_result_mock_whatever_the_label(swing: synth.SynthSwing) -> None:
+    """Recorded inputs give a PREDICTED result (it is the estimator's output), with the inputs' MEASURED kept
+    beside it in the result, the diagnostics and the swing file it writes. A MOCK watch makes everything MOCK."""
     short = slice(swing.full_rate[0], swing.full_rate[0] + 24)
     truth = np.full((24, 33, 3), np.nan)
     truth[:, SOLVED_LIST] = swing.motion.joints(swing.rel[short])
-    assert fuse(swing.times[short], truth, label="MEASURED").label == "MEASURED"
-    assert fuse(swing.times[short], truth, watch=swing.watch, label="MEASURED").label == "MOCK"
+    recorded = fuse(swing.times[short], truth, label="MEASURED")
+    assert recorded.label == "PREDICTED" and recorded.inputs_label == "MEASURED"
+    assert recorded.diagnostics["label"] == "PREDICTED" and recorded.diagnostics["inputs_label"] == "MEASURED"
+    note = recorded.to_swing_json({"frames": [{} for _ in range(24)]})["metadata"]["fusion"]
+    assert note["label"] == "PREDICTED" and note["inputs_label"] == "MEASURED"
+    mocked = fuse(swing.times[short], truth, watch=swing.watch, label="MEASURED")
+    assert mocked.label == mocked.inputs_label == mocked.diagnostics["label"] == "MOCK"
 
 
 # ---- options ----------------------------------------------------------------------------------------------------

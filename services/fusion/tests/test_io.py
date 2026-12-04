@@ -93,7 +93,8 @@ def test_the_repo_sample_swing_is_read_and_fused() -> None:
     lines = {c.id: c for c in table}
     assert lines["R1b"].verdict == "PASS" and lines["R1a"].value > lines["R1b"].value
     assert lines["R3c"].value < 1.0 and lines["R4a"].value > 0 and lines["R4b"].value > 0
-    assert lines["R2"].value == "not run" and extra["label"] in ("MEASURED", "MOCK")
+    assert lines["R2"].value == "not run" and lines["R2"].label == "" and extra["inputs_label"] in ("MEASURED", "MOCK")
+    assert extra["r2_status"] == "no_session" and extra["notes"] == []
     json.dumps(extra)
 
 
@@ -229,10 +230,14 @@ def test_r2_runs_end_to_end_on_a_session(session: tuple[Path, Path, synth.SynthS
     processed, raw, swing = session
     table, extra = real.run(None, session=SESSION, processed=str(processed), raw=str(raw))
     lines = {c.id: c for c in table}
-    assert lines["R2a"].bar == ">= 0.8" and lines["R2a"].value == 1.0 and lines["R2a"].verdict == "PASS"
-    assert "only 1 hit: a first look" in lines["R2a"].words and "1 of 1 hits" in lines["R2f"].words
+    # One hit gives a share but no verdict: a verdict needs real.R2_MIN_HITS hits.
+    assert lines["R2a"].value == 1.0 and lines["R2a"].verdict == "REPORT" and lines["R2a"].bar == ">= 0.8 on >= 10 hits"
+    assert "1 of 1 hits had a usable watch window" in lines["R2a"].words and "too few" in lines["R2a"].words
+    assert "1 of 1 hits" in lines["R2f"].words
+    assert extra["r2_status"] == "too_few" and extra["r2_hits"] == extra["r2_hits_tried"] == 1
     assert lines["R2b"].value < 0.5 * lines["R2c"].value
-    assert all(c.label == "MOCK" for c in table) and extra["label"] == "MOCK"  # a made-up watch: never PREDICTED
+    assert extra["inputs_label"] == "MOCK"  # a made-up watch: never PREDICTED, never MEASURED
+    assert {c.id for c in table if c.label != "MOCK"} == {"R5e"} and lines["R5e"].label == ""  # a run time
     assert extra["swings"][0]["held_out"]["frames"] >= 30
     # Through the files, the check gives what it gives straight from the simulator's arrays.
     direct = runs[swing.seed]["camera"].held_out
@@ -249,20 +254,30 @@ def hits(wins: int, losses: int) -> list[dict[str, float]]:
 def test_r2_verdict_is_the_registered_bar_whatever_the_number_of_hits() -> None:
     """Fusion must win in at least 80% of hits. The verdict never depends on how many hits there are; a small
     session is only marked as a first look, with the range its share is known to."""
-    assert real.R2_BAR == 0.80
+    assert real.R2_BAR == 0.80 and real.R2_MIN_HITS == 10
     passed = {c.id: c for c in real.held_out_lines(hits(16, 4), "MEASURED")}
     assert passed["R2a"].verdict == "PASS" and passed["R2a"].value == 0.8 and "first look" not in passed["R2a"].words
+    assert "20 of 20 hits had a usable watch window" in passed["R2a"].words
     assert [c.verdict for c in passed.values()] == ["PASS"] + ["REPORT"] * 5
     assert passed["R2b"].value == 100.0 and passed["R2c"].value == 300.0 and passed["R2d"].value == 0.9
     assert {i for i, c in passed.items() if c.label == "MEASURED"} == {"R2c", "R2e"}  # the raw joints' lines
     assert all(c.label == "PREDICTED" for i, c in passed.items() if i not in ("R2c", "R2e"))  # the fused ones
-    failed = {c.id: c for c in real.held_out_lines(hits(15, 5), "MEASURED")}
+    failed = {c.id: c for c in real.held_out_lines(hits(15, 5), "MEASURED", of_hits=26)}
     assert failed["R2a"].verdict == "FAIL" and failed["R2a"].value == 0.75
+    assert "20 of 26 hits had a usable watch window" in failed["R2a"].words
+    # From 10 hits the verdict stands, marked as a first look; below 10 there is a share but no verdict.
+    first = {c.id: c for c in real.held_out_lines(hits(8, 2), "MEASURED")}
+    assert first["R2a"].verdict == "PASS" and "a first look on 10 hits" in first["R2a"].words
+    assert real.held_out_lines(hits(7, 3), "MEASURED")[0].verdict == "FAIL"
     small = {c.id: c for c in real.held_out_lines(hits(3, 2), "MOCK")}
-    assert small["R2a"].verdict == "FAIL" and "only 5 hits: a first look" in small["R2a"].words
+    assert small["R2a"].verdict == "REPORT" and small["R2a"].value == 0.6
+    assert "too few for a verdict" in small["R2a"].words
+    assert real.held_out_lines(hits(9, 0), "MEASURED")[0].verdict == "REPORT"  # 9 wins of 9 is still no verdict
     assert "3 of 5 hits" in small["R2f"].words and small["R2f"].label == "MOCK"
     with pytest.raises(FusionError, match="at least one hit"):
         real.held_out_lines([], "MEASURED")
+    with pytest.raises(FusionError, match="cannot be fewer"):
+        real.held_out_lines(hits(3, 2), "MEASURED", of_hits=4)
 
 
 def test_the_range_of_a_share_is_wilsons() -> None:
@@ -311,10 +326,13 @@ def test_validate_real_reads_files_and_labels_them(tmp_path: Path, capsys: pytes
     swing = swing_dict(synth.make_swing(4, synth.SynthConfig(gyro=False)))
     made_up = tmp_path / "made_up.json"
     made_up.write_text(json.dumps(swing), encoding="utf-8")  # the file says it is MOCK, so every line must too
-    assert validate.main(["--real", str(made_up)]) == 0
+    assert validate.main(["--real", str(made_up)]) == 0  # plain swing files: R2 is "not run", and that is no error
     printed = capsys.readouterr().out.splitlines()
     assert printed[0] == "fusion.validate --real: report only; inputs MOCK"
-    assert all(line.endswith("[MOCK]") for line in printed[1:-1]) and "MEASURED" not in "".join(printed)
+    unlabelled = [line.split()[0] for line in printed[1:-1] if not line.endswith("]")]
+    assert unlabelled == ["R2", "R5e"]  # a check that did not run and a run time carry no number about a swing
+    assert all(line.endswith("[MOCK]") for line in printed[1:-1] if line.split()[0] not in unlabelled)
+    assert "MEASURED" not in "".join(printed) and "PREDICTED" not in "".join(printed)
     del swing["metadata"]["mock"]  # as a recorded swing file would come: nothing in it says MOCK
     path = tmp_path / "hit.json"
     path.write_text(json.dumps(swing), encoding="utf-8")
@@ -325,10 +343,11 @@ def test_validate_real_reads_files_and_labels_them(tmp_path: Path, capsys: pytes
                        "are PREDICTED")
     assert code == 0 and "R1a" in printed and "R4.1" in printed and "[MOCK]" not in printed
     payload = json.loads((tmp_path / "reports" / "fusion_validate_real.json").read_text(encoding="utf-8"))
-    assert payload["report_only"] is True and payload["label"] == "MEASURED"
+    assert payload["report_only"] is True and payload["inputs_label"] == "MEASURED" and "label" not in payload
     label = {c["id"]: c["label"] for c in payload["checks"]}
-    assert label["R1a"] == label["R3a"] == label["R2"] == "MEASURED"  # read off the recorded joints alone
-    fused = ["R1b", "R3b", "R3c", "R4a", "R4b", "R4.1", "R5a", "R5b", "R5c"]
+    assert label["R1a"] == label["R3a"] == "MEASURED"  # read off the recorded joints alone
+    assert label["R2"] is None and label["R5e"] is None  # no number about a swing
+    fused = ["R1b", "R3b", "R3c", "R4a", "R4b", "R4.1", "R5a", "R5b", "R5c", "R5d"]
     assert all(label[i] == "PREDICTED" for i in fused)  # the estimator's output for a real swing
     assert all(c["report_only"] is True for c in payload["checks"])
     assert validate.main(["--real", str(tmp_path / "missing.json")]) == 2
@@ -336,3 +355,36 @@ def test_validate_real_reads_files_and_labels_them(tmp_path: Path, capsys: pytes
         validate.main([])
     with pytest.raises(SystemExit):
         validate.main(["--synthetic", "--real"])
+
+
+def test_the_court_test_exits_3_when_it_gives_no_verdict(session: tuple[Path, Path, synth.SynthSwing], tmp_path: Path,
+                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    """`--real --session` asks for the court test R2. When no hit gives it a result, it says so hit by hit and
+    exits 3, never 0. A made-up session in tmp_path (MOCK), no real data."""
+    processed, raw, _ = session
+    args = ["--real", "--session", SESSION, "--processed", str(processed)]
+    # 1. The watch was worn with its crown on the left: the window is refused, with the reason.
+    left = tmp_path / "left"
+    (left / SESSION / "phone").mkdir(parents=True)
+    (left / SESSION / "session.yaml").write_text(SESSION_YAML.replace("crown: right", "crown: left"), "utf-8")
+    (left / SESSION / "phone" / "GC_clip.mov").write_bytes(b"")
+    (left / SESSION / "watch").mkdir()
+    (left / SESSION / "watch" / "GC_clip_watch").symlink_to(raw / SESSION / "watch" / "GC_clip_watch")
+    assert validate.main(args + ["--raw", str(left)]) == 3
+    printed = capsys.readouterr().out.splitlines()
+    assert "R2 NOT RUN: 0 of 1 hits had a usable watch window" in printed
+    assert any(line.startswith("  h001: ") and "crown is 'left'" in line for line in printed)
+    assert any(line.startswith("R2    REPORT      NOT RUN") for line in printed)
+    assert printed[-1].endswith("the court test R2 gave no verdict (exit code 3)")
+    # 2. No raw session folder at all: the same, with that reason.
+    assert validate.main(args + ["--raw", str(tmp_path / "nothing")]) == 3
+    printed = capsys.readouterr().out.splitlines()
+    assert "R2 NOT RUN: 0 of 1 hits had a usable watch window" in printed
+    assert any(line.startswith("  h001: no raw session folder") for line in printed)
+    # 3. A usable window on one hit: a share, but no verdict below 10 hits; still exit 3.
+    out = tmp_path / "r2.json"
+    assert validate.main(args + ["--raw", str(raw), "--json", str(out)]) == 3
+    printed = capsys.readouterr().out.splitlines()
+    assert "R2 NO VERDICT: 1 of 1 hits had a usable watch window; a verdict needs 10" in printed
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["r2_status"] == "too_few" and payload["failed"] == [] and payload["report_only"] is True

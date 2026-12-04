@@ -4,7 +4,9 @@
 an error ratio is asserted as registered. The calibration bars F4 and F5 are bands on the spread of a z-score,
 which 15 swings cannot place to better than about 0.2, so here they are checked to be of the right order and
 the registered bands are left to validate's 200 swings. Where validate shows a registered bar FAILING, the
-test below says so with xfail and the measured value: it is a known miss, not a hidden one.
+test below says so with a strict xfail and the measured values: it is a known miss, not a hidden one, and the
+suite goes red if it ever starts passing unnoticed. F5.3 (also a FAIL in validate) needs the Markov runs on
+200 swings and has no fast twin here.
 Every number is MOCK.
 """
 
@@ -49,16 +51,23 @@ def test_f4_error_bars_are_of_the_right_order(runs: Runs, variant: str) -> None:
         assert all(s.sd[name] > 0 and np.isfinite(s.err[name]) for s in scores)
 
 
-@pytest.mark.xfail(strict=False, reason="bar F4 FAILS in validate (200 swings): sd of z for the wrist speed is 0.56 "
-                   "with the gyro and 0.64 without, against 0.85 to 1.2. The stated sd is too wide, not too narrow")
+@pytest.mark.xfail(strict=True, reason="bar F4 FAILS: sd of z for the wrist speed is 0.45 with the gyro and 0.50 "
+                   "without on these 15 swings (0.5554 and 0.6354 on validate's 200), against 0.85 to 1.2. The "
+                   "stated sd is too wide, not too narrow")
 def test_f4_registered_band_wrist_speed(table: dict[str, checks.Check]) -> None:
     assert table["F4.3"].verdict == "PASS" and table["F4c.3"].verdict == "PASS"
 
 
-@pytest.mark.xfail(strict=False, reason="bar F4 FAILS in validate (200 swings): |mean of z| for the shoulder-past-hip "
-                   "turn is 0.48 with the gyro and 0.52 without, against 0.2")
+@pytest.mark.xfail(strict=True, reason="bar F4 FAILS: |mean of z| for the shoulder-past-hip turn is 0.37 with the "
+                   "gyro and 0.40 without on these 15 swings (0.4784 and 0.5201 on validate's 200), against 0.2")
 def test_f4_registered_mean_shoulder_turn(table: dict[str, checks.Check]) -> None:
     assert table["F4.6"].verdict == "PASS" and table["F4c.6"].verdict == "PASS"
+
+
+@pytest.mark.xfail(strict=True, reason="bar F4 FAILS: |mean of z| for the wrist speed, camera alone, is 0.30 on these "
+                   "15 swings (0.2052 on validate's 200), against 0.2")
+def test_f4_registered_mean_wrist_speed_camera_alone(table: dict[str, checks.Check]) -> None:
+    assert table["F4c.4"].verdict == "PASS"
 
 
 def test_f4_the_arithmetic_is_right_when_the_model_is_right() -> None:

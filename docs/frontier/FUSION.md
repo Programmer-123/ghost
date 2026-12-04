@@ -6,7 +6,8 @@ Frontier build 1. Code: `services/fusion/`. Owner: aryan.
 `docs/showcase/results.json`. Every result on this page was printed by `python -m fusion.validate` and carries
 its label: **MOCK** for simulated swings; for real recordings, **MEASURED** on a number read off the recorded
 joints alone and **PREDICTED** on a number read off the fused estimate (the estimator's output for a real swing).
-Settings (a 2 mm bone tolerance, say) are design choices, not results, and carry no label.
+A line that carries no number about a swing (a check that did not run, a run time) has no label. Settings (a 2 mm
+bone tolerance, say) are design choices, not results, and carry no label.
 
 ## 1. What it is
 
@@ -39,6 +40,9 @@ s = load_swing_json("data/samples/swing_sample.json")
 result = fuse(s.times, s.joints, s.visibility, watch=None, hand=s.hand or "R", label=s.label)
 result.read_off(s.t_contact)["elbow_angle_deg"]        # (value, standard deviation, "deg")
 ```
+
+`label` is the inputs' label. The result is an estimate, so for recorded inputs `result.label` is PREDICTED and
+`result.inputs_label` keeps MEASURED; the diagnostics and the swing file `to_swing_json()` writes carry both.
 
 ## 2. How it works
 
@@ -135,9 +139,15 @@ python -m pytest -q fusion/tests                      fast versions of every bar
 ```
 
 One line per check: id, PASS / FAIL / REPORT (a REPORT line has no bar), value, bar, plain words, label. The
-exit code is 1 when any line FAILs. `--json PATH` or `--out [DIR]` also writes the table. The fast tests ran
-114 passing and 2 marked as expected failures (the two F4 misses of section 3.2, kept visible, not skipped),
-in 22.96 s on one thread.
+exit code is 1 when any line FAILs, and 3 when `--real --session` asked for the court test and it gave no verdict
+(section 4). `--json PATH` or `--out [DIR]` also writes the table.
+
+The fast tests ran 115 passing and 3 marked as strict expected failures, in 22.12 s on one thread. The three
+are F4 lines that fail on the tests' 15 swings as they do in validate: the wrist speed's spread of z (F4.3,
+F4c.3), the shoulder turn's mean of z (F4.6, F4c.6) and the wrist speed's mean of z, camera alone (F4c.4).
+They are kept visible, not skipped, and the suite goes red if one starts passing unnoticed. F5.3 fails only in
+validate and has no fast twin. The tests fuse 15 swings with and without the gyro; the dearer variants behind
+F5, F8 and F12 (Markov noise, outliers, 3D points) run on 5 of them only, to keep the tests under 25 s.
 
 ### 3.1 Simulated swings (MOCK)
 
@@ -229,6 +239,12 @@ S1.12 REPORT       0.1166  bar: none                   shoulder-past-hip turn: |
 75 lines: 23 PASS, 6 FAIL, the rest REPORT. The run took 308 s on one thread (exit code 1, because lines
 FAIL). The command is seeded: run again, it prints the same values, all but the timing lines F10a and F10b.
 
+That count is one draw of 200 swings. The independent review ran the next 200 (`--first-seed 200`, seeds 200
+to 399; not re-run for this page) and got 22 PASS and 7 FAIL: F4c.2, the elbow angle's mean of z with the
+camera alone, went from 0.1147 here to 0.2101 there, against a bar of 0.2. A mean of z over 200 swings carries
+a sampling error of about 0.07 (1 / sqrt(200) when the spread is 1), so the |mean of z| lines near 0.2 can land
+either side of the bar by chance.
+
 ### 3.2 What passed, what failed, and why
 
 **Passed, against the registered bars.** Raw racket-arm joints are 7.6 cm off (F1d); fused with the gyro they
@@ -241,8 +257,8 @@ saturated time (F9b). One swing takes 0.158 s (F10a, bar 3 s). F11, F12 and F13 
 
 **Two passes are narrow** (within 10% of the bar): F4.1, the elbow angle's spread of z with the gyro, 0.9145
 against a floor of 0.85, and F7a, the mounting, 5.457 degrees against 6 (limit 4 says why F7a is weak
-evidence). F4c.4 fails narrowly the other way: 0.2052 against 0.2. A second set of 200 seeds
-(`--first-seed 200`) was not run for this page, so whether these three flip is not known.
+evidence). F4c.4 fails narrowly the other way: 0.2052 against 0.2. On the review's second 200 seeds the line
+that flipped was F4c.2 (above).
 
 **The default noise model was chosen by bar F5, as the brief asked.** Under Markov depth noise the white-noise
 model's error bars are 2.5 to 3.4 times too narrow (F5p.1 2.519, F5p.5 3.384). With the wandering depth error
@@ -263,9 +279,11 @@ A spread below 1 means the stated standard deviation is too wide, not too narrow
 about 1.8 times wider than the errors it covers. Nothing was tuned to move these lines. Three sets of REPORT
 lines say where they come from:
 
-1. **The arithmetic is right.** When the truth is drawn from the motion prior itself (M1), the same code gives
-   a spread of 1.031 for the wrist speed and 0.878 for the elbow angle (60 draws, so each is known to about
-   0.09), with means of 0.059 and 0.062.
+1. **The arithmetic is right.** When the truth is drawn from the motion prior itself, with the true noise
+   scales given to the estimator (M1; the bones are switched off there), the same code gives a spread of 1.031
+   for the wrist speed and 0.878 for the elbow angle (60 draws, so each is known to about 0.09), with means of
+   0.059 and 0.062. It shows the error-bar arithmetic is right when the model is right, not that the scales
+   fitted from a swing are right.
 2. **The mean error is the smoother's own.** Fuse the same swings with no noise at all, using the scales each
    noisy swing was given (S1): the wrist speed is still 0.1867 m/s high (0.1941 with noise), the shoulder turn
    0.6953 degrees low (1.021 with noise), the elbow 0.8495 degrees high. Take each swing's own bias off and
@@ -305,12 +323,12 @@ R4b   REPORT       0.3819  bar: none                   stated sd of the wrist sp
 R4.1  REPORT    see words  bar: none                   swing_fh_over_rotation.json: elbow 141.7 +- 1.4 deg, wrist 8.07 +- 0.49 m/s (95 frames, hand R)  [PREDICTED]
 R4.2  REPORT    see words  bar: none                   swing_2116_bh_stereo.json: elbow 146.4 +- 1.4 deg, wrist 8.61 +- 0.38 m/s (132 frames, hand R)  [PREDICTED]
 R4.3  REPORT    see words  bar: none                   swing_sample.json: elbow 147.7 +- 0.8 deg, wrist 8.70 +- 0.29 m/s (132 frames, hand R assumed)  [PREDICTED]
-R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run  [MEASURED]
+R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run
 R5a   REPORT        0.002  bar: none                   noise found across the image (m), median of swings  [PREDICTED]
 R5b   REPORT        0.002  bar: none                   white noise found along the depth axis (m), median of swings  [PREDICTED]
 R5c   REPORT       0.3333  bar: none                   share of swings where the wandering depth error was kept  [PREDICTED]
-R5d   REPORT            1  bar: none                   share of swings whose solve converged  [MEASURED]
-R5e   REPORT       0.2417  bar: none                   seconds for one swing, median  [MEASURED]
+R5d   REPORT            1  bar: none                   share of swings whose solve converged  [PREDICTED]
+R5e   REPORT       0.2135  bar: none                   seconds for one swing, median
 16 lines, 1 PASS, 0 FAIL, 1 s
 ```
 
@@ -332,13 +350,13 @@ R3b   REPORT     0.003286  bar: none                   wrist path, fused: the sa
 R3c   REPORT      0.08075  bar: none                   wrist path: fused / raw, median of swings  [PREDICTED]
 R4a   REPORT        2.831  bar: none                   stated sd of the elbow angle at contact (deg), median of swings  [PREDICTED]
 R4b   REPORT       0.4017  bar: none                   stated sd of the wrist speed at contact (m/s), median of swings  [PREDICTED]
-R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run  [MEASURED]
+R2    REPORT      not run  bar: none                   held-out gyro: no swing here has a watch window, so this check did not run
 R5a   REPORT     0.002893  bar: none                   noise found across the image (m), median of swings  [PREDICTED]
 R5b   REPORT     0.005583  bar: none                   white noise found along the depth axis (m), median of swings  [PREDICTED]
 R5c   REPORT          0.7  bar: none                   share of swings where the wandering depth error was kept  [PREDICTED]
-R5d   REPORT            1  bar: none                   share of swings whose solve converged  [MEASURED]
-R5e   REPORT       0.1353  bar: none                   seconds for one swing, median  [MEASURED]
-33 lines, 1 PASS, 0 FAIL, 9 s
+R5d   REPORT            1  bar: none                   share of swings whose solve converged  [PREDICTED]
+R5e   REPORT       0.1357  bar: none                   seconds for one swing, median
+33 lines, 1 PASS, 0 FAIL, 5 s
 ```
 
 How to read it: raw bone lengths wobble by 5.062% from frame to frame (R1a) and are exact after fusion (R1b).
@@ -362,13 +380,18 @@ root-mean-square difference in deg/s between the gyro's turn rate across the for
 
 The hit counts for fusion when (a) is smaller than (b).
 
-**Bar.** Fusion wins in at least 80% of hits.
+**Bar.** Fusion wins in at least 80% of hits, on at least 10 hits.
 
 **Data.** The first court session with a watch: every hit that has a swing file and a watch window. The only
 hits left out are the ones the code leaves out by itself: no usable watch window, or fewer than 5 frames to
-compare. The verdict is printed on however many hits that is. On fewer than 20 the line says it is a first
-look, and line R2f gives the range the share is known to, which is wide for a small session: a handful of hits
+compare. The command names each hit it left out and why. With 10 to 19 hits the verdict stands and the line
+says it is a first look; with fewer than 10, R2a gives the share as REPORT, with no verdict, and the command
+exits 3. Line R2f gives the range the share is known to, which is wide for a small session: a handful of hits
 can pass or fail by luck.
+
+**Amendment (4 Dec 2026, before any court data).** The first registration gave a verdict on any number of
+hits. After review, the 10-hit minimum above was added, so that one or two lucky hits cannot pass or fail the
+bar. Nothing else changed: the metric, the 80% bar and the hits it counts are as first registered.
 
 **What would falsify it.** A share below 80%. The claimed gain for the forearm would then not be real on
 court, whatever the simulation says.
@@ -380,13 +403,20 @@ cd services
 python -m fusion.validate --real --session <SESSION> --json ../data/processed/frontier/fusion/r2_<SESSION>.json
 ```
 
-It prints R2a (the share, PASS or FAIL against 0.8), R2b to R2e (both root-mean-square differences and both
-correlations, median hit) and R2f (the range the share is known to on that many hits). Report only: the
-result goes on this page and changes nothing else.
+It prints R2a (the share, PASS or FAIL against 0.8 on at least 10 hits, and "N of M hits had a usable watch
+window"), R2b to R2e (both root-mean-square differences and both correlations, median hit) and R2f (the range
+the share is known to on that many hits). Report only: the result goes on this page and changes nothing else.
 
-**What it does today.** No session with a watch exists yet. `--real --session NAME` on a session that has no
-hit table stops with exit code 2 and says so; on swing files alone, R2 prints `not run` and no verdict. It
-never prints PASS on nothing.
+**What it does today.** No session with a watch exists yet, so the court test has never run. The command's
+answers when it cannot give a verdict:
+
+- a session with no hit table: it stops with exit code 2 and says so;
+- a session whose hits give R2 no result: it prints `R2 NOT RUN: 0 of M hits had a usable watch window`, a
+  line for each hit with the reason (for example, a watch worn with its crown on the left), and exits 3;
+- fewer than 10 hits with a result: it prints `R2 NO VERDICT`, the share as REPORT, and exits 3;
+- swing files alone, no session: R2 prints `not run`, and the exit code follows the other lines.
+
+It never prints PASS on nothing. The tests run each case on a made-up session written into a temporary folder.
 
 **Rehearsal (MOCK).** On the 200 simulated swings fusion wins every time (R2m.a = 1): 138.7 deg/s against
 2875 deg/s (R2m.b, R2m.c). This is a rehearsal of the code, not a forecast. Simulated raw joints get 6 cm of
