@@ -66,6 +66,7 @@ REHEARSAL = "2026-12-02-home"  # Prompt 6's session, for the court-against-home 
 CLIP_SUFFIXES = (".mov", ".mp4", ".m4v", ".wav")
 COURT_WIDTH_M, COURT_LENGTH_M = 6.40, 9.75
 TIN_M, SERVICE_LINE_M = 0.48, 1.78  # the four known wall points: both ends of the tin and of the service line
+OUT_LINE_M = 4.57  # the front wall's out line (its top line): two more known points when the tin is out of shot
 
 # The seven pilot recordings (plan v3, "Thu 3 Dec, pilot").
 RECORDINGS: dict[int, str] = {
@@ -576,6 +577,29 @@ WALL_POINTS = {  # name -> (metres from the LEFT wall as the camera sees it, hei
     "tin_left": (0.0, TIN_M), "tin_right": (COURT_WIDTH_M, TIN_M),
     "service_left": (0.0, SERVICE_LINE_M), "service_right": (COURT_WIDTH_M, SERVICE_LINE_M),
 }
+KNOWN_WALL_POINTS = {  # WALL_POINTS plus both ends of the front wall's out line (5 Dec 2026 pilot: a phone tilted up
+    **WALL_POINTS,     # had the tin's right end out of shot)
+    "out_left": (0.0, OUT_LINE_M), "out_right": (COURT_WIDTH_M, OUT_LINE_M),
+}
+
+
+def wall_homography(clicks: dict[str, Any]) -> tuple[np.ndarray, list[str]]:
+    """The pixel-to-metre map of the front wall from whichever known wall points were clicked, and their names.
+
+    Every point of KNOWN_WALL_POINTS given as [x, y] pixels is used (least squares when more than 4). At least
+    two must be on each side wall's corner line, at different heights, so no three of four are in a line: the
+    usual four (tin and service line ends), or the service line and out line ends when the tin is cut off.
+    """
+    names = [k for k in KNOWN_WALL_POINTS if isinstance(clicks.get(k), (list, tuple)) and len(clicks[k]) == 2]
+    left = [k for k in names if k.endswith("_left")]
+    right = [k for k in names if k.endswith("_right")]
+    if len(left) < 2 or len(right) < 2:
+        raise PilotError("wall_px needs two of tin, service and out on each side (tin_left, tin_right, "
+                         "service_left, service_right, out_left, out_right) as [x, y] pixels; has "
+                         + (", ".join(names) or "none"))
+    src = np.array([clicks[k] for k in names], float)
+    dst = np.array([KNOWN_WALL_POINTS[k] for k in names], float)
+    return homography(src, dst), names
 
 
 def homography(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
@@ -602,15 +626,13 @@ def apply_h(h: np.ndarray, pts: Any) -> np.ndarray:
 
 def wall_mapping_check(clicks: dict[str, Any], cross_from_forehand_m: float, cross_height_m: float,
                        hand: str = "right") -> dict[str, Any]:
-    """Map pixels to metres on the front wall from the four clicked points, then say how far off it puts the
-    taped cross. clicks: tin_left, tin_right, service_left, service_right and cross, each [x, y] pixels, with
+    """Map pixels to metres on the front wall from the clicked points, then say how far off it puts the
+    taped cross. clicks: tin_left, tin_right, service_left, service_right (or out_left and out_right in
+    place of a tin end out of shot, see wall_homography) and cross, each [x, y] pixels, with
     left and right as seen in the frame (the camera faces the front wall, so left is the left wall)."""
-    missing = [k for k in (*WALL_POINTS, "cross") if not isinstance(clicks.get(k), (list, tuple)) or len(clicks[k]) != 2]
-    if missing:
-        raise PilotError(f"wall_px needs {', '.join(missing)} as [x, y] pixels")
-    src = np.array([clicks[k] for k in WALL_POINTS], float)
-    dst = np.array(list(WALL_POINTS.values()), float)
-    h = homography(src, dst)
+    if not isinstance(clicks.get("cross"), (list, tuple)) or len(clicks["cross"]) != 2:
+        raise PilotError("wall_px needs cross as [x, y] pixels")
+    h, _ = wall_homography(clicks)
     x, y = apply_h(h, clicks["cross"])[0]
     from_fh = COURT_WIDTH_M - x if hand == "right" else x
     err = math.hypot(from_fh - cross_from_forehand_m, y - cross_height_m)

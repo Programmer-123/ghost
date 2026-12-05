@@ -274,7 +274,7 @@ def spot_for(raw: dict[str, Any], clip: str, cam_spot: Any) -> str | None:
 
 def wall_map(eye: dict[str, Any], spot: str | None) -> tuple[WallMap | None, str]:
     """The front wall's pixel-to-metre map for one phone spot from pilot_eye.yaml's wall_px, or (None, why)."""
-    from measure.pilot import WALL_POINTS, homography
+    from measure.pilot import wall_homography
 
     if spot is None:
         return None, "the clip's phone spot isn't known (session.yaml phone.spot or pilot.recordings)"
@@ -283,12 +283,12 @@ def wall_map(eye: dict[str, Any], spot: str | None) -> tuple[WallMap | None, str
     if not isinstance(points, dict):
         return None, f"no wall clicks for spot {spot} in pilot_eye.yaml (wall_px)"
     try:
-        src = np.array([points[k] for k in WALL_POINTS], dtype=float)
-        dst = np.array(list(WALL_POINTS.values()), dtype=float)
-        h = homography(src, dst)
+        h, names = wall_homography(points)
     except (KeyError, TypeError, ValueError) as exc:  # measure.pilot.PilotError is a ValueError
         return None, f"pilot_eye.yaml wall_px {spot} can't map the wall ({exc})"
-    return WallMap(spot, h, f"pilot_eye.yaml wall_px {spot}: four hand-clicked wall points"), ""
+    how = "four hand-clicked wall points" if len(names) == 4 and not any(n.startswith("out") for n in names) else \
+        f"{len(names)} hand-clicked wall points ({', '.join(names)})"
+    return WallMap(spot, h, f"pilot_eye.yaml wall_px {spot}: {how}"), ""
 
 
 def map_ball(wm: WallMap, ball_px: Any, geo: Any) -> dict[str, Any]:
