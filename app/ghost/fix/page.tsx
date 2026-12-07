@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { Tag } from "@/components/ghost/blocks";
+import { Summary, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
 import { FixPageFromUrl } from "./fix-page";
@@ -37,7 +37,7 @@ export default function FixPage() {
             Click the ball where it meets the front wall, check the ball is on the strings at contact, press Enter.
           </p>
           <details className="w-fit max-w-3xl">
-            <summary className="ghost-summary">Where each fix goes</summary>
+            <Summary>Where each fix goes</Summary>
             <p className="border-l border-(--line) pb-1 pl-4 text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
               Each fix is saved to the session&apos;s fixes.jsonl and marked hand-clicked when the table is rebuilt.
             </p>

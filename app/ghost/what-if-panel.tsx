@@ -9,7 +9,7 @@
 
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { HonestyTag, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, MockNote, Rows, SelectField, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { words } from "./agent-events";
@@ -219,12 +219,9 @@ export function WhatIfPanel({
       ) : options ? (
         <>
           {mock && (
-            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
-              <HonestyTag label="MOCK" />
-              <span className="min-w-0 flex-1 basis-56">
-                These hits are made up (the MOCK table), so the point they start from is MOCK and so is anything predicted from it.
-              </span>
-            </p>
+            <MockNote>
+              These hits are made up (the MOCK table), so the point they start from is MOCK and so is anything predicted from it.
+            </MockNote>
           )}
 
           {/* The instrument's controls: which fix, on which hits, and how big */}
@@ -232,14 +229,13 @@ export function WhatIfPanel({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               <label className="flex min-w-0 flex-col gap-1.5">
                 <span className={cn(look.label, "text-muted-foreground")}>Fix</span>
-                <select
+                <SelectField
                   value={fix ?? ""}
                   onChange={(e) => {
                     setUserFix(e.target.value);
                     setUserShare(null);
                   }}
                   disabled={available.length === 0}
-                  className="ghost-field"
                 >
                   {available.length === 0 && <option value="">No fix can be explored</option>}
                   {available.map((f) => (
@@ -248,18 +244,18 @@ export function WhatIfPanel({
                       {coach?.fix === f.fix ? " · the coach's pick" : ""}
                     </option>
                   ))}
-                </select>
+                </SelectField>
               </label>
               <label className="flex min-w-0 flex-col gap-1.5">
                 <span className={cn(look.label, "text-muted-foreground")}>Hits</span>
-                <select value={hitsValue} onChange={(e) => onHits(e.target.value)} className="ghost-field">
+                <SelectField value={hitsValue} onChange={(e) => onHits(e.target.value)}>
                   {coach && <option value="coach">The coach&apos;s hits ({coach.hit_ids.length})</option>}
                   {options.blocks.map((b) => (
                     <option key={b.block} value={`block:${b.block}`}>
                       Block {b.block || "(no name)"} ({b.hits} {b.hits === 1 ? "hit" : "hits"})
                     </option>
                   ))}
-                </select>
+                </SelectField>
               </label>
             </div>
 
@@ -332,16 +328,16 @@ export function WhatIfPanel({
 
           {unavailable.length > 0 && (
             <details className="-mt-2">
-              <summary className="ghost-summary">
+              <Summary>
                 {unavailable.length} {unavailable.length === 1 ? "fix" : "fixes"} can&apos;t be explored on these hits
-              </summary>
-              <ul className="m-0 flex list-none flex-col p-0">
+              </Summary>
+              <Rows as="ul" className="m-0 list-none p-0">
                 {unavailable.map((f) => (
-                  <li key={f.fix} className="border-t py-2.5 text-[12.5px] leading-relaxed text-pretty text-muted-foreground last:border-b">
+                  <li key={f.fix} className="py-2.5 text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
                     <span className="text-foreground">{fixWords(f.fix)}</span>: {f.why}
                   </li>
                 ))}
-              </ul>
+              </Rows>
             </details>
           )}
         </>
@@ -444,13 +440,13 @@ function Numbers({ result, fresh }: { result: WhatIfResult; fresh: boolean }) {
         </p>
       )}
       <details>
-        <summary className="ghost-summary items-baseline py-3 leading-snug">
+        <Summary className="items-baseline py-3 leading-snug">
           <span className="min-w-0">
             <span className="mr-2 text-[10px] text-(--soft)">How it was predicted:</span>
             <span className="font-sans text-[12.5px] tracking-normal text-(--soft) normal-case">{sentence(result.basis)}</span>
             {/\bASSUMED\b/.test(how) && <HonestyTag label="ASSUMED" className="ml-2.5" />}
           </span>
-        </summary>
+        </Summary>
         {how && <p className="pb-1 text-[12px] leading-relaxed text-pretty text-muted-foreground">{how.trim()}</p>}
       </details>
     </div>

@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CircleAlert, Eye, FastForward, History, LoaderCircle, Play, RefreshCw, Square } from "lucide-react";
-import { HonestyTag, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, SelectField, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -272,7 +272,7 @@ export function WatchBothPanel() {
           Claude watches you beside a reference; the code checks what it saw.
         </p>
         <details>
-          <summary className="ghost-summary">How a look works</summary>
+          <Summary>How a look works</Summary>
           <div className="flex max-w-[72ch] flex-col gap-2 border-l py-1 pl-4 text-sm leading-relaxed text-(--soft)">
             <p className="text-pretty text-foreground">
               Claude gets a contact sheet: your hit at five phases on top (
@@ -312,11 +312,10 @@ export function WatchBothPanel() {
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex min-w-0 flex-1 basis-56 flex-col gap-2 sm:max-w-80">
                   <span className={cn(look.label, "text-foreground")}>Your hit</span>
-                  <select
+                  <SelectField
                     value={hit ?? ""}
                     onChange={(e) => setChosen(e.target.value)}
                     disabled={!hits || hits.length === 0 || busy !== null}
-                    className="ghost-field"
                   >
                     {hits === null && <option value="">Loading hits…</option>}
                     {hits !== null && hits.length === 0 && <option value="">No hits listed</option>}
@@ -330,7 +329,7 @@ export function WatchBothPanel() {
                         ))}
                       </optgroup>
                     ))}
-                  </select>
+                  </SelectField>
                 </label>
                 {busy === "look" ? (
                   <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>

@@ -13,7 +13,7 @@
 
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, FastForward, History, LoaderCircle, Play, RefreshCw, Send, Square } from "lucide-react";
-import { HonestyTag, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, MockNote, Rows, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -325,7 +325,7 @@ function ToolLine({ tool, step }: { tool: ToolItem; step: number }) {
               </dl>
             )}
             <details>
-              <summary className="ghost-summary">Raw result</summary>
+              <Summary>Raw result</Summary>
               <pre className="mt-2 max-h-64 overflow-auto border p-2.5 text-[11px] leading-snug text-(--soft)">
                 {JSON.stringify(tool.result, null, 1)}
               </pre>
@@ -758,16 +758,13 @@ export function AgentPanel() {
           The code measures your hits; the coach picks at most one fix and locks its prediction before you swing again.
         </p>
         {mock && (
-          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
-            <HonestyTag label="MOCK" />
-            <span className="min-w-0 flex-1 basis-64">
-              These hits are made up (a MOCK table for building the agent). Every number from them is labelled MOCK. Real sessions
-              replace it as soon as a hit table exists.
-            </span>
-          </p>
+          <MockNote>
+            These hits are made up (a MOCK table for building the agent). Every number from them is labelled MOCK. Real sessions
+            replace it as soon as a hit table exists.
+          </MockNote>
         )}
         <details>
-          <summary className="ghost-summary">How a turn works</summary>
+          <Summary>How a turn works</Summary>
           <div className="flex max-w-[72ch] flex-col gap-2 border-l py-1 pl-4 text-sm leading-relaxed text-pretty text-(--soft)">
             <p className="text-foreground">Claude runs the session; the code measures.</p>
             <p>
@@ -961,9 +958,9 @@ function RecordedRuns({
           No recorded runs yet. Every live turn is saved here and can be replayed without a key.
         </p>
       ) : (
-        <ul className="flex flex-col border-b">
+        <Rows as="ul">
           {runs.slice(0, 8).map((run) => (
-            <li key={run.run_id} className="flex items-center gap-3 border-t py-2.5">
+            <li key={run.run_id} className="flex items-center gap-3 py-2.5">
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-mono text-[12.5px] text-foreground tabular-nums">
                   {new Date(run.recorded_at).toLocaleString("en-GB")}
@@ -986,7 +983,7 @@ function RecordedRuns({
               </Button>
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
     </div>
   );

@@ -9,7 +9,7 @@
  * Most of this file is not in a cascade layer, so its rules beat Tailwind's utilities whatever their
  * specificity. That is on purpose for the few things the look must own everywhere (corner radius, button and
  * badge type, a tag's colour). Everything else comes from the tokens below, which the utilities read as usual.
- * The building blocks at the end (summary, segments, rows, pips, field) sit in `@layer components`, so a
+ * The building blocks at the end (summary, segments, rows, pips, field, MOCK note) sit in `@layer components`, so a
  * utility on the same element (a width, a padding) still applies; their meaning comes from data attributes.
  * Class names are prefixed because the installed CSS loader treats all CSS as global.
  */

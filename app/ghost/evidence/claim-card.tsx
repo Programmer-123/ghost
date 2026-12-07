@@ -4,10 +4,10 @@
 // worded from it. Long wording (the full target, the rule, how it will be measured) sits behind a disclosure.
 
 import type { ReactNode } from "react";
-import { Rows } from "@/components/ghost/blocks";
+import { HonestyTag, Rows } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, MockChip, NotYet, PathTag, Prose, Raw, StatusChip, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, NotYet, PathTag, Prose, Raw, StatusChip, WrittenBy } from "./bits";
 import { figureText, plainFigures, type CardSpec, type FigureSpec, type SubSpec } from "./cards";
 import { bullet, stripMock, type ClaimDoc, type Entry, type Slot } from "./results";
 
@@ -75,7 +75,7 @@ function Sub({ spec, slot, fileMock, linked }: { spec: SubSpec; slot: Slot<Entry
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <StatusChip status={slot?.state === "ok" ? slot.value.status : slot?.state === "invalid" ? "invalid" : "not-measured"} />
           {slot?.state === "ok" && slot.value.label && slot.value.label !== "MOCK" && <Chip>{slot.value.label}</Chip>}
-          {(fileMock || (slot?.state === "ok" && slot.value.mock)) && <MockChip />}
+          {(fileMock || (slot?.state === "ok" && slot.value.mock)) && <HonestyTag label="MOCK" />}
         </div>
         <p className="ghost-swing-title text-[17px] leading-snug text-balance">{spec.title}</p>
       </div>
@@ -177,7 +177,7 @@ export function ClaimCard({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusChip status={slot?.state === "invalid" ? "invalid" : (entry?.status ?? "not-measured")} />
             {entry?.label && entry.label !== "MOCK" && <Chip>{entry.label}</Chip>}
-            {mock && <MockChip />}
+            {mock && <HonestyTag label="MOCK" />}
           </div>
         </div>
         <h3 id={headingId} className="ghost-swing-display text-[26px] leading-[1.1] text-balance sm:text-[30px]">

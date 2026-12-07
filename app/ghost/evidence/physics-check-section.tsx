@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { HonestyTag, Rows } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { when } from "./claim-card";
 import { LaunchDots, RollScatter } from "./physics-charts";
 import {
@@ -71,7 +71,7 @@ export function PhysicsCheckSection({ slot, mock: fileMock, linked }: { slot: Sl
             <>
               <StatusChip status={status} />
               {label && label !== "MOCK" && <Chip>{label}</Chip>}
-              {mock && <MockChip />}
+              {mock && <HonestyTag label="MOCK" />}
             </>
           }
           checked={

@@ -10,7 +10,7 @@ import { HonestyTag, Pips, Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../colours";
 import { look } from "../look";
-import { Disclosure, Figure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy, written } from "./bits";
+import { Disclosure, Figure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy, written } from "./bits";
 import { when } from "./claim-card";
 import {
   bullet,
@@ -52,7 +52,7 @@ export function C1Section({ slot, doc, mock, linked }: { slot: Slot<C1>; doc: Cl
           <>
             <StatusChip status={status} />
             {c1?.entry.label && <Tag>{c1.entry.label}</Tag>}
-            {mock && <MockChip />}
+            {mock && <HonestyTag label="MOCK" />}
           </>
         }
         checked="Checked: does the coach name the fault injected into the swing, in blind trials on court, against bars fixed before any trial?"
@@ -194,10 +194,10 @@ function NotMeasured({ c1, doc }: { c1: C1; doc: ClaimDoc | undefined }) {
           <GroupLabel>The bars, fixed before any trial</GroupLabel>
           {t ? (
             <>
-              <div className="flex flex-col [&>*:last-child]:border-b">
+              <Rows>
                 <BarRow title="Named the injected fault" note="the main result" bar={t.named_fault} path="c1.target.named_fault" />
                 <BarRow title="Miss shrank" note="reported beside it, never instead" bar={t.miss_shrank} path="c1.target.miss_shrank" />
-              </div>
+              </Rows>
               <Disclosure summary="Why they were fixed first" className="border-t-0">
                 <p className="max-w-[68ch] text-pretty">
                   A bar picked after the trials could be set just under whatever score came out. These were written down first (
@@ -213,10 +213,10 @@ function NotMeasured({ c1, doc }: { c1: C1; doc: ClaimDoc | undefined }) {
           )}
         </div>
       </div>
-      <div className="flex flex-col [&>*:last-child]:border-b">
+      <Rows>
         <TheTest doc={doc} />
         {t && <FewerTrials target={t} />}
-      </div>
+      </Rows>
     </div>
   );
 }

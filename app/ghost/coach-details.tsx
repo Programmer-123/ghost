@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tag } from "@/components/ghost/blocks";
+import { Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "./colours";
 import { checkedEverything, tidyLabel, type CaptionState } from "./coach-caption";
@@ -47,11 +47,11 @@ export function CoachDetails({ state }: { state: CaptionState }) {
                 : "No fault found in what was checked: every measurement the coach could make is inside its threshold. What it couldn't check is below."}
             </p>
           ) : (
-            <ol aria-label="Faults, worst first" className="ghost-rows flex flex-col">
+            <Rows as="ol" aria-label="Faults, worst first">
               {state.caption.faults.map((fault, i) => (
                 <FaultRow key={fault.id} fault={fault} rank={i + 1} shown={fault.fix === state.caption.ghostFix} />
               ))}
-            </ol>
+            </Rows>
           )}
           {state.caption.ghostNote && <p className="text-xs leading-relaxed text-pretty text-muted-foreground">{state.caption.ghostNote}</p>}
           <NotJudgedList caption={state.caption} />

@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, RotateCcw, SkipForward, Undo2 } from "lucide-react";
-import { HonestyTag, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, Segment, Segments, Tag } from "@/components/ghost/blocks";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../colours";
@@ -682,12 +682,7 @@ function HitHeader({ hit }: { hit: FlaggedHit }) {
 /** The two steps as a square segmented control, one row each; the current one has a white border. */
 function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => void; edit: Edit }) {
   const item = (s: Step, n: number, label: string, key: string, done: boolean) => (
-    <button
-      type="button"
-      aria-pressed={step === s}
-      onClick={() => onStep(s)}
-      className="ghost-segment min-h-12 w-full justify-between px-4 text-left text-[10.5px]"
-    >
+    <Segment pressed={step === s} onClick={() => onStep(s)} className="min-h-12 w-full justify-between px-4 text-left text-[10.5px]">
       <span className="flex items-baseline gap-3">
         <span aria-hidden className="opacity-60">
           {String(n).padStart(2, "0")}
@@ -704,13 +699,13 @@ function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => v
         )}
       </span>
       <Kbd>{key}</Kbd>
-    </button>
+    </Segment>
   );
   return (
-    <div className="ghost-segments" data-orientation="vertical" role="group" aria-label="Step">
+    <Segments vertical aria-label="Step">
       {item("wall", 1, "Ball on the wall", "W", edit.ball !== null)}
       {item("contact", 2, "Contact", "C", edit.contactHand)}
-    </div>
+    </Segments>
   );
 }
 

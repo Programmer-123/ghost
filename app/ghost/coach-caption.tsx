@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Volume2 } from "lucide-react";
+import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
@@ -148,7 +149,7 @@ export function CoachCaptionBar({
           )}
           {explain && !partial && (
             <details className="mt-4 border-t pt-1 text-(--soft)">
-              <summary className="ghost-summary">How physics got this</summary>
+              <Summary>How physics got this</Summary>
               <p className="mt-1 text-sm leading-relaxed text-pretty">Physics: {explain}</p>
             </details>
           )}

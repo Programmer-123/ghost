@@ -3,7 +3,7 @@
 // "Coach flagged" = another fault the coach found. The rest are real ghost edits at a fixed demo
 // size. A fix physics can't apply to this swing stays visible (and focusable) with its reason.
 
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR } from "./colours";
@@ -91,15 +91,11 @@ export function FixPicker({
                     </span>
                   )}
                   {fix.id === coachPick && (
-                    <Badge variant="secondary" className={on ? "text-foreground" : undefined}>
-                      Coach&apos;s pick
-                    </Badge>
+                    <Tag tone={on ? "plain" : "soft"}>Coach&apos;s pick</Tag>
                   )}
-                  {flagged && <Badge variant="secondary">Coach flagged</Badge>}
+                  {flagged && <Tag>Coach flagged</Tag>}
                   {off && (
-                    <Badge variant="outline" className="text-muted-foreground">
-                      Unavailable
-                    </Badge>
+                    <Tag tone="muted">Unavailable</Tag>
                   )}
                 </span>
               </Button>

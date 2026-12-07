@@ -3,7 +3,7 @@
 // (reached through the same-origin /api proxy).
 
 import { ArrowUpRight, Play, RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { look } from "./look";
@@ -82,10 +82,8 @@ export function SwingPicker({
                 >
                   <span className="flex items-start justify-between gap-3">
                     <span className="flex flex-wrap gap-x-3 gap-y-1">
-                      <Badge variant={entry.origin === "api" ? "default" : "secondary"}>
-                        {entry.origin === "api" ? "Live" : "Saved sample"}
-                      </Badge>
-                      {entry.isDefault && <Badge variant="default">Demo swing</Badge>}
+                      <Tag tone={entry.origin === "api" ? "plain" : "soft"}>{entry.origin === "api" ? "Live" : "Saved sample"}</Tag>
+                      {entry.isDefault && <Tag tone="plain">Demo swing</Tag>}
                     </span>
                     <ArrowUpRight
                       aria-hidden
@@ -151,9 +149,7 @@ function ApiStatus({ api, onRetry }: { api: ApiState; onRetry: () => void }) {
           </div>
           {/* The shell command is for the team, not judges: folded away, word for word. */}
           <details className="pl-4">
-            <summary className={cn(look.label, "w-fit cursor-pointer py-3.5 text-muted-foreground hover:text-foreground")}>
-              For developers
-            </summary>
+            <Summary>For developers</Summary>
             <div className="flex flex-col gap-2 pb-1">
               <p>To add live swings, run this from the repo folder:</p>
               <code className="w-fit max-w-full border px-3 py-2 font-mono text-xs break-all text-foreground">

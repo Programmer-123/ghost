@@ -3,7 +3,7 @@
 // A number that reads a guessed joint says so, and what physics left out is listed, not hidden.
 
 import type { ReactNode } from "react";
-import { HonestyTag } from "@/components/ghost/blocks";
+import { HonestyTag, Summary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import {
@@ -223,14 +223,14 @@ function DeltaCard({
       {moved.length > 0 && <ChangeTable rows={moved} caption="Changed by the fix" />}
       {same.length > 0 && (
         <details className="-mt-4">
-          <summary className="ghost-summary">{same.length} unchanged</summary>
+          <Summary>{same.length} unchanged</Summary>
           <ChangeTable rows={same} caption="Unchanged by the fix" quiet headerHidden={moved.length > 0} />
         </details>
       )}
       {after}
       {footnote && (
         <details className="-mt-4">
-          <summary className="ghost-summary">{footnoteLabel ?? "Notes"}</summary>
+          <Summary>{footnoteLabel ?? "Notes"}</Summary>
           <p className="pb-1 text-xs leading-relaxed text-pretty text-muted-foreground">{footnote}</p>
         </details>
       )}

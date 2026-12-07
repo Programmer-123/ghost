@@ -1,11 +1,11 @@
 // Small pieces the evidence page repeats, in the Afterimage look (components/ghost/DESIGN.md): status chips, a
 // read-out row (label left, mono value right, its results.json key under the label), the results.json path under
 // a number, the link to the script that wrote it, a disclosure, a section heading, and inline `code` from
-// CLAIMS.md. The tag, honesty label, ruled rows and pips are the look's shared blocks (components/ghost/blocks.tsx).
-// Server components; no state.
+// CLAIMS.md. The tag, honesty label, summary, ruled rows and pips are the look's shared blocks
+// (components/ghost/blocks.tsx); these only arrange them for the evidence page. Server components; no state.
 
 import type { ReactNode } from "react";
-import { HonestyTag, Tag, type Tone } from "@/components/ghost/blocks";
+import { honestyTone, Summary, Tag, type Tone } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
 import type { Status } from "./results";
@@ -30,17 +30,14 @@ export function StatusChip({ status, className }: { status: Status | "invalid"; 
   );
 }
 
+/** An entry's own label, or a short status: an honesty label takes its colour (`honestyTone`); `dashed` is quieter. */
 export function Chip({ children, dashed, className }: { children: ReactNode; dashed?: boolean; className?: string }) {
-  const tone: Tone = dashed ? "muted" : children === "MEASURED" ? "you" : children === "PREDICTED" ? "ghost" : children === "MOCK" ? "mock" : "soft";
+  const tone: Tone = dashed ? "muted" : typeof children === "string" ? honestyTone(children) : "soft";
   return (
     <Tag tone={tone} className={className}>
       {children}
     </Tag>
   );
-}
-
-export function MockChip() {
-  return <HonestyTag label="MOCK" />;
 }
 
 /** Where a number lives in results.json, under the number. */
@@ -161,9 +158,9 @@ export function Disclosure({
 }) {
   return (
     <details open={open} className={cn("border-t", className)}>
-      <summary className="ghost-summary w-full">
+      <Summary className="w-full">
         <span className="min-w-0">{summary}</span>
-      </summary>
+      </Summary>
       <div className={cn("flex min-w-0 flex-col gap-3 pb-5 pl-[22px] text-sm leading-relaxed text-(--soft)", bodyClassName)}>{children}</div>
     </details>
   );

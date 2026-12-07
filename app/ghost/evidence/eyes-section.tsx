@@ -6,10 +6,10 @@
 
 import type { ReactNode } from "react";
 import { Check, Eye, Ruler, X } from "lucide-react";
-import { HonestyTag, Pips, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, Pips, Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Disclosure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
+import { Disclosure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { IntervalStrip } from "./c1-section";
 import { when } from "./claim-card";
 import { agreesWithC1, EYES_KEY, parseEyes, type Eyes, type EyesTrial } from "./eyes";
@@ -49,7 +49,7 @@ export function EyesSection({
           tags={
             <>
               <StatusChip status={parsed.state === "invalid" ? "invalid" : (eyes?.entry.status ?? "not-measured")} />
-              {isMock && <MockChip />}
+              {isMock && <HonestyTag label="MOCK" />}
             </>
           }
           checked={<>Ghost&apos;s rule is that code measures and Claude decides. This checks whether the measuring was needed.</>}
@@ -133,10 +133,10 @@ function NotMeasured({ c1, doc }: { c1: Slot<C1>; doc: ClaimDoc | undefined }) {
             and every answer from the contact sheets is logged.
           </p>
         </div>
-        <div className="flex flex-col [&>*:last-child]:border-b">
+        <Rows>
           <Who icon={<Ruler aria-hidden className="size-3.5" />} name="Instruments" what="The coach, from measured numbers" />
           <Who icon={<Eye aria-hidden className="size-3.5" />} name="Eyes" what="Claude, from contact sheets only" />
-        </div>
+        </Rows>
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         <GroupLabel>The rule, fixed before any trial</GroupLabel>
@@ -406,7 +406,7 @@ function Scored({ eyes, mock }: { eyes: Eyes; mock: boolean }) {
                 <span className="text-right">Instruments</span>
                 <span className="text-right">Eyes</span>
               </div>
-              <dl className="flex flex-col [&>*:last-child]:border-b">
+              <Rows as="dl">
                 {eyes.by_condition.map(([c, v]) => (
                   <div key={c} className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-baseline gap-x-4 border-t py-2.5">
                     <dt className="text-[13.5px] text-(--soft)">{CONDITION_WORDS[c as keyof typeof CONDITION_WORDS] ?? c}</dt>
@@ -422,14 +422,14 @@ function Scored({ eyes, mock }: { eyes: Eyes; mock: boolean }) {
                     </dd>
                   </div>
                 ))}
-              </dl>
+              </Rows>
               <PathTag path={`${key}.by_condition.<fault>.instruments_right, .eyes_right, .of`} />
             </div>
           )}
         </div>
       </div>
 
-      <div className="flex flex-col [&>*:last-child]:border-b">
+      <Rows>
         {eyes.trials.length > 0 && (
           <Disclosure summary="Every fault trial, with both answers" bodyClassName="pl-0">
             {/* relative: the cells' screen-reader-only words are absolutely placed, and must scroll with the table. */}
@@ -479,7 +479,7 @@ function Scored({ eyes, mock }: { eyes: Eyes; mock: boolean }) {
             </p>
           </Disclosure>
         )}
-      </div>
+      </Rows>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
         {eyes.session && (

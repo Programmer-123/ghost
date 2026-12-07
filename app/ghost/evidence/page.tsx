@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { look } from "../look";
 import { StateCard } from "../state-card";
 import "../swing-view.css";
-import { Disclosure, MockChip, Note, ScriptLink, StatusChip } from "./bits";
+import { Disclosure, Note, ScriptLink, StatusChip } from "./bits";
 import { C1Section } from "./c1-section";
 import { CLAIM_CARDS, COVERED, figureText, OTHER_CARDS, plainFigures, type CardSpec } from "./cards";
 import { ClaimCard } from "./claim-card";
@@ -58,7 +58,7 @@ export default function EvidencePage() {
             <span className="inline-flex items-baseline gap-2">
               <HonestyTag label="MOCK" /> made-up test data
             </span>
-            {mock && <MockChip />}
+            {mock && <HonestyTag label="MOCK" />}
           </div>
           <Disclosure summary="How to read this page" className="max-w-3xl border-b">
             <p className="max-w-[68ch] text-pretty">
@@ -461,7 +461,7 @@ function ScoreCell({ score: s, small }: { score: Score; small?: boolean }) {
           {s.labels.map((l) => (
             <Tag key={l}>{l}</Tag>
           ))}
-          {s.mock && <MockChip />}
+          {s.mock && <HonestyTag label="MOCK" />}
         </div>
         {s.pips.map((p) => (
           <div key={p.text} className="flex flex-col gap-1.5">

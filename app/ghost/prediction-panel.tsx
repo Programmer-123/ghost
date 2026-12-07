@@ -4,7 +4,7 @@
 // nothing here decides a label or measures anything.
 
 import type { ReactNode } from "react";
-import { HonestyTag, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, Rows, Summary, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { listWords, notJudgedReason, type CompareResult, type LaunchFact } from "./compare";
 import { look } from "./look";
@@ -28,10 +28,10 @@ export function PredictionPanel({ you, compare }: { you: LoadedSwing; compare: C
   const guesses = summariseGuesses(you.guessed);
   return (
     <details className={look.card}>
-      <summary className="ghost-summary min-h-14 w-full px-4 py-3 sm:px-6">
+      <Summary className="min-h-14 w-full px-4 py-3 sm:px-6">
         <span className="text-foreground">How this was predicted</span>
         <span className="ml-auto hidden text-muted-foreground sm:inline">Skeleton · court · ball model · faded joints</span>
-      </summary>
+      </Summary>
       {/* Four ruled rows: the part on the left, this swing's own facts first, then how it works. */}
       <div className="flex flex-col border-t text-sm leading-relaxed">
         <Part title="1. The 3D skeleton">
@@ -129,7 +129,7 @@ function LabelBadge({ label }: { label: string | null }) {
 function FactList({ facts }: { facts: LaunchFact[] }) {
   if (facts.length === 0) return <p className="text-muted-foreground">This file doesn&apos;t list the ball model&apos;s inputs.</p>;
   return (
-    <dl className="ghost-rows flex flex-col">
+    <Rows as="dl">
       {facts.map((fact) => (
         <div key={fact.key} className="flex flex-col gap-1.5 py-3 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-5">
           <dt className="text-[13px] text-muted-foreground">{fact.name}</dt>
@@ -151,7 +151,7 @@ function FactList({ facts }: { facts: LaunchFact[] }) {
           </dd>
         </div>
       ))}
-    </dl>
+    </Rows>
   );
 }
 
@@ -176,7 +176,7 @@ function GuessStats({ summary }: { summary: GuessSummary }) {
         <span className="text-[13px] text-muted-foreground">{source}</span>
       </p>
       {faded.length > 0 && (
-        <ul aria-label="Faded joints and their frames" className="ghost-rows flex flex-col text-[13px]">
+        <Rows as="ul" aria-label="Faded joints and their frames" className="text-[13px]">
           {faded.map((j) => (
             <li key={j.joint} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 py-2">
               <span className="text-foreground">
@@ -188,7 +188,7 @@ function GuessStats({ summary }: { summary: GuessSummary }) {
               </span>
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
       {hidden.length > 0 && (
         <p className="text-xs text-muted-foreground">

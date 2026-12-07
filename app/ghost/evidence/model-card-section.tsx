@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { HonestyTag, Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, GroupLabel, MockChip, Note, NotYet, PathTag, Prose, Raw, ScriptLink, SectionHead, StatusChip, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, ScriptLink, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { when } from "./claim-card";
 import {
   cardBlocks,
@@ -57,7 +57,7 @@ export function ModelCardSection({ slot, mock, linked }: { slot: Slot<Entry> | u
             <>
               <StatusChip status={parsed.state === "invalid" ? "invalid" : (card?.entry.status ?? "not-measured")} />
               {card?.entry.label && card.entry.label !== "MOCK" && <Chip>{card.entry.label}</Chip>}
-              {isMock && <MockChip />}
+              {isMock && <HonestyTag label="MOCK" />}
             </>
           }
           checked={
@@ -150,7 +150,7 @@ function NotMeasured() {
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           <GroupLabel>The four questions it will answer</GroupLabel>
-          <ul className="flex flex-col [&>*:last-child]:border-b">
+          <Rows as="ul">
             {QUESTIONS_IN_SHORT.map(([key, words]) => (
               <li key={key} className="grid grid-cols-[2.75rem_minmax(0,1fr)] items-baseline border-t py-3">
                 {/* no ligatures: the display font draws "(c)" as a copyright sign */}
@@ -158,7 +158,7 @@ function NotMeasured() {
                 <span className="text-[15px] leading-snug text-pretty text-foreground">{words}</span>
               </li>
             ))}
-          </ul>
+          </Rows>
           <p className="text-sm text-muted-foreground">Then a section on what the model cannot predict. A card without one is refused.</p>
         </div>
       </div>
@@ -602,7 +602,7 @@ function RunRow({ run, index, anchor, linked }: { run: Run; index: number; ancho
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <code className="font-mono text-[15px] tracking-tight text-foreground">{run.sha12}</code>
         {run.question ? <Chip>question ({run.question})</Chip> : <Chip dashed>no question named</Chip>}
-        {run.label === "MOCK" ? <MockChip /> : run.label && <Chip>{run.label}</Chip>}
+        {run.label === "MOCK" ? <HonestyTag label="MOCK" /> : run.label && <Chip>{run.label}</Chip>}
       </div>
       <p className="text-sm leading-relaxed text-pretty text-foreground">{run.purpose}</p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">

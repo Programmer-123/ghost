@@ -1,8 +1,9 @@
-// The Ghost look's shared building blocks (components/ghost/DESIGN.md): the bracketed tag, the honesty label,
-// ruled rows and pips. Their styles live in ghost.css; these components only pick the class and its data
-// attributes. No state and no hooks, so server components (the evidence page) and client components share them.
+// The Ghost look's shared building blocks (components/ghost/DESIGN.md): the bracketed tag and the honesty label,
+// a disclosure's summary, a segmented control, ruled rows and pips, a select field and a MOCK note. Their styles
+// live in ghost.css; these components only pick the class and its data attributes. No state and no hooks, so
+// server components (the evidence page) and client components share them.
 
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,7 +13,10 @@ import { cn } from "@/lib/utils";
  */
 export type Tone = "you" | "ghost" | "reference" | "mock" | "plain" | "soft" | "muted" | "error";
 
-/** A bracketed read-out, `[ SAMPLE ]`. The brackets are drawn by `.ghost-tag`, so the words stay as written. */
+/**
+ * A bracketed read-out, `[ SAMPLE ]`. The brackets are drawn by `.ghost-tag`, so the words stay as written. Its
+ * colour comes only from `tone` (ghost.css owns it, so a `text-*` class can't recolour it).
+ */
 export function Tag({
   tone = "soft",
   wrap = false,
@@ -28,13 +32,14 @@ export function Tag({
 }
 
 /**
- * The tone an honesty label is drawn in: MEASURED orange, PREDICTED cyan, MOCK (and "MOCK DATA", "MOCK (sensor)")
- * amber, FITTED and RECORDED white, anything else (ASSUMED, ESTIMATE, a model's basis line) soft grey.
+ * The tone an honesty label is drawn in: MEASURED orange, PREDICTED cyan, any label that says MOCK ("MOCK DATA",
+ * "MOCK EXAMPLE", "SAMPLE (sensor) · MOCK") amber, FITTED and RECORDED white, anything else (ASSUMED, ESTIMATE,
+ * "MEASURED (sensor)", a model's basis line) soft grey.
  */
 export function honestyTone(label: string): Tone {
+  if (/\bMOCK\b/.test(label)) return "mock";
   if (label === "MEASURED") return "you";
   if (label === "PREDICTED") return "ghost";
-  if (/^MOCK\b/.test(label)) return "mock";
   if (label === "FITTED" || label === "RECORDED") return "plain";
   return "soft";
 }
@@ -51,9 +56,46 @@ export function HonestyTag({ label, className, wrap = false }: { label: string; 
   );
 }
 
-/** A stack of ruled rows: a hairline over each row and under the last (`.ghost-rows`). */
-export function Rows({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("ghost-rows flex min-w-0 flex-col", className)}>{children}</div>;
+/**
+ * A disclosure's summary (`.ghost-summary`): a quiet mono label, 44 px to tap, "+" while closed and "−" while
+ * open, lit while open. Put it first inside a native `<details>`, which gives the open/close and keyboard access.
+ */
+export function Summary({ className, ...props }: ComponentProps<"summary">) {
+  return <summary {...props} className={cn("ghost-summary", className)} />;
+}
+
+/**
+ * A square segmented control (`.ghost-segments`): a labelled group of `Segment` cells that share hairlines.
+ * Give it an `aria-label`. `vertical` stacks the cells.
+ */
+export function Segments({
+  vertical = false,
+  className,
+  ...props
+}: { vertical?: boolean; "aria-label": string } & ComponentProps<"div">) {
+  return <div role="group" {...props} data-orientation={vertical ? "vertical" : undefined} className={cn("ghost-segments", className)} />;
+}
+
+/** One cell of a `Segments` control: a button that says whether it is the chosen one (white border and text). */
+export function Segment({ pressed, className, ...props }: { pressed: boolean } & Omit<ComponentProps<"button">, "type" | "aria-pressed">) {
+  return <button {...props} type="button" aria-pressed={pressed} className={cn("ghost-segment", className)} />;
+}
+
+/** A native select in the look (`.ghost-field`): square, hairline, mono, 44 px tall, as wide as its column. */
+export function SelectField({ className, ...props }: ComponentProps<"select">) {
+  return <select {...props} className={cn("ghost-field", className)} />;
+}
+
+/**
+ * A stack of ruled rows (`.ghost-rows`): a hairline over each row and under the last. `as` keeps a list a list
+ * (`ol`, `ul`, `dl`) for screen readers.
+ */
+export function Rows({
+  as: As = "div",
+  className,
+  ...props
+}: { as?: "div" | "ol" | "ul" | "dl"; children?: ReactNode } & HTMLAttributes<HTMLElement>) {
+  return <As {...props} className={cn("ghost-rows flex min-w-0 flex-col", className)} />;
 }
 
 /**
@@ -73,5 +115,18 @@ export function Pips({ lit, hollow = 0, dim = 0, className }: { lit: number; hol
         <span key={i} className="ghost-pip" data-state={state} />
       ))}
     </span>
+  );
+}
+
+/**
+ * A note that made-up data is on screen (`.ghost-mock-note`): an amber dashed box led by its honesty label, so it
+ * can't be missed or read as a measurement. `label` is the label's own words ("MOCK", "MOCK EXAMPLE").
+ */
+export function MockNote({ label = "MOCK", className, children }: { label?: string; className?: string; children: ReactNode }) {
+  return (
+    <p className={cn("ghost-mock-note flex flex-wrap items-baseline gap-x-3 gap-y-1", className)}>
+      <HonestyTag label={label} />
+      <span className="min-w-0 flex-1 basis-64">{children}</span>
+    </p>
   );
 }
