@@ -60,8 +60,8 @@ with an intercept and a time trend as controls. With P the projection onto the i
 A block is used only if its target moved by at least 0.25 of the feature's within-block spread AND its first-stage
 F is at least 16.38 (Stock and Yogo, one instrument, 10% size distortion; row S1). Otherwise the report prints "the
 instruction did not move this feature" and gives no estimate from it. Intervals hold hit noise only, widened by
-sqrt(J / d.o.f.) whenever the over-identification statistic J is larger than its degrees of freedom. The report says when 2SLS,
-LIML and JIVE disagree.
+sqrt(J / d.o.f.) whenever the over-identification statistic J is larger than its degrees of freedom. The report
+says when 2SLS, LIML and JIVE disagree.
 
 **5. Interventional calibration.** For each instructed block b: fit the repo's learned model (the GP,
 `model.evaluate.LEARNED`) on every hit EXCEPT block b, predict every hit of block b and of the normal blocks, and
