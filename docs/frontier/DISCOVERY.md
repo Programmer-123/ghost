@@ -30,16 +30,36 @@ numpy (with `numpy.fft`, `numpy.linalg`) and `math` may be used.
 
 1. A static check of the code's syntax tree, before anything runs. It refuses any import but numpy and math,
    names such as `open`, `eval`, `exec`, `getattr`, `type`, `vars`, every name or attribute that starts with
-   `_` (so no `__class__` or `__subclasses__` walk), numpy's file and module doors (`load`, `fromfile`, `lib`,
-   `ctypes`, `random`, `format` and more), and anything that could remember one swing for the next (globals,
-   `nonlocal`, classes, module-level values that are not constants, attribute writes). `coach/analysis.py`'s
-   sandbox has no static check at all, so this layer is stricter than the one it is modelled on.
+   `_` (so no `__class__` or `__subclasses__` walk), every frame, code and traceback attribute (the prefixes
+   `gi_`, `cr_`, `ag_`, `f_`, `tb_`, `co_`, and `with_traceback`, so a generator expression cannot lead to its
+   caller's frame), numpy's file and module doors (`load`, `fromfile`, `lib`, `ctypes`, `random`, `format` and
+   more), and anything that could remember one swing for the next (globals, `nonlocal`, classes, module-level
+   values that are not constants, attribute writes). `coach/analysis.py`'s sandbox has no static check at all.
 2. A child process (`python -I`, a bare environment, an empty scratch folder) runs the code with a short list
    of builtins and an import that knows only numpy and math.
-3. An audit hook in the child refuses every file open outside the Python installation, every write, sockets,
-   new processes, `os.system` and ctypes; a CPU limit, an address-space limit (Linux) and a parent that watches
-   memory and wall time kill it. The hits are fed in an order fixed by the code's hash, not the order of play,
-   and the first few are run twice and must agree, so the result is deterministic.
+3. An audit hook in the child, in place before any of the instrument's code runs, refuses: opening a file for
+   writing; opening a file outside the Python installation for reading; sockets and the modules that open them;
+   new processes (`os.system`, `os.exec*`, `os.posix_spawn`, `os.fork`, `subprocess`, and loading
+   `_posixsubprocess`, which can start one without an audit event of its own); file-system changes; ctypes; and
+   every way to a frame (frame, code and traceback attributes such as `gi_frame`, `tb_frame`, `f_code` and
+   `__globals__`, `sys._getframe`, and the garbage collector's object lists). The hook keeps its settings in
+   default arguments, reads no global name and is held by nothing but the interpreter, so editing names in the
+   child cannot loosen it. The instrument is called from a function whose globals are empty, and the per-hit
+   loop runs inside a function, so the child's module holds nothing worth reaching. The child's report must
+   carry a random token the instrument never sees, so a report the instrument writes itself is refused. A CPU
+   limit, an address-space limit (Linux) and a parent that watches memory and wall time kill the child. The hits
+   are fed in an order fixed by the code's hash, not the order of play, and the first few are run twice and
+   must agree, so the result is deterministic.
+
+What the sandbox does not guarantee. It is a CPython audit hook plus process limits, not an operating-system
+sandbox (no seccomp, no namespaces, no separate user): a CPython or numpy bug, or a way out that raises no audit
+event, is not covered. With the static check switched off (tests only), the code can still change module state
+inside the child (an attribute of numpy, say) and so remember one swing for the next; only layer 1 refuses that,
+and the determinism re-run catches some of it. The read check relies on `os.path.realpath`, which is Python
+code, so with layer 1 off, code that rewrites the standard library's path functions could widen file reads (never
+writes, processes or sockets). Tests switch each layer off and show the ones underneath still block the
+reviewer's generator-frame walk, a traceback's frame, `os.system`, file writes, reads outside Python,
+`_posixsubprocess`, `sys._getframe`, the garbage collector and a forged report.
 
 The day's arrays reach the child through its standard input; no outcome is ever sent. A refused or crashing
 instrument is still a logged proposal, with the reason.
@@ -98,15 +118,21 @@ but the one confirmation).
 printed ("write this down"); only then is the second day read, and only if something survived. Each survivor
 gets the same statistic, one-sided in the direction stage 1 saw, and Holm at alpha 0.05 across all survivors
 (one that cannot run on the new day counts as p = 1). **Stage 2 is the guarantee**: the second day never informed
-any proposal, so the survivors are a fixed family when it is read.
+any proposal, so the survivors are a fixed family when it is read. The confirmation record carries a `verdict`
+for the study and for each survivor: `admitted`, `not admitted`, or `NOT RUN` when a day had too few usable hits
+(section 4), with the usable-hit counts beside it.
 
 **Live run** (`run.py`, `live.py`, only on the owner's Mac, where the key is). Claude gets the four tools and a
 budget. The client, model name, token limit and fallbacks are `coach.session_agent`'s; the key is checked with
 `coach.env.require_env` and read by the SDK, as in `coach/cue.py`. Token usage is logged. Claude's summary goes
-through the repo's number checker (`coach.numbers.AllowedNumbers`): a number no tool returned is listed, Claude is
-asked once to write it again, and a summary that still has one is withheld. The run log and the printed output
-say that Claude only proposed and the gate's statistics decided. Tests use a stub client; nothing in the tests or
-in `validate` can reach the API.
+through the repo's number checker (`coach.numbers.AllowedNumbers`). The checker learns a tool result's numbers only
+after every field Claude wrote, or that can repeat what Claude wrote, is dropped at every depth (`name`,
+`description`, `hypothesis`, `code`, `first_error`, refusal reasons and the example code, `registry_summary`'s rows
+included), so a number Claude typed into a proposal never comes back as sourced; a test replays the reviewer's
+probe. A number no tool computed is listed and Claude is asked once to write the summary again. A summary that
+still has one is withheld: `summary` is left empty and the text moves to `withheld_summary` with a WITHHELD label,
+kept only so the run can be audited. The run log and the printed output say that Claude only proposed and the
+gate's statistics decided. Tests use a stub client; nothing in the tests or in `validate` can reach the API.
 
 ## 3. The checks
 
@@ -120,9 +146,9 @@ Commands, from `services/`:
     python -m discovery.validate --synthetic --seed-set 1    # every check again on fresh seeds
     python -m discovery.validate --real                      # the court session, when it exists
 
-Both seed sets print 12 PASS, 0 FAIL and 15 REPORT, exit 0, in 127 s (set 0) and 125 s (set 1) on one thread.
+Both seed sets print 12 PASS, 0 FAIL and 15 REPORT, exit 0, in 110 s each on one thread.
 None was MARGINAL (a PASS within 10% of its bar). Nothing flips between the sets. D8 is a wall-clock time and
-moves a little from run to run.
+moves from run to run (the two sets ran side by side here).
 
 | Id | What | Bar | Set 0 (MOCK) | Set 1 (MOCK) | Result |
 |---|---|---|---|---|---|
@@ -133,7 +159,7 @@ moves a little from run to run.
 | D5 | outcome rows shuffled: tool outputs but the verdict word byte-identical | all | 19 of 19 | 19 of 19 | PASS |
 | D6 | 300 streams of 5000 independent worthless proposals: any screened in | 13.5% | 5.3% | 6.0% | PASS |
 | D7 | evaluating what is not in the registry, or confirming before the freeze | all raise | 4 of 4 | 4 of 4 | PASS |
-| D8 | one instrument on 380 swings: logged, sandboxed, judged (slower of two) | 3 s | 0.48 s | 0.46 s | PASS |
+| D8 | one instrument on 380 swings: logged, sandboxed, judged (slower of two) | 3 s | 0.33 s | 0.33 s | PASS |
 | D9a | tools-only adversary alone, 200 studies: studies with a worthless survivor | REPORT | 5.0% | 6.5% | REPORT |
 | D9b | the same studies: any worthless instrument admitted after stage 2 | at most 5% | 0.5% | 0.0% | PASS |
 | E1 | a whole study in the real sandbox agrees with the fast array formulas | all | 20 of 20 | 20 of 20 | PASS |
@@ -195,7 +221,10 @@ Written before any court session exists. Nothing below has been run.
 - **Metric.** Stage 2's one-sided within-block shuffle p value of the partial statistic T above, per survivor.
 - **Pass bar.** An instrument is admitted when Holm at alpha 0.05 across all stage-1 survivors rejects for it.
   A verdict needs at least 100 usable hits a day (clean drives with all nine features, a swing file and the
-  outcome); with fewer, `validate --real` says NOT RUN.
+  outcome). `confirm` and `validate` count them by one rule (`gate.usable_hits`): on each day, the fewest rows
+  any stage-1 survivor was tested on, where a survivor that could not be tested on the confirmation day counts as
+  0 (with no survivor, the fewest rows any tested proposal had on the discovery day). With fewer, `confirm` exits
+  3, `validate --real` says NOT RUN, and the registry's confirmation record says `verdict: NOT RUN`.
 - **Falsified by.** No survivor admitted on Sunday. That result is reported as it is, and it is the likely one:
   at about 190 hits and a true partial R^2 of 0.05, P1 shows the planted instruments admitted in only 25.0% to
   37.5% of studies.
@@ -210,10 +239,11 @@ Written before any court session exists. Nothing below has been run.
 - **Report only.** An admitted instrument changes nothing in the coach, the trials or the model. It stays report
   only until after the showcase. The result is reported whatever it is.
 
-`validate --real` today: exit code 3, `3 checks in 0 s: 0 PASS, 0 FAIL, 3 NOT RUN`. R1 (the
-session), R4 (the registry) and R5 (the court test) all say NOT RUN: no court session yet, 0 of 0 usable hits, the
-pre-registered minimum is 100 a day. The spec asked for exit 0 here; it exits 3 because nothing was compared,
-and a later rule for every frontier package says `--real` never exits 0 after comparing nothing.
+`validate --real` today: exit code 3, `3 checks in 0 s: 0 PASS, 0 FAIL, 3 NOT RUN`. R1 (the session), R4 (the
+registry) and R5 (the court test) all say NOT RUN, labelled n/a rather than PREDICTED because they compared
+nothing: no court session yet, 0 of 0 usable hits, the pre-registered minimum is 100 a day. The spec asked for
+exit 0 here; it exits 3 because nothing was compared, and a later rule for every frontier package says `--real`
+never exits 0 after comparing nothing.
 
 ## 5. Limits and assumptions, most serious first
 
@@ -233,14 +263,20 @@ and a later rule for every frontier package says `--real` never exits 0 after co
    decide.
 5. **The adversary is one fixed strategy.** D9 shows that one strategy fails, not that every adaptive strategy
    does.
-6. **The sandbox guards a supervised research loop, not a determined attacker.** Python has no private members:
-   code in the same process can reach `Gate._stage_one` and the outcomes. The public API and the registry's
-   order rules (an evaluation must follow its own proposal) are what make "evaluate before logging" impossible.
-   File reads inside the Python installation are allowed in the child, because numpy loads parts of itself
-   lazily.
-7. **A registry plus a rewritten head file can lose its tail unnoticed**, unless the freeze hash was written
-   down elsewhere (tested). Starting a fresh registry on the same discovery day resets LORD++'s wealth and
-   breaks the guarantee; the pre-registration names one registry.
+6. **The sandbox is an audit hook, not an operating-system sandbox.** What it refuses and what it does not
+   guarantee are in section 2: no seccomp, namespaces or separate user, so a CPython or numpy bug, or a way out
+   that raises no audit event, is not covered. File reads inside the Python installation are allowed in the
+   child, because numpy loads parts of itself lazily. A first review found a complete escape (a generator
+   expression's frame led to the child's globals, where the hook's settings could be edited); it is closed at
+   layers 1 and 3 and both are tested. Python has no private members in the parent either: code in the same
+   process as the gate can reach `Gate._stage_one` and the outcomes. The public API and the registry's order
+   rules (an evaluation must follow its own proposal) are what make "evaluate before logging" impossible.
+7. **The hash chain has no key.** Anyone who can write the registry can rewrite every record and the head file
+   consistently, and `verify()` still passes; only a freeze hash written down elsewhere (a commit message)
+   exposes that (`confirm --expect HASH`, tested). The head file alone catches a lost tail, not a consistent
+   rewrite. An instrument cannot write files (layer 3), so the rewrite needs someone outside the sandbox.
+   Starting a fresh registry on the same discovery day resets LORD++'s wealth and breaks the guarantee; the
+   pre-registration names one registry.
 8. **The p value's smallest step is not 1/40401 for a strong instrument.** Cells that share the recorded order
    of one half are not independent draws; the p value stays valid, but a strong instrument's smallest reachable
    p is a few times 1/40401. After 36 tests without a rejection, LORD++'s level falls below 1/40401 and nothing
@@ -248,8 +284,12 @@ and a later rule for every frontier package says `--real` never exits 0 after co
 9. **Labels.** An instrument's value on a real recording is Claude's code applied to a pose estimate, so real
    outputs are labelled PREDICTED, never MEASURED. A failure reason can quote how many hits have the outcome
    (a count, never a value).
-10. **Not built or never run.** No live run has been tried with a real client. The code that cuts watch windows
-    and sound snippets from a real session (`io.watch_windows`, `io.sound_snippets`, `io.day_from_table`) has
-    never run: there is no sync file, clip or swing folder here, and no test calls it (the swing reader
-    `io.read_swing` is tested). The watch clock uses `measure.watch.clock_fit_from_sync`. The minimum of 100 hits a
-    day for a court verdict is a choice made before any session exists, not a power calculation.
+10. **Not built or never run.** No live run has been tried with a real client. The real-session loaders
+    (`io.read_swing`, `io.watch_windows`, `io.sound_snippets`, `io.day_from_table`) are tested only on made-up
+    inputs in a temporary folder: a tiny session of 33 rows (32 with a swing file), a fake sync file and watch
+    recording, a clip that `load_audio` refuses and one that is missing. They have never run on a real session;
+    there is no sync file, clip or swing folder here. A swing's time zero is its file's `metadata.t_hit_s`, else
+    its contact frame's time. The watch is read at `t_contact_s` less the sync file's `sound_delay_ms` on
+    `measure.watch.clock_fit_from_sync`'s clock line, as `measure.watch.watch_numbers` reads it. The sound note
+    counts clips read, refused by `load_audio` (with its reason) and missing, separately. The minimum of 100 hits
+    a day for a court verdict is a choice made before any session exists, not a power calculation.
