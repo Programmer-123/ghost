@@ -292,3 +292,61 @@ trials changes either way.
 **Not built.** No web view, and nothing in the coach, the trials or the measuring code reads this package (by
 design). No court session of the player has been scored. No noise-aware (soft) conditioning on the contact
 features, which point 2 suggests might be the first thing to try after the showcase.
+
+# ghostgen v2: a motion prior shared across players, with soft conditioning
+
+Everything above this line is v1, unchanged: its rows still print exactly as before. v2 is added beside it.
+
+## v2 pre-registration (written before any v2 score on real data)
+
+v2 was designed after v1's results on all 705 usable pro swings had been seen. Those swings cannot give v2 a
+fully clean test, so this section fixes, before v2 scores anything real, how v2 will be judged.
+
+**The split** (`ghostgen/split.py`, committed on its own). The 28 clips with usable swings are sorted by
+sha256("ghostgen-v2-split|" + clip name); the first 14 are TUNE, the other 14 SCORE. Both tracker slots of a
+match clip are one clip, so they stay together. `python -m ghostgen.split` prints both lists with their swing
+counts (counts only, no score):
+
+- TUNE: 14 clips, 314 usable swings, 8 players with 15 or more (265 swings): asal-farag-slowmo,
+  elshorbagy-farag-slowmo, coll-hesham-slowmo, farag-momen-worlds-2021, fh-drive-slowmo-a,
+  fh-follow-through-lesson, elsherbini-gohar-bo-2021, topspin-fh-drive, elwelily-elsherbini-slowmo,
+  asal-gaultier-toc-2020, binns-fh-session, sobhy-elsherbini-slowmo, elhammamy-aitken, pro-fh-slow-secret.
+- SCORE: 14 clips, 391 usable swings, 10 players with 15 or more (312 swings): rob-slowmo-swing,
+  fh-drive-slowmo-b, fh-drive-secret, elias-coll-qatar-2021, fh-drive-crosscourt, farag-options-swings,
+  oncins-fh-drive, elsherbini-elhammamy-2020, elshorbagy-elias-toc-2019, sobhy-elhammamy,
+  massaro-elsherbini-worlds-2013, fh-elbow-training, elshorbagy-strength, farag-coll-bo-2019.
+
+Every design choice and setting is made on TUNE only. SCORE is run once, at the end, and reported whatever it
+says. The bars and the protocol are also written in `ghostgen/prereg.py`, which the checks read.
+
+**Bars on the SCORE half** (PREDICTED on REFERENCE pro clips):
+
+- **V1** (headline, the ghost's real job). On the edit task (turn the player's previous swing into this one from
+  this one's five contact features), v2's edit error is below v1's model edit and below the base left unchanged,
+  each with a one-sided paired Wilcoxon p below 0.05.
+- **V2.** On P1's rebuild task, v2 (blend included) is below the averaged ghost, Wilcoxon p below 0.05.
+- **V3** (safety). v2 is never worse than the mean swing: the median per-swing error ratio is at most 1.00 on
+  SCORE, and at most 1.05 within every player.
+- **V4.** The 80% band covers between 70% and 90% of held-out joint positions.
+
+**Bars on MOCK swings**, each with `--seed-set 0` and `--seed-set 1`:
+
+- **VS1.** With planted shared and personal structure, v2 beats v1 and the averaged ghost on rebuild (each
+  one-sided Wilcoxon p below 0.05).
+- **VS2.** With no structure at all (true rank 0), v2 ties the mean swing: median ratio at most 1.02.
+- **VS3.** The band covers 75% to 85% at its nominal 80%.
+- **VS4.** The empirical Bayes pooling goes to zero when players share nothing (pooled share at most 0.10) and to
+  near-full pooling when they are identical (at least 0.90).
+
+**Protocol.** A scored player is a unit with 15 or more usable swings in the half. Everything learnt at the
+population level (the basis, the prior's ranks, the between- and within-player spread, how strongly a player's
+own directions are pooled, the feature noise, how much of the base swing carries over, the blend weight) is
+fitted on the half's other clips: the held-out player's whole clip (both slots) is left out. The player's own
+other swings then update their own mean and directions. The blend weight is chosen by nested cross-validation
+inside the training clips. Features, the error, the averaged ghost, the mean swing and the base swing are v1's.
+A verdict needs 30 held-out swings and 3 players, else NOT RUN (exit 3).
+
+Also printed: the TUNE half (marked "tuned on") and all 705 swings (marked "a look, not a test", because the
+design saw them). If a bar fails, the row says so with its cause backed by a printed row. No bar is loosened and
+the split is not changed after SCORE is seen. The first fully clean test is new data: the player's own forehand
+session (`--court`), which is NOT run in this build.
