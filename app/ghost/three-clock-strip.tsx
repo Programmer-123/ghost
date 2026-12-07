@@ -5,15 +5,18 @@
 // put them there). Zero is the racket sound as the phone heard it (the hit table's t_contact_s); the
 // dashed line is contact itself, the sound's travel time earlier. Gaps in the watch recording and
 // dropped frames are drawn as gaps, never bridged. The browser measures nothing: it draws the samples
-// and reads the nearest one under the cursor. Charts follow the wrist panel's rules: one series per
-// lane, hairline grid, a crosshair readout on hover and arrow keys, and a table with the same numbers.
+// and reads the nearest one under the cursor. Drawn like an oscilloscope: three stacked traces in hairlines
+// on one shared axis in ms, channel names in a left column (above each trace on phones), the time marks
+// running through all three, a crosshair readout on hover and arrow keys, and a table with the same numbers.
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { HonestyTag, Segment, Segments, Summary as DisclosureSummary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
-import { LabelTag } from "./agent-values";
 import { YOU_COLOUR } from "./colours";
 import { look } from "./look";
+import { useWidth } from "./use-width";
 import { nearestIndex, splitAtGaps, type ThreeClocks } from "./wall-clocks";
+import { MarkIcon } from "./what-if-marks";
 
 const ms1 = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const whole = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
@@ -26,25 +29,19 @@ function fmtMs(ms: number): string {
 }
 
 const SOUND_FLOOR_DB = -90;
-const LANE_H = 64;
+const LANE_H = 64; // px of signal in the sound and watch lanes
+const FRAMES_H = LANE_H * 0.6;
+const TOP = 8; // px of air above each lane's signal, so the time marks run on between lanes
 const ZOOMS = { wide: null, close: 50 } as const;
 type Zoom = keyof typeof ZOOMS;
 
-/** The element's width in CSS pixels, so the lanes draw in true pixels (round dots, crisp ticks). */
-function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width];
-}
+/** The channel names' column from sm up; on phones each name sits above its trace. */
+const COLUMNS = "grid grid-cols-1 sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:gap-x-6";
 
-export function ThreeClockStrip({ data }: { data: ThreeClocks }) {
+/** A hairline on the pixel grid, so a one-pixel line draws as one pixel. */
+const crisp = (v: number) => Math.round(v) + 0.5;
+
+export function ThreeClockStrip({ data, notice = null }: { data: ThreeClocks; notice?: ReactNode }) {
   const readoutId = useId();
   const [zoom, setZoom] = useState<Zoom>("wide");
   const [cursor, setCursor] = useState<number | null>(null); // ms from t_contact_s
@@ -65,6 +62,7 @@ export function ThreeClockStrip({ data }: { data: ThreeClocks }) {
   const watchMs = watch ? watch.t_s.map(rel) : [];
   const sound = data.sound;
   const soundMs = sound ? sound.t_s.map(rel) : [];
+  const ticks = width > 0 ? axisTicks(domain, width) : [];
 
   // Arrow keys step frame by frame (or 1 ms with no video); the pointer lands anywhere.
   const stops = frameMs.length > 0 ? frameMs.filter(inView) : null;
@@ -100,29 +98,33 @@ export function ThreeClockStrip({ data }: { data: ThreeClocks }) {
   const watchMax = watch && watch.rate_dps.length > 0 ? Math.max(...watch.rate_dps) : 0;
   const watchTop = niceTop(watchMax);
   const label = data.label;
+  const marks = { x, contactMs, cursor, inView, ticks };
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className={look.title}>Three clocks, one hit</h3>
-        <LabelTag label={label} />
-        <div role="group" aria-label="Time window" className="ml-auto flex rounded-full border p-0.5">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <h3 className="m-0">
+          <span className={cn(look.label, "text-foreground")}>Three clocks, one hit</span>
+        </h3>
+        <HonestyTag label={label} />
+        {/* Which hit, as the strip now sits under the wall rather than beside the picker (not for the page's own example with no hit). */}
+        {data.hit_id !== "MOCK" && <span className="font-mono text-[11.5px] text-muted-foreground">{data.hit_id}</span>}
+        {/* A value, not a word: the cells keep their case ("ms"). */}
+        <Segments aria-label="Time window" className="ml-auto">
           {(Object.keys(ZOOMS) as Zoom[]).map((z) => (
-            <button
+            <Segment
               key={z}
-              type="button"
-              aria-pressed={zoom === z}
+              pressed={zoom === z}
               onClick={() => setZoom(z)}
-              className={cn(
-                "min-h-9 rounded-full px-3 text-xs tabular-nums transition-colors",
-                zoom === z ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground",
-              )}
+              className="min-w-[5.75rem] px-3.5 text-[12px] tracking-normal tabular-nums normal-case"
             >
               {z === "wide" ? `±${whole.format(data.window_s[1] * 1000)} ms` : `±${ZOOMS.close} ms`}
-            </button>
+            </Segment>
           ))}
-        </div>
+        </Segments>
       </div>
+
+      {notice}
 
       <Readout id={readoutId} data={data} cursor={cursor} frameMs={frameMs} watchMs={watchMs} soundMs={soundMs} />
 
@@ -136,85 +138,107 @@ export function ThreeClockStrip({ data }: { data: ThreeClocks }) {
         onFocus={() => setCursor((c) => c ?? 0)}
         onBlur={() => setCursor(null)}
         onKeyDown={onKeyDown}
-        className="flex touch-pan-y flex-col gap-2.5 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex touch-pan-y flex-col gap-3 sm:gap-0"
       >
-        <div ref={plotRef} className="flex flex-col gap-2.5">
-          <Lane
-            title="Sound"
-            detail={sound ? `phone microphone · ${whole.format(sound.rate_hz / 1000)} kHz · level in ${two.format(sound.bin_ms)} ms bins, dBFS` : null}
-            missing={sound ? null : (data.missing.sound ?? "no sound for this hit")}
-          >
-            {sound && width > 0 && (
-              <svg width={width} height={LANE_H} className="block" aria-hidden>
-                <Grid width={width} ys={[0, 0.5]} />
-                <SoundPath ms={soundMs} db={sound.level_db} x={x} domain={domain} />
-                {data.t_wall_s !== null && inView(rel(data.t_wall_s)) && (
-                  <g>
-                    <line x1={x(rel(data.t_wall_s))} x2={x(rel(data.t_wall_s))} y1={0} y2={LANE_H} className="stroke-muted-foreground" strokeDasharray="2 3" />
-                  </g>
-                )}
-                <Markers x={x} contactMs={contactMs} cursor={cursor} inView={inView} />
-              </svg>
-            )}
-          </Lane>
-          <Lane
-            title="Video frames"
-            detail={frames ? `${two.format(frames.fps)} fps · ${frames.source}` : null}
-            missing={frames ? null : (data.missing.frames ?? "no video for this hit")}
-          >
-            {frames && width > 0 && (
-              <svg width={width} height={LANE_H * 0.6} className="block" aria-hidden>
-                {frames.gaps_s.map(([a, b], i) => (
-                  <GapBand key={i} x0={x(rel(a))} x1={x(rel(b))} h={LANE_H * 0.6} />
-                ))}
-                {frameMs.map((ms, i) => {
-                  if (!inView(ms)) return null;
-                  const isContact = frames.contact_frame !== null && frames.first_index + i === frames.contact_frame;
-                  return (
-                    <line
-                      key={i}
-                      x1={x(ms)}
-                      x2={x(ms)}
-                      y1={isContact ? 0 : LANE_H * 0.18}
-                      y2={LANE_H * 0.6}
-                      stroke={isContact ? YOU_COLOUR : "currentColor"}
-                      strokeWidth={isContact ? 2.5 : 1}
-                      className={isContact ? undefined : "text-foreground/55"}
-                    />
-                  );
-                })}
-                <Markers x={x} contactMs={contactMs} cursor={cursor} inView={inView} height={LANE_H * 0.6} />
-              </svg>
-            )}
-          </Lane>
-          <Lane
-            title="Watch"
-            detail={watch ? `${watch.device === "watch" ? "wrist" : "phone on the forearm"} · ${one.format(watch.rate_hz)} Hz · turn rate, °/s · 0 to ${whole.format(watchTop)}` : null}
-            missing={watch ? null : (data.missing.watch ?? "no watch for this hit")}
-          >
-            {watch && width > 0 && (
-              <svg width={width} height={LANE_H} className="block" aria-hidden>
-                <Grid width={width} ys={[0, 0.5]} />
-                {watch.gaps_s.map(([a, b], i) => (
-                  <GapBand key={i} x0={x(rel(a))} x1={x(rel(b))} h={LANE_H} label />
-                ))}
-                {contactMs !== null && data.clock?.offset_unc_ms != null && (
-                  <rect
-                    x={x(contactMs - data.clock.offset_unc_ms)}
-                    width={Math.max(1, x(contactMs + data.clock.offset_unc_ms) - x(contactMs - data.clock.offset_unc_ms))}
-                    y={0}
-                    height={LANE_H}
-                    className="fill-foreground"
-                    opacity={0.1}
-                  />
-                )}
-                <WatchPath ms={watchMs} rate={watch.rate_dps} gaps={watch.gaps_s.map(([a, b]) => [rel(a), rel(b)] as [number, number])} x={x} top={watchTop} inView={inView} />
-                <Markers x={x} contactMs={contactMs} cursor={cursor} inView={inView} />
-              </svg>
-            )}
-          </Lane>
-          {width > 0 && <Axis x={x} domain={domain} width={width} />}
+        {/* Contact's name, over the line that marks it in every lane */}
+        <div className={COLUMNS} aria-hidden>
+          <span />
+          <ContactName x={x} contactMs={contactMs} inView={inView} width={width} />
         </div>
+        <Lane
+          title="Sound"
+          detail={sound ? `phone microphone · ${whole.format(sound.rate_hz / 1000)} kHz · level in ${two.format(sound.bin_ms)} ms bins, dBFS` : null}
+          missing={sound ? null : (data.missing.sound ?? "no sound for this hit")}
+          traceRef={plotRef}
+          height={LANE_H + TOP}
+        >
+          {sound && width > 0 && (
+            <svg width={width} height={LANE_H + TOP} className="block" aria-hidden>
+              <Grid width={width} height={LANE_H} ys={[0, 0.5]} {...marks} />
+              <g transform={`translate(0 ${TOP})`}>
+                <SoundPath ms={soundMs} db={sound.level_db} x={x} domain={domain} />
+              </g>
+              {data.t_wall_s !== null && inView(rel(data.t_wall_s)) && (
+                <line
+                  x1={crisp(x(rel(data.t_wall_s)))}
+                  x2={crisp(x(rel(data.t_wall_s)))}
+                  y1={0}
+                  y2={LANE_H + TOP}
+                  stroke="var(--muted-foreground)"
+                  strokeDasharray="1 3"
+                />
+              )}
+              <Markers {...marks} height={LANE_H + TOP} />
+            </svg>
+          )}
+        </Lane>
+        <Lane
+          title="Video frames"
+          detail={frames ? `${two.format(frames.fps)} fps · ${frames.source}` : null}
+          missing={frames ? null : (data.missing.frames ?? "no video for this hit")}
+          height={FRAMES_H + TOP}
+        >
+          {frames && width > 0 && (
+            <svg width={width} height={FRAMES_H + TOP} className="block" aria-hidden>
+              <Grid width={width} height={FRAMES_H} ys={[]} {...marks} />
+              {frames.gaps_s.map(([a, b], i) => (
+                <GapBand key={i} x0={x(rel(a))} x1={x(rel(b))} y={TOP} h={FRAMES_H} />
+              ))}
+              {frameMs.map((ms, i) => {
+                if (!inView(ms)) return null;
+                const isContact = frames.contact_frame !== null && frames.first_index + i === frames.contact_frame;
+                return (
+                  <line
+                    key={i}
+                    x1={crisp(x(ms))}
+                    x2={crisp(x(ms))}
+                    y1={isContact ? 0 : TOP + FRAMES_H * 0.3}
+                    y2={TOP + FRAMES_H}
+                    stroke={isContact ? YOU_COLOUR : "var(--foreground)"}
+                    strokeWidth={1}
+                    opacity={isContact ? 1 : 0.42}
+                  />
+                );
+              })}
+              <Markers {...marks} height={FRAMES_H + TOP} />
+            </svg>
+          )}
+        </Lane>
+        <Lane
+          title="Watch"
+          detail={watch ? `${watch.device === "watch" ? "wrist" : "phone on the forearm"} · ${one.format(watch.rate_hz)} Hz · turn rate, °/s · 0 to ${whole.format(watchTop)}` : null}
+          missing={watch ? null : (data.missing.watch ?? "no watch for this hit")}
+          height={LANE_H + TOP}
+        >
+          {watch && width > 0 && (
+            <svg width={width} height={LANE_H + TOP} className="block" aria-hidden>
+              <Grid width={width} height={LANE_H} ys={[0, 0.5]} {...marks} />
+              {watch.gaps_s.map(([a, b], i) => (
+                <GapBand key={i} x0={x(rel(a))} x1={x(rel(b))} y={TOP} h={LANE_H} label />
+              ))}
+              {contactMs !== null && data.clock?.offset_unc_ms != null && (
+                <rect
+                  x={x(contactMs - data.clock.offset_unc_ms)}
+                  width={Math.max(1, x(contactMs + data.clock.offset_unc_ms) - x(contactMs - data.clock.offset_unc_ms))}
+                  y={TOP}
+                  height={LANE_H}
+                  fill="var(--foreground)"
+                  opacity={0.08}
+                />
+              )}
+              <g transform={`translate(0 ${TOP})`}>
+                <WatchPath ms={watchMs} rate={watch.rate_dps} gaps={watch.gaps_s.map(([a, b]) => [rel(a), rel(b)] as [number, number])} x={x} top={watchTop} inView={inView} />
+              </g>
+              <Markers {...marks} height={LANE_H + TOP} />
+            </svg>
+          )}
+        </Lane>
+        {width > 0 && (
+          <div className={COLUMNS}>
+            <span className="hidden sm:block" />
+            <Axis x={x} ticks={ticks} width={width} />
+          </div>
+        )}
       </div>
 
       <StripKey data={data} contactMs={contactMs} />
@@ -230,31 +254,73 @@ function niceTop(v: number): number {
   return ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * mag).find((s) => s >= v * 1.05) ?? 10 * mag);
 }
 
-function Lane({ title, detail, missing, children }: { title: string; detail: string | null; missing: string | null; children: ReactNode }) {
+/** Round steps, at least 48 px apart, so labels never run into each other at phone width. */
+function axisTicks(domain: [number, number], width: number): number[] {
+  const span = domain[1] - domain[0];
+  const stepMs = [5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => (s / span) * width >= 48) ?? span;
+  const ticks: number[] = [];
+  for (let v = Math.ceil(domain[0] / stepMs) * stepMs; v <= domain[1] + 1e-9; v += stepMs) ticks.push(Math.round(v));
+  return ticks;
+}
+
+type Marks = {
+  x: (ms: number) => number;
+  contactMs: number | null;
+  cursor: number | null;
+  inView: (ms: number) => boolean;
+  ticks: number[];
+};
+
+function Lane({
+  title,
+  detail,
+  missing,
+  traceRef,
+  height,
+  children,
+}: {
+  title: string;
+  detail: string | null;
+  missing: string | null;
+  traceRef?: Ref<HTMLDivElement>;
+  height: number;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-1">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-xs">
-        <span className="font-medium text-foreground">{title}</span>
-        {detail && <span className="text-muted-foreground">{detail}</span>}
+    <div className={cn(COLUMNS, "gap-y-1.5")}>
+      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:flex-col sm:justify-end sm:gap-1 sm:pb-1">
+        <span className={cn(look.label, "text-foreground")}>{title}</span>
+        {detail && <span className="text-[11.5px] leading-snug text-pretty text-muted-foreground">{detail}</span>}
       </p>
-      {missing ? (
-        <p className="flex min-h-12 items-center rounded-xl border border-dashed px-3 py-2 text-xs text-pretty text-muted-foreground">
-          Not measured for this hit: {missing}
-        </p>
-      ) : (
-        <div className="rounded-lg bg-(--media)">{children}</div>
-      )}
+      <div ref={traceRef} className="min-w-0">
+        {missing ? (
+          <p
+            className="flex items-center border border-dashed border-(--line-strong) px-3 py-2 font-mono text-[11.5px] leading-snug text-pretty text-muted-foreground"
+            style={{ minHeight: height }}
+          >
+            Not measured for this hit: {missing}
+          </p>
+        ) : (
+          children
+        )}
+      </div>
     </div>
   );
 }
 
-function Grid({ width, ys }: { width: number; ys: number[] }) {
+/** A lane's rules: its baseline and level lines, and the axis's time lines, faint, behind the signal. */
+function Grid({ width, height, ys, x, ticks }: { width: number; height: number; ys: number[] } & Marks) {
   return (
-    <g className="stroke-border" strokeWidth={1}>
-      {ys.map((f) => (
-        <line key={f} x1={0} x2={width} y1={f * LANE_H + 0.5} y2={f * LANE_H + 0.5} />
-      ))}
-      <line x1={0} x2={width} y1={LANE_H - 0.5} y2={LANE_H - 0.5} />
+    <g shapeRendering="crispEdges">
+      <g stroke="var(--line)" opacity={0.55}>
+        {ticks.map((v) => (
+          <line key={v} x1={crisp(x(v))} x2={crisp(x(v))} y1={0} y2={TOP + height} />
+        ))}
+        {ys.map((f) => (
+          <line key={f} x1={0} x2={width} y1={crisp(TOP + f * height)} y2={crisp(TOP + f * height)} />
+        ))}
+      </g>
+      <line x1={0} x2={width} y1={TOP + height - 0.5} y2={TOP + height - 0.5} stroke="var(--line-strong)" />
     </g>
   );
 }
@@ -262,23 +328,14 @@ function Grid({ width, ys }: { width: number; ys: number[] }) {
 function SoundPath({ ms, db, x, domain }: { ms: number[]; db: number[]; x: (ms: number) => number; domain: [number, number] }) {
   const y = (v: number) => LANE_H - ((Math.max(v, SOUND_FLOOR_DB) - SOUND_FLOOR_DB) / -SOUND_FLOOR_DB) * LANE_H;
   let line = "";
-  let first: number | null = null;
-  let last: number | null = null;
+  let started = false;
   for (let i = 0; i < ms.length; i += 1) {
     if (ms[i] < domain[0] || ms[i] > domain[1]) continue;
-    const px = x(ms[i]);
-    line += `${first === null ? "M" : "L"}${px.toFixed(1)} ${y(db[i]).toFixed(1)} `;
-    if (first === null) first = px;
-    last = px;
+    line += `${started ? "L" : "M"}${x(ms[i]).toFixed(1)} ${y(db[i]).toFixed(1)} `;
+    started = true;
   }
-  if (first === null || last === null) return null;
-  const area = `${line}L${last.toFixed(1)} ${LANE_H} L${first.toFixed(1)} ${LANE_H} Z`;
-  return (
-    <g>
-      <path d={area} fill={YOU_COLOUR} opacity={0.18} />
-      <path d={line} fill="none" stroke={YOU_COLOUR} strokeWidth={1.5} strokeLinejoin="round" />
-    </g>
-  );
+  if (!started) return null;
+  return <path d={line} fill="none" stroke={YOU_COLOUR} strokeWidth={1} strokeLinejoin="round" />;
 }
 
 function WatchPath({
@@ -305,21 +362,28 @@ function WatchPath({
           .slice(a, b)
           .map((m, k) => `${k === 0 ? "M" : "L"}${x(m).toFixed(1)} ${y(rate[a + k]).toFixed(1)}`)
           .join(" ");
-        return <path key={a} d={d} fill="none" stroke={YOU_COLOUR} strokeWidth={1.5} opacity={0.6} />;
+        return <path key={a} d={d} fill="none" stroke={YOU_COLOUR} strokeWidth={1} opacity={0.55} />;
       })}
-      {ms.map((m, i) => (inView(m) ? <circle key={i} cx={x(m)} cy={y(rate[i])} r={2.75} fill={YOU_COLOUR} /> : null))}
+      {ms.map((m, i) => (inView(m) ? <circle key={i} cx={x(m)} cy={y(rate[i])} r={1.75} fill={YOU_COLOUR} /> : null))}
     </g>
   );
 }
 
-function GapBand({ x0, x1, h, label }: { x0: number; x1: number; h: number; label?: boolean }) {
+/** A stretch with no samples: washed, outlined with a dashed hairline, and named when there is room. */
+function GapBand({ x0, x1, y, h, label }: { x0: number; x1: number; y: number; h: number; label?: boolean }) {
   const w = Math.max(1, x1 - x0);
   return (
     <g>
-      <rect x={x0} y={0} width={w} height={h} className="fill-muted" opacity={0.7} />
-      <rect x={x0} y={0} width={w} height={h} fill="none" className="stroke-muted-foreground" strokeDasharray="3 3" opacity={0.6} />
+      <rect x={x0} y={y} width={w} height={h} fill="var(--foreground)" opacity={0.045} />
+      <rect x={crisp(x0)} y={y + 0.5} width={Math.max(1, Math.round(w) - 1)} height={h - 1} fill="none" stroke="var(--line-strong)" strokeDasharray="2 3" />
       {label && w > 52 && (
-        <text x={x0 + w / 2} y={h / 2 + 4} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+        <text
+          x={x0 + w / 2}
+          y={y + h / 2 + 3.5}
+          textAnchor="middle"
+          fill="var(--muted-foreground)"
+          style={{ fontFamily: "var(--ghost-mono), ui-monospace, monospace", fontSize: 9.5, letterSpacing: "0.12em" }}
+        >
           no samples
         </text>
       )}
@@ -327,50 +391,55 @@ function GapBand({ x0, x1, h, label }: { x0: number; x1: number; h: number; labe
   );
 }
 
-function Markers({
-  x,
-  contactMs,
-  cursor,
-  inView,
-  height = LANE_H,
-}: {
-  x: (ms: number) => number;
-  contactMs: number | null;
-  cursor: number | null;
-  inView: (ms: number) => boolean;
-  height?: number;
-}) {
+/** The time marks, through the whole lane: 0 (the racket sound heard), contact (dashed) and the cursor. */
+function Markers({ x, contactMs, cursor, inView, height }: Marks & { height: number }) {
   return (
-    <g>
-      {inView(0) && <line x1={x(0)} x2={x(0)} y1={0} y2={height} className="stroke-foreground" strokeWidth={1.5} />}
+    <g shapeRendering="crispEdges">
+      {inView(0) && <line x1={crisp(x(0))} x2={crisp(x(0))} y1={0} y2={height} stroke="var(--foreground)" strokeWidth={1} opacity={0.6} />}
       {contactMs !== null && inView(contactMs) && (
-        <line x1={x(contactMs)} x2={x(contactMs)} y1={0} y2={height} className="stroke-foreground" strokeWidth={1.5} strokeDasharray="4 3" />
+        <line x1={crisp(x(contactMs))} x2={crisp(x(contactMs))} y1={0} y2={height} stroke="var(--foreground)" strokeWidth={1} strokeDasharray="3 3" />
       )}
-      {cursor !== null && <line x1={x(cursor)} x2={x(cursor)} y1={0} y2={height} className="stroke-ring" strokeWidth={1} />}
+      {cursor !== null && <line x1={crisp(x(cursor))} x2={crisp(x(cursor))} y1={0} y2={height} stroke="var(--ring)" strokeWidth={1} />}
     </g>
   );
 }
 
-function Axis({ x, domain, width }: { x: (ms: number) => number; domain: [number, number]; width: number }) {
-  // Round steps, at least 48 px apart, so labels never run into each other at phone width.
-  const span = domain[1] - domain[0];
-  const stepMs = [5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => (s / span) * width >= 48) ?? span;
-  const ticks: number[] = [];
-  for (let v = Math.ceil(domain[0] / stepMs) * stepMs; v <= domain[1] + 1e-9; v += stepMs) ticks.push(Math.round(v));
+/** "CONTACT", ending at the dashed line (starting at it when the line is near the left edge). */
+function ContactName({ x, contactMs, inView, width }: { x: (ms: number) => number; contactMs: number | null; inView: (ms: number) => boolean; width: number }) {
+  if (contactMs === null || width === 0 || !inView(contactMs)) return <span className="h-5" />;
+  const px = x(contactMs);
+  const leftwards = px > 72;
   return (
-    <div aria-hidden className="flex flex-col gap-0.5 text-[11px] text-muted-foreground tabular-nums">
-      <div className="relative h-4">
+    <span className="relative block h-5">
+      <span
+        className={cn(look.label, "absolute bottom-1 text-[9.5px] leading-none text-foreground", leftwards ? "-translate-x-full pr-1.5" : "pl-1.5")}
+        style={{ left: px }}
+      >
+        contact
+      </span>
+    </span>
+  );
+}
+
+function Axis({ x, ticks, width }: { x: (ms: number) => number; ticks: number[]; width: number }) {
+  return (
+    <div aria-hidden className="flex flex-col gap-1.5">
+      <div className="relative h-5">
         {ticks.map((v) => (
           <span
             key={v}
-            className={cn("absolute top-0 whitespace-nowrap", x(v) < 16 ? "" : x(v) > width - 16 ? "-translate-x-full" : "-translate-x-1/2")}
-            style={{ left: x(v) }}
+            className={cn(
+              "absolute top-0 flex flex-col items-center gap-1 font-mono text-[10.5px] leading-none whitespace-nowrap text-muted-foreground tabular-nums",
+              x(v) < 16 ? "items-start" : x(v) > width - 16 ? "-translate-x-full items-end" : "-translate-x-1/2",
+            )}
+            style={{ left: Math.round(x(v)) }}
           >
+            <span className="h-1 w-px bg-(--line-strong)" />
             {v === 0 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v)}`}
           </span>
         ))}
       </div>
-      <span className="self-center">ms from the racket sound</span>
+      <span className={cn(look.label, "self-end text-[9.5px] text-muted-foreground")}>ms from the racket sound</span>
     </div>
   );
 }
@@ -394,58 +463,81 @@ function Readout({
   const f = frameMs.length > 0 ? nearestIndex(frameMs, at) : -1;
   const w = watchMs.length > 0 ? nearestIndex(watchMs, at) : -1;
   const s = soundMs.length > 0 ? nearestIndex(soundMs, at) : -1;
+  const name = cn(look.label, "mr-2 text-[10px] text-muted-foreground");
   return (
-    <p id={id} aria-live="polite" className="flex min-h-5 flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-      <span className="font-medium text-foreground">{cursor === null ? "At the racket sound (0 ms)" : fmtMs(at)}</span>
+    <p
+      id={id}
+      aria-live="polite"
+      className="flex min-h-11 flex-wrap items-baseline gap-x-7 gap-y-1.5 border-y py-3 font-mono text-[12px] text-muted-foreground tabular-nums"
+    >
+      <span className="text-foreground">{cursor === null ? "At the racket sound (0 ms)" : fmtMs(at)}</span>
       {s >= 0 && data.sound && (
         <span>
-          Sound <span className="font-medium text-foreground">{one.format(data.sound.level_db[s])} dBFS</span>
+          <span className={name}>Sound</span>
+          <span className="text-foreground">{one.format(data.sound.level_db[s])} dBFS</span>
         </span>
       )}
       {f >= 0 && data.frames && (
         <span>
-          Frame <span className="font-medium text-foreground">{whole.format(data.frames.first_index + f)}</span> at {fmtMs(frameMs[f])}
+          <span className={name}>Frame</span>
+          <span className="text-foreground">{whole.format(data.frames.first_index + f)}</span> at {fmtMs(frameMs[f])}
         </span>
       )}
       {w >= 0 && data.watch && (
         <span>
-          Watch <span className="font-medium text-foreground">{whole.format(data.watch.rate_dps[w])}°/s</span> at {fmtMs(watchMs[w])}
+          <span className={name}>Watch</span>
+          <span className="text-foreground">{whole.format(data.watch.rate_dps[w])}°/s</span> at {fmtMs(watchMs[w])}
         </span>
       )}
     </p>
   );
 }
 
-function StripKey({ data, contactMs }: { data: ThreeClocks; contactMs: number | null }) {
+function KeyItem({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-      <li className="inline-flex items-center gap-1.5">
-        <span aria-hidden className="inline-block h-3 w-0.5 bg-foreground" /> 0 = racket sound heard (t_contact_s)
-      </li>
+    <li className="inline-flex items-center gap-2">
+      {icon}
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function StripKey({ data, contactMs }: { data: ThreeClocks; contactMs: number | null }) {
+  const icon = (mark: ReactNode) => (
+    <MarkIcon width={16} height={14}>
+      {mark}
+    </MarkIcon>
+  );
+  return (
+    <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] leading-snug text-(--soft)">
+      <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke="var(--foreground)" opacity={0.6} />)}>
+        0 = racket sound heard (t_contact_s)
+      </KeyItem>
       {contactMs !== null && (
-        <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-3 border-l-[1.5px] border-dashed border-foreground" /> Contact: the sound&apos;s travel time earlier
-        </li>
+        <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke="var(--foreground)" strokeDasharray="3 3" />)}>
+          Contact: the sound&apos;s travel time earlier
+        </KeyItem>
       )}
       {data.frames?.contact_frame != null && (
-        <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-3 w-0.5" style={{ background: YOU_COLOUR }} /> The hit table&apos;s contact frame
-        </li>
+        <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke={YOU_COLOUR} />)}>The hit table&apos;s contact frame</KeyItem>
       )}
       {data.t_wall_s !== null && (
-        <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-3 border-l border-dotted border-muted-foreground" /> Wall sound heard
-        </li>
+        <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke="var(--muted-foreground)" strokeDasharray="1 3" />)}>Wall sound heard</KeyItem>
       )}
       {(data.watch?.gaps_s.length || data.frames?.gaps_s.length) ? (
-        <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-3 w-4 rounded-sm border border-dashed border-muted-foreground bg-muted" /> No samples: a gap, not bridged
-        </li>
+        <KeyItem
+          icon={icon(
+            <>
+              <rect x={0} y={1} width={16} height={12} fill="var(--foreground)" opacity={0.045} />
+              <rect x={0.5} y={1.5} width={15} height={11} fill="none" stroke="var(--line-strong)" strokeDasharray="2 3" />
+            </>,
+          )}
+        >
+          No samples: a gap, not bridged
+        </KeyItem>
       ) : null}
       {data.clock?.offset_unc_ms != null && (
-        <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-3 w-3 bg-foreground/15" /> Watch timing uncertainty
-        </li>
+        <KeyItem icon={icon(<rect x={3} y={0} width={10} height={14} fill="var(--foreground)" opacity={0.08} />)}>Watch timing uncertainty</KeyItem>
       )}
     </ul>
   );
@@ -455,60 +547,80 @@ function Summary({ data }: { data: ThreeClocks }) {
   if (data.label === "MOCK" && data.session === "MOCK") return null; // the page's own example: the banner says so
   const rel = (t: number) => (t - data.t_contact_s) * 1000;
   const c = data.clock;
-  const lines: string[] = [];
+  const rows: { term: string; text: string }[] = [];
   if (data.sound?.peak_db != null && data.sound.peak_t_s != null) {
-    lines.push(`Sound: loudest bin ${one.format(data.sound.peak_db)} dBFS at ${fmtMs(rel(data.sound.peak_t_s))}.`);
+    rows.push({ term: "Sound", text: `loudest bin ${one.format(data.sound.peak_db)} dBFS at ${fmtMs(rel(data.sound.peak_t_s))}.` });
   }
   if (data.frames) {
     const f = data.frames;
-    lines.push(
-      `Video: ${f.t_s.length} frames in this window at ${two.format(f.fps)} fps (${f.source})` +
+    rows.push({
+      term: "Video",
+      text:
+        `${f.t_s.length} frames in this window at ${two.format(f.fps)} fps (${f.source})` +
         (f.contact_frame !== null && f.contact_frame_t_s !== null
           ? `; the hit table's contact frame ${whole.format(f.contact_frame)} is at ${fmtMs(rel(f.contact_frame_t_s))}, the frame nearest the racket sound as heard.`
           : ".") +
         (f.gaps_s.length > 0 ? ` Dropped frames: ${f.gaps_s.length} stretch${f.gaps_s.length === 1 ? "" : "es"}.` : ""),
-    );
+    });
   }
   if (data.watch) {
     const w = data.watch;
-    lines.push(
-      `Watch: ${w.t_s.length} samples at ${one.format(w.rate_hz)} Hz` +
+    rows.push({
+      term: "Watch",
+      text:
+        `${w.t_s.length} samples at ${one.format(w.rate_hz)} Hz` +
         (w.peak_rate_dps !== null && w.peak_t_s !== null ? `, fastest turn ${whole.format(w.peak_rate_dps)}°/s at ${fmtMs(rel(w.peak_t_s))}` : "") +
         (w.gaps_s.length > 0 ? `; ${w.gaps_s.length} gap${w.gaps_s.length === 1 ? "" : "s"} in the recording here, left empty` : "") +
         ".",
-    );
+    });
   }
   if (c?.offset_unc_ms != null) {
-    lines.push(
-      `The watch's clock could be off by ±${two.format(c.offset_unc_ms)} ms at this contact` +
+    rows.push({
+      term: "Watch clock",
+      text:
+        `The watch's clock could be off by ±${two.format(c.offset_unc_ms)} ms at this contact` +
         (c.n_events != null ? ` (${whole.format(c.n_events)} events matched${c.drift_ppm != null ? `, drift ${one.format(c.drift_ppm)} ppm` : ""})` : "") +
         ".",
-    );
+    });
   }
   if (c?.sound_delay_ms != null) {
-    lines.push(
-      `The racket sound reaches the phone ${one.format(c.sound_delay_ms)} ms after contact` +
+    rows.push({
+      term: "Sound delay",
+      text:
+        `The racket sound reaches the phone ${one.format(c.sound_delay_ms)} ms after contact` +
         (c.sound_delay_basis ? ` (${c.sound_delay_basis})` : "") +
         ", so frames and watch show contact that long before 0.",
-    );
+    });
   }
-  if (lines.length === 0) return null;
+  if (rows.length === 0) return null;
+  const term = cn(look.label, "border-t py-2.5 pr-4 text-muted-foreground");
+  const text = "border-t py-2.5 text-[12.5px] leading-relaxed text-pretty text-(--soft) sm:pl-6";
   return (
-    <div className="flex flex-col gap-1 text-xs text-pretty text-muted-foreground">
-      {lines.map((line) => (
-        <p key={line}>{line}</p>
+    <dl className="m-0 grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] border-b sm:grid-cols-[12.5rem_minmax(0,1fr)]">
+      {rows.map((row) => (
+        <div key={row.term} className="contents">
+          <dt className={term}>{row.term}</dt>
+          <dd className={cn(text, "m-0")}>{row.text}</dd>
+        </div>
       ))}
-      <p>
-        <LabelTag label={data.label} />{" "}
-        {data.label === "MOCK"
-          ? `Read by the code for hit ${data.hit_id} (${data.clip}), but the watch file is synthetic, so the strip is MOCK.`
-          : `Measured by the code for hit ${data.hit_id} (${data.clip}).`}
-      </p>
-    </div>
+      <div className="contents">
+        <dt className={term}>
+          <HonestyTag label={data.label} />
+        </dt>
+        <dd className={cn(text, "m-0")}>
+          {data.label === "MOCK"
+            ? `Read by the code for hit ${data.hit_id} (${data.clip}), but the watch file is synthetic, so the strip is MOCK.`
+            : `Measured by the code for hit ${data.hit_id} (${data.clip}).`}
+        </dd>
+      </div>
+    </dl>
   );
 }
 
 const CLOSE_MS = 25;
+// border-separate, so the sticky header keeps its rule as the rows scroll under it.
+const TH = cn(look.label, "border-b bg-(--panel) px-3 py-2.5 font-normal whitespace-nowrap text-muted-foreground");
+const TD = "border-t px-3 py-2 align-top";
 
 function NumbersTable({
   data,
@@ -548,26 +660,24 @@ function NumbersTable({
   }
   rows.sort((a, b) => a.ms - b.ms);
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-        Show the numbers (±{CLOSE_MS} ms)
-      </summary>
-      <div className="mt-2 max-h-72 overflow-auto rounded-xl border">
-        <table className="w-full text-left text-xs tabular-nums">
+    <details className="-mt-2 text-sm">
+      <DisclosureSummary>Show the numbers (±{CLOSE_MS} ms)</DisclosureSummary>
+      <div className="max-h-80 overflow-auto border">
+        <table className="w-full border-separate border-spacing-0 text-left font-mono text-[12px] tabular-nums [&_tbody>tr:first-child>*]:border-t-0">
           <caption className="sr-only">Every frame, watch sample and sound mark within {CLOSE_MS} ms of the racket sound, on one time axis</caption>
-          <thead className="sticky top-0 bg-(--panel) text-muted-foreground">
+          <thead className="sticky top-0 z-[1]">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Time</th>
-              <th scope="col" className="px-3 py-2 font-medium">Clock</th>
-              <th scope="col" className="px-3 py-2 font-medium">What</th>
+              <th scope="col" className={TH}>Time</th>
+              <th scope="col" className={TH}>Clock</th>
+              <th scope="col" className={TH}>What</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className="text-foreground">
             {rows.map((r, i) => (
               <tr key={i}>
-                <td className="px-3 py-1.5 whitespace-nowrap">{fmtMs(r.ms)}</td>
-                <td className="px-3 py-1.5">{r.clock}</td>
-                <td className="px-3 py-1.5">{r.what}</td>
+                <td className={cn(TD, "whitespace-nowrap")}>{fmtMs(r.ms)}</td>
+                <td className={cn(TD, "text-muted-foreground")}>{r.clock}</td>
+                <td className={TD}>{r.what}</td>
               </tr>
             ))}
           </tbody>

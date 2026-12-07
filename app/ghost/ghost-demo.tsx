@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, CircleAlert, RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { AskCoach } from "@/lib/integrations/voice/ask-coach";
 import { cn } from "@/lib/utils";
@@ -42,7 +42,7 @@ import {
   type ProShapeLayer,
   type ReferenceLayer,
 } from "./reference";
-import { SceneLegend } from "./scene-legend";
+import { BallPathsKey, SceneLegend } from "./scene-legend";
 import type { BallPathView, CameraView } from "./skeleton-scene";
 import {
   buildEntries,
@@ -399,15 +399,31 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
     <div className="ghost-swing flex flex-col gap-5 sm:gap-6">
       <StepNav step={step} canAdvance={entry !== null} onGo={goTo} />
 
-      <div className="flex flex-col gap-1.5">
-        <h2
-          ref={headingRef}
-          tabIndex={-1}
-          className="ghost-swing-display text-[28px] leading-[1.15] tracking-[-0.8px] text-balance outline-none sm:text-[34px] sm:tracking-[-1px]"
-        >
-          {meta.heading}
-        </h2>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-pretty text-muted-foreground sm:text-base">{meta.intro}</p>
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="ghost-swing-display text-[30px] leading-[1.08] text-balance outline-none sm:text-[40px]"
+          >
+            {meta.heading}
+          </h2>
+          <p className="max-w-2xl text-[15px] leading-relaxed text-pretty text-(--soft)">{meta.intro}</p>
+        </div>
+        {step !== "swing" && entry && (
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Button variant="outline" onClick={() => goTo(STEPS[index - 1].id)}>
+              <ArrowLeft data-icon="inline-start" />
+              Back
+            </Button>
+            {meta.next && (
+              <Button className="ml-auto" onClick={() => goTo(step === "court" ? "swing" : STEPS[index + 1].id)}>
+                {meta.next}
+                <ArrowRight data-icon="inline-end" />
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {step === "swing" ? (
@@ -431,7 +447,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             tone="error"
             role="alert"
             actions={
-              <Button variant="outline" className={look.pill} onClick={retryCatalogue}>
+              <Button variant="outline" onClick={retryCatalogue}>
                 <RotateCcw data-icon="inline-start" />
                 Try again
               </Button>
@@ -447,34 +463,18 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
         )
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
-            <Button variant="outline" className={look.pill} onClick={() => goTo(STEPS[index - 1].id)}>
-              <ArrowLeft data-icon="inline-start" />
-              Back
-            </Button>
-            <p className="order-last flex w-full min-w-0 items-center gap-2 text-sm text-muted-foreground sm:order-none sm:w-auto sm:flex-1">
-              <Badge variant={entry.origin === "api" ? "default" : "secondary"} className={cn(look.chip, "uppercase")}>
-                {entry.origin === "api" ? "Live" : "Sample"}
-              </Badge>
-              <span className="min-w-0">{entry.label}</span>
-            </p>
-            {meta.next && (
-              <Button
-                size="lg"
-                className={cn(look.pill, "ml-auto px-5 text-[15px]")}
-                onClick={() => goTo(step === "court" ? "swing" : STEPS[index + 1].id)}
-              >
-                {meta.next}
-                <ArrowRight data-icon="inline-end" />
-              </Button>
-            )}
-          </div>
+          {/* Which swing this is, right above the stage. */}
+          <p className="-mb-2 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[13px] text-muted-foreground sm:-mb-3">
+            <Tag tone={entry.origin === "api" ? "plain" : "soft"}>{entry.origin === "api" ? "Live" : "Sample"}</Tag>
+            <span className="min-w-0">{entry.label}</span>
+          </p>
 
           <GhostStage
             you={you}
             ghost={showGhost && compare ? compare.ghost.swing : null}
             balls={balls}
             coordinates={coordinates}
+            hand={compare?.hand ?? null}
             view={view}
             onViewChange={setView}
             status={stageStatus}
@@ -490,11 +490,6 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                           mock: !compare.ghostIsReal,
                           aim: compare.aim,
                         }
-                      : null
-                  }
-                  balls={
-                    onCourt && compare
-                      ? { you: compare.you.ball, ghost: compare.ghost.ball, same: samePath, noCorrection: compare.noCorrection }
                       : null
                   }
                   monoDepth={you?.source === "mono"}
@@ -517,17 +512,27 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                       : null
                   }
                 />
-                {onCourt && compare?.validation && <ValidationBadge validation={compare.validation} />}
               </>
             }
             call={
-              // Keyed by swing, so a new swing never keeps the last one's clip playing.
-              <CoachCaptionBar
-                key={entry.key}
-                state={caption}
-                size={step === "coach" ? "large" : "compact"}
-                explain={coachExplain}
-              />
+              <div className="flex flex-col gap-5">
+                {/* Keyed by swing, so a new swing never keeps the last one's clip playing. */}
+                <CoachCaptionBar
+                  key={entry.key}
+                  state={caption}
+                  size={step === "coach" ? "large" : "compact"}
+                  explain={coachExplain}
+                />
+                {/* On court: what each PREDICTED path does, beside the view so nothing covers the court. */}
+                {onCourt && compare && (
+                  <div className="flex flex-col gap-4 border-t pt-5">
+                    <BallPathsKey
+                      balls={{ you: compare.you.ball, ghost: compare.ghost.ball, same: samePath, noCorrection: compare.noCorrection }}
+                    />
+                    {compare.validation && <ValidationBadge validation={compare.validation} />}
+                  </div>
+                )}
+              </div>
             }
             layers={stageLayers}
             layerControls={
@@ -549,7 +554,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             {onCourt && (
               <p
                 data-tag-avoid
-                className="pointer-events-none absolute top-5 right-5 hidden max-w-[34%] text-right text-xs leading-relaxed text-balance text-muted-foreground md:block"
+                className={cn(look.label, "pointer-events-none absolute top-5 right-5 hidden max-w-[38%] text-right text-balance text-muted-foreground md:block")}
               >
                 {coordinates.system === "court"
                   ? "Court 6.40 × 9.75 m · player where physics placed them"
@@ -560,7 +565,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
 
           {/* The fix picker comes after the stage, so the 3D replay is on the first screen. */}
           {showGhost && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 border-t pt-4">
               <FixPicker
                 fixes={fixes}
                 selected={activeFix?.id ?? null}
@@ -570,17 +575,18 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                 coached={coachCaption !== null}
                 onSelect={setChosenFix}
               />
-              <p role="status" className="text-sm text-muted-foreground empty:hidden">
+              <p role="status" className={cn(look.label, "text-muted-foreground empty:hidden")}>
                 {compareState.status === "loading" && activeFix ? `Making the ${fixName(activeFix.id).toLowerCase()} ghost…` : ""}
               </p>
               {compareState.status === "error" && (
                 <div
                   role="alert"
-                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-destructive/40 bg-(--panel) py-3 pr-3 pl-4 text-sm"
+                  className="flex flex-wrap items-center gap-3 border border-destructive/50 py-2 pr-2 pl-4 text-sm"
                 >
                   <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
                   <p className="min-w-0 flex-1">Couldn&apos;t make this ghost: {compareState.message}</p>
-                  <Button variant="outline" size="sm" className={look.pill} onClick={() => setCompareAttempt((n) => n + 1)}>
+                  <Button variant="outline" size="sm" onClick={() => setCompareAttempt((n) => n + 1)}>
+                    <RotateCcw data-icon="inline-start" />
                     Try again
                   </Button>
                 </div>
@@ -601,7 +607,8 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             />
           )}
           {showGhost && compare && (
-            <div className={cn("grid gap-4 sm:gap-5", onCourt && "lg:grid-cols-2")}>
+            // You versus ghost: one ruled box, Ball and Body side by side on court from lg up.
+            <div className={cn("grid border divide-y", onCourt && "lg:grid-cols-2 lg:divide-x lg:divide-y-0")}>
               {onCourt && <BallChanges compare={compare} samePath={samePath} />}
               <BodyChanges
                 compare={compare}
@@ -638,12 +645,12 @@ function SwingGone({
       actions={
         <>
           {missing && (
-            <Button variant="outline" className={look.pill} onClick={missing.onRetry}>
+            <Button variant="outline" onClick={missing.onRetry}>
               <RotateCcw data-icon="inline-start" />
               Check again
             </Button>
           )}
-          <Button variant="outline" className={look.pill} onClick={onLeave}>
+          <Button variant="outline" onClick={onLeave}>
             <ArrowLeft data-icon="inline-start" />
             {hasDemo ? "Back to the demo swing" : "Pick a swing"}
           </Button>
@@ -664,52 +671,41 @@ function SwingGone({
   );
 }
 
-/**
- * The step bar, in the Figma "Analysis view" look: a hairline track with the current step's
- * segment in mint and a dot over it, and the step names under it.
- */
+/** The step bar: the four steps as numbered mono labels on a hairline, the current one lit and underlined. */
 function StepNav({ step, canAdvance, onGo }: { step: Step; canAdvance: boolean; onGo: (step: Step) => void }) {
   const current = STEPS.findIndex((s) => s.id === step);
   const segment = 100 / STEPS.length;
   return (
-    <nav aria-label="Demo steps" className="flex flex-col gap-1.5">
-      <div aria-hidden className="relative h-[3px] rounded-full bg-border">
-        <span
-          className="absolute inset-y-0 rounded-full bg-primary motion-safe:transition-[left] motion-safe:duration-300"
-          style={{ left: `${current * segment}%`, width: `${segment}%` }}
-        />
-        <span
-          className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary motion-safe:transition-[left] motion-safe:duration-300"
-          style={{ left: `${(current + 0.5) * segment}%` }}
-        />
-      </div>
+    <nav aria-label="Demo steps" className="relative border-b">
       <ol className="grid grid-cols-4">
         {STEPS.map((s, i) => {
           const isCurrent = i === current;
           return (
-            <li key={s.id} className="flex">
+            <li key={s.id} className="flex min-w-0">
               <button
                 type="button"
                 onClick={() => onGo(s.id)}
                 disabled={i > 0 && !canAdvance && !isCurrent}
                 aria-current={isCurrent ? "step" : undefined}
                 className={cn(
-                  "flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-center text-[13px] leading-tight transition-colors sm:flex-row sm:gap-2 sm:text-[15px]",
+                  look.label,
+                  "flex min-h-11 w-full min-w-0 flex-col items-start justify-center gap-0.5 py-2 pr-2 text-left text-[9.5px] tracking-[0.12em] transition-colors sm:flex-row sm:items-center sm:justify-start sm:gap-3 sm:text-[10.5px] sm:tracking-[0.2em]",
                   "disabled:cursor-not-allowed disabled:opacity-40",
-                  isCurrent
-                    ? "text-primary"
-                    : i < current
-                      ? "text-foreground hover:text-primary"
-                      : "text-muted-foreground hover:text-foreground",
+                  isCurrent ? "text-foreground" : i < current ? "text-(--soft) hover:text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className="font-mono text-[11px] tabular-nums sm:text-xs">{i + 1}</span>{" "}
+                <span className="tabular-nums opacity-60">{String(i + 1).padStart(2, "0")}</span>
                 <span>{s.title}</span>
               </button>
             </li>
           );
         })}
       </ol>
+      <span
+        aria-hidden
+        className="absolute -bottom-px h-px bg-foreground motion-safe:transition-[left] motion-safe:duration-300"
+        style={{ left: `${current * segment}%`, width: `${segment}%` }}
+      />
     </nav>
   );
 }

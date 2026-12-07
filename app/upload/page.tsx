@@ -17,11 +17,8 @@ export default function UploadPage() {
     <main className="upload-page">
       <div className="upload-container">
         <header className="site-page-heading">
-          <Link
-            href="/ghost"
-            className="upload-back site-eyebrow"
-          >
-            <ArrowLeft aria-hidden className="size-3.5" />
+          <Link href="/ghost" className="upload-back site-eyebrow">
+            <ArrowLeft aria-hidden className="size-3.5" strokeWidth={1.5} />
             Ghost
           </Link>
           <h1>Try your own swing</h1>

@@ -5,14 +5,15 @@
 // both. Data: GET /api/measure/wall and /api/measure/clocks/{hit_id} (services/measure/wall_clocks.py);
 // the PREDICTED point is the coach panel's latest simulate or show result (coach-prediction.tsx), drawn
 // only when it is for this session. With no recording for a hit, the strip shows a made-up example,
-// labelled MOCK in plain view, and says why. Under the wall, the "What if" slider (what-if-panel.tsx) puts its
-// own PREDICTED point on the same wall.
+// labelled MOCK in plain view, and says why. Beside the wall, the "What if" slider (what-if-panel.tsx) puts its
+// own PREDICTED point on the same wall. Laid out as one ruled instrument: the hit row, then the wall beside the
+// what-if tool, then the three clocks across the full width.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
+import { HonestyTag, MockNote, SelectField } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { LabelTag } from "./agent-values";
 import { useSharedPrediction } from "./coach-prediction";
 import { describeWall, FrontWall, FrontWallKey, FrontWallTable, showsHalo } from "./front-wall";
 import { look } from "./look";
@@ -104,115 +105,134 @@ export function OnCourtPanel() {
   else if (wall && wall.measured === 0) overlay = <Note title="Wall points not measured yet">{`0 of ${wall.hits.length} hits`}</Note>;
 
   return (
-    <section aria-labelledby="on-court-heading" className="ghost-swing flex flex-col gap-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className={cn(look.label, "text-muted-foreground")}>Measured on court</p>
-          <h2 id="on-court-heading" className="ghost-swing-display text-[22px] leading-tight tracking-[-0.4px] sm:text-[26px]">
-            Where each ball struck the wall, and one hit on three clocks
-          </h2>
+    <section aria-labelledby="on-court-heading" className="ghost-swing flex flex-col gap-5">
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+          <div className="flex min-w-0 flex-col gap-2.5">
+            <p className={cn(look.label, "text-muted-foreground")}>Measured on court</p>
+            <h2 id="on-court-heading" className="ghost-swing-display m-0 text-[26px] leading-[1.08] text-balance sm:text-[34px]">
+              Where each ball struck the wall, and one hit on three clocks
+            </h2>
+          </div>
+          {wall && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 sm:pt-1">
+              {wall.mock && <HonestyTag label="MOCK DATA" />}
+              <SessionTag session={wall.session} />
+            </div>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {wall?.mock && <span className={cn(look.chip, "inline-flex items-center border border-dashed text-muted-foreground")}>MOCK DATA</span>}
-          {wall && <span className={cn(look.chip, "inline-flex items-center border")}>Session {wall.session}</span>}
-        </div>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-pretty text-(--soft)">
+          The picked hit is ringed on the wall, and its three clocks are drawn below it.
+        </p>
       </header>
 
       {wall?.mock && (
-        <p className="rounded-2xl border border-dashed px-4 py-2.5 text-sm text-pretty text-muted-foreground">
+        <MockNote>
           These hits are made up (the MOCK table the coach is built on), so every wall point here is MOCK. A real session replaces
           them as soon as measure.build writes its hit table.
-        </p>
+        </MockNote>
       )}
 
-      <div className={cn(look.card, "flex flex-wrap items-end gap-x-3 gap-y-2 px-4 py-3 sm:px-6")}>
-        <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-          Hit
-          <select
-            value={hit ?? ""}
-            onChange={(e) => setChosen(e.target.value)}
-            disabled={hits.length === 0}
-            className="h-10 max-w-full min-w-48 rounded-full border bg-background px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
-          >
-            {hits.length === 0 && <option value="">{wallState.status === "ready" ? "No hits listed" : "Loading hits…"}</option>}
-            {blocks.map(([block, list]) => (
-              <optgroup key={block} label={block || "no block"}>
-                {list.map((h) => (
-                  <option key={h.hit_id} value={h.hit_id}>
-                    {h.hit_id}
-                    {h.wall_x_m === null ? " (no wall point)" : h.src_wall_point === "hand" ? " (hand-clicked)" : ""}
-                    {prediction?.hit_id === h.hit_id ? " · has a prediction" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <p className="min-w-0 flex-1 basis-56 text-xs text-pretty text-muted-foreground">
-          {offline ? (
-            <>
-              The measuring service is not running. Start it from services/:{" "}
-              <code className="font-mono break-all">python -m uvicorn pipeline.server:app --port 8000</code>
-            </>
-          ) : wallLoad?.kind === "none" ? (
-            <>The hit table couldn&apos;t be read: {wallLoad.reason}.</>
-          ) : wall ? (
-            <>
-              {wall.measured} of {wall.hits.length} hits have a wall point
-              {wall.hand_clicked > 0 ? ` (${wall.hand_clicked} hand-clicked)` : ""}. The picked hit is ringed on the wall, and its three clocks are drawn beside it.
-            </>
-          ) : null}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>
-          <RefreshCw data-icon="inline-start" aria-hidden /> Check again
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <figure
-          className={cn(look.card, look.pad, "flex min-w-0 flex-col gap-3")}
-          aria-labelledby="front-wall-title"
-          aria-describedby="front-wall-summary"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h3 id="front-wall-title" className={look.title}>Front wall, to scale</h3>
-            {wall && wall.measured > 0 && <LabelTag label={dataLabel} />}
-            {prediction && <LabelTag label="PREDICTED" />}
-          </div>
-          <FrontWall court={court} hand={wall?.hand ?? "right"} target={wall?.target ?? null} hits={hits} selected={hit} prediction={prediction} overlay={overlay} whatIf={whatIf} />
-          <p id="front-wall-summary" className="sr-only">
-            {describeWall({ session: wall?.session ?? null, hits, selected: hit, target: wall?.target ?? null, prediction, dataLabel })}
+      <div className="border">
+        {/* The hit row: one picker drives the ring on the wall and the three clocks. */}
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b px-4 py-4 sm:px-6">
+          <label className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto">
+            <span className={cn(look.label, "text-muted-foreground")}>Hit</span>
+            <SelectField
+              value={hit ?? ""}
+              onChange={(e) => setChosen(e.target.value)}
+              disabled={hits.length === 0}
+              className="sm:w-[22rem]"
+            >
+              {hits.length === 0 && <option value="">{wallState.status === "ready" ? "No hits listed" : "Loading hits…"}</option>}
+              {blocks.map(([block, list]) => (
+                <optgroup key={block} label={block || "no block"}>
+                  {list.map((h) => (
+                    <option key={h.hit_id} value={h.hit_id}>
+                      {h.hit_id}
+                      {h.wall_x_m === null ? " (no wall point)" : h.src_wall_point === "hand" ? " (hand-clicked)" : ""}
+                      {prediction?.hit_id === h.hit_id ? " · has a prediction" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </SelectField>
+          </label>
+          <p className="min-w-0 flex-1 basis-56 pb-3 text-[12.5px] leading-snug text-pretty text-muted-foreground">
+            {offline ? (
+              <>
+                The measuring service is not running. Start it from services/:{" "}
+                <code className="font-mono text-foreground [overflow-wrap:anywhere]">python -m uvicorn pipeline.server:app --port 8000</code>
+              </>
+            ) : wallLoad?.kind === "none" ? (
+              <>The hit table couldn&apos;t be read: {wallLoad.reason}.</>
+            ) : wall ? (
+              <span className="font-mono text-[12px] tabular-nums">
+                <span className="text-foreground">{wall.measured}</span> of <span className="text-foreground">{wall.hits.length}</span> hits have a
+                wall point
+                {wall.hand_clicked > 0 ? ` (${wall.hand_clicked} hand-clicked)` : ""}.
+              </span>
+            ) : null}
           </p>
-          <WhatIfPanel session={wall?.session ?? null} reload={reload} onMark={setWhatIf} />
-          <FrontWallKey dataLabel={dataLabel} measured={wall?.measured ?? 0} handClicked={wall?.hand_clicked ?? 0} halo={showsHalo(hits)} targetLabel={wall?.target.label ?? null} prediction={prediction} />
-          {wall && wall.measured === 0 && (
-            <p className="text-xs text-pretty text-muted-foreground">
-              No hit in this session has a wall point yet
-              {wall.why_not.length > 0 ? ` (${wall.why_not.map(([why, n]) => `${why}: ${n}`).join("; ")})` : ""}. The measuring code leaves
-              wall_x_m and wall_y_m empty until it finds the ball on the wall in the video. Points clicked by hand on the video show here as
-              hollow dots.
-            </p>
-          )}
-          {prediction ? (
-            <p className="text-xs text-pretty text-muted-foreground">
-              The cyan ring is the coach&apos;s {prediction.via === "show" ? "show" : "simulate"} result for hit {prediction.hit_id}
-              {prediction.fix ? ` with ${prediction.fix}` : ""}: where the ball would strike with the fix, PREDICTED, not measured.
-              {shared?.recorded ? " It comes from a RECORDED run." : ""}
-            </p>
-          ) : otherSession ? (
-            <p className="text-xs text-pretty text-muted-foreground">
-              The coach&apos;s last prediction was made on session {otherSession.session ?? "(unknown)"}
-              {otherSession.recorded ? " in a RECORDED run" : ""}, not this one, so it isn&apos;t drawn here.
-            </p>
-          ) : (
-            <p className="text-xs text-pretty text-muted-foreground">
-              When the coach simulates a fix or shows one, the ghost&apos;s PREDICTED point appears here as a cyan ring with its range.
-            </p>
-          )}
-          {wall && <FrontWallTable hits={hits} target={wall.target} prediction={prediction} dataLabel={dataLabel} />}
-        </figure>
+          <Button type="button" variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>
+            <RefreshCw data-icon="inline-start" aria-hidden /> Check again
+          </Button>
+        </div>
 
-        <div className={cn(look.card, look.pad, "flex min-w-0 flex-col gap-3")}>
+        {/* The wall, with the what-if tool beside it from lg up so its marks move in view while it is dragged. */}
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+          <figure
+            className={cn(look.pad, "m-0 flex min-w-0 flex-col gap-4")}
+            aria-labelledby="front-wall-title"
+            aria-describedby="front-wall-summary"
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h3 id="front-wall-title" className="m-0">
+                <span className={cn(look.label, "text-foreground")}>Front wall, to scale</span>
+              </h3>
+              {wall && wall.measured > 0 && <HonestyTag label={dataLabel} />}
+              {prediction && <HonestyTag label="PREDICTED" />}
+            </div>
+            <FrontWall court={court} hand={wall?.hand ?? "right"} target={wall?.target ?? null} hits={hits} selected={hit} prediction={prediction} overlay={overlay} whatIf={whatIf} />
+            <p id="front-wall-summary" className="sr-only">
+              {describeWall({ session: wall?.session ?? null, hits, selected: hit, target: wall?.target ?? null, prediction, dataLabel })}
+            </p>
+            <div className="flex flex-col gap-3 border-t pt-4">
+              <FrontWallKey dataLabel={dataLabel} measured={wall?.measured ?? 0} handClicked={wall?.hand_clicked ?? 0} halo={showsHalo(hits)} targetLabel={wall?.target.label ?? null} prediction={prediction} whatIf={whatIf} />
+              {wall && wall.measured === 0 && (
+                <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
+                  No hit in this session has a wall point yet
+                  {wall.why_not.length > 0 ? ` (${wall.why_not.map(([why, n]) => `${why}: ${n}`).join("; ")})` : ""}. The measuring code leaves
+                  wall_x_m and wall_y_m empty until it finds the ball on the wall in the video. Points clicked by hand on the video show here as
+                  hollow dots.
+                </p>
+              )}
+              {prediction ? (
+                <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
+                  The cyan ring is the coach&apos;s {prediction.via === "show" ? "show" : "simulate"} result for hit {prediction.hit_id}
+                  {prediction.fix ? ` with ${prediction.fix}` : ""}: where the ball would strike with the fix, PREDICTED, not measured.
+                  {shared?.recorded ? " It comes from a RECORDED run." : ""}
+                </p>
+              ) : otherSession ? (
+                <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
+                  The coach&apos;s last prediction was made on session {otherSession.session ?? "(unknown)"}
+                  {otherSession.recorded ? " in a RECORDED run" : ""}, not this one, so it isn&apos;t drawn here.
+                </p>
+              ) : (
+                <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
+                  When the coach simulates a fix or shows one, the ghost&apos;s PREDICTED point appears here as a cyan ring with its range.
+                </p>
+              )}
+              {wall && <FrontWallTable hits={hits} target={wall.target} prediction={prediction} dataLabel={dataLabel} />}
+            </div>
+          </figure>
+
+          <div className={cn(look.pad, "min-w-0 border-t lg:border-t-0 lg:border-l")}>
+            <WhatIfPanel session={wall?.session ?? null} reload={reload} onMark={setWhatIf} />
+          </div>
+        </div>
+
+        <div className={cn(look.pad, "min-w-0 border-t")}>
           <ClocksBody hit={hit} load={clocksLoad} loading={clocksState.status === "loading"} wallReady={wall !== null} />
         </div>
       </div>
@@ -220,11 +240,22 @@ export function OnCourtPanel() {
   );
 }
 
+/** The session as a bracketed read-out; its id keeps its own case. */
+function SessionTag({ session }: { session: string }) {
+  return (
+    <span className="font-mono text-[10.5px] leading-[1.3] font-medium tracking-[0.16em] whitespace-nowrap text-muted-foreground">
+      <span className="opacity-55">[&nbsp;</span>
+      <span className="uppercase">Session</span> <span className="tracking-[0.04em] text-(--soft)">{session}</span>
+      <span className="opacity-55">&nbsp;]</span>
+    </span>
+  );
+}
+
 function Note({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div role="status" className="max-w-xs rounded-2xl border border-dashed bg-(--panel)/90 px-4 py-3 text-center">
-      {title && <p className="text-sm font-medium text-foreground">{title}</p>}
-      <p className="text-xs text-muted-foreground">{children}</p>
+    <div role="status" className="flex max-w-xs flex-col items-center gap-1.5 border border-dashed border-(--line-strong) bg-(--media) px-5 py-3.5 text-center">
+      {title && <p className={cn(look.label, "text-foreground")}>{title}</p>}
+      <p className="text-[12.5px] text-muted-foreground">{children}</p>
     </div>
   );
 }
@@ -234,7 +265,7 @@ function ClocksBody({ hit, load, loading, wallReady }: { hit: string | null; loa
   const example = useMemo(() => mockClocks(hit ?? "MOCK"), [hit]);
   if (loading) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className={cn(look.label, "py-6 text-muted-foreground")}>
         Reading hit {hit}&apos;s sound, frames and watch samples…
       </p>
     );
@@ -249,12 +280,13 @@ function ClocksBody({ hit, load, loading, wallReady }: { hit: string | null; loa
           ? "no hit is picked"
           : "no hit table yet";
   return (
-    <div className="flex flex-col gap-3">
-      <p className="rounded-2xl border border-dashed px-4 py-2.5 text-xs text-pretty text-muted-foreground">
-        <span className="font-mono font-bold tracking-wider text-foreground">MOCK EXAMPLE.</span> Made-up numbers, shown only so the
-        strip&apos;s layout can be seen. Not a measurement. Why: {why.replace(/\.$/, "")}.
-      </p>
-      <ThreeClockStrip data={example} />
-    </div>
+    <ThreeClockStrip
+      data={example}
+      notice={
+        <MockNote label="MOCK EXAMPLE">
+          Made-up numbers, shown only so the strip&apos;s layout can be seen. Not a measurement. Why: {why.replace(/\.$/, "")}.
+        </MockNote>
+      }
+    />
   );
 }

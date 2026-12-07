@@ -1,68 +1,220 @@
+/*
+ * The Ghost look ("Afterimage"): a long exposure. Pure black, light as the only decoration, thin Sora
+ * for words and big numerals, DM Mono for read-outs and labels, Instrument Serif for the coach's voice,
+ * sharp corners, hairline rules instead of cards.
+ *
+ * Colour rule (CLAUDE.md): orange = what the player did, cyan = the ghost or the fix, violet = a reference,
+ * amber = MOCK, red = an error. White is the only other accent: it marks what you can press and where you are.
+ *
+ * Most of this file is not in a cascade layer, so its rules beat Tailwind's utilities whatever their
+ * specificity. That is on purpose for the few things the look must own everywhere (corner radius, button and
+ * badge type, a tag's colour). Everything else comes from the tokens below, which the utilities read as usual.
+ * The building blocks at the end (summary, segments, rows, pips, field, MOCK note) sit in `@layer components`, so a
+ * utility on the same element (a width, a padding) still applies; their meaning comes from data attributes.
+ * Class names are prefixed because the installed CSS loader treats all CSS as global.
+ */
+:root {
+  /* One family does body, headings and the wordmark now; the old names stay so older rules resolve. */
+  --ghost-heading: var(--ghost-body);
+  --ghost-wordmark: var(--ghost-body);
+}
 .ghost-theme {
-  --background:#0b0f12; --foreground:#f0f5f4; --card:#151c22; --card-foreground:#f0f5f4;
-  --popover:#151c22; --popover-foreground:#f0f5f4; --primary:#64f4c0; --primary-foreground:#0b0f12;
-  --secondary:#202b32; --secondary-foreground:#f0f5f4; --muted:#202b32; --muted-foreground:#94a3ab;
-  --accent:#15231f; --accent-foreground:#64f4c0; --border:#29343d; --input:#29343d; --ring:#64f4c0;
-  --comparison:#a89bff; --panel:#10191e; --studio:#0e1418; --media:#0b1419; --destructive:#ffb4b4;
+  --background:#000; --foreground:#edeff5; --card:#000; --card-foreground:#edeff5;
+  --popover:#07080b; --popover-foreground:#edeff5; --primary:#edeff5; --primary-foreground:#000;
+  --secondary:#111318; --secondary-foreground:#edeff5; --muted:#111318; --muted-foreground:#8a92a3;
+  --accent:#0e1015; --accent-foreground:#edeff5; --border:rgb(237 239 245 / .14); --input:rgb(237 239 245 / .26); --ring:#edeff5;
+  --comparison:#9c86f2; --panel:#000; --studio:#000; --media:#000; --destructive:#ff8f8f;
+  /* The look's own tokens. */
+  --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2; --mock:#ffd236;
+  --soft:#a9b0be; --faint:#4a5060; --line:rgb(237 239 245 / .14); --line-strong:rgb(237 239 245 / .36);
+  --radius:0px;
+  --ghost-gutter:48px;
   color-scheme:dark; background:var(--background); color:var(--foreground); min-height:100vh;
-  font-family:var(--ghost-body),Arial,sans-serif; overflow-x:clip;
+  font-family:var(--ghost-body),system-ui,sans-serif; font-weight:300; overflow-x:clip;
+  -webkit-font-smoothing:antialiased;
 }
-.ghost-theme h1,.ghost-theme h2,.ghost-theme h3 { font-family:var(--ghost-heading),Arial,sans-serif; font-weight:800; }
-.ghost-theme :is(a,button,input,summary):focus-visible { outline:2px solid var(--ring); outline-offset:4px; }
-.ghost-theme button { cursor:pointer; }.ghost-theme button:disabled { cursor:not-allowed; }
-.ghost-theme [data-slot=button] { min-height:44px; }
+@media (max-width:1000px) { .ghost-theme { --ghost-gutter:32px; } }
+@media (max-width:600px) { .ghost-theme { --ghost-gutter:20px; } }
+
+/* ---- Type ---- */
+.ghost-theme :is(h1,h2,h3,h4) { font-family:var(--ghost-body),system-ui,sans-serif; font-weight:300; letter-spacing:-.02em; }
+.ghost-theme :is(code,kbd,samp,pre) { font-family:var(--ghost-mono),ui-monospace,monospace; }
+.ghost-theme ::selection { background:rgb(91 231 240 / .28); color:#fff; }
+
+/* ---- Focus: one white ring everywhere ---- */
+.ghost-theme :is(a,button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])):focus-visible { outline:1px solid var(--ring); outline-offset:3px; }
+.ghost-theme button { cursor:pointer; }
+.ghost-theme button:disabled { cursor:not-allowed; }
+
+/* ---- Sharp corners. Named radii follow --radius (0); these catch the pills and arbitrary radii. ---- */
+.ghost-theme :is([data-slot=button],.group\/button,[data-slot=badge],[data-slot=input],[data-slot=card],[data-slot=dialog-content],select,textarea,input:not([type=range],[type=radio],[type=checkbox])) { border-radius:0; }
+/* No rounded boxes in this look: a one-off radius written into a class (rounded-[20px]) is squared too. Small round dots (rounded-full) stay. */
+.ghost-theme [class*="rounded-["] { border-radius:0; }
+
+/* ---- Buttons: a camera's controls. Mono capitals; white fill for the one main action. ---- */
+.ghost-theme :is([data-slot=button],.group\/button) {
+  min-height:44px; padding-inline:18px; gap:10px;
+  font-family:var(--ghost-mono),ui-monospace,monospace; font-size:11px; font-weight:400; line-height:1.2;
+  letter-spacing:.16em; text-transform:uppercase; box-shadow:none; translate:none;
+  transition:color .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.ghost-theme :is([data-slot=button],.group\/button)[data-size^=icon] { padding-inline:0; }
+.ghost-theme :is([data-slot=button],.group\/button)[data-variant=default] { background:var(--primary); color:var(--primary-foreground); border-color:var(--primary); }
+.ghost-theme :is([data-slot=button],.group\/button)[data-variant=default]:hover { background:#fff; border-color:#fff; }
+.ghost-theme :is([data-slot=button],.group\/button):is([data-variant=outline],[data-variant=secondary]) { background:transparent; color:var(--soft); border-color:var(--line-strong); }
+.ghost-theme :is([data-slot=button],.group\/button):is([data-variant=outline],[data-variant=secondary]):hover { background:rgb(237 239 245 / .06); color:var(--foreground); border-color:var(--foreground); }
+.ghost-theme :is([data-slot=button],.group\/button)[data-variant=ghost] { background:transparent; color:var(--muted-foreground); }
+.ghost-theme :is([data-slot=button],.group\/button)[data-variant=ghost]:hover { background:transparent; color:var(--foreground); }
+.ghost-theme :is([data-slot=button],.group\/button)[aria-pressed=true] { background:rgb(237 239 245 / .08); color:var(--foreground); border-color:var(--foreground); }
+.ghost-theme :is([data-slot=button],.group\/button):disabled { opacity:.38; }
+/* The one round control: the play button. */
+.ghost-theme :is([data-slot=button],.group\/button).ghost-round { border-radius:50%; background:transparent; color:var(--foreground); border-color:var(--line-strong); }
+.ghost-theme :is([data-slot=button],.group\/button).ghost-round:hover { border-color:var(--foreground); background:rgb(237 239 245 / .06); }
 .ghost-theme [data-slot=dialog-close] { min-width:44px; min-height:44px; }
+
+/* ---- Badges become bracketed read-outs: [ PREDICTED ]. Their own colour classes still apply. ---- */
+.ghost-theme [data-slot=badge] {
+  height:auto; padding:0; border:0; background:transparent; overflow:visible; gap:0;
+  font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:500; line-height:1.3;
+  letter-spacing:.16em; text-transform:uppercase; white-space:nowrap;
+}
+.ghost-theme [data-slot=badge]::before { content:"[\00a0"; opacity:.55; }
+.ghost-theme [data-slot=badge]::after { content:"\00a0]"; opacity:.55; }
+.ghost-theme [data-slot=badge][data-variant=default] { color:var(--foreground); }
+.ghost-theme [data-slot=badge][data-variant=secondary] { color:var(--soft); }
+
+/* ---- Fields ---- */
+.ghost-theme :is(select,textarea,input:not([type=range],[type=radio],[type=checkbox],[type=file])) { background:transparent; border-color:var(--line-strong); font-family:var(--ghost-mono),ui-monospace,monospace; font-size:12.5px; letter-spacing:.02em; }
+.ghost-theme select option { background:#07080b; color:var(--foreground); }
+
+/* ---- Pieces of the look, used by name ---- */
+/* A mono capitals label: "COACH'S CALL". */
+.ghost-label { font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:400; line-height:1.4; letter-spacing:.2em; text-transform:uppercase; color:var(--muted-foreground); }
+/*
+ * A bracketed read-out: [ PREDICTED ]. Drawn by `Tag` and `HonestyTag` (blocks.tsx). Its colour is owned here,
+ * so a text-* utility can't recolour it: pick a tone, which follows the colour rule. No tone = soft grey.
+ */
+.ghost-tag { display:inline-block; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:500; line-height:1.3; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap; color:var(--soft); }
+.ghost-tag::before { content:"[\00a0"; opacity:.55; }
+.ghost-tag::after { content:"\00a0]"; opacity:.55; }
+.ghost-tag[data-tone=you] { color:var(--you); }
+.ghost-tag[data-tone=ghost] { color:var(--ghost); }
+.ghost-tag[data-tone=reference] { color:var(--reference); }
+.ghost-tag[data-tone=mock] { color:var(--mock); }
+.ghost-tag[data-tone=plain] { color:var(--foreground); }
+.ghost-tag[data-tone=muted] { color:var(--muted-foreground); }
+.ghost-tag[data-tone=error] { color:var(--destructive); }
+/* A long label (a model's basis line) may break inside its brackets. */
+.ghost-tag[data-wrap] { white-space:normal; }
+.ghost-tag > svg { display:inline-block; width:12px; height:12px; margin:-2px 6px 0 0; vertical-align:middle; }
+/* A big thin numeral or headline. */
+.ghost-display { font-family:var(--ghost-body),system-ui,sans-serif; font-weight:200; letter-spacing:-.035em; line-height:1.02; }
+/* The coach's own words. */
+.ghost-voice { font-family:var(--ghost-serif),Georgia,serif; font-style:italic; font-weight:400; letter-spacing:-.005em; }
+/* A number with its unit. */
+.ghost-num { font-family:var(--ghost-mono),ui-monospace,monospace; font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* Camera-frame corner marks around a region. The region needs position:relative. */
+.ghost-hud::after {
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.5; background:
+    linear-gradient(var(--foreground),var(--foreground)) 0 0/14px 1px no-repeat, linear-gradient(var(--foreground),var(--foreground)) 0 0/1px 14px no-repeat,
+    linear-gradient(var(--foreground),var(--foreground)) 100% 0/14px 1px no-repeat, linear-gradient(var(--foreground),var(--foreground)) 100% 0/1px 14px no-repeat,
+    linear-gradient(var(--foreground),var(--foreground)) 0 100%/14px 1px no-repeat, linear-gradient(var(--foreground),var(--foreground)) 0 100%/1px 14px no-repeat,
+    linear-gradient(var(--foreground),var(--foreground)) 100% 100%/14px 1px no-repeat, linear-gradient(var(--foreground),var(--foreground)) 100% 100%/1px 14px no-repeat;
+}
 .ghost-skip { position:fixed; top:12px; left:12px; transform:translateY(-200%); z-index:100; background:var(--primary); color:var(--background); padding:12px 20px; }.ghost-skip:focus-visible { transform:none; }
-.ghost-navigation { height:104px; padding:0 64px; display:flex; align-items:center; gap:48px; max-width:1600px; margin:auto; position:relative; z-index:10; }
-.ghost-brand { font:700 24px var(--ghost-wordmark),sans-serif; letter-spacing:-1px; display:flex; align-items:center; min-height:44px; }
-.ghost-desktopNav { display:flex; align-items:center; gap:48px; }.ghost-desktopNav a { display:flex; align-items:center; min-height:44px; color:var(--muted-foreground); border-bottom:2px solid transparent; }.ghost-desktopNav a:hover,.ghost-desktopNav a[aria-current=page] { color:var(--foreground); border-color:var(--primary); }
-.ghost-menuTrigger { display:none; min-height:44px; }
-.ghost-mobileMenu { max-width:none!important; width:100vw!important; height:100dvh; top:0!important; left:0!important; transform:none!important; translate:none!important; scale:1!important; border-radius:0!important; padding:24px!important; display:flex!important; flex-direction:column; gap:24px!important; }
-.ghost-menuHeader { display:flex; justify-content:space-between; align-items:center; }.ghost-pill { border-radius:100px; padding:12px 24px; }
-.ghost-mobileMenu nav { display:flex; flex-direction:column; gap:8px; }.ghost-mobileMenu nav a { min-height:60px; padding:12px 16px; font-size:24px; font-weight:800; border-radius:12px; }.ghost-mobileMenu nav a[aria-current=page] { background:var(--accent); color:var(--primary); }
-.ghost-hero { position:relative; min-height:1016px; max-width:1600px; margin:auto; padding:0 48px; }
-.ghost-heroArt { position:relative; height:525px; isolation:isolate; pointer-events:none; }
-.ghost-wordmark { position:absolute; width:100%; top:50px; text-align:center; font:700 clamp(100px,24.2vw,350px)/1 var(--ghost-wordmark),sans-serif; letter-spacing:-.065em; z-index:2; transform:scaleX(1.25); }
-.ghost-rearTrail { position:absolute; top:100px; left:calc(50% - 370px); z-index:1; transform:scale(1.8); }
-.ghost-flyingGhost { position:absolute; top:270px; left:52%; z-index:3; will-change:transform; }.ghost-ghostAsset { transform:scale(2.2); transform-origin:top left; }
-.ghost-heroMessage { display:flex; align-items:center; flex-direction:column; gap:24px; text-align:center; position:relative; z-index:4; }
-.ghost-heroEyebrow { text-transform:uppercase; font-size:18px; letter-spacing:5px; color:var(--muted-foreground); }.ghost-heroMessage h1 { font-size:clamp(36px,4.2vw,60px); line-height:1.3; letter-spacing:-2px; }
-.ghost-heroActions { display:flex; justify-content:center; flex-wrap:wrap; gap:16px; margin-top:10px; width:100%; }
-.ghost-theme .ghost-heroCta { min-height:64px; width:320px; max-width:100%; border-radius:100px; font-size:20px; gap:14px; }
-.ghost-theme .ghost-heroCta:focus-visible { outline:2px solid var(--ring); outline-offset:4px; }
-.ghost-secondaryLink { display:inline-flex; gap:8px; align-items:center; min-height:44px; color:var(--muted-foreground); text-decoration:underline; text-underline-offset:5px; }.ghost-secondaryLink:hover { color:var(--primary); }
-.ghost-heroFooter { display:flex; justify-content:space-between; align-items:center; margin-top:86px; color:var(--muted-foreground); font-size:12px; padding-bottom:64px; }.ghost-heroFooter>span { text-transform:uppercase; letter-spacing:2px; }.ghost-heroFooter a { display:flex; align-items:center; gap:12px; min-height:44px; }
-.ghost-process { padding:64px; max-width:1440px; margin:auto; }
-.ghost-eyebrow { color:var(--primary); font-size:11px; text-transform:uppercase; letter-spacing:1.8px; }.ghost-process h2 { margin:14px 0; font-size:44px; line-height:1.2; letter-spacing:-1px; }.ghost-description { color:var(--muted-foreground); font-size:16px; line-height:1.6; }
-.ghost-processPanels { display:flex; gap:24px; height:530px; align-items:center; margin-top:42px; position:relative; }
-.ghost-processPanel { flex:1; min-width:0; height:490px; background:var(--panel); border:1px solid var(--border); padding:24px; border-radius:24px; transition:flex .35s ease,height .35s ease,background .35s ease; }
-.ghost-processPanel[data-active=true] { flex:1.225; height:530px; border-color:var(--primary); background:var(--accent); }.ghost-processPanel>.ghost-eyebrow { margin-top:24px; font-size:11px; }.ghost-processPanel h3 { font-size:25px; margin:2px 0 6px; }.ghost-processPanel h3 button { text-align:left; min-height:44px; width:100%; }.ghost-processPanel .ghost-description { font-size:15px; }
-.ghost-processMedia { height:246px; border-radius:14px; background:var(--media); position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }.ghost-poster { width:100%; height:auto; object-fit:contain; }.ghost-processMedia video { width:100%; height:100%; object-fit:contain; }
-.ghost-previewLabel { position:absolute; left:16px; text-transform:uppercase; color:var(--muted-foreground); font-size:11px; letter-spacing:.8px; }.ghost-previewLabel { top:16px; }
-.ghost-selector { margin-top:26px; --thumb:16px; --track:color-mix(in oklab, var(--muted-foreground) 55%, transparent); }.ghost-selector>label { font-size:12px; color:var(--muted-foreground); display:block; }
-/* The three labels are equal thirds, so their centres sit at 1/6, 3/6 and 5/6. The input starts half a thumb before the first centre and spans two thirds plus a thumb, so each stop lands on a label centre; the line runs centre to centre. */
-.ghost-selector input { appearance:none; display:block; width:calc(200% / 3 + var(--thumb)); height:44px; margin:0 0 0 calc(100% / 6 - var(--thumb) / 2); cursor:pointer; background:transparent; }
-.ghost-selector input::-webkit-slider-runnable-track { height:2px; background:linear-gradient(var(--track),var(--track)) center / calc(100% - var(--thumb)) 100% no-repeat; }
-.ghost-selector input::-moz-range-track { height:2px; background:linear-gradient(var(--track),var(--track)) center / calc(100% - var(--thumb)) 100% no-repeat; }
-.ghost-selector input::-webkit-slider-thumb { appearance:none; width:var(--thumb); height:var(--thumb); margin-top:calc(1px - var(--thumb) / 2); border-radius:50%; background:var(--primary); box-shadow:0 0 0 4px var(--accent); transition:box-shadow .15s ease; }
-.ghost-selector input::-moz-range-thumb { width:var(--thumb); height:var(--thumb); border:0; border-radius:50%; background:var(--primary); box-shadow:0 0 0 4px var(--accent); }
-/* Keyboard focus rings the thumb (the site's 2px ring, 4px off) instead of boxing the whole row. */
-.ghost-theme .ghost-selector input:focus-visible { outline:none; }
-.ghost-selector input:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 4px var(--background),0 0 0 6px var(--ring); }
-.ghost-selector input:focus-visible::-moz-range-thumb { box-shadow:0 0 0 4px var(--background),0 0 0 6px var(--ring); }
-@media (forced-colors:active) { .ghost-theme .ghost-selector input:focus-visible { outline:2px solid CanvasText; outline-offset:4px; } }
-.ghost-choices { display:flex; }.ghost-choices button { flex:1; min-width:0; min-height:44px; font-size:14px; color:var(--muted-foreground); padding:4px; }.ghost-choices button[aria-pressed=true] { color:var(--primary); }.ghost-pageHeading { display:flex; flex-direction:column; gap:24px; margin-bottom:24px; }.ghost-pageHeading h1 { font-size:48px; line-height:1.2; letter-spacing:-1.5px; }.ghost-pageHeading .ghost-description { font-size:17px; }
-.ghost-footer { padding:28px 64px; display:flex; justify-content:space-between; gap:24px; border-top:1px solid var(--border); font-size:12px; color:var(--muted-foreground); }
-@media(max-width:1000px) {
-  .ghost-navigation { padding:0 32px; gap:28px; }.ghost-desktopNav { gap:28px; }
-  .ghost-hero { min-height:850px; padding:0 32px; }.ghost-heroArt { height:400px; }.ghost-wordmark { top:70px; }.ghost-rearTrail { transform:scale(1.2); }.ghost-flyingGhost { top:210px; }.ghost-ghostAsset { transform:scale(1.5); }.ghost-heroEyebrow { font-size:13px; letter-spacing:3px; }.ghost-heroMessage h1 { letter-spacing:-1px; }
-  .ghost-process { padding:48px 32px; }.ghost-process h2 { font-size:36px; }.ghost-processPanels { gap:16px; height:480px; }.ghost-processPanel { padding:16px; height:450px; }.ghost-processPanel[data-active=true] { height:480px; }.ghost-processMedia { height:180px; }.ghost-processPanel h3 { font-size:21px; }.ghost-processPanel .ghost-description { font-size:13px; }.ghost-pageHeading h1 { font-size:40px; }
+.ghost-pageHeading { display:flex; flex-direction:column; gap:24px; margin-bottom:24px; }
+.ghost-eyebrow { font-family:var(--ghost-mono),ui-monospace,monospace; color:var(--muted-foreground); font-size:10.5px; text-transform:uppercase; letter-spacing:.2em; }
+.ghost-description { color:var(--soft); font-size:15px; line-height:1.6; }
+
+/* ---- Home: one long exposure of the sample swing, the promise, two ways in ---- */
+.ghost-hero { position:relative; display:flex; flex-direction:column; min-height:max(600px, calc(100svh - var(--site-header-h, 64px) - var(--site-page-top, 0px))); overflow:hidden; isolation:isolate; }
+.ghost-heroStage { position:absolute; inset:0; z-index:0; }
+.ghost-heroStage canvas { display:block; width:100%; height:100%; }
+/* The words sit on the left; the black under them fades out so the trail reads behind the headline's edge. */
+.ghost-hero::before { content:""; position:absolute; inset:0; z-index:1; pointer-events:none; background:linear-gradient(90deg, #000 0%, rgb(0 0 0 / .86) 26%, rgb(0 0 0 / 0) 58%), linear-gradient(0deg, #000 0%, rgb(0 0 0 / 0) 22%); }
+.ghost-heroFrame { position:absolute; inset:18px var(--ghost-gutter) 18px; z-index:2; pointer-events:none; }
+.ghost-heroBody { position:relative; z-index:3; display:flex; flex:1; flex-direction:column; justify-content:flex-end; gap:28px; padding:56px calc(var(--ghost-gutter) + 22px) 72px; max-width:920px; }
+.ghost-heroBody h1 { margin:0; font-weight:200; font-size:clamp(44px, 6.1vw, 92px); line-height:1.02; letter-spacing:-.04em; text-wrap:balance; }
+.ghost-heroBody h1 em { font-style:normal; color:var(--ghost); }
+.ghost-heroSub { max-width:520px; color:var(--soft); font-size:clamp(15px, 1.2vw, 17.5px); line-height:1.55; text-wrap:pretty; }
+.ghost-heroActions { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; }
+.ghost-theme .ghost-heroCta { min-height:52px; padding-inline:26px; font-size:11.5px; letter-spacing:.22em; gap:14px; }
+.ghost-heroMeta { position:absolute; top:44px; right:calc(var(--ghost-gutter) + 22px); z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:6px; text-align:right; }
+.ghost-heroFrameNo { font-weight:200; font-size:clamp(38px, 4.6vw, 64px); line-height:1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.ghost-heroFrameNo small { font-family:var(--ghost-mono),ui-monospace,monospace; font-size:11px; font-weight:400; letter-spacing:.2em; color:var(--muted-foreground); vertical-align:.9em; margin:0 8px; }
+.ghost-heroKey { position:absolute; right:calc(var(--ghost-gutter) + 22px); bottom:44px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:8px; text-align:right; }
+.ghost-heroKey p { display:flex; align-items:center; gap:10px; color:var(--muted-foreground); font-size:12.5px; }
+
+.ghost-steps { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); margin:0 var(--ghost-gutter); border-top:1px solid var(--line); }
+.ghost-step { display:flex; flex-direction:column; gap:10px; padding:26px 26px 44px 0; }
+.ghost-step + .ghost-step { padding-left:26px; border-left:1px solid var(--line); }
+.ghost-stepNo { font-weight:200; font-size:40px; line-height:1; letter-spacing:-.03em; color:var(--faint); font-variant-numeric:tabular-nums; }
+.ghost-step h3 { margin:6px 0 0; font-size:19px; font-weight:300; letter-spacing:-.01em; }
+.ghost-step p { color:var(--soft); font-size:13.5px; line-height:1.55; text-wrap:pretty; }
+.ghost-stepsHead { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px 24px; margin:0 var(--ghost-gutter); padding:44px 0 18px; }
+.ghost-stepsHead h2 { margin:0; font-size:clamp(24px, 2.6vw, 34px); font-weight:200; letter-spacing:-.03em; }
+.ghost-inlineLink { display:inline-flex; align-items:center; gap:8px; min-height:44px; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--soft); border-bottom:1px solid transparent; }
+.ghost-inlineLink:hover { color:var(--foreground); }
+@media (max-width:1000px) {
+  .ghost-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .ghost-step:nth-child(3) { padding-left:0; border-left:0; }
+  .ghost-step:nth-child(n+3) { border-top:1px solid var(--line); }
+  .ghost-hero::before { background:linear-gradient(0deg, #000 0%, rgb(0 0 0 / .9) 34%, rgb(0 0 0 / 0) 68%); }
 }
-@media(max-width:600px) {
-  .ghost-navigation { height:88px; padding:0 24px; }.ghost-desktopNav { display:none; }.ghost-menuTrigger { display:inline-flex; margin-left:auto; border-radius:100px; min-width:88px; }
-  .ghost-hero { min-height:756px; padding:0 24px; }.ghost-heroArt { height:333px; }.ghost-wordmark { transform:none; font-size:86px; letter-spacing:-5.16px; top:129px; }.ghost-rearTrail { transform:none; top:92px; left:calc(50% - 395px); }.ghost-flyingGhost { left:calc(50% - 27px); top:167px; }.ghost-ghostAsset { transform:none; }
-  .ghost-heroMessage { gap:24px; }.ghost-heroEyebrow { font-size:11px; letter-spacing:2px; }.ghost-heroMessage h1 { font-size:32px; line-height:1.2; letter-spacing:-.8px; max-width:330px; }.ghost-heroActions { gap:12px; margin-top:8px; }.ghost-theme .ghost-heroCta { width:288px; min-height:56px; font-size:16px; }.ghost-heroFooter { margin-top:62px; padding-bottom:32px; font-size:11px; }.ghost-heroFooter>span { letter-spacing:1px; max-width:150px; }.ghost-heroFooter a { font-size:11px; gap:4px; }
-  .ghost-process { padding:40px 24px 48px; }.ghost-process h2 { font-size:32px; }.ghost-processPanels { height:490px; gap:16px; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x mandatory; touch-action:pan-y; }.ghost-processPanel,.ghost-processPanel[data-active=true] { flex:0 0 100%; height:490px; padding:24px; scroll-snap-align:start; }.ghost-processMedia { height:246px; }.ghost-processPanel h3 { font-size:25px; }.ghost-processPanel .ghost-description { font-size:15px; }.ghost-choices button { font-size:12px; }.ghost-description { font-size:15px; }
-  .ghost-pageHeading { gap:20px; }.ghost-pageHeading h1 { font-size:32px; letter-spacing:-.8px; }.ghost-pageHeading .ghost-description { font-size:15px; }.ghost-footer { padding:24px; font-size:11px; }
+@media (max-width:600px) {
+  .ghost-heroFrame { inset:10px 10px 10px; }
+  .ghost-heroBody { padding:40px 26px 40px; gap:22px; }
+  .ghost-heroMeta { top:26px; right:26px; }
+  .ghost-heroKey { display:none; }
+  .ghost-theme .ghost-heroCta { width:100%; }
+  .ghost-steps { grid-template-columns:1fr; }
+  .ghost-step, .ghost-step + .ghost-step { padding:22px 0 26px; border-left:0; }
+  .ghost-step + .ghost-step { border-top:1px solid var(--line); }
 }
-@media(prefers-reduced-motion:reduce) { .ghost-theme *, .ghost-theme *::before, .ghost-theme *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }.ghost-flyingGhost { transform:none!important; will-change:auto; } }
+/*
+ * ---- Building blocks (components/ghost/blocks.tsx, DESIGN.md) ----
+ * In Tailwind's components layer, so a utility on the same element (w-full, px-4, min-h-14) still applies.
+ */
+@layer components {
+  /* A disclosure's summary: a quiet mono label, 44 px to tap, "+" while closed and "−" while open, lit while open. */
+  .ghost-summary { display:flex; align-items:center; gap:12px; width:fit-content; max-width:100%; min-height:44px; cursor:pointer; list-style:none; user-select:none; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:10.5px; font-weight:400; line-height:1.4; letter-spacing:.2em; text-transform:uppercase; color:var(--muted-foreground); transition:color .15s ease; }
+  .ghost-summary::-webkit-details-marker { display:none; }
+  .ghost-summary:hover, details[open] > .ghost-summary { color:var(--foreground); }
+  /* The marker. A summary laid out as a row of its own (a tool call) puts a span.ghost-mark where the marker goes. */
+  .ghost-summary::before, .ghost-mark::before { content:"+"; flex:none; display:inline-block; width:10px; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:13px; font-weight:400; line-height:1; letter-spacing:0; text-align:center; }
+  details[open] > .ghost-summary::before, details[open] > summary .ghost-mark::before { content:"\2212"; }
+
+  /*
+   * A square segmented control. Cells are native radios (label > input.sr-only + span.ghost-segment) or buttons
+   * with aria-pressed. Neighbours share a hairline; the chosen cell has a white border and white text.
+   */
+  .ghost-segments { display:flex; max-width:100%; }
+  .ghost-segments[data-orientation=vertical] { flex-direction:column; }
+  .ghost-segments > label { position:relative; display:flex; }
+  .ghost-segments > * + * { margin-left:-1px; }
+  .ghost-segments[data-orientation=vertical] > * + * { margin-left:0; margin-top:-1px; }
+  .ghost-segment { position:relative; display:flex; align-items:center; justify-content:center; gap:12px; min-width:58px; min-height:44px; padding:0 16px; border:1px solid var(--line-strong); background:transparent; font-family:var(--ghost-mono),ui-monospace,monospace; font-size:11px; font-weight:400; line-height:1.2; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap; color:var(--muted-foreground); cursor:pointer; user-select:none; transition:color .15s ease, border-color .15s ease; }
+  button.ghost-segment:enabled:hover, :enabled + .ghost-segment:hover { color:var(--foreground); }
+  .ghost-segment[aria-pressed=true], :checked + .ghost-segment { z-index:1; border-color:var(--foreground); color:var(--foreground); }
+  .ghost-segment:focus-visible, :focus-visible + .ghost-segment { z-index:2; outline:1px solid var(--ring); outline-offset:3px; }
+  .ghost-segment:disabled, :disabled + .ghost-segment { cursor:not-allowed; opacity:.38; }
+
+  /* Ruled rows: a hairline over each row and under the last. For a stack of rows, not a grid of loose cells. */
+  .ghost-rows > * { border-top:1px solid var(--line); }
+  .ghost-rows > :last-child { border-bottom:1px solid var(--line); }
+
+  /* A count as square pips: lit (a right answer), hollow (a miss), dim (not run yet). Display only. */
+  .ghost-pips { display:flex; flex-wrap:wrap; gap:3px; }
+  .ghost-pip { flex:none; width:9px; height:9px; border:1px solid var(--line-strong); opacity:.6; }
+  .ghost-pip[data-state=lit] { border-color:var(--foreground); background:var(--foreground); opacity:1; }
+  .ghost-pip[data-state=hollow] { border-color:rgb(237 239 245 / .7); opacity:1; }
+
+  /* A native select: square, hairline, mono, 44 px tall, as wide as its column unless a utility says otherwise. */
+  .ghost-field { display:block; width:100%; min-width:0; height:44px; padding:0 12px; border:1px solid var(--line-strong); background:transparent; color:var(--foreground); font-family:var(--ghost-mono),ui-monospace,monospace; font-size:12.5px; letter-spacing:.02em; text-transform:none; }
+  .ghost-field:disabled { cursor:not-allowed; opacity:.6; }
+
+  /* A MOCK note: amber, dashed, so it can't be missed or read as a measurement. */
+  .ghost-mock-note { padding:12px 16px; border:1px dashed color-mix(in srgb, var(--mock) 40%, transparent); color:var(--soft); font-size:13px; line-height:1.625; text-wrap:pretty; }
+}
+
+@media (prefers-reduced-motion:reduce) { .ghost-theme *, .ghost-theme *::before, .ghost-theme *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

@@ -153,17 +153,20 @@ def _fly_to_front_wall(p0: np.ndarray, v0: np.ndarray, dt: float = 0.00025, t_ma
     return None
 
 
-def solve_launch(contact: np.ndarray, wall_point: np.ndarray, flight_time_s: float) -> dict:
+def solve_launch(contact: np.ndarray, wall_point: np.ndarray, flight_time_s: float, dt: float = 0.00025) -> dict:
     """Launch speed and angles that carry the ball from contact to wall_point in flight_time_s.
 
-    Uses the gravity-plus-drag flight of services/physics/ball.py. Angles use ball.py's
-    convention: elevation + = upwards; direction (azimuth) 0 = straight at the front wall,
-    + = towards the right wall (x up).
+    Uses the gravity-plus-drag flight of services/physics/ball.py, integrated in steps of dt seconds.
+    Angles use ball.py's convention: elevation + = upwards; direction (azimuth) 0 = straight at the
+    front wall, + = towards the right wall (x up). Raises ValueError when the inputs can't describe a
+    flight (a flight time or distance that isn't positive) or no launch found reaches the front wall.
     """
     contact = np.asarray(contact, float)
     wall_point = np.asarray(wall_point, float)
     chord = wall_point - contact
     dist = float(np.linalg.norm(chord))
+    if not (np.isfinite(chord).all() and math.isfinite(flight_time_s)):
+        raise ValueError(f"need finite points and flight time, got {flight_time_s} s and {chord.tolist()}")
     v_guess, _ = ball_speed(flight_time_s, dist)
     el0 = math.degrees(math.asin(chord[1] / dist))
     az0 = math.degrees(math.atan2(chord[0], -chord[2]))
@@ -174,7 +177,7 @@ def solve_launch(contact: np.ndarray, wall_point: np.ndarray, flight_time_s: flo
 
     def resid(params: np.ndarray) -> np.ndarray:
         v, el, az = params
-        out = _fly_to_front_wall(contact, v * direction(el, az))
+        out = _fly_to_front_wall(contact, v * direction(el, az), dt)
         if out is None:
             return np.array([10.0, 10.0, 10.0])
         p, _, t = out
@@ -182,7 +185,10 @@ def solve_launch(contact: np.ndarray, wall_point: np.ndarray, flight_time_s: flo
 
     sol = least_squares(resid, x0=[v_guess, el0, az0], x_scale=[10.0, 5.0, 5.0], xtol=1e-10, ftol=1e-10)
     v, el, az = sol.x
-    p, vw, t = _fly_to_front_wall(contact, v * direction(el, az))
+    flown = _fly_to_front_wall(contact, v * direction(el, az), dt)
+    if flown is None:
+        raise ValueError("no launch found that reaches the front wall within a second")
+    p, vw, t = flown
     return {
         "speed_launch_mps": float(v),
         "launch_elev_deg": float(el),
