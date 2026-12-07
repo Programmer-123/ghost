@@ -2,8 +2,12 @@
 
 fit_model() turns a player's prepared swings (body.prepare) into a GhostModel: the factor model over their
 weights, with its rank chosen by held-out likelihood, their bone lengths, the contact features of every
-training swing measured on its own fitted curve, each feature's own range (the repo's 10th to 90th
-percentile rule) and spread, and the habit gate's contour.
+training swing measured on its own fitted curve (the evaluation task's ruler), each feature's own range (the
+repo's 10th to 90th percentile rule) and the habit gate's contour.
+
+The own range is measured on the SAME ruler a ghost is reported on: each training swing's own frames, put on
+the player's bone lengths, measured by the hit table's formulas (own_features). So "the ghost may not leave the
+player's own range" holds for the numbers make prints and measure.body reads off the written file.
 
 rebuild() answers the evaluation task: given ONLY a swing's contact features, the most likely whole swing
 under the model. It is the edit (edit.py) started from the mean swing.
@@ -39,8 +43,8 @@ class GhostModel:
     torso_m: float  # the player's median hip-centre to shoulder-centre distance, metres
     bones: dict[tuple[int, int], float]  # the player's bone lengths, metres
     ids: list[str]  # the swings it was fitted on
-    feats: np.ndarray  # (swings, len(features.FEATURES)) each training swing's contact features, NaN = not measured
-    own_range: dict[str, tuple[float, float]]
+    feats: np.ndarray  # (swings, len(features.FEATURES)) each training swing's contact features on its fitted curve
+    own_range: dict[str, tuple[float, float]]  # on the ghost's ruler: own frames on the player's bones
     scale: dict[str, float]
     contour: float
     gate_level: float = fa.GATE_LEVEL
@@ -97,6 +101,16 @@ def swing_features(basis: Basis, w: np.ndarray, torso_m: float, hand: str, heigh
         return np.full(len(names), np.nan)
 
 
+def own_features(prep: body.Prepared, basis: Basis, torso_m: float, hand: str, height_m: float | None,
+                 bones: dict[tuple[int, int], float], names: tuple[str, ...] = ft.FEATURES) -> np.ndarray:
+    """A swing's contact features on the ruler a ghost is reported on: its own frames, on the player's bone
+    lengths, measured by the hit table's formulas (NaN for every feature when contact can't be measured)."""
+    try:
+        return ft.measure(ft.Rig(basis, prep.tau, torso_m, hand, height_m, prep.P, prep.w, bones), prep.w, names)
+    except ft.FeatureError:
+        return np.full(len(names), np.nan)
+
+
 def ranges(feats: np.ndarray, names: tuple[str, ...] = ft.FEATURES) -> tuple[dict[str, tuple[float, float]],
                                                                              dict[str, float]]:
     """(each feature's own range by the repo's percentile rule, each feature's spread as coach.own_swing has it)."""
@@ -125,9 +139,12 @@ def fit_model(preps: list[body.Prepared], basis: Basis, hand: str = "R", height_
     factor = fa.fit(x, int(rank))
     if feats is None:
         feats = np.stack([swing_features(basis, p.w, p.torso_m, hand, height_m) for p in preps])
-    own, scale = ranges(feats)
-    return GhostModel(basis, factor, hand, height_m, float(np.median([p.torso_m for p in preps])),
-                      body.player_bones([p.P for p in preps], hand), [p.id for p in preps], feats, own, scale,
+    torso = float(np.median([p.torso_m for p in preps]))
+    bones = body.player_bones([p.P for p in preps], hand)
+    on_bones = np.stack([own_features(p, basis, torso, hand, height_m, bones) for p in preps])
+    own, _ = ranges(on_bones)
+    _, scale = ranges(feats)
+    return GhostModel(basis, factor, hand, height_m, torso, bones, [p.id for p in preps], feats, own, scale,
                       fa.contour(factor.q, factor.n), fa.GATE_LEVEL, table, list(left_out or []), mock, session)
 
 

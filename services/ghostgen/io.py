@@ -6,8 +6,9 @@ loaders), a fitted model, a swing file.
 
 Writing: only a path the caller named with --out or --json, or the default folder
 data/processed/frontier/ghostgen/ (git-ignored). guard() refuses anything under data/raw, data/processed/trials,
-docs/showcase or the pro swings, and anything else under data/processed outside this package's own folder.
-Nothing here opens data/processed/trials or an env file.
+docs/showcase or the pro swings, anything else under data/processed (or the folder the pro_shape link points
+into) outside this package's own folder, and an existing file outside that folder. Nothing here opens
+data/processed/trials or an env file.
 """
 
 from __future__ import annotations
@@ -36,27 +37,39 @@ def _under(p: Path, root: Path) -> bool:
     return p == root or root in p.parents
 
 
+def _show(p: Path) -> str:
+    return str(p.relative_to(REPO_ROOT)) if _under(p, REPO_ROOT) else str(p)
+
+
 def guard(path: str | Path) -> Path:
     """The path, if this package may write there. Raises GhostIOError with the reason otherwise.
 
-    Refused: anything under data/raw, data/processed/trials, docs/showcase or the pro swings, and anything else
-    under data/processed outside this package's own folder. Both the path as given and the path with links
-    followed are checked, so a link inside data/processed can't carry a write out of it."""
+    Refused: anything under data/raw, data/processed/trials, docs/showcase or the pro swings; anything else
+    under data/processed, or under the folder the pro_shape link points into, outside this package's own
+    folder; and an existing file outside this package's own folder (ghostgen never overwrites a file it does
+    not own). Both the path as given and the path with links followed are checked, so a link can't carry a
+    write out of these rules."""
     given = Path(path).expanduser()
     given = Path(os.path.normpath(given if given.is_absolute() else Path.cwd() / given))
     found = given.resolve()
     processed = REPO_ROOT / "data" / "processed"
+    data_roots = (processed, processed.resolve(), PRO_DIR.resolve().parent)  # the last: where the link points
+    own = (OUT_DIR, OUT_DIR.resolve())
     for p in (given, found):
         for bad in FORBIDDEN + (PRO_DIR,):
             if _under(p, bad) or _under(p, bad.resolve()):
-                raise GhostIOError(f"ghostgen never writes under {bad.relative_to(REPO_ROOT)}: choose another --out "
+                raise GhostIOError(f"ghostgen never writes under {_show(bad)}: choose another --out "
                                    "path")
-        inside = _under(p, processed) or _under(p, processed.resolve())
-        if inside and not (_under(p, OUT_DIR) or _under(p, OUT_DIR.resolve())):
-            raise GhostIOError(f"{p} is under data/processed, which belongs to the rest of Ghost: ghostgen writes "
-                               f"there only inside {OUT_DIR.relative_to(REPO_ROOT)}. Choose another --out path")
+        inside = any(_under(p, root) for root in data_roots)
+        if inside and not any(_under(p, root) for root in own):
+            raise GhostIOError(f"{p} is under data/processed (or the data folder it links into), which belongs to "
+                               f"the rest of Ghost: ghostgen writes there only inside "
+                               f"{OUT_DIR.relative_to(REPO_ROOT)}. Choose another --out path")
     if found.name.startswith(".env"):
         raise GhostIOError("ghostgen never writes an env file")
+    if found.is_file() and not any(_under(found, root) for root in own):
+        raise GhostIOError(f"{found} already exists and is outside {OUT_DIR.relative_to(REPO_ROOT)}: ghostgen never "
+                           "overwrites a file there. Choose a new --out path")
     return found
 
 

@@ -74,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{ghost.base[name]:.4g} -> ghost {ghost.reached[name]:.4g} ({lab}{ruler})")
     g = ghost.gate
     share = ("" if g["habit_share"] is None else
-             f" (further out than {100 * g['habit_share']:.0f}% of the player's swings)")
+             f" (the F distribution puts it further out than {100 * g['habit_share']:.0f}% of new swings: not "
+             "calibrated, P3 FAILs on real swings)")
     print(f"  habit: distance {g['habit_d2']:.2f} against a contour of {g['habit_contour']:.2f}{share}; base swing "
           f"{g['habit_d2_base']:.2f} ({lab})")
     for note in g["notes"]:

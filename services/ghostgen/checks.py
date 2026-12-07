@@ -467,11 +467,13 @@ def thinning(seeds: Seeds | None = None, swings: int = 40) -> list[Check]:
               f"thinned to every 4th, as a share of the trajectory's range, worst of {swings} MOCK swings with "
               f"{1000 * syn.NOISE_M:.0f} mm pose noise", f"{100 * max(worst):.2f}% (at tau = {where:+.2f} s)",
               "under 2%", _verdict(ok), MOCK, {"share": max(worst), "tau": where}, near_max(max(worst), 0.02),
-              "" if ok else "Cause: pose noise, not the uneven frames (G7r): where 3 frames in 4 are dropped the "
-              "thinned fit averages over a quarter of the frames, so it carries about twice the noise, most at the "
-              "window's ends."),
-        Check("G7r", "the same with no pose noise (uneven frames alone); and with noise, the middle swing's largest "
-              "change and the root-mean-square change",
+              "" if ok else "Cause: pose noise (G7r): where 3 frames in 4 are dropped the thinned fit averages over a "
+              f"quarter of the frames, so it carries about twice the noise, most at the window's ends (the worst at "
+              f"tau = {where:+.2f} s; the window runs {pl.basis.tau_min:+.2f} s to {pl.basis.tau_max:+.2f} s). That "
+              "the uneven frames alone cost almost nothing is true by construction (G7r)."),
+        Check("G7r", "the same with no pose noise (uneven frames alone: near zero by construction, because the MOCK "
+              "curves lie inside the basis; not tested on curves the basis cannot draw); and with noise, the middle "
+              "swing's largest change and the root-mean-square change",
               f"{100 * max(clean):.3f}%; {100 * float(np.median(worst)):.2f}%; {100 * float(np.mean(rms)):.2f}%",
               "none", REPORT, MOCK,
               {"no_noise": max(clean), "median_swing": float(np.median(worst)), "rms": float(np.mean(rms))}),
@@ -563,6 +565,7 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
         for k, v in r.items():
             rows.setdefault(k, []).append(v)
         by_unit[u] = {k: _mean(r[k]) for k in ("model", "knn", "mean", "outside", "rank")} | {"swings": len(items)}
+        by_unit[u]["ll0"], by_unit[u]["ll1"] = evaluate.rank_floor(items, fa.folds_for(len(items), fa.FOLDS, seed))
         own_error.update({s.id: float(e) for s, e in zip(swings, r["model"])})
     r = {k: np.concatenate(v) for k, v in rows.items()}
     n = len(r["model"])
@@ -583,10 +586,11 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
                      f"model {_mean(r['model']):.2f} cm, averaged ghost {_mean(r['knn']):.2f} cm, mean swing "
                      f"{_mean(r['mean']):.2f} cm; Wilcoxon p(model below averaged ghost) = {p_knn:.2g}",
                      P1_BAR, _verdict(ok1), L, nums, bool(ok1 and 0.045 <= p_knn < 0.05),
-                     "" if ok1 else "Likely causes, read from P1d, P3r and R3 but not tested: the held-out likelihood "
-                     "keeps very few ways for the body to move together, and the solve meets five widely spread "
-                     "contact features exactly, so the rebuilt swing lands no nearer the real one than the mean "
-                     "swing does."))
+                     "" if ok1 else "Likely causes, read from P1d, P1e, P1f, P3r and R3 but not tested: rank 1 is the "
+                     "floor of the rank search, so the data may support no shared direction at all, and held-out "
+                     "likelihood prefers rank 0 for most players (P1f); the solves that met their targets lose too "
+                     "(P1e), so failed solves do not explain it; and the solve meets five widely spread contact "
+                     "features, so the rebuilt swing lands no nearer the real one than the mean swing does."))
     p_at, _ = evaluate.paired_less(r["model_at"], r["knn_at"])
     out.append(Check("P1a", "the same errors 0.2 s before contact, far from where the features pin the swing down",
                      f"model {_mean(r['model_at']):.2f} cm, averaged ghost {_mean(r['knn_at']):.2f} cm, mean swing "
@@ -608,21 +612,45 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
                      f"p(model below) = {p_cur:.2g}", "none", REPORT, L,
                      {"model_cm": _mean(r["model_same"]), "current_cm": _mean(r["current"]), "p": p_cur}))
     ranks = r["rank"].astype(int)
-    out.append(Check("P1d", "ranks chosen inside each training fold (share of held-out swings at each rank), and "
-                     "solves that met their target features",
+    out.append(Check("P1d", "ranks chosen inside each training fold, from 1 (the floor of the search) to 8 (share of "
+                     "held-out swings at each rank), and solves that met their target features",
                      ", ".join(f"rank {k}: {100 * np.mean(ranks == k):.0f}%" for k in sorted(set(ranks.tolist()))) +
                      f"; {100 * _mean(r['converged']):.1f}% met the solver's own tolerance (10 x 0.005 deg, 0.05 mm, "
                      f"0.002 m/s), {100 * float(np.mean(r['miss'] <= 1.0)):.1f}% within 0.5 deg, 0.5 cm and 0.05 m/s "
                      "(the speed tolerance chosen by hand)", "none", REPORT, L,
                      {"ranks": {int(k): int(np.sum(ranks == k)) for k in set(ranks.tolist())},
                       "met_solver": _mean(r["converged"]), "met_loose": float(np.mean(r["miss"] <= 1.0))}))
+    conv = r["converged"] == 1.0
+    p_ck, n_conv = evaluate.paired_less(r["model"][conv], r["knn"][conv])
+    p_cm, _ = evaluate.paired_less(r["model"][conv], r["mean"][conv])
+    out.append(Check("P1e", f"P1's errors on the solves that met the solver's own tolerance only ({n_conv} of {n} "
+                     "swings, a subset picked after the solve, so a look and not a test)",
+                     f"model {_mean(r['model'][conv]):.2f} cm, averaged ghost {_mean(r['knn'][conv]):.2f} cm, mean "
+                     f"swing {_mean(r['mean'][conv]):.2f} cm; p(model below averaged ghost) = {p_ck:.2g}; p(model "
+                     f"below mean swing) = {p_cm:.2g}", "none", REPORT, L,
+                     {"swings": n_conv, "model_cm": _mean(r["model"][conv]), "knn_cm": _mean(r["knn"][conv]),
+                      "mean_swing_cm": _mean(r["mean"][conv]), "p_model_below_knn": p_ck,
+                      "p_model_below_mean": p_cm}))
+    gap = np.array([v["ll0"] - v["ll1"] for v in by_unit.values()])
+    out.append(Check("P1f", "held-out log likelihood per swing at rank 0 (no shared direction) against rank 1 (the "
+                     "floor of the search, used for P1 to P3 as pre-registered), on P1's outer folds, each fold "
+                     "scored under a model fitted on the other folds (a look added after review; no swing is scored "
+                     "with rank 0)",
+                     f"rank 0 higher for {int(np.sum(gap > 0))} of {len(gap)} players; rank 0 minus rank 1 per swing: "
+                     f"median {float(np.median(gap)):.1f}, range {float(gap.min()):.1f} to {float(gap.max()):.1f}",
+                     "none", REPORT, L,
+                     {"rank0_higher": int(np.sum(gap > 0)), "players": len(gap), "gap_by_unit": gap.tolist()}))
     p_edit, n_edit = evaluate.paired_less(r["edit"], r["shift"])
+    p_eb, _ = evaluate.paired_less(r["edit"], r["base"])
+    p_bs, _ = evaluate.paired_less(r["base"], r["shift"])
     out.append(Check("E1", f"edit task ({n_edit} pairs): turn the player's previous swing into this one from its "
                      "contact features: the model's edit, a rigid shift of the hitting arm, and the base left alone",
                      f"model edit {_mean(r['edit']):.2f} cm, rigid shift {_mean(r['shift']):.2f} cm, base unchanged "
-                     f"{_mean(r['base']):.2f} cm; p(model edit below rigid shift) = {p_edit:.2g}", "none", REPORT, L,
-                     {"edit_cm": _mean(r["edit"]), "shift_cm": _mean(r["shift"]), "base_cm": _mean(r["base"]),
-                      "p": p_edit}))
+                     f"{_mean(r['base']):.2f} cm; p(model edit below rigid shift) = {p_edit:.2g}; p(model edit below "
+                     f"base unchanged) = {p_eb:.2g}; p(base unchanged below rigid shift) = {p_bs:.2g}", "none",
+                     REPORT, L, {"edit_cm": _mean(r["edit"]), "shift_cm": _mean(r["shift"]),
+                                 "base_cm": _mean(r["base"]), "p": p_edit, "p_edit_below_base": p_eb,
+                                 "p_base_below_shift": p_bs}))
     rate = _mean(r["outside"])
     rates = [v["outside"] for v in by_unit.values()]
     ok3 = 0.05 <= rate <= 0.20

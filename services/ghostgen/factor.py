@@ -97,6 +97,8 @@ class Factor:
     def loglik(self, w: np.ndarray) -> np.ndarray:
         """The log density of each swing (swings, d) under the model."""
         x = np.atleast_2d(np.asarray(w, dtype=float)) - self.mu
+        if self.q == 0:  # no shared direction: each weight on its own
+            return -0.5 * (x.shape[1] * LOG_2PI + float(np.sum(np.log(self.psi))) + np.sum(x * x / self.psi, axis=1))
         bp, m = self._parts()
         chol = np.linalg.cholesky(m)
         proj = np.linalg.solve(chol, (x @ bp).T).T

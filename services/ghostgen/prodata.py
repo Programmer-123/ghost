@@ -4,12 +4,13 @@ The data: data/processed/pro_shape (proshape's output from broadcast and coachin
 only). It is REFERENCE data: other people's swings, filmed by someone else. Nothing in it is a recording of
 the player Ghost coaches, and nothing this package works out from it is MEASURED.
 
-WHEN THIS WAS FIXED (what git can show). The rule below first appeared in an unreviewed snapshot (commit
-ad41c28, 3 Dec 2026); git cannot show whether its author had seen any score by then. The builder who finished
-the package read it against the structure and the counts of swings.json only (how many candidates each rule
-leaves per clip, no error and no test), kept parts 1 to 5 unchanged, added the minimums for a verdict and
-the rank rule below, and committed all of it before running any score on the pro data. The commit that
-holds this paragraph is that point.
+WHEN THIS WAS FIXED. What git can show: the rule below (parts 1 to 5) first appeared in an unreviewed
+snapshot (commit ad41c28, 3 Dec 2026) and is unchanged since; that snapshot already held the scoring code, so
+git cannot show whether anyone had run a score on the pro data by then; the minimums for a verdict were added
+in commit 1fb08ee, after it, and git shows that order. What the builder states, which git cannot check: the
+builder who finished the package read the rule against the structure and the counts of swings.json only (how
+many candidates each rule leaves per clip, no error and no test), kept parts 1 to 5 unchanged, and added the
+minimums and the rank rule before running any score on the pro data.
 
 THE SUBSET RULE. A swing candidate in swings.json is usable when all of these hold:
 
@@ -38,7 +39,9 @@ OTHER CHOICES, fixed at the same time:
   its time is kept as filmed (slowdown as swings.json has it).
 - HEADING. A broadcast skeleton has no court. Each swing is turned about the vertical so that at contact
   its hip line lies along x and the pelvis faces +z (proshape.joints.body_axes). "Towards the front wall"
-  in hand_vs_front_foot_m therefore means "the way the pelvis faces at contact" on this data.
+  in hand_vs_front_foot_m therefore means "the way the pelvis faces at contact" on this data, and the front
+  foot is picked by z in that same frame. So hand_vs_front_foot_m moves with how the pelvis turns at contact,
+  which could explain its spread within a player (R3) as well as tracking noise could.
 - SCALE. No heights are known, so measure.body's "assumed" scale is used (torso = 0.5 m). Centimetres are
   torso lengths times the unit's median torso in MediaPipe's own metres.
 - FEATURES given to every method: elbow_deg, stance_deg, hand_vs_front_foot_m, hand_speed_mps,
@@ -54,7 +57,9 @@ OTHER CHOICES, fixed at the same time:
   model a win that has nothing to do with generating against averaging.
 - RANK: chosen INSIDE each training fold only. For each held-out swing (P1) or held-out clip (P2) the rank
   is picked by 5-fold held-out likelihood (ranks 1 to 8) on the training swings alone; in P2 the inner folds
-  keep whole clips together. The held-out swing never takes part in choosing it.
+  keep whole clips together. The held-out swing never takes part in choosing it. Rank 1 is the floor of
+  the search, so a rank of 1 does not show that the data supports a shared direction (P1f, added after
+  review, compares rank 0 on held-out likelihood; nothing is scored with rank 0).
 - TESTS: one-sided paired Wilcoxon signed-rank over all held-out swings, pooled over units.
 - MINIMUMS FOR A VERDICT. P1 and P3 give a verdict only with at least one unit of 15 or more usable swings and
   at least 30 held-out swings in all; P2 only with at least 5 clips that have usable swings and at least 30

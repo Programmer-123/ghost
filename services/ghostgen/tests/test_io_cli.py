@@ -29,6 +29,22 @@ def test_guard_keeps_writes_out_of_recordings_trials_and_the_showcase(tmp_path):
         io.write_json(tmp_path / "nan.json", {"x": float("nan")})
     with pytest.raises(io.GhostIOError, match="no file at"):
         io.read_json(tmp_path / "missing.json")
+    with pytest.raises(io.GhostIOError, match="already exists"):  # never overwrites a file outside its folder
+        io.write_json(path, {"x": 2.0})
+    assert io.read_json(path) == {"x": 1.5}
+
+
+def test_guard_refuses_the_data_folder_the_pro_link_points_into(tmp_path, monkeypatch):
+    elsewhere = tmp_path / "ghost-data" / "processed"
+    (elsewhere / "pro_shape").mkdir(parents=True)
+    link = tmp_path / "repo-processed" / "pro_shape"
+    link.parent.mkdir()
+    link.symlink_to(elsewhere / "pro_shape")
+    monkeypatch.setattr(io, "PRO_DIR", link)
+    for bad in (elsewhere / "pro_shape" / "x.json", elsewhere / "x.json", elsewhere / "trials" / "x.json"):
+        with pytest.raises(io.GhostIOError, match="never writes under|belongs to the rest of Ghost"):
+            io.guard(bad)
+    assert io.guard(tmp_path / "fine.json") == (tmp_path / "fine.json").resolve()
 
 
 @pytest.fixture(scope="module")

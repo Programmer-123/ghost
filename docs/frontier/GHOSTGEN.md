@@ -37,8 +37,10 @@ weights.
     w = mu + B z + e,   z ~ N(0, I_q),   e ~ N(0, D),   D diagonal,   so   Sigma = B B^T + D.
 
 B has q columns (the rank): each is one way the whole body changes together. It is fitted by EM (Rubin and Thayer
-1982). The rank is chosen by 5-fold held-out likelihood, from 1 to a cap of 8. Nothing builds the full 768 x 768
-Sigma: every product goes through B and D (the Woodbury identity).
+1982). The rank is chosen by 5-fold held-out likelihood, from 1 to a cap of 8. Rank 1 is the floor of the search:
+rank 0 (D alone, no shared direction) is not a candidate, so a chosen rank of 1 does not show that the data
+supports any shared direction (section 5, point 2). Nothing builds the full 768 x 768 Sigma: every product goes
+through B and D (the Woodbury identity).
 
 **The edit** (`edit.py`). For a base swing w0 and wanted contact features f*:
 
@@ -55,7 +57,12 @@ the window opens.
 
 **The gate.** Two rules, both of which shrink the change instead of refusing it, and say so in the file:
 the player's own range (a changed feature may not leave their 10th to 90th percentile, the repo's
-`coach.hits.OWN_RANGE_PCT` rule), and the habit contour. A swing's latent place is z(w) = M^-1 B^T D^-1 (w - mu)
+`coach.hits.OWN_RANGE_PCT` rule, or, if the base already sits outside, go no further out than the base), and the
+habit contour. The own range is measured on each swing's own frames on the player's bones, the same ruler the
+ghost is reported on, and a test runs `measure.body` on a written ghost file to check that the rule holds there
+(within the solver's tolerance). On real data the habit contour is inert (P3: almost no held-out swing falls
+outside it), so there the own range is the only limit that works, and the habit share `make` prints is marked
+not calibrated. A swing's latent place is z(w) = M^-1 B^T D^-1 (w - mu)
 with M = I + B^T D^-1 B; its squared distance d2 = z^T G^-1 z, with G = I - M^-1, is compared with the 90%
 prediction region for a new swing when mu and the spread are estimated from n swings:
 
@@ -67,7 +74,9 @@ the base swing is itself outside, to no further out than the base).
 **Bones and the file.** Every frame is put onto the player's exact bone lengths (the median of each bone over
 their swings, `coach.own_swing.rescale`, from the hips outwards), and the solve is repeated so the targets still
 hold after that projection. Joints the model does not cover (face, fingers, racket) move with the joint they hang
-from. The output is the base swing's own frames with the ghost's points in them, in the swing file format.
+from. The output is the base swing's own frames with the ghost's points in them, in the swing file format. Each
+frame is marked `"generated": true` and keeps the base's frame number only as `baseClipFrame`; it carries no
+visibility, because no camera saw it.
 
 **Scoring** (`evaluate.py`). The spec's task: given ONLY a held-out swing's contact features (elbow angle, stance,
 hand against the front foot, hand speed, contact height, each measured on the swing's own fitted curve), rebuild
@@ -83,16 +92,16 @@ swings are split into 5 outer folds and each fold's rank is chosen on the other 
 
 Run from `services/`:
 
-    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 67 s here
-    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 67 s here
-    python -m ghostgen.validate --real                      # the pro clips, 163 s here
+    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 64 s here
+    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 63 s here
+    python -m ghostgen.validate --real                      # the pro clips, 150 s here
 
-Each line prints the check's id, its status, its label, the value and the bar. Row S1 prints every setting
-quoted in section 2 (window, 16 bumps, 16 points, 768 weights, rank cap, folds, gate level, minimums); row S0 the
-planted MOCK player. A PASS within 10% of its bar is printed MARGINAL: G6 on seed set 0 was. Exit codes: 1 if
-anything FAILs; `--real` and `--court` exit 3 when a verdict row is NOT RUN (no data, too few swings), so they
-never exit 0 after comparing nothing; 2 for a usage or file error. Both synthetic runs exit 1 (G2 and G7 FAIL);
-`--real` exits 1 (P1, P2 and P3 FAIL).
+Each line prints the check's id, its status, its label, the value and the bar. Row S1 prints every setting quoted in
+section 2 (window, 16 bumps, 16 points, 768 weights, rank cap, folds, gate level, minimums); row S0 the planted MOCK
+player. A PASS within 10% of its bar is printed MARGINAL. Exit codes: 1 if anything FAILs; `--real` and `--court` exit 3
+when a verdict row is NOT RUN (no data, too few swings), so they never exit 0 after comparing nothing; 2 for a usage or
+file error, which includes `--court` with a session that is missing or cannot be read. Both synthetic runs exit 1 (G2
+and G7 FAIL); `--real` exits 1 (P1, P2 and P3 FAIL).
 
 ### Simulation (MOCK; the planted settings are ASSUMED, row S0)
 
@@ -113,11 +122,11 @@ coordinate a frame, 240 frames a second thinned as `measure.build` thins a hit. 
 | G3r | the same in single training sets | REPORT | 3.3% to 18.7% | 5.3% to 17.3% | REPORT |
 | G4a | closed form against the full matrix (by construction) | <= 1e-8 | 2.89e-15 | 4.44e-15 | PASS |
 | G4b | Gauss-Newton against the closed form (by construction) | <= 1e-8 | 2.89e-15 | 4.44e-15 | PASS |
-| G5 | bones m; target miss cm; deg | 1e-6; 0.5; 0.5 | 1.5e-09; 0.009; 0.005 | 1.4e-09; 0.007; 0.006 | PASS |
-| G5r | hand-speed miss; ghosts the gate cut | REPORT | 0.0012 m/s; 21 of 36 | 0.0018 m/s; 18 of 36 | REPORT |
-| G6 | fit 200 swings; one ghost (p95) | 5 s; 50 ms | 1.52 s; 45.8 ms | 1.52 s; 24.1 ms | PASS (set 0 MARGINAL) |
+| G5 | bones m; target miss cm; deg | 1e-6; 0.5; 0.5 | 1.5e-09; 0.007; 0.005 | 1.4e-09; 0.007; 0.006 | PASS |
+| G5r | hand-speed miss; ghosts the gate cut | REPORT | 0.0012 m/s; 17 of 36 | 0.0018 m/s; 18 of 36 | REPORT |
+| G6 | fit 200 swings; one ghost (p95); one run each | 5 s; 50 ms | 1.78 s; 24.3 ms | 1.72 s; 29.3 ms | PASS |
 | G7 | thinning: largest change, worst of 40 swings | < 2% | 2.97% | 2.02% | **FAIL** |
-| G7r | the same with no pose noise | REPORT | 0.037% | 0.048% | REPORT |
+| G7r | the same with no pose noise (by construction) | REPORT | 0.037% | 0.048% | REPORT |
 | G8 | the repo's swing readers that read a ghost | all | 8 of 8 | 8 of 8 | PASS |
 
 How to read them:
@@ -128,20 +137,22 @@ How to read them:
   is fair: its noise term matches the noise the held-out fits really carry (G2o: 1.046 and 1.049, where 1 is
   exact). The bar was not changed.
 - **G7 FAILs, read strictly** (the largest change anywhere in the trajectory, the worst of 40 swings, with pose
-  noise): 2.97% on seed set 0, and 2.02% on seed set 1, a narrow miss. With no pose noise the change is 0.037%
-  (G7r): the uneven frames themselves cost almost nothing. The noise is the cause: where three frames in four are
-  dropped, the thinned fit carries about twice the noise.
+  noise): 2.97% on seed set 0, and 2.02% on seed set 1, a narrow miss. The worst change sits at an end of the
+  window: tau = +0.25 s on set 0 and -0.40 s on set 1. With no pose noise the change is 0.037% (G7r), but that is
+  true by construction: the MOCK curves lie inside the basis, so curves the basis cannot draw are not tested. With
+  noise, where three frames in four are dropped, the thinned fit carries about twice the noise.
 - **G3 passes pooled**, but single training sets of 60 swings stray from 3.3% to 18.7% (G3r).
-- **G6 is close to its bar for one ghost on seed set 0.** The 95th percentile of 36 ghosts was 45.8 ms
-  (MARGINAL) on set 0 and 24.1 ms on set 1, with the slowest at 77.3 ms and 26.2 ms (G6r). The machine is shared
-  with other builds, so the times are noisy, and a single ghost can take longer than 50 ms.
+- **G6's times come from one run of each seed set.** The 95th percentile of 36 ghosts was 24.3 ms on set 0 and
+  29.3 ms on set 1, with the slowest at 29.6 ms and 30.0 ms (G6r). The machine is shared with other builds, so the
+  times vary from run to run.
 - **G4a and G4b pass by construction**: both sides are the same formula, so they check the code, not the model.
   The printed rows say so.
 - Every simulation number is MOCK, including the model's outputs on MOCK swings.
 
 ### Real data: pro clips (REFERENCE data; this package's numbers are PREDICTED)
 
-The subset rule (`prodata.py`, committed in 1fb08ee before any pro swing was scored): proshape called the swing a
+The subset rule (`prodata.py`; its history, and what git can and cannot show of it, is in section 5, point 8):
+proshape called the swing a
 forehand with p_forehand at least 0.8 and did not flag it as not a real shot; it has a contact mark; every reason
 proshape gave is about who or which shot (the racket-hand vote, "shot played", "hit from in front of the short
 line"), never about tracking; the window from 0.40 s before contact to 0.25 s after has 12 or more real frames and
@@ -171,14 +182,20 @@ large (19.81 to 20.79 cm in P1). The comparisons are what count.
 | P1a | the same 0.2 s before contact, cm | REPORT | 20.99 / 20.19 / 20.33 | REPORT |
 | P1b | players where the model wins; p(averaged ghost below model) | REPORT | 0 of 18; 4.2e-19 | REPORT |
 | P1c | model / the live code path, same frames, cm | REPORT | 20.79 / 20.53 | REPORT |
-| P1d | rank chosen in fold; solves met (loosely met) | REPORT | rank 1 100%; 44.4% (53.6%) | REPORT |
-| E1 | edit / rigid arm shift / base as is, cm; p | REPORT | 27.44 / 29.02 / 27.77; 4.6e-40 | REPORT |
+| P1d | rank chosen in fold (1 is the floor); solves met (loosely) | REPORT | rank 1 100%; 44.4% (53.6%) | REPORT |
+| P1e | P1 on the solves that met their targets only, cm (256) | REPORT | 19.98 / 19.17 / 19.30; p = 1 | REPORT |
+| P1f | held-out likelihood: players where rank 0 beats rank 1 | REPORT | 17 of 18 | REPORT |
+| E1 | edit / rigid arm shift / base as is, cm | REPORT | 27.44 / 29.02 / 27.77 | REPORT |
+| E1 | p: edit below shift; edit below base; base below shift | REPORT | 4.6e-40; 3.4e-11; 5.7e-35 | REPORT |
 | P2 | other-player model / their mean swing, cm (705 swings) | < mean; p < 0.05 | 20.74 / 20.60; p = 0.9 | **FAIL** |
 | P2g | personal model's value: other-player minus own error | REPORT | +0.07 cm (p = 0.36) | REPORT |
 | P2r | held-out likelihood past the cap of 8 (no scoring) | REPORT | still rising at 24 | REPORT |
 | P3 | held-out own swings outside the 90% contour | 5% to 20% | 0.2% (0% to 4%) | **FAIL** |
 | P3r | mean squared distance: held out / training / contour | REPORT | 0.16 / 1.08 / 2.98 | REPORT |
 | R3 | within-player sd of the five features | REPORT | 29.6 deg, 26 deg, 0.221 m, 2.66 m/s, 0.243 m | REPORT |
+
+P1e is a subset picked after the solve, so it is a look and not a test. P1f was added after review; nothing is
+scored with rank 0, and P1 to P3 keep the pre-registered floor of rank 1.
 
 The measured value of a personal model on this data (P2g) is +0.07 cm, which is nothing. Section 5 says what the
 FAILs mean.
@@ -209,59 +226,68 @@ trials changes either way.
       python -m ghostgen.validate --court --train <saturday-session> --test <sunday-session> --json
 
   The JSON goes to `data/processed/frontier/ghostgen/validate_court.json`. Exit 0 means a PASS, 1 a FAIL, 3 NOT
-  RUN. The row is labelled PREDICTED (MOCK if either session is made up).
+  RUN, and 2 a session that is missing or cannot be read. The row is labelled PREDICTED (MOCK if either session is
+  made up).
 
 ## 5. Limits and assumptions, most serious first
 
-1. **The model does not beat the averaged ghost on real swings.** On the pro clips (REFERENCE data, PREDICTED
-   numbers), P1, P2 and P3 all FAIL. Within one player the model's rebuild error (20.79 cm) is worse than the
-   averaged ghost's (19.81 cm) and the mean swing's (20.25 cm), and in none of the 18 players is its mean error
-   below the averaged ghost's (P1b: 0 of 18). Across players it is no better than the other players' mean swing
-   (P2). A personal model is worth +0.07 cm over another player's
-   model, which is nothing (P2g, p = 0.36). The edit task is the one place the model wins: turning the previous
-   swing into this one, the model's edit (27.44 cm) beats a rigid shift of the arm (29.02 cm, p = 4.6e-40), but
-   barely beats leaving the base swing alone (27.77 cm). So nothing here supports using the generated ghost in place
-   of the averaged one. The court test (section 4) is the real question; this data says to expect a FAIL there
-   unless the player's own 240 fps swings carry far more structure than broadcast skeletons do.
-2. **Why it fails on this data is read from report lines, not tested.** Within a player the held-out likelihood
-   keeps rank 1 in every fold (P1d): with 768 weights and 15 to 50 swings, one way of moving together is all the
-   data supports. The contact features spread very widely within one player (R3: elbow 29.6 deg, stance 26 deg,
-   hand against the front foot 0.221 m, contact height 0.243 m), which looks more like tracking noise in small
-   broadcast players than like a player's real variation (not tested). The solve tries to meet these features
-   exactly, and fully meets them in only 44.4% of rebuilds (53.6% within 0.5 deg, 0.5 cm and 0.05 m/s; P1d). The
-   gate's contour is far too wide for new swings (P3: 0.2% outside): held-out swings sit at a mean squared
-   distance of 0.16 against the training swings' 1.08 (P3r), the sign of a fitted direction that has taken in
-   noise a new swing does not share.
-3. **The simulation is built the way the model assumes.** The MOCK swings are exactly linear-Gaussian in the
-   weights with a planted rank of 3 (S0), so G1 to G3 test the fitting code and the frames, not whether real swings
-   are shaped like a factor model (point 1 says they barely are, at these sizes). Every planted setting was chosen by
-   hand (ASSUMED): the knob sizes, and the 5 mm pose noise from the spec, which is likely optimistic for a phone
-   pose model (not measured here).
-4. **Two simulation bars FAIL.** G2 (rebuild error within 1.3 x the oracle's at 60 swings) FAILs at 1.466 on seed
-   set 0 and 1.471 on seed set 1: the mean swing and the loadings are estimated from 60 noisy swings; with 200
-   swings the ratio is 1.204 (G2n). G7 (thinning changes the trajectory by under 2% of its range) FAILs read
-   strictly (the largest change anywhere, worst swing, with pose noise): 2.97% on set 0 and 2.02% on set 1. With
-   no pose noise the change is 0.037% (G7r), so the uneven frames are not the problem; the noise is.
-5. **The gate's habit contour is not reliable with few swings.** On MOCK data the
-   pooled share outside is 11.7% (G3), but single training sets of 60 swings range from 3.3% to 18.7% (G3r). The
-   gate also cuts the change along the straight path to the last point inside, which is not exactly the nearest
-   point inside the contour. 21 of 36 MOCK ghosts were cut (G5r) for the hand-picked test changes.
-6. **The pro data's "player" is a tracker slot.** On a two-player match clip a slot follows whoever its tracker
-   holds. Swings flagged "tracking jumped between people" are left out, but a swap the flag missed would mix two
-   players into one unit. Heading is set per swing (hips along x at contact), because a broadcast skeleton has no
-   court. MediaPipe's world landmarks are metric only up to its own assumed body size, and no heights are known, so
-   lengths use measure.body's assumed 0.5 m torso.
-7. **The rank cap bound across players.** P2's rank stopped at the cap of 8 in all 28 held-out clips. A look past
-   the cap, added after P2 was first seen and not used for any score, finds the held-out likelihood still rising
-   at rank 24 (P2r). The cap was not raised for the verdict, so P2 is the cap-8 model's result.
-8. **The subset rule's history.** The rule first appeared in an unreviewed snapshot (commit ad41c28). Git cannot
-   show whether its author had seen scores. This build kept it unchanged and committed it, with the verdict
-   minimums and the in-fold rank rule, in commit 1fb08ee before running any score on the pro data.
-9. **Smaller points.** The shoulder turn can't be edited (its top of backswing often falls before the window).
-   The averaged ghost baseline in P1 is the mean fitted curve of the 8 nearest swings, with no radius cut; the live
-   code path itself is reported separately (P1c: 20.53 cm). The speed tolerance of 0.05 m/s in P1d was chosen by
-   hand. G6's times are wall-clock on a shared machine and vary from run to run; the one-ghost time sat within
-   10% of its bar on seed set 0.
+1. **The model does not beat the averaged ghost on real swings.** On the pro clips (REFERENCE data, PREDICTED numbers),
+   P1, P2 and P3 all FAIL. Within one player the model's rebuild error (20.79 cm) is worse than the averaged ghost's
+   (19.81 cm) and the mean swing's (20.25 cm), and in none of the 18 players is its mean error below the averaged
+   ghost's (P1b: 0 of 18). Across players it is no better than the other players' mean swing (P2). A personal model is
+   worth +0.07 cm over another player's model, which is nothing (P2g, p = 0.36). In the edit task (turning the previous
+   swing into this one) the model's edit (27.44 cm) is below leaving the base swing alone (27.77 cm, p = 3.4e-11); the
+   rigid shift of the arm (29.02 cm) is worse than doing nothing (p(base below shift) = 5.7e-35), so beating it (p =
+   4.6e-40) says little. So nothing here supports using the generated ghost in place of the averaged one. The court test
+   (section 4) is the real question; this data says to expect a FAIL there unless the player's own 240 fps swings carry
+   far more structure than broadcast skeletons do.
+2. **Why it fails on this data is read from report lines, not tested.** Within a player the held-out likelihood picks
+   rank 1 in every fold (P1d), but rank 1 is the floor of the search, so the data may support no shared direction at
+   all: on P1's folds, held-out likelihood prefers rank 0 for 17 of 18 players (P1f). Rank 1 stays the scored model, as
+   pre-registered. The solves that met their targets lose too (P1e: 19.98 cm against 19.17 cm for the averaged ghost and
+   19.30 cm for the mean swing, 256 swings), so failed solves do not explain P1. The contact features spread very widely
+   within one player (R3: elbow 29.6 deg, stance 26 deg, hand against the front foot 0.221 m, contact height 0.243 m).
+   That may be tracking noise in small broadcast players, but on this data hand_vs_front_foot_m is measured in the
+   pelvis-facing frame (hips along x at contact) with the front foot picked by z in that frame, so how the pelvis turns
+   at contact moves it too, and could explain its spread as well as tracking noise could (neither is tested). The solve
+   tries to meet these features exactly, and fully meets them in only 44.4% of rebuilds (53.6% within 0.5 deg, 0.5 cm
+   and 0.05 m/s; P1d). The gate's contour is far too wide for new swings (P3: 0.2% outside): held-out swings sit at a
+   mean squared distance of 0.16 against the training swings' 1.08 (P3r), the sign of a fitted direction that has taken
+   in noise a new swing does not share.
+3. **The simulation is built the way the model assumes.** The MOCK swings are exactly linear-Gaussian in the weights
+   with a planted rank of 3 (S0), so G1 to G3 test the fitting code and the frames, not whether real swings are shaped
+   like a factor model (point 1 says they barely are, at these sizes). Every planted setting was chosen by hand
+   (ASSUMED): the knob sizes, and the 5 mm pose noise from the spec, which is likely optimistic for a phone pose model
+   (not measured here).
+4. **Two simulation bars FAIL.** G2 (rebuild error within 1.3 x the oracle's at 60 swings) FAILs at 1.466 on seed set 0
+   and 1.471 on seed set 1: the mean swing and the loadings are estimated from 60 noisy swings; with 200 swings the
+   ratio is 1.204 (G2n). G7 (thinning changes the trajectory by under 2% of its range) FAILs read strictly (the largest
+   change anywhere, worst swing, with pose noise): 2.97% on set 0 and 2.02% on set 1, the worst at an end of the window.
+   With no pose noise the change is 0.037% (G7r), but only by construction: the MOCK curves lie inside the basis, and
+   curves the basis cannot draw are not tested.
+5. **The gate's habit contour is not reliable with few swings.** On MOCK data the pooled share outside is 11.7% (G3),
+   but single training sets of 60 swings range from 3.3% to 18.7% (G3r). The gate also cuts the change along the
+   straight path to the last point inside, which is not exactly the nearest point inside the contour. 17 of 36 MOCK
+   ghosts were cut (G5r, set 0) for the hand-picked test changes. On real data the contour is inert: almost no held-out
+   swing falls outside it (P3, P3r), so the own-range rule is the only limit that works there, and the habit share
+   `make` prints is marked not calibrated.
+6. **The pro data's "player" is a tracker slot.** On a two-player match clip a slot follows whoever its tracker holds.
+   Swings flagged "tracking jumped between people" are left out, but a swap the flag missed would mix two players into
+   one unit. Heading is set per swing (hips along x at contact), because a broadcast skeleton has no court. MediaPipe's
+   world landmarks are metric only up to its own assumed body size, and no heights are known, so lengths use
+   measure.body's assumed 0.5 m torso.
+7. **The rank cap bound across players.** P2's rank stopped at the cap of 8 in all 28 held-out clips. A look past the
+   cap, added after P2 was first seen and not used for any score, finds the held-out likelihood still rising at rank 24
+   (P2r). The cap was not raised for the verdict, so P2 is the cap-8 model's result.
+8. **The subset rule's history.** What git can show: the rule first appeared in an unreviewed snapshot (commit ad41c28)
+   and is unchanged since; that snapshot already held the scoring code, so git cannot show whether anyone had run a
+   score on the pro data by then; the verdict minimums were added after it, in commit 1fb08ee. What the builder states,
+   which git cannot check: this build read the rule against swing counts only, kept it unchanged, and added the minimums
+   and the in-fold rank rule before running any score on the pro data.
+9. **Smaller points.** The shoulder turn can't be edited (its top of backswing often falls before the window). The
+   averaged ghost baseline in P1 is the mean fitted curve of the 8 nearest swings, with no radius cut; the live code
+   path itself is reported separately (P1c: 20.53 cm). The speed tolerance of 0.05 m/s in P1d was chosen by hand. G6's
+   times are wall-clock on a shared machine, from one run of each seed set, and vary from run to run.
 
 **Not built.** No web view, and nothing in the coach, the trials or the measuring code reads this package (by
 design). No court session of the player has been scored. No noise-aware (soft) conditioning on the contact

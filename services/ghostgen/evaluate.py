@@ -158,6 +158,15 @@ def loo(items: list[Item], basis: Basis, hand: str = "R", height_m: float | None
     return out
 
 
+def rank_floor(items: list[Item], outer: np.ndarray) -> tuple[float, float]:
+    """Held-out log density per swing at rank 0 (no shared direction) and at rank 1 (the floor of the rank search),
+    each fold's swings scored under a model fitted on the other folds: the same outer folds as `loo`."""
+    x = np.stack([it.w for it in items])
+    ll = [sum(float(fa.fit(x[outer != f], q).loglik(x[outer == f]).sum()) for f in np.unique(outer)) / len(x)
+          for q in (0, 1)]
+    return ll[0], ll[1]
+
+
 def _edit_task(out: dict[str, np.ndarray], i: int, it: Item, base: Item, model: fa.Factor, rig: ft.Rig, basis: Basis,
                phi: np.ndarray, hand: str, height_m: float | None, scale_cm: float) -> None:
     """Turn the swing before into this one, knowing only this one's contact features: the model's edit, a rigid

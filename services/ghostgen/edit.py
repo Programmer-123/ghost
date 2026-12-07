@@ -21,7 +21,9 @@ targets.
 
 The gate, in two parts, both of which shrink the change instead of refusing it, and say so:
 
-    own range    a changed feature may not leave the player's own 10th to 90th percentile (coach.hits)
+    own range    a changed feature may not leave the player's own 10th to 90th percentile (coach.hits), measured
+                 on the ruler the ghost is reported on (own frames on the player's bones), or if the base is
+                 already outside, may go no further out
     habit        the result's latent distance (factor.py) may not pass the 90% contour; if it would, the
                  change is cut back to the last point on the way that is still inside
 """
@@ -130,7 +132,8 @@ def solve(model: Factor, rig: ft.Rig, names: tuple[str, ...], targets: np.ndarra
 # ---- the gate ---------------------------------------------------------------------------------------------
 
 def habit_share(model: Factor, d2: float) -> float | None:
-    """The share of the player's NEW swings expected to sit nearer the middle of their habit than this."""
+    """The share of the player's NEW swings the F distribution expects to sit nearer the middle of their habit
+    than this. NOT CALIBRATED: on real swings far fewer new swings fall outside the contour than it says (P3)."""
     q, n = model.q, model.n
     if q == 0 or n - q < 1:
         return None
@@ -161,11 +164,12 @@ def habit_step(model: Factor, w0: np.ndarray, w1: np.ndarray, limit: float) -> t
 
 def own_range_room(value: float, change: float, own: tuple[float, float] | None) -> tuple[float, str | None]:
     """(the change the own-range rule allows, why it was cut or None). value: the feature on the base swing's own
-    fitted curve, the ruler the own range was measured with."""
+    frames on the player's bones, the ruler the own range was measured with and the ghost is reported on. The
+    result stays inside the range, or no further out than the base."""
     if own is None or change == 0.0:
         return change, None
     lo, hi = own
-    here = f"this swing reads {value:.4g} on the ruler the range was measured with"
+    here = f"the base swing reads {value:.4g} on its own frames on the player's bones"
     if change > 0:
         room = max(hi - value, 0.0)
         if change > room + 1e-12:
@@ -203,13 +207,12 @@ def make_ghost(gm: Any, base: body.Prepared, swing: dict[str, Any], changes: dic
     rig = ft.Rig(gm.basis, base.tau, gm.torso_m, gm.hand, gm.height_m, base.P, base.w, gm.bones)
     try:  # the base the ghost is compared with is the base swing on the player's own bone lengths
         P0, f0, _ = _look(rig, base.w, names)
-        canon = ft.measure(ft.canonical(gm.basis, base.torso_m, gm.hand, gm.height_m), base.w, names)
     except ft.FeatureError as exc:
         raise EditError(f"the base swing {base.id} can't be measured at contact: {exc}") from exc
     asked = np.array([float(changes[n]) for n in names])
     allowed, notes = asked.copy(), []
-    for i, n in enumerate(names):
-        allowed[i], why = own_range_room(float(canon[i]), float(asked[i]), gm.own_range.get(n))
+    for i, n in enumerate(names):  # the own range is on this same ruler (model.own_features)
+        allowed[i], why = own_range_room(float(f0[i]), float(asked[i]), gm.own_range.get(n))
         if why:
             notes.append(f"{n}: asked {asked[i]:+.4g}, allowed {allowed[i]:+.4g} ({why})")
     limit = gm.contour
@@ -242,7 +245,8 @@ def make_ghost(gm: Any, base: body.Prepared, swing: dict[str, Any], changes: dic
     every = ft.quick(P0, ft.context(P0, rig.tau, gm.hand, gm.height_m), gm.hand, ft.BODY_FEATURES)
     gate = {"own_range": {n: gm.own_range.get(n) for n in names}, "habit_d2_base": d2_base, "habit_d2": d2,
             "habit_contour": limit, "habit_level": gm.gate_level, "habit_share_base": habit_share(model, d2_base),
-            "habit_share": habit_share(model, d2), "inside": bool(d2 <= limit * (1 + 1e-6)),
+            "habit_share": habit_share(model, d2), "habit_share_calibrated": False,
+            "inside": bool(d2 <= limit * (1 + 1e-6)),
             "further_out_than_base": bool(d2 > limit * (1 + 1e-6) and d2 > d2_base * 1.001),
             "cut": bool(share < 1.0 or not np.allclose(allowed, asked)), "notes": notes}
     out["metadata"].update({
@@ -256,7 +260,8 @@ def make_ghost(gm: Any, base: body.Prepared, swing: dict[str, Any], changes: dic
 
 def _swing_file(swing: dict[str, Any], base: body.Prepared, P: np.ndarray, gm: Any) -> dict[str, Any]:
     """The base swing's file, cut to the window, with the ghost's points in it (physics.skeleton.from_array's
-    rules: a missing point is [0, 0, 0], a racket point is written only where the base frame has one)."""
+    rules: a missing point is [0, 0, 0], a racket point is written only where the base frame has one). Every frame
+    is marked "generated"; the base frame's visibility is not copied, because no camera saw the ghost."""
     frames = []
     for row, i in enumerate(base.index):
         old = swing["frames"][int(i)]
@@ -264,9 +269,11 @@ def _swing_file(swing: dict[str, Any], base: body.Prepared, P: np.ndarray, gm: A
         for k, key in ((RACKET_TIP, "racketTip"), (RACKET_THROAT, "racketThroat")):
             if old.get(key) is not None:
                 new[key] = P[row, k].tolist()
-        for key in ("clipFrame", "visibility"):
-            if key in old:
-                new[key] = copy.copy(old[key])
+        # a generated frame was never seen: no visibility and no clip frame of its own. "baseClipFrame" says
+        # which recorded frame of the base swing it was moved from.
+        new["generated"] = True
+        if "clipFrame" in old:
+            new["baseClipFrame"] = copy.copy(old["clipFrame"])
         frames.append(new)
     meta = copy.deepcopy(swing.get("metadata") or {})
     meta.update({"label": MOCK if gm.mock else PREDICTED, "report_only": True, "source": SOURCE,

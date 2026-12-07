@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ft.FEATURES:
         if name in model.own_range:
             lo, hi = model.own_range[name]
-            print(f"  own range {name}: {lo:.4g} to {hi:.4g} ({lab}, measured on each swing's fitted curve)")
+            print(f"  own range {name}: {lo:.4g} to {hi:.4g} ({lab}, each swing's own frames on the player's bones)")
     print(f"written: {path}")
     return 0
 

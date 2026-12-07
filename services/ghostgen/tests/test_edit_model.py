@@ -74,6 +74,38 @@ def test_own_range_rule_cuts_a_change_and_says_so(gm, preps, swings):
     assert edit.own_range_room(1.0, 0.5, None) == (0.5, None)
 
 
+def test_own_range_holds_by_measure_body_on_the_written_ghost_file(gm, preps, swings, tmp_path):
+    """The own range is measured on the ruler the ghost is reported on: measure.body, run on the file as written,
+    reads each changed feature inside the printed range, or no further out than the base swing."""
+    from ghostgen import io
+    from physics.skeleton import to_array
+
+    pushes = ({"hand_vs_front_foot_m": 0.30}, {"elbow_deg": 30.0}, {"contact_height_m": -0.25},
+              {"stance_deg": -30.0}, {"hand_speed_mps": 3.0}, {"hand_z_m": 0.25, "hand_y_m": 0.2})
+    changes = pushes + checks.CHANGES
+    tol = {"m": 0.005, "deg": 0.5, "m/s": 0.05}
+    checked = cut = 0
+    for i, change in enumerate(changes):
+        gh = edit.make_ghost(gm, preps[i], swings[i], change)
+        path = io.write_json(tmp_path / "s" / "swings" / f"{gh.swing['id']}.json", gh.swing)
+        back = io.read_json(path)
+        P = body.hip_centred(to_array(back))
+        tau = np.array([f["t"] for f in back["frames"]]) - back["metadata"]["t_hit_s"]
+        nums = ft.repo_numbers(P, tau, gm.hand, gm.height_m)
+        hand = ft.hand_at_contact(P, tau, gm.hand)
+        cut += int(gh.gate["cut"])
+        for n in change:
+            if gh.allowed[n] == 0.0:
+                continue
+            lo, hi = gm.own_range[n]
+            got = float(nums[n] if n in nums else hand[ft.AXIS[n]])
+            out_got = max(lo - got, got - hi, 0.0)
+            out_base = max(lo - gh.base[n], gh.base[n] - hi, 0.0)
+            assert out_got <= out_base + tol[ft.UNIT[n]], (i, n, got, (lo, hi), gh.base[n])
+            checked += 1
+    assert checked >= 8 and cut >= 3
+
+
 def test_habit_gate_returns_a_point_inside_or_no_further_out_than_the_base(gm, preps, swings):
     tight = GhostModel.from_dict(gm.to_dict())
     tight.own_range = {}

@@ -63,6 +63,7 @@ def test_g3_gate_rate_on_held_out_swings(planted, preps):
 
 
 def test_g7_uneven_frames_alone_barely_change_the_trajectory(planted):
+    # true by construction: the MOCK curves lie inside the basis; curves the basis cannot draw are not tested
     worst, _, _ = checks._thinned_change(planted, 8, 0.0)
     assert max(worst) < 0.02
 

@@ -13,8 +13,9 @@ of its bar says MARGINAL. Seed set 0 is the first run's seeds; --seed-set 1 and 
 fresh seeds, to show which results hold.
 
 Exit codes: 1 when any check FAILs. Otherwise --real and --court exit 3 when any verdict row is NOT RUN (no pro
-data, too few usable swings, no session yet), because nothing was decided: they never exit 0 after comparing
-nothing. 2 for a usage or file error. Else 0. Everything this prints is report only: nothing in the coach, the
+data, too few usable swings, too few court swings), because nothing was decided: they never exit 0 after
+comparing nothing. 2 for a usage or file error, which includes --court with a session that is missing or
+cannot be read. Else 0. Everything this prints is report only: nothing in the coach, the
 trial runner or the measuring code reads it.
 """
 
