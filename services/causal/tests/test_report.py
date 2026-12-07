@@ -9,7 +9,9 @@ import pytest
 from causal import report
 
 
-def test_synthetic_report_prints_six_labelled_tables(capsys, tmp_path):
+def test_synthetic_report_prints_six_labelled_tables(capsys, tmp_path, monkeypatch):
+    from causal import analysis
+    monkeypatch.setattr(analysis.rules, "rules_shifts", lambda *a, **k: None)  # RULES is tested in test_analysis
     out_path = tmp_path / "r.json"
     assert report.main(["--synthetic", "--deals", "19", "--json", str(out_path)]) == 0
     text = capsys.readouterr().out

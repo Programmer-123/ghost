@@ -68,3 +68,28 @@ def test_nothing_outside_the_package_imports_it_and_it_imports_no_forbidden_modu
             continue
         text = path.read_text(errors="ignore")
         assert "from causal" not in text and "import causal" not in text, path
+
+
+def _session(folder: Path, name: str, seed: int) -> None:
+    """A made-up session written as a hit table in tmp_path (the rows of model.synthetic.session)."""
+    from measure.build import write_table
+    from model import synthetic
+
+    (folder / name).mkdir(parents=True)
+    write_table(synthetic.session(seed=seed, per_block=8).rows, folder / name / "hits.parquet")
+
+
+def test_real_verdict_path_and_too_few_blocks(tmp_path, monkeypatch):
+    from causal import analysis
+    monkeypatch.setattr(analysis.rules, "rules_shifts", lambda *a, **k: None)  # RULES is not under test here
+    _session(tmp_path, "2026-01-01-data1-causaltest", 0)
+    checks, code, rep = v.real_checks(sessions_dir=tmp_path, deals=9, draws=50)
+    assert code == 3 and checks[0].result == "NOT RUN" and rep is not None
+    assert "8 blocks" in checks[0].value and " of " in checks[0].value
+    assert "p " not in checks[0].value and "not a result" in checks[0].details["message"]
+    assert "not_a_result" in checks[0].details
+    _session(tmp_path, "2026-01-02-data2-causaltest", 1)
+    checks, code, rep = v.real_checks(sessions_dir=tmp_path, deals=9, draws=50)
+    assert checks[0].result in ("PASS", "FAIL") and code == {"PASS": 0, "FAIL": 1}[checks[0].result]
+    assert rep["across_sessions"]["pre_registered"]["instances"] == 16
+    assert "16 blocks" in checks[1].value

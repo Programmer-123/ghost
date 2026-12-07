@@ -506,8 +506,8 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
 
 # ---- --real: the pre-registered court test ------------------------------------------------------------------------
 
-def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = None,
-                deals: int = an.DEALS) -> tuple[list[Check], int, dict[str, Any] | None]:
+def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = None, deals: int = an.DEALS,
+                draws: int = an.DRAWS) -> tuple[list[Check], int, dict[str, Any] | None]:
     """(checks, exit code, the report or None). Exit 0 PASS, 1 FAIL, 3 NOT RUN."""
     what = f"court test: slope of measured on predicted block shift in {PRIMARY_OUTCOME}, pooled"
     bar = "> 0, p < 0.05"
@@ -524,7 +524,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
             t = cio.load_session(name, sessions_dir)
             counts[name] = cio.usable_counts(t)
             tables.append(t)
-        rep = crep.build(tables, deals=deals)
+        rep = crep.build(tables, deals=deals, draws=draws)
     except CausalError as exc:
         said = "; ".join(f"{k}: {u} of {m} hits usable" for k, (u, m) in counts.items()) or "no table read"
         msg = f"NOT RUN: the court test could not run ({said}): {exc}. Nothing was compared, so nothing passed."
