@@ -13,6 +13,7 @@ Nothing here opens data/processed/trials/, .env or .env.local.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -113,11 +114,24 @@ def check_session(table: Any, role: str) -> None:
                         "Run discovery on the day before it")
 
 
+def _number(value: Any) -> float | None:
+    """A finite float, or None (bools and text are not numbers here)."""
+    if value is None or isinstance(value, (bool, str, bytes)):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def read_swing(path: Path, t_contact_s: Any, hand: str) -> dict[str, Any] | None:
     """One swing file as the arrays an instrument reads, or None when the file is missing or unusable.
 
     times are seconds from the moment of contact (the file's own clock is the clip's, which would let an
-    instrument tell early hits from late ones)."""
+    instrument tell early hits from late ones). The moment is the file's metadata.t_hit_s when it has one
+    (t_contact_s less the sound's travel, written by measure.hit_files), else the time of its contactFrame
+    (a file whose contact came from an index), else t_contact_s less the file's sound_travel_s."""
     import numpy as np
     from measure.timing import moment_of_contact
     from physics.skeleton import to_array
@@ -127,30 +141,42 @@ def read_swing(path: Path, t_contact_s: Any, hand: str) -> dict[str, Any] | None
         frames = swing["frames"]
         joints = to_array(swing)[:, :33, :]
         times = np.array([float(f["t"]) for f in frames], dtype=float)
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return None
     if len(times) < 3 or not np.isfinite(times).all():
         return None
-    hit = moment_of_contact(t_contact_s, swing)
+    meta = swing.get("metadata") if isinstance(swing.get("metadata"), dict) else {}
     contact = swing.get("contactFrame")
-    if hit is None and isinstance(contact, int) and 0 <= contact < len(times):
+    contact_ok = isinstance(contact, int) and not isinstance(contact, bool) and 0 <= contact < len(times)
+    hit = _number(meta.get("t_hit_s"))
+    if hit is None and contact_ok:
         hit = float(times[contact])
+    if hit is None and _number(meta.get("sound_travel_s")) is not None:
+        hit = moment_of_contact(t_contact_s, swing)
     if hit is None:
         return None
-    if not (isinstance(contact, int) and 0 <= contact < len(times)):
+    if not contact_ok:
         contact = int(np.argmin(np.abs(times - hit)))
-    side = str((swing.get("metadata") or {}).get("hand") or hand).lower()
+    side = str(meta.get("hand") or hand).lower()
     return {"times": times - hit, "joints": joints, "contact": int(contact),
-            "hand": "left" if side.startswith("l") else "right", "_hit_s": float(hit)}
+            "hand": "left" if side.startswith("l") else "right"}
 
 
-def watch_windows(table: Any, rows: list[dict[str, Any]], hit_times: list[float | None],
-                  sessions_dir: Path, half_window_s: float) -> tuple[list[dict[str, Any] | None], str]:
+def sound_delay_s(sync: dict[str, Any]) -> float:
+    """The racket sound's travel time the watch clock was fitted with: the sync file's sound_delay_ms in
+    seconds, 0 when it has none. The same rule as measure.watch.sound_delay_s."""
+    v = _number(sync.get("sound_delay_ms"))
+    return 0.0 if v is None else v / 1000.0
+
+
+def watch_windows(table: Any, rows: list[dict[str, Any]], sessions_dir: Path,
+                  half_window_s: float) -> tuple[list[dict[str, Any] | None], str]:
     """The watch samples around each hit, on a clock that is 0 at the moment of contact, or None per hit.
 
     Uses the session's sync files (data/processed/sessions/<session>/sync/*.json), the measuring code's own
-    clock line (measure.watch.clock_fit_from_sync) and the repo's watch reader. A hit whose window touches a
-    recording gap gets None."""
+    clock line (measure.watch.clock_fit_from_sync) and the repo's watch reader. The watch is read at the
+    hit table's t_contact_s less the sync file's sound delay, exactly as measure.watch.watch_numbers reads it.
+    A hit whose window touches a recording gap gets None."""
     import numpy as np
     from measure.watch import clock_fit_from_sync
     from wrist.load import load_recording
@@ -168,16 +194,17 @@ def watch_windows(table: Any, rows: list[dict[str, Any]], hit_times: list[float 
     if not syncs:
         return out, "no watch windows: this session has no sync files on this machine"
     recordings: dict[str, Any] = {}
-    for i, (row, hit) in enumerate(zip(rows, hit_times)):
+    for i, row in enumerate(rows):
         sync = syncs.get(Path(str(row.get("clip"))).name.lower())
         source = ((sync or {}).get("source") or {}).get("watch")
-        if sync is None or not source or hit is None:
+        heard = _number(row.get("t_contact_s"))
+        if sync is None or not source or heard is None:
             continue
         try:
             if source not in recordings:
                 recordings[source] = load_recording(source)
             rec = recordings[source]
-            centre = float(clock_fit_from_sync(sync).to_watch(hit))
+            centre = float(clock_fit_from_sync(sync).to_watch(heard - sound_delay_s(sync)))
         except (OSError, ValueError, TypeError, KeyError):
             recordings.setdefault(source, None)
             continue
@@ -199,7 +226,8 @@ def sound_snippets(table: Any, rows: list[dict[str, Any]], raw_dir: Path, before
 
     Cut in memory from the clip's own sound (acoustic.audio.load_audio) at the hit table's t_contact_s, which
     is when the racket's sound is heard on the clip. One clip is read at a time and dropped again; nothing is
-    copied or saved. When the clips are not on this machine every hit gets None and the note says so once."""
+    copied or saved. A hit whose clip is missing, or that load_audio refuses, gets None; the note counts the
+    clips read, refused (with load_audio's reason) and missing, separately."""
     import numpy as np
     from acoustic.audio import load_audio
 
@@ -209,12 +237,17 @@ def sound_snippets(table: Any, rows: list[dict[str, Any]], raw_dir: Path, before
     for i, row in enumerate(rows):
         if row.get("clip"):
             by_clip.setdefault(str(row["clip"]), []).append(i)
-    missing = 0
+    missing: list[str] = []
+    refused: list[str] = []
     for clip, members in by_clip.items():
+        path = folder / Path(clip).name
+        if not path.is_file():
+            missing.append(Path(clip).name)
+            continue
         try:
-            audio = load_audio(folder / Path(clip).name)
-        except (OSError, ValueError, RuntimeError):
-            missing += 1
+            audio = load_audio(path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            refused.append(f"{Path(clip).name}: {type(exc).__name__}: {str(exc)[:160]}")
             continue
         rate = float(audio.rate)
         lead, length = int(round(before_s * rate)), int(round((before_s + after_s) * rate))
@@ -229,9 +262,12 @@ def sound_snippets(table: Any, rows: list[dict[str, Any]], raw_dir: Path, before
                       "hit_index": lead}
         del audio
     found = sum(s is not None for s in out)
-    if not found:
-        return out, f"no sound: the clips are not on this machine (looked in {folder}); sound is None for every hit"
-    return out, f"sound for {found} of {len(rows)} hits ({missing} of {len(by_clip)} clips could not be read)"
+    clips = len(by_clip)
+    note = (f"sound for {found} of {len(rows)} hits; clips: {clips - len(missing) - len(refused)} of {clips} read, "
+            f"{len(refused)} refused by load_audio, {len(missing)} not on this machine (looked in {folder})")
+    if refused:
+        note += "; refused: " + "; ".join(refused[:3]) + ("; ..." if len(refused) > 3 else "")
+    return out, note
 
 
 def day_from_table(table: Any, sessions_dir: Path | None = None, raw_dir: Path | None = None,
@@ -261,8 +297,7 @@ def day_from_table(table: Any, sessions_dir: Path | None = None, raw_dir: Path |
     if len(rows) < 30:
         raise DataError(f"{table.session} has only {len(rows)} usable hits (clean drives with all nine features "
                         f"and a swing file under {base / table.session / 'swings'}): the gate needs at least 30")
-    hits = [s.pop("_hit_s") for s in swings]
-    watch, note = watch_windows(table, rows, hits, base, WATCH_HALF_WINDOW_S)
+    watch, note = watch_windows(table, rows, base, WATCH_HALF_WINDOW_S)
     notes.append(note)
     if with_sound:
         sound, note = sound_snippets(table, rows, raw, SOUND_BEFORE_S, SOUND_AFTER_S)
