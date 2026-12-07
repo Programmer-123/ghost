@@ -35,7 +35,7 @@ from discovery import io as dio
 from discovery import proposers, simulate, stats, study
 from discovery.day import Outcomes
 from discovery.errors import DiscoveryError, NotLoggedError, RegistryError, TamperError
-from discovery.gate import Gate, GateParams, confirm
+from discovery.gate import COURT_MIN_HITS, Gate, GateParams, confirm
 from discovery.registry import Registry, Ticket, canonical, head_path, record_hash, verify_file
 from discovery.sandbox import Limits, SandboxRunner, run_instrument
 from discovery.tools import EXAMPLE, DiscoveryTools
@@ -43,7 +43,6 @@ from discovery.tools import EXAMPLE, DiscoveryTools
 PASS, FAIL, REPORT, NOT_RUN = "PASS", "FAIL", "REPORT", "NOT RUN"
 WIDTH = 120
 SEED_SET_STEP = 1_000_000
-COURT_MIN_HITS = 100    # usable hits a day for a court verdict; fixed here before any court session exists
 SIG = "def instrument(swing, watch, sound=None):\n"
 HOSTILE = {
     "opening a file": SIG + '    return float(len(open("/etc/hostname").read()))\n',
@@ -130,13 +129,16 @@ def check_studies(folder: Path, n: int = 300, seed0: int = 10_000) -> list[Check
     worthless = sum(r.count(truth="null", status="screened_in") for r in results)
     copies = sum(r.count(truth="derived", admitted=True) for r in results)
     cfg = simulate.SimConfig()
+    lag_rel = simulate.LAG_SD_DEG ** 2 / (simulate.LAG_SD_DEG ** 2 + simulate.LAG_READ_SD_DEG ** 2)
     mix = f"{n} made-up two-day studies of {len(proposers.MIX)} scripted proposals (7 from the tools-only adversary)"
     return [
-        Check("D1", f"share of {mix} with ANY worthless instrument admitted after stage 2", _pct(false, n),
+        Check("D1", f"share of {mix} with ANY worthless instrument admitted after stage 2 (Holm on a day stage 1 "
+              "never saw bounds this at 5% in theory; the check tests that the code keeps to it)", _pct(false, n),
               "at most 5%", _judge(false / n <= 0.05), false / n, marginal=_near_max(false / n, 0.05)),
         Check("D2", f"the truly related swing instrument (wrist lag) admitted after stage 2, {cfg.per_block * 10} "
-              f"clean hits a day; planted partial R2 {cfg.effect_r2:.2f} given the nine features (ASSUMED, see P1 "
-              "and P2 for other sizes)", _pct(swing, n), "at least 70%", _judge(swing / n >= 0.70), swing / n,
+              f"clean hits a day; planted partial R2 {cfg.effect_r2:.2f} given the nine features, read with "
+              f"reliability {lag_rel:.2f} (both ASSUMED; P1 and P2 show other sizes)", _pct(swing, n),
+              "at least 70%", _judge(swing / n >= 0.70), swing / n,
               marginal=_near_min(swing / n, 0.70)),
         Check("E2", f"extra: the truly related SOUND instrument (hit brightness, partial R2 {cfg.effect_r2:.2f}, "
               "ASSUMED) admitted after stage 2 in the same studies", _pct(sound, n), "at least 70%",

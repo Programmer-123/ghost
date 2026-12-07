@@ -54,3 +54,17 @@ def test_the_commands_refuse_what_they_cannot_do(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         run.main(["--mock", "--budget", "0"])
     assert confirm.main(["--mock", "--out", str(tmp_path / "nothing")]) == 1
+
+
+def test_confirm_prints_a_verdict_only_above_the_minimum_of_hits(tmp_path: Path, capsys) -> None:
+    from discovery import study
+
+    out = tmp_path / "study"
+    assert run.main(["--mock", "--budget", "2", "--out", str(out)]) == 0
+    assert confirm.main(["--mock", "--out", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "admitted:" in text and "report only" in text and "NOT RUN" not in text
+    study.run_study(41, tmp_path / "small", config=simulate.SimConfig(per_block=6))
+    records = verify_file(tmp_path / "small" / "study-41.jsonl")
+    short = confirm.too_few_hits(tmp_path / "small" / "study-41.jsonl", records[-1])
+    assert "discovery day 60 of 60 usable hits" in short

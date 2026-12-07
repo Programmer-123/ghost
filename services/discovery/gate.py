@@ -26,12 +26,13 @@ import numpy as np
 
 from discovery import stats
 from discovery.day import Day, Outcomes
-from discovery.errors import DataError, RegistryError
+from discovery.errors import DataError, DiscoveryError, RegistryError
 from discovery.registry import Registry, Ticket
 from discovery.sandbox import RunResult
 
 STATUSES = ("screened_in", "screened_out", "refused_duplicate", "failed")
 MIN_ROWS = 30
+COURT_MIN_HITS = 100    # usable hits a day for a court verdict; fixed before any court session exists
 
 
 class Runner(Protocol):
@@ -208,7 +209,7 @@ class Gate:
                         f"proposal {earlier[k][0]} ({earlier[k][1]})"}
         try:
             rows, design = self._test.design(proposal["outcome"])
-        except DataError as exc:
+        except DiscoveryError as exc:
             return {**out, "reason": str(exc)}
         done, rejected = self._stream()
         t = done + 1
@@ -272,7 +273,7 @@ def confirm(registry: Registry, day: Day, outcomes: Outcomes, runner: Runner, dr
                         _, drift = test.design(s["outcome"], trend=True)
                         row["p_value_drift_removed"] = stats.shuffle_p(
                             drift, z, params.shuffles, _rng(params.seed, 4, s["code_hash"]), side=direction).p
-            except DataError as exc:
+            except DiscoveryError as exc:
                 row["reason"] = str(exc)
         results.append(row)
     admitted, bars = stats.holm([r["p_value"] for r in results], params.alpha_confirm)

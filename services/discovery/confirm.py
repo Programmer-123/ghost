@@ -22,7 +22,7 @@ from typing import Any
 
 from discovery import io as dio
 from discovery.errors import DiscoveryError
-from discovery.gate import close_without_survivors, confirm
+from discovery.gate import COURT_MIN_HITS, close_without_survivors, confirm
 from discovery.registry import Registry
 from discovery.sandbox import SandboxRunner
 
@@ -74,6 +74,21 @@ def run_confirm(out: Path, session: str | None, mock: bool, expect: str | None, 
     return confirm(registry, day, outcomes, SandboxRunner(), drift_check=True, at=_now())
 
 
+def too_few_hits(registry_path: Path, payload: dict[str, Any]) -> str:
+    """Empty when both days had at least COURT_MIN_HITS usable hits, else the counts ("N of M") that fell short."""
+    records = Registry.open(registry_path, durable=False).records
+    tested = [r for r in records if r["kind"] == "evaluation" and r.get("tested")]
+    day1 = max((int(r.get("n_rows", 0)) for r in tested), default=0)
+    hits1 = max((int(r.get("n_hits", 0)) for r in records if r["kind"] == "evaluation"), default=0)
+    rows2 = [int(r["n_rows"]) for r in payload.get("results", []) if r.get("n_rows") is not None]
+    short = []
+    if day1 < COURT_MIN_HITS:
+        short.append(f"discovery day {day1} of {hits1} usable hits")
+    if rows2 and min(rows2) < COURT_MIN_HITS:
+        short.append(f"confirmation day {min(rows2)} of {payload.get('n_hits', '?')} usable hits")
+    return "; ".join(short)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--session", help="the confirmation day, for example 2026-12-06-data2")
@@ -92,6 +107,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Stage 2 on {payload['session']} [{label}, report only]: Holm at {payload['alpha']}")
     if payload.get("note"):
         print("  " + payload["note"])
+    short = too_few_hits(out / "registry.jsonl", payload)
+    if short:
+        print(f"  NOT RUN as a verdict: {short}; the pre-registered minimum is {COURT_MIN_HITS} usable hits a "
+              "day. The record is in the registry, but no p value is shown and nothing counts as admitted.")
+        print(f"report: {out / 'registry.jsonl'} (confirmation record)")
+        return 3
     for row in payload["results"]:
         verdict = "ADMITTED" if row["admitted"] else "not admitted"
         detail = row["reason"] or f"p {row['p_value']:.3g} against a bar of {row['holm_bar']:.3g}"
