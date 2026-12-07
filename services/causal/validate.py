@@ -305,11 +305,12 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
 # ---- C4: weak instructions ------------------------------------------------------------------------------------
 
 def run_c4(plan: Plan) -> list[Check]:
-    leaks, runs, instances = [], 0, 0
+    leaks, runs, instances, expected = [], 0, 0, 0.0
+    cut = float(np.sqrt(an.MIN_F))
     for i, seed in enumerate(_seeds(plan, 40_000, plan.c4_runs)):
         size = plan.c4_sizes[i % len(plan.c4_sizes)]
         w = sim.world(weak={"open": size, "closed": size, "slow": size})
-        hits, _ = sim.simulate(w, seed)
+        hits, tr = sim.simulate(w, seed)
         stage = an.first_stage(hits)
         ins = an.instruments(hits, CONF_Y, stage)
         runs += 1
@@ -317,24 +318,37 @@ def run_c4(plan: Plan) -> list[Check]:
             if r["instruction"] not in w.weak:
                 continue
             instances += 1
+            target = INSTRUCTIONS[r["instruction"]].target
+            b = hits.names.index(r["block"])
+            z_true = tr.feature_shift[b, hits.features.index(target)] / r["features"][target]["se"]
+            expected += float(st.norm.sf(cut - z_true) + st.norm.cdf(-cut - z_true))  # P(F >= MIN_F) by hit noise
             said = an.NOT_MOVED in r["verdict"] and r["block"] in ins["no_estimate"]
             if r["strong"] or not said or r["block"] in ins.get("instrument_blocks", []):
-                leaks.append((seed, r["block"], r["verdict"]))
+                leaks.append((seed, r["block"], size, r["features"][target]["spreads"], r.get("first_stage_F"),
+                              r["verdict"]))
         all_weak = {i.target for k, i in INSTRUCTIONS.items() if k in w.weak} - {
             i.target for k, i in INSTRUCTIONS.items() if k not in w.weak}  # no strong block moves these
         for f in sorted(all_weak):
             row = ins["features"].get(f, {})
             if row.get("liml") is not None or an.NOT_MOVED not in str(row.get("why", "")):
-                leaks.append((seed, f, "an estimate was given for a feature no instruction moved"))
+                leaks.append((seed, f, size, None, None, "an estimate was given for a feature no instruction moved"))
     strong = []
     for seed in _seeds(plan, 45_000, 50):
         hits, _ = sim.simulate(sim.world(), seed)
         strong += [bool(r["strong"]) for r in an.first_stage(hits)]
-    return [Check("C4", f"weak instructions (planted {', '.join(f'{s:g}' for s in plan.c4_sizes)} spreads): "
-                        f"estimate given or no reason", f"{len(leaks)} of {instances} in {runs} runs",
-                  "0, every run", "PASS" if not leaks else "FAIL", {"leaks": leaks[:20]}),
-            Check("C4s", "  default world: share of instructed blocks strong enough to be instruments",
-                  f"{_pct(np.mean(strong))} of {len(strong)}", "", "REPORT")]
+    out = [Check("C4", f"weak instructions (planted {', '.join(f'{s:g}' for s in plan.c4_sizes)} spreads): "
+                       f"estimate given or no reason", f"{len(leaks)} of {instances} in {runs} runs",
+                 "0, every run", "PASS" if not leaks else "FAIL", {"leaks": leaks[:20]}),
+           Check("C4e", f"  same blocks: leaks expected from hit noise alone, P(F >= {an.MIN_F:g}) summed",
+                 f"{expected:.2f}", "", "REPORT",
+                 {"note": "the gate sees only the measured shift, so a weak instruction whose block lands far from "
+                          "normal by chance passes it; no rule on measured data can promise zero leaks"})]
+    for seed, block, size, spreads, F, _ in leaks[:3]:
+        out.append(Check("C4x", f"    leak: seed {seed}, block {block}, planted {size:g} spreads; measured, F",
+                         "-" if spreads is None else f"{spreads:+.2f} sd; F {F:.0f}", "", "REPORT"))
+    out.append(Check("C4s", "  default world: share of instructed blocks strong enough to be instruments",
+                     f"{_pct(np.mean(strong))} of {len(strong)}", "", "REPORT"))
+    return out
 
 
 # ---- C5: drift creates no false instruction effect --------------------------------------------------------------

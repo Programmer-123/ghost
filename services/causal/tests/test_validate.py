@@ -23,7 +23,7 @@ def test_small_plan_runs_every_bar():
         assert bar in ids, bar
     assert all(c.result in ("PASS", "FAIL", "REPORT") for c in checks)
     assert all(c.bar for c in checks if c.result in ("PASS", "FAIL"))
-    assert all(len(c.line()) <= 160 and "—" not in c.line() for c in checks)
+    assert all(len(c.line()) <= 160 and chr(0x2014) not in c.line() for c in checks)
     c7 = next(c for c in checks if c.id == "C7")
     assert c7.result == "PASS"
 
