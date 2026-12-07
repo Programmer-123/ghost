@@ -133,7 +133,8 @@ def _expression(key: tuple) -> tuple[str, str]:
     if kind == "gyro":
         return "watch", f'float(watch["gyro"][{simulate.GYRO_NOISE_FIRST + int(key[1])}, 2])'
     if kind == "sweet":
-        return "sound", f"math.log(_band(spec, f, {simulate.SPLIT_HZ}, 1e12) / _band(spec, f, 0.0, {simulate.SPLIT_HZ}))"
+        split = simulate.SPLIT_HZ
+        return "sound", f"math.log(_band(spec, f, {split}, 1e12) / _band(spec, f, 0.0, {split}))"
     if kind == "sound_noise":
         (a, b), (c, d) = simulate.BANDS["n3"], simulate.BANDS["n4"]
         return "sound", f"math.log(_band(spec, f, {a}, {b}) / _band(spec, f, {c}, {d}))"

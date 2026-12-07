@@ -292,7 +292,8 @@ def close_without_survivors(registry: Registry, session: str, at: str | None = N
     if registry.survivors():
         raise RegistryError("stage 1 has survivors: they must be confirmed on the confirmation day")
     payload = {"stage": 2, "session": session, "results": [], "admitted": [], "report_only": True,
-               "label": str(registry.params.get("label", "")), "alpha": GateParams.from_registry(registry).alpha_confirm,
+               "label": str(registry.params.get("label", "")),
+               "alpha": GateParams.from_registry(registry).alpha_confirm,
                "note": "stage 1 screened nothing in, so the confirmation day was not read"}
     registry.record_confirmation(payload, at)
     return payload

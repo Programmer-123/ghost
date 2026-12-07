@@ -148,10 +148,11 @@ def watch_windows(table: Any, rows: list[dict[str, Any]], hit_times: list[float 
                   sessions_dir: Path, half_window_s: float) -> tuple[list[dict[str, Any] | None], str]:
     """The watch samples around each hit, on a clock that is 0 at the moment of contact, or None per hit.
 
-    Uses the session's sync files (data/processed/sessions/<session>/sync/*.json), the repo's clock line and
-    the repo's watch reader. A hit whose window touches a recording gap gets None."""
+    Uses the session's sync files (data/processed/sessions/<session>/sync/*.json), the measuring code's own
+    clock line (measure.watch.clock_fit_from_sync) and the repo's watch reader. A hit whose window touches a
+    recording gap gets None."""
     import numpy as np
-    from reference.virtual_watch import clock_from_sync
+    from measure.watch import clock_fit_from_sync
     from wrist.load import load_recording
 
     syncs: dict[str, dict[str, Any]] = {}
@@ -176,7 +177,7 @@ def watch_windows(table: Any, rows: list[dict[str, Any]], hit_times: list[float 
             if source not in recordings:
                 recordings[source] = load_recording(source)
             rec = recordings[source]
-            centre = float(clock_from_sync(sync).to_watch(hit))
+            centre = float(clock_fit_from_sync(sync).to_watch(hit))
         except (OSError, ValueError, TypeError, KeyError):
             recordings.setdefault(source, None)
             continue

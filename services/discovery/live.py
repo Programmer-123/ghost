@@ -54,6 +54,11 @@ REWRITE = ("Your summary quoted numbers that no tool returned in this run: {foun
            "without them. Quote only numbers the tools returned.")
 
 
+DECIDED_BY = ("Claude only proposed these instruments. Every verdict was decided by the gate's statistics, fixed "
+              "in the registry's first record before the first proposal; screened_in is a screen, and only the "
+              "confirmation day can admit an instrument.")
+
+
 class LiveError(DiscoveryError):
     """The live run could not start or finish. The message says what to do."""
 
@@ -195,6 +200,7 @@ def run_live(impl: DiscoveryTools, client: Any | None = None) -> dict[str, Any]:
     except anthropic.APIStatusError as exc:
         raise LiveError(f"The Claude API returned an error ({exc.status_code}).") from exc
     return {"label": impl.day.label, "report_only": True, "session": impl.day.session, "model": MODEL,
+            "decided_by": DECIDED_BY,
             "served_models": stats["served_models"], "usage": stats["usage"], "tool_calls": calls,
             "proposals_made": impl.used, "proposals_left": impl.left, "summary": summary,
             "summary_withheld": bool(unsourced), "unsourced_numbers": unsourced, "retried": retried}

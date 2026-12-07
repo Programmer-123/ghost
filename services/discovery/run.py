@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import textwrap
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 from discovery import io as dio
 from discovery.errors import DiscoveryError
 from discovery.gate import Gate, GateParams
+from discovery.live import DECIDED_BY
 from discovery.registry import Registry
 from discovery.sandbox import SandboxRunner
 from discovery.tools import DiscoveryTools
@@ -105,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     dio.write_json(path, log)
     label = log["label"]
     print(f"Stage 1 on {log['session']} [{label}, report only]")
+    who = DECIDED_BY if not args.mock else "Scripted proposers (MOCK) proposed; the gate's statistics decided."
+    print(textwrap.fill(who, width=118, initial_indent="  ", subsequent_indent="  "))
     for row in log["proposals"]:
         why = f": {row['reason']}" if row.get("reason") else ""
         print(f"  {row['proposal']:>2}  {row['status']:<17} {row['name']}{why}")
