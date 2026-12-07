@@ -6,9 +6,10 @@
 // underneath; physics-check.ts checks the shape. Until the script has run this says what to run.
 
 import type { ReactNode } from "react";
+import { HonestyTag, Rows } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
-import { Chip, Disclosure, Figure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Prose, Raw, Rows, SectionHead, StatusChip, WrittenBy } from "./bits";
+import { Chip, Disclosure, Figure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy } from "./bits";
 import { when } from "./claim-card";
 import { LaunchDots, RollScatter } from "./physics-charts";
 import {
@@ -37,7 +38,7 @@ function Tagged({ children, label }: { children: ReactNode; label: string }) {
   return (
     <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
       <span className={look.value}>{children}</span>
-      <LabelTag label={label} />
+      <HonestyTag label={label} />
     </span>
   );
 }
@@ -70,7 +71,7 @@ export function PhysicsCheckSection({ slot, mock: fileMock, linked }: { slot: Sl
             <>
               <StatusChip status={status} />
               {label && label !== "MOCK" && <Chip>{label}</Chip>}
-              {mock && <MockChip />}
+              {mock && <HonestyTag label="MOCK" />}
             </>
           }
           checked={
@@ -372,7 +373,7 @@ function ReportedOnlyCard({ check, mock }: { check: PhysicsCheck; mock: boolean 
           <div className="flex min-w-0 flex-col gap-2 border-r border-b p-5 sm:p-6">
             <p className={cn(look.label, "text-muted-foreground")}>On these drives</p>
             <p className="text-[17px] leading-snug text-pretty text-foreground">
-              {words ? words.headline : "What the script found"} {mock && <LabelTag label="MOCK" />}
+              {words ? words.headline : "What the script found"} {mock && <HonestyTag label="MOCK" />}
             </p>
             {words?.means && <p className="text-sm leading-relaxed text-pretty text-(--soft)">{words.means}</p>}
             <p className="text-sm leading-relaxed text-pretty text-muted-foreground first-letter:uppercase">

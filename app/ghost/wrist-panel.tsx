@@ -7,7 +7,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { Check, CircleHelp, RotateCcw, RotateCw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CaptionState } from "./coach-caption";
@@ -94,25 +94,25 @@ function VerdictBadge({ verdict }: { verdict: Verdict | null }) {
   if (verdict === null || verdict.kind === "waiting") return null;
   if (verdict.kind === "rolled") {
     return (
-      <Badge variant="outline" style={{ color: YOU_COLOUR }}>
-        <RotateCw data-icon="inline-start" className="mr-1.5" />
+      <Tag tone="you">
+        <RotateCw aria-hidden />
         Rolled wrist
-      </Badge>
+      </Tag>
     );
   }
   if (verdict.kind === "firm") {
     return (
-      <Badge variant="outline">
-        <Check data-icon="inline-start" className="mr-1.5" />
+      <Tag tone="plain">
+        <Check aria-hidden />
         Firm wrist
-      </Badge>
+      </Tag>
     );
   }
   return (
-    <Badge variant="outline" className="text-muted-foreground">
-      <CircleHelp data-icon="inline-start" className="mr-1.5" />
+    <Tag tone="muted">
+      <CircleHelp aria-hidden />
       Not judged
-    </Badge>
+    </Tag>
   );
 }
 
@@ -152,14 +152,8 @@ function Panel({ series, caption }: { series: WristSeries; caption: CaptionState
           <h3 id="wrist-sensor">
             <span className={cn(look.label, "text-foreground")}>Wrist sensor</span>
           </h3>
-          <Badge variant="outline" className="text-(--soft)">
-            {series.mock ? "SAMPLE (sensor)" : "MEASURED (sensor)"}
-          </Badge>
-          {series.mock && (
-            <Badge variant="outline" className="text-amber-300">
-              MOCK sensor data
-            </Badge>
-          )}
+          <HonestyTag label={series.mock ? "SAMPLE (sensor)" : "MEASURED (sensor)"} />
+          {series.mock && <HonestyTag label="MOCK sensor data" />}
           <div className="ml-auto">
             <VerdictBadge verdict={verdict} />
           </div>
@@ -209,7 +203,9 @@ function Stat({ label, value, detail, tag }: { label: string; value: string; det
         {value}
       </dd>
       <dd className="text-xs text-pretty text-muted-foreground">{detail}</dd>
-      <dd className={cn("ghost-tag mt-0.5", /MOCK/.test(tag) && "text-amber-300")}>{tag}</dd>
+      <dd className="mt-0.5">
+        <HonestyTag label={tag} />
+      </dd>
     </div>
   );
 }
@@ -532,9 +528,7 @@ function XAxis({ x }: { x: [number, number] }) {
 function WristTable({ series }: { series: WristSeries }) {
   return (
     <details className="-my-2 text-sm">
-      <summary className={cn(look.label, "w-fit cursor-pointer py-3.5 text-muted-foreground hover:text-foreground")}>
-        Show the numbers
-      </summary>
+      <Summary>Show the numbers</Summary>
       <div className="mb-2 max-h-64 overflow-auto border">
         <table className="w-full text-left font-mono text-xs tabular-nums">
           <caption className="sr-only">Forearm roll and turn rate around contact, measured by the wrist sensor</caption>

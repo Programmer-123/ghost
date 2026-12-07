@@ -6,6 +6,7 @@
 // service has none of for this swing gets a line saying why, in the service's words.
 
 import { ExternalLink, LoaderCircle } from "lucide-react";
+import { SelectField, Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { REFERENCE_COLOUR } from "./colours";
@@ -72,17 +73,17 @@ export function LayerControls({
           {proShape.kind !== "none" && (
             <label className={cn(look.label, "flex items-center gap-3 text-muted-foreground sm:ml-auto")}>
               Compare me with
-              <select
+              <SelectField
                 value={compareWith}
                 onChange={(event) => onCompareWith(event.target.value as CompareWith)}
-                className="h-11 min-w-0 border px-3 tracking-normal text-foreground normal-case"
+                className="w-auto"
               >
                 {COMPARE_WITH.map((group) => (
                   <option key={group} value={group}>
                     {COMPARE_WITH_WORDS[group]}
                   </option>
                 ))}
-              </select>
+              </SelectField>
             </label>
           )}
         </div>
@@ -138,12 +139,14 @@ function ProSources({ layer }: { layer: ProShapeLayer }) {
   const n = layer.sources.length;
   return (
     <details className="text-xs text-muted-foreground">
-      <summary className="w-fit cursor-pointer py-3 leading-relaxed text-pretty hover:text-foreground">
-        <span className={cn(look.label, "text-(--soft)")}>
-          PRO SHAPE sources: <span className="font-mono tabular-nums">{n}</span> {n === 1 ? "clip" : "clips"}
-        </span>{" "}
-        (shape only: no speed, timing or ball flight comes from them)
-      </summary>
+      <Summary className="items-baseline py-3">
+        <span className="min-w-0 leading-relaxed">
+          <span className="text-(--soft)">
+            PRO SHAPE sources: <span className="tabular-nums">{n}</span> {n === 1 ? "clip" : "clips"}
+          </span>{" "}
+          <span className="font-sans text-xs tracking-normal text-pretty normal-case">(shape only: no speed, timing or ball flight comes from them)</span>
+        </span>
+      </Summary>
       <ul className="grid gap-x-6 border-t pt-2 pb-1 sm:grid-cols-2">
         {layer.sources.map((source, i) => {
           const about = [source.player, source.channel, source.credit].filter((part): part is string => part !== null);

@@ -12,11 +12,12 @@
 // wall when it has an answer.
 
 import type { ReactNode } from "react";
+import { HonestyTag, Summary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { formatQuantity } from "./agent-events";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import { look } from "./look";
-import { HonestyTag, summaryClass, useWidth } from "./on-court-tag";
+import { useWidth } from "./use-width";
 import type { CoachPrediction, WallCourt, WallHit } from "./wall-clocks";
 import type { WhatIfMark } from "./what-if";
 import { DiamondMark, MarkIcon, MeanMark, RangeBox, WallTag, WhatIfLabels, WhatIfMarks } from "./what-if-marks";
@@ -291,7 +292,7 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
               )}
               style={at(sx(prediction.wall_x_m), predLane)}
             >
-              <WallTag colour={GHOST_COLOUR}>PREDICTED</WallTag>
+              <WallTag tone="ghost">PREDICTED</WallTag>
             </span>
           )}
           {chosen && (
@@ -302,7 +303,7 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
               )}
               style={{ ...at(sx(chosen.wall_x_m), pickLane ?? pickY + 7), color: YOU_COLOUR }}
             >
-              <WallTag colour={YOU_COLOUR}>
+              <WallTag tone="you">
                 {chosen.label ?? "MEASURED"}
                 {chosen.src_wall_point === "hand" ? " · HAND-CLICKED" : ""}
               </WallTag>
@@ -490,7 +491,7 @@ export function FrontWallTable({
   const points = hits.filter((h) => h.wall_x_m !== null && h.wall_y_m !== null);
   return (
     <details className="text-sm">
-      <summary className={summaryClass}>Show the numbers</summary>
+      <Summary>Show the numbers</Summary>
       <div className="max-h-80 overflow-auto border">
         <table className="w-full border-separate border-spacing-0 text-left font-mono text-[12px] tabular-nums [&_tbody>tr:first-child>*]:border-t-0">
           <caption className="sr-only">

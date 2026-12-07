@@ -11,12 +11,12 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
+import { HonestyTag, MockNote, SelectField } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSharedPrediction } from "./coach-prediction";
 import { describeWall, FrontWall, FrontWallKey, FrontWallTable, showsHalo } from "./front-wall";
 import { look } from "./look";
-import { fieldClass, HonestyTag, mockNoteClass } from "./on-court-tag";
 import { ThreeClockStrip } from "./three-clock-strip";
 import { useAsync } from "./use-async";
 import { mockClocks, parseClocks, parseWall, STANDARD_COURT, type ThreeClocks, type WallData } from "./wall-clocks";
@@ -127,13 +127,10 @@ export function OnCourtPanel() {
       </header>
 
       {wall?.mock && (
-        <p className={cn(mockNoteClass, "flex flex-wrap items-baseline gap-x-3 gap-y-1")}>
-          <HonestyTag label="MOCK" />
-          <span className="min-w-0 flex-1 basis-64">
-            These hits are made up (the MOCK table the coach is built on), so every wall point here is MOCK. A real session replaces
-            them as soon as measure.build writes its hit table.
-          </span>
-        </p>
+        <MockNote>
+          These hits are made up (the MOCK table the coach is built on), so every wall point here is MOCK. A real session replaces
+          them as soon as measure.build writes its hit table.
+        </MockNote>
       )}
 
       <div className="border">
@@ -141,11 +138,11 @@ export function OnCourtPanel() {
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b px-4 py-4 sm:px-6">
           <label className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto">
             <span className={cn(look.label, "text-muted-foreground")}>Hit</span>
-            <select
+            <SelectField
               value={hit ?? ""}
               onChange={(e) => setChosen(e.target.value)}
               disabled={hits.length === 0}
-              className={cn(fieldClass, "sm:w-[22rem]")}
+              className="sm:w-[22rem]"
             >
               {hits.length === 0 && <option value="">{wallState.status === "ready" ? "No hits listed" : "Loading hits…"}</option>}
               {blocks.map(([block, list]) => (
@@ -159,7 +156,7 @@ export function OnCourtPanel() {
                   ))}
                 </optgroup>
               ))}
-            </select>
+            </SelectField>
           </label>
           <p className="min-w-0 flex-1 basis-56 pb-3 text-[12.5px] leading-snug text-pretty text-muted-foreground">
             {offline ? (
@@ -286,12 +283,9 @@ function ClocksBody({ hit, load, loading, wallReady }: { hit: string | null; loa
     <ThreeClockStrip
       data={example}
       notice={
-        <p className={cn(mockNoteClass, "flex flex-wrap items-baseline gap-x-3 gap-y-1")}>
-          <HonestyTag label="MOCK EXAMPLE" />
-          <span className="min-w-0 flex-1 basis-64">
-            Made-up numbers, shown only so the strip&apos;s layout can be seen. Not a measurement. Why: {why.replace(/\.$/, "")}.
-          </span>
-        </p>
+        <MockNote label="MOCK EXAMPLE">
+          Made-up numbers, shown only so the strip&apos;s layout can be seen. Not a measurement. Why: {why.replace(/\.$/, "")}.
+        </MockNote>
       }
     />
   );

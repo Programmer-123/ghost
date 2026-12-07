@@ -6,10 +6,11 @@
 
 import type { ReactNode } from "react";
 import { Check, Link2, X } from "lucide-react";
+import { HonestyTag, Pips, Rows, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../colours";
 import { look } from "../look";
-import { Disclosure, Figure, GroupLabel, LabelTag, MockChip, Note, NotYet, PathTag, Pips, Prose, Raw, Rows, SectionHead, StatusChip, Tag, WrittenBy, written } from "./bits";
+import { Disclosure, Figure, GroupLabel, Note, NotYet, PathTag, Prose, Raw, SectionHead, StatusChip, WrittenBy, written } from "./bits";
 import { when } from "./claim-card";
 import {
   bullet,
@@ -51,7 +52,7 @@ export function C1Section({ slot, doc, mock, linked }: { slot: Slot<C1>; doc: Cl
           <>
             <StatusChip status={status} />
             {c1?.entry.label && <Tag>{c1.entry.label}</Tag>}
-            {mock && <MockChip />}
+            {mock && <HonestyTag label="MOCK" />}
           </>
         }
         checked="Checked: does the coach name the fault injected into the swing, in blind trials on court, against bars fixed before any trial?"
@@ -193,10 +194,10 @@ function NotMeasured({ c1, doc }: { c1: C1; doc: ClaimDoc | undefined }) {
           <GroupLabel>The bars, fixed before any trial</GroupLabel>
           {t ? (
             <>
-              <div className="flex flex-col [&>*:last-child]:border-b">
+              <Rows>
                 <BarRow title="Named the injected fault" note="the main result" bar={t.named_fault} path="c1.target.named_fault" />
                 <BarRow title="Miss shrank" note="reported beside it, never instead" bar={t.miss_shrank} path="c1.target.miss_shrank" />
-              </div>
+              </Rows>
               <Disclosure summary="Why they were fixed first" className="border-t-0">
                 <p className="max-w-[68ch] text-pretty">
                   A bar picked after the trials could be set just under whatever score came out. These were written down first (
@@ -212,10 +213,10 @@ function NotMeasured({ c1, doc }: { c1: C1; doc: ClaimDoc | undefined }) {
           )}
         </div>
       </div>
-      <div className="flex flex-col [&>*:last-child]:border-b">
+      <Rows>
         <TheTest doc={doc} />
         {t && <FewerTrials target={t} />}
-      </div>
+      </Rows>
     </div>
   );
 }
@@ -355,7 +356,7 @@ function Cm({ value, label }: { value: number; label: "MEASURED" | "PREDICTED" |
       <span className={cn(look.value, !colour && "text-muted-foreground")} style={colour ? { color: colour } : undefined}>
         {signed(value)} cm
       </span>
-      <LabelTag label={label} />
+      <HonestyTag label={label} />
     </span>
   );
 }
@@ -374,7 +375,7 @@ function ErrorTile({ error, mock }: { error: C1Error | null; mock: boolean }) {
               {error.agent_mae_paired}
             </span>
             <span className="font-mono text-[12px] tracking-[0.04em] text-(--soft)">cm</span>
-            <LabelTag label={mock ? "MOCK" : "PREDICTED"} />
+            <HonestyTag label={mock ? "MOCK" : "PREDICTED"} />
           </p>
           <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
             Mean absolute error of the predicted change in miss, over {error.paired_trials} trials. The naive guess (“{error.naive ?? "the miss returns to the usual average"}”) was off by{" "}
@@ -449,7 +450,7 @@ function Scored({ c1, mock }: { c1: C1; mock: boolean }) {
             <p className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
               <span className="ghost-display text-[88px] leading-[0.9] tabular-nums sm:text-[112px]">{nf.right}</span>
               <span className="font-mono text-[13px] tracking-[0.04em] text-(--soft) sm:text-[14px]">of {nf.of} fault trials</span>
-              {mock && <LabelTag label="MOCK" />}
+              {mock && <HonestyTag label="MOCK" />}
             </p>
             {nf.of <= PIP_MAX && <Pips lit={nf.right} hollow={nf.of - nf.right} />}
             <p className="max-w-[60ch] text-[17px] leading-snug text-pretty text-foreground first-letter:uppercase">{stripMock(c1.entry.result ?? "")}</p>

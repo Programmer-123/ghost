@@ -4,8 +4,7 @@
 // nothing here decides a label or measures anything.
 
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Rows, Summary, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { listWords, notJudgedReason, type CompareResult, type LaunchFact } from "./compare";
 import { look } from "./look";
@@ -28,15 +27,11 @@ const FIELD_WORDS: Record<GuessField, string> = {
 export function PredictionPanel({ you, compare }: { you: LoadedSwing; compare: CompareResult | null }) {
   const guesses = summariseGuesses(you.guessed);
   return (
-    <details className={cn(look.card, "group")}>
-      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-3 select-none sm:px-6 [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 group-hover:text-foreground motion-safe:transition-transform"
-        />
-        <span className={cn(look.label, "text-foreground")}>How this was predicted</span>
-        <span className={cn(look.label, "ml-auto hidden text-muted-foreground sm:inline")}>Skeleton · court · ball model · faded joints</span>
-      </summary>
+    <details className={look.card}>
+      <Summary className="min-h-14 w-full px-4 py-3 sm:px-6">
+        <span className="text-foreground">How this was predicted</span>
+        <span className="ml-auto hidden text-muted-foreground sm:inline">Skeleton · court · ball model · faded joints</span>
+      </Summary>
       {/* Four ruled rows: the part on the left, this swing's own facts first, then how it works. */}
       <div className="flex flex-col border-t text-sm leading-relaxed">
         <Part title="1. The 3D skeleton">
@@ -67,7 +62,7 @@ export function PredictionPanel({ you, compare }: { you: LoadedSwing; compare: C
           {compare ? (
             <>
               <p className="text-pretty text-(--soft)">
-                Both ball paths are <span className="ghost-tag is-plain">PREDICTED</span> from these inputs; there is no real
+                Both ball paths are <Tag tone="plain">PREDICTED</Tag> from these inputs; there is no real
                 ball. Each label is the one physics gave it.
               </p>
               <FactList facts={compare.howPredicted.facts} />
@@ -125,22 +120,18 @@ function contactLine(compare: CompareResult, you: LoadedSwing): string {
     : `The file gives no contact frame, so frame ${you.contactFrame}, where a wrist moves fastest, stands in for it.`;
 }
 
+/** Physics' own label, in the honesty colours (amber is MOCK only, so ASSUMED is grey like ESTIMATE). */
 function LabelBadge({ label }: { label: string | null }) {
   if (label === null) return <span className="text-xs text-muted-foreground">no label in this file</span>;
-  const tone = /ASSUM/i.test(label) ? "text-amber-300" : /MEASUR|RECORD/i.test(label) ? "text-foreground" : "text-muted-foreground";
-  return (
-    <Badge variant="outline" className={tone}>
-      {label}
-    </Badge>
-  );
+  return <HonestyTag label={label} />;
 }
 
 function FactList({ facts }: { facts: LaunchFact[] }) {
   if (facts.length === 0) return <p className="text-muted-foreground">This file doesn&apos;t list the ball model&apos;s inputs.</p>;
   return (
-    <dl className="flex flex-col border-b">
+    <Rows as="dl">
       {facts.map((fact) => (
-        <div key={fact.key} className="flex flex-col gap-1.5 border-t py-3 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-5">
+        <div key={fact.key} className="flex flex-col gap-1.5 py-3 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-5">
           <dt className="text-[13px] text-muted-foreground">{fact.name}</dt>
           <dd className="flex min-w-0 flex-col gap-1">
             <span className={cn(look.value, "text-[13px] whitespace-normal text-foreground")}>{fact.value}</span>
@@ -160,7 +151,7 @@ function FactList({ facts }: { facts: LaunchFact[] }) {
           </dd>
         </div>
       ))}
-    </dl>
+    </Rows>
   );
 }
 
@@ -185,9 +176,9 @@ function GuessStats({ summary }: { summary: GuessSummary }) {
         <span className="text-[13px] text-muted-foreground">{source}</span>
       </p>
       {faded.length > 0 && (
-        <ul aria-label="Faded joints and their frames" className="flex flex-col border-b text-[13px]">
+        <Rows as="ul" aria-label="Faded joints and their frames" className="text-[13px]">
           {faded.map((j) => (
-            <li key={j.joint} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 border-t py-2">
+            <li key={j.joint} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 py-2">
               <span className="text-foreground">
                 {j.words.charAt(0).toUpperCase() + j.words.slice(1)}
                 <span className="sr-only">:</span>
@@ -197,7 +188,7 @@ function GuessStats({ summary }: { summary: GuessSummary }) {
               </span>
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
       {hidden.length > 0 && (
         <p className="text-xs text-muted-foreground">

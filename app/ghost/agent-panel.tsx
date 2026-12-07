@@ -12,8 +12,8 @@
 // logged prediction as its own block with its LOCKED hash. All of it stays on screen, no click.
 
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, CircleAlert, CircleCheck, FastForward, History, LoaderCircle, Play, RefreshCw, Send, Square } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CircleAlert, CircleCheck, FastForward, History, LoaderCircle, Play, RefreshCw, Send, Square } from "lucide-react";
+import { HonestyTag, MockNote, Rows, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -37,7 +37,7 @@ import {
 } from "./agent-events";
 import { AgentWall } from "./agent-wall";
 import { usePublishFixChoice, usePublishPrediction } from "./coach-prediction";
-import { CueCard, LabelTag, Value } from "./agent-values";
+import { CueCard, Value } from "./agent-values";
 import { look } from "./look";
 import { COMPARE_WITH, type CompareWith } from "./reference";
 import { DifferenceRow, SheetCard } from "./reference-items";
@@ -274,7 +274,7 @@ function ToolLine({ tool, step }: { tool: ToolItem; step: number }) {
       <span className="flex items-center gap-2 pt-0.5">
         <ToolStatus tool={tool} />
         {opens && (
-          <ChevronRight aria-hidden className="size-3.5 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
+          <span aria-hidden className="ghost-mark text-muted-foreground" />
         )}
       </span>
       {(args || keyRow) && (
@@ -325,7 +325,7 @@ function ToolLine({ tool, step }: { tool: ToolItem; step: number }) {
               </dl>
             )}
             <details>
-              <summary className={cn(look.label, "w-fit cursor-pointer text-muted-foreground hover:text-foreground")}>Raw result</summary>
+              <Summary>Raw result</Summary>
               <pre className="mt-2 max-h-64 overflow-auto border p-2.5 text-[11px] leading-snug text-(--soft)">
                 {JSON.stringify(tool.result, null, 1)}
               </pre>
@@ -376,7 +376,7 @@ function LockedPrediction({ tool }: { tool: ToolItem }) {
         <p className={cn(look.label, "text-foreground")}>Prediction</p>
         {hash && (
           <p className="flex items-baseline gap-3">
-            <span className="ghost-tag is-plain">Locked</span>
+            <Tag tone="plain">Locked</Tag>
             <span className="font-mono text-[13px] text-foreground">
               <span className="sr-only">hash </span>
               {hash}…
@@ -530,7 +530,7 @@ function Stage({ display, cue, mock }: { display: ShowDisplay | null; cue: strin
     <div className={cn(look.pad, "flex flex-col gap-4")}>
       <div className="flex items-center justify-between gap-3">
         <p className={cn(look.label, "text-foreground")}>On screen</p>
-        {mock && <LabelTag label="MOCK" />}
+        {mock && <HonestyTag label="MOCK" />}
       </div>
       {display ? (
         <>
@@ -744,13 +744,11 @@ export function AgentPanel() {
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <p className={cn(look.label, "text-muted-foreground")}>Coach agent</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            {replaying && <span className="ghost-tag is-plain">RECORDED</span>}
+            {replaying && <Tag tone="plain">RECORDED</Tag>}
             {mock && (
-              <Badge variant="outline" className="text-amber-300">
-                MOCK DATA
-              </Badge>
+              <HonestyTag label="MOCK DATA" />
             )}
-            <span className="ghost-tag">Fix finder: RULES, not learned</span>
+            <Tag>Fix finder: RULES, not learned</Tag>
           </div>
         </div>
         <h2 id="agent-heading" className="ghost-swing-display text-[28px] leading-[1.08] text-balance sm:text-[36px]">
@@ -760,24 +758,13 @@ export function AgentPanel() {
           The code measures your hits; the coach picks at most one fix and locks its prediction before you swing again.
         </p>
         {mock && (
-          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
-            <LabelTag label="MOCK" />
-            <span className="min-w-0 flex-1 basis-64">
-              These hits are made up (a MOCK table for building the agent). Every number from them is labelled MOCK. Real sessions
-              replace it as soon as a hit table exists.
-            </span>
-          </p>
+          <MockNote>
+            These hits are made up (a MOCK table for building the agent). Every number from them is labelled MOCK. Real sessions
+            replace it as soon as a hit table exists.
+          </MockNote>
         )}
-        <details className="group">
-          <summary
-            className={cn(
-              look.label,
-              "flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
-            )}
-          >
-            <ChevronRight aria-hidden className="size-3.5 group-open:rotate-90 motion-safe:transition-transform" />
-            How a turn works
-          </summary>
+        <details>
+          <Summary>How a turn works</Summary>
           <div className="flex max-w-[72ch] flex-col gap-2 border-l py-1 pl-4 text-sm leading-relaxed text-pretty text-(--soft)">
             <p className="text-foreground">Claude runs the session; the code measures.</p>
             <p>
@@ -971,9 +958,9 @@ function RecordedRuns({
           No recorded runs yet. Every live turn is saved here and can be replayed without a key.
         </p>
       ) : (
-        <ul className="flex flex-col border-b">
+        <Rows as="ul">
           {runs.slice(0, 8).map((run) => (
-            <li key={run.run_id} className="flex items-center gap-3 border-t py-2.5">
+            <li key={run.run_id} className="flex items-center gap-3 py-2.5">
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-mono text-[12.5px] text-foreground tabular-nums">
                   {new Date(run.recorded_at).toLocaleString("en-GB")}
@@ -996,7 +983,7 @@ function RecordedRuns({
               </Button>
             </li>
           ))}
-        </ul>
+        </Rows>
       )}
     </div>
   );

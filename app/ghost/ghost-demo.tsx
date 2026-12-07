@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, CircleAlert, RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { AskCoach } from "@/lib/integrations/voice/ask-coach";
 import { cn } from "@/lib/utils";
@@ -465,7 +465,7 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
         <>
           {/* Which swing this is, right above the stage. */}
           <p className="-mb-2 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[13px] text-muted-foreground sm:-mb-3">
-            <Badge variant={entry.origin === "api" ? "default" : "secondary"}>{entry.origin === "api" ? "Live" : "Sample"}</Badge>
+            <Tag tone={entry.origin === "api" ? "plain" : "soft"}>{entry.origin === "api" ? "Live" : "Sample"}</Tag>
             <span className="min-w-0">{entry.label}</span>
           </p>
 

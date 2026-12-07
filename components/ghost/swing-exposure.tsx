@@ -12,6 +12,7 @@ import { fixName, formatValue, parseCompare, type CompareResult } from "@/app/gh
 import { BONES, HEAD, JOINT_DOTS, NECK } from "@/app/ghost/skeleton-shape";
 import type { LoadedSwing } from "@/app/ghost/swing";
 import type { Vec3 } from "@/lib/ghost/types";
+import { Tag } from "./blocks";
 import styles from "./styles";
 
 /** The demo swing with the fix its coach picked: the same file the demo opens on. */
@@ -282,11 +283,11 @@ export function SwingExposure() {
           </div>
           <div className={styles.heroKey}>
             <p>
-              the swing as filmed <span className="ghost-tag is-you">You</span>
+              the swing as filmed <Tag tone="you">You</Tag>
             </p>
             <p>
               {fixName(data.fix.id).toLowerCase()} {formatValue(data.fix.amount, data.fix.unit)}{" "}
-              <span className="ghost-tag is-ghost">Ghost</span>
+              <Tag tone="ghost">Ghost</Tag>
             </p>
           </div>
         </>

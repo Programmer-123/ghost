@@ -8,9 +8,10 @@
 
 import { useState } from "react";
 import { CircleCheck, CircleHelp, CircleSlash } from "lucide-react";
+import { HonestyTag, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { formatQuantity, sheetSrc, words, type ContactSheet, type Difference, type Quantity, type Verdict } from "./agent-events";
-import { LabelTag, Value } from "./agent-values";
+import { Value } from "./agent-values";
 import { REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { look } from "./look";
 
@@ -58,7 +59,7 @@ export function SheetCard({ sheet }: { sheet: ContactSheet }) {
           {sheet.reference?.player_id ? ` (${sheet.reference.player_id})` : ""}
           {sheet.reference?.mirrored ? ", mirrored: they hit left-handed" : ""}
         </span>
-        {sheet.label === "MOCK" && <LabelTag label="MOCK" />}
+        {sheet.label === "MOCK" && <HonestyTag label="MOCK" />}
       </figcaption>
     </figure>
   );
@@ -133,8 +134,8 @@ export function DifferenceRow({ difference: d }: { difference: Difference }) {
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <Icon aria-hidden className={cn("size-4 shrink-0", supported ? "text-foreground" : "text-muted-foreground")} />
         <span className={cn(supported ? "text-foreground" : "text-(--soft)", struck && "text-muted-foreground line-through")}>{what}</span>
-        <span className={cn("ghost-tag", supported ? "is-plain" : "text-muted-foreground")}>{d.verdict}</span>
-        {d.against === "pro" && <span className="ghost-tag is-reference">vs PRO SHAPE · SHAPE ONLY</span>}
+        <Tag tone={supported ? "plain" : "soft"}>{d.verdict}</Tag>
+        {d.against === "pro" && <Tag tone="reference">vs PRO SHAPE · SHAPE ONLY</Tag>}
       </div>
       {how && <p className={cn("mt-1 text-[13px] text-pretty", struck && "text-muted-foreground line-through")}>{how}</p>}
       <p className="mt-0.5 text-xs text-pretty text-muted-foreground">
