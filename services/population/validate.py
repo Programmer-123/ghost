@@ -243,6 +243,21 @@ def check_u6(plan: Plan) -> list[Check]:
                    "hidden state leaks in; a reduced table (one cell, 4 studies) to keep validate short"})]
 
 
+def check_s1(plan: Plan) -> list[Check]:
+    """S1: the study's fixed-step fits (study.fold_priors) against fits run far longer, on one MOCK study."""
+    rng = np.random.default_rng([plan.seed, 11])
+    d = sim.draw_study(power.world_at(1.0, sim.anchor()), 1, 10, 100, rng)
+    sums = study.sums_of_stack(d.X, d.Y)
+    fast = study.fold_priors(sums)
+    slow = study.fold_priors(sums, full_steps=1500, fold_steps=1500)
+    sd = np.sqrt(np.diagonal(slow.S0, axis1=-2, axis2=-1))
+    gap = float(np.max(np.abs(fast.m0 - slow.m0) / sd))
+    sd_gap = float(np.max(np.abs(np.sqrt(np.diagonal(fast.S0, axis1=-2, axis2=-1)) / sd - 1.0)))
+    return [Check("S1", "study prior: fixed-step fits vs 1500-step fits (P = 10, n = 100)",
+                  f"mean {gap:.1e} sd; sd {sd_gap:.1e} rel.", "", "REPORT",
+                  {"max_mean_gap_in_prior_sds": gap, "max_relative_sd_gap": sd_gap})]
+
+
 def mock_players(seed: int) -> list[fit.Input]:
     """Three made-up players from model.synthetic.session with different planted launch rules and builds."""
     specs = (("mock-a", dict(roll=1.0, height=1.0, hand_foot=1.0, turn=1.0), 0.94),
@@ -361,6 +376,7 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
     checks += u4
     log(f"  U4 done in {time.perf_counter() - t0:.0f} s")
     for name, fn in (("U5", lambda: check_u5(plan, tr)), ("U6", lambda: check_u6(plan)),
+                     ("S1", lambda: check_s1(plan)),
                      ("U7", lambda: check_u7(plan, tr)), ("F1", lambda: [chooser_agreement(plan)]),
                      ("U9", lambda: check_u9(plan, tr, un_cv))):
         t0 = time.perf_counter()
@@ -370,7 +386,7 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
                         f"largest drop {tr.worst:.1e}", "<= 1e-9", "PASS" if tr.worst <= 1e-9 else "FAIL",
                         {"fits": tr.fits}))
     order = {c: i for i, c in enumerate(["U1", "U1f", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "U8",
-                                         "U9a", "U9r", "U9b", "F1"])}
+                                         "U9a", "U9r", "U9b", "F1", "S1"])}
     return sorted(checks, key=lambda c: order.get(c.id, 99))
 
 

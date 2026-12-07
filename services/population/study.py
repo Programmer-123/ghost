@@ -350,6 +350,6 @@ def rule_text() -> str:
 
 
 __all__ = ["BOOTSTRAPS", "DATE_FIXED", "DECISIONS", "Estimate", "GO", "GO_AT", "GRID", "INCONCLUSIVE", "INTERVAL",
-           "NO_GO", "NO_GO_AT", "PAIRS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD", "accuracy_curves", "decide",
-           "decide_many", "estimate", "first_reach", "fold_priors", "grid_for", "isotonic", "ratio", "sums_of",
-           "rule_text", "sums_of_stack", "words"]
+           "NO_GO", "NO_GO_AT", "PAIRS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD", "accuracy_curves",
+           "decide", "decide_many", "estimate", "first_reach", "fold_priors", "grid_for", "isotonic", "ratio",
+           "rule_text", "sums_of", "sums_of_stack", "words"]
