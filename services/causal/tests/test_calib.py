@@ -67,3 +67,9 @@ def test_require_blocks(causal_hits):
     from dataclasses import replace
     with pytest.raises(CausalError):
         calib.require_blocks(replace(hits, kinds=tuple("normal" for _ in hits.kinds)))
+
+
+def test_grid_edge_words():
+    from model.learners import GP
+    assert calib.grid_edge(GP.LENGTHS[2] * 3.0, GP.NOISES[2], 9) == ""
+    assert calib.grid_edge(GP.LENGTHS[-1] * 3.0, GP.NOISES[0], 9) == "length at its ceiling, noise share at its floor"

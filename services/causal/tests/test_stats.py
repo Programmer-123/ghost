@@ -1,4 +1,4 @@
-"""Tests for causal.stats: shifts, drift, the two slopes and the noise fix, on arrays with known answers. Owner: aryan."""
+"""Tests for causal.stats: shifts, drift, the two slopes and the noise fix, with known answers. Owner: aryan."""
 
 from __future__ import annotations
 

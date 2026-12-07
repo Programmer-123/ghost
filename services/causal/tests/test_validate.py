@@ -11,8 +11,8 @@ import pytest
 from causal import validate as v
 from causal.core import CausalError
 
-SMALL = v.Plan(c1_runs=4, c2_runs=6, c3_runs=2, c3_null_runs=2, c3_range_runs=1, deals=9, c4_runs=3, c5_runs=6,
-               c6_runs=4, c8_runs=3, c8_draws=100, c7_deals=9)
+SMALL = v.Plan(c1_runs=4, c2_runs=6, c3_runs=2, c3_null_runs=2, c3_range_runs=1, c3_extra_runs=2, deals=9,
+               c4_runs=3, c5_runs=6, c6_runs=4, c8_runs=3, c8_draws=100, c7_deals=9)
 SERVICES = Path(__file__).resolve().parents[2]
 
 

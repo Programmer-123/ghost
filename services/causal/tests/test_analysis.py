@@ -68,7 +68,7 @@ def test_slopes_report_both_and_the_noise_fix(default_hits):
 def test_drift_table_states_its_limit(default_hits):
     hits, _ = default_hits
     d = an.drift_table(hits)
-    assert d["available"] and d["normal_blocks"] == 2 and "cannot" not in d["limit"] or "nothing" in d["limit"]
+    assert d["available"] and d["normal_blocks"] == 2 and "nothing in one session can say which" in d["limit"]
     assert set(d["columns"]) == set(hits.features + hits.outcomes)
 
 

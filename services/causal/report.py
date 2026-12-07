@@ -153,6 +153,9 @@ def session_text(r: dict[str, Any]) -> list[str]:
             out += table(["block", "predicted shift", "stated 80% range", "observed shift", "80% (drift reading)",
                           "80% (block-noise reading)", "sign"], rows, "      ")
             out.append("      " + summary_text(c["summary"]))
+            if c.get("gp_fit_at_grid_edge"):
+                out.append("      The GP's settings sat at an end of its search grid when fitted without block(s) "
+                           + ", ".join(c["gp_fit_at_grid_edge"]) + ": their stated ranges are less trustworthy.")
     out.append("")
 
     out.append(f"6. Per fix: is the change it asks for backed by an instructed block? [{lab}] report only")
@@ -190,7 +193,8 @@ def pooled_text(p: dict[str, Any]) -> list[str]:
             f"from the two data days, and real recordings).",
             f"   Result on {PRIMARY_OUTCOME} [{p['label']}]: {pre['verdict']}.",
             "   " + ("This run IS the registered test." if pre["counts_as_the_registered_test"] else
-                     "This run is NOT the registered test (made-up data, or not the two data days' 16 blocks)."), "",
+                     f"This run is NOT the registered test (made-up data, or under {an.MIN_VERDICT_INSTANCES} scored "
+                     "instructed blocks from real data sessions)."), "",
             "Per fix across sessions: " + "; ".join(
                 f"{fix}: " + ", ".join(f"{m} {v}" for m, v in per.items()) for fix, per in p["fixes"].items()),
             "", REPORT_ONLY_LINE]

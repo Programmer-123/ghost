@@ -35,7 +35,7 @@ from model.data import OUTCOMES
 LABEL = "MOCK"
 CONF_X, CONF_Y = "forearm_roll_deg", PRIMARY_OUTCOME  # the planted confounded pair (sim.World defaults)
 CAUSAL = {"planted_bias": 0.0, "noise_sd": 0.0}  # "the model's world is causal": no mishit, no feature noise
-MIN_REAL_INSTANCES = 12  # --real gives a verdict only with at least this many scored instructed blocks (16 planned)
+MIN_REAL_INSTANCES = an.MIN_VERDICT_INSTANCES  # --real gives a verdict only with this many scored blocks (16 planned)
 MIN_REAL_BLOCK_HITS = 5  # an instructed block with fewer usable hits is not scored on court data
 
 
@@ -49,6 +49,7 @@ class Plan:
     c3_runs: int = 80  # sessions per world for the calibration slope (pairs of them give 16 blocks)
     c3_null_runs: int = 60  # the swing does nothing to the ball: the size of the refitted permutation test
     c3_range_runs: int = 30  # causal sessions whose stated ranges are computed (one GP fit per block)
+    c3_extra_runs: int = 40  # sensitivity worlds: instructions at half strength; planted within bias +50%
     deals: int = 199  # re-deals per refitted permutation p (smallest p 1 in 200)
     c4_runs: int = 200  # weak instructions
     c4_sizes: tuple[float, ...] = (0.0, 0.1, 0.2)  # planted shift of the weak target, in its true spreads
@@ -104,7 +105,7 @@ def run_c1(plan: Plan) -> list[Check]:
     tr = sim.truth(w)
     b = tr.slopes[CONF_Y][CONF_X]
     est: dict[str, list[float]] = {"2sls": [], "liml": [], "jive": []}
-    within, covered, disagree, missing = [], 0, 0, 0
+    within, covered, disagree, missing, spread = [], 0, 0, 0, []
     targets: tuple[str, ...] = ()
     for seed in _seeds(plan, 10_000, plan.c1_runs):
         hits, _ = sim.simulate(w, seed)
@@ -113,6 +114,7 @@ def run_c1(plan: Plan) -> list[Check]:
         row = ins["features"].get(CONF_X, {})
         fit = cs.within_fit(hits.X, hits.y(CONF_Y), hits.block, hits.n_blocks)
         within.append(float(fit.coef[hits.features.index(CONF_X)]))
+        spread.append(float(cs.within_sd(hits.y(CONF_Y), hits.block, hits.n_blocks)[0]))
         if not ins["available"] or row.get("liml") is None:
             missing += 1
             continue
@@ -140,6 +142,12 @@ def run_c1(plan: Plan) -> list[Check]:
                      "REPORT", {"median_rel_error": med}))
     out.append(Check("C1c", "  same runs: LIML 80% interval holds the causal slope; estimators disagree",
                      f"{_pct(covered / max(n_ok, 1))}; {disagree} of {n_ok}", "", "REPORT"))
+    gen, _ = cio.from_table(cio.synthetic_table(0))
+    gen_sd = float(cs.within_sd(gen.y(CONF_Y), gen.block, gen.n_blocks)[0])
+    out.append(Check("C1m", f"  size check: mishit's push on {CONF_Y} (m per sd, ASSUMED); within-block sd: here, "
+                            "repo generator", f"{abs(tr.mishit_y):.2f}; {np.median(spread):.2f} vs {gen_sd:.2f}", "",
+                     "REPORT", {"note": "a +100% within bias on a slope this small needs a mishit that moves the wall "
+                                        "a lot: the confounded world is noisier than the repo's generator"}))
     return out
 
 
@@ -185,6 +193,7 @@ class CalRun:
     covered: int = 0
     covered_balls: int = 0
     signs: int = 0
+    grid_edge: tuple[str, ...] = ()
 
 
 def _cal_run(w: sim.World, seed: int, deals: int, ranges: bool = False) -> CalRun:
@@ -201,6 +210,7 @@ def _cal_run(w: sim.World, seed: int, deals: int, ranges: bool = False) -> CalRu
     if ranges:
         run.covered = int(((ms.observed >= ms.low) & (ms.observed <= ms.high)).sum())
         run.covered_balls = int(((ms.observed >= ms.low_balls) & (ms.observed <= ms.high_balls)).sum())
+        run.grid_edge = ms.grid_edge
     return run
 
 
@@ -220,7 +230,8 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
         t0 = time.perf_counter()
         runs[name] = [_cal_run(w, s, plan.deals) for s in _seeds(plan, 30_000 + 100_000 * i, plan.c3_runs)]
         log(f"  C3 {name}: {plan.c3_runs} sessions ({time.perf_counter() - t0:.0f} s)")
-    null = [_cal_run(sim.world(**CAUSAL, effects=0.0), s, plan.deals) for s in _seeds(plan, 230_000, plan.c3_null_runs)]
+    null = [_cal_run(sim.world(**CAUSAL, effects=0.0), s, plan.deals)
+            for s in _seeds(plan, 230_000, plan.c3_null_runs)]
     ranged = [_cal_run(worlds["causal"], s, 0, ranges=True) for s in _seeds(plan, 260_000, plan.c3_range_runs)]
     out = []
     med = {}
@@ -241,16 +252,23 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
                      f"{np.median(ratio_c):.2f}; {np.median(ratio):.2f}", "", "REPORT",
                      {"note": "with confounding the model's roll slope sits between the within slope (2x) and the "
                               "causal one, because the other roll block, left in training, shows the causal slope"}))
+    extra = {"half strength": sim.world(**CAUSAL, strength=0.5), "bias +50%": sim.world(planted_bias=0.5)}
+    for i, (name, w) in enumerate(extra.items()):
+        runs[name] = [_cal_run(w, s, plan.deals) for s in _seeds(plan, 330_000 + 100_000 * i, plan.c3_extra_runs)]
+    ids = {"causal": ("C3p", "C3n"), "confounded": ("C3q", "C3m"), "half strength": ("C3h", "C3i"),
+           "bias +50%": ("C3k", "C3l")}
     for name, rs in runs.items():
         p8 = float(np.mean([r.p < calib.ALPHA for r in rs]))
         pairs = [_pooled(rs[2 * i], rs[2 * i + 1]) for i in range(len(rs) // 2)]
         p16 = float(np.mean([p < calib.ALPHA for _, p, _ in pairs]))
         below8 = float(np.mean([r.high is not None and r.high < calib.NOT_SUPPORTED_BELOW for r in rs]))
         below16 = float(np.mean([h is not None and h < calib.NOT_SUPPORTED_BELOW for _, _, h in pairs]))
-        out.append(Check(f"C3{'p' if name == 'causal' else 'q'}", f"  {name}: power, refitted p < 0.05, at 8 blocks; "
-                         f"at 16 ({len(pairs)} pairs)", f"{_pct(p8)}; {_pct(p16)}", "", "REPORT"))
-        out.append(Check(f"C3{'n' if name == 'causal' else 'm'}", f"  {name}: share 'not supported' (80% interval "
-                         f"wholly below 0.5), 8; 16", f"{_pct(below8)}; {_pct(below16)}", "", "REPORT"))
+        slope = float(np.median([r.slope for r in rs if r.slope is not None]))
+        lead = f"  {name}" + ("" if name in ("causal", "confounded") else f" (median slope {slope:.2f})")
+        out.append(Check(ids[name][0], f"{lead}: power (refitted p < 0.05) at 8 blocks; 16 ({len(pairs)} pairs)",
+                         f"{_pct(p8)}; {_pct(p16)}", "", "REPORT", {"median_slope": slope, "sessions": len(rs)}))
+        out.append(Check(ids[name][1], f"  {name}: share 'not supported' (80% interval wholly below 0.5), 8; 16",
+                         f"{_pct(below8)}; {_pct(below16)}", "", "REPORT"))
     size = float(np.mean([r.p < calib.ALPHA for r in null]))
     out.append(Check("C3z", f"  swing does nothing to the ball: refitted p < 0.05 ({plan.c3_null_runs} runs, 8 blocks)",
                      f"{_pct(size)}", "", "REPORT"))
@@ -258,6 +276,12 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
     out.append(Check("C3r", f"  causal: stated 80% ranges hold measured shift; with ball noise ({blocks} blocks)",
                      f"{_pct(sum(r.covered for r in ranged) / blocks)}; "
                      f"{_pct(sum(r.covered_balls for r in ranged) / blocks)}", "", "REPORT"))
+    edges = [e.split(" (", 1)[1].rstrip(")") for r in ranged for e in r.grid_edge]
+    kinds = {k: edges.count(k) for k in dict.fromkeys(edges)}
+    out.append(Check("C3e", "  same fits: GP settings at an end of the repo's search grid", f"{len(edges)} of {blocks}",
+                     "", "REPORT", {"where": kinds}))
+    for k, n in kinds.items():
+        out.append(Check("C3e", f"    of which: {k}", f"{n}", "", "REPORT"))
     signs = sum(r.signs for r in runs["causal"]) / sum(len(r.pred) for r in runs["causal"])
     out.append(Check("C3s", "  causal: predicted and measured shifts point the same way", _pct(signs), "", "REPORT"))
     return out

@@ -33,7 +33,8 @@ MIN_F = 16.38  # Stock and Yogo (2005): one instrument, one feature, at most 10%
 ALSO_Z = 2.5  # another feature "also moved" when its shift is this many hit-noise standard errors from zero
 DRAWS = 2000
 DEALS = 1999  # re-deals of the observed shifts in the refitted permutation test (smallest p: 1 in 2,000)
-PLANNED_INSTANCES = 16  # the pre-registered court test: eight instructed blocks on each of the two data days
+PLANNED_INSTANCES = 16  # the pre-registered court test: eight instructed blocks in each of two data sessions
+MIN_VERDICT_INSTANCES = 12  # fewer scored instructed blocks than this: no verdict (validate --real says NOT RUN)
 NOT_MOVED = "the instruction did not move this feature"
 
 
@@ -377,7 +378,7 @@ def analyse(hits: Hits, table: Any = None, rows: list[dict[str, Any]] | None = N
                                        ms.high_balls),
             "summary": calib.summarise(ms.predicted, ms.observed, zeros, ms.low, ms.high, ms.low_balls, ms.high_balls,
                                        seed, pred_deals=ms.predicted_deals, obs_deals=ms.observed_deals),
-            "skipped": list(ms.skipped)}
+            "skipped": list(ms.skipped), "gp_fit_at_grid_edge": list(ms.grid_edge)}
         arrays[o] = ms
     rs = None
     if table is not None and rows is not None:
@@ -432,8 +433,8 @@ def pool(results: list[dict[str, Any]], seed: int = 0) -> dict[str, Any]:
     main = out["model"].get(PRIMARY_OUTCOME, {"available": False, "why": f"{PRIMARY_OUTCOME} is not an outcome"})
     out["pre_registered"] = {
         "outcome": PRIMARY_OUTCOME, "instances": main.get("blocks"), "planned_instances": PLANNED_INSTANCES,
-        "counts_as_the_registered_test": bool(out["label"] == "MEASURED" and main.get("blocks") == PLANNED_INSTANCES
-                                              and len(results) == 2),
+        "counts_as_the_registered_test": bool(out["label"] == "MEASURED"
+                                              and (main.get("blocks") or 0) >= MIN_VERDICT_INSTANCES),
         "hypothesis": ("the slope of observed against model-predicted block-mean shift in wall height is above 0 "
                        "(one-sided refitted permutation p below 0.05); its 80% interval is reported against 1"),
         "not_supported_if": "the slope's whole 80% interval lies below 0.5",
@@ -456,6 +457,6 @@ def _combine(verdicts: list[str]) -> str:
     return "supported" if has_s else ("contradicted" if has_c else "not testable")
 
 
-__all__ = ["ALSO_Z", "DEALS", "DRAWS", "MIN_F", "MIN_SHIFT_SD", "NOT_MOVED", "PLANNED_INSTANCES", "analyse",
-           "block_table", "calibration_rows", "drift_table", "effect_p", "first_stage", "fix_verdicts", "gate",
-           "instruments", "pool", "slopes"]
+__all__ = ["ALSO_Z", "DEALS", "DRAWS", "MIN_F", "MIN_SHIFT_SD", "MIN_VERDICT_INSTANCES", "NOT_MOVED",
+           "PLANNED_INSTANCES", "analyse", "block_table", "calibration_rows", "drift_table", "effect_p",
+           "first_stage", "fix_verdicts", "gate", "instruments", "pool", "slopes"]

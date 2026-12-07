@@ -68,6 +68,7 @@ class ModelShifts:
     skipped: tuple[str, ...]
     predicted_deals: np.ndarray  # (deals, blocks) predicted shifts with the whole procedure refitted on each deal
     observed_deals: np.ndarray  # (deals, blocks) the observed shifts as dealt
+    grid_edge: tuple[str, ...] = ()  # blocks whose GP fit (ranges=True) chose a length or noise at its grid's end
 
 
 def model_shifts(hits: Hits, outcome: str, drift: bool = True, ranges: bool = True, deals: int = 0,
@@ -98,6 +99,7 @@ def model_shifts(hits: Hits, outcome: str, drift: bool = True, ranges: bool = Tr
         r = _null_residuals(means[:, 0], counts, hits.times, drift)[scored]
         move[:, scored] = r[order] - r[None, :]
     pred, lo, hi, lo_b, hi_b = (np.full(k, np.nan) for _ in range(5))
+    edge: list[str] = []
     pred_deals = np.full((len(order), k), np.nan)
     for i, b in enumerate(scored):
         test = np.flatnonzero(hits.block == b)
@@ -111,12 +113,27 @@ def model_shifts(hits: Hits, outcome: str, drift: bool = True, ranges: bool = Tr
         var = ball = float("nan")
         if ranges:
             fit = GP().fit(hits.X[train], y[train])
+            where = grid_edge(fit.length, fit.noise, hits.X.shape[1])
+            if where:
+                edge.append(f"{hits.names[b]} ({where})")
             _, cov = fit.latent(hits.X[rows])
             var, ball = max(float(a @ cov @ a), 0.0), fit.s2 * fit.noise * float(a @ a)
         lo[i], hi[i] = pred[i] - Z80 * np.sqrt(var), pred[i] + Z80 * np.sqrt(var)
         lo_b[i], hi_b[i] = pred[i] - Z80 * np.sqrt(var + ball), pred[i] + Z80 * np.sqrt(var + ball)
     return ModelShifts(outcome, tuple(scored), pred, lo, hi, lo_b, hi_b, s.copy(), tuple(skipped), pred_deals,
-                       s[None, :] + move[:, scored])
+                       s[None, :] + move[:, scored], tuple(edge))
+
+
+def grid_edge(length: float, noise: float, n_features: int) -> str:
+    """Where the GP's likelihood search stopped at an end of its grid (model.learners.GP.LENGTHS, NOISES), in
+    words ("" when it did not). The best setting may then lie outside the grid, and the stated range is less
+    trustworthy."""
+    scale = np.sqrt(max(n_features, 1))
+    ends = [("length", length, GP.LENGTHS[0] * scale, GP.LENGTHS[-1] * scale),
+            ("noise share", noise, GP.NOISES[0], GP.NOISES[-1])]
+    said = [f"{name} at its {'floor' if np.isclose(v, lo) else 'ceiling'}" for name, v, lo, hi in ends
+            if np.isclose(v, lo) or np.isclose(v, hi)]
+    return ", ".join(said)
 
 
 def _null_residuals(means: np.ndarray, counts: np.ndarray, times: np.ndarray, drift: bool) -> np.ndarray:
@@ -264,4 +281,4 @@ def require_blocks(hits: Hits) -> None:
 
 
 __all__ = ["ALPHA", "EXACT_UP_TO", "ModelShifts", "NOT_SUPPORTED_BELOW", "PERMUTATIONS", "correlation", "model_shifts",
-           "permutation_p", "refit_p", "require_blocks", "slope_line", "summarise", "verdict"]
+           "grid_edge", "permutation_p", "refit_p", "require_blocks", "slope_line", "summarise", "verdict"]
