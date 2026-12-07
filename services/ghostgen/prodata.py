@@ -1,8 +1,15 @@
 """The pro-swing skeletons as model swings, and the rule for which of them count. Owner: aryan.
 
-The data: data/processed/pro_shape (proshape's output from broadcast clips; skeletons only, read only).
-Everything below was FIXED IN WRITING ON 3 DEC 2026, AFTER looking at the data's structure and counts and
-BEFORE any swing was scored. Nothing here was changed after scores were seen.
+The data: data/processed/pro_shape (proshape's output from broadcast and coaching clips; skeletons only, read
+only). It is REFERENCE data: other people's swings, filmed by someone else. Nothing in it is a recording of
+the player Ghost coaches, and nothing this package works out from it is MEASURED.
+
+WHEN THIS WAS FIXED (what git can show). The rule below first appeared in an unreviewed snapshot (commit
+ad41c28, 3 Dec 2026); git cannot show whether its author had seen any score by then. The builder who finished
+the package read it against the structure and the counts of swings.json only (how many candidates each rule
+leaves per clip, no error and no test), kept parts 1 to 5 unchanged, added the minimums for a verdict and
+the rank rule below, and committed all of it before running any score on the pro data. The commit that
+holds this paragraph is that point.
 
 THE SUBSET RULE. A swing candidate in swings.json is usable when all of these hold:
 
@@ -45,9 +52,14 @@ OTHER CHOICES, fixed at the same time:
   code path itself (frames joined by straight lines, averaged, bones rescaled) is also scored and
   REPORTED, but it is not the bar's baseline: straight lines between frames 40 ms apart would hand the
   model a win that has nothing to do with generating against averaging.
-- RANK: 5-fold held-out likelihood, ranks 1 to 8; each held-out swing's own score is left out of the vote
-  that picks the rank for its fold.
+- RANK: chosen INSIDE each training fold only. For each held-out swing (P1) or held-out clip (P2) the rank
+  is picked by 5-fold held-out likelihood (ranks 1 to 8) on the training swings alone; in P2 the inner folds
+  keep whole clips together. The held-out swing never takes part in choosing it.
 - TESTS: one-sided paired Wilcoxon signed-rank over all held-out swings, pooled over units.
+- MINIMUMS FOR A VERDICT. P1 and P3 give a verdict only with at least one unit of 15 or more usable swings and
+  at least 30 held-out swings in all; P2 only with at least 5 clips that have usable swings and at least 30
+  swings scored. Below that the row says NOT RUN, prints no effect size and no p value (the JSON keeps them,
+  marked not a result), and validate --real exits 3.
 """
 
 from __future__ import annotations
@@ -71,6 +83,8 @@ from proshape.swings import POST_S, PRE_S
 
 P_FOREHAND = 0.8
 MIN_UNIT = 15  # P1 runs on a unit with this many usable swings or more
+MIN_VERDICT_SWINGS = 30  # P1, P2 and P3 give a verdict only with this many held-out swings or more
+MIN_VERDICT_CLIPS = 5  # P2 gives a verdict only with this many clips that have usable swings
 ALLOWED_REASONS = ("racket hand unclear", "shot played:", "hit from in front of the short line")
 REAL_LABEL = "PREDICTED"  # numbers worked out from real skeletons by this package: never MEASURED
 
