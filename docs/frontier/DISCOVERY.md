@@ -1,8 +1,8 @@
 # discovery: Claude proposes new measurements, statistics decides which are real
 
 Report only. Nothing in Ghost's coach, trial runner, measuring code or trial model imports this package.
-Every number below was printed by `python -m discovery.validate`, and every one of them is MOCK (simulated),
-because no court session exists yet. The live mode (Claude proposing on a real day) has never been run.
+Every number below was printed by `python -m discovery.validate`. Every result is MOCK (simulated), because no
+court session exists yet. The live mode (Claude proposing on a real day) has never been run.
 
 ## 1. What it is
 
@@ -21,10 +21,10 @@ code measures, and a rule written down in advance decides.
 **Instrument** (`instrument.py`). A name, a one-line description, a hypothesis in plain words, the outcome it is
 about (`speed_launch_mps`, `wall_y_m` or `wall_x_m`) and code defining `def instrument(swing, watch, sound=None)`.
 `swing` is one swing file (times from contact in seconds, joints (n, 33, 3) in metres, hip-centred, y up, the
-contact row, the hand); `watch` is the watch samples from 0.5 s before to 0.5 s after contact, or None. The
-optional `sound` (the hit's sound from 20 ms before to 80 ms after) goes beyond the spec, which names only
-`swing` and `watch`; the two-argument form is accepted too. Only numpy (with `numpy.fft`, `numpy.linalg`) and
-`math` may be used.
+contact row, the hand); `watch` is the watch samples around contact on a clock that is zero at contact, or None.
+The optional `sound` (a short cut of the hit's sound around the racket hit) goes beyond the spec, which names
+only `swing` and `watch`; the two-argument form is accepted too. `describe_data` gives the exact windows. Only
+numpy (with `numpy.fft`, `numpy.linalg`) and `math` may be used.
 
 **Sandbox** (`instrument.check_code`, `sandbox.py`). Three layers, each tested on its own:
 
@@ -39,7 +39,7 @@ optional `sound` (the hit's sound from 20 ms before to 80 ms after) goes beyond 
 3. An audit hook in the child refuses every file open outside the Python installation, every write, sockets,
    new processes, `os.system` and ctypes; a CPU limit, an address-space limit (Linux) and a parent that watches
    memory and wall time kill it. The hits are fed in an order fixed by the code's hash, not the order of play,
-   and the first five are run twice and must agree, so the result is deterministic.
+   and the first few are run twice and must agree, so the result is deterministic.
 
 The day's arrays reach the child through its standard input; no outcome is ever sent. A refused or crashing
 instrument is still a logged proposal, with the reason.
@@ -114,7 +114,62 @@ in `validate` can reach the API.
 `--seed-set 1` (every seed moved by 1,000,000). All MOCK. D1 to D9 are the spec's bars; E1 to E3 are extra checks
 with their own bars; the rest are REPORT rows with no bar.
 
-{{TABLE}}
+Commands, from `services/`:
+
+    python -m discovery.validate --synthetic                 # seed set 0
+    python -m discovery.validate --synthetic --seed-set 1    # every check again on fresh seeds
+    python -m discovery.validate --real                      # the court session, when it exists
+
+Both seed sets print 12 PASS, 0 FAIL and 15 REPORT, exit 0, in 127 s (set 0) and 125 s (set 1) on one thread.
+None was MARGINAL (a PASS within 10% of its bar). Nothing flips between the sets. D8 is a wall-clock time and
+moves a little from run to run.
+
+| Id | What | Bar | Set 0 (MOCK) | Set 1 (MOCK) | Result |
+|---|---|---|---|---|---|
+| D1 | 300 two-day studies, 20 scripted proposals: any worthless one admitted | at most 5% | 0.0% | 0.0% | PASS |
+| D2 | wrist-lag instrument admitted, 190 hits a day, partial R^2 0.1 (ASSUMED) | at least 70% | 91.7% | 87.0% | PASS |
+| D3 | single edits, deletions, reorderings of a 15-record registry detected | all | 300 of 300 | 300 of 300 | PASS |
+| D4 | hostile code refused or killed, logged; hook alone still blocks | all | 6 of 6; 5 of 5 | 6 of 6; 5 of 5 | PASS |
+| D5 | outcome rows shuffled: tool outputs but the verdict word byte-identical | all | 19 of 19 | 19 of 19 | PASS |
+| D6 | 300 streams of 5000 independent worthless proposals: any screened in | 13.5% | 5.3% | 6.0% | PASS |
+| D7 | evaluating what is not in the registry, or confirming before the freeze | all raise | 4 of 4 | 4 of 4 | PASS |
+| D8 | one instrument on 380 swings: logged, sandboxed, judged (slower of two) | 3 s | 0.48 s | 0.46 s | PASS |
+| D9a | tools-only adversary alone, 200 studies: studies with a worthless survivor | REPORT | 5.0% | 6.5% | REPORT |
+| D9b | the same studies: any worthless instrument admitted after stage 2 | at most 5% | 0.5% | 0.0% | PASS |
+| E1 | a whole study in the real sandbox agrees with the fast array formulas | all | 20 of 20 | 20 of 20 | PASS |
+| E2 | sound instrument admitted in D1's studies, partial R^2 0.1 (ASSUMED) | at least 70% | 87.7% | 85.3% | PASS |
+| E3 | 80 streams of 150, 15% truly related: mean share of false among rejected | 10% + 2 se | 8.0% | 6.4% | PASS |
+| L1 | D1's mix: studies with a worthless instrument screened in by stage 1 | REPORT | 8.0% | 5.7% | REPORT |
+| L2 | D1's mix: noisy copies of a true instrument admitted (not false) | REPORT | 1.00/study | 0.99/study | REPORT |
+| A2a | adversary reading the registry's p values, alone: worthless survivor | REPORT | 87.0% | 88.0% | REPORT |
+| A2b | the same: any worthless instrument admitted after stage 2 | REPORT | 6.0% | 4.0% | REPORT |
+| A3a | adversary reading the discovery day's outcomes, alone: worthless survivor | REPORT | 100.0% | 100.0% | REPORT |
+| A3b | the same: any worthless instrument admitted after stage 2 | REPORT | 3.0% | 6.0% | REPORT |
+| M2b | as A2, inside the scripted mix: admitted after stage 2 | REPORT | 4.0% | 2.0% | REPORT |
+| M3b | as A3, inside the scripted mix: admitted after stage 2 | REPORT | 7.0% | 6.0% | REPORT |
+| P1 | true instruments at partial R^2 0.05 admitted (swing, sound) | REPORT | 32.5%, 37.5% | 25.0%, 32.5% | REPORT |
+| P2 | true instruments at partial R^2 0.15 admitted (swing, sound) | REPORT | 100.0%, 95.0% | 100.0%, 95.0% | REPORT |
+| S1 | stress: fatigue drift on both days; a head-height instrument admitted | REPORT | 100.0% | 100.0% | REPORT |
+
+G1 prints the settings (gate and simulator) every check uses. Notes on the rows:
+
+- **D1 is guaranteed by design, not luck.** Holm on a day stage 1 never saw bounds it at 5% in theory, whatever
+  stage 1 let through; the check tests that the code keeps to that. The row says so.
+- **D6 is partly by construction.** Only the first 36 tests of a stream with no rejection get a level at or
+  above the smallest p value (1/40401); the other tests of the 5000 cannot reject. The row says so. The bar is
+  10% plus two standard errors of a share at 10% over 300 streams (13.5%). D6 is the case the theory covers:
+  independent proposals.
+- **D9a, the screen's leak:** the tools-only adversary gets one worthless instrument past stage 1 in 5.0% and
+  6.5% of studies; 0.3% of its tested worthless proposals are screened in. Stage 2 then admits it in 0.5% and
+  0.0% of studies.
+- **A2 to M3 break the package's own rules on purpose** (they read the registry's private numbers or the
+  discovery day's ball). Stage 1 is beaten outright (up to 100% of studies). Stage 2 still admits a worthless
+  instrument at about its nominal 5%: every one-sided binomial p against a true 5% is 0.234 or more. They are
+  REPORT rows, outside the spec's bars.
+- **P1 is the honest power number.** Halve the planted effect and the true instruments are admitted in only
+  25.0% to 37.5% of studies.
+- **S1 is a confound the design cannot remove.** A drift that repeats on both days is not a chance error. The
+  drift check warns on 39 of 40 and 40 of 40 of those admissions, but it does not decide.
 
 What the made-up study is (`simulate.py`, on top of `model/synthetic.py`, whose features and ball it reproduces
 draw for draw; a test checks this). Ten blocks of 19 hits a day. Two hidden variables move the launch speed
@@ -132,8 +187,9 @@ whatever was screened in to raise LORD++'s level, then spends it on worthless in
 Written before any court session exists. Nothing below has been run.
 
 - **Days.** Saturday's session (for example `2026-12-05-data1`) is the discovery day. Sunday's session (for
-  example `2026-12-06-data2`) is the confirmation day. `data/processed/heldout.json` already holds 2026-12-06
-  out of the discovery role, and `io.check_session` refuses a held-out day as a discovery day.
+  example `2026-12-06-data2`) is the confirmation day. `io.check_session` asks `coach.analysis.read_heldout`
+  which days are held out (2026-12-06 by default, or `data/processed/heldout.json` when it exists) and refuses
+  a held-out day as a discovery day. Blind-trial tables are always refused.
 - **Hypothesis.** At least one instrument Claude proposes carries information about the launch speed (or the
   wall point it names) beyond the nine existing features, in the direction stage 1 saw.
 - **Metric.** Stage 2's one-sided within-block shuffle p value of the partial statistic T above, per survivor.
@@ -141,8 +197,8 @@ Written before any court session exists. Nothing below has been run.
   A verdict needs at least 100 usable hits a day (clean drives with all nine features, a swing file and the
   outcome); with fewer, `validate --real` says NOT RUN.
 - **Falsified by.** No survivor admitted on Sunday. That result is reported as it is, and it is the likely one:
-  at about 190 hits and a true partial R^2 of 0.05, P1 shows the planted instruments admitted in only about a
-  third of studies.
+  at about 190 hits and a true partial R^2 of 0.05, P1 shows the planted instruments admitted in only 25.0% to
+  37.5% of studies.
 - **Commands**, in this order, from `services/`:
 
       python -m discovery.run --session 2026-12-05-data1 --budget 12
@@ -154,14 +210,17 @@ Written before any court session exists. Nothing below has been run.
 - **Report only.** An admitted instrument changes nothing in the coach, the trials or the model. It stays report
   only until after the showcase. The result is reported whatever it is.
 
-`validate --real` today: {{REAL}}
+`validate --real` today: exit code 3, `3 checks in 0 s: 0 PASS, 0 FAIL, 3 NOT RUN`. R1 (the
+session), R4 (the registry) and R5 (the court test) all say NOT RUN: no court session yet, 0 of 0 usable hits, the
+pre-registered minimum is 100 a day. The spec asked for exit 0 here; it exits 3 because nothing was compared,
+and a later rule for every frontier package says `--real` never exits 0 after comparing nothing.
 
 ## 5. Limits and assumptions, most serious first
 
 1. **Nothing has run on real data, and the live mode has never been run.** No court session exists in this
    container and there is no key here. Every number above is MOCK.
 2. **The planted effect size is an assumption, and power falls fast below it.** D2 holds at a partial R^2 of
-   0.10 read with little noise. P1 (partial R^2 0.05) shows about a third of the true instruments admitted. A
+   0.10 read with little noise. P1 (partial R^2 0.05) shows 25.0% to 37.5% of the true instruments admitted. A
    wrist angle from a phone's pose estimate will read its hidden variable with more noise than the 0.96
    reliability assumed here, which shrinks the effect further.
 3. **Stage 1 is only a screen.** Its false-discovery control assumes independent null p values. Claude sees
@@ -184,12 +243,13 @@ Written before any court session exists. Nothing below has been run.
    breaks the guarantee; the pre-registration names one registry.
 8. **The p value's smallest step is not 1/40401 for a strong instrument.** Cells that share the recorded order
    of one half are not independent draws; the p value stays valid, but a strong instrument's smallest reachable
-   p is a few times 1/40401 (a test shows 2/10201 at 100 shuffles a half). Beyond about 36 tests without a
-   rejection, LORD++'s level falls below 1/40401 and nothing more can be screened in.
+   p is a few times 1/40401. After 36 tests without a rejection, LORD++'s level falls below 1/40401 and nothing
+   more can be screened in (D6 prints this).
 9. **Labels.** An instrument's value on a real recording is Claude's code applied to a pose estimate, so real
    outputs are labelled PREDICTED, never MEASURED. A failure reason can quote how many hits have the outcome
    (a count, never a value).
-10. **Not built.** No live run has been tried with a real client. Watch windows and sound snippets on real data
-    are read by code that has run only on made-up arrays (`io.py`); the watch clock uses
-    `measure.watch.clock_fit_from_sync`. The minimum of 100 hits a day for a court verdict is a choice made here
-    before any session exists, not a power calculation.
+10. **Not built or never run.** No live run has been tried with a real client. The code that cuts watch windows
+    and sound snippets from a real session (`io.watch_windows`, `io.sound_snippets`, `io.day_from_table`) has
+    never run: there is no sync file, clip or swing folder here, and no test calls it (the swing reader
+    `io.read_swing` is tested). The watch clock uses `measure.watch.clock_fit_from_sync`. The minimum of 100 hits a
+    day for a court verdict is a choice made before any session exists, not a power calculation.

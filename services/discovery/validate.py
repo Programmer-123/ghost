@@ -116,6 +116,25 @@ def binomial_above(k: int, n: int, p: float) -> float:
     return float(binom.sf(k - 1, n, p)) if n else 1.0
 
 
+# ---- the settings every check uses ------------------------------------------------------------------------
+
+def check_settings() -> list[Check]:
+    """G1: the gate's settings and the made-up study's planted sizes, printed so the doc can quote them."""
+    g, cfg = GateParams("settings"), simulate.SimConfig()
+    rule = stats.OnlineRule(q=g.q, w0=g.w0, horizon=g.horizon, exponent=g.gamma_exponent)
+    sweet_rel = simulate.SWEET_GAIN ** 2 / (simulate.SWEET_GAIN ** 2 + simulate.SWEET_READ_SD ** 2)
+    lag_rel = simulate.LAG_SD_DEG ** 2 / (simulate.LAG_SD_DEG ** 2 + simulate.LAG_READ_SD_DEG ** 2)
+    gate = (f"gate: q {g.q}, W0 {g.w0}, horizon {g.horizon}, tail exponent {g.gamma_exponent}, first level "
+            f"{rule.level(1, []):.5f}, {g.shuffles} shuffles a half ({(g.shuffles + 1) ** 2} cells), duplicate "
+            f"|r| {g.duplicate_r}, missing at most {g.max_missing_share:.0%}, Holm alpha {g.alpha_confirm}, at least "
+            f"{COURT_MIN_HITS} usable hits a day for a court verdict")
+    sim = (f"made-up study (ASSUMED): {len(simulate.synthetic.BLOCKS)} blocks of {cfg.per_block} hits a day, "
+           f"partial R2 {cfg.effect_r2} for each hidden variable, read with reliability {lag_rel:.2f} (wrist lag) "
+           f"and {sweet_rel:.2f} (sound), block effect sd {cfg.block_sd_mps} m/s, launch-speed noise sd "
+           f"{simulate.synthetic.NOISE['speed']} m/s, {cfg.missing_share:.0%} of hits without watch or sound")
+    return [Check("G1", "the settings every check below uses", f"{gate}; {sim}", "", REPORT)]
+
+
 # ---- the two-day studies (D1, D2, D9) -------------------------------------------------------------------
 
 def check_studies(folder: Path, n: int = 300, seed0: int = 10_000) -> list[Check]:
@@ -255,7 +274,7 @@ def small_registry(folder: Path, seed: int = 5) -> Registry:
 
 
 def check_tamper(folder: Path, trials: int = 300, seed: int = 11) -> list[Check]:
-    registry = small_registry(folder / "d3", seed=5 + seed % 1000)
+    registry = small_registry(folder / "d3", seed=5 + (seed - 11))     # set 0: the snapshot's seed 5
     lines = dio.read_lines(registry.path)[:-1]
     head = Path(head_path(registry.path)).read_text(encoding="utf-8")
     verify_file(registry.path)
@@ -528,6 +547,7 @@ def synthetic(seed_set: int = 0, sizes: Sizes = FULL, say: Callable[[Check], Non
 
     with tempfile.TemporaryDirectory(prefix="ghost-discovery-validate-") as tmp:
         folder = Path(tmp)
+        add(check_settings())
         add(check_studies(folder, n=sizes.studies, seed0=10_000 + off))
         add(check_tamper(folder, trials=sizes.tamper, seed=11 + off))
         add(check_sandbox(folder, seed=4 + off))
@@ -561,7 +581,8 @@ def court_check(registry_path: Path, min_hits: int = COURT_MIN_HITS) -> list[Che
              "frozen, Holm at 0.05 on the confirmation day)")
     if dio.file_size(registry_path) < 0:
         return [_not_run("R4", what4, "no registry yet (python -m discovery.run writes it)"),
-                _not_run("R5", what5, "no registry yet, so no proposal has been made: 0 of 0 usable hits")]
+                _not_run("R5", what5, "no registry yet, so no proposal has been made: 0 of 0 usable hits; the "
+                         f"pre-registered minimum is {min_hits} a day")]
     try:
         records = verify_file(registry_path)
     except DiscoveryError as exc:
