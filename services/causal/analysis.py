@@ -137,7 +137,8 @@ def drift_table(hits: Hits, table: dict[str, Any] | None = None) -> dict[str, An
                                      "noise, or both, and nothing in one session can say which. Reading A treats it as "
                                      "a straight-line drift and takes it out of every shift. Reading B treats it as "
                                      "block noise: an honest 80% interval for one block's shift is then about 2.7 gaps "
-                                     "either side."),
+                                     "either side, a width that is itself random with one degree of freedom (two "
+                                     "normal blocks that happen to agree make it narrower than hit noise alone)."),
                            "columns": {}}
     if not d.available:
         out["why"] = d.why

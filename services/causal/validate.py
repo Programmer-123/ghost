@@ -348,7 +348,7 @@ def run_c5(plan: Plan) -> list[Check]:
             else:
                 a0_rej += int((pa < 0.05).sum())
     rate = b_rej / tests
-    return [Check("C5", f"drift of 0.5 block-noise sd, instructions inert: false effects at 5%, reading B",
+    return [Check("C5", "drift 0.5 block-noise sd, inert instructions: false effects at 5%, reading B",
                   f"{_pct(rate)} of {tests}", "2% to 8%", "PASS" if 0.02 <= rate <= 0.08 else "FAIL",
                   {"note": "reading B is an exact t test (1 d.o.f.) when there is no drift: this checks that the "
                            "planted drift does not break it"}),

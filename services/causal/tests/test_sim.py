@@ -14,12 +14,15 @@ from causal.core import CausalError
 
 
 def test_slopes_agree_with_the_repo_generator():
-    ds = dataset(synthetic.session(seed=0, per_block=60), min_rows=2)
+    """Each planted slope's effect per spread of its feature matches least squares on model.synthetic.session
+    to within 15% of one ball's own noise, and no other feature moves an outcome by more than that."""
+    ds = dataset(synthetic.session(seed=0, per_block=30), min_rows=2)
     A = np.column_stack([np.ones(len(ds.X)), ds.X])
     for k, o in enumerate(ds.outcomes):
         coef, *_ = np.linalg.lstsq(A, ds.Y[:, k], rcond=None)
-        for f, b in sim.SLOPES[o].items():
-            assert coef[1 + ds.features.index(f)] == pytest.approx(b, rel=0.08), (o, f)
+        for j, f in enumerate(ds.features):
+            gap = abs(coef[1 + j] - sim.SLOPES[o].get(f, 0.0)) * synthetic.BASE[f][1]
+            assert gap <= 0.15 * sim.HIT_NOISE[o], (o, f, coef[1 + j])
 
 
 def test_same_seed_same_session_and_label():

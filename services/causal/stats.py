@@ -10,6 +10,9 @@ Two readings of the gap between the normal blocks, because two blocks cannot tel
                      bootstrap of a block's mean shift) and so carry hit noise and the drift's own uncertainty.
     B "block noise"  the gap is block-to-block noise with no drift. With two normal blocks the exact 80%
                      interval is (m_b - mean of normals) +- t(0.90, 1 df) * sqrt(3/4) * |gap|: about 2.7 gaps.
+                     With one degree of freedom its width is itself random: when the two normal blocks happen to
+                     agree it comes out narrower than hit noise alone. It is right on average over sessions
+                     (validate C5 and C8b check that), not in every session.
 Within slope.   y on all features with each block's mean removed from every column (block fixed effects).
 Between slope.  For feature j: block means of (y minus the other features' within contributions) on block means
                 of x_j, weighted by hits. Its error comes from the scatter of the block means themselves
