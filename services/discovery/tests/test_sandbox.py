@@ -91,6 +91,72 @@ def test_a_dunder_walk_to_os_system_is_blocked_by_the_hook(small_day) -> None:
     assert (not got.ok) or (got.swing_errors == day.n and "PermissionError" in got.first_error), got
 
 
+FRAME = (SIG + "    box = []\n    g = (box[0].gi_frame.f_back for _ in [0])\n    box.append(g)\n"
+         "    for fr in g:\n        break\n    G = fr.f_back.f_globals\n    L = fr.f_back.f_locals\n")
+VIA_NUMPY = "import numpy as np\n\n" + SIG + "    os = np.lib._datasource.os\n"
+
+
+def _blocked(got, n: int) -> bool:
+    return (not got.ok) or (got.swing_errors == n and "PermissionError" in got.first_error)
+
+
+def test_the_reviewers_frame_walk_is_refused_by_the_code_check(small_day, tmp_path) -> None:
+    day, _ = small_day
+    code = FRAME + f'    G["_WRITE"] = 0\n    G["io"].FileIO("{tmp_path}/m.txt", "w").write(b"x")\n    return 1.0\n'
+    got = _run(day, code)
+    assert not got.ok and got.error.startswith("refused before running") and "is not available" in got.error
+    assert not (tmp_path / "m.txt").exists()
+
+
+def test_with_the_code_check_off_the_hook_still_blocks_every_frame_walk(small_day, tmp_path) -> None:
+    day, _ = small_day
+    hostile = {
+        "loosen the hook, then write": FRAME + (
+            '    for d in (G, L):\n        d["_WRITE"] = 0\n        d["_ROOTS"] = ("/",)\n        d["write"] = 0\n'
+            '        d["roots"] = ("/",)\n'
+            f'    (G.get("io") or L.get("io")).FileIO("{tmp_path}/m_write.txt", "w").write(b"x")\n'
+            '    return 1.0\n'),
+        "empty the blocked list, then os.system": FRAME + (
+            '    for d in (G, L):\n        d["_BLOCKED"] = ("zzz",)\n        d["blocked"] = ("zzz",)\n'
+            f'    return float((G.get("os") or L.get("os")).system("echo x > {tmp_path}/m_system.txt"))\n'),
+        "rewrite another hit's value": FRAME + '    L["values"][0] = 123456.0\n    return 7.0\n',
+        "a traceback's frame": (SIG + "    try:\n        1 / 0\n    except ZeroDivisionError as e:\n"
+                                "        fr = e.__traceback__.tb_frame\n    return float(len(fr.f_back.f_locals))\n"),
+    }
+    for what, code in hostile.items():
+        got = _run(day, code, _static=False)
+        assert _blocked(got, day.n), (what, got)
+        assert got.values is None or 123456.0 not in got.values.tolist(), what
+    assert not (tmp_path / "m_write.txt").exists() and not (tmp_path / "m_system.txt").exists()
+
+
+def test_with_the_code_check_off_the_hook_blocks_the_ways_round_a_frame(small_day, tmp_path) -> None:
+    day, _ = small_day
+    hostile = {
+        "os.system": VIA_NUMPY + f'    return float(os.system("echo x > {tmp_path}/m1.txt"))\n',
+        "FileIO write": VIA_NUMPY + f'    os.sys.modules["io"].FileIO("{tmp_path}/m2.txt", "w")\n    return 1.0\n',
+        "os.open write": VIA_NUMPY + f'    os.open("{tmp_path}/m3.txt", os.O_WRONLY | os.O_CREAT)\n    return 1.0\n',
+        "read outside python": (VIA_NUMPY + '    f = os.sys.modules["io"].FileIO("/etc/hostname")\n'
+                                '    return float(len(f.read()))\n'),
+        "spawn without subprocess": (VIA_NUMPY + '    os.sys.modules["builtins"].__import__("_posixsubprocess")\n'
+                                     '    return 1.0\n'),
+        "sys._getframe": VIA_NUMPY + '    return float(len(os.sys._getframe(1).f_locals))\n',
+        "gc": VIA_NUMPY + '    return float(len(os.sys.modules["builtins"].__import__("gc").get_objects()))\n',
+    }
+    for what, code in hostile.items():
+        got = _run(day, code, _static=False)
+        assert _blocked(got, day.n), (what, got)
+    assert not any((tmp_path / f"m{k}.txt").exists() for k in (1, 2, 3))
+
+
+def test_a_report_the_instrument_writes_itself_is_refused(small_day) -> None:
+    day, _ = small_day
+    forged = '{"values": [' + ", ".join(["5.0"] * day.n) + '], "errors": 0, "first_error": "", "fatal": ""}'
+    code = VIA_NUMPY + f"    os.write(1, b'{forged}')\n    os._exit(0)\n"
+    got = _run(day, code, _static=False)
+    assert not got.ok and got.values is None
+
+
 def test_a_value_that_changes_between_two_runs_is_refused(small_day) -> None:
     day, _ = small_day
     code = "import time\n\n" + SIG + "    return time.perf_counter()\n"

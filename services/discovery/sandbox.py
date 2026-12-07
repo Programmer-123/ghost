@@ -6,21 +6,26 @@ Three layers, each enough to stop an honest mistake and together a fair obstacle
    and anything that could keep a memory between swings.
 2. The child runs the code with a short list of builtins and an import that only knows numpy and math.
 3. The child is `python -I` with a bare environment, an empty scratch folder as its home, an audit hook that
-   refuses file opens, sockets, new processes and ctypes, a CPU and address-space limit, and a parent that
-   kills it when it runs too long or grows too large (the parent watches memory itself because macOS ignores
-   address-space limits).
+   refuses file writes, file reads outside the Python install, sockets, new processes, ctypes and every
+   frame, code or traceback attribute, a CPU and address-space limit, and a parent that kills it when it
+   runs too long or grows too large (the parent watches memory itself because macOS ignores address-space
+   limits). The hook keeps its settings in default arguments and nothing but the interpreter holds it, so
+   editing names in the child cannot loosen it. The child's report must carry a random token the instrument
+   cannot see, so a report the instrument writes itself is refused.
 
 The day's arrays reach the child through its standard input and are never written to disk. The child sees no
 outcome: this module is never given one. Same code, same data: same values (hash seed fixed, one maths
 thread, no clock, no random numbers; the first swings are run twice and must agree).
 
-This is a guard for a supervised research loop, not a wall against a determined attacker.
+It is a CPython audit hook plus process limits, not an operating-system sandbox (no seccomp, namespaces or
+separate user); docs/frontier/DISCOVERY.md says what it does not guarantee.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -37,120 +42,157 @@ from discovery.errors import InstrumentRefused
 from discovery.instrument import check_code
 
 _RUNNER = r'''
-import io, json, math, os, sys
-raw = sys.stdin.buffer.read()
-cut = raw.index(b"\n")
-head = json.loads(raw[:cut])
-code = raw[cut + 1:cut + 1 + head["code_len"]].decode("utf-8")
-import numpy as np
-import numpy.fft, numpy.linalg, numpy.ma, numpy.polynomial     # loaded now, so nothing loads later
-z = np.load(io.BytesIO(raw[cut + 1 + head["code_len"]:]), allow_pickle=False)
-D = {k: z[k] for k in z.files}
-del raw, z
-_ROOTS = tuple(os.path.realpath(p) + os.sep for p in
-               {sys.prefix, sys.base_prefix, sys.exec_prefix, os.path.dirname(os.path.dirname(np.__file__))})
-_WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
-_BLOCKED = ("socket.", "subprocess.", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork",
-            "os.forkpty", "os.kill", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod", "os.chown",
-            "os.truncate", "os.unlink", "os.symlink", "os.link", "os.listdir", "os.scandir", "os.chdir",
-            "os.putenv", "os.unsetenv", "shutil.", "ctypes.", "glob.", "pty.", "webbrowser.", "urllib.",
-            "http.", "ftplib.", "smtplib.", "ssl.", "mmap.", "sys.addaudithook", "sys.settrace", "sys.setprofile",
-            "signal.", "resource.", "fcntl.", "tempfile.", "pathlib.")
-def _hook(event, args):
-    if event == "open":
-        path, flags = args[0], args[2] if len(args) > 2 else 0
-        ok = (isinstance(path, str) and isinstance(flags, int) and not flags & _WRITE
-              and (os.path.realpath(path) + os.sep).startswith(_ROOTS))
-        if not ok:
-            raise PermissionError("the sandbox does not open files")
-    elif event.startswith(_BLOCKED):
-        raise PermissionError("the sandbox does not allow " + event)
-_ALLOWED = ("numpy", "math")
-# numpy imports parts of itself (and a few harmless standard modules) the first time a function is used, and
-# those imports pass through the caller's builtins, so the guard must let them by. The static check has
-# already refused any such import written in the instrument itself.
-_QUIET = ("warnings", "functools", "operator", "numbers", "itertools", "collections", "collections.abc",
-          "contextlib", "types", "copy", "enum", "abc", "re", "textwrap", "cmath", "fractions", "decimal")
-_real_import = __import__
-def _import(name, globals=None, locals=None, fromlist=(), level=0):
-    home = str((globals or {}).get("__package__") or (globals or {}).get("__name__") or "")
-    if home == "numpy" or home.startswith("numpy."):          # numpy's own files importing their own parts
-        return _real_import(name, globals, locals, fromlist, level)
-    if level != 0 or not (name in _ALLOWED or name.startswith("numpy.") or name in _QUIET):
-        raise ImportError("an instrument has numpy and math only, not " + str(name))
-    return _real_import(name, globals, locals, fromlist, level)
-import builtins as _b
-_SAFE = {k: getattr(_b, k) for k in (
-    "abs", "all", "any", "bool", "dict", "divmod", "enumerate", "filter", "float", "int", "isinstance", "len",
-    "list", "map", "max", "min", "pow", "range", "reversed", "round", "set", "slice", "sorted", "str", "sum",
-    "tuple", "zip", "complex", "True", "False", "None", "ArithmeticError", "Exception", "FloatingPointError",
-    "IndexError", "KeyError", "LookupError", "MemoryError", "OverflowError", "RuntimeError", "StopIteration",
-    "TypeError", "ValueError", "ZeroDivisionError")}
-_SAFE["__import__"] = _import if head["guard"] else _real_import
-if not head["guard"]:
-    _SAFE = dict(vars(_b))
-out = {"values": [], "errors": 0, "first_error": "", "fatal": ""}
-def _frozen(a):
-    a = np.array(a)
-    a.setflags(write=False)
-    return a
-def _inputs(i):
-    a, b = int(D["sw_off"][i]), int(D["sw_off"][i + 1])
-    swing = {"times": _frozen(D["sw_times"][a:b]), "joints": _frozen(D["sw_joints"][a:b]),
-             "contact": int(D["sw_contact"][i]), "hand": "left" if D["sw_left"][i] else "right"}
-    watch = None
-    if not D["w_none"][i]:
-        a, b = int(D["w_off"][i]), int(D["w_off"][i + 1])
-        watch = {"t": _frozen(D["w_t"][a:b]), "gyro": _frozen(D["w_gyro"][a:b]), "acc": _frozen(D["w_acc"][a:b]),
-                 "quat": _frozen(D["w_quat"][a:b]) if D["w_has_quat"][i] else None}
-    sound = None
-    if not D["s_none"][i]:
-        a, b = int(D["s_off"][i]), int(D["s_off"][i + 1])
-        sound = {"rate_hz": float(D["s_rate"][i]), "samples": _frozen(D["s_samples"][a:b]),
-                 "hit_index": int(D["s_hit"][i])}
-    return swing, watch, sound
-def _one(fn, three, i):
-    swing, watch, sound = _inputs(i)
-    v = fn(swing, watch, sound) if three else fn(swing, watch)
-    if isinstance(v, (bool, str, bytes)) or v is None:
-        return float("nan")
-    v = float(v)
-    return v if math.isfinite(v) else float("nan")
-try:
-    sys.addaudithook(_hook)
-    scope = {"__builtins__": _SAFE, "__name__": "instrument"}
-    exec(compile(code, "<instrument>", "exec"), scope)
-    fn = scope.get("instrument")
-    if not callable(fn):
-        raise ValueError("the code must define `def instrument(swing, watch, sound=None)`")
-    three = fn.__code__.co_argcount >= 3
-    n = len(D["sw_contact"])
-    values = [float("nan")] * n
-    for i in head["order"]:
-        try:
-            values[i] = _one(fn, three, i)
-        except MemoryError:
-            out["fatal"] = "it asked for more memory than an instrument may use"
-            break
-        except Exception as exc:
-            out["errors"] += 1
-            if not out["first_error"]:
-                out["first_error"] = (type(exc).__name__ + ": " + str(exc))[:240]
-    if not out["fatal"]:
-        for i in head["order"][:5]:
+def _install(roots, write, blocked, no_import, rp, sep, addaudithook):
+    # The hook keeps its settings in default arguments, uses no global name and is referenced by nothing but
+    # the interpreter once this function returns, so no later code can reach it or loosen it.
+    def hook(event, args, _R=roots, _W=write, _B=blocked, _N=no_import, _rp=rp, _sep=sep, _str=str, _int=int,
+             _type=type, _len=len, _E=PermissionError):
+        if event == "open":
+            path = args[0]
+            flags = args[2] if _len(args) > 2 else 0
+            if not (_type(path) is _str and _type(flags) is _int and not flags & _W
+                    and (_rp(path) + _sep).startswith(_R)):
+                raise _E("the sandbox does not open files")
+        elif event == "import":
+            if args[0] in _N:
+                raise _E("the sandbox does not load " + args[0])
+        elif event == "object.__getattr__":
+            raise _E("the sandbox does not allow frame, code or traceback attributes")
+        elif event.startswith(_B):
+            raise _E("the sandbox does not allow " + event)
+    addaudithook(hook)
+
+
+def _main():
+    import io, json, math, os, sys
+    raw = sys.stdin.buffer.read()
+    cut = raw.index(b"\n")
+    head = json.loads(raw[:cut])
+    nonce = head.pop("nonce")
+    code = raw[cut + 1:cut + 1 + head["code_len"]].decode("utf-8")
+    import numpy as np
+    import numpy.fft, numpy.linalg, numpy.ma, numpy.polynomial     # loaded now, so nothing loads later
+    z = np.load(io.BytesIO(raw[cut + 1 + head["code_len"]:]), allow_pickle=False)
+    D = {k: z[k] for k in z.files}
+    del raw, z
+    roots = tuple(os.path.realpath(p) + os.sep for p in
+                  {sys.prefix, sys.base_prefix, sys.exec_prefix, os.path.dirname(os.path.dirname(np.__file__))})
+    blocked = ("socket.", "subprocess.", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork",
+               "os.forkpty", "os.kill", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod", "os.chown",
+               "os.truncate", "os.unlink", "os.symlink", "os.link", "os.listdir", "os.scandir", "os.chdir",
+               "os.putenv", "os.unsetenv", "shutil.", "ctypes.", "glob.", "pty.", "webbrowser.", "urllib.",
+               "http.", "ftplib.", "smtplib.", "ssl.", "mmap.", "sys.addaudithook", "sys.settrace",
+               "sys.setprofile", "sys._getframe", "sys._current_frames", "sys._current_exceptions",
+               "sys.monitoring", "gc.get_", "signal.", "resource.", "fcntl.", "tempfile.", "pathlib.")
+    # modules that start processes or open sockets without an audit event of their own
+    no_import = ("_posixsubprocess", "subprocess", "_socket", "socket", "select", "selectors", "_ssl", "ssl",
+                 "_multiprocessing", "multiprocessing", "mmap", "fcntl", "pty", "termios", "_winapi", "msvcrt")
+    allowed = ("numpy", "math")
+    # numpy imports parts of itself (and a few harmless standard modules) the first time a function is used,
+    # and those imports pass through the caller's builtins, so the guard must let them by. The static check
+    # has already refused any such import written in the instrument itself.
+    quiet = ("warnings", "functools", "operator", "numbers", "itertools", "collections", "collections.abc",
+             "contextlib", "types", "copy", "enum", "abc", "re", "textwrap", "cmath", "fractions", "decimal")
+
+    def guard(name, globals=None, locals=None, fromlist=(), level=0, _allowed=allowed, _quiet=quiet,
+              _real=__import__, _str=str, _E=ImportError):
+        home = _str((globals or {}).get("__package__") or (globals or {}).get("__name__") or "")
+        if home == "numpy" or home.startswith("numpy."):          # numpy's own files importing their own parts
+            return _real(name, globals, locals, fromlist, level)
+        if level != 0 or not (name in _allowed or name.startswith("numpy.") or name in _quiet):
+            raise _E("an instrument has numpy and math only, not " + _str(name))
+        return _real(name, globals, locals, fromlist, level)
+
+    import builtins as _b
+    safe = {k: getattr(_b, k) for k in (
+        "abs", "all", "any", "bool", "dict", "divmod", "enumerate", "filter", "float", "int", "isinstance", "len",
+        "list", "map", "max", "min", "pow", "range", "reversed", "round", "set", "slice", "sorted", "str", "sum",
+        "tuple", "zip", "complex", "True", "False", "None", "ArithmeticError", "Exception", "FloatingPointError",
+        "IndexError", "KeyError", "LookupError", "MemoryError", "OverflowError", "RuntimeError", "StopIteration",
+        "TypeError", "ValueError", "ZeroDivisionError")}
+    safe["__import__"] = guard
+    if not head["guard"]:
+        safe = dict(vars(_b))
+    out = {"values": [], "errors": 0, "first_error": "", "fatal": "", "nonce": nonce}
+
+    def frozen(a):
+        a = np.array(a)
+        a.setflags(write=False)
+        return a
+
+    def inputs(i):
+        a, b = int(D["sw_off"][i]), int(D["sw_off"][i + 1])
+        swing = {"times": frozen(D["sw_times"][a:b]), "joints": frozen(D["sw_joints"][a:b]),
+                 "contact": int(D["sw_contact"][i]), "hand": "left" if D["sw_left"][i] else "right"}
+        watch = None
+        if not D["w_none"][i]:
+            a, b = int(D["w_off"][i]), int(D["w_off"][i + 1])
+            watch = {"t": frozen(D["w_t"][a:b]), "gyro": frozen(D["w_gyro"][a:b]), "acc": frozen(D["w_acc"][a:b]),
+                     "quat": frozen(D["w_quat"][a:b]) if D["w_has_quat"][i] else None}
+        sound = None
+        if not D["s_none"][i]:
+            a, b = int(D["s_off"][i]), int(D["s_off"][i + 1])
+            sound = {"rate_hz": float(D["s_rate"][i]), "samples": frozen(D["s_samples"][a:b]),
+                     "hit_index": int(D["s_hit"][i])}
+        return swing, watch, sound
+
+    # The instrument is called from a function made in a namespace with nothing in it, so the frame that
+    # calls it has no globals worth reaching.
+    bare = {"__builtins__": {}}
+    exec("def call(fn, three, swing, watch, sound):\n"
+         "    return fn(swing, watch, sound) if three else fn(swing, watch)\n", bare)
+    call = bare.pop("call")
+
+    def one(fn, three, i):
+        swing, watch, sound = inputs(i)
+        v = call(fn, three, swing, watch, sound)
+        if isinstance(v, (bool, str, bytes)) or v is None:
+            return float("nan")
+        v = float(v)
+        return v if math.isfinite(v) else float("nan")
+
+    try:
+        compiled = compile(code, "<instrument>", "exec")
+        # the signature is read from the compiled code before anything runs (the hook below refuses code
+        # attributes once it is in place)
+        three = any(getattr(c, "co_name", "") == "instrument" and c.co_argcount >= 3 for c in compiled.co_consts)
+        _install(roots, os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC, blocked, no_import,
+                 os.path.realpath, os.sep, sys.addaudithook)
+        scope = {"__builtins__": safe, "__name__": "instrument"}
+        exec(compiled, scope)
+        fn = scope.get("instrument")
+        if not callable(fn):
+            raise ValueError("the code must define `def instrument(swing, watch, sound=None)`")
+        n = len(D["sw_contact"])
+        values = [float("nan")] * n
+        for i in head["order"]:
             try:
-                again = _one(fn, three, i)
-            except Exception:
-                again = float("nan")
-            if not (again == values[i] or (again != again and values[i] != values[i])):
-                out["fatal"] = "the same swing gave two different values: an instrument must be deterministic"
-    out["values"] = [None if v != v else v for v in values]
-except MemoryError:
-    out["fatal"] = "it asked for more memory than an instrument may use"
-except BaseException as exc:
-    out["fatal"] = (type(exc).__name__ + ": " + str(exc))[:240]
-sys.stdout.write(json.dumps(out))
-sys.stdout.flush()
+                values[i] = one(fn, three, i)
+            except MemoryError:
+                out["fatal"] = "it asked for more memory than an instrument may use"
+                break
+            except Exception as exc:
+                out["errors"] += 1
+                if not out["first_error"]:
+                    out["first_error"] = (type(exc).__name__ + ": " + str(exc))[:240]
+        if not out["fatal"]:
+            for i in head["order"][:5]:
+                try:
+                    again = one(fn, three, i)
+                except Exception:
+                    again = float("nan")
+                if not (again == values[i] or (again != again and values[i] != values[i])):
+                    out["fatal"] = "the same swing gave two different values: an instrument must be deterministic"
+        out["values"] = [None if v != v else v for v in values]
+    except MemoryError:
+        out["fatal"] = "it asked for more memory than an instrument may use"
+    except BaseException as exc:
+        out["fatal"] = (type(exc).__name__ + ": " + str(exc))[:240]
+    sys.stdout.write(json.dumps(out))
+    sys.stdout.flush()
+
+
+_main()
 '''
 
 
@@ -219,7 +261,9 @@ def run_instrument(code: str, payload: bytes, n: int, limits: Limits = Limits(),
             return RunResult(values=None, error=f"refused before running: {exc}")
     seed = int(code_hash(code)[:12], 16)
     order = np.random.default_rng(seed).permutation(n).tolist()   # not the order of play: no hidden clock
-    head = json.dumps({"code_len": len(code.encode("utf-8")), "order": order, "guard": bool(_guard)})
+    nonce = secrets.token_hex(16)      # the child's report must carry it, so code that writes its own is refused
+    head = json.dumps({"code_len": len(code.encode("utf-8")), "order": order, "guard": bool(_guard),
+                       "nonce": nonce})
     message = head.encode("utf-8") + b"\n" + code.encode("utf-8") + payload
     budget = limits.memory_mb * 1024 ** 2 + 4 * len(message)
     address = budget + 1024 ** 3 if _address_limit else 0
@@ -260,8 +304,10 @@ def run_instrument(code: str, payload: bytes, n: int, limits: Limits = Limits(),
                          seconds=seconds)
     try:
         out: dict[str, Any] = json.loads(stdout.decode("utf-8"))
+        if out.get("nonce") != nonce:
+            raise ValueError("the report is not the sandbox's own")
         values = np.array([np.nan if v is None else float(v) for v in out["values"]], dtype=float)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         tail = stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no output"]
         return RunResult(values=None, error=f"crashed (exit code {proc.returncode}): {tail[0][:240]}",
                          seconds=seconds)

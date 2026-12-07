@@ -62,6 +62,16 @@ ESCAPES = {
     "syntax error": SIG + "    return (\n",
     "empty": "   \n",
     "statement at module level": "import math\nx = math.pi\n\n" + SIG + "    return x\n",
+    "generator frame walk": (SIG + "    box = []\n    g = (box[0].gi_frame.f_back for _ in [0])\n    box.append(g)\n"
+                             "    for fr in g:\n        break\n    return float(len(fr.f_back.f_globals))\n"),
+    "frame of a generator": SIG + "    g = (x for x in [1])\n    return float(g.gi_frame is None)\n",
+    "code of a generator": SIG + "    g = (x for x in [1])\n    return float(g.gi_code.co_argcount)\n",
+    "traceback frame": (SIG + "    try:\n        1 / 0\n    except ZeroDivisionError as e:\n"
+                        "        t = e.with_traceback(None)\n    return 1.0\n"),
+    "frame attribute": SIG + "    return float(len(swing.f_locals))\n",
+    "traceback attribute": SIG + "    return float(swing.tb_lineno)\n",
+    "coroutine attribute": SIG + "    return float(swing.cr_frame is None)\n",
+    "async generator attribute": SIG + "    return float(swing.ag_frame is None)\n",
 }
 
 

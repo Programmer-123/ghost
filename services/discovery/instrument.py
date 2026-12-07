@@ -36,7 +36,12 @@ DENIED_ATTRS = frozenset({
     "loads", "open", "show_config", "show_runtime", "info", "source", "lookfor", "get_include", "test",
     "seterr", "seterrcall", "setbufsize", "set_printoptions", "base", "data", "setflags", "format",
     "format_map", "tostring", "frombuffer", "fromstring", "getbuffer", "view_init", "typing", "exceptions",
+    # the way from a generator, coroutine or traceback to a frame, and from a frame to its caller's names
+    "with_traceback",
 })
+# Frame, code and traceback attributes: a generator expression's gi_frame leads to f_back, f_globals and
+# f_locals of whatever called the instrument, so every attribute with these prefixes is refused.
+DENIED_ATTR_PREFIXES = ("_", "gi_", "cr_", "ag_", "f_", "tb_", "co_")
 _REFUSED_NODES = {
     ast.Global: "global", ast.Nonlocal: "nonlocal", ast.ClassDef: "class", ast.AsyncFunctionDef: "async def",
     ast.Await: "await", ast.Yield: "yield", ast.YieldFrom: "yield from", ast.With: "with",
@@ -150,7 +155,7 @@ def check_code(code: str) -> None:
             if node.id.startswith("__") or node.id in DENIED_NAMES:
                 raise InstrumentRefused(f"line {node.lineno}: `{node.id}` is not available in an instrument")
         elif kind is ast.Attribute:
-            if node.attr.startswith("_") or node.attr in DENIED_ATTRS:
+            if node.attr.startswith(DENIED_ATTR_PREFIXES) or node.attr in DENIED_ATTRS:
                 raise InstrumentRefused(f"line {node.lineno}: `.{node.attr}` is not available in an instrument")
             if type(node.ctx) is not ast.Load:
                 raise InstrumentRefused(f"line {node.lineno}: an instrument may not set attributes")
