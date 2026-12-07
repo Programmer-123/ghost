@@ -9,10 +9,13 @@ path of worlds. On the first stretch (h from 0 to 0.5) the share of players whos
 opposite sign grows from 0 to one half (flip = h); on the second (h above 0.5) every player gets a further own
 slope of sd (h - 0.5) times the anchor's typical slope (extra). Larger h, less that other players teach.
 
-True R for a world is read with the oracle prior (the prior infinitely many other players would give) on
+The spec's targets are true R = 0.3, 0.5, 0.7 and 1.0; 0.8 (the NO-GO line) is an extra row. True R for a
+world is read with the oracle prior (the prior infinitely many other players would give) on
 CAL_PLAYERS simulated new players with CAL_HITS hits each: study.accuracy_curves, then study.first_reach on
 each arm's curve. The world for each target R is found by straight-line interpolation of true R along h, and
-its true R is then read again on fresh draws and printed. When no world on the path reaches a target (true R
+its true R is then read again on fresh draws (with its Monte Carlo sd from resampling the simulated
+players), interpolating again up to REFINE_STEPS times while it misses the target by more than REFINE_TOL,
+and the last reading is printed. When no world on the path reaches a target (true R
 = 1.0: as players differ more, both arms' accuracy flattens below 7 in 10 before the prior stops helping), the
 target's row is the exchangeable null instead: both arms are the own-data learner on independent shuffles of
 the same hits, so R = 1 holds exactly and the row gives the rule's false GO rate.
@@ -38,7 +41,7 @@ from population import study
 
 PLAYERS: tuple[int, ...] = (6, 10, 15, 20)
 HITS: tuple[int, ...] = (60, 100, 150)
-TRUE_R: tuple[float, ...] = (0.3, 0.5, 0.7, 1.0)
+TRUE_R: tuple[float, ...] = (0.3, 0.5, 0.7, 0.8, 1.0)  # 0.8 (the NO-GO line) is an extra row
 REPS = 60
 SEED = 20261207
 PATH_H: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
@@ -46,6 +49,9 @@ CAL_PLAYERS = 600
 CAL_HITS = 200
 CAL_RESHUFFLES = 2
 NULL_WORLD_R = 0.7  # the null's hits are drawn from this target's world
+REFINE_TOL = 0.015  # a chosen world's true R may miss its target by this much
+REFINE_STEPS = 2
+REFINE_BOOTSTRAPS = 200
 LABEL = "MOCK"
 
 
@@ -72,8 +78,9 @@ class TrueR:
 
 
 def true_r(world: sim.StudyWorld, seed: int, players: int = CAL_PLAYERS, hits: int = CAL_HITS,
-           reshuffles: int = CAL_RESHUFFLES) -> tuple[float, float, float, float]:
-    """(true R, N with the oracle prior, N without, the oracle arm's last share right) for one world."""
+           reshuffles: int = CAL_RESHUFFLES, bootstraps: int = 0) -> tuple[float, float, float, float, float]:
+    """(true R, N with the oracle prior, N without, the oracle arm's last share right, the Monte Carlo sd of
+    true R from resampling the simulated players `bootstraps` times, nan when bootstraps is 0) for one world."""
     rng = np.random.default_rng(seed)
     d = sim.draw_study(world, 1, players, hits, rng)
     pr = sim.oracle_prior(world)
@@ -81,11 +88,20 @@ def true_r(world: sim.StudyWorld, seed: int, players: int = CAL_PLAYERS, hits: i
                           for f in pr.__dataclass_fields__))
     grid = study.grid_for(hits - 2 * study.fixdir.BASELINE_BALLS)
     aw, ao = study.accuracy_curves(d.X, d.Y, d.block, d.codes, prior, grid, rng, reshuffles=reshuffles)
-    cw, co = aw[0].mean(0), ao[0].mean(0)
-    nw = float(study.first_reach(study.isotonic(cw), grid))
-    no = float(study.first_reach(study.isotonic(co), grid))
-    r = nw / no if math.isfinite(nw) and math.isfinite(no) and no > 0 else math.nan
-    return r, nw, no, float(cw[-1])
+
+    def read(rows: np.ndarray) -> tuple[float, float, float, float]:
+        cw, co = aw[0][rows].mean(0), ao[0][rows].mean(0)
+        nw = float(study.first_reach(study.isotonic(cw), grid))
+        no = float(study.first_reach(study.isotonic(co), grid))
+        r = nw / no if math.isfinite(nw) and math.isfinite(no) and no > 0 else math.nan
+        return r, nw, no, float(cw[-1])
+
+    r, nw, no, cap = read(np.arange(players))
+    sd = math.nan
+    if bootstraps:
+        boots = np.array([read(rng.integers(0, players, size=players))[0] for _ in range(bootstraps)])
+        sd = float(np.std(boots[np.isfinite(boots)], ddof=1)) if np.isfinite(boots).sum() > 1 else math.nan
+    return r, nw, no, cap, sd
 
 
 def calibrate(a: sim.Anchor, seed: int, path: tuple[float, ...] = PATH_H, players: int = CAL_PLAYERS,
@@ -93,7 +109,7 @@ def calibrate(a: sim.Anchor, seed: int, path: tuple[float, ...] = PATH_H, player
     out = []
     for i, h in enumerate(path):
         w = world_at(h, a)
-        r, nw, no, cap = true_r(w, seed + 1000 * i, players=players)
+        r, nw, no, cap, _ = true_r(w, seed + 1000 * i, players=players)
         out.append(TrueR(h, w.flip, w.extra, r, nw, no, cap))
         if log:
             log(f"  calibration h={h:.2f}: true R {r:.3f} (N {nw:.1f} / {no:.1f}), oracle share right {cap:.2f}")
@@ -111,12 +127,34 @@ def h_for(target: float, cal: list[TrueR]) -> float | None:
     return None
 
 
+def refine(target: float, h: float, cal: list[TrueR], a: sim.Anchor, seed: int, players: int,
+           log: Callable[[str], None] | None = None) -> tuple[float, float, float]:
+    """(h, true R read there, its sd): read true R at h on fresh draws; while it misses the target by more than
+    REFINE_TOL, add the reading to the path and interpolate again (at most REFINE_STEPS times)."""
+    points = list(cal)
+    r = sd = math.nan
+    for step in range(REFINE_STEPS + 1):
+        w = world_at(h, a)
+        r, nw, no, cap, sd = true_r(w, seed + 31 * step, players=players, bootstraps=REFINE_BOOTSTRAPS)
+        if log:
+            log(f"  target R {target:g}: h={h:.3f} reads true R {r:.3f} (sd {sd:.3f})")
+        if not math.isfinite(r) or abs(r - target) <= REFINE_TOL or step == REFINE_STEPS:
+            break
+        points = sorted(points + [TrueR(h, w.flip, w.extra, r, nw, no, cap)], key=lambda c: c.h)
+        nxt = h_for(target, points)
+        if nxt is None:
+            break
+        h = nxt
+    return h, r, sd
+
+
 @dataclass
 class Cell:
     target_r: float
     kind: str  # "world" or "null"
     h: float | None
     true_r: float  # read again at the chosen world (exactly 1 for the null)
+    true_r_sd: float  # its Monte Carlo sd (resampling the simulated new players); 0 for the null
     players: int
     hits: int
     reps: int
@@ -165,14 +203,14 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
     for i, t in enumerate(targets):
         h = chosen[t]
         if h is None:
-            kind, world, tr = "null", world_at(null_h, a), 1.0
+            kind, world, tr, tr_sd = "null", world_at(null_h, a), 1.0, 0.0
             reach = [c.r for c in cal if math.isfinite(c.r)]
             notes.append(f"true R {t:g} is not reached on the path (true R runs from {min(reach):.3f} to "
                          f"{max(reach):.3f}); its rows are the exchangeable null (R = 1 exactly), hits drawn from "
                          f"the world at h = {null_h:.3f}")
         else:
-            kind, world = "world", world_at(h, a)
-            tr = true_r(world, seed + 7919 * (i + 1), players=cal_players)[0]
+            kind, (h, tr, tr_sd) = "world", refine(t, h, cal, a, seed + 7919 * (i + 1), cal_players, log)
+            world = world_at(h, a)
         for j, P in enumerate(players):
             for k, n in enumerate(hits):
                 t0 = time.perf_counter()
@@ -182,7 +220,7 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
                 p = {name: float(np.mean(dec == code)) for code, name in enumerate(study.DECISIONS)}
                 se = {name: math.sqrt(v * (1 - v) / reps) for name, v in p.items()}
                 rv = np.where(np.isfinite(est.r), est.r, np.inf)
-                cells.append(Cell(t, kind, h, float(tr), P, n, reps, p, se, float(np.median(rv)),
+                cells.append(Cell(t, kind, h, float(tr), float(tr_sd), P, n, reps, p, se, float(np.median(rv)),
                                   float(np.mean(~np.isfinite(est.r)))))
                 if log:
                     log(f"  R {t:g} P {P} n {n}: GO {p['GO']:.2f} NO-GO {p['NO-GO']:.2f} "
@@ -193,13 +231,14 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
 def table_lines(tb: Table) -> list[str]:
     lines = [f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
              f"{tb.noise_label}; between-player spread ASSUMED; seed {tb.seed}, {tb.reps} studies per cell)",
-             f"{'true R':>7} {'kind':>5} {'read':>6} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
+             f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
              f"{'P(inconcl.)':>12}  {'median R est':>12} {'no value':>8}"]
     for c in tb.cells:
         def f(name: str) -> str:
             return f"{c.p[name]:.2f} +- {c.mc_se[name]:.2f}"
         med = "inf" if not math.isfinite(c.r_median) else f"{c.r_median:.2f}"
-        lines.append(f"{c.target_r:>7.2f} {c.kind:>5} {c.true_r:>6.3f} {c.players:>3} {c.hits:>4}  {f('GO'):>12} "
+        read = f"{c.true_r:.3f} ({c.true_r_sd:.3f})"
+        lines.append(f"{c.target_r:>6.2f} {c.kind:>5} {read:>13} {c.players:>3} {c.hits:>4}  {f('GO'):>12} "
                      f"{f('NO-GO'):>12} {f('INCONCLUSIVE'):>12}  {med:>12} {c.no_value:>8.2f}")
     lines.append("calibration path (oracle prior, MOCK): h, flip, extra, true R, N with, N without, oracle share "
                  "right at the largest n")

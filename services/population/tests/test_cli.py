@@ -1,0 +1,110 @@
+"""The commands: fit and validate never exit 0 after comparing nothing, and below the claim minimum no effect
+size or interval is printed (MOCK players built from model.synthetic stand in for real ones)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+from model.data import FEATURES, dataset
+from model.store import FIX_OUTCOMES
+from population import body, fit, validate
+from population import io as pio
+from population import simulate as sim
+
+SMALL_GRID = (0, 3, 5, 10, 20)
+
+
+def _players(k: int) -> list[fit.Input]:
+    out = []
+    for i in range(k):
+        table = sim.mock_table(40 + i, f"m{i}", per_block=8, roll=1.0 + 0.3 * i, turn=1.0 - 0.2 * i)
+        ds = dataset(table, FEATURES, FIX_OUTCOMES)
+        sw = list(sim.mock_swings(table, size=0.95 + 0.05 * i, count=4, seed=i).values())
+        bm = body.body_metrics(f"m{i}", sw, {"hand": "right", "mock": True})
+        out.append(fit.Input(f"m{i}", ds.X, ds.Y, [str(r["block"]) for r in ds.rows], bm, True))
+    return out
+
+
+@pytest.fixture(scope="module")
+def three() -> list[fit.Input]:
+    return _players(3)
+
+
+def test_u7_small_the_pipeline_runs_on_three_mock_players(three):
+    res = fit.run(three, grid=SMALL_GRID)
+    assert res.label == "MOCK" and res.inputs_label == "MOCK" and res.status == "NOT RUN"
+    assert res.claim == "3 players: no claim"
+    for cv in res.curves.values():
+        assert np.isfinite(cv.median("prior_own")).all() and cv.max_decrease <= 1e-9
+    assert res.study is not None and "r" in res.study  # R was computed, for the JSON only
+    payload = fit.to_json(res)
+    assert "not_a_result" in payload and "result" not in payload and payload["report_only"] is True
+
+
+def test_two_players_say_no_claim_and_print_no_effect_size(three):
+    res = fit.run(three[:2], grid=SMALL_GRID)
+    assert res.claim == "two players: no claim" and fit.exit_code(res.status) == 3
+    text = "\n".join(fit.summary_lines(res))
+    assert "2 of 6" in text and "NOT RUN" in text
+    assert "worth" not in text and "80%" not in text and "R " not in text.replace("NOT RUN", "")
+
+
+def test_exit_codes():
+    assert [fit.exit_code(s) for s in ("GO", "NO-GO", "INCONCLUSIVE", "NOT RUN")] == [0, 1, 4, 3]
+
+
+def test_kind_of_reads_the_block_names():
+    assert [fit.kind_of(b) for b in ("normal", "normal-2", "late", "Open", "closed", "big-turn", "REF-1")] == \
+        ["normal", "normal", "late", "open", "closed", None, None]
+
+
+def test_validate_real_with_no_players_is_not_run_and_exits_3(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(pio, "discover", lambda sessions_dir=None: {})
+    code = validate.main(["--real", "--json", str(tmp_path / "r.json")])
+    out = capsys.readouterr().out
+    assert code == 3 and "NOT RUN" in out and "0 of 6 players" in out
+    data = json.loads((tmp_path / "r.json").read_text())
+    assert data["exit_code"] == 3 and data["report_only"] is True and data["checks"][0]["result"] == "NOT RUN"
+
+
+def test_validate_real_with_one_player_is_not_run(monkeypatch, three):
+    monkeypatch.setattr(fit, "load", lambda spec: three[:1])
+    checks, code, _ = validate.real_checks({"m0": ["s"]})
+    assert code == 3 and checks[0].result == "NOT RUN" and "1 of 6 players" in checks[0].value
+    assert "one player, no claim" in checks[0].details["message"]
+
+
+def test_validate_real_with_two_players_runs_the_pipeline_but_claims_nothing(monkeypatch, three):
+    monkeypatch.setattr(fit, "load", lambda spec: three[:2])
+    monkeypatch.setattr(fit, "GRID", SMALL_GRID)
+    checks, code, payload = validate.real_checks({"m0": ["s"], "m1": ["s"]}, log=lambda m: None)
+    assert code == 3 and checks[0].result == "NOT RUN" and "2 of 6 players" in checks[0].value
+    assert "R " not in checks[0].value and "not_a_result" in payload
+
+
+def test_fit_command_without_sessions_is_not_run(capsys):
+    assert fit.main(["--players", "p1:no-such-session-2099"]) == 3
+    assert "NOT RUN" in capsys.readouterr().out
+
+
+def test_validate_small_synthetic_plan_runs_and_labels_mock(monkeypatch, three):
+    plan = validate.Plan(u1_players=40, u1_hits=20, u1_reps=1, u2_players=6, u2_reps=1, u3_players=8, u3_reps=1,
+                         u4_players=6, u4_reps=1, u5_players=10, u9_players=8, u9_reps=1, u9_report_shares=(),
+                         hits=60, test=20, grid=SMALL_GRID, bootstraps=20, chooser_tables=1, chooser_draws=1,
+                         u6_reps=2)
+    monkeypatch.setattr(validate, "mock_players", lambda seed: three)
+    body_world, noise_world = sim.body_world, validate._noise_world  # two body metrics here, to stay fast
+    monkeypatch.setattr(validate.sim, "body_world", lambda share, metrics=6, seed=0: body_world(share, 2, seed))
+    monkeypatch.setattr(validate, "_noise_world", lambda base, metrics=6: noise_world(base, 2))
+    monkeypatch.setattr(fit, "GRID", SMALL_GRID)
+    monkeypatch.setattr(validate, "check_u6", lambda plan: [validate.Check("U6", "skipped here", "", "", "REPORT")])
+    monkeypatch.setattr(validate, "check_s1", lambda plan: [])
+    checks = validate.synthetic_checks(plan, log=lambda m: None)
+    ids = {c.id for c in checks}
+    assert {"U1", "U2", "U3", "U4", "U5", "U7", "U8", "U9a", "U9b", "F1"} <= ids
+    u8 = next(c for c in checks if c.id == "U8")
+    assert u8.result == "PASS"
+    assert validate.seed_set(1).seed != validate.seed_set(0).seed

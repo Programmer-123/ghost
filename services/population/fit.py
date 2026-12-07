@@ -15,9 +15,9 @@ model.synthetic are MOCK. Everything is report only.
 from __future__ import annotations
 
 import argparse
-import math
 import sys
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -174,9 +174,15 @@ def summary_lines(res: Result) -> list[str]:
     return lines
 
 
+def _column_means(a: np.ndarray) -> list[float]:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmean(a, axis=0).tolist()
+
+
 def to_json(res: Result) -> dict[str, Any]:
     numbers = {"curves": {o: {"grid": list(cv.grid), "median": {a: cv.median(a).tolist() for a in curves.ARMS},
-                              "coverage_80": np.nanmean(cv.coverage, axis=0).tolist()}
+                              "coverage_80": _column_means(cv.coverage)}
                           for o, cv in res.curves.items()},
                "worth": {o: w.__dict__ for o, w in res.worth.items()}, "study": res.study}
     key = "not_a_result" if res.status == "NOT RUN" else "result"

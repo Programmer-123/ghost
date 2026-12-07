@@ -22,6 +22,7 @@ the 10th and 90th percentiles; a resample that never crosses counts as infinitel
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +36,13 @@ BOOTSTRAPS = 400
 INTERVAL = 0.8
 FIT_TOL = 1e-8
 FIT_STEPS = 600
+
+
+def nanmedian(a: np.ndarray, axis: int | None = None) -> np.ndarray:
+    """np.nanmedian without the warning for a column that is all nan (it stays nan: no answer there)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmedian(a, axis=axis)
 
 
 class CurvesError(ValueError):
@@ -56,9 +64,7 @@ class Curves:
     notes: list[str] = field(default_factory=list)
 
     def median(self, arm: str) -> np.ndarray:
-        with np.errstate(all="ignore"):
-            return np.nanmedian(self.err[arm], axis=0) if np.isfinite(self.err[arm]).any() else \
-                np.full(len(self.grid), math.nan)
+        return nanmedian(self.err[arm], axis=0)
 
 
 def _isotonic_down(y: np.ndarray) -> np.ndarray:
@@ -130,9 +136,8 @@ def worth(cv: Curves, rng: np.random.Generator, bootstraps: int = BOOTSTRAPS) ->
     P = own_err.shape[0]
 
     def one(rows: np.ndarray) -> tuple[float, str, float]:
-        with np.errstate(all="ignore"):
-            level = float(np.nanmedian(prior_err[rows]))
-            curve = np.nanmedian(own_err[rows], axis=0)
+        level = float(nanmedian(prior_err[rows]))
+        curve = nanmedian(own_err[rows], axis=0)
         n, how = crossing(curve, cv.grid, level)
         return n, how, level
 
@@ -279,9 +284,11 @@ def lopo_players(players: list[Player], grid: tuple[int, ...], test_share: float
     if any(not fo["body_metrics_used"] for fo in folds) and use_metrics:
         notes.append(f"body metrics used only when at least {min_players_for_metrics} players train")
     label = "MOCK" if any(q.label == "MOCK" for q in players) else "PREDICTED"
-    return Curves(grid=tuple(grid), err=err, coverage=cover, tau2=np.array(tau2s, dtype=object),
-                  W=np.array(Ws, dtype=object), max_decrease=worst, steps=steps, label=label, notes=notes), folds
+    same = len({w.shape for w in Ws}) == 1
+    Wall = np.stack(Ws) if same else np.array(Ws, dtype=object)  # folds may keep different body metrics
+    return Curves(grid=tuple(grid), err=err, coverage=cover, tau2=np.stack(tau2s), W=Wall, max_decrease=worst,
+                  steps=steps, label=label, notes=notes), folds
 
 
 __all__ = ["ARMS", "BOOTSTRAPS", "Curves", "CurvesError", "INTERVAL", "Player", "Worth", "crossing", "lopo_arrays",
-           "lopo_players", "worth"]
+           "lopo_players", "nanmedian", "worth"]

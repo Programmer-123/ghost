@@ -121,8 +121,7 @@ def _noise_world(base: sim.World, metrics: int = 6) -> sim.World:
 
 
 def _ratio_by_n(cv: curves.Curves) -> np.ndarray:
-    with np.errstate(all="ignore"):
-        return np.nanmedian(cv.err["prior_own"] / cv.err["own"], axis=0)
+    return curves.nanmedian(cv.err["prior_own"] / cv.err["own"], axis=0)
 
 
 def check_u1(plan: Plan, tr: Tracker) -> list[Check]:
