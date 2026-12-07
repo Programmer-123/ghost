@@ -1,7 +1,7 @@
 """The causal report as text and JSON: python -m causal.report. Report only. Owner: aryan.
 
     python -m causal.report --synthetic                                  # the repo's made-up session, MOCK
-    python -m causal.report --session 2026-12-05-data1 --session 2026-12-06-data2 [--json PATH]
+    python -m causal.report --session 2026-12-08-data1 --session 2026-12-08-data2 [--json [PATH]]
     python -m causal.report --session NAME --plan plan.json              # blocks named B01, B02, ...
 
 Run it from services/. It prints six tables per session and, last, the calibration across all sessions with
@@ -224,7 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m causal.report", description=__doc__.split("\n\n")[0])
     ap.add_argument("--session", action="append", default=[], help="a data session's name (repeat for two days)")
     ap.add_argument("--synthetic", action="store_true", help="the repo's made-up session (model/synthetic.py), MOCK")
-    ap.add_argument("--json", type=Path, help="also write the report as JSON to this path")
+    ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
+                    help=f"also write the report as JSON here (default folder {io.DEFAULT_OUT})")
     ap.add_argument("--plan", type=Path, help='JSON {"block name": "instruction or normal"} for blocks named B01...')
     ap.add_argument("--sessions-dir", type=Path, help="where the session folders are (default data/processed/sessions)")
     ap.add_argument("--seed", type=int, default=0)
@@ -240,8 +241,10 @@ def main(argv: list[str] | None = None) -> int:
             raise CausalError("a session is named twice, so its blocks would count twice")
         report = build(tables, plan, deals=args.deals, seed=args.seed)
         print(text(report))
-        if args.json:
-            print(f"\nWrote {io.write_json(args.json, report)} (report_only: true).")
+        if args.json is not None:
+            name = "report-synthetic.json" if args.synthetic else "report-" + "+".join(args.session) + ".json"
+            path = io.DEFAULT_OUT / name if args.json == "" else Path(args.json)
+            print(f"\nWrote {io.write_json(path, report)} (report_only: true).")
     except CausalError as exc:
         print(f"Can't make the causal report: {exc}\nNothing was written. {REPORT_ONLY_LINE}", file=sys.stderr)
         return 2
