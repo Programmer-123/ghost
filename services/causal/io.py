@@ -81,7 +81,7 @@ def load_session(name: str, sessions_dir: Path | None = None) -> HitTable:
                           "them. Run it on the data days' sessions instead")
     try:
         return load_table(str(name), sessions_dir=sessions_dir)
-    except HitTableError as exc:
+    except (HitTableError, OSError, ValueError) as exc:  # a damaged parquet file raises pyarrow's ValueError
         raise CausalError(f"can't read session {name}: {exc}. Build its hit table first (python -m measure.build)") \
             from exc
 

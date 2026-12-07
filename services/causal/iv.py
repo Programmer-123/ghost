@@ -120,7 +120,7 @@ def liml(p: Parts) -> IVFit:
 
 
 def jive(p: Parts) -> IVFit:
-    if np.any(p.h > 1.0 - 1e-9):
+    if np.any(p.h > 1.0 - 1.5 / p.n):  # a one-hit indicator, after the intercept is taken out, has h = 1 - 1/n
         raise CausalError("JIVE: an instrument picks out a single hit, so that hit cannot be left out: a block "
                           "used as an instrument needs at least two hits")
     Xh = (p.PX - p.h[:, None] * p.X) / (1.0 - p.h)[:, None]
