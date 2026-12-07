@@ -1,5 +1,5 @@
-// Loading, empty and failed states in the swing view, in the Figma empty-state look: an icon,
-// the message, then what you can do about it. The wording always comes from the caller.
+// Loading, empty and failed states in the swing view: a ruled region with an icon, the message,
+// then what you can do about it. The wording always comes from the caller.
 
 import type { ReactNode } from "react";
 import { CircleAlert, Inbox, LoaderCircle } from "lucide-react";
@@ -26,20 +26,25 @@ export function StateCard({
   return (
     <div
       role={role}
-      className={cn(look.card, "flex flex-col items-center gap-3 px-5 py-8 text-center sm:px-8 sm:py-10", className)}
+      className={cn(
+        look.card,
+        "flex flex-col items-center gap-4 px-5 py-9 text-center sm:px-8 sm:py-12",
+        tone === "error" && "border-destructive/50",
+        className,
+      )}
     >
       <Icon
         aria-hidden
         className={cn(
-          "size-6 shrink-0",
-          tone === "error" ? "text-destructive" : "text-primary",
+          "size-5 shrink-0",
+          tone === "error" ? "text-destructive" : tone === "loading" ? "text-foreground" : "text-muted-foreground",
           tone === "loading" && "motion-safe:animate-spin",
         )}
       />
       <div
         className={cn(
-          "max-w-xl text-sm leading-relaxed text-pretty",
-          tone === "error" ? "text-foreground" : "text-muted-foreground",
+          "max-w-xl text-pretty",
+          tone === "error" ? "text-sm leading-relaxed text-foreground" : cn(look.label, "text-muted-foreground"),
         )}
       >
         {children}

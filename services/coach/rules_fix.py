@@ -28,18 +28,31 @@ PREDICTED ball for a change
   contact_height_m; the session's hitting spot for any that is missing) with the hit's
   MEASURED launch speed and angles, once as hit and once changed. The change in wall point is
   added to the MEASURED wall point, so the model's own bias cancels.
-- The range: k is ASSUMED, so it is varied by AIM_K_SPREAD either way; over several hits the
-  range is the 10th to 90th percentile of every (hit, k) gain. Gain = how much closer to
+- The range: k is ASSUMED, so it is varied by AIM_K_SPREAD either way. Over several hits the
+  middle is the median gain at the middle k, the high end is the 90th percentile of every
+  (hit, k) gain, and the low end is the lowest of the three mean gains: the mean over the hits
+  at the low k, at the middle k and at the high k (GAIN_LOW_END, changed on 3 Dec 2026 before
+  any counted data; the H5 point below says why). Gain = how much closer to
   the target, in cm.
-- The height model's k can be FITTED instead (the switch rule, docs/showcase/CLAIMS.md C2): when
-  the caller passes a lock that switched (coach/height_lock.py, written once by
-  scripts/physics_check.py --lock from the data days), k is the slope fitted on the player's own
-  drives and its range is that slope's own 80% interval, in place of AIM_K_SPREAD. With no lock,
-  or a lock that kept -0.3, nothing here changes.
+- The height model's k is never FITTED: the slope scripts/physics_check.py fits on the data days
+  is reported only (docs/showcase/CLAIMS.md C2). The functions below still take a `height` lock
+  (coach/height_lock.py), left in place until after the showcase. It changes nothing: since
+  3 Dec 2026 height_lock.fitted() answers None for every lock, so k stays the ASSUMED one with
+  its AIM_K_SPREAD range, whatever a lock or a lock file says.
 - What a retest can see (audit H5): two 5-ball means differ from noise alone by the standard
   error sqrt(1/n_before + 1/5) times one ball's miss spread (the baseline's, else ASSUMED). A
   change is backed only when the low end of its gain beats twice that, and its range for the
   retest (measured_range) widens the model's range by the noise of the balls, in quadrature.
+  The retest compares two means, so the low end is the low end of the mean gain. Until 3 Dec it
+  was the 10th percentile of single-hit gains. One hit's gain strays with that ball's own
+  scatter, so that low end already held the scatter of the balls, and setting it against the
+  standard error of the means counted the scatter twice.
+- Two backed changes with the same low end (to the 0.1 cm the trial log keeps) can't be told
+  apart by the ball. The aim rule's two always tie when neither is capped: the shoulder turn and
+  the contact point are each sized to cancel the same aim error. The body tells them apart: the
+  change whose own column sits further from the player's Normal, on the side the change moves it
+  back from, goes first (TIES_BY_USUAL_SWING, added on 3 Dec 2026 before any counted data). The
+  order in which the rules list their changes never picks between them when there is a Normal.
 - A change is also refused when fewer than NEAR_K of the player's training drives lie near the
   changed swing (audit M7, coach/baseline.py).
 - Sizes stay inside the player's own range: the baseline's frozen one (audit M8), else the
@@ -119,6 +132,21 @@ ELEV_MODELS: dict[str, tuple[float, str]] = {
     ),
 }
 AIM_K_SPREAD = 0.5  # k is varied by +-50% for the range (aim and height alike): an assumption, not a measurement
+K_NAMES = ("low_k", "mid_k", "high_k")  # the three k every change is flown at (hit_prediction's keys)
+
+# Two rules changed on 3 Dec 2026, before any counted data (docs/showcase/DECISIONS.md). Each is one switch.
+#
+# The low end of a change's PREDICTED gain over several hits (audit H5):
+#   "k_mean"     the lowest of the three mean gains over the hits, at the low, the middle and the high k.
+#   "hit_k_p10"  the rule as coded until 3 Dec: the 10th percentile over every single (hit, k) gain.
+# judge() sets the low end against the noise of two 5-ball MEANS. A single hit's gain strays with that
+# ball's own scatter, so "hit_k_p10" counted the scatter of the balls twice (see low_end_of_gain).
+GAIN_LOW_END = "k_mean"
+# Backed changes whose low ends agree to TIE_DECIMALS (the 0.1 cm the trial log keeps) predict the same gain.
+# True: the one whose own column sits further from the player's Normal goes first (see _rank).
+# False: the rule as coded until 3 Dec, where the order the rules list them in decided.
+TIES_BY_USUAL_SWING = True
+TIE_DECIMALS = 1
 assert HEIGHT_COLUMN in ELEV_MODELS, "the height-slope lock replaces a slope the ASSUMED height model has"
 # The smallest column change a rule bothers to offer, by unit.
 MIN_RULE_CHANGE = {"deg": 0.5, "m": 0.01}
@@ -217,8 +245,8 @@ def miss_m(table: HitTable, wall: np.ndarray) -> float:
 def ball_model(column: str, height: HeightLock | None = None) -> tuple[float, float, str] | None:
     """(degrees of aim per unit, degrees of launch angle per unit, basis) for a column, or None.
 
-    height: the player's height-slope lock. Only one that switched changes anything: the launch angle's
-    slope for forearm_roll_deg is then the FITTED one, and the basis says so."""
+    height: a height-slope lock, or None. It changes nothing: fitted_height() answers None for every lock
+    (coach/height_lock.py), so forearm_roll_deg keeps the ASSUMED slope and its basis."""
     if column in AIM_MODELS:
         k, basis = AIM_MODELS[column]
         return k, 0.0, basis
@@ -236,8 +264,8 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
     """PREDICTED wall point and gain for one hit and one change, at the low, middle and high k.
 
     Returns {"available": False, "why": ...} when there is no ball model for this change or
-    the hit lacks a measured launch or wall point. With a height lock that switched, a change in
-    forearm roll is flown at the FITTED slope and the two ends of its 80% interval.
+    the hit lacks a measured launch or wall point. A height lock changes nothing: fitted_height() answers
+    None for every lock, so a change in forearm roll is flown at the ASSUMED slope and its AIM_K_SPREAD range.
     """
     model = ball_model(change.column, height)
     if model is None:
@@ -256,7 +284,7 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
     lock = fitted_height(height, change.column)
     sweep = None if lock is None else dict(zip(("low_k", "mid_k", "high_k"), lock.sweep()))
     for name, scale in (("low_k", 1 - AIM_K_SPREAD), ("mid_k", 1.0), ("high_k", 1 + AIM_K_SPREAD)):
-        # ASSUMED: k varied by AIM_K_SPREAD. FITTED: the slope and the two ends of its own interval.
+        # ASSUMED: k varied by AIM_K_SPREAD. `sweep` is always None: no lock passes fitted_height() any more.
         k_e = k_elev * scale if sweep is None else sweep[name]
         az_new = az + side_of(table) * k_aim * scale * change.delta
         elev_new = elev + k_e * change.delta
@@ -268,19 +296,36 @@ def hit_prediction(table: HitTable, row: dict[str, Any], change: Change, *,
     return out
 
 
+def low_end_of_gain(ok: list[dict[str, Any]], mid: float) -> float:
+    """The low end of the PREDICTED gain (cm) over these hits' predictions (GAIN_LOW_END).
+
+    "k_mean": the lowest of the three mean gains, the mean over the hits at the low, the middle and the
+    high k. It is the worst the MEAN gain gets anywhere in the k range, which is what a retest of two
+    5-ball means measures, and it holds none of the balls' scatter, which judge() adds once as the standard
+    error. It is never above `mid` (the median at the middle k), so one stray ball can't lift it past the
+    middle. With one hit it is the lowest of that hit's three gains.
+
+    "hit_k_p10": the 10th percentile over every single (hit, k) gain (with one hit, the lowest of the
+    three), as coded until 3 Dec 2026."""
+    if GAIN_LOW_END == "k_mean":
+        return min(mid, *(statistics.fmean(p[k]["gain_cm"] for p in ok) for k in K_NAMES))
+    if GAIN_LOW_END == "hit_k_p10":
+        every = sorted(p[k]["gain_cm"] for p in ok for k in K_NAMES)
+        return every[0] if len(ok) == 1 else percentile(every, 10.0)
+    raise ValueError(f"GAIN_LOW_END must be 'k_mean' or 'hit_k_p10', not {GAIN_LOW_END!r}")
+
+
 def gain_summary(preds: list[dict[str, Any]]) -> dict[str, float] | None:
-    """Middle, low and high gain (cm) over hits: the median at the middle k, and the 10th/90th
-    percentile over every (hit, k). With one hit the range is the k sweep itself."""
+    """Middle, low and high gain (cm) over hits: the median at the middle k, the low end of the mean
+    gain (low_end_of_gain), and the 90th percentile over every (hit, k). With one hit the range is the
+    k sweep itself."""
     ok = [p for p in preds if p.get("available")]
     if not ok:
         return None
-    mids = [p["mid_k"]["gain_cm"] for p in ok]
-    every = sorted(p[k]["gain_cm"] for p in ok for k in ("low_k", "mid_k", "high_k"))
-    if len(ok) == 1:
-        lo, hi = every[0], every[-1]
-    else:
-        lo, hi = percentile(every, 10.0), percentile(every, 90.0)
-    return {"mid": statistics.median(mids), "low": lo, "high": hi, "hits": len(ok)}
+    mid = statistics.median(p["mid_k"]["gain_cm"] for p in ok)
+    every = sorted(p[k]["gain_cm"] for p in ok for k in K_NAMES)
+    hi = every[-1] if len(ok) == 1 else percentile(every, 90.0)
+    return {"mid": mid, "low": low_end_of_gain(ok, mid), "high": hi, "hits": len(ok)}
 
 
 def own_range(table: HitTable, column: str, baseline: Baseline | None = None) -> tuple[float, float] | None:
@@ -401,8 +446,8 @@ def _height_candidates(table: HitTable, rows: list[dict[str, Any]],
     err = statistics.median(errors)
     out = []
     for column, fixes in (("forearm_roll_deg", ("close_face", "open_face")),):
-        k0 = ball_model(column, height)[1]  # ELEV_MODELS' ASSUMED slope, or the lock's FITTED one
-        if k0 == 0:  # a fitted slope of exactly nothing: no change in roll moves the height
+        k0 = ball_model(column, height)[1]  # ELEV_MODELS' ASSUMED slope: no lock changes it (height_lock.fitted)
+        if k0 == 0:  # a slope of exactly nothing would mean no change in roll moves the height
             continue
         delta = -err / k0  # the column change that cancels the median height error
         fix = _fix_for(column, delta, fixes)
@@ -468,11 +513,29 @@ def judge(table: HitTable, rows: list[dict[str, Any]], change: Change, *, baseli
     return out
 
 
+def _back_to_usual(baseline: Baseline | None, rows: list[dict[str, Any]], cands: list[dict[str, Any]]) -> None:
+    """Mark each candidate with how far its own column sits from the player's Normal median on the side
+    its fix moves it back from, in Normal spreads (back_to_usual_z). Below zero: the fix would move the
+    column further from Normal. Zero: there is no Normal to compare with. It only orders changes whose
+    predicted gains tie (_rank)."""
+    usual = {d["column"]: d for d in deviations(baseline, rows, {c["column"] for c in cands})}
+    for c in cands:
+        d = usual.get(c["column"])
+        c["back_to_usual_z"] = 0.0 if d is None else -FIX_COLUMNS[c["fix"]][1] * d["z"]
+
+
 def _rank(c: dict[str, Any]) -> tuple:
     """Backed changes first; among them a change from Normal first (the largest first), then the
-    highest low end of the gain."""
+    highest low end of the gain. Low ends that agree to TIE_DECIMALS are a tie on predicted gain, and
+    then the change whose own column sits further from Normal, on the side it moves back from, goes
+    first (TIES_BY_USUAL_SWING): the ball can't tell such changes apart, so the body does, and the order
+    the rules list them in does not."""
     g, dev = c["gain"], c.get("deviation")
-    return (not c["backed"], g is None, dev is None, -abs(dev["z"]) if dev else 0.0, -(g["low"] if g else 0.0))
+    low = g["low"] if g else 0.0
+    head = (not c["backed"], g is None, dev is None, -abs(dev["z"]) if dev else 0.0)
+    if not TIES_BY_USUAL_SWING:
+        return (*head, -low)
+    return (*head, -round(low, TIE_DECIMALS), -c.get("back_to_usual_z", 0.0))
 
 
 def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline | None = None,
@@ -480,11 +543,12 @@ def smallest_fix(table: HitTable, rows: list[dict[str, Any]], baseline: Baseline
                  height: HeightLock | None = None) -> dict[str, Any]:
     """Every single change the rules suggest for these hits, the backed ones first (see _rank).
 
-    height: the player's height-slope lock (coach/height_lock.py), or None for the ASSUMED model."""
+    height: a height-slope lock (coach/height_lock.py), or None. Either way the ASSUMED model: no lock changes it."""
     noise = noise or noise_for(baseline)
     rule_cands, not_checked = _rules_candidates(rows)
     cands = (_deviation_candidates(baseline, rows) + rule_cands + _aim_candidates(table, rows)
              + _height_candidates(table, rows, height))
+    _back_to_usual(baseline, rows, cands)
     ranked = []
     for c in cands:
         column, sign = FIX_COLUMNS[c["fix"]]

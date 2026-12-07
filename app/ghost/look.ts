@@ -1,31 +1,32 @@
-// Shared classes for the swing view's GHOST look (#71 and the Figma Results frames 21:651 and
-// 21:723): 20px cards on the panel fill, Manrope titles, small uppercase labels, pill buttons.
-// The tokens and fonts behind them are in swing-view.css.
+// Shared classes for the swing view in the Ghost look ("Afterimage": components/ghost/ghost.css):
+// hairline-ruled regions instead of cards, thin Sora titles, DM Mono capitals for labels and
+// read-outs, square controls. The tokens and fonts behind them are in ghost.css and swing-view.css.
 
 export const look = {
-  /** A card: 20px radius, panel fill, hairline border. */
-  card: "rounded-[20px] border bg-(--panel)",
-  /** Card padding, roomier from tablet up. */
+  /** A ruled region: hairline border, no fill, square. */
+  card: "border bg-(--panel)",
+  /** Region padding, roomier from tablet up. */
   pad: "p-4 sm:p-6",
-  /** A card title in Manrope. */
-  title: "ghost-swing-title text-[17px] leading-snug tracking-[-0.01em]",
-  /** A small uppercase label, like the Figma "COACH'S CALL". */
-  label: "text-[11px] leading-4 font-semibold tracking-[0.14em] uppercase",
-  /** A pill button. */
-  pill: "rounded-full px-4",
-  /** A small chip (badges). */
-  chip: "h-6 rounded-full px-2.5 text-[11px] font-semibold tracking-[0.06em]",
-  /** A number with its unit, kept on one line ("133.2 km/h"). */
-  value: "whitespace-nowrap tabular-nums",
+  /** A region title, thin. */
+  title: "ghost-swing-title text-[19px] leading-snug tracking-[-0.015em]",
+  /** A small mono capitals label, like "COACH'S CALL". */
+  label: "font-mono text-[10.5px] leading-4 font-normal tracking-[0.2em] uppercase",
+  /** A button's shape. Square in this look; kept so callers say what they mean. */
+  pill: "",
+  /** A small bracketed read-out (badges): [ SAMPLE ]. */
+  chip: "",
+  /** A number with its unit, kept on one line ("133.2 km/h"), in the mono face. */
+  value: "font-mono text-[0.94em] whitespace-nowrap tabular-nums",
   /** The 3D view's height below lg, where the coach's call sits under it and the stage grows with the call. */
   stageView: "h-[max(20rem,min(52vh,520px))]",
   /**
    * The replay stage's height from lg up (#76), where the coach's call sits beside the 3D view: it
-   * fills the screen under the page heading, so the whole view and the call fit above the fold (a
-   * 516 px view at 1440×900, 336 px at 1280×720). A long call scrolls in its column instead of
-   * resizing the view. The loading placeholder uses both heights, so the page doesn't jump.
+   * fills the screen between the step heading and the playback controls, so the view, the call and
+   * the film strip all fit above the fold (a 460 px view at 1440×900, 640 px at 1920×1080). A long
+   * call scrolls in its column instead of resizing the view. The loading placeholder uses both
+   * heights, so the page doesn't jump.
    */
-  stageWide: "lg:h-[max(20rem,min(760px,calc(100svh-24rem)))]",
+  stageWide: "lg:h-[max(20rem,min(760px,calc(100svh-27.5rem)))]",
   /**
    * A row of buttons that scrolls sideways on phones instead of wrapping into several rows; from
    * `sm` up its buttons join the parent's wrapping row. The padding keeps focus rings unclipped.
