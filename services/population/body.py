@@ -86,9 +86,10 @@ def swing_lengths(swing: dict[str, Any], hand: str = "R") -> dict[str, float]:
     upper, fore = _dist(J, sh, el), _dist(J, el, wr)
     hip_c, sh_c = (J[:, L_HIP] + J[:, R_HIP]) / 2.0, (J[:, L_SH] + J[:, R_SH]) / 2.0
     torso = _dist(J, sh_c, hip_c)
-    legs = np.nanmean(np.stack([_dist(J, L_ANKLE, L_KNEE) + _dist(J, L_KNEE, L_HIP),
-                                _dist(J, R_ANKLE, R_KNEE) + _dist(J, R_KNEE, R_HIP)]), axis=0) \
-        if np.isfinite(J[:, [L_ANKLE, R_ANKLE]]).any() else np.full(len(J), math.nan)
+    both = np.stack([_dist(J, L_ANKLE, L_KNEE) + _dist(J, L_KNEE, L_HIP),
+                     _dist(J, R_ANKLE, R_KNEE) + _dist(J, R_KNEE, R_HIP)])
+    seen = np.isfinite(both)
+    legs = np.where(seen.any(axis=0), np.where(seen, both, 0.0).sum(axis=0) / np.maximum(seen.sum(axis=0), 1), math.nan)
     chain = legs + torso + _dist(J, NOSE, sh_c)
     arm = upper + fore
     return {"arm_m": _nanmedian(arm), "forearm_share": _nanmedian(fore / arm),

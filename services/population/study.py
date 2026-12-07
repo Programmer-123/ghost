@@ -121,8 +121,8 @@ def fold_priors(sums: Sums, full_steps: int = FULL_STEPS, fold_steps: int = FOLD
 
     Every fit takes a fixed number of steps of the fast EM, so that a study's answer never depends on which
     other studies sit in the same stack: full_steps on all players first, then each fold starts from that
-    fit's variances and takes fold_steps more. (validate reports how far this is from running every fold
-    from scratch to a tight tolerance.)"""
+    fit's variances and takes fold_steps more. (validate's S1 row reports how far this is from fits run
+    1500 steps each, on one MOCK study.)"""
     P, d = sums.A.shape[-3], sums.A.shape[-1]
     if P < 3:
         raise StudyError("leaving one player out needs at least three players (two to learn a spread from)")

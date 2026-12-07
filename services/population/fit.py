@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import textwrap
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -171,7 +172,7 @@ def summary_lines(res: Result) -> list[str]:
         for outcome, w in res.worth.items():
             lines.append(f"{outcome}: the prior is worth {w.text()} ({w.how}), {res.label}")
     lines.extend(f"note: {n}" for n in res.notes)
-    return lines
+    return [w for line in lines for w in textwrap.wrap(line, 118, subsequent_indent="  ")]
 
 
 def _column_means(a: np.ndarray) -> list[float]:

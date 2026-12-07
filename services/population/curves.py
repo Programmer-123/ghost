@@ -123,7 +123,7 @@ class Worth:
     def text(self) -> str:
         def f(v: float) -> str:
             return f"> {self.grid_max:g}" if not math.isfinite(v) else f"{v:.1f}"
-        return f"{f(self.n)} hits (80% {f(self.lo)} to {f(self.hi)})"
+        return f"{f(self.n)} hits (80%: {f(self.lo)} to {f(self.hi)})"
 
     grid_max: float = math.nan
 

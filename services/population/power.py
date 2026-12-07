@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+import textwrap
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -53,6 +54,7 @@ REFINE_TOL = 0.015  # a chosen world's true R may miss its target by this much
 REFINE_STEPS = 2
 REFINE_BOOTSTRAPS = 200
 LABEL = "MOCK"
+WIDTH = 118  # printed lines stay within 120 characters
 
 
 class PowerError(ValueError):
@@ -229,8 +231,9 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
 
 
 def table_lines(tb: Table) -> list[str]:
-    lines = [f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
-             f"{tb.noise_label}; between-player spread ASSUMED; seed {tb.seed}, {tb.reps} studies per cell)",
+    lines = [*textwrap.wrap(f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
+                            f"{tb.noise_label}; between-player spread ASSUMED; seed {tb.seed}, {tb.reps} studies "
+                            "per cell)", WIDTH),
              f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
              f"{'P(inconcl.)':>12}  {'median R est':>12} {'no value':>8}"]
     for c in tb.cells:
@@ -240,12 +243,13 @@ def table_lines(tb: Table) -> list[str]:
         read = f"{c.true_r:.3f} ({c.true_r_sd:.3f})"
         lines.append(f"{c.target_r:>6.2f} {c.kind:>5} {read:>13} {c.players:>3} {c.hits:>4}  {f('GO'):>12} "
                      f"{f('NO-GO'):>12} {f('INCONCLUSIVE'):>12}  {med:>12} {c.no_value:>8.2f}")
-    lines.append("calibration path (oracle prior, MOCK): h, flip, extra, true R, N with, N without, oracle share "
-                 "right at the largest n")
+    lines.extend(textwrap.wrap("calibration path (oracle prior, MOCK): h, flip, extra, true R, N with / N without, "
+                               "the oracle arm's share right at the largest n", WIDTH))
     for c in tb.calibration:
         lines.append(f"  h {c.h:.2f}  flip {c.flip:.2f}  extra {c.extra:.2f}  true R {c.r:.3f}  N {c.n_with:.1f} / "
                      f"{c.n_without:.1f}  share {c.cap:.2f}")
-    lines.extend(f"note: {n}" for n in tb.notes)
+    for n in tb.notes:
+        lines.extend(textwrap.wrap(f"note: {n}", WIDTH, subsequent_indent="  "))
     return lines
 
 
@@ -280,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         source, nlabel = f"session {args.from_session}", "MEASURED noise"
     tb = build(a, seed=args.seed, reps=args.reps, noise_source=source, noise_label=nlabel,
                log=lambda m: print(m, file=sys.stderr, flush=True))
-    print(f"population power: report only; the rule ({study.rule_text()})")
+    print("\n".join(textwrap.wrap(f"population power: report only; the rule ({study.rule_text()})", WIDTH)))
     for line in table_lines(tb):
         print(line)
     print(f"population power: {len(tb.cells)} cells in {time.perf_counter() - started:.0f} s; exit 0")
