@@ -3,7 +3,7 @@
 // A number that reads a guessed joint says so, and what physics left out is listed, not hidden.
 
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Summary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import {
@@ -176,7 +176,7 @@ export function BallChanges({
       title={
         <>
           Ball
-          <Badge variant="outline">PREDICTED</Badge>
+          <HonestyTag label="PREDICTED" />
         </>
       }
       note={note}
@@ -223,23 +223,20 @@ function DeltaCard({
       {moved.length > 0 && <ChangeTable rows={moved} caption="Changed by the fix" />}
       {same.length > 0 && (
         <details className="-mt-4">
-          <summary className={cn(look.label, SUMMARY)}>{same.length} unchanged</summary>
+          <Summary>{same.length} unchanged</Summary>
           <ChangeTable rows={same} caption="Unchanged by the fix" quiet headerHidden={moved.length > 0} />
         </details>
       )}
       {after}
       {footnote && (
         <details className="-mt-4">
-          <summary className={cn(look.label, SUMMARY)}>{footnoteLabel ?? "Notes"}</summary>
+          <Summary>{footnoteLabel ?? "Notes"}</Summary>
           <p className="pb-1 text-xs leading-relaxed text-pretty text-muted-foreground">{footnote}</p>
         </details>
       )}
     </section>
   );
 }
-
-/** A quiet disclosure: a mono label with the browser's own marker, 44 px tall. */
-const SUMMARY = "w-fit cursor-pointer py-3.5 text-muted-foreground transition-colors hover:text-foreground";
 
 /**
  * You, ghost and the difference as ruled rows: the measure on the left, three mono read-outs on the

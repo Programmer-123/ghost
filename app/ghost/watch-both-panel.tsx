@@ -9,8 +9,8 @@
 // and replay here with no service and no key, labelled RECORDED.
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ChevronRight, CircleAlert, Eye, FastForward, History, LoaderCircle, Play, RefreshCw, Square } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CircleAlert, Eye, FastForward, History, LoaderCircle, Play, RefreshCw, Square } from "lucide-react";
+import { HonestyTag, SelectField, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -26,7 +26,7 @@ import {
   type RunIndexEntry,
   type Transcript,
 } from "./agent-events";
-import { CueCard, LabelTag } from "./agent-values";
+import { CueCard } from "./agent-values";
 import { REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { look } from "./look";
 import { COMPARE_WITH, type CompareWith } from "./reference";
@@ -259,11 +259,9 @@ export function WatchBothPanel() {
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <p className={cn(look.label, "text-muted-foreground")}>Watch both, then check</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            {replaying && <span className="ghost-tag is-plain">RECORDED</span>}
+            {replaying && <Tag tone="plain">RECORDED</Tag>}
             {mock && (
-              <Badge variant="outline" className="text-amber-300">
-                MOCK DATA
-              </Badge>
+              <HonestyTag label="MOCK DATA" />
             )}
           </div>
         </div>
@@ -273,16 +271,8 @@ export function WatchBothPanel() {
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
           Claude watches you beside a reference; the code checks what it saw.
         </p>
-        <details className="group">
-          <summary
-            className={cn(
-              look.label,
-              "flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
-            )}
-          >
-            <ChevronRight aria-hidden className="size-3.5 group-open:rotate-90 motion-safe:transition-transform" />
-            How a look works
-          </summary>
+        <details>
+          <Summary>How a look works</Summary>
           <div className="flex max-w-[72ch] flex-col gap-2 border-l py-1 pl-4 text-sm leading-relaxed text-(--soft)">
             <p className="text-pretty text-foreground">
               Claude gets a contact sheet: your hit at five phases on top (
@@ -322,11 +312,10 @@ export function WatchBothPanel() {
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex min-w-0 flex-1 basis-56 flex-col gap-2 sm:max-w-80">
                   <span className={cn(look.label, "text-foreground")}>Your hit</span>
-                  <select
+                  <SelectField
                     value={hit ?? ""}
                     onChange={(e) => setChosen(e.target.value)}
                     disabled={!hits || hits.length === 0 || busy !== null}
-                    className="min-h-11 w-full min-w-0 border px-3 text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {hits === null && <option value="">Loading hits…</option>}
                     {hits !== null && hits.length === 0 && <option value="">No hits listed</option>}
@@ -340,7 +329,7 @@ export function WatchBothPanel() {
                         ))}
                       </optgroup>
                     ))}
-                  </select>
+                  </SelectField>
                 </label>
                 {busy === "look" ? (
                   <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
@@ -370,9 +359,9 @@ export function WatchBothPanel() {
                 A look shows the contact sheet, the differences Claude named, and the code&apos;s verdict on each:
               </p>
               <p className="flex flex-wrap gap-x-5 gap-y-1.5">
-                <span className="ghost-tag is-plain">SUPPORTED</span>
-                <span className="ghost-tag">NOT SUPPORTED</span>
-                <span className="ghost-tag">CANNOT MEASURE</span>
+                <Tag tone="plain">SUPPORTED</Tag>
+                <Tag>NOT SUPPORTED</Tag>
+                <Tag>CANNOT MEASURE</Tag>
               </p>
             </div>
           ) : (
@@ -493,7 +482,7 @@ function StatusLine({ status, onRetry }: { status: Status; onRetry: () => void }
     <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
       <Dot on />
       <span>Session {status.session}</span>
-      {status.mock && <LabelTag label="MOCK" />}
+      {status.mock && <HonestyTag label="MOCK" />}
       <span>· one look per press, recorded for replay</span>
     </p>
   );

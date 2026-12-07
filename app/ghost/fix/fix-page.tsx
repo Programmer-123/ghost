@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, RotateCcw, SkipForward, Undo2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Segment, Segments, Tag } from "@/components/ghost/blocks";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../colours";
@@ -192,12 +192,9 @@ function Notice({
 }) {
   return (
     <div role={role} className="ghost-hud relative flex min-h-64 flex-col justify-center gap-5 border px-5 py-9 sm:px-10 sm:py-12">
-      <Badge
-        variant={tone === "error" ? "destructive" : "secondary"}
-        className={cn(tone === "loading" && "motion-safe:animate-pulse")}
-      >
+      <Tag tone={tone === "error" ? "error" : "soft"} className={cn(tone === "loading" && "motion-safe:animate-pulse")}>
         {tag}
-      </Badge>
+      </Tag>
       <div
         className={cn(
           "flex max-w-2xl flex-col gap-2 text-[15px] leading-relaxed text-pretty",
@@ -538,9 +535,7 @@ function Fixer({ initial }: { initial: HitList }) {
             <ReadOut label="Saved this visit" value={savedLog.length} />
             <ReadOut label="Skipped" value={skipped.size} />
             {initial.label === "MOCK" && (
-              <Badge variant="outline" className="mb-1 text-amber-300">
-                MOCK
-              </Badge>
+              <HonestyTag label="MOCK" className="mb-1" />
             )}
           </dl>
         </div>
@@ -592,9 +587,9 @@ function Fixer({ initial }: { initial: HitList }) {
         )}
       >
         {status && (
-          <Badge aria-hidden variant={status.tone === "error" ? "destructive" : status.tone === "saved" ? "default" : "secondary"}>
+          <Tag aria-hidden tone={status.tone === "error" ? "error" : status.tone === "saved" ? "plain" : "soft"}>
             {status.tone === "error" ? "Error" : status.tone === "saved" ? "Saved" : "Note"}
-          </Badge>
+          </Tag>
         )}
         {status?.text ?? ""}
       </p>
@@ -675,7 +670,7 @@ function HitHeader({ hit }: { hit: FlaggedHit }) {
       </p>
       {hit.hand && (
         <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">
-          <span className="ghost-tag is-you mr-2">HAND</span>A fix is in force
+          <Tag tone="you" className="mr-2">HAND</Tag>A fix is in force
           {hit.hand.at ? ` (saved ${hit.hand.at.replace("T", " ").replace("Z", " UTC")})` : ""}: it opens on its frames.
           {hit.hand.mapped ? ` ${mappedWords(hit.hand.mapped)}.` : ""}
         </p>
@@ -687,17 +682,7 @@ function HitHeader({ hit }: { hit: FlaggedHit }) {
 /** The two steps as a square segmented control, one row each; the current one has a white border. */
 function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => void; edit: Edit }) {
   const item = (s: Step, n: number, label: string, key: string, done: boolean) => (
-    <button
-      type="button"
-      aria-pressed={step === s}
-      onClick={() => onStep(s)}
-      className={cn(
-        "-mt-px flex min-h-12 w-full items-center justify-between gap-3 border px-4 text-left font-mono text-[10.5px] tracking-[0.16em] uppercase transition-colors first:mt-0",
-        step === s
-          ? "relative z-[1] border-foreground text-foreground"
-          : "border-(--line-strong) text-muted-foreground hover:text-foreground",
-      )}
-    >
+    <Segment pressed={step === s} onClick={() => onStep(s)} className="min-h-12 w-full justify-between px-4 text-left text-[10.5px]">
       <span className="flex items-baseline gap-3">
         <span aria-hidden className="opacity-60">
           {String(n).padStart(2, "0")}
@@ -708,19 +693,19 @@ function StepSwitch({ step, onStep, edit }: { step: Step; onStep: (s: Step) => v
           {done && <span className="sr-only"> (set)</span>}
         </span>
         {done && (
-          <span aria-hidden className="ghost-tag is-you">
+          <Tag aria-hidden tone="you">
             Set
-          </span>
+          </Tag>
         )}
       </span>
       <Kbd>{key}</Kbd>
-    </button>
+    </Segment>
   );
   return (
-    <div className="flex flex-col" role="group" aria-label="Step">
+    <Segments vertical aria-label="Step">
       {item("wall", 1, "Ball on the wall", "W", edit.ball !== null)}
       {item("contact", 2, "Contact", "C", edit.contactHand)}
-    </div>
+    </Segments>
   );
 }
 

@@ -7,10 +7,10 @@
 // Drawn as an instrument plot: hairline axes, a faint grid, mono ticks, crosses and hollow rings, thin lines.
 
 import { useEffect, useId, useRef, useState } from "react";
+import { HonestyTag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../colours";
 import { look } from "../look";
-import { LabelTag } from "./bits";
 
 export type ScatterPoint = {
   trial: string;
@@ -136,7 +136,7 @@ export function TrialScatter({
           <svg aria-hidden width="18" height="14" viewBox="0 0 18 14"><line x1="1" y1="13" x2="17" y2="1" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2" /></svg>
           Measured = predicted
         </span>
-        {mock && <LabelTag label="MOCK" />}
+        {mock && <HonestyTag label="MOCK" />}
       </figcaption>
 
       <div ref={boxRef} className="relative w-full border-y py-3">
@@ -236,9 +236,9 @@ export function TrialScatter({
             {shown.low !== null && shown.high !== null && (
               <> ({rangeText} {signed(shown.low)} to {signed(shown.high)})</>
             )}{" "}
-            <LabelTag label={mock ? "MOCK" : "PREDICTED"} /> · measured{" "}
+            <HonestyTag label={mock ? "MOCK" : "PREDICTED"} /> · measured{" "}
             <span className={cn(look.value, "text-foreground")}>{signed(shown.measured)} cm</span>
-            {shown.se !== null && <> (SE {shown.se})</>} <LabelTag label={mock ? "MOCK" : "MEASURED"} />
+            {shown.se !== null && <> (SE {shown.se})</>} <HonestyTag label={mock ? "MOCK" : "MEASURED"} />
           </>
         ) : (
           <>Hover or tab to a mark for its numbers. Every trial is also in the table below.</>

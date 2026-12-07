@@ -9,7 +9,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../colours";
@@ -105,7 +105,7 @@ export function FramePanel({
       )}
       {!frame.fresh && !frame.error && (
         <span role="status" className="absolute top-3 right-4 bg-black/85 px-2 py-1">
-          <span className="ghost-tag motion-safe:animate-pulse">Loading frame</span>
+          <Tag className="motion-safe:animate-pulse">Loading frame</Tag>
         </span>
       )}
       {marker && size && frame.fresh && (
@@ -128,9 +128,9 @@ export function FramePanel({
   // Over the picture, not inside it: in the small preview the picture is a button, and a button can't hold one.
   const failed = frame.error && (
     <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-[13.5px]">
-      <Badge aria-hidden variant="destructive">
+      <Tag aria-hidden tone="error">
         Error
-      </Badge>
+      </Tag>
       <p className="max-w-sm text-pretty">This frame couldn&apos;t be read: {frame.error}</p>
       <Button variant="outline" onClick={() => setAttempt((a) => a + 1)}>
         <RotateCcw data-icon="inline-start" aria-hidden strokeWidth={1.5} />

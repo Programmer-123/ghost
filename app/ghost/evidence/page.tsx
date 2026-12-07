@@ -6,11 +6,12 @@
 
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { HonestyTag, Pips, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
 import { StateCard } from "../state-card";
 import "../swing-view.css";
-import { Disclosure, LabelTag, MockChip, Note, Pips, ScriptLink, StatusChip, Tag } from "./bits";
+import { Disclosure, Note, ScriptLink, StatusChip } from "./bits";
 import { C1Section } from "./c1-section";
 import { CLAIM_CARDS, COVERED, figureText, OTHER_CARDS, plainFigures, type CardSpec } from "./cards";
 import { ClaimCard } from "./claim-card";
@@ -49,15 +50,15 @@ export default function EvidencePage() {
           </p>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted-foreground">
             <span className="inline-flex items-baseline gap-2">
-              <LabelTag label="MEASURED" /> measured on court for that hit
+              <HonestyTag label="MEASURED" /> measured on court for that hit
             </span>
             <span className="inline-flex items-baseline gap-2">
-              <LabelTag label="PREDICTED" /> worked out before the retest
+              <HonestyTag label="PREDICTED" /> worked out before the retest
             </span>
             <span className="inline-flex items-baseline gap-2">
-              <LabelTag label="MOCK" /> made-up test data
+              <HonestyTag label="MOCK" /> made-up test data
             </span>
-            {mock && <MockChip />}
+            {mock && <HonestyTag label="MOCK" />}
           </div>
           <Disclosure summary="How to read this page" className="max-w-3xl border-b">
             <p className="max-w-[68ch] text-pretty">
@@ -351,7 +352,7 @@ function physicsScore(results: Results, mock: boolean): Score {
         : null,
     note: (
       <span className="inline-flex flex-wrap items-baseline gap-x-2">
-        The hackathon&apos;s angle {plain(launch.assumed_deg)}° <LabelTag label="ASSUMED" />
+        The hackathon&apos;s angle {plain(launch.assumed_deg)}° <HonestyTag label="ASSUMED" />
       </span>
     ),
   };
@@ -444,7 +445,7 @@ function ScoreCell({ score: s, small }: { score: Score; small?: boolean }) {
             <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className={cn("ghost-display leading-none tabular-nums", small ? "text-[44px] sm:text-[52px]" : "text-[52px] sm:text-[68px]")}>{s.figure.big}</span>
               {s.figure.rest && <span className="font-mono text-[12px] tracking-[0.04em] text-(--soft)">{s.figure.rest}</span>}
-              {s.figure.label && <LabelTag label={s.figure.label} />}
+              {s.figure.label && <HonestyTag label={s.figure.label} />}
             </p>
             {s.figure.what && <p className="text-xs leading-snug text-muted-foreground">{s.figure.what}</p>}
           </div>
@@ -460,7 +461,7 @@ function ScoreCell({ score: s, small }: { score: Score; small?: boolean }) {
           {s.labels.map((l) => (
             <Tag key={l}>{l}</Tag>
           ))}
-          {s.mock && <MockChip />}
+          {s.mock && <HonestyTag label="MOCK" />}
         </div>
         {s.pips.map((p) => (
           <div key={p.text} className="flex flex-col gap-1.5">
