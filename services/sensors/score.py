@@ -102,8 +102,8 @@ def limits() -> list[str]:
         "sensor. Which sounds count as hits, every ball number and each hit's clean mark stay as they were set with "
         "all three running: the clean mark needs the swing's feature numbers, the watch's and the skeleton's "
         "alike, and it picks the drives behind the baseline. A ball number the measurement works out with a "
-        "sensor's help keeps that help in every world: the solver for the launch angles (acoustic/flight.py) starts "
-        "from the skeleton's contact point.",
+        "sensor's help keeps that help in every world: the launch angles (measure/launch.py) are solved from the "
+        "wall point the video found, from the taped hitting spot.",
         "A hidden sensor takes its safeguards with it. The own-range cap, the near-swings check and the agreement "
         "rule work from numbers of the swing, and each runs only on the numbers a world has left: on the watch's "
         "alone in the ball-and-watch world, and not at all in the ball-only world. A check that can't run holds no "
