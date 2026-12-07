@@ -154,7 +154,7 @@ def test_a_report_the_instrument_writes_itself_is_refused(small_day) -> None:
     forged = '{"values": [' + ", ".join(["5.0"] * day.n) + '], "errors": 0, "first_error": "", "fatal": ""}'
     code = VIA_NUMPY + f"    os.write(1, b'{forged}')\n    os._exit(0)\n"
     got = _run(day, code, _static=False)
-    assert not got.ok and got.values is None
+    assert not got.ok and got.values is None and "token" in got.error
 
 
 def test_a_value_that_changes_between_two_runs_is_refused(small_day) -> None:

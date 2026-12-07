@@ -305,7 +305,8 @@ def run_instrument(code: str, payload: bytes, n: int, limits: Limits = Limits(),
     try:
         out: dict[str, Any] = json.loads(stdout.decode("utf-8"))
         if out.get("nonce") != nonce:
-            raise ValueError("the report is not the sandbox's own")
+            return RunResult(values=None, error="refused: the report did not carry the sandbox's token, so the "
+                             "instrument wrote it", seconds=seconds)
         values = np.array([np.nan if v is None else float(v) for v in out["values"]], dtype=float)
     except (ValueError, KeyError, TypeError, AttributeError):
         tail = stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no output"]
