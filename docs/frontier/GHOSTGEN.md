@@ -83,16 +83,16 @@ swings are split into 5 outer folds and each fold's rank is chosen on the other 
 
 Run from `services/`:
 
-    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 66 s here
-    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 71 s here
+    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 70 s here
+    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 69 s here
     python -m ghostgen.validate --real                      # the pro clips, 163 s here
 
 Each line prints the check's id, its status, its label, the value and the bar. Row S1 prints every setting
 quoted in section 2 (window, 16 bumps, 16 points, 768 weights, rank cap, folds, gate level, minimums); row S0 the
-planted MOCK player. A PASS within 10% of its bar is
-printed MARGINAL; none was. Exit codes: 1 if anything FAILs; `--real` and `--court` exit 3 when a verdict row is
-NOT RUN (no data, too few swings), so they never exit 0 after comparing nothing; 2 for a usage or file error.
-Both synthetic runs exit 1 (G2 and G7 FAIL); `--real` exits 1 (P1, P2 and P3 FAIL).
+planted MOCK player. A PASS within 10% of its bar is printed MARGINAL: G6 on seed set 0 was. Exit codes: 1 if
+anything FAILs; `--real` and `--court` exit 3 when a verdict row is NOT RUN (no data, too few swings), so they
+never exit 0 after comparing nothing; 2 for a usage or file error. Both synthetic runs exit 1 (G2 and G7 FAIL);
+`--real` exits 1 (P1, P2 and P3 FAIL).
 
 ### Simulation (MOCK; the planted settings are ASSUMED, row S0)
 
@@ -114,7 +114,7 @@ coordinate a frame, 240 frames a second thinned as `measure.build` thins a hit. 
 | G4b | Gauss-Newton against the closed form (by construction) | <= 1e-8 | 2.89e-15 | 4.44e-15 | PASS |
 | G5 | bones m; target miss cm; deg | 1e-6; 0.5; 0.5 | 1.5e-09; 0.009; 0.005 | 1.4e-09; 0.007; 0.006 | PASS |
 | G5r | hand-speed miss; ghosts the gate cut | REPORT | 0.0012 m/s; 21 of 36 | 0.0018 m/s; 18 of 36 | REPORT |
-| G6 | fit 200 swings; one ghost (95th percentile) | 5 s; 50 ms | 1.65 s; 25.3 ms | 1.56 s; 36.6 ms | PASS |
+| G6 | fit 200 swings; one ghost (p95) | 5 s; 50 ms | 1.52 s; 46.4 ms | 1.66 s; 43.2 ms | PASS (set 0 MARGINAL) |
 | G7 | thinning: largest change, worst of 40 swings | < 2% | 2.97% | 2.02% | **FAIL** |
 | G7r | the same with no pose noise | REPORT | 0.037% | 0.048% | REPORT |
 | G8 | the repo's swing readers that read a ghost | all | 8 of 8 | 8 of 8 | PASS |
@@ -126,9 +126,13 @@ How to read them:
   gap is estimation from 60 noisy swings: with 200 swings it falls to 1.204 and 1.230 (G2n). The bar was not
   changed.
 - **G7 FAILs, read strictly** (the largest change anywhere in the trajectory, the worst of 40 swings, with pose
-  noise). With no pose noise the change is 0.037% (G7r): the uneven frames themselves cost almost nothing. The
-  noise is the cause: where three frames in four are dropped, the thinned fit carries about twice the noise.
+  noise): 2.97% on seed set 0, and 2.02% on seed set 1, a narrow miss. With no pose noise the change is 0.037%
+  (G7r): the uneven frames themselves cost almost nothing. The noise is the cause: where three frames in four are
+  dropped, the thinned fit carries about twice the noise.
 - **G3 passes pooled**, but single training sets of 60 swings stray from 3.3% to 18.7% (G3r).
+- **G6 is close to its bar for one ghost.** The 95th percentile of 36 ghosts was 46.4 ms (MARGINAL) and 43.2 ms,
+  with the slowest at 86.3 ms and 81.4 ms (G6r). These runs shared the machine with the `--real` run and other
+  builds, so the times are noisy; on a busy machine a single ghost can take longer than 50 ms.
 - **G4a and G4b pass by construction**: both sides are the same formula, so they check the code, not the model.
   The printed rows say so.
 - Every simulation number is MOCK, including the model's outputs on MOCK swings.
@@ -254,7 +258,8 @@ trials changes either way.
 9. **Smaller points.** The shoulder turn can't be edited (its top of backswing often falls before the window).
    The averaged ghost baseline in P1 is the mean fitted curve of the 8 nearest swings, with no radius cut; the live
    code path itself is reported separately (P1c: 20.53 cm). The speed tolerance of 0.05 m/s in P1d was chosen by
-   hand. G6's times are wall-clock on a shared machine and vary from run to run.
+   hand. G6's times are wall-clock on a shared machine and vary from run to run; the one-ghost time sat within
+   10% of its bar on seed set 0.
 
 **Not built.** No web view, and nothing in the coach, the trials or the measuring code reads this package (by
 design). No court session of the player has been scored. No noise-aware (soft) conditioning on the contact
