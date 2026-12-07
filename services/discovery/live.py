@@ -75,16 +75,35 @@ def make_client() -> Any:
     return anthropic.Anthropic()
 
 
+# Fields Claude wrote, or that can repeat what Claude wrote (a refusal reason names earlier proposals and
+# quotes the sandbox's error text; the example is code). They are dropped from a result before the number
+# check learns its numbers, so a number Claude typed into a name or a description never comes back as sourced.
+CLAUDE_FIELDS = frozenset({"name", "description", "hypothesis", "code", "first_error", "reason", "example"})
+WITHHELD_LABEL = ("WITHHELD: Claude's summary quoted numbers no tool computed, so it is not shown as the summary. "
+                  "It is kept here only so the run can be audited.")
+
+
+def quotable(result: Any) -> Any:
+    """The part of a tool result whose numbers Claude may quote: the result without any field in CLAUDE_FIELDS,
+    at every depth (registry_summary's rows included)."""
+    if isinstance(result, dict):
+        return {k: quotable(v) for k, v in result.items() if k not in CLAUDE_FIELDS}
+    if isinstance(result, (list, tuple)):
+        return [quotable(v) for v in result]
+    return result
+
+
 def build_tools(impl: DiscoveryTools, allowed: AllowedNumbers, calls: list[dict[str, Any]]) -> list[Any]:
-    """The four tools wrapped for the SDK's tool runner. Each returns JSON text; its numbers join the numbers
-    Claude may quote; bad input comes back to Claude as a tool error it can correct."""
+    """The four tools wrapped for the SDK's tool runner. Each returns JSON text; the numbers of its quotable
+    part (see quotable) join the numbers Claude may quote; bad input comes back to Claude as a tool error it can
+    correct."""
     def run(name: str, call: Callable[[], dict[str, Any]], given: dict[str, Any]) -> str:
         try:
             result = call()
         except ToolInputError as exc:
             calls.append({"tool": name, "input": given, "error": str(exc)})
             raise ToolError(str(exc)) from None
-        allowed.add_result(result)
+        allowed.add_result(quotable(result))
         calls.append({"tool": name, "input": given, "result": result})
         return json.dumps(result, ensure_ascii=False)
 
@@ -202,5 +221,7 @@ def run_live(impl: DiscoveryTools, client: Any | None = None) -> dict[str, Any]:
     return {"label": impl.day.label, "report_only": True, "session": impl.day.session, "model": MODEL,
             "decided_by": DECIDED_BY,
             "served_models": stats["served_models"], "usage": stats["usage"], "tool_calls": calls,
-            "proposals_made": impl.used, "proposals_left": impl.left, "summary": summary,
-            "summary_withheld": bool(unsourced), "unsourced_numbers": unsourced, "retried": retried}
+            "proposals_made": impl.used, "proposals_left": impl.left, "summary": "" if unsourced else summary,
+            "summary_withheld": bool(unsourced), "withheld_summary": (
+                {"label": WITHHELD_LABEL, "text": summary} if unsourced else None),
+            "unsourced_numbers": unsourced, "retried": retried}

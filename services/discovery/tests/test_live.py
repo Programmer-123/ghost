@@ -122,6 +122,30 @@ def test_a_summary_that_still_invents_a_number_is_withheld(tmp_path: Path) -> No
     client = StubClient([[([], "It adds 0.73 m/s.")], [([], "Still 0.73 m/s.")]])
     log = live.run_live(s.tools, client)
     assert log["summary_withheld"] is True and log["unsourced_numbers"]
+    assert log["summary"] == "" and log["withheld_summary"]["text"] == "Still 0.73 m/s."
+    assert log["withheld_summary"]["label"].startswith("WITHHELD")
+
+
+def test_a_number_claude_typed_into_a_proposal_does_not_come_back_as_sourced(tmp_path: Path) -> None:
+    # the reviewer's launder probe: the number rides out in propose_instrument's and registry_summary's echo
+    s = Setup(tmp_path, budget=3)
+    ins = s.scripted("noise_skeleton").instrument
+    call = {"name": "elbow snap", "description": "elbow snap; expected to add 3.7 m/s to launch speed",
+            "hypothesis": ins.hypothesis, "outcome": ins.outcome, "code": ins.code}
+    final = "Summary: the elbow snap adds 3.7 m/s to launch speed (MOCK)."
+    client = StubClient([[([("propose_instrument", call)], ""), ([("registry_summary", {})], ""), ([], final)],
+                         [([], final)]])
+    log = live.run_live(s.tools, client)
+    assert log["unsourced_numbers"] and "3.7" in log["unsourced_numbers"][0]
+    assert log["summary_withheld"] is True and log["retried"] is True and log["summary"] == ""
+    assert "3.7" in log["withheld_summary"]["text"]
+
+
+def test_quotable_drops_every_field_claude_wrote_at_every_depth() -> None:
+    result = {"name": "a 3.7", "proposals_left": 2, "reason": "same as 'a 3.7'", "first_error": "ValueError: 9.1",
+              "rows": [{"proposal": 1, "name": "x 4.4", "description": "d 5.5", "hypothesis": "h 6.6",
+                        "code": "return 7.7", "status": "screened_out"}], "example": "def instrument(): 8.8"}
+    assert live.quotable(result) == {"proposals_left": 2, "rows": [{"proposal": 1, "status": "screened_out"}]}
 
 
 def test_bad_tool_input_goes_back_to_claude_and_logs_nothing(tmp_path: Path) -> None:

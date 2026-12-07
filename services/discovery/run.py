@@ -115,7 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     if log.get("usage"):
         print("  tokens: " + ", ".join(f"{k} {v}" for k, v in sorted(log["usage"].items())))
     if log.get("summary_withheld"):
-        print("  Claude's summary quoted numbers no tool returned; they are listed in the run log.")
+        print("  Claude's summary quoted numbers no tool returned, so it is withheld; the run log keeps it under "
+              "withheld_summary with those numbers.")
     print(f"registry: {log['registry']}")
     print(f"run log:  {path}")
     print("screened_in is a screen, not a discovery. Next, after the confirmation day is recorded:")
