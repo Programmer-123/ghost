@@ -11,7 +11,7 @@ import pytest
 
 from discovery import simulate
 from discovery.errors import DataError, NotLoggedError, RegistryError
-from discovery.gate import Gate, close_without_survivors, confirm
+from discovery.gate import COURT_MIN_HITS, Gate, close_without_survivors, confirm, court_verdict, usable_hits
 from discovery.registry import Ticket
 from discovery.tests.conftest import Setup
 
@@ -97,6 +97,8 @@ def test_stage_two_only_after_the_freeze_on_another_day_and_once(setup: Setup) -
         confirm(setup.registry, setup.day, setup.outcomes, setup.runner)
     payload = confirm(setup.registry, day2, out2, setup.runner)
     assert payload["admitted"] == [1] and payload["label"] == "MOCK" and payload["report_only"] is True
+    assert payload["verdict"] == "admitted" and payload["results"][0]["verdict"] == "admitted"
+    assert payload["usable_hits"]["minimum"] == COURT_MIN_HITS
     row = payload["results"][0]
     assert row["direction"] == 1 and row["p_value"] <= row["holm_bar"] == pytest.approx(0.05)
     with pytest.raises(RegistryError, match="once"):
@@ -111,6 +113,32 @@ def test_without_survivors_the_confirmation_day_is_never_read(tmp_path: Path) ->
     s.registry.freeze()
     payload = close_without_survivors(s.registry, "day2")
     assert payload["admitted"] == [] and "not read" in payload["note"]
+    assert payload["verdict"] == "not admitted" and payload["usable_hits"]["confirmation"] is None
+
+
+def test_one_rule_counts_usable_hits_and_a_survivor_with_no_count_is_zero() -> None:
+    evals = [{"kind": "evaluation", "tested": True, "status": "screened_in", "n_rows": 150},
+             {"kind": "evaluation", "tested": True, "status": "screened_in", "n_rows": 140},
+             {"kind": "evaluation", "tested": True, "status": "screened_out", "n_rows": 20},
+             {"kind": "evaluation", "tested": False, "status": "failed"}]
+    assert usable_hits(evals, None) == (140, None)
+    assert usable_hits(evals, [{"n_rows": 130}, {"n_rows": 120}]) == (140, 120)
+    assert usable_hits(evals, [{"n_rows": 130}, {"reason": "it failed on day 2"}]) == (140, 0)
+    assert usable_hits([e for e in evals if e["status"] != "screened_in"], None) == (20, None)
+    assert usable_hits([], None) == (0, None)
+    assert court_verdict(140, 0, True) == "NOT RUN" and court_verdict(99, None, False) == "NOT RUN"
+    assert court_verdict(140, 120, True) == "admitted" and court_verdict(140, 120, False) == "not admitted"
+
+
+def test_a_confirmation_on_too_few_hits_is_recorded_as_not_run(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    s.propose("true_swing")
+    s.registry.freeze()
+    day2, out2 = simulate.simulate_day(7, 2, simulate.SimConfig(per_block=6))
+    payload = confirm(s.registry, day2, out2, s.runner)
+    assert payload["verdict"] == "NOT RUN" and all(r["verdict"] == "NOT RUN" for r in payload["results"])
+    assert payload["usable_hits"]["confirmation"] < COURT_MIN_HITS
+    assert s.registry.confirmation["verdict"] == "NOT RUN"
 
 
 def test_a_survivor_that_reverses_direction_on_day_two_is_not_admitted(tmp_path: Path) -> None:

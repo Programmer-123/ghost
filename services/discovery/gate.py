@@ -20,7 +20,7 @@ evaluator accepts nothing but a ticket from Registry.propose.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, Sequence
 
 import numpy as np
 
@@ -229,6 +229,29 @@ class Gate:
         return out
 
 
+def usable_hits(records: Sequence[dict[str, Any]],
+                results: Sequence[dict[str, Any]] | None) -> tuple[int, int | None]:
+    """The usable hits a day is judged on against COURT_MIN_HITS. One rule, used by confirm and validate alike.
+
+    Discovery day: the fewest rows any stage-1 survivor was tested on (with no survivor, the fewest any tested
+    proposal was tested on; 0 when nothing was tested). Confirmation day: the fewest rows any survivor was
+    tested on in `results`, where a survivor with no count (it failed, too many hits gave no value, too few rows)
+    counts as 0. None when nothing was screened in, so the confirmation day was never read.
+    """
+    tested = [r for r in records if r.get("kind") == "evaluation" and r.get("tested")]
+    pool = [r for r in tested if r.get("status") == "screened_in"] or tested
+    day1 = min((int(r.get("n_rows") or 0) for r in pool), default=0)
+    day2 = min((int(r.get("n_rows") or 0) for r in results), default=0) if results else None
+    return day1, day2
+
+
+def court_verdict(day1: int, day2: int | None, any_admitted: bool) -> str:
+    """NOT RUN when a day had fewer than COURT_MIN_HITS usable hits, else admitted or not admitted."""
+    if day1 < COURT_MIN_HITS or (day2 is not None and day2 < COURT_MIN_HITS):
+        return "NOT RUN"
+    return "admitted" if any_admitted else "not admitted"
+
+
 def confirm(registry: Registry, day: Day, outcomes: Outcomes, runner: Runner, drift_check: bool = False,
             at: str | None = None) -> dict[str, Any]:
     """Stage 2: confirm the stage-1 survivors on a day stage 1 never touched, and write the one confirmation.
@@ -279,8 +302,13 @@ def confirm(registry: Registry, day: Day, outcomes: Outcomes, runner: Runner, dr
     admitted, bars = stats.holm([r["p_value"] for r in results], params.alpha_confirm)
     for row, ok, bar in zip(results, admitted, bars):
         row.update(admitted=bool(ok), holm_bar=bar)
+    day1, day2 = usable_hits(registry.records, results)
+    verdict = court_verdict(day1, day2, any(r["admitted"] for r in results))
+    for row in results:
+        row["verdict"] = "NOT RUN" if verdict == "NOT RUN" else ("admitted" if row["admitted"] else "not admitted")
     payload = {"stage": 2, "session": day.session, "results": results, "label": day.label, "report_only": True,
-               "n_hits": int(day.n),
+               "n_hits": int(day.n), "verdict": verdict,
+               "usable_hits": {"discovery": day1, "confirmation": day2, "minimum": COURT_MIN_HITS},
                "admitted": [r["proposal"] for r in results if r["admitted"]], "alpha": params.alpha_confirm}
     registry.record_confirmation(payload, at)
     return payload
@@ -293,7 +321,10 @@ def close_without_survivors(registry: Registry, session: str, at: str | None = N
         raise RegistryError("freeze the registry and write down its hash before the confirmation day is read")
     if registry.survivors():
         raise RegistryError("stage 1 has survivors: they must be confirmed on the confirmation day")
+    day1, _ = usable_hits(registry.records, None)
     payload = {"stage": 2, "session": session, "results": [], "admitted": [], "report_only": True,
+               "verdict": court_verdict(day1, None, False),
+               "usable_hits": {"discovery": day1, "confirmation": None, "minimum": COURT_MIN_HITS},
                "label": str(registry.params.get("label", "")),
                "alpha": GateParams.from_registry(registry).alpha_confirm,
                "note": "stage 1 screened nothing in, so the confirmation day was not read"}

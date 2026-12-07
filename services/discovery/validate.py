@@ -35,7 +35,7 @@ from discovery import io as dio
 from discovery import proposers, simulate, stats, study
 from discovery.day import Outcomes
 from discovery.errors import DiscoveryError, NotLoggedError, RegistryError, TamperError
-from discovery.gate import COURT_MIN_HITS, Gate, GateParams, confirm
+from discovery.gate import COURT_MIN_HITS, Gate, GateParams, confirm, usable_hits
 from discovery.registry import Registry, Ticket, canonical, head_path, record_hash, verify_file
 from discovery.sandbox import Limits, SandboxRunner, run_instrument
 from discovery.tools import EXAMPLE, DiscoveryTools
@@ -568,8 +568,10 @@ def synthetic(seed_set: int = 0, sizes: Sizes = FULL, say: Callable[[Check], Non
 
 # ---- real sessions ----------------------------------------------------------------------------------------
 
-def _not_run(cid: str, what: str, why: str, label: str = "PREDICTED", **numbers: Any) -> Check:
-    return Check(cid, what, f"NOT RUN: {why}. Nothing was compared", "", NOT_RUN, None, label,
+def _not_run(cid: str, what: str, why: str, label: str = "n/a", **numbers: Any) -> Check:
+    """A row that compared nothing. It carries no PREDICTED or MEASURED label (MOCK stays visible)."""
+    return Check(cid, what, f"NOT RUN: {why}. Nothing was compared", "", NOT_RUN, None,
+                 "MOCK" if label == "MOCK" else "n/a",
                  numbers={"not_a_result": numbers} if numbers else {})
 
 
@@ -586,22 +588,22 @@ def court_check(registry_path: Path, min_hits: int = COURT_MIN_HITS) -> list[Che
     try:
         records = verify_file(registry_path)
     except DiscoveryError as exc:
-        return [Check("R4", what4, str(exc), "verify() passes", FAIL, None, "PREDICTED"),
+        return [Check("R4", what4, str(exc), "verify() passes", FAIL, None, "n/a"),
                 _not_run("R5", what5, "the registry failed verification")]
     label = str(records[0].get("params", {}).get("label") or "PREDICTED")
+    # R4 checks the file, not a number about the ball: no PREDICTED label (a MOCK registry stays MOCK)
     checks = [Check("R4", what4, f"{len(records)} records, last hash {records[-1]['hash'][:16]}",
-                    "verify() passes", PASS, None, label)]
+                    "verify() passes", PASS, None, "MOCK" if label == "MOCK" else "n/a")]
     tested = [r for r in records if r["kind"] == "evaluation" and r.get("tested")]
-    day1_rows = max((int(r.get("n_rows", 0)) for r in tested), default=0)
     day1_hits = max((int(r.get("n_hits", 0)) for r in records if r["kind"] == "evaluation"), default=0)
     conf = next((r for r in records if r["kind"] == "confirmation"), None)
     survivors = (records[-1].get("survivors") if records[-1]["kind"] == "freeze" else None)
     hidden = {"proposals": sum(r["kind"] == "proposal" for r in records), "tested": len(tested)}
+    day1_rows, day2_rows = usable_hits(records, conf.get("results") if conf else None)
     if conf is None:
         checks.append(_not_run("R5", what5, f"no confirmation yet; discovery day {day1_rows} of {day1_hits} usable "
                                "hits with the outcome", label, survivors=survivors, **hidden))
         return checks
-    day2_rows = min((int(r.get("n_rows", 0)) for r in conf.get("results", [])), default=None)
     day2_hits = int(conf.get("n_hits", 0))
     counts = (f"discovery day {day1_rows} of {day1_hits} usable hits; confirmation day "
               + (f"{day2_rows} of {day2_hits}" if day2_rows is not None else "not read (nothing screened in)"))

@@ -68,3 +68,14 @@ def test_confirm_prints_a_verdict_only_above_the_minimum_of_hits(tmp_path: Path,
     records = verify_file(tmp_path / "small" / "study-41.jsonl")
     short = confirm.too_few_hits(tmp_path / "small" / "study-41.jsonl", records[-1])
     assert "discovery day 60 of 60 usable hits" in short
+
+
+def test_confirm_cannot_pass_when_no_survivor_was_compared_on_day_two(tmp_path: Path) -> None:
+    from discovery import study
+
+    study.run_study(42, tmp_path)
+    conf = verify_file(tmp_path / "study-42.jsonl")[-1]
+    assert conf["kind"] == "confirmation" and conf["results"]
+    failed = {**conf, "results": [{k: v for k, v in r.items() if k != "n_rows"} for r in conf["results"]]}
+    short = confirm.too_few_hits(tmp_path / "study-42.jsonl", failed)
+    assert f"confirmation day 0 of {conf['n_hits']} usable hits" in short

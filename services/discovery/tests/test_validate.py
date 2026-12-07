@@ -18,6 +18,7 @@ def test_real_without_a_session_is_not_run_and_exits_3(tmp_path: Path, capsys) -
     checks = validate.real_checks("2026-12-05-data1", tmp_path / "out", sessions_dir=tmp_path / "sessions")
     assert {c.result for c in checks} == {NOT_RUN} and validate.exit_code(checks, real=True) == 3
     assert any("0 of 0 usable hits" in c.measured for c in checks)
+    assert {c.label for c in checks} == {"n/a"}                  # a row that compared nothing is not PREDICTED
     assert validate.exit_code([], real=True) == 3
 
 
@@ -25,7 +26,7 @@ def test_the_court_check_reports_only_with_enough_hits_on_both_days(tmp_path: Pa
     study.run_study(31, tmp_path / "big")
     big = validate.court_check(tmp_path / "big" / "study-31.jsonl")
     assert [c.result for c in big] == [PASS, REPORT] and "190 of 190 usable hits" in big[1].measured
-    assert big[1].label == "MOCK"
+    assert big[0].label == "MOCK" and big[1].label == "MOCK"
     study.run_study(32, tmp_path / "small", config=simulate.SimConfig(per_block=6))
     small = validate.court_check(tmp_path / "small" / "study-32.jsonl")
     assert small[1].result == NOT_RUN and "60 of 60" in small[1].measured
@@ -40,6 +41,7 @@ def test_a_tampered_registry_fails_the_court_check(tmp_path: Path) -> None:
     path.write_text(path.read_text(encoding="utf-8").replace('"screened_out"', '"screened_in"', 1), encoding="utf-8")
     checks = validate.court_check(path)
     assert checks[0].result == FAIL and checks[1].result == NOT_RUN and validate.exit_code(checks, real=True) == 1
+    assert checks[0].label == "n/a" and checks[1].label == "n/a"
 
 
 def test_exit_codes_and_marginal_marks() -> None:
