@@ -29,8 +29,9 @@ How a click becomes numbers (in measure.build, on every rebuild):
   wall points in data/raw/sessions/<name>/pilot_eye.yaml (`wall_px`, one set per phone spot, the layout
   in measure/pilot.py) for the spot the clip was filmed from, it becomes wall_x_m, wall_y_m and miss_m,
   with src_wall_point "hand", and the hit's speed is solved again with that wall point instead of the
-  target. With no mapping, the pixels stay in fixes.jsonl, the columns stay empty, and flags says
-  "wall point clicked, not mapped: <why>". The next rebuild after the wall clicks are added maps them.
+  target, with its launch angles beside it (measure/launch.py). With no mapping, the pixels stay in
+  fixes.jsonl, the columns stay empty, and flags says "wall point clicked, not mapped: <why>". The next
+  rebuild after the wall clicks are added maps them.
   The clip's spot is its pilot recording's spot (session.yaml pilot.recordings, measure.pilot.spot_of),
   else session.yaml phone.spot.
 - Contact frame. contact_frame becomes the clicked frame, src_contact "hand", and t_contact_s becomes
@@ -93,6 +94,7 @@ import numpy as np
 
 from coach.hit_table import SOURCE_VALUES
 from coach.hits import PROCESSED_SESSIONS, RAW_SESSIONS, read_parquet
+from measure.launch import LAUNCH_COLUMNS, LAUNCH_REASONS, NO_LAUNCH_TIME
 from measure.timing import travel_s  # (racket, wall) sound travel to the phone; tests import it from here
 
 FIXES_FILE = "fixes.jsonl"
@@ -272,7 +274,7 @@ def spot_for(raw: dict[str, Any], clip: str, cam_spot: Any) -> str | None:
 
 def wall_map(eye: dict[str, Any], spot: str | None) -> tuple[WallMap | None, str]:
     """The front wall's pixel-to-metre map for one phone spot from pilot_eye.yaml's wall_px, or (None, why)."""
-    from measure.pilot import WALL_POINTS, homography
+    from measure.pilot import wall_homography
 
     if spot is None:
         return None, "the clip's phone spot isn't known (session.yaml phone.spot or pilot.recordings)"
@@ -281,12 +283,12 @@ def wall_map(eye: dict[str, Any], spot: str | None) -> tuple[WallMap | None, str
     if not isinstance(points, dict):
         return None, f"no wall clicks for spot {spot} in pilot_eye.yaml (wall_px)"
     try:
-        src = np.array([points[k] for k in WALL_POINTS], dtype=float)
-        dst = np.array(list(WALL_POINTS.values()), dtype=float)
-        h = homography(src, dst)
+        h, names = wall_homography(points)
     except (KeyError, TypeError, ValueError) as exc:  # measure.pilot.PilotError is a ValueError
         return None, f"pilot_eye.yaml wall_px {spot} can't map the wall ({exc})"
-    return WallMap(spot, h, f"pilot_eye.yaml wall_px {spot}: four hand-clicked wall points"), ""
+    how = "four hand-clicked wall points" if len(names) == 4 and not any(n.startswith("out") for n in names) else \
+        f"{len(names)} hand-clicked wall points ({', '.join(names)})"
+    return WallMap(spot, h, f"pilot_eye.yaml wall_px {spot}: {how}"), ""
 
 
 def map_ball(wm: WallMap, ball_px: Any, geo: Any) -> dict[str, Any]:
@@ -353,7 +355,7 @@ def apply_one(row: dict[str, Any], fix: dict[str, Any], frames: Any, geo: Any, w
             else:
                 point = m["point"]
                 row.update(wall_x_m=m["wall_x_m"], wall_y_m=m["wall_y_m"], miss_m=m["miss_m"], src_wall_point=HAND)
-                reasons += ["wall point hand-clicked", "launch angles not measured yet"]
+                reasons.append("wall point hand-clicked")
                 changed += ["wall_x_m", "wall_y_m", "miss_m"]
         if wall["time"] == HAND or row.get("t_wall_s") is None:
             f = int(wall["frame"])
@@ -371,14 +373,16 @@ def apply_one(row: dict[str, Any], fix: dict[str, Any], frames: Any, geo: Any, w
     if changed and _finite(row.get("t_wall_s")) and _finite(row.get("t_contact_s")):
         from measure.build import ball_numbers
 
-        for col in BALL_COLUMNS:
+        for col in BALL_COLUMNS + LAUNCH_COLUMNS:
             row[col] = None
-        _drop(reasons, *BALL_REASONS, "no ball speed")
+        _drop(reasons, *BALL_REASONS, "no ball speed", *LAUNCH_REASONS)
         ball, why = ball_numbers(geo, float(row["t_contact_s"]), c_unc, float(row["t_wall_s"]), w_unc,
-                                 wall_xyz=point)
+                                 wall_xyz=point)  # with a mapped point, also the launch angles (measure/launch.py)
         row.update(ball)
         reasons += why
-        changed += [c for c in BALL_COLUMNS if c in ball]
+        changed += [c for c in BALL_COLUMNS + LAUNCH_COLUMNS if c in ball]
+    elif point is not None:
+        reasons.append(NO_LAUNCH_TIME)
     return changed
 
 

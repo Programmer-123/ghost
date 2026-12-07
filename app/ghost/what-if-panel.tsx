@@ -1,7 +1,7 @@
 "use client";
 
-// "What if", under the front wall: pick a fix, drag its size, and watch the PREDICTED wall point and its range
-// move on the wall above, beside the coach's own pick. The slider is a share of the room left inside the
+// "What if", beside the front wall (under it below lg): pick a fix, drag its size, and watch the PREDICTED wall point and its range
+// move on the wall, beside the coach's own pick. The slider is a share of the room left inside the
 // player's own range, so it can't ask for a swing the player has never played. Every number comes from the
 // service (POST /api/whatif, services/model/whatif.py), which asks the coach's own fix finder for that fix at
 // that size. It only reads: nothing here changes what the coach picks, logs a prediction or writes the
@@ -9,10 +9,10 @@
 
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
+import { HonestyTag, MockNote, Rows, SelectField, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { words } from "./agent-events";
-import { LabelTag } from "./agent-values";
 import { useSharedFixChoice } from "./coach-prediction";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import { fmtM } from "./front-wall";
@@ -178,33 +178,33 @@ export function WhatIfPanel({
   const optionsStatus = optionsKept.state.status;
 
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3 rounded-2xl border bg-(--media) p-3.5 sm:p-4">
-      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <h4 id={`${id}-title`} className={cn(look.title, "text-[15px]")}>What if</h4>
-        <LabelTag label="PREDICTED" />
-        {mock && <LabelTag label="MOCK" />}
-        {options && (
-          <span className={cn(look.chip, "inline-flex items-center border text-muted-foreground")}>
-            {options.learned ? "Learned model" : options.basis}
-          </span>
-        )}
-        {changed && (
-          <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={reset}>
-            <RotateCcw data-icon="inline-start" aria-hidden /> {coach ? "Back to the coach's pick" : "Start again"}
-          </Button>
-        )}
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+      <header className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h4 id={`${id}-title`} className="m-0">
+            <span className={cn(look.label, "text-foreground")}>What if</span>
+          </h4>
+          <HonestyTag label="PREDICTED" />
+          {mock && <HonestyTag label="MOCK" />}
+          {options && <HonestyTag label={options.learned ? "Learned model" : options.basis} wrap />}
+          {changed && (
+            <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={reset}>
+              <RotateCcw data-icon="inline-start" aria-hidden /> {coach ? "Back to the coach's pick" : "Start again"}
+            </Button>
+          )}
+        </div>
+        <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">
+          Drag a fix&apos;s size and watch where the ball would strike move on the wall. It asks the same fix finder the coach uses,
+          never changes the coach&apos;s pick and logs nothing.
+        </p>
       </header>
-      <p className="text-xs text-pretty text-muted-foreground">
-        Drag a fix&apos;s size and watch where the ball would strike move on the wall above. It asks the same fix finder the coach
-        uses, never changes the coach&apos;s pick and logs nothing.
-      </p>
 
       {optionsLoad === null ? (
         <Note>{optionsStatus === "error" ? "The page couldn't ask the service." : "Asking which fixes can be explored…"}</Note>
       ) : optionsLoad.kind === "offline" ? (
         <Note title="The service isn't running">
           The slider needs the measuring service. Start it from services/:{" "}
-          <code className="font-mono break-all">python -m uvicorn pipeline.server:app --port 8000</code>
+          <code className="font-mono text-foreground [overflow-wrap:anywhere]">python -m uvicorn pipeline.server:app --port 8000</code>
         </Note>
       ) : optionsLoad.kind === "none" ? (
         <Note title="Nothing to explore">{sentence(optionsLoad.reason)}</Note>
@@ -219,52 +219,58 @@ export function WhatIfPanel({
       ) : options ? (
         <>
           {mock && (
-            <p className="rounded-xl border border-dashed px-3 py-2 text-xs text-pretty text-muted-foreground">
+            <MockNote>
               These hits are made up (the MOCK table), so the point they start from is MOCK and so is anything predicted from it.
-            </p>
+            </MockNote>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-              Fix
-              <select
-                value={fix ?? ""}
-                onChange={(e) => {
-                  setUserFix(e.target.value);
-                  setUserShare(null);
-                }}
-                disabled={available.length === 0}
-                className={SELECT}
-              >
-                {available.length === 0 && <option value="">No fix can be explored</option>}
-                {available.map((f) => (
-                  <option key={f.fix} value={f.fix}>
-                    {fixWords(f.fix)}
-                    {coach?.fix === f.fix ? " · the coach's pick" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-              Hits
-              <select value={hitsValue} onChange={(e) => onHits(e.target.value)} className={SELECT}>
-                {coach && <option value="coach">The coach&apos;s hits ({coach.hit_ids.length})</option>}
-                {options.blocks.map((b) => (
-                  <option key={b.block} value={`block:${b.block}`}>
-                    Block {b.block || "(no name)"} ({b.hits} {b.hits === 1 ? "hit" : "hits"})
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
 
-          {fixOption && fix ? (
-            <>
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          {/* The instrument's controls: which fix, on which hits, and how big */}
+          <div className="flex flex-col gap-4 border-y py-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className={cn(look.label, "text-muted-foreground")}>Fix</span>
+                <SelectField
+                  value={fix ?? ""}
+                  onChange={(e) => {
+                    setUserFix(e.target.value);
+                    setUserShare(null);
+                  }}
+                  disabled={available.length === 0}
+                >
+                  {available.length === 0 && <option value="">No fix can be explored</option>}
+                  {available.map((f) => (
+                    <option key={f.fix} value={f.fix}>
+                      {fixWords(f.fix)}
+                      {coach?.fix === f.fix ? " · the coach's pick" : ""}
+                    </option>
+                  ))}
+                </SelectField>
+              </label>
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className={cn(look.label, "text-muted-foreground")}>Hits</span>
+                <SelectField value={hitsValue} onChange={(e) => onHits(e.target.value)}>
+                  {coach && <option value="coach">The coach&apos;s hits ({coach.hit_ids.length})</option>}
+                  {options.blocks.map((b) => (
+                    <option key={b.block} value={`block:${b.block}`}>
+                      Block {b.block || "(no name)"} ({b.hits} {b.hits === 1 ? "hit" : "hits"})
+                    </option>
+                  ))}
+                </SelectField>
+              </label>
+            </div>
+
+            {fixOption && fix && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <label htmlFor={`${id}-size`} className={cn(look.label, "text-muted-foreground")}>
                     Size of the change
                   </label>
-                  <output htmlFor={`${id}-size`} aria-live="off" className={cn("text-sm font-semibold", !current && "opacity-60")} style={{ color: GHOST_COLOUR }}>
+                  <output
+                    htmlFor={`${id}-size`}
+                    aria-live="off"
+                    className={cn("font-mono text-[13px] tabular-nums transition-opacity", !current && "opacity-60")}
+                    style={{ color: GHOST_COLOUR }}
+                  >
                     {sizeText ? `${sizeText.charAt(0).toUpperCase()}${sizeText.slice(1)}` : "…"}
                   </output>
                 </div>
@@ -281,22 +287,26 @@ export function WhatIfPanel({
                   aria-valuetext={`${shareText}${current && sizeText ? `: ${sizeText}` : ""}`}
                   aria-describedby={`${id}-room`}
                 />
-                <div className="flex justify-between gap-3 text-[11px] leading-tight text-muted-foreground">
+                <div className="flex justify-between gap-3 font-mono text-[10px] leading-tight tracking-[0.12em] text-muted-foreground uppercase">
                   <span>a small change</span>
                   <span className="text-right">the edge of the player&apos;s own range</span>
                 </div>
-                <p id={`${id}-room`} className="text-xs text-pretty text-muted-foreground">
-                  {shareText}
+                <p id={`${id}-room`} className="mt-1 text-[12px] leading-relaxed text-pretty text-muted-foreground">
+                  <span className="font-mono text-(--soft) tabular-nums">{shareText}</span>
                   {fixOption.room !== null && fixOption.unit && fixOption.own_range && fixOption.column
                     ? `: ${formatAmount(fixOption.room, fixOption.unit)} is left before ${words(fixOption.column)} leaves it (${rangeText(fixOption.own_range, fixOption.unit)}, the 10th to 90th percentile of the player's own hits). Arrow keys move it one step.`
                     : "."}
                 </p>
               </div>
+            )}
+          </div>
 
+          {fixOption && fix ? (
+            <>
               <p role="status" className="sr-only">
                 {current && sizeText ? `With ${sizeText}: PREDICTED ${gainText(current.gain_cm.middle)} to the target, range ${gainText(current.gain_cm.low)} to ${gainText(current.gain_cm.high)}.` : ""}
               </p>
-              <div aria-busy={waiting} className="flex flex-col gap-2.5">
+              <div aria-busy={waiting} className="flex flex-col gap-3">
                 {failed?.kind === "refused" ? (
                   <Refused title={failed.refusal === "range" ? "Outside the player's own range" : "The service refused"} why={failed.why} />
                 ) : failed?.kind === "offline" ? (
@@ -317,17 +327,17 @@ export function WhatIfPanel({
           )}
 
           {unavailable.length > 0 && (
-            <details className="text-xs">
-              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+            <details className="-mt-2">
+              <Summary>
                 {unavailable.length} {unavailable.length === 1 ? "fix" : "fixes"} can&apos;t be explored on these hits
-              </summary>
-              <ul className="mt-1.5 flex flex-col gap-1 text-muted-foreground">
+              </Summary>
+              <Rows as="ul" className="m-0 list-none p-0">
                 {unavailable.map((f) => (
-                  <li key={f.fix} className="text-pretty">
+                  <li key={f.fix} className="py-2.5 text-[12.5px] leading-relaxed text-pretty text-muted-foreground">
                     <span className="text-foreground">{fixWords(f.fix)}</span>: {f.why}
                   </li>
                 ))}
-              </ul>
+              </Rows>
             </details>
           )}
         </>
@@ -335,9 +345,6 @@ export function WhatIfPanel({
     </section>
   );
 }
-
-const SELECT =
-  "h-10 w-full min-w-0 rounded-full border bg-background px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60";
 
 function sentence(reason: string): string {
   const text = reason.replace(/\.$/, "");
@@ -358,9 +365,9 @@ function rangeText(range: [number, number], unit: string): string {
 
 function Note({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div role="status" className="rounded-xl border border-dashed px-3 py-2.5">
-      {title && <p className="text-sm font-medium text-foreground">{title}</p>}
-      <p className="text-xs text-pretty text-muted-foreground">{children}</p>
+    <div role="status" className="flex flex-col gap-1.5 border border-dashed border-(--line-strong) px-4 py-3">
+      {title && <p className={cn(look.label, "text-foreground")}>{title}</p>}
+      <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">{children}</p>
     </div>
   );
 }
@@ -369,11 +376,12 @@ function Note({ title, children }: { title?: string; children: ReactNode }) {
  *  above already shows in words, so that prefix is dropped. */
 function Refused({ title, why, children }: { title: string; why: string; children?: ReactNode }) {
   return (
-    <div role="status" className="flex flex-col items-start gap-2 rounded-xl border border-destructive/50 px-3 py-2.5">
-      <p className="text-sm font-medium text-foreground">
-        <span className="font-mono text-[10px] font-bold tracking-wider text-destructive">REFUSED</span> {title}
+    <div role="status" className="flex flex-col items-start gap-2 border border-destructive/50 px-4 py-3">
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] text-foreground">
+        <Tag tone="error">REFUSED</Tag>
+        {title}
       </p>
-      <p className="text-xs text-pretty text-muted-foreground">{sentence(why.replace(/^[a-z][a-z0-9_]*: /, ""))}</p>
+      <p className="text-[12.5px] leading-relaxed text-pretty text-muted-foreground">{sentence(why.replace(/^[a-z][a-z0-9_]*: /, ""))}</p>
       {children}
     </div>
   );
@@ -389,74 +397,70 @@ function Numbers({ result, fresh }: { result: WhatIfResult; fresh: boolean }) {
   const rx = predicted.range.wall_x_m;
   const ry = predicted.range.wall_y_m;
   const also = Object.entries(change.also_changes);
+  // How it was predicted, after its one line (the basis): what the prediction rests on, the range, side effects, hits left out.
+  const how = [
+    result.learned ? (change.method ? `${sentence(change.method)} ` : "") : result.model ? `${sentence(result.model)} ` : "",
+    predicted.range.basis ? `The range is ${predicted.range.basis}. ` : "",
+    also.length > 0 ? `The edit also moves ${also.map(([column, delta]) => `${words(column)} by ${formatAmount(delta, unitOf(column))}`).join(", ")}. ` : "",
+    result.left_out.length > 0 ? `${result.left_out.length} of ${result.hit_ids.length} hits were left out (${result.left_out[0].why}).` : "",
+  ].join("");
   return (
-    <div className={cn("flex flex-col gap-2.5", !fresh && "opacity-60")}>
-      <dl className="flex flex-col divide-y rounded-xl border bg-(--panel) text-sm">
+    <div className={cn("flex flex-col gap-3 transition-opacity", !fresh && "opacity-60")}>
+      <dl className="m-0 flex flex-col border-b [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">
         <Row term={`These hits now (mean of ${measured.hits})`} tag={measured.label}>
-          <span className={look.value} style={{ color: YOU_COLOUR }}>
+          <span className={cn(look.value, "text-[14px]")} style={{ color: YOU_COLOUR }}>
             {fmtM(measured.wall_x_m)} across, {fmtM(measured.wall_y_m)} up
           </span>
-          <span className="text-xs text-muted-foreground">{cm0.format(measured.miss_cm)} cm from the target on average</span>
+          <span className="text-[12px] leading-snug text-muted-foreground">{cm0.format(measured.miss_cm)} cm from the target on average</span>
         </Row>
         <Row term="With the fix" tag="PREDICTED">
-          <span className={look.value} style={{ color: GHOST_COLOUR }}>
+          <span className={cn(look.value, "text-[14px]")} style={{ color: GHOST_COLOUR }}>
             {fmtM(predicted.wall_x_m)} across, {fmtM(predicted.wall_y_m)} up
           </span>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[12px] leading-snug text-pretty text-muted-foreground">
             10th to 90th percentile: {m2.format(rx.p10)} to {m2.format(rx.p90)} m across, {m2.format(ry.p10)} to {m2.format(ry.p90)} m up
             (middle {m2.format(rx.p50)}, {m2.format(ry.p50)})
           </span>
         </Row>
         <Row term="Gain" tag="PREDICTED">
-          <span className={cn(look.value, "font-semibold")} style={{ color: GHOST_COLOUR }}>
+          <span className={cn(look.value, "text-[15px]")} style={{ color: GHOST_COLOUR }}>
             {gainText(gain.middle)} to the target
           </span>
-          <span className="text-xs text-muted-foreground">
-            10th to 90th percentile: {gainText(gain.low)} to {gainText(gain.high)}
+          <span className="text-[12px] leading-snug text-pretty text-muted-foreground">
+            {result.learned ? "10th to 90th percentile" : "Lowest mean gain to 90th percentile"}: {gainText(gain.low)} to {gainText(gain.high)}
           </span>
         </Row>
       </dl>
       {retest && (
-        <p className="text-xs text-pretty text-muted-foreground">
-          A retest of {retest.balls_after} balls can tell {cm0.format(retest.detectable_cm)} cm from the noise of the balls (
-          {retest.noise_label}). The low end of this gain is {retest.beats_noise ? "above" : "below"} that
+        <p className="text-[12px] leading-relaxed text-pretty text-muted-foreground">
+          <span className={cn(look.label, "mr-2 text-[10px] text-(--soft)")}>Retest</span>A retest of {retest.balls_after} balls can tell{" "}
+          {cm0.format(retest.detectable_cm)} cm from the noise of the balls ({retest.noise_label}). The low end of this gain is{" "}
+          {retest.beats_noise ? "above" : "below"} that
           {retest.beats_noise ? "." : ", so a retest couldn't tell it from noise."}
         </p>
       )}
-      <p className="text-xs text-pretty text-muted-foreground">
-        <span className="text-foreground">How it was predicted:</span> {sentence(result.basis)}{" "}
-        {result.learned ? (change.method ? `${sentence(change.method)} ` : "") : result.model ? `${sentence(result.model)} ` : ""}
-        {predicted.range.basis ? `The range is ${predicted.range.basis}. ` : ""}
-        {also.length > 0
-          ? `The edit also moves ${also.map(([column, delta]) => `${words(column)} by ${formatAmount(delta, unitOf(column))}`).join(", ")}. `
-          : ""}
-        {result.left_out.length > 0 ? `${result.left_out.length} of ${result.hit_ids.length} hits were left out (${result.left_out[0].why}).` : ""}
-      </p>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block size-2.5 rounded-full" style={{ boxShadow: `inset 0 0 0 2px ${YOU_COLOUR}` }} />
-          Ring with a cross: these hits&apos; mean point, {measured.label}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block size-2 rotate-45" style={{ background: GHOST_COLOUR }} />
-          Diamond: with the fix, PREDICTED
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-2.5 w-4 rounded-[3px] border" style={{ background: `${GHOST_COLOUR}38`, borderColor: GHOST_COLOUR }} />
-          Box: its range, PREDICTED
-        </span>
-      </p>
+      <details>
+        <Summary className="items-baseline py-3 leading-snug">
+          <span className="min-w-0">
+            <span className="mr-2 text-[10px] text-(--soft)">How it was predicted:</span>
+            <span className="font-sans text-[12.5px] tracking-normal text-(--soft) normal-case">{sentence(result.basis)}</span>
+            {/\bASSUMED\b/.test(how) && <HonestyTag label="ASSUMED" className="ml-2.5" />}
+          </span>
+        </Summary>
+        {how && <p className="pb-1 text-[12px] leading-relaxed text-pretty text-muted-foreground">{how.trim()}</p>}
+      </details>
     </div>
   );
 }
 
+/** One ruled row: the row's name and its label on top, the values under them. */
 function Row({ term, tag, children }: { term: string; tag: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 px-3 py-2.5 sm:grid sm:grid-cols-[9.5rem_1fr_auto] sm:items-start sm:gap-3">
-      <dt className="text-xs text-muted-foreground sm:pt-0.5">{term}</dt>
-      <dd className="flex min-w-0 flex-col gap-0.5">{children}</dd>
-      <dd className="sm:pt-0.5">
-        <LabelTag label={tag} />
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5 border-t py-3">
+      <dt className={cn(look.label, "col-start-1 row-start-1 text-muted-foreground")}>{term}</dt>
+      <dd className="col-span-2 row-start-2 m-0 flex min-w-0 flex-col gap-1">{children}</dd>
+      <dd className="col-start-2 row-start-1 m-0">
+        <HonestyTag label={tag} />
       </dd>
     </div>
   );

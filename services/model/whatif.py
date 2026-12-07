@@ -31,8 +31,9 @@ The wall point
 - measured: the mean of the used hits' own wall points (MEASURED, or MOCK on the MOCK table).
 - predicted: that point plus the mean PREDICTED change, as model/fix.py adds the change to the measured point.
 - range: the 10th, 50th and 90th percentile of the point, across and up. Learned: of the hits' mean point
-  over the draws. RULES: of every (hit, ratio) change, added to the measured point, as rules_fix takes the
-  gain's range (with one hit, the ratio sweep itself).
+  over the draws. RULES: of every (hit, ratio) change, added to the measured point (with one hit, the ratio
+  sweep itself). The gain's own range is the finder's. On RULES its low end is the lowest of the three mean
+  gains, not a percentile (coach/rules_fix.py low_end_of_gain).
 
 What it never does
 - It never searches or ranks fixes, never changes what the coach picks, never logs a prediction and never
