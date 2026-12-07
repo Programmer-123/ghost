@@ -83,8 +83,8 @@ swings are split into 5 outer folds and each fold's rank is chosen on the other 
 
 Run from `services/`:
 
-    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 70 s here
-    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 69 s here
+    python -m ghostgen.validate --synthetic                 # seed set 0 (the first run's seeds), 67 s here
+    python -m ghostgen.validate --synthetic --seed-set 1    # fresh seeds, 67 s here
     python -m ghostgen.validate --real                      # the pro clips, 163 s here
 
 Each line prints the check's id, its status, its label, the value and the bar. Row S1 prints every setting
@@ -106,6 +106,7 @@ coordinate a frame, 240 frames a second thinned as `measure.build` thins a hit. 
 | G1r | rank chosen by held-out likelihood (planted 3) | REPORT | 3 in 8 of 8 | 3 in 8 of 8 | REPORT |
 | G2 | rebuild error, model over oracle, 1200 swings | <= 1.3 | 1.466 | 1.471 | **FAIL** |
 | G2n | the same with 200 training swings | REPORT | 1.204 | 1.230 | REPORT |
+| G2o | the oracle's noise term over the fits' real noise (1 = exact) | REPORT | 1.046 | 1.049 | REPORT |
 | G2b | model / averaged ghost / mean swing, cm | REPORT | 0.208 / 1.132 / 2.660 | 0.206 / 1.180 / 2.712 | REPORT |
 | G2b | the same 0.2 s before contact, cm | REPORT | 0.226 / 1.206 / 2.788 | 0.227 / 1.270 / 2.870 | REPORT |
 | G3 | held-out swings outside the 90% contour, pooled | 5% to 15% | 11.7% | 10.6% | PASS |
@@ -114,7 +115,7 @@ coordinate a frame, 240 frames a second thinned as `measure.build` thins a hit. 
 | G4b | Gauss-Newton against the closed form (by construction) | <= 1e-8 | 2.89e-15 | 4.44e-15 | PASS |
 | G5 | bones m; target miss cm; deg | 1e-6; 0.5; 0.5 | 1.5e-09; 0.009; 0.005 | 1.4e-09; 0.007; 0.006 | PASS |
 | G5r | hand-speed miss; ghosts the gate cut | REPORT | 0.0012 m/s; 21 of 36 | 0.0018 m/s; 18 of 36 | REPORT |
-| G6 | fit 200 swings; one ghost (p95) | 5 s; 50 ms | 1.52 s; 46.4 ms | 1.66 s; 43.2 ms | PASS (set 0 MARGINAL) |
+| G6 | fit 200 swings; one ghost (p95) | 5 s; 50 ms | 1.52 s; 45.8 ms | 1.52 s; 24.1 ms | PASS (set 0 MARGINAL) |
 | G7 | thinning: largest change, worst of 40 swings | < 2% | 2.97% | 2.02% | **FAIL** |
 | G7r | the same with no pose noise | REPORT | 0.037% | 0.048% | REPORT |
 | G8 | the repo's swing readers that read a ghost | all | 8 of 8 | 8 of 8 | PASS |
@@ -123,16 +124,17 @@ How to read them:
 
 - **G2 FAILs.** The model is far better than the averaged ghost and the mean swing on these MOCK swings (G2b),
   but it is 1.466 (set 0) and 1.471 (set 1) times the oracle, which knows the true mean swing and loadings. The
-  gap is estimation from 60 noisy swings: with 200 swings it falls to 1.204 and 1.230 (G2n). The bar was not
-  changed.
+  gap is estimation from 60 noisy swings: with 200 swings it falls to 1.204 and 1.230 (G2n). The oracle itself
+  is fair: its noise term matches the noise the held-out fits really carry (G2o: 1.046 and 1.049, where 1 is
+  exact). The bar was not changed.
 - **G7 FAILs, read strictly** (the largest change anywhere in the trajectory, the worst of 40 swings, with pose
   noise): 2.97% on seed set 0, and 2.02% on seed set 1, a narrow miss. With no pose noise the change is 0.037%
   (G7r): the uneven frames themselves cost almost nothing. The noise is the cause: where three frames in four are
   dropped, the thinned fit carries about twice the noise.
 - **G3 passes pooled**, but single training sets of 60 swings stray from 3.3% to 18.7% (G3r).
-- **G6 is close to its bar for one ghost.** The 95th percentile of 36 ghosts was 46.4 ms (MARGINAL) and 43.2 ms,
-  with the slowest at 86.3 ms and 81.4 ms (G6r). These runs shared the machine with the `--real` run and other
-  builds, so the times are noisy; on a busy machine a single ghost can take longer than 50 ms.
+- **G6 is close to its bar for one ghost on seed set 0.** The 95th percentile of 36 ghosts was 45.8 ms
+  (MARGINAL) on set 0 and 24.1 ms on set 1, with the slowest at 77.3 ms and 26.2 ms (G6r). The machine is shared
+  with other builds, so the times are noisy, and a single ghost can take longer than 50 ms.
 - **G4a and G4b pass by construction**: both sides are the same formula, so they check the code, not the model.
   The printed rows say so.
 - Every simulation number is MOCK, including the model's outputs on MOCK swings.
