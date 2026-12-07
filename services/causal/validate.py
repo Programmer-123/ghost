@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy import stats as st
 
 from causal import analysis as an
 from causal import calib
@@ -94,6 +95,12 @@ def _rel(est: np.ndarray, truth: float) -> np.ndarray:
     return np.asarray(est, float) / truth - 1.0
 
 
+def _ci(k: int, n: int) -> str:
+    """The exact (Clopper-Pearson) 95% interval of a rate of k in n, so a REPORT rate shows how little n can tell."""
+    ci = st.binomtest(int(k), int(n)).proportion_ci(0.95)
+    return f"{100.0 * ci.low:.1f} to {100.0 * ci.high:.1f}%"
+
+
 def _seeds(plan: Plan, offset: int, n: int) -> range:
     return range(plan.seed0 + offset, plan.seed0 + offset + n)
 
@@ -155,7 +162,7 @@ def run_c1(plan: Plan) -> list[Check]:
 
 def run_c2(plan: Plan) -> list[Check]:
     w = sim.world(**CAUSAL)
-    rej, rej_all, n_all = 0, 0, 0
+    rej, rej_all, n_all, diffs, ses = 0, 0, 0, [], []
     pairs = [(f, o) for f in dict.fromkeys(i.target for i in INSTRUCTIONS.values()) for o in OUTCOMES]
     for seed in _seeds(plan, 20_000, plan.c2_runs):
         hits, _ = sim.simulate(w, seed)
@@ -169,10 +176,17 @@ def run_c2(plan: Plan) -> list[Check]:
                 rej_all += p < 0.05
                 if f == CONF_X and o == CONF_Y:
                     rej += p < 0.05
+                    diffs.append(s["features"][f]["difference"])
+                    ses.append(s["features"][f]["se"])
     rate = rej / plan.c2_runs
+    se_ratio = float(np.median(ses) / np.std(diffs, ddof=1))
     return [Check("C2", f"causal world: within = between rejected at 5% ({CONF_X} -> {CONF_Y})",
                   f"{_pct(rate)} of {plan.c2_runs}", "2% to 8%", "PASS" if 0.02 <= rate <= 0.08 else "FAIL",
                   {"rejections": rej, "runs": plan.c2_runs}),
+            Check("C2i", "  same runs: exact 95% interval of that rate", _ci(rej, plan.c2_runs), "", "REPORT"),
+            Check("C2s", "  same runs: median stated se of between - within over its sd across runs",
+                  f"{se_ratio:.2f}", "", "REPORT", {"note": "above 1 means the test's se is too big: it rejects too "
+                                                            "rarely"}),
             Check("C2a", f"  same runs, all {len(pairs)} targeted feature x outcome pairs",
                   f"{_pct(rej_all / n_all)} of {n_all}", "", "REPORT")]
 
@@ -269,9 +283,10 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
                          f"{_pct(p8)}; {_pct(p16)}", "", "REPORT", {"median_slope": slope, "sessions": len(rs)}))
         out.append(Check(ids[name][1], f"  {name}: share 'not supported' (80% interval wholly below 0.5), 8; 16",
                          f"{_pct(below8)}; {_pct(below16)}", "", "REPORT"))
-    size = float(np.mean([r.p < calib.ALPHA for r in null]))
+    k_null = int(sum(r.p < calib.ALPHA for r in null))
     out.append(Check("C3z", f"  swing does nothing to the ball: refitted p < 0.05 ({plan.c3_null_runs} runs, 8 blocks)",
-                     f"{_pct(size)}", "", "REPORT"))
+                     f"{_pct(k_null / len(null))}", "", "REPORT"))
+    out.append(Check("C3y", "  same runs: exact 95% interval of that rate", _ci(k_null, len(null)), "", "REPORT"))
     blocks = sum(len(r.pred) for r in ranged)
     out.append(Check("C3r", f"  causal: stated 80% ranges hold measured shift; with ball noise ({blocks} blocks)",
                      f"{_pct(sum(r.covered for r in ranged) / blocks)}; "
@@ -352,6 +367,8 @@ def run_c5(plan: Plan) -> list[Check]:
                   f"{_pct(rate)} of {tests}", "2% to 8%", "PASS" if 0.02 <= rate <= 0.08 else "FAIL",
                   {"note": "reading B is an exact t test (1 d.o.f.) when there is no drift: this checks that the "
                            "planted drift does not break it"}),
+            Check("C5i", "  same tests: exact 95% interval of that rate (tests in one session are not independent)",
+                  _ci(b_rej, tests), "", "REPORT"),
             Check("C5a", "  same sessions, reading A (gap = drift, hit noise only; blind to block noise)",
                   f"{_pct(a_rej / tests)}", "", "REPORT"),
             Check("C5b", "  same drift, no block noise planted: reading A", f"{_pct(a0_rej / tests)}", "", "REPORT")]
@@ -441,8 +458,21 @@ def run_c8(plan: Plan) -> list[Check]:
                   "", "REPORT")]
 
 
+def planted_settings() -> list[Check]:
+    """S0: what the default MOCK world plants (ASSUMED sizes, sim.World), printed so the doc can quote it."""
+    w = sim.World()
+    tr = sim.truth(w)
+    details = {"world": asdict(w), "mishit_y_m": tr.mishit_y, "causal_slope": tr.slopes[CONF_Y][CONF_X]}
+    return [Check("S0", f"default MOCK world (ASSUMED): within bias; mishit push on {CONF_X} (sd)",
+                  f"+{w.planted_bias:.0%}; {w.mishit_x:g}", "", "REPORT", details),
+            Check("S0b", "  feature noise; spill-over on a second feature (both in spreads); hits per block",
+                  f"{w.noise_sd:g}; {w.spill:g}; {w.per_block}", "", "REPORT"),
+            Check("S0c", f"  {CONF_Y}: block noise sd; drift first hit to last; causal slope per degree",
+                  f"{w.block_sd[CONF_Y]:g} m; {w.drift[CONF_Y]:g} m; {tr.slopes[CONF_Y][CONF_X]:g}", "", "REPORT")]
+
+
 def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
-    checks: list[Check] = []
+    checks: list[Check] = planted_settings()
     steps = (("C1", lambda: run_c1(plan)), ("C2", lambda: run_c2(plan)), ("C3", lambda: run_c3(plan, log)),
              ("C4", lambda: run_c4(plan)), ("C5", lambda: run_c5(plan)), ("C6", lambda: run_c6(plan)),
              ("C7", lambda: run_c7(plan)), ("C8", lambda: run_c8(plan)))
