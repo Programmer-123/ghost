@@ -180,7 +180,8 @@ def _simulate(seeds: Seeds, sets: int, held: int, n_train: int, train_seed: int)
     pl = syn.planted(basis)
     g = grid(240.0, basis.tau_min, basis.tau_max)
     got: dict[str, list[Any]] = {k: [] for k in ("angles", "ranks", "model", "oracle", "mean", "noisy", "outside",
-                                                  "ratios", "rates", "knn", "model_at", "knn_at", "mean_at")}
+                                                  "ratios", "rates", "knn", "model_at", "knn_at", "mean_at",
+                                                  "noise_ratio")}
     for k in range(sets):
         train, _ = syn.mock_swings(pl, n_train, seed=train_seed + k)
         preps = prepare_all(train, basis)
@@ -218,6 +219,8 @@ def _simulate(seeds: Seeds, sets: int, held: int, n_train: int, train_seed: int)
         got["mean"] += c
         got["noisy"] += d
         got["ratios"].append(float(np.mean(a) / np.mean(b)))
+        res = np.stack([p.w - pl.weights(zz) for p, zz in zip(tp, z)])  # each fit's own noise in the weights
+        got["noise_ratio"].append(float(np.sum(np.mean(res * res, axis=0)) / np.sum(orc.psi)))
         out = gm.factor.distance2(np.stack([p.w for p in tp])) > gm.contour
         got["outside"] += out.tolist()
         got["rates"].append(float(np.mean(out)))
@@ -249,6 +252,10 @@ def simulate(seeds: Seeds | None = None, sets: int = 8, held: int = 150, n_train
               "200 swings."),
         Check("G2r", "the same ratio in the worst single training set, and the model's error against the noisy frames",
               f"{max(ratios):.3f}; {np.mean(r['noisy']):.3f} cm", "none", REPORT, MOCK, {}),
+        Check("G2o", "the oracle's noise term against the noise the held-out fits really carry (mean squared "
+              "weight error over the planted weights, summed, over the oracle's summed psi; 1 = the oracle is right)",
+              f"{np.mean(r['noise_ratio']):.3f} (sets {min(r['noise_ratio']):.3f} to {max(r['noise_ratio']):.3f})",
+              "none", REPORT, MOCK, {"ratio": float(np.mean(r["noise_ratio"])), "by_set": r["noise_ratio"]}),
         Check("G2b", "the spec's baselines on the same held-out swings, overall and 0.2 s before contact: the model, "
               "the averaged ghost (8 nearest training swings by contact features) and the mean swing",
               f"model {np.mean(r['model']):.3f} cm, averaged ghost {np.mean(r['knn']):.3f} cm, mean swing "

@@ -42,6 +42,11 @@ def test_g2_model_is_far_better_than_the_mean_swing_and_within_twice_the_oracle(
     assert n["oracle_cm"] <= n["model_cm"] <= 2.0 * n["oracle_cm"] and n["model_cm"] < 0.2 * n["mean_swing_cm"]
 
 
+def test_the_oracles_noise_term_matches_the_noise_the_fits_carry(sim):
+    """G2's oracle is only a fair bar if its psi is the fitted weights' true noise: the ratio must sit near 1."""
+    assert 0.8 <= sim["G2o"].numbers["ratio"] <= 1.25
+
+
 def test_g3_gate_rate_on_held_out_swings(planted, preps):
     """The fast version works on weights: the planted model plus the noise a fit from a hit's frames carries.
     validate's G3 goes through the frames themselves. One training set alone strays widely, so eight are pooled."""
