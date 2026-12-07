@@ -1,0 +1,56 @@
+"""run and confirm from the command line on a made-up study: the order of events is the point. All MOCK.
+
+Owner: aryan.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from discovery import confirm, run, simulate
+from discovery.errors import DiscoveryError
+from discovery.registry import verify_file
+
+
+def test_run_then_confirm_freezes_and_prints_the_hash_before_day_two_is_read(tmp_path: Path, monkeypatch,
+                                                                              capsys) -> None:
+    out = tmp_path / "study"
+    assert run.main(["--mock", "--budget", "3", "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "report only" in printed and "MOCK" in printed and "screen, not a discovery" in printed
+    events: list[str] = []
+    real_day = simulate.simulate_day
+
+    def watched(*args, **kwargs):
+        events.append("day two read")
+        return real_day(*args, **kwargs)
+
+    monkeypatch.setattr(simulate, "simulate_day", watched)
+    payload = confirm.run_confirm(out, None, True, None, False, say=lambda text: events.append(text))
+    hash_line = next(i for i, e in enumerate(events) if e.startswith("last hash: "))
+    assert "day two read" in events and hash_line < events.index("day two read")
+    assert payload["admitted"] and payload["label"] == "MOCK"     # the wrist-lag instrument survives both days
+    frozen = events[hash_line].split(": ")[1]
+    records = verify_file(out / "registry.jsonl")
+    assert [r for r in records if r["kind"] == "freeze"][0]["hash"] == frozen
+    assert records[-1]["kind"] == "confirmation" and payload["report_only"] is True
+    again = confirm.run_confirm(out, None, True, None, False, say=lambda text: events.append(text))
+    assert again == records[-1] and len(verify_file(out / "registry.jsonl")) == len(records)
+
+
+def test_confirm_refuses_a_hash_that_was_not_written_down(tmp_path: Path) -> None:
+    out = tmp_path / "study"
+    assert run.main(["--mock", "--budget", "2", "--out", str(out)]) == 0
+    with pytest.raises(DiscoveryError):
+        confirm.run_confirm(out, None, True, "0" * 64, False, say=lambda text: None)
+    assert confirm.main(["--mock", "--out", str(out), "--expect", "0" * 64]) == 1
+
+
+def test_the_commands_refuse_what_they_cannot_do(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        run.main(["--budget", "3"])                           # neither a session nor --mock
+    with pytest.raises(SystemExit):
+        run.main(["--mock", "--budget", "0"])
+    assert confirm.main(["--mock", "--out", str(tmp_path / "nothing")]) == 1

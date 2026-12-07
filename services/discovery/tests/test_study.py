@@ -33,7 +33,7 @@ def test_small_d9_the_tools_only_adversary_alone(tmp_path: Path) -> None:
     assert all(len(r.rows) == 20 for r in results)
 
 
-def test_the_outcome_reading_adversary_beats_stage_one_but_not_by_construction_stage_two(tmp_path: Path) -> None:
+def test_the_outcome_reading_adversary_gets_past_stage_one(tmp_path: Path) -> None:
     """Strength 3 breaks the rules (it reads the discovery day's ball): stage 1 lets it through, and stage 2 is
     then the only guard. One study: its survivor exists and is judged on a day it never saw."""
     result = study.run_study(503, tmp_path, roles=("adversary",) * 6, level=3)

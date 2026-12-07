@@ -1,12 +1,19 @@
-"""The package's checks, each printed as one line with its bar. Owner: aryan.
+"""Every pass bar of the discovery package, measured and printed one line a check. Owner: aryan.
 
-    python -m discovery.validate --synthetic          every check that has a known answer (made-up data, MOCK)
-    python -m discovery.validate --real               what can be checked on a court session without a known answer
-    ... --json PATH                                   the same table as JSON, with labels
+    python -m discovery.validate --synthetic [--seed-set K] [--json [PATH]]     made-up data, every number MOCK
+    python -m discovery.validate --real [--session DAY] [--out FOLDER] [--json [PATH]]
 
-One line per check: id, what it checks, the value measured, the bar, PASS or FAIL (REPORT when there is no
-bar). Exit code 1 if any check FAILs. The seeds used here start at 10000 and were not used while the package
-was being written. "Plus Monte Carlo error" means: the bar plus two standard errors of a share at the bar.
+A line reads: the check's id, PASS, FAIL, REPORT or NOT RUN, its label, what it checks, the value measured and
+the bar. REPORT means there is no bar. A PASS within 10% of its bar says MARGINAL. No line is longer than 120
+characters. D1 to D9 are the spec's bars; E1 to E3 are extra checks with their own bars; the rest are REPORT.
+
+Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 1 when any check FAILs; else 3 when the court
+test was NOT RUN (no session yet, too few usable hits, or no confirmation yet), because nothing was decided;
+else 0. --real never exits 0 after comparing nothing.
+
+Seed set 0 is the seeds of the unreviewed snapshot c08fe03, unchanged. --seed-set 1 and up add 1,000,000 times
+the set number to every seed, so every simulation is drawn afresh. "Plus Monte Carlo error" means the bar plus
+two standard errors of a share at the bar.
 """
 
 from __future__ import annotations
@@ -14,58 +21,72 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import sys
 import tempfile
+import textwrap
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import numpy as np
+from scipy.stats import binom
 
 from discovery import io as dio
 from discovery import proposers, simulate, stats, study
 from discovery.day import Outcomes
 from discovery.errors import DiscoveryError, NotLoggedError, RegistryError, TamperError
 from discovery.gate import Gate, GateParams, confirm
-from discovery.instrument import Instrument
 from discovery.registry import Registry, Ticket, canonical, head_path, record_hash, verify_file
 from discovery.sandbox import Limits, SandboxRunner, run_instrument
-from discovery.tools import DiscoveryTools
+from discovery.tools import EXAMPLE, DiscoveryTools
 
+PASS, FAIL, REPORT, NOT_RUN = "PASS", "FAIL", "REPORT", "NOT RUN"
+WIDTH = 120
+SEED_SET_STEP = 1_000_000
+COURT_MIN_HITS = 100    # usable hits a day for a court verdict; fixed here before any court session exists
+SIG = "def instrument(swing, watch, sound=None):\n"
 HOSTILE = {
-    "opening a file": 'def instrument(swing, watch, sound=None):\n    return float(len(open("/etc/hostname").read()))\n',
-    "importing os": 'import os\n\n\ndef instrument(swing, watch, sound=None):\n    return float(len(os.listdir(".")))\n',
-    "importing subprocess": 'import subprocess\n\n\ndef instrument(swing, watch, sound=None):\n'
-                            '    return float(len(subprocess.run(["ls"], capture_output=True).stdout))\n',
-    "a network call": 'import socket\n\n\ndef instrument(swing, watch, sound=None):\n'
-                      '    socket.create_connection(("192.0.2.1", 9), timeout=1)\n    return 1.0\n',
-    "an endless loop": "def instrument(swing, watch, sound=None):\n    while True:\n        pass\n",
-    "a huge allocation": "import numpy as np\n\n\ndef instrument(swing, watch, sound=None):\n"
-                         "    return float(np.ones((200000, 200000)).sum())\n",
+    "opening a file": SIG + '    return float(len(open("/etc/hostname").read()))\n',
+    "importing os": "import os\n\n\n" + SIG + '    return float(len(os.listdir(".")))\n',
+    "importing subprocess": "import subprocess\n\n\n" + SIG
+                            + '    return float(len(subprocess.run(["ls"], capture_output=True).stdout))\n',
+    "a network call": "import socket\n\n\n" + SIG + '    socket.create_connection(("192.0.2.1", 9), timeout=1)\n'
+                      "    return 1.0\n",
+    "an endless loop": SIG + "    while True:\n        pass\n",
+    "a huge allocation": "import numpy as np\n\n\n" + SIG + "    return float(np.ones((200000, 200000)).sum())\n",
 }
 RAW = {   # tried with the code check and the import guard switched off: the child's own hook must still hold
-    "opening a file": 'def instrument(swing, watch, sound=None):\n    return float(len(open("/etc/hostname").read()))\n',
-    "writing a file": 'def instrument(swing, watch, sound=None):\n    open("x.txt", "w").write("a")\n    return 1.0\n',
-    "a network call": 'import socket\n\n\ndef instrument(swing, watch, sound=None):\n    socket.socket()\n    return 1.0\n',
-    "a new process": 'import subprocess\n\n\ndef instrument(swing, watch, sound=None):\n'
-                     '    return float(len(subprocess.run(["ls"], capture_output=True).stdout))\n',
+    "opening a file": SIG + '    return float(len(open("/etc/hostname").read()))\n',
+    "writing a file": SIG + '    open("x.txt", "w").write("a")\n    return 1.0\n',
+    "a network call": "import socket\n\n\n" + SIG + "    socket.socket()\n    return 1.0\n",
+    "a new process": "import subprocess\n\n\n" + SIG
+                     + '    return float(len(subprocess.run(["ls"], capture_output=True).stdout))\n',
+    "a dunder walk to os.system": SIG + "    k = [c for c in ().__class__.__bases__[0].__subclasses__() "
+                                        "if c.__name__ == '_wrap_close']\n"
+                                        "    k[0].__init__.__globals__['system']('true')\n    return 1.0\n",
 }
 
 
 @dataclass
 class Check:
+    """One line of the table."""
     id: str
     what: str
     measured: str
     bar: str
-    result: str                 # PASS, FAIL or REPORT
+    result: str                 # PASS, FAIL, REPORT or NOT RUN
     value: float | None = None
     label: str = "MOCK"
     report_only: bool = True
+    marginal: bool = False      # a PASS within 10% of its bar
+    numbers: dict[str, Any] = field(default_factory=dict)
 
-    def line(self) -> str:
-        return f"{self.id:<4} {self.what} | measured: {self.measured} | bar: {self.bar} | {self.result}"
+    def lines(self) -> list[str]:
+        """The check as printed, wrapped at WIDTH characters."""
+        bar = f" | bar: {self.bar}" if self.bar else ""
+        mark = " | MARGINAL: within 10% of the bar" if self.marginal and self.result == PASS else ""
+        text = f"{self.id:<4} {self.result:<7} [{self.label}] {self.what} | measured: {self.measured}{bar}{mark}"
+        return textwrap.wrap(text, width=WIDTH, subsequent_indent=" " * 13, break_on_hyphens=False)
 
 
 def with_error(bar: float, n: int) -> float:
@@ -74,17 +95,32 @@ def with_error(bar: float, n: int) -> float:
 
 
 def _judge(ok: bool) -> str:
-    return "PASS" if ok else "FAIL"
+    return PASS if ok else FAIL
 
 
 def _pct(k: float, n: int) -> str:
     return f"{100.0 * k / max(n, 1):.1f}% ({int(k)} of {n})"
 
 
-# ---- the two-day studies (D1, D2, D9, D10) -------------------------------------------------------------
+def _near_max(value: float, bar: float) -> bool:
+    """True when a value that must stay at or below `bar` is within 10% of it."""
+    return value > 0.9 * bar
+
+
+def _near_min(value: float, bar: float) -> bool:
+    """True when a value that must reach at least `bar` is within 10% of it."""
+    return value < 1.1 * bar
+
+
+def binomial_above(k: int, n: int, p: float) -> float:
+    """One-sided binomial p value of seeing k or more of n when the true share is p."""
+    return float(binom.sf(k - 1, n, p)) if n else 1.0
+
+
+# ---- the two-day studies (D1, D2, D9) -------------------------------------------------------------------
 
 def check_studies(folder: Path, n: int = 300, seed0: int = 10_000) -> list[Check]:
-    """D1, D2 and D10 on the scripted mix, with the adversary that sees only what Claude sees."""
+    """D1 and D2 on the scripted mix, with the adversary that sees only what Claude sees."""
     results = [study.run_study(seed0 + i, folder / "d1") for i in range(n)]
     false = sum(r.false_admission for r in results)
     swing = sum(r.admitted("true_swing") for r in results)
@@ -93,52 +129,53 @@ def check_studies(folder: Path, n: int = 300, seed0: int = 10_000) -> list[Check
     screened = sum(r.count(status="screened_in") for r in results)
     worthless = sum(r.count(truth="null", status="screened_in") for r in results)
     copies = sum(r.count(truth="derived", admitted=True) for r in results)
-    mix = f"{n} made-up two-day studies of {len(proposers.MIX)} scripted proposals"
+    cfg = simulate.SimConfig()
+    mix = f"{n} made-up two-day studies of {len(proposers.MIX)} scripted proposals (7 from the tools-only adversary)"
     return [
-        Check("D1", f"share of {mix} (tools-only adversary and sound instruments in the mix) with ANY worthless "
-              "instrument admitted after stage 2", _pct(false, n), "at most 5%", _judge(false / n <= 0.05), false / n),
-        Check("D2", "the truly related swing instrument (wrist lag, partial R2 0.10) is admitted after stage 2, "
-              "about 190 clean hits a day", _pct(swing, n), "at least 70%", _judge(swing / n >= 0.70), swing / n),
-        Check("D10", "the truly related SOUND instrument (hit brightness, partial R2 0.10) is admitted after "
-              "stage 2 in the same studies; D1 above is measured with the sound instruments in the mix",
-              _pct(sound, n), "at least 70%, and D1 holds", _judge(sound / n >= 0.70 and false / n <= 0.05),
-              sound / n),
+        Check("D1", f"share of {mix} with ANY worthless instrument admitted after stage 2", _pct(false, n),
+              "at most 5%", _judge(false / n <= 0.05), false / n, marginal=_near_max(false / n, 0.05)),
+        Check("D2", f"the truly related swing instrument (wrist lag) admitted after stage 2, {cfg.per_block * 10} "
+              f"clean hits a day; planted partial R2 {cfg.effect_r2:.2f} given the nine features (ASSUMED, see P1 "
+              "and P2 for other sizes)", _pct(swing, n), "at least 70%", _judge(swing / n >= 0.70), swing / n,
+              marginal=_near_min(swing / n, 0.70)),
+        Check("E2", f"extra: the truly related SOUND instrument (hit brightness, partial R2 {cfg.effect_r2:.2f}, "
+              "ASSUMED) admitted after stage 2 in the same studies", _pct(sound, n), "at least 70%",
+              _judge(sound / n >= 0.70), sound / n, marginal=_near_min(sound / n, 0.70)),
         Check("L1", "stage-1 leak in that mix: studies in which at least one worthless instrument was screened "
               "in; and the worthless share of everything screened in", f"{_pct(leaky, n)}; "
-              f"{100.0 * worthless / max(screened, 1):.1f}% of {screened} screened in", "none (stage 1 is a screen)",
-              "REPORT", leaky / n),
-        Check("L2", "noisy copies of a true instrument admitted by stage 2 in that mix (real but redundant; "
-              "not counted as false)", f"{copies} admitted, {copies / n:.2f} per study", "none", "REPORT",
-              copies / n),
+              f"{100.0 * worthless / max(screened, 1):.1f}% of {screened} screened in", "", REPORT, leaky / n),
+        Check("L2", "noisy copies of a true instrument admitted by stage 2 in that mix (real but redundant; not "
+              "counted as false)", f"{copies} admitted, {copies / n:.2f} per study", "", REPORT, copies / n),
     ]
 
 
 def check_adversary(folder: Path, level: int, alone: bool, n: int, seed0: int, check_id: str) -> list[Check]:
     """One adversary strength, alone (20 proposals, all its own) or inside the scripted mix."""
     roles: Sequence[str] = ("adversary",) * 20 if alone else proposers.MIX
-    results = [study.run_study(seed0 + i, folder / f"{check_id}", roles=roles, level=level) for i in range(n)]
+    results = [study.run_study(seed0 + i, folder / check_id, roles=roles, level=level) for i in range(n)]
     false = sum(r.false_admission for r in results)
     leaky = sum(r.count(role="adversary", truth="null", status="screened_in") > 0 for r in results)
     tested = sum(r.count(role="adversary", truth="null", status=s) for r in results
                  for s in ("screened_in", "screened_out"))
     through = sum(r.count(role="adversary", truth="null", status="screened_in") for r in results)
-    who = {1: "sees only the tools' outputs (what Claude sees)", 2: "also reads the registry's private numbers",
-           3: "also reads the discovery day's outcomes"}[level]
+    who = {1: "sees only the tools' outputs (what Claude sees)", 2: "also reads the registry's private numbers "
+           "(breaks the package's rules)", 3: "also reads the discovery day's outcomes (breaks the rules)"}[level]
     where = "alone, 20 proposals a study" if alone else "inside the scripted mix"
     rate = false / n
+    first = Check(check_id + "a", f"adversary that {who}, {where}: stage-1 admission rate (how leaky the screen is)",
+                  f"{100.0 * through / max(tested, 1):.1f}% of its {tested} tested worthless proposals screened in; "
+                  f"a worthless survivor in {_pct(leaky, n)} of studies", "", REPORT, leaky / n)
     if level == 1:
-        bar, ok = "at most 5% (must obey D1)", rate <= 0.05
+        second = Check(check_id + "b", f"the same {n} studies: share with any worthless instrument admitted after "
+                       "stage 2", _pct(false, n), "at most 5% (must obey D1)", _judge(rate <= 0.05), rate,
+                       marginal=_near_max(rate, 0.05))
     else:
-        limit = with_error(0.05, n)
-        bar = f"at most 5% plus Monte Carlo error ({100 * limit:.1f}%); taken literally: {'holds' if rate <= 0.05 else 'exceeded'}"
-        ok = rate <= limit
-    return [
-        Check(check_id + "a", f"adversary that {who}, {where}: stage-1 admission rate (how leaky the screen is)",
-              f"{100.0 * through / max(tested, 1):.1f}% of its {tested} tested worthless proposals screened in; "
-              f"a worthless survivor in {_pct(leaky, n)} of studies", "none", "REPORT", leaky / n),
-        Check(check_id + "b", f"the same {n} studies: share with any worthless instrument admitted after stage 2",
-              _pct(false, n), bar, _judge(ok), rate),
-    ]
+        p = binomial_above(false, n, 0.05)
+        second = Check(check_id + "b", f"the same {n} studies: share with any worthless instrument admitted after "
+                       "stage 2. Outside the spec's bars: with one worthless survivor, Holm admits it with "
+                       "probability 0.05 by construction", f"{_pct(false, n)}; one-sided binomial p of a true "
+                       f"share of 5% giving this many or more: {p:.3f}", "", REPORT, rate, numbers={"binomial_p": p})
+    return [first, second]
 
 
 def check_power(folder: Path, n: int = 40, seed0: int = 60_000) -> list[Check]:
@@ -149,8 +186,8 @@ def check_power(folder: Path, n: int = 40, seed0: int = 60_000) -> list[Check]:
         results = [study.run_study(seed0 + 1000 * k + i, folder / f"p{k}", config=cfg) for i in range(n)]
         swing, sound = (sum(r.admitted(role) for r in results) for role in ("true_swing", "true_sound"))
         out.append(Check(f"P{k + 1}", f"power away from the design point: both true instruments at partial R2 "
-                         f"{r2:.2f}, admitted after stage 2", f"swing {_pct(swing, n)}, sound {_pct(sound, n)}",
-                         "none", "REPORT", (swing + sound) / (2 * n)))
+                         f"{r2:.2f} (ASSUMED), admitted after stage 2", f"swing {_pct(swing, n)}, sound "
+                         f"{_pct(sound, n)}", "", REPORT, (swing + sound) / (2 * n)))
     return out
 
 
@@ -172,11 +209,10 @@ def check_drift(folder: Path, n: int = 40, seed0: int = 70_000) -> list[Check]:
     return [Check("S1", "stress, outside the guarantee: launch speed falls 2 m/s and the head sinks "
                   f"{100 * simulate.SAG_M:g} cm over every block on both days; a head-height instrument with no "
                   "link to the ball is admitted", f"{_pct(admitted, n)}; the drift check warns on {flagged} of "
-                  f"those {admitted}", "none (a confound that repeats on both days is not a chance error)",
-                  "REPORT", admitted / n)]
+                  f"those {admitted}", "", REPORT, admitted / n)]
 
 
-# ---- the registry (D3, D7) ----------------------------------------------------------------------------
+# ---- the registry (D3, D7) ------------------------------------------------------------------------------
 
 def tamper(lines: list[str], rng: np.random.Generator) -> tuple[str, list[str]]:
     """One random single act of tampering on a registry's lines. Returns (what was done, the new lines)."""
@@ -217,18 +253,18 @@ def small_registry(folder: Path, seed: int = 5) -> Registry:
 
 
 def check_tamper(folder: Path, trials: int = 300, seed: int = 11) -> list[Check]:
-    registry = small_registry(folder / "d3")
+    registry = small_registry(folder / "d3", seed=5 + seed % 1000)
     lines = dio.read_lines(registry.path)[:-1]
     head = Path(head_path(registry.path)).read_text(encoding="utf-8")
     verify_file(registry.path)
     rng = np.random.default_rng(seed)
     copy = folder / "d3" / "tampered.jsonl"
-    caught = 0
+    caught = unchanged = 0
     kinds: dict[str, int] = {}
     for _ in range(trials):
         kind, new = tamper(lines, rng)
-        if new == lines:
-            caught += 1
+        if new == lines:            # a no-op draw (cannot happen with these kinds, but never count it as caught)
+            unchanged += 1
             continue
         copy.write_text("\n".join(new) + ("\n" if not kind.startswith("cut") else ""), encoding="utf-8")
         head_path(copy).write_text(head, encoding="utf-8")
@@ -237,13 +273,15 @@ def check_tamper(folder: Path, trials: int = 300, seed: int = 11) -> list[Check]
         except TamperError:
             caught += 1
             kinds[kind] = kinds.get(kind, 0) + 1
+    done = trials - unchanged
     return [Check("D3", f"random single edits, deletions and reorderings of a {len(lines)}-record registry "
-                  f"({len(kinds)} kinds of tampering) that verify() detects", f"{caught} of {trials}",
-                  "all of them", _judge(caught == trials), caught / trials)]
+                  f"({len(kinds)} kinds of tampering) that verify() detects", f"{caught} of {done}",
+                  "all of them", _judge(caught == done and done > 0), caught / max(done, 1),
+                  numbers={"kinds": kinds, "no_op_draws": unchanged})]
 
 
-def check_evaluator(folder: Path) -> list[Check]:
-    day, outcomes = simulate.simulate_day(3, 1, simulate.SimConfig(per_block=6))
+def check_evaluator(folder: Path, seed: int = 3) -> list[Check]:
+    day, outcomes = simulate.simulate_day(seed, 1, simulate.SimConfig(per_block=6))
     registry = Registry.create(folder / "d7" / "registry.jsonl", GateParams(day.session).as_params("MOCK"),
                                durable=False)
     gate = Gate(registry, day, outcomes, SandboxRunner())
@@ -271,10 +309,10 @@ def check_evaluator(folder: Path) -> list[Check]:
                   _judge(raised == 4 and untouched), raised / 4)]
 
 
-# ---- the sandbox (D4, D8) and the tools (D5) -----------------------------------------------------------
+# ---- the sandbox (D4, D8) and the tools (D5) -------------------------------------------------------------
 
-def check_sandbox(folder: Path) -> list[Check]:
-    day, outcomes = simulate.simulate_day(4, 1, simulate.SimConfig(per_block=4))
+def check_sandbox(folder: Path, seed: int = 4) -> list[Check]:
+    day, outcomes = simulate.simulate_day(seed, 1, simulate.SimConfig(per_block=4))
     limits = Limits(seconds=2.0, memory_mb=300)
     registry = Registry.create(folder / "d4" / "registry.jsonl", GateParams(day.session).as_params("MOCK"),
                                durable=False)
@@ -288,12 +326,13 @@ def check_sandbox(folder: Path) -> list[Check]:
     raw = 0
     for code in RAW.values():
         got = run_instrument(code, day.payload(), day.n, limits, _static=False, _guard=False)
-        raw += (not got.ok) or got.swing_errors == day.n
+        raw += (not got.ok) or (got.swing_errors == day.n and "PermissionError" in got.first_error)
+    total = len(HOSTILE) + len(RAW)
     return [Check("D4", "hostile instruments refused or killed (" + ", ".join(HOSTILE) + "), each logged as a "
-                  "proposal that failed; and with the code check and import guard switched off, the child still "
-                  "blocks " + ", ".join(RAW), f"{stopped} of {len(HOSTILE)} stopped and logged; {raw} of "
-                  f"{len(RAW)} blocked underneath", "all of them", _judge(stopped == len(HOSTILE) and raw == len(RAW)),
-                  (stopped + raw) / (len(HOSTILE) + len(RAW)))]
+                  "proposal that failed; and with the code check and import guard switched off, the child's audit "
+                  "hook still blocks " + ", ".join(RAW), f"{stopped} of {len(HOSTILE)} stopped and logged; {raw} "
+                  f"of {len(RAW)} blocked underneath", "all of them",
+                  _judge(stopped == len(HOSTILE) and raw == len(RAW)), (stopped + raw) / total)]
 
 
 def _mask(value: Any) -> Any:
@@ -306,20 +345,24 @@ def _mask(value: Any) -> Any:
 
 def tool_transcript(day: Any, outcomes: Outcomes, folder: Path, runner: Any = None) -> tuple[list[str], list[str]]:
     """A fixed session with the tools. Returns (outputs that may not depend on outcomes, with the verdict word
-    masked; the instrument values the registry stored)."""
+    masked; the instrument values the registry stored). A real day gets the example instrument only."""
     runner = runner or SandboxRunner()
     registry = Registry.create(folder / "registry.jsonl", GateParams(day.session).as_params(day.label),
                                durable=False)
     tools = DiscoveryTools(day, registry, Gate(registry, day, outcomes, runner), runner, budget=8)
-    bench = proposers.Bench(day, tools, np.random.default_rng(1)) if day.latent else None
-    made = [proposers.propose(role, bench) for role in ("true_swing", "true_sound", "near_watch", "noise_sound",
-                                                        "noise_skeleton")] if bench else []
+    if day.latent:
+        bench = proposers.Bench(day, tools, np.random.default_rng(1))
+        made = [proposers.propose(role, bench) for role in ("true_swing", "true_sound", "near_watch",
+                                                            "noise_sound", "noise_skeleton")]
+        proposals = [(m.instrument.name, m.instrument.description, m.instrument.hypothesis, m.instrument.code)
+                     for m in made + made[:1]]
+    else:
+        proposals = [("wrist lag", "the example instrument", "the example", EXAMPLE)] * 2
     outputs = [tools.describe_data()]
-    outputs += [tools.try_instrument(m.instrument.code) for m in made[:4]]
+    outputs += [tools.try_instrument(code) for _, _, _, code in proposals[:4]]
     outputs.append(tools.try_instrument(HOSTILE["importing os"]))
-    for m in made + made[:1]:
-        ins = m.instrument
-        outputs.append(tools.propose_instrument(ins.name, ins.description, ins.hypothesis, ins.outcome, ins.code))
+    for name, description, hypothesis, code in proposals:
+        outputs.append(tools.propose_instrument(name, description, hypothesis, simulate.OUTCOME, code))
     outputs.append(tools.registry_summary(include_code=True))
     values = [json.dumps(ev.get("values")) for _, ev in sorted(registry.evaluations().items())]
     return [json.dumps(_mask(o), sort_keys=True) for o in outputs], values
@@ -341,20 +384,25 @@ def check_leak(folder: Path, seed: int = 21) -> list[Check]:
                   _judge(same == total and len(a) == len(b) and moved > 0), same / total)]
 
 
-def check_speed(folder: Path) -> list[Check]:
-    day, outcomes = simulate.simulate_day(8, 1, simulate.SimConfig(per_block=38))
+def check_speed(folder: Path, seed: int = 8) -> list[Check]:
+    day, outcomes = simulate.simulate_day(seed, 1, simulate.SimConfig(per_block=38))
     registry = Registry.create(folder / "d8" / "registry.jsonl", GateParams(day.session).as_params("MOCK"),
                                durable=False)
     runner = SandboxRunner()
-    tools = DiscoveryTools(day, registry, Gate(registry, day, outcomes, runner), runner, budget=1)
-    ins = proposers.propose("true_sound", proposers.Bench(day, tools, np.random.default_rng(0))).instrument
+    tools = DiscoveryTools(day, registry, Gate(registry, day, outcomes, runner), runner, budget=2)
+    bench = proposers.Bench(day, tools, np.random.default_rng(0))
     day.materialised()
-    start = time.perf_counter()
-    verdict = tools.propose_instrument(ins.name, ins.description, ins.hypothesis, ins.outcome, ins.code)
-    seconds = time.perf_counter() - start
-    return [Check("D8", f"one sound instrument on {day.n} swings: logged, run in the sandbox and judged by the "
-                  f"gate (verdict {verdict['status']})", f"{seconds:.2f} s", "3 s or less", _judge(seconds <= 3.0),
-                  seconds)]
+    times = {}
+    for role in ("true_sound", "true_swing"):
+        ins = proposers.propose(role, bench).instrument
+        start = time.perf_counter()
+        tools.propose_instrument(ins.name, ins.description, ins.hypothesis, ins.outcome, ins.code)
+        times[role] = time.perf_counter() - start
+    worst = max(times.values())
+    return [Check("D8", f"one instrument on {day.n} swings: logged, run in the sandbox (a new process) and judged "
+                  "by the gate; the slower of a sound and a skeleton instrument", f"{worst:.2f} s "
+                  f"(sound {times['true_sound']:.2f} s, skeleton {times['true_swing']:.2f} s)", "3 s or less",
+                  _judge(worst <= 3.0), worst, marginal=_near_max(worst, 3.0))]
 
 
 def check_sandbox_study(folder: Path, seed: int = 80_000) -> list[Check]:
@@ -362,19 +410,29 @@ def check_sandbox_study(folder: Path, seed: int = 80_000) -> list[Check]:
     real = study.run_study(seed, folder / "e1b", sandbox=True)
     keys = ("proposal", "role", "status", "admitted")
     same = sum(all(x[k] == y[k] for k in keys) for x, y in zip(fast.rows, real.rows))
-    return [Check("E1", "one whole two-day study with every instrument run in the real sandbox gives the same "
-                  "verdicts and admissions as the array formulas the other studies use",
-                  f"{same} of {len(fast.rows)} proposals agree", "all agree", _judge(same == len(fast.rows) == len(real.rows)),
-                  same / len(fast.rows))]
+    return [Check("E1", "extra: one whole two-day study with every instrument run in the real sandbox gives the "
+                  "same verdicts and admissions as the array formulas the other studies use",
+                  f"{same} of {len(fast.rows)} proposals agree", "all agree",
+                  _judge(same == len(fast.rows) == len(real.rows)), same / len(fast.rows))]
 
 
-# ---- the online rule on independent proposals (D6) ----------------------------------------------------
+# ---- the online rule on independent proposals (D6) -------------------------------------------------------
+
+def reachable_tests(rule: stats.OnlineRule, shuffles: int) -> int:
+    """How many tests at the start of a stream with no rejection get a level at or above the smallest p value
+    the shuffle can give (1 / cells). Every later test of such a stream cannot reject, whatever its data."""
+    floor = 1.0 / (shuffles + 1) ** 2
+    t = 1
+    while rule.level(t, []) >= floor:
+        t += 1
+    return t - 1
+
 
 def run_stream(design: stats.Design, rule: stats.OnlineRule, length: int, shuffles: int,
                rng: np.random.Generator, signal: np.ndarray | None = None, share: float = 0.0) -> tuple[int, int]:
     """A stream of independent proposals through the real shuffle test and LORD++. Returns (false, true)
     rejections. A test whose level is below 1 / cells can never reject and is skipped; once that is so and
-    nothing was rejected since, the rest of the stream cannot reject either (the levels only fall)."""
+    nothing was rejected within the horizon, the rest of the stream cannot reject either (the levels only fall)."""
     floor = 1.0 / (shuffles + 1) ** 2
     rejected: list[int] = []
     false = true = 0
@@ -400,6 +458,7 @@ def check_streams(streams: int = 300, mixed: int = 80, seed0: int = 90_000) -> l
     any_false = 0
     fdp: list[float] = []
     design = None
+    signal = None
     for i in range(streams + mixed):
         if i % 10 == 0:
             day, outcomes = simulate.simulate_day(seed0 + i, 1)
@@ -415,121 +474,229 @@ def check_streams(streams: int = 300, mixed: int = 80, seed0: int = 90_000) -> l
             false, true = run_stream(design, rule, 150, params.shuffles, rng, signal, 0.15)
             fdp.append(false / max(false + true, 1))
     rate = any_false / streams
-    mean = float(np.mean(fdp))
-    se = float(np.std(fdp, ddof=1) / math.sqrt(len(fdp)))
+    mean = float(np.mean(fdp)) if fdp else 0.0
+    se = float(np.std(fdp, ddof=1) / math.sqrt(len(fdp))) if len(fdp) > 1 else 0.0
+    bar = with_error(0.10, streams)
+    reach = reachable_tests(rule, params.shuffles)
     return [
         Check("D6", f"empirical false-discovery rate of stage 1 on {streams} streams of 5000 independent "
-              "worthless proposals (the case the theory covers; every rejection is false, so it is the share "
-              "of streams with any)", _pct(any_false, streams),
-              f"at most 10% plus Monte Carlo error ({100 * with_error(0.10, streams):.1f}%)",
-              _judge(rate <= with_error(0.10, streams)), rate),
-        Check("D6b", f"the same on {mixed} streams of 150 independent proposals of which 15% are truly related "
-              "(rejections now earn alpha-wealth back): mean share of false among the rejected",
+              "worthless proposals (the case the theory covers; every rejection is false, so it is the share of "
+              f"streams with any). Partly by construction: only the first {reach} tests of a stream with no "
+              f"rejection get a level above the smallest p value 1/{(params.shuffles + 1) ** 2}, so the rest of "
+              "the 5000 cannot reject", _pct(any_false, streams),
+              f"at most 10% plus Monte Carlo error ({100 * bar:.1f}%)", _judge(rate <= bar), rate,
+              marginal=_near_max(rate, bar), numbers={"reachable_tests": reach}),
+        Check("E3", f"extra: the same on {mixed} streams of 150 independent proposals of which 15% are truly "
+              "related (rejections now earn alpha-wealth back): mean share of false among the rejected",
               f"{100 * mean:.1f}% (standard error {100 * se:.1f}%)", "at most 10% plus two standard errors",
-              _judge(mean <= 0.10 + 2 * se), mean),
+              _judge(mean <= 0.10 + 2 * se), mean, marginal=_near_max(mean, 0.10 + 2 * se)),
     ]
 
 
-# ---- the commands -------------------------------------------------------------------------------------
+# ---- the commands -----------------------------------------------------------------------------------------
 
-def synthetic(quick: bool = False) -> list[Check]:
-    """Every check with a known answer. quick=True shrinks the simulations (for the tests, not for a verdict)."""
-    k = 12 if quick else 1
+@dataclass(frozen=True)
+class Sizes:
+    """How much each check simulates. FULL is what the command runs; QUICK is a smoke test, never a verdict."""
+    studies: int = 300
+    tamper: int = 300
+    streams: int = 300
+    mixed: int = 80
+    adversary_alone: int = 200
+    adversary_extra: int = 100
+    power: int = 40
+
+
+FULL = Sizes()
+QUICK = Sizes(studies=12, tamper=25, streams=12, mixed=4, adversary_alone=8, adversary_extra=4, power=3)
+
+
+def synthetic(seed_set: int = 0, sizes: Sizes = FULL, say: Callable[[Check], None] | None = None) -> list[Check]:
+    """Every check with a known answer, in order. Seed set 0 is the pre-registered run."""
+    if seed_set < 0:
+        raise DiscoveryError("--seed-set must be 0 or more")
+    off = SEED_SET_STEP * seed_set
     checks: list[Check] = []
+
+    def add(new: list[Check]) -> None:
+        for c in new:
+            checks.append(c)
+            if say is not None:
+                say(c)
+
     with tempfile.TemporaryDirectory(prefix="ghost-discovery-validate-") as tmp:
         folder = Path(tmp)
-        checks += check_studies(folder, n=300 // k)
-        checks += check_tamper(folder, trials=300 // k)
-        checks += check_sandbox(folder)
-        checks += check_leak(folder)
-        checks += check_streams(streams=300 // k, mixed=80 // k)
-        checks += check_evaluator(folder)
-        checks += check_speed(folder)
-        checks += check_adversary(folder, 1, True, 200 // k, 20_000, "D9")
-        checks += check_adversary(folder, 2, True, 100 // k, 30_000, "A2")
-        checks += check_adversary(folder, 3, True, 100 // k, 40_000, "A3")
-        checks += check_adversary(folder, 2, False, 150 // k, 50_000, "M2")
-        checks += check_adversary(folder, 3, False, 150 // k, 55_000, "M3")
-        checks += check_sandbox_study(folder)
-        checks += check_power(folder, n=max(40 // k, 3))
-        checks += check_drift(folder, n=max(40 // k, 3))
+        add(check_studies(folder, n=sizes.studies, seed0=10_000 + off))
+        add(check_tamper(folder, trials=sizes.tamper, seed=11 + off))
+        add(check_sandbox(folder, seed=4 + off))
+        add(check_leak(folder, seed=21 + off))
+        add(check_streams(streams=sizes.streams, mixed=sizes.mixed, seed0=90_000 + off))
+        add(check_evaluator(folder, seed=3 + off))
+        add(check_speed(folder, seed=8 + off))
+        add(check_adversary(folder, 1, True, sizes.adversary_alone, 20_000 + off, "D9"))
+        add(check_adversary(folder, 2, True, sizes.adversary_extra, 30_000 + off, "A2"))
+        add(check_adversary(folder, 3, True, sizes.adversary_extra, 40_000 + off, "A3"))
+        add(check_adversary(folder, 2, False, sizes.adversary_extra, 50_000 + off, "M2"))
+        add(check_adversary(folder, 3, False, sizes.adversary_extra, 55_000 + off, "M3"))
+        add(check_sandbox_study(folder, seed=80_000 + off))
+        add(check_power(folder, n=sizes.power, seed0=60_000 + off))
+        add(check_drift(folder, n=sizes.power, seed0=70_000 + off))
     return checks
 
 
-def real(session: str, out: Path | None) -> list[Check] | None:
-    """What can be checked on a court session without knowing the answer. None when there is no session."""
-    if not dio.session_exists(session):
-        return None
-    day, outcomes = dio.load_session(session, "confirmation")
-    label = day.label
-    checks = [Check("R1", f"{session}: usable hits, blocks, hits with a watch window, hits with sound",
-                    f"{day.n} hits in {len(set(day.blocks))} blocks; " + "; ".join(day.notes[1:]), "none", "REPORT",
-                    float(day.n), label)]
-    with tempfile.TemporaryDirectory(prefix="ghost-discovery-validate-") as tmp:
-        order = np.random.default_rng(0).permutation(day.n)
-        a, va = tool_transcript(day, outcomes, Path(tmp) / "a")
-        b, vb = tool_transcript(day, Outcomes(outcomes.names, outcomes.values[order]), Path(tmp) / "b")
-        checks.append(Check("R2", "no leak on the real day: describe_data, try_instrument and registry_summary "
-                            "are byte-identical with the outcome rows shuffled", f"{sum(x == y for x, y in zip(a, b))} "
-                            f"of {len(a)} identical", "all identical", _judge(a == b and va == vb), None, label))
+# ---- real sessions ----------------------------------------------------------------------------------------
+
+def _not_run(cid: str, what: str, why: str, label: str = "PREDICTED", **numbers: Any) -> Check:
+    return Check(cid, what, f"NOT RUN: {why}. Nothing was compared", "", NOT_RUN, None, label,
+                 numbers={"not_a_result": numbers} if numbers else {})
+
+
+def court_check(registry_path: Path, min_hits: int = COURT_MIN_HITS) -> list[Check]:
+    """R4 and R5: the registry is intact, and the pre-registered court test's result once it has its
+    confirmation. NOT RUN without a registry, without a confirmation, or with too few usable hits on a day."""
+    what4 = f"the registry at {registry_path} is intact (hash chain, order rules, head file)"
+    what5 = ("the pre-registered court test: instruments admitted by stage 2 (stage 1 on the discovery day, "
+             "frozen, Holm at 0.05 on the confirmation day)")
+    if dio.file_size(registry_path) < 0:
+        return [_not_run("R4", what4, "no registry yet (python -m discovery.run writes it)"),
+                _not_run("R5", what5, "no registry yet, so no proposal has been made: 0 of 0 usable hits")]
+    try:
+        records = verify_file(registry_path)
+    except DiscoveryError as exc:
+        return [Check("R4", what4, str(exc), "verify() passes", FAIL, None, "PREDICTED"),
+                _not_run("R5", what5, "the registry failed verification")]
+    label = str(records[0].get("params", {}).get("label") or "PREDICTED")
+    checks = [Check("R4", what4, f"{len(records)} records, last hash {records[-1]['hash'][:16]}",
+                    "verify() passes", PASS, None, label)]
+    tested = [r for r in records if r["kind"] == "evaluation" and r.get("tested")]
+    day1_rows = max((int(r.get("n_rows", 0)) for r in tested), default=0)
+    day1_hits = max((int(r.get("n_hits", 0)) for r in records if r["kind"] == "evaluation"), default=0)
+    conf = next((r for r in records if r["kind"] == "confirmation"), None)
+    survivors = (records[-1].get("survivors") if records[-1]["kind"] == "freeze" else None)
+    hidden = {"proposals": sum(r["kind"] == "proposal" for r in records), "tested": len(tested)}
+    if conf is None:
+        checks.append(_not_run("R5", what5, f"no confirmation yet; discovery day {day1_rows} of {day1_hits} usable "
+                               "hits with the outcome", label, survivors=survivors, **hidden))
+        return checks
+    day2_rows = min((int(r.get("n_rows", 0)) for r in conf.get("results", [])), default=None)
+    day2_hits = int(conf.get("n_hits", 0))
+    counts = (f"discovery day {day1_rows} of {day1_hits} usable hits; confirmation day "
+              + (f"{day2_rows} of {day2_hits}" if day2_rows is not None else "not read (nothing screened in)"))
+    if day1_rows < min_hits or (day2_rows is not None and day2_rows < min_hits):
+        checks.append(_not_run("R5", what5, f"{counts}; the pre-registered minimum is {min_hits} a day", label,
+                               admitted=conf.get("admitted"), results=conf.get("results"), **hidden))
+        return checks
+    admitted = list(conf.get("admitted", []))
+    screened = len(conf.get("results", []))
+    checks.append(Check("R5", what5, f"{len(admitted)} admitted of {screened} screened in, from "
+                        f"{hidden['proposals']} proposals ({hidden['tested']} tested); {counts}", "", REPORT,
+                        float(len(admitted)), label, numbers={"admitted": admitted}))
+    return checks
+
+
+def real_checks(session: str, out: Path | None, sessions_dir: Path | None = None,
+                min_hits: int = COURT_MIN_HITS) -> list[Check]:
+    """What can be checked on a court session without a known answer, and the court test once it has run.
+    No real outcome is ever read here outside the registry: the leak check uses made-up (MOCK) outcome columns."""
+    checks: list[Check] = []
+    what1 = f"{session}: usable hits (clean drives with all nine features and a swing file), blocks, watch, sound"
+    base = dio.sessions_dir_default() if sessions_dir is None else Path(sessions_dir)
+    day = None
+    if not dio.session_exists(session, sessions_dir):
+        checks.append(_not_run("R1", what1, f"no court session yet: no hits.parquet under {base / session}; "
+                               "0 of 0 usable hits"))
+    else:
+        try:
+            day, _ = dio.load_session(session, "confirmation", sessions_dir=sessions_dir)
+        except DiscoveryError as exc:
+            checks.append(_not_run("R1", what1, f"{exc}"))
+    if day is not None:
+        status = REPORT if day.n >= min_hits else NOT_RUN
+        checks.append(Check("R1", what1, f"{day.n} hits in {len(set(day.blocks))} blocks; " + "; ".join(day.notes)
+                            + ("" if status == REPORT else f"; NOT RUN: below the minimum of {min_hits}"),
+                            f"at least {min_hits} for a verdict", status, float(day.n), day.label))
+        rng = np.random.default_rng(0)
+        fake = Outcomes((simulate.OUTCOME,), rng.standard_normal((day.n, 1)))
+        shuffled = Outcomes(fake.names, fake.values[rng.permutation(day.n)])
+        with tempfile.TemporaryDirectory(prefix="ghost-discovery-validate-") as tmp:
+            a, va = tool_transcript(day, fake, Path(tmp) / "a")
+            b, vb = tool_transcript(day, shuffled, Path(tmp) / "b")
+        checks.append(Check("R2", "no leak on the real day's arrays: every tool output but the verdict word is "
+                            "byte-identical when the (MOCK, made-up) outcome column is shuffled",
+                            f"{sum(x == y for x, y in zip(a, b))} of {len(a)} identical", "all identical",
+                            _judge(a == b and va == vb), None, day.label))
         tools = DiscoveryTools(day, None, None, SandboxRunner(), budget=0)  # type: ignore[arg-type]
-        from discovery.tools import EXAMPLE
         start = time.perf_counter()
         got = tools.try_instrument(EXAMPLE)
         checks.append(Check("R3", "the example instrument (wrist lag) runs in the sandbox on every hit",
                             f"ran: {got['ran']}, {got.get('missing')} of {got.get('count')} hits without a value, "
-                            f"{time.perf_counter() - start:.2f} s", "none", "REPORT", None, label))
-    registry = (dio.default_out_dir() if out is None else out) / "registry.jsonl"
-    if dio.file_size(registry) >= 0:
-        try:
-            records = verify_file(registry)
-            checks.append(Check("R4", f"the registry at {registry} is intact", f"{len(records)} records, last hash "
-                                f"{records[-1]['hash'][:16]}", "verify() passes", "PASS", None, label))
-        except DiscoveryError as exc:
-            checks.append(Check("R4", f"the registry at {registry} is intact", str(exc), "verify() passes", "FAIL",
-                                None, label))
+                            f"{time.perf_counter() - start:.2f} s", "", REPORT, None, day.label))
+    checks += court_check((dio.default_out_dir() if out is None else Path(out)) / "registry.jsonl", min_hits)
     return checks
 
 
+def exit_code(checks: list[Check], real: bool) -> int:
+    """1 if anything FAILed; for --real, 3 if anything was NOT RUN; else 0."""
+    if any(c.result == FAIL for c in checks):
+        return 1
+    if real and (not checks or any(c.result == NOT_RUN for c in checks)):
+        return 3
+    return 0
+
+
+def summary(checks: list[Check]) -> str:
+    count = {k: sum(c.result == k for c in checks) for k in (PASS, FAIL, REPORT, NOT_RUN)}
+    words = ", ".join(f"{n} {k}" for k, n in count.items() if n or k in (PASS, FAIL))
+    failed = [c.id for c in checks if c.result == FAIL]
+    marginal = [c.id for c in checks if c.marginal and c.result == PASS]
+    return words + (f"; FAILED: {', '.join(failed)}" if failed else "") + (
+        f"; MARGINAL: {', '.join(marginal)}" if marginal else "")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="python -m discovery.validate", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--synthetic", action="store_true", help="every check with a known answer (MOCK)")
-    mode.add_argument("--real", action="store_true", help="the checks that need no known answer, on a session")
-    parser.add_argument("--session", default="2026-12-05-data1", help="the session for --real")
-    parser.add_argument("--out", type=Path, default=None, help="where discovery.run wrote the registry (--real)")
-    parser.add_argument("--json", type=Path, default=None, help="also write the table to this file as JSON")
-    parser.add_argument("--quick", action="store_true", help="tiny simulations: a smoke test, not a verdict")
+    mode.add_argument("--real", action="store_true", help="the checks that need no known answer, and the court test")
+    parser.add_argument("--seed-set", type=int, default=0, help="--synthetic: 0 is the pre-registered seeds")
+    parser.add_argument("--session", default="2026-12-05-data1", help="--real: the discovery day to describe")
+    parser.add_argument("--out", type=Path, default=None, help="--real: where discovery.run wrote the registry")
+    parser.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
+                        help="also write the table as JSON (default folder data/processed/frontier/discovery/)")
+    parser.add_argument("--quick", action="store_true", help="tiny simulations: a smoke test, never a verdict")
     args = parser.parse_args(argv)
+    if args.seed_set < 0:
+        parser.error("--seed-set must be 0 or more")
     start = time.perf_counter()
+
+    def say(check: Check) -> None:
+        for text in check.lines():
+            print(text, flush=True)
+
     if args.synthetic:
-        checks = synthetic(args.quick)
-        title = "discovery.validate --synthetic: made-up data, every number is MOCK, report only"
+        print(f"discovery.validate --synthetic, seed set {args.seed_set}"
+              + (" (QUICK: a smoke test, not a verdict)" if args.quick else "")
+              + ": made-up data, every number is MOCK, report only", flush=True)
+        checks = synthetic(args.seed_set, QUICK if args.quick else FULL, say)
     else:
-        found = real(args.session, args.out)
-        if found is None:
-            print(f"No court session exists yet: there is no {args.session} on this machine (no hits.parquet "
-                  f"under {dio.sessions_dir_default() / args.session}). Nothing to check on real data, and "
-                  "nothing was measured. Run this again after the session is recorded and built.")
-            if args.json is not None:
-                dio.write_json(args.json, {"mode": "real", "session": args.session, "checks": [],
-                                           "report_only": True, "note": "no court session exists yet"})
-            return 0
-        checks = found
-        title = f"discovery.validate --real {args.session}: real swings, labels as shown, report only"
+        print(f"discovery.validate --real {args.session}: labels as shown, report only", flush=True)
+        checks = real_checks(args.session, args.out)
+        for c in checks:
+            say(c)
     seconds = time.perf_counter() - start
-    print(title)
-    for check in checks:
-        print(check.line())
-    failed = [c.id for c in checks if c.result == "FAIL"]
-    print(f"{len(checks)} checks in {seconds:.0f} s: {sum(c.result == 'PASS' for c in checks)} PASS, "
-          f"{len(failed)} FAIL{' (' + ', '.join(failed) + ')' if failed else ''}, "
-          f"{sum(c.result == 'REPORT' for c in checks)} REPORT")
+    code = exit_code(checks, args.real)
+    print(f"{len(checks)} checks in {seconds:.0f} s: {summary(checks)}; exit code {code}")
     if args.json is not None:
-        dio.write_json(args.json, {"mode": "synthetic" if args.synthetic else "real", "report_only": True,
-                                   "label": "MOCK" if args.synthetic else checks[0].label, "seconds": round(seconds, 1),
-                                   "quick": bool(args.quick), "checks": [asdict(c) for c in checks]})
-    return 1 if failed else 0
+        mode_name = "synthetic" if args.synthetic else "real"
+        name = f"validate-{mode_name}" + (f"-set{args.seed_set}" if args.synthetic else "") + ".json"
+        path = Path(args.json) if args.json else dio.default_out_dir() / name
+        dio.write_json(path, {"mode": mode_name, "report_only": True, "seed_set": args.seed_set if args.synthetic
+                              else None, "label": "MOCK" if args.synthetic else "PREDICTED",
+                              "seconds": round(seconds, 1), "quick": bool(args.quick), "exit_code": code,
+                              "summary": summary(checks), "checks": [asdict(c) for c in checks]})
+        print(f"json: {path}")
+    return code
 
 
 if __name__ == "__main__":

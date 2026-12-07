@@ -279,6 +279,7 @@ def confirm(registry: Registry, day: Day, outcomes: Outcomes, runner: Runner, dr
     for row, ok, bar in zip(results, admitted, bars):
         row.update(admitted=bool(ok), holm_bar=bar)
     payload = {"stage": 2, "session": day.session, "results": results, "label": day.label, "report_only": True,
+               "n_hits": int(day.n),
                "admitted": [r["proposal"] for r in results if r["admitted"]], "alpha": params.alpha_confirm}
     registry.record_confirmation(payload, at)
     return payload
