@@ -58,7 +58,7 @@ with an intercept and a time trend as controls. With P the projection onto the i
     JIVE      x_hat_i = (P X - h_i x_i) / (1 - h_i), h_i = P_ii,  b = (X_hat' X)^-1 X_hat' y
 
 A block is used only if its target moved by at least 0.25 of the feature's within-block spread AND its first-stage
-F is at least 16.38 (Stock and Yogo, one instrument, 10% size distortion). Otherwise the report prints "the
+F is at least 16.38 (Stock and Yogo, one instrument, 10% size distortion; row S1). Otherwise the report prints "the
 instruction did not move this feature" and gives no estimate from it. Intervals hold hit noise only, widened by
 sqrt(J / d.o.f.) when the over-identification statistic J says the instruments disagree. The report says when 2SLS,
 LIML and JIVE disagree.
@@ -74,10 +74,10 @@ Across blocks the report gives the slope of observed on predicted (1 is perfect)
 observed shifts fall inside the GP's stated 80% range. The one-sided p that the slope is above 0 comes from a
 refitted permutation: each block's mean (less a straight line fitted to all blocks) is dealt out again among the
 instructed blocks, each block's hits moved with it, and every left-out fit is redone on each deal (199 deals in
-validate, 1,999 in the report). Shuffling observed shifts against fixed predictions is not valid here, because a
-block's prediction is learned partly from its partner block's outcome. RULES (`coach/rules_fix.py`) is asked the
-same question by flying every normal-block hit with its launch changed by RULES' assumed slopes times the block's
-feature shift; RULES learns nothing from the session, so a plain shuffle is valid for it.
+validate, 1,999 in the report; row S1b). Shuffling observed shifts against fixed predictions is not valid here,
+because a block's prediction is learned partly from its partner block's outcome. RULES (`coach/rules_fix.py`) is
+asked the same question by flying every normal-block hit with its launch changed by RULES' assumed slopes times the
+block's feature shift; RULES learns nothing from the session, so a plain shuffle is valid for it.
 
 **6. Per fix.** For each fix in `coach.trial_design.FAULT_FIXES`, the evidence is a strong instructed block that moved
 the fix's feature in the fix's direction. Supported: the block's observed 80% interval (reading A) lies wholly on the
@@ -86,8 +86,8 @@ whose range includes zero, a predicted change smaller than the block's own 80% h
 that includes zero. The row also says whether the verdict survives reading B.
 
 **Simulator (`sim.py`, MOCK).** It mirrors `model/synthetic.py`: the same ten blocks, feature means and spreads, and
-straight-line slopes that match least squares on `model.synthetic.session` (a test bounds each slope's effect per
-spread within 15% of one ball's noise). It adds, all ASSUMED:
+straight-line slopes that match least squares on `model.synthetic.session` (a test checks them against it). It
+adds, all ASSUMED:
 
     y = y0 + sum_j b_j (x_true_j - base_j) + g m + block noise + drift + hit noise
     x_measured = x_true + noise (noise_sd spreads) + [lambda m on the confounded feature]
@@ -104,9 +104,12 @@ Commands, from `services/`:
     python -m causal.validate --synthetic                 # seed set 0, the pre-registered run
     python -m causal.validate --synthetic --seed-set 1    # every simulation again on fresh seeds
 
-Seed set 0 is the plan fixed before its results were seen; seed set 1 re-runs every check on new simulated sessions.
-Both print MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 35 REPORT in 106 s. Set 1: SET1_SUMMARY.
-The default MOCK world (rows S0 to S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured
+Seed set 0 is the pre-registered run; seed set 1 re-runs every check on new simulated sessions. The bars' worlds, run
+counts and seeds were set before the first full run. REPORT rows were added after it (C1m, C2i, C2s, C3e, C3h, C3k,
+C3y, C4e, C4x, C5i and the S rows); no bar, no bar's world and no seed changed after a result was seen. Both runs print
+MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 38 REPORT in 106 s. Set 1: 7 PASS, 3 FAIL, 39 REPORT in
+105 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world (rows S0 to
+S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured
 forearm roll by 0.5 spreads, feature noise of 0.3 spreads, a spill-over of 0.5 spreads, 19 hits per block, and on
 wall height a block noise sd of 0.04 m, a drift of 0.04 m and a causal slope of -0.0224 m per degree of roll.
 
@@ -186,9 +189,9 @@ Report only: it is never used to change the model, the rules or the trials.
 - **Pass bar.** p below 0.05. The slope's 80% interval is reported against 1.
 - **Falsified (advice not supported).** The slope's whole 80% interval lies below 0.5: a deliberate change delivered
   less than half of what the model predicted.
-- **No verdict.** Fewer than 12 scored instructed blocks, or any instructed block with fewer than 5 usable hits: the
-  command prints NOT RUN, exits 3, and keeps any slope or p only in the JSON, marked not a result. It always prints
-  how many of the hit table's rows were usable.
+- **No verdict.** Fewer than 12 scored instructed blocks, or any instructed block with fewer than 5 usable hits
+  (row S1c): the command prints NOT RUN, exits 3, and keeps any slope or p only in the JSON, marked not a result.
+  It always prints how many of the hit table's rows were usable.
 - **Command**, from `services/`, once the data sessions' hit tables exist:
 
       python -m causal.validate --real --json
@@ -203,9 +206,8 @@ every data session instead of fixing two dates. This was written down before any
 ## 5. Limits and assumptions, most serious first
 
 1. **Everything is MOCK.** No court data session exists. Every planted size is ASSUMED (S0 to S0c). The
-   instructions move their features as much as `model/synthetic.py` plans (about three within-block spreads), so the
-   power of 100% (C3p) is for those sizes; at half strength it is still 100% (C3h), but real instructions, block
-   noise and mishits may differ.
+   instructions move their features as much as `model/synthetic.py` plans, so the power of 100% (C3p) is for those
+   sizes; at half strength it is still 100% (C3h), but real instructions, block noise and mishits may differ.
 2. **The calibration test is weak against confounding.** A model whose within slope is twice too steep scores about
    0.7, not below 0.6 (C3c FAIL, C3g), and "not supported" fires in at most 1.2% of confounded sessions (C3m). So a
    pass on court data shows that the predicted direction and size hold across instructed blocks; it does not show the
