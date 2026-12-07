@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ghostgen import MOCK, PREDICTED, REFERENCE, checks, io, prodata, synthetic, validate
+from ghostgen import ASSUMED, MOCK, PREDICTED, REFERENCE, checks, io, prodata, synthetic, validate
 
 P_VALUE = re.compile(r"p(\(|\s*=)")
 
@@ -46,6 +46,12 @@ def test_seed_sets_are_fresh_and_set_zero_is_the_first_runs():
         checks.seed_set(-1)
     with pytest.raises(SystemExit):
         validate.main(["--synthetic", "--seed-set", "-1"])
+
+
+def test_settings_and_planted_rows_are_labelled_assumed():
+    for row in (checks.settings_row(), checks.planted_row()):
+        assert row.label == ASSUMED and row.verdict == checks.REPORT
+    assert "768 weights a swing" in checks.settings_row().value and "pose noise 5 mm" in checks.planted_row().value
 
 
 def test_lines_wrap_at_120_and_json_is_plain():
@@ -91,7 +97,7 @@ def test_real_with_candidates_but_no_usable_swing_is_not_run(tmp_path, capsys):
     out = capsys.readouterr().out
     _assert_not_run(out, ("P1", "P2", "P3"))
     assert "0 usable of 2 candidates" in " ".join(out.split()) and "no pose file" in json.dumps(
-        checks.real(tmp_path)[0].numbers["left_out_why"])
+        next(c for c in checks.real(tmp_path) if c.id == "R0").numbers["left_out_why"])
 
 
 def test_court_with_too_few_swings_is_not_run(tmp_path, capsys):

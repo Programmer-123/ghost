@@ -134,6 +134,26 @@ def prepare_all(swings: list[dict[str, Any]], basis: Basis) -> list[body.Prepare
 
 # ---- simulation (MOCK) ---------------------------------------------------------------------------------------
 
+def settings_row() -> Check:
+    """S1: the model's and the tests' settings, all chosen by hand (ASSUMED), so the doc can quote them."""
+    from coach.own_swing import K_DEFAULT
+
+    from ghostgen import basis as bs
+
+    b = Basis()
+    return Check("S1", "settings (chosen by hand, fixed in the code)",
+                 f"window tau {b.tau_min:+.2f} s to {b.tau_max:+.2f} s; {b.k} bumps a coordinate; {body.N_PTS} points; "
+                 f"{body.size(b)} weights a swing; ridge {bs.RIDGE:g}; roughness halves a wiggle at "
+                 f"{bs.SMOOTH_SHARE:g} of the frame rate; rank 1 to {fa.MAX_RANK} by {fa.FOLDS}-fold held-out "
+                 f"likelihood; gate at {100 * fa.GATE_LEVEL:.0f}%; error also within {evaluate.AT_HALF_S:g} s of tau = "
+                 f"{evaluate.AT_S:+.1f} s; averaged ghost of the {K_DEFAULT} nearest; P1 needs {prodata.MIN_UNIT} "
+                 f"swings a player; a verdict needs {prodata.MIN_VERDICT_SWINGS} held-out swings (P2 also "
+                 f"{prodata.MIN_VERDICT_CLIPS} clips); court test {gmodel.MIN_SWINGS} to train and {MIN_COURT_TEST} "
+                 "to test", "none", REPORT, ASSUMED,
+                 {"k": b.k, "tau": [b.tau_min, b.tau_max], "points": body.N_PTS, "weights": body.size(b),
+                  "max_rank": fa.MAX_RANK, "folds": fa.FOLDS, "gate": fa.GATE_LEVEL})
+
+
 def planted_row() -> Check:
     """S0: the planted MOCK player's settings. Every one was chosen by hand: they are ASSUMED, not measured."""
     return Check("S0", "the planted MOCK player (chosen by hand, not measured)",
@@ -454,7 +474,7 @@ def thinning(seeds: Seeds | None = None, swings: int = 40) -> list[Check]:
 def synthetic(seeds: Seeds | None = None) -> list[Check]:
     """Every simulation check, in the order the spec lists the bars."""
     seeds = seeds or seed_set(0)
-    return [planted_row()] + simulate(seeds) + more_swings(seeds) + edits(seeds) + thinning(seeds)
+    return [settings_row(), planted_row()] + simulate(seeds) + more_swings(seeds) + edits(seeds) + thinning(seeds)
 
 
 # ---- real pro swings (PREDICTED on REFERENCE clips) -------------------------------------------------------------
@@ -488,11 +508,12 @@ def real(root: Path = io.PRO_DIR, clips: list[str] | None = None, min_unit: int 
                 not_run("P3", P3_WHAT, P3_BAR, f"{why}; scored 0 of 0 usable swings", L),
                 not_run("P2", P2_WHAT, P2_BAR, f"{why}; scored 0 of 0 usable swings", L)]
     data = prodata.load(root, basis, clips)
+    out_settings = settings_row()
     tot = {k: sum(c[k] for c in data.counts.values()) for k in ("candidates", "spec_example", "flags", "usable")}
     usable = tot["usable"]
     units = data.units(min_unit)
-    out = [Check("R0", "swing candidates; left by the spec's example rule (ok and p_forehand 0.8); left by this "
-                 "package's flag rule; usable after the frame rule",
+    out = [out_settings, Check("R0", "swing candidates; left by the spec's example rule (ok and p_forehand 0.8); "
+                               "left by this package's flag rule; usable after the frame rule",
                  f"{tot['candidates']}; {tot['spec_example']}; {tot['flags']}; {usable} usable of "
                  f"{tot['candidates']} candidates", "none", REPORT, COUNT_LABEL,
                  {"totals": tot, "left_out_why": data.why})]
