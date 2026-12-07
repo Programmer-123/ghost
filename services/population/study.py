@@ -1,4 +1,4 @@
-"""The January study's analysis and its GO or NO-GO rule, fixed on 3 December 2026. Owner: aryan.
+"""The January study's analysis and its GO or NO-GO rule, written on Mon 7 Dec 2026. Owner: aryan.
 
 The question: does knowing other players make a new player cheaper? The number:
 
@@ -41,7 +41,7 @@ import numpy as np
 from coach.hits import OWN_RANGE_PCT
 from population import fixdir, model, own
 
-DATE_FIXED = "2026-12-03"
+DATE_FIXED = "2026-12-07"  # the rule was written before any population data existed
 GRID: tuple[int, ...] = (0, 3, 6, 9, 12, 15, 20, 25, 30, 40, 50, 65, 80, 100, 130)
 RESHUFFLES = 4
 PAIRS: tuple[tuple[str, str], ...] = (("late", "open"), ("early", "closed"))
@@ -53,6 +53,7 @@ BOOTSTRAPS = 400
 FULL_STEPS = 90  # steps of the fast EM for the all-players fit
 FOLD_STEPS = 12  # and for each leave-one-player-out fit, which starts from it
 GO, NO_GO, INCONCLUSIVE = "GO", "NO-GO", "INCONCLUSIVE"
+DECISIONS: tuple[str, ...] = (GO, NO_GO, INCONCLUSIVE)  # decide_many's codes 0, 1, 2
 
 
 class StudyError(ValueError):
@@ -339,10 +340,16 @@ def estimate(acc_with: np.ndarray, acc_without: np.ndarray, grid: tuple[int, ...
 
 
 def words(decision: Any) -> str:
-    return (GO, NO_GO, INCONCLUSIVE)[int(decision)]
+    return DECISIONS[int(decision)]
 
 
-__all__ = ["BOOTSTRAPS", "DATE_FIXED", "Estimate", "GO", "GO_AT", "GRID", "INCONCLUSIVE", "INTERVAL", "NO_GO",
-           "NO_GO_AT", "PAIRS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD", "accuracy_curves", "decide",
+def rule_text() -> str:
+    """The rule in one line, as printed by power and validate."""
+    return (f"written {DATE_FIXED}: GO if R <= {GO_AT} and the {INTERVAL:.0%} interval's upper end < 1; "
+            f"NO-GO if R >= {NO_GO_AT}; otherwise inconclusive")
+
+
+__all__ = ["BOOTSTRAPS", "DATE_FIXED", "DECISIONS", "Estimate", "GO", "GO_AT", "GRID", "INCONCLUSIVE", "INTERVAL",
+           "NO_GO", "NO_GO_AT", "PAIRS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD", "accuracy_curves", "decide",
            "decide_many", "estimate", "first_reach", "fold_priors", "grid_for", "isotonic", "ratio", "sums_of",
-           "sums_of_stack", "words"]
+           "rule_text", "sums_of_stack", "words"]

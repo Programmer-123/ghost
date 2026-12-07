@@ -6,8 +6,9 @@ Three kinds of made-up data:
    independent standard normal features; theta_p = W z_p + u_p; each player their own noise. The checks
    with a known answer (U1 to U4, U9) run on these.
 2. mock_table, mock_swings: a made-up player as a hit table, from model.synthetic.session with other planted
-   launch rules (the ball is flown again with physics/ball.py, as the session does it), and made-up swings
-   of a given body size from reference.synth.synthetic_swing. The pipeline check (U7) runs on these.
+   launch rules (the ball is flown again with physics/ball.py, as the session does it), and made-up swing
+   files of a given body size (mock_swing: a still pose with known bone lengths, jittered per frame). The
+   pipeline check (U7) runs on these.
 3. anchor, StudyWorld, draw_study: the ten-player study's world, as arrays. The swing features come block by
    block from model.synthetic's own BASE and BLOCKS; wall height and wall sideways are straight lines in
    the features whose slopes and noise are read off model.synthetic.session by least squares (the anchor).
@@ -40,7 +41,6 @@ from model.data import FEATURES, dataset
 from model.store import FIX_OUTCOMES
 from population import model
 from population.study import Prior
-from reference.synth import synthetic_swing
 
 MOCK = "MOCK"
 INTERCEPT_SD = 0.5  # ASSUMED: between-player spread of the usual ball, in outcome spreads
@@ -146,16 +146,54 @@ def mock_table(seed: int, player: str, *, per_block: int = 19, name: str | None 
     return replace(table, rows=rows, player=player, source="population/simulate.py (MOCK)")
 
 
+# The reference build's bone lengths (m) at height REF_HEIGHT_M. A size of 1.1 makes every bone 10% longer.
+REF_HEIGHT_M = 1.78
+REF_BONES = {"upper_arm": 0.30, "forearm": 0.26, "shoulder_width": 0.38, "torso": 0.50, "thigh": 0.44,
+             "shin": 0.43, "neck_head": 0.25}
+
+
+def mock_swing(size: float = 1.0, hand: str = "R", frames: int = 12, noise_m: float = 0.004, seed: int = 0,
+               bones: dict[str, float] | None = None) -> dict[str, Any]:
+    """A made-up swing file (MOCK): a still pose whose bones are `size` times REF_BONES (or `bones` exactly),
+    every joint jittered by noise_m per frame, hip-centred, y up, metres, in the shape measure/hit_files.py
+    writes. Only the joints body.py reads are placed; the rest stay [0, 0, 0] (missing)."""
+    rng = np.random.default_rng(seed)
+    b = {k: v * float(size) for k, v in REF_BONES.items()} if bones is None else dict(bones)
+    side = 1.0 if str(hand).upper().startswith("R") else -1.0  # the hitting side's x sign
+    J = np.zeros((33, 3))
+    hw = b["shoulder_width"] / 2.0
+    J[23], J[24] = [-0.09, 0.0, 0.0], [0.09, 0.0, 0.0]  # hips: hip centre at the origin
+    J[11], J[12] = [-hw, b["torso"], 0.0], [hw, b["torso"], 0.0]  # shoulders
+    J[0] = [0.0, b["torso"] + b["neck_head"], 0.02]  # nose
+    for sgn, (knee, ankle) in ((-1.0, (25, 27)), (1.0, (26, 28))):
+        J[knee] = [sgn * 0.10, -b["thigh"], 0.02]
+        J[ankle] = [sgn * 0.11, -b["thigh"] - b["shin"], 0.0]
+    hit_sh, hit_el, hit_wr = (12, 14, 16) if side > 0 else (11, 13, 15)
+    off_sh, off_el, off_wr = (11, 13, 15) if side > 0 else (12, 14, 16)
+    for sh, el, wr, out in ((hit_sh, hit_el, hit_wr, side), (off_sh, off_el, off_wr, -side)):
+        upper = np.array([0.6 * out, -0.8, 0.0])
+        fore = np.array([0.0, -0.6, 0.8])
+        J[el] = J[sh] + b["upper_arm"] * upper / np.linalg.norm(upper)
+        J[wr] = J[el] + b["forearm"] * fore / np.linalg.norm(fore)
+    placed = np.abs(J).sum(axis=1) > 0
+    out_frames = []
+    for i in range(int(frames)):
+        Ji = J + np.where(placed[:, None], rng.normal(scale=noise_m, size=J.shape), 0.0)
+        out_frames.append({"t": round(i / 240.0, 6), "joints": Ji.round(5).tolist()})
+    return {"id": f"mock-swing-{seed}", "fps": 240, "frames": out_frames, "contactFrame": int(frames) // 2,
+            "metadata": {"coordinateSystem": "hip-centred-y-up-metres", "hand": "R" if side > 0 else "L",
+                         "scale": 1.0, "scale_source": "height", "mock": True}}
+
+
 def mock_swings(table: HitTable, size: float, hand: str = "R", count: int = 6, noise_m: float = 0.004,
                 seed: int = 0) -> dict[str, dict[str, Any]]:
-    """Made-up swing files for a table's first `count` clean hits: a body `size` times the reference build,
-    each joint jittered by noise_m. Keyed by hit id, in the shape measure/hit_files.py writes."""
+    """Made-up swing files (MOCK) for a table's first `count` clean hits, a body `size` times the reference
+    build. Keyed by hit id."""
     out: dict[str, dict[str, Any]] = {}
     for i, r in enumerate([r for r in table.rows if r.get("clean")][:count]):
-        sw = synthetic_swing(hand=hand, size=size, noise_m=noise_m, seed=seed * 1000 + i, swing_id=str(r["hit_id"]),
-                             racket=False, before_s=0.25, after_s=0.10)
+        sw = mock_swing(size=size, hand=hand, noise_m=noise_m, seed=seed * 1000 + i)
         sw["metadata"].update({"hit_id": str(r["hit_id"]), "session": table.session, "block": r.get("block"),
-                               "player_id": r.get("player_id"), "hand": hand, "scale": 1.0, "scale_source": "height"})
+                               "player_id": r.get("player_id")})
         out[str(r["hit_id"])] = sw
     return out
 
@@ -285,6 +323,6 @@ def oracle_prior(world: StudyWorld) -> Prior:
 
 
 __all__ = ["Anchor", "BLOCK_KINDS", "INTERCEPT_SD", "MOCK", "NOISE_LOG_SD", "Population", "SimulateError",
-           "StudyData", "StudyWorld", "World", "anchor", "block_codes", "body_world", "draw", "draw_study",
-           "mock_swings", "mock_table", "oracle_prior", "related_world", "session_noise", "stats_of",
-           "unrelated_world"]
+           "REF_BONES", "REF_HEIGHT_M", "StudyData", "StudyWorld", "World", "anchor", "block_codes", "body_world",
+           "draw", "draw_study", "mock_swing", "mock_swings", "mock_table", "oracle_prior", "related_world",
+           "session_noise", "stats_of", "unrelated_world"]

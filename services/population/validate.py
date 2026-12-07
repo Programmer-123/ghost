@@ -1,0 +1,474 @@
+"""Check the population package's pass bars U1 to U9 on MOCK populations, or run it on real players. Owner: aryan.
+
+    python -m population.validate --synthetic [--seed-set K] [--json [PATH]]
+    python -m population.validate --real [--players PLAYER:SESSION[,SESSION] ...] [--json [PATH]]
+
+One line per check: id, what it checks, the value measured, the bar, and PASS, FAIL, REPORT or NOT RUN.
+--synthetic exits 1 if any check fails. Every number it prints is MOCK (simulated players), and the plan below
+(worlds, sizes, seeds) was written before the checks were run. --real runs the whole pipeline on the players it
+finds (or is given) and exits 3 with NOT RUN, "N of M" players and the hits used, whenever fewer than
+fit.MIN_PLAYERS_FOR_CLAIM players exist: it never exits 0 after comparing nothing. Report only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+import time
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable
+
+import numpy as np
+
+from coach.hits import OWN_RANGE_PCT
+from model.data import FEATURES, dataset
+from model.store import FIX_OUTCOMES
+from population import body, curves, fit, fixdir, model, own, power, study
+from population import io as pio
+from population import simulate as sim
+
+LABEL = "MOCK"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """How much simulation each check gets. PLAN is the pre-registered one; tests use a small one."""
+
+    seed: int = 1000
+    hits: int = 120  # per simulated player: the last `test` are test hits
+    test: int = 40
+    grid: tuple[int, ...] = (0, 3, 5, 10, 20, 40, 80)
+    u1_players: int = 200
+    u1_hits: int = 60
+    u1_reps: int = 3
+    u2_players: int = 10
+    u2_reps: int = 30
+    u3_players: int = 40
+    u3_reps: int = 3
+    u4_players: int = 20
+    u4_reps: int = 4
+    u5_players: int = 30
+    u5_hits: int = 8
+    u9_players: int = 20
+    u9_reps: int = 4
+    u9_share: float = 1.0  # body metrics drive all of the coefficients' spread ("truly drive")
+    u9_report_shares: tuple[float, ...] = (0.5, 0.8)
+    bootstraps: int = 400
+    chooser_tables: int = 3  # F1: mock players whose fixes both choosers pick
+    chooser_draws: int = 3  # baseline draws per fault per player
+    u6_reps: int = 4
+
+
+PLAN = Plan()
+
+
+def seed_set(k: int) -> Plan:
+    """PLAN with fresh seeds: set 0 is the pre-registered run, set 1 and up re-run every check on other draws."""
+    if k < 0:
+        raise ValueError("--seed-set must be 0 or more")
+    return replace(PLAN, seed=PLAN.seed + 100 * k)
+
+
+@dataclass
+class Check:
+    id: str
+    what: str
+    value: str
+    bar: str
+    result: str  # PASS, FAIL, REPORT or NOT RUN
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def line(self) -> str:
+        return f"{self.id:<4} {self.what:<70} {self.value:>34}  {self.bar:>14}  {self.result}"
+
+
+class Tracker:
+    """Collects the largest EM log-likelihood drop over every fit this run makes (U8)."""
+
+    def __init__(self) -> None:
+        self.worst = 0.0
+        self.fits = 0
+
+    def add(self, max_decrease: float, fits: int = 1) -> None:
+        self.worst = max(self.worst, float(max_decrease))
+        self.fits += fits
+
+
+def _rel(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.linalg.norm(a - b) / np.linalg.norm(b))
+
+
+def _pooled_curves(runs: list[curves.Curves]) -> curves.Curves:
+    """Several replicate populations' curves as one set of held-out players."""
+    return curves.Curves(grid=runs[0].grid, err={a: np.concatenate([r.err[a] for r in runs]) for a in curves.ARMS},
+                         coverage=np.concatenate([r.coverage for r in runs]),
+                         tau2=np.concatenate([r.tau2 for r in runs]), W=np.concatenate([r.W for r in runs]),
+                         max_decrease=max(r.max_decrease for r in runs), steps=sum(r.steps for r in runs))
+
+
+def _run(world: sim.World, P: int, plan: Plan, rng: np.random.Generator, tr: Tracker, metrics: bool,
+         shrink: bool = True) -> tuple[curves.Curves, sim.Population]:
+    pop = sim.draw(world, P, plan.hits, rng)
+    cv = curves.lopo_arrays(pop.X, pop.y, pop.Z[:, 1:] if metrics else None, plan.grid, plan.test, shrink=shrink)
+    tr.add(cv.max_decrease, P)
+    return cv, pop
+
+
+def _noise_world(base: sim.World, metrics: int = 6) -> sim.World:
+    """base with `metrics` body metrics that drive nothing (their columns of W are zero)."""
+    return replace(base, W=np.concatenate([base.W, np.zeros((base.W.shape[0], metrics))], axis=1))
+
+
+def _ratio_by_n(cv: curves.Curves) -> np.ndarray:
+    with np.errstate(all="ignore"):
+        return np.nanmedian(cv.err["prior_own"] / cv.err["own"], axis=0)
+
+
+def check_u1(plan: Plan, tr: Tracker) -> list[Check]:
+    world = sim.body_world(0.5, seed=plan.seed)
+    ew, es, ow, os_ = [], [], [], []
+    for r in range(plan.u1_reps):
+        rng = np.random.default_rng([plan.seed, 1, r])
+        pop = sim.draw(world, plan.u1_players, plan.u1_hits, rng)
+        f = model.fit(sim.stats_of(pop), pop.Z, shrink=False, accelerate=True, tol=1e-10, max_steps=4000)
+        tr.add(f.max_decrease)
+        Sig = np.diag(world.tau ** 2)
+        ew.append(_rel(f.W, world.W))
+        es.append(_rel(f.Sigma_u, Sig))
+        # the floor: what an oracle that saw every player's true coefficients would get (plain least squares)
+        Wo = np.linalg.lstsq(pop.Z, pop.theta, rcond=None)[0].T
+        ow.append(_rel(Wo, world.W))
+        os_.append(_rel(np.diag(((pop.theta - pop.Z @ Wo.T) ** 2).mean(axis=0)), Sig))
+    mw, ms = float(np.median(ew)), float(np.median(es))
+    ok = mw <= 0.10 and ms <= 0.10
+    margin = " (marginal)" if ok and max(mw, ms) > 0.09 else ""
+    return [Check("U1", f"EM recovers W and Sigma_u at P = {plan.u1_players} (median of {plan.u1_reps} runs)",
+                  f"W {mw:.3f}, Sigma_u {ms:.3f}{margin}", "<= 0.10 each", "PASS" if ok else "FAIL",
+                  {"W_rel": ew, "Sigma_rel": es, "hits": plan.u1_hits, "world": "body_world(0.5), 6 metrics"}),
+            Check("U1f", "  floor: an oracle that saw the true coefficients (same draws)",
+                  f"W {np.median(ow):.3f}, Sigma_u {np.median(os_):.3f}",
+                  f"sqrt(2/P) {math.sqrt(2 / plan.u1_players):.3f}",
+                  "REPORT", {"W_rel": ow, "Sigma_rel": os_})]
+
+
+def check_u2(plan: Plan, tr: Tracker) -> list[Check]:
+    world = sim.related_world()
+    rng = np.random.default_rng([plan.seed, 2])
+    ratios, runs, oracle_levels = [], [], []
+    for _ in range(plan.u2_reps):
+        cv, pop = _run(world, plan.u2_players, plan, rng, tr, metrics=False)
+        runs.append(cv)
+        ratios.append(cv.tau2.sum(axis=-1) / (world.tau ** 2).sum())
+        Xt, yt = pop.X[:, plan.hits - plan.test:], pop.y[:, plan.hits - plan.test:]
+        oracle_levels.append(np.sqrt(np.mean((np.einsum("ptd,d->pt", Xt, world.W[:, 0]) - yt) ** 2, axis=-1)))
+    bias = float(np.mean(np.concatenate(ratios)) - 1.0)
+    cv = _pooled_curves(runs)
+    w_fit = curves.worth(cv, np.random.default_rng([plan.seed, 22]), plan.bootstraps)
+    level = float(np.median(np.concatenate(oracle_levels)))
+    n_or, how_or = curves.crossing(cv.median("own"), cv.grid, level)
+    return [Check("U2", f"P = {plan.u2_players}: bias of the fitted Sigma_u (trace, {plan.u2_reps} populations)",
+                  f"{bias:+.1%}", "", "REPORT", {"trace_ratio_mean": bias + 1.0}),
+            Check("U2w", "  the prior is worth N hits: fitted prior at P = 10 / the true prior",
+                  f"{w_fit.n:.1f} / {n_or:.1f} hits", "", "REPORT",
+                  {"fitted": w_fit.__dict__, "true_prior": {"n": n_or, "how": how_or, "level": level}})]
+
+
+def check_u3(plan: Plan, tr: Tracker) -> list[Check]:
+    world = sim.body_world(0.5, seed=plan.seed + 3)
+    rng = np.random.default_rng([plan.seed, 3])
+    cv = _pooled_curves([_run(world, plan.u3_players, plan, rng, tr, metrics=True)[0] for _ in range(plan.u3_reps)])
+    cov = np.nanmean(cv.coverage, axis=0)
+    ok = bool(np.all((cov >= 0.75) & (cov <= 0.85)))
+    shown = ", ".join(f"{c:.3f}" for c in cov)
+    margin = " (marginal)" if ok and (cov.min() < 0.76 or cov.max() > 0.84) else ""
+    return [Check("U3", f"P = {plan.u3_players}: 80% predictive interval coverage at n = {cv.grid}",
+                  f"{cov.min():.3f} to {cov.max():.3f}{margin}", "0.75 to 0.85", "PASS" if ok else "FAIL",
+                  {"coverage_by_n": cov.tolist(), "grid": list(cv.grid), "shown": shown})]
+
+
+def check_u4(plan: Plan, tr: Tracker) -> tuple[list[Check], curves.Curves]:
+    rng = np.random.default_rng([plan.seed, 4])
+    un = _pooled_curves([_run(sim.unrelated_world(), plan.u4_players, plan, rng, tr, metrics=False)[0]
+                         for _ in range(plan.u4_reps)])
+    rel = _pooled_curves([_run(sim.related_world(), plan.u4_players, plan, rng, tr, metrics=False)[0]
+                          for _ in range(plan.u4_reps)])
+    ratio = _ratio_by_n(un)
+    finite = ratio[np.isfinite(ratio)]
+    worst = float(finite.max())
+    margin = " (marginal: above 1 at some n)" if 1.0 < worst <= 1.02 else ""
+    t_un, t_rel = float(np.mean(un.tau2.sum(-1))), float(np.mean(rel.tau2.sum(-1)))
+    return [Check("U4", "unrelated players: median error ratio prior+own / own, worst n",
+                  f"{worst:.3f}{margin}", "<= 1.02", "PASS" if worst <= 1.02 else "FAIL",
+                  {"ratio_by_n": ratio.tolist(), "grid": list(un.grid)}),
+            Check("U4s", "  safety: fitted trace of Sigma_u, unrelated / related players",
+                  f"{t_un:.3f} / {t_rel:.3f}", "", "REPORT", {"true": [float((sim.unrelated_world().tau ** 2).sum()),
+                                                                     float((sim.related_world().tau ** 2).sum())]})], un
+
+
+def check_u5(plan: Plan, tr: Tracker) -> list[Check]:
+    rng = np.random.default_rng([plan.seed, 5])
+    P, n = plan.u5_players, plan.u5_hits
+    worst, cases = 0.0, {}
+    for name, tau in (("interior", 0.7), ("boundary", 0.0)):
+        theta = 1.3 + tau * rng.normal(size=P)
+        Y = theta[:, None] + 0.9 * rng.normal(size=(P, n))
+        ref = model.oneway_ml(Y)
+        st = model.Stats(n=np.full(P, float(n)), A=np.full((P, 1, 1), float(n)), b=Y.sum(1)[:, None],
+                         c=(Y ** 2).sum(1))
+        f = model.fit(st, shared_noise=True, accelerate=True, tol=0.0, max_steps=20000)
+        tr.add(f.max_decrease)
+        diff = {"w": abs(float(f.W[0, 0]) - ref["w"]), "tau2": abs(float(f.tau2[0]) - ref["tau2"]),
+                "s2": abs(float(f.noise2[0]) - ref["s2"]), "loglik": abs(float(f.loglik) - ref["loglik"])}
+        cases[name] = {"diff": diff, "closed_form": ref}
+        if name == "interior":
+            worst = max(diff.values())
+    b = cases["boundary"]["diff"]
+    return [Check("U5", "balanced scalar case: EM against the closed-form ML (largest gap)", f"{worst:.1e}",
+                  "<= 1e-6", "PASS" if worst <= 1e-6 else "FAIL", cases),
+            Check("U5b", "  at the boundary (no true spread): tau2 and loglik gaps (EM creeps to 0)",
+                  f"{b['tau2']:.1e} / {b['loglik']:.1e}", "", "REPORT")]
+
+
+def check_u6(plan: Plan) -> list[Check]:
+    kw = dict(reps=plan.u6_reps, players=(6,), hits=(60,), targets=(0.5,), path=(0.5, 1.0, 1.25), cal_players=60)
+    a = sim.anchor()
+    t1 = power.to_json(power.build(a, seed=plan.seed, **kw))
+    t2 = power.to_json(power.build(a, seed=plan.seed, **kw))
+    t3 = power.to_json(power.build(a, seed=plan.seed + 1, **kw))
+    same, differs = t1 == t2, t1["calibration"] != t3["calibration"]
+    return [Check("U6", "power table rebuilt from its seed is identical (reduced table)", f"{same}",
+                  "True", "PASS" if same and differs else "FAIL",
+                  {"another_seed_differs": differs, "note": "seeded code: passes by construction unless some "
+                   "hidden state leaks in; a reduced table (one cell, 4 studies) to keep validate short"})]
+
+
+def mock_players(seed: int) -> list[fit.Input]:
+    """Three made-up players from model.synthetic.session with different planted launch rules and builds."""
+    specs = (("mock-a", dict(roll=1.0, height=1.0, hand_foot=1.0, turn=1.0), 0.94),
+             ("mock-b", dict(roll=1.5, height=0.5, hand_foot=0.7, turn=1.5), 1.00),
+             ("mock-c", dict(roll=0.6, height=1.5, hand_foot=1.4, turn=0.5), 1.07))
+    out = []
+    for i, (name, rules, size) in enumerate(specs):
+        table = sim.mock_table(seed + i, name, **rules)
+        ds = dataset(table, FEATURES, FIX_OUTCOMES)
+        swings = list(sim.mock_swings(table, size=size, seed=seed + i).values())
+        bm = body.body_metrics(name, swings, {"hand": "right", "mock": True})
+        out.append(fit.Input(name, ds.X, ds.Y, [str(r.get("block")) for r in ds.rows], bm, True))
+    return out
+
+
+def check_u7(plan: Plan, tr: Tracker) -> list[Check]:
+    players = mock_players(plan.seed)
+    res = fit.run(players, seed=plan.seed)
+    for cv in res.curves.values():
+        tr.add(cv.max_decrease, len(players))
+    finite = all(np.isfinite(cv.median(a)[1:]).all() for cv in res.curves.values() for a in curves.ARMS)
+    ok = finite and res.label == "MOCK" and res.study is not None and "r" in res.study
+    sizes = {p.name: round(p.metrics.value["arm_m"], 3) for p in players}
+    return [Check("U7", "whole pipeline on three mock players (model.synthetic, planted rules)",
+                  f"ran; curves finite {finite}; {res.claim}", "runs", "PASS" if ok else "FAIL",
+                  {"arm_m": sizes, "study": res.study, "label": res.label})]
+
+
+def chooser_agreement(plan: Plan) -> Check:
+    """F1: the stand-in chooser against the repo's own model.fix.search on mock tables and linear models."""
+    cands = fixdir.candidates(FEATURES)
+    agree, total, rng = 0, 0, np.random.default_rng([plan.seed, 6])
+    for t in range(plan.chooser_tables):
+        table = sim.mock_table(plan.seed + 50 + t, f"mock-f{t}")
+        ds = dataset(table, FEATURES, FIX_OUTCOMES)
+        lo, hi = np.percentile(ds.X, OWN_RANGE_PCT, axis=0)
+        normal = [i for i, r in enumerate(ds.rows) if fixdir.is_normal_block(r.get("block"))]
+        target = ds.Y[normal].mean(axis=0)  # (wall_y, wall_x): the player's usual ball
+        models, slopes, vars_ = {}, [], []
+        for o, name in enumerate(FIX_OUTCOMES):
+            fr = own.repo_ridge(ds.X, ds.Y[:, o])
+            cov = own.bayes_cov(fr, ds.X)
+            lin = fixdir.LinearLatent(fr.mu, fr.sd, 0.0, 1.0, np.concatenate([[fr.intercept], fr.coef]), cov)
+            models[name] = lin
+            s, v = lin.slopes()
+            slopes.append(s)
+            vars_.append(v)
+        stored = fixdir.as_stored(models, FEATURES, {c: (float(a), float(b)) for c, a, b in zip(FEATURES, lo, hi)})
+        for fault in fixdir.FAULT_CONDITIONS:
+            idx = [i for i, r in enumerate(ds.rows) if str(r.get("block")) == fault]
+            for _ in range(plan.chooser_draws):
+                pick = rng.choice(idx, size=fixdir.BASELINE_BALLS, replace=False)
+                repo = fixdir.choose_on_table(stored, table, [ds.rows[i] for i in pick],
+                                              target=(float(target[1]), float(target[0])))
+                prep = fixdir.prepare(cands, ds.X[pick], ds.Y[pick] - target, lo, hi)
+                k, _ = fixdir.choose(prep, np.array(slopes), np.array(vars_))
+                mine = None if int(k) < 0 else cands.names[int(k)]
+                agree += int(mine == repo)
+                total += 1
+    return Check("F1", "fix chooser: the stand-in picks what model.fix.search picks (mock tables)",
+                 f"{agree} of {total}", "", "REPORT",
+                 {"note": "the power simulation uses the stand-in; validate --real and fit use the stand-in too"})
+
+
+def check_u9(plan: Plan, tr: Tracker, un_cv: curves.Curves) -> list[Check]:
+    rng = np.random.default_rng([plan.seed, 9])
+    out = []
+    for share in (plan.u9_share, *plan.u9_report_shares):
+        world = sim.body_world(share, seed=plan.seed + 9)
+        cv = _pooled_curves([_run(world, plan.u9_players, plan, rng, tr, metrics=True)[0]
+                             for _ in range(plan.u9_reps)])
+        w = curves.worth(cv, np.random.default_rng([plan.seed, 90]), plan.bootstraps)
+        text = f"{w.text()}" + (" [never crossed]" if w.how == "never" else "")
+        if share == plan.u9_share:
+            margin = " (marginal)" if math.isfinite(w.n) and w.n < 33.0 else ""
+            out.append(Check("U9a", f"metrics drive {share:.0%} of the spread, P = {plan.u9_players}: prior worth",
+                             text + margin, ">= 30 hits", "PASS" if w.n >= 30 else "FAIL", w.__dict__))
+        else:
+            out.append(Check("U9r", f"  metrics drive {share:.0%} of the spread: prior worth", text, "", "REPORT",
+                             w.__dict__))
+    world = _noise_world(sim.unrelated_world())
+    runs, shrunk, plain = [], [], []
+    for _ in range(plan.u9_reps):
+        cv, pop = _run(world, plan.u9_players, plan, rng, tr, metrics=True)
+        runs.append(cv)
+        zs = body.ZScaler.fit(pop.Z[:, 1:])
+        st = sim.stats_of(pop, plan.hits - plan.test)
+        for flag, store in ((True, shrunk), (False, plain)):
+            f = model.fit(st, zs.z(pop.Z[:, 1:]), shrink=flag, accelerate=True, tol=1e-8, max_steps=2000)
+            tr.add(f.max_decrease)
+            store.append(float(np.linalg.norm(f.W[:, 1:])))
+    cv = _pooled_curves(runs)
+    ratio = _ratio_by_n(cv)
+    worst = float(np.nanmax(ratio))
+    s, p = float(np.mean(shrunk)), float(np.mean(plain))
+    ok = worst <= 1.02 and s < p
+    margin = " (marginal)" if 1.0 < worst <= 1.02 else ""
+    out.append(Check("U9b", "noise metrics, unrelated players: |W body| shrunk / plain ML; U4 worst ratio",
+                     f"{s:.3f} / {p:.3f}; {worst:.3f}{margin}", "shrinks; <= 1.02", "PASS" if ok else "FAIL",
+                     {"ratio_by_n": ratio.tolist(), "grid": list(cv.grid), "W_body_norm_shrunk": shrunk,
+                      "W_body_norm_plain": plain}))
+    return out
+
+
+def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Check]:
+    tr = Tracker()
+    checks: list[Check] = []
+    steps: list[tuple[str, Callable[[], list[Check]]]] = [
+        ("U1", lambda: check_u1(plan, tr)), ("U2", lambda: check_u2(plan, tr)), ("U3", lambda: check_u3(plan, tr))]
+    for name, fn in steps:
+        t0 = time.perf_counter()
+        checks += fn()
+        log(f"  {name} done in {time.perf_counter() - t0:.0f} s")
+    t0 = time.perf_counter()
+    u4, un_cv = check_u4(plan, tr)
+    checks += u4
+    log(f"  U4 done in {time.perf_counter() - t0:.0f} s")
+    for name, fn in (("U5", lambda: check_u5(plan, tr)), ("U6", lambda: check_u6(plan)),
+                     ("U7", lambda: check_u7(plan, tr)), ("F1", lambda: [chooser_agreement(plan)]),
+                     ("U9", lambda: check_u9(plan, tr, un_cv))):
+        t0 = time.perf_counter()
+        checks += fn()
+        log(f"  {name} done in {time.perf_counter() - t0:.0f} s")
+    checks.append(Check("U8", f"EM log-likelihood never drops, over every fit this run ({tr.fits} fits)",
+                        f"largest drop {tr.worst:.1e}", "<= 1e-9", "PASS" if tr.worst <= 1e-9 else "FAIL",
+                        {"fits": tr.fits}))
+    order = {c: i for i, c in enumerate(["U1", "U1f", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "U8",
+                                         "U9a", "U9r", "U9b", "F1"])}
+    return sorted(checks, key=lambda c: order.get(c.id, 99))
+
+
+def real_checks(spec: dict[str, list[str]] | None, log: Callable[[str], None] = print) -> tuple[list[Check], int,
+                                                                                                 dict[str, Any]]:
+    """The real-data run. Exit 0 GO, 1 NO-GO, 3 NOT RUN, 4 inconclusive."""
+    m = fit.MIN_PLAYERS_FOR_CLAIM
+    what = "population claim: does the prior make a new player cheaper (R)"
+    bar = "rule of 2026-12-07"
+    command = "python -m population.validate --real --players p1:SESSION p2:SESSION ... --json"
+    try:
+        spec = spec if spec is not None else pio.discover()
+        players = fit.load(spec) if spec else []
+    except (pio.PopulationIOError, body.BodyError) as exc:
+        msg = f"NOT RUN: {exc}. 0 of {m} players compared, so nothing passed."
+        return [Check("R1", what, f"0 of {m} players, 0 hits", bar, "NOT RUN", {"message": msg})], 3, {}
+    hits = sum(len(p.Y) for p in players)
+    if len(players) < 2:
+        msg = (f"NOT RUN: {len(players)} of {m} players needed for a claim ({hits} hits): "
+               + ("one player, no claim" if players else "no session with a hit table exists yet")
+               + f". The pipeline needs two players to run at all. Once more players exist, run: {command}")
+        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
+                      {"message": msg, "players": [p.name for p in players]})], 3, {}
+    try:
+        res = fit.run(players)
+    except (fit.FitError, curves.CurvesError, study.StudyError, ValueError) as exc:
+        msg = f"NOT RUN: the pipeline stopped: {exc}. Nothing was compared."
+        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
+                      {"message": msg})], 3, {}
+    for line in fit.summary_lines(res):
+        log(line)
+    payload = fit.to_json(res)
+    if res.status == "NOT RUN":
+        msg = f"NOT RUN: {res.claim}: the pipeline ran end to end on {len(players)} of {m} players ({hits} hits)."
+        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
+                      {"message": msg})], 3, payload
+    s = res.study or {}
+    return [Check("R1", what, f"R {s['r']:.2f} (80% {s['lo']:.2f}-{s['hi']:.2f}); {len(players)} of {m}", bar,
+                  res.status, {"message": f"{res.claim} ({res.label})"})], fit.exit_code(res.status), payload
+
+
+def _progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Check the population package's pass bars (report only).")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--synthetic", action="store_true", help="the MOCK simulations (U1 to U9)")
+    mode.add_argument("--real", action="store_true", help="the pipeline on real players")
+    ap.add_argument("--seed-set", type=int, default=0,
+                    help="--synthetic: 0 is the pre-registered seeds; 1 and up re-run every check on fresh seeds")
+    ap.add_argument("--players", nargs="+", default=None, metavar="PLAYER:SESSION[,SESSION]",
+                    help="--real: the players (default: every player in data/processed/sessions)")
+    ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
+                    help=f"write the table here (default folder {pio.DEFAULT_OUT})")
+    args = ap.parse_args(argv)
+    started = time.perf_counter()
+    payload: dict[str, Any] = {}
+    if args.synthetic:
+        plan = seed_set(args.seed_set)
+        checks = synthetic_checks(plan, log=_progress)
+        code = 1 if any(c.result == "FAIL" for c in checks) else 0
+        label: str | None = LABEL
+        head = f"every number is MOCK; seed set {args.seed_set}" + (" (pre-registered)" if args.seed_set == 0
+                                                                    else " (a re-run on fresh seeds)")
+    else:
+        try:
+            spec = pio.parse_players(args.players) if args.players else None
+        except pio.PopulationIOError as exc:
+            print(f"population validate --real: {exc}")
+            return 3
+        checks, code, payload = real_checks(spec, log=_progress)
+        label = payload.get("label")
+        head = "no claim was possible: nothing is a result" if code == 3 else f"outputs {label}"
+    runtime = time.perf_counter() - started
+    print(f"population validate --{'synthetic' if args.synthetic else 'real'}: {head}; report only")
+    print(f"{'id':<4} {'what':<70} {'value':>34}  {'bar':>14}  result")
+    for c in checks:
+        print(c.line())
+    if args.real:
+        for c in checks:
+            if c.details.get("message"):
+                print(c.details["message"])
+    counts = {k: sum(c.result == k for c in checks) for k in ("PASS", "FAIL", "REPORT", "NOT RUN")}
+    print(f"{counts['PASS']} PASS, {counts['FAIL']} FAIL, {counts['REPORT']} REPORT"
+          + (f", {counts['NOT RUN']} NOT RUN" if counts["NOT RUN"] else "") + f" in {runtime:.0f} s; exit {code}")
+    if args.json is not None:
+        report = {"label": label, "report_only": True, "mode": "synthetic" if args.synthetic else "real",
+                  "exit_code": code, "runtime_s": round(runtime, 1),
+                  "plan": seed_set(args.seed_set).__dict__ if args.synthetic else None,
+                  "checks": [{"id": c.id, "what": c.what.strip(), "value": c.value, "bar": c.bar, "result": c.result,
+                              "label": label, "details": c.details} for c in checks], "pipeline": payload}
+        name = f"validate-synthetic-set{args.seed_set}.json" if args.synthetic else "validate-real.json"
+        path = pio.write_report(report, pio.DEFAULT_OUT / name if args.json == "" else args.json)
+        print(f"wrote {path}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
