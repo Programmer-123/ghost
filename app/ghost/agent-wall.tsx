@@ -3,12 +3,17 @@
 // (cyan, the ghost), and with the reference tools on, the reference player's clean hits (violet,
 // REFERENCE · MEASURED). Positions come from the tool result as distances from the forehand side
 // wall; this file only draws them. Lines: tin top, service line, out line (standard court).
+// Drawn in the Afterimage look: hairlines that stay one pixel at any size, mono capitals for the
+// court's names, hollow cyan ring for the prediction.
 
+import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import type { ShowDisplay } from "./agent-events";
 
 const SCALE = 100; // svg units per metre
-const PAD = { left: 28, right: 28, top: 22, bottom: 30 };
+const PAD = { left: 28, right: 28, top: 22, bottom: 34 };
+/** The court's names on the wall: small mono capitals. */
+const NAME = "fill-muted-foreground font-mono uppercase tracking-[0.18em]";
 
 type Wall = NonNullable<ShowDisplay["wall"]>;
 
@@ -38,21 +43,31 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
         role="img"
         aria-label={describe(wall, display, hit)}
       >
-        <rect x={PAD.left} y={PAD.top} width={width} height={height} rx={4} className="fill-(--media) stroke-border" strokeWidth={2} />
         {/* Tin, service line, out line */}
-        <rect x={PAD.left} y={sy(wall.tin_m)} width={width} height={wall.tin_m * SCALE} className="fill-muted" opacity={0.8} />
-        <line x1={PAD.left} x2={PAD.left + width} y1={sy(wall.service_line_m)} y2={sy(wall.service_line_m)} className="stroke-muted-foreground" strokeWidth={2} strokeDasharray="10 8" opacity={0.6} />
-        <text x={PAD.left + 8} y={sy(wall.tin_m) + 22} className="fill-muted-foreground text-[15px]">tin</text>
-        <text x={PAD.left + 8} y={sy(wall.service_line_m) - 8} className="fill-muted-foreground text-[15px]">service line</text>
-        <text x={PAD.left + 8} y={PAD.top + 20} className="fill-muted-foreground text-[15px]">out line</text>
-        <text x={right ? PAD.left + width : PAD.left} y={PAD.top + height + 22} textAnchor={right ? "end" : "start"} className="fill-muted-foreground text-[15px]">
+        <rect x={PAD.left} y={sy(wall.tin_m)} width={width} height={wall.tin_m * SCALE} className="fill-(--muted)" />
+        <line x1={PAD.left} x2={PAD.left + width} y1={sy(wall.tin_m)} y2={sy(wall.tin_m)} className="stroke-(--line-strong)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <line
+          x1={PAD.left}
+          x2={PAD.left + width}
+          y1={sy(wall.service_line_m)}
+          y2={sy(wall.service_line_m)}
+          className="stroke-muted-foreground"
+          strokeWidth={1}
+          strokeDasharray="9 7"
+          vectorEffect="non-scaling-stroke"
+        />
+        <rect x={PAD.left} y={PAD.top} width={width} height={height} className="fill-none stroke-(--line-strong)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <text x={PAD.left + 10} y={sy(wall.tin_m) + 26} fontSize={17} className={NAME}>tin</text>
+        <text x={PAD.left + 10} y={sy(wall.service_line_m) - 10} fontSize={17} className={NAME}>service line</text>
+        <text x={PAD.left + 10} y={PAD.top + 26} fontSize={17} className={NAME}>out line</text>
+        <text x={right ? PAD.left + width : PAD.left} y={PAD.top + height + 26} textAnchor={right ? "end" : "start"} fontSize={17} className={NAME}>
           forehand wall
         </text>
 
         {/* Target */}
-        <g className="stroke-foreground" strokeWidth={3} strokeLinecap="round">
-          <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) - 11} y2={sy(wall.target.wall_y_m) + 11} />
-          <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) + 11} y2={sy(wall.target.wall_y_m) - 11} />
+        <g className="stroke-foreground" strokeWidth={1.5}>
+          <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) - 11} y2={sy(wall.target.wall_y_m) + 11} vectorEffect="non-scaling-stroke" />
+          <line x1={sx(wall.target.wall_x_m) - 11} x2={sx(wall.target.wall_x_m) + 11} y1={sy(wall.target.wall_y_m) + 11} y2={sy(wall.target.wall_y_m) - 11} vectorEffect="non-scaling-stroke" />
         </g>
 
         {/* The reference player's clean hits, under the player's own */}
@@ -73,13 +88,14 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
             x2={sx(pred.wall_x_m)}
             y2={sy(pred.wall_y_m)}
             stroke={GHOST_COLOUR}
-            strokeWidth={2.5}
-            strokeDasharray="6 6"
+            strokeWidth={1}
+            strokeDasharray="5 5"
+            vectorEffect="non-scaling-stroke"
             opacity={0.8}
           />
         )}
         {hit && (
-          <circle cx={sx(hit.wall_x_m as number)} cy={sy(hit.wall_y_m as number)} r={10} fill={YOU_COLOUR} stroke="var(--media)" strokeWidth={3} />
+          <circle cx={sx(hit.wall_x_m as number)} cy={sy(hit.wall_y_m as number)} r={9} fill={YOU_COLOUR} stroke="var(--background)" strokeWidth={3} />
         )}
         {pred && (
           <g>
@@ -90,16 +106,15 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
                 y1={sy(pred.wall_y_m)}
                 y2={sy(pred.wall_y_m)}
                 stroke={GHOST_COLOUR}
-                strokeWidth={6}
-                strokeLinecap="round"
-                opacity={0.35}
+                strokeWidth={5}
+                opacity={0.3}
               />
             )}
-            <circle cx={sx(pred.wall_x_m)} cy={sy(pred.wall_y_m)} r={10} fill="none" stroke={GHOST_COLOUR} strokeWidth={4} />
+            <circle cx={sx(pred.wall_x_m)} cy={sy(pred.wall_y_m)} r={11} fill="none" stroke={GHOST_COLOUR} strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
           </g>
         )}
       </svg>
-      <figcaption className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+      <figcaption className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-(--soft)">
         <Key colour={YOU_COLOUR} text={`This hit (${dataLabel})`} />
         <Key colour={YOU_COLOUR} faded text="Rest of the block" />
         {reference && (
@@ -109,7 +124,7 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
           />
         )}
         {pred && <Key colour={GHOST_COLOUR} ring text="With the fix (PREDICTED), bar = range" />}
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-2">
           <span aria-hidden className="text-sm leading-none text-foreground">×</span> Target ({wall.target.label})
         </span>
       </figcaption>
@@ -117,13 +132,14 @@ export function AgentWall({ display }: { display: ShowDisplay }) {
   );
 }
 
+/** A small round marker as it is drawn on the wall: filled for hits, a hollow ring for the prediction. */
 function Key({ colour, text, faded, ring }: { colour: string; text: string; faded?: boolean; ring?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-2">
       <span
         aria-hidden
-        className="inline-block size-2.5 rounded-full"
-        style={ring ? { boxShadow: `inset 0 0 0 2px ${colour}` } : { background: colour, opacity: faded ? 0.4 : 1 }}
+        className={cn("inline-block size-2.5 shrink-0 rounded-full", ring && "border-[1.5px]")}
+        style={ring ? { borderColor: colour } : { background: colour, opacity: faded ? 0.4 : 1 }}
       />
       {text}
     </span>

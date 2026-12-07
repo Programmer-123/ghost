@@ -46,11 +46,14 @@ What it measures so far:
   session.yaml's player_height_m when it is given. A clip with no video, or a build run with
   --no-pose, keeps the "body not measured yet" flag.
 
-Still to come, each leaving its columns empty with a "not measured yet" flag until then: the contact
-spot on the floor (contact_x_m, contact_z_m), and the launch angles. The wall point with its uncertainty and
-miss distance comes from a hand click (measure/fixes.py) or, only when session.yaml says wall_points: auto or
---wall-points auto is given, from the video at the wall sound (measure/wall_point.py, after the hand fixes,
-which always win). It is off by default until it has been checked on the pilot footage.
+Still to come, leaving its columns empty with a "not measured yet" flag until then: the contact spot on
+the floor (contact_x_m, contact_z_m). The wall point with its uncertainty and miss distance comes from a hand
+click (measure/fixes.py) or, only when session.yaml says wall_points: auto or --wall-points auto is given, from
+the video at the wall sound (measure/wall_point.py, after the hand fixes, which always win). It is off by
+default until it has been checked on the pilot footage. With a wall point the speed is solved again with it,
+and the launch angles (launch_elev_deg, launch_dir_deg) are solved from the contact point, the wall point and
+the flight time (measure/launch.py); a hit with no wall point keeps both angles empty under "wall point not
+measured yet".
 
 --only checks some clips and prints their rows without writing anything (unless --out is given),
 so a quick look never replaces the session's table with part of it.
@@ -130,12 +133,15 @@ def finite(value: Any) -> bool:
 def ball_numbers(geo: Any, t_contact_s: float, contact_unc_s: float, t_wall_s: float, wall_unc_s: float, *,
                  contact_xyz: np.ndarray | None = None, wall_xyz: np.ndarray | None = None,
                  wall_unc_m: float | None = None) -> tuple[dict[str, Any], list[str]]:
-    """Flight time and speeds for one hit (acoustic.flight), and the caveats that go in its flags.
+    """Flight time and speeds for one hit (acoustic.flight) and, with a measured wall point, its launch angles
+    (measure/launch.py), and the caveats that go in its flags.
 
     contact_xyz: where contact happened (court x, y, z) from the video; None = the taped hitting spot.
-    wall_xyz: where the ball struck the front wall, from the video; None = the session's target point.
+    wall_xyz: where the ball struck the front wall, from the video or a hand click; None = the session's target
+    point, and then no launch angles (an assumed wall point would make them assumed too).
     """
     from acoustic.flight import estimate_flight
+    from measure.launch import LAUNCH_TAPED, NO_LAUNCH_TIME, launch_angles
 
     reasons: list[str] = []
     g = geo
@@ -149,13 +155,20 @@ def ball_numbers(geo: Any, t_contact_s: float, contact_unc_s: float, t_wall_s: f
         est = estimate_flight(t_contact_s, t_wall_s, g, contact_unc_s, wall_unc_s,
                               wall_point=wall_xyz, wall_point_unc_m=wall_unc_m)
     except ValueError as exc:
-        return {}, [f"no ball speed: {exc}"]
-    return {
+        return {}, [f"no ball speed: {exc}"] + ([] if wall_xyz is None else [NO_LAUNCH_TIME])
+    out: dict[str, Any] = {
         "flight_time_s": round(est.flight_time_s, 6),
         "speed_launch_mps": round(est.speed_launch_mps, 4),
         "speed_launch_unc_mps": round(est.speed_launch_unc_mps, 4),
         "speed_wall_mps": round(est.speed_wall_mps, 4),
-    }, reasons
+    }
+    if wall_xyz is not None:
+        angles, why = launch_angles(g.contact, wall_xyz, est.flight_time_s)
+        out.update(angles)
+        reasons += why
+        if angles and contact_xyz is None:
+            reasons.append(LAUNCH_TAPED)
+    return out, reasons
 
 
 # ---- one clip -------------------------------------------------------------------------------------

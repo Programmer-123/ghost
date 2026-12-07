@@ -10,6 +10,9 @@ Without the watch the labels come from the gap pattern alone:
   wall sound, so the wall's step up is smaller than the racket's.
 - The first clearly quieter onset 0.15 to 1.0 s after the wall sound is labelled
   "floor". This one is a guess, and its basis says so.
+- Continuous drives (feed "none") with no watch: a loud "racket" with no wall sound of its own and a
+  sound 3 to 20 dB quieter in the flight window before it is re-read as that quieter racket sound and
+  its wall sound (heard from behind, the front wall is the louder sound; 5 Dec 2026 pilot).
 - Three to eight strong onsets, evenly spaced 0.2 to 0.8 s apart, of similar loudness,
   are "clap" (the start-of-recording routine). Claps are found before walls, so a run of
   claps is never read as racket-wall pairs.
@@ -106,6 +109,7 @@ BOUNCE_MIN_RISE_DB = 10.0  # a "wall" this much louder than its racket sound may
 DROP_BOUNCE_MIN_RISE_DB = 6.0  # ...in a drop-feed session, where a bounce comes before every drive
 FEED_LOOKBACK_S = 2.5  # tap or drop session: a drive has a feed within this long before it
 FEED_TYPES = ("tap", "drop", "none")
+QUIET_RACKET_DROP_DB = (3.0, 20.0)  # feed "none": a racket sound this much quieter than the wall sound after it
 
 LABELS = ("racket", "wall", "floor", "clap", "feed", "unknown")
 
@@ -274,6 +278,59 @@ def _repair_bounces(events: list[Event], window: tuple[float, float], feed: str 
         w.label, w.partner = "racket", None
         w.basis = "gap pattern: strong sharp onset after the bounce"
         _pair(w, f, f"{1000 * (f.t - w.t):.1f} ms after a racket sound")
+
+
+def _find_quiet_rackets(events: list[Event], audio, window: tuple[float, float], feed: str | None) -> list[Event]:
+    """Continuous drives (feed "none"), sound only: a loud "racket" with no wall sound of its own that has a
+    quieter sound in the flight window BEFORE it is really the wall sound, and the quieter one the racket.
+
+    From behind (the phone at the back wall, or a camera by the front wall), the ball on the front wall is
+    louder and sharper than the racket. Left alone, each drive's wall sound becomes the hit and the real
+    contact is lost. Checked on the 5 Dec 2026 pilot (B03, B04): aryan marked 6 of 33 sound "hits" as real
+    contacts in the iPad frames, all of them racket sounds paired with a wall sound; 15 of the 27 others had
+    a sound 8 to 16 dB quieter 0.23 to 0.31 s before them (the racket-to-wall gap of the paired ones), and the
+    frames at 17.08 s showed contact about 0.3 s before the loud sound.
+
+    The quieter sound is taken from the labelled events, else (with audio) from a second look with the wall
+    search's lower threshold. Only with feed "none": in a tap or drop session the sound before an unpaired
+    drive is usually its feed's bounce (_repair_bounces), and a drive with no wall sound is common there.
+    """
+    if feed != "none":
+        return []
+    added: list[Event] = []
+    taken = {round(e.t, 4) for e in events}
+    for w in list(events):
+        if w.label != "racket" or w.partner is not None or w.basis.startswith("watch"):
+            continue
+
+        def fits(level_db: float, t: float) -> bool:
+            drop = w.onset.level_db - level_db
+            return (window[0] <= w.t - t <= window[1]
+                    and QUIET_RACKET_DROP_DB[0] <= drop <= QUIET_RACKET_DROP_DB[1])
+
+        before = [e for e in events if e.label == "unknown" and e.partner is None and not e.info
+                  and fits(e.onset.level_db, e.t)]
+        how = "a quieter sound"
+        if before:
+            r = max(before, key=lambda e: e.onset.score_db)
+        elif audio is not None:
+            cands = find_onsets(audio, threshold_db=WALL_SEARCH_MIN_SCORE_DB,
+                                t_range=(w.t - window[1] - 0.005, w.t - window[0] + 0.005))
+            cands = [c for c in cands if fits(c.level_db, c.t) and round(c.t, 4) not in taken]
+            if not cands:
+                continue
+            r = Event(max(cands, key=lambda c: c.score_db))
+            added.append(r)
+            taken.add(round(r.t, 4))
+            how = "targeted search: a quieter onset"
+        else:
+            continue
+        gap = w.t - r.t
+        r.label = "racket"
+        r.basis = (f"gap pattern: {how} {1000 * gap:.0f} ms before a sound "
+                   f"{w.onset.level_db - r.onset.level_db:.0f} dB louder (continuous drives: the louder one is the wall)")
+        _pair(r, w, f"{1000 * gap:.1f} ms after a quieter racket sound (louder than it)")
+    return added
 
 
 def _split_feed_pairs(events: list[Event], watch_turn_dps: Callable[[float], float | None] | None,
@@ -520,6 +577,8 @@ def label_events(
         _find_claps(events)
     _find_walls(events, window)
     _repair_bounces(events, window, feed)
+    added = _find_quiet_rackets(events, audio, window, feed) if watch_impacts is None or not len(watch_impacts) else []
+    events = sorted(events + added, key=lambda e: e.t)
     # Feeds before the targeted wall search: its lower threshold must not hand a feed a wall.
     _split_feed_pairs(events, watch_turn_dps, feed)
     _mark_feeds(events, watch_turn_dps, racket_min_score_db, feed)

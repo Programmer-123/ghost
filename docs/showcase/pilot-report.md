@@ -1,6 +1,6 @@
 # Pilot report: what can we really measure?
 
-**TEMPLATE. The pilot is on Thu 3 Dec 2026 and nothing below is a result yet.**
+**TEMPLATE. The pilot is on Fri 4 Dec 2026 (moved from Thu 3 Dec, because the courts were busy) and nothing below is a result yet.**
 
 The pilot tests the measuring system, not the swing: 60 minutes on court, one phone, one watch, seven short recordings. Each question below has one answer, the evidence for it (a plot or a crop), and what the plan loses if the answer is no. After the pilot, the measurement list is locked (gate G3): anything the pilot could not see is dropped or clicked by hand.
 
@@ -12,31 +12,31 @@ Every command runs from `services/`, with the environment on:
 cd ~/ghost/services && source ~/ghost-env/bin/activate
 ```
 
-1. Copy the files by cable into `data/raw/sessions/2026-12-03-pilot/`, the clips in `phone/` and the watch exports in `watch/`. Then check each export (`pilot-sensor-logger.md`, "Check each export"):
+1. Copy the files by cable into `data/raw/sessions/2026-12-04-pilot/`, the clips in `phone/` and the watch exports in `watch/`. Then check each export (`pilot-sensor-logger.md`, "Check each export"):
 
    ```
-   python -m wrist.watch_export ../data/raw/sessions/2026-12-03-pilot/watch/*
+   python -m wrist.watch_export ../data/raw/sessions/2026-12-04-pilot/watch/*
    ```
 
 2. Answer the session questions, one at a time. session.yaml is written after every answer.
 
    ```
-   python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+   python -m measure.pilot ask ../data/raw/sessions/2026-12-04-pilot
    ```
 
 3. Build the hit table (Prompt 8, part 1). It needs session.yaml from step 2, and it runs the pose model around each hit, printing one line per clip as it goes. `0 clean` is expected: `clean` needs the wall point, which the build doesn't measure yet.
 
    ```
-   python -m measure.build ../data/raw/sessions/2026-12-03-pilot
+   python -m measure.build ../data/raw/sessions/2026-12-04-pilot
    ```
 
 4. Fill every number block in this file:
 
    ```
-   python -m measure.pilot numbers 2026-12-03-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
+   python -m measure.pilot numbers 2026-12-04-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
    ```
 
-5. Do the hand checks (question 2's frames by eye, question 3's ball size, question 4's wall clicks), write them in `data/raw/sessions/2026-12-03-pilot/pilot_eye.yaml`, and run step 4 again. The layout of that file is at the end of this report.
+5. Do the hand checks (question 2's frames by eye, question 3's ball size, question 4's wall clicks), write them in `data/raw/sessions/2026-12-04-pilot/pilot_eye.yaml`, and run step 4 again. The layout of that file is at the end of this report.
 6. Write each answer, the crops and the final table by hand, then add the decisions to `docs/showcase/DECISIONS.md`.
 
 Rules for this file:
@@ -155,11 +155,11 @@ The decision for each quantity, written by hand from the evidence above:
 
 ## Hand checks: pilot_eye.yaml
 
-Hand checks live in `data/raw/sessions/2026-12-03-pilot/pilot_eye.yaml`, never in this file, so step 4 can do the arithmetic on them. Left and right are as seen in the frame (the camera faces the front wall, so left is the left wall).
+Hand checks live in `data/raw/sessions/2026-12-04-pilot/pilot_eye.yaml`, never in this file, so step 4 can do the arithmetic on them. Left and right are as seen in the frame (the camera faces the front wall, so left is the left wall).
 
 ```yaml
 wall_frames:               # question 2: the frame where the ball reaches the front wall, read by eye
-  2026-12-03-pilot-001: 1234
+  2026-12-04-pilot-001: 1234
 ball_px_across:            # question 3: the ball's width at the wall, in pixels, by eye
   A: 9
   B: 7

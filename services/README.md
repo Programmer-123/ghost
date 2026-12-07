@@ -61,13 +61,29 @@ python -m coach.trial_log anchor
 
 Put the line it prints somewhere with a time stamp you don't control, for example a commit pushed to a private GitHub repo.
 
-On each retest, keep doing the trial's fault and change only what the cue says. A trial gets one answer: the coach's first prediction or decline in the trial log is the one scored, and it can't log a second. After the trials, score them:
+On each retest, keep doing the trial's fault and change only what the cue says. A trial gets one answer: the coach's first prediction or decline in the trial log is the one scored, and it can't log a second.
+
+Once the last trial is finished, and before you score them, let the code decide every trial again with a sensor's numbers hidden (what each sensor buys, beside C1). It needs no Claude and no internet and takes a minute or two:
+
+```
+python ../scripts/sensor_replay.py
+```
+
+It saves its answers once, prints a line to keep, and waits. Running it first means no script has read the secret order when its answers are saved. If it refuses, read why, carry on with the next step and come back to it: C1 never waits for it, and its result says when it ran second. Then score the trials:
 
 ```
 python ../scripts/trial_report.py
 ```
 
 It checks the log's chain, reads the secret order (`data/processed/trials/order.json`, written before the trials), and writes `c1` in `docs/showcase/results.json`. The main result is how often the coach named the fault you were secretly given, against 1 in 4 by chance (8 of 16 needed). A decline on a fault trial counts as a miss, and so does a trial with balls in the hit table but no answer. The rules are in `coach/trial_score.py` and `docs/showcase/CLAIMS.md`, written before any trial.
+
+Then run the sensor replay a second time. Nothing is decided twice: it scores the saved answers on C1's fault trials in four worlds (the ball only, the ball and the skeleton, the ball and the watch, all three), and writes `sensor_replay` in `docs/showcase/results.json`, labelled REPLAYED, only when `c1` there holds the same count:
+
+```
+python ../scripts/sensor_replay.py --svg ../docs/showcase/img/sensor_ladder.svg
+```
+
+A world is the coach's deciding code without a sensor's columns, not the session recorded without that sensor. The rule and what it can't show are in `docs/showcase/CLAIMS.md` (C1), `docs/showcase/TRIAL_RULES.md` and `sensors/score.py`, written before any trial.
 
 Once every trial is finished, the vision eval (Prompt 14 stretch) asks Claude, one trial at a time, which instruction you were given, from the contact sheets of that trial's 5 baseline hits beside the reference and nothing else:
 
@@ -101,8 +117,8 @@ The bench number for C3 comes from `python ../scripts/sync_report.py --distance-
 ## The hit table: `python -m measure.build` (Plan Prompt 8, part 1)
 
 ```
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot
-python -m measure.build ../data/raw/sessions/2026-12-03-pilot --only GC_20261203-101500_A1
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot
+python -m measure.build ../data/raw/sessions/2026-12-04-pilot --only GC_20261204-101500_A1
 ```
 
 It reads the session's `session.yaml`, every clip in `phone/` with its GhostCapture sidecar, and the watch files. `measure/session.py` lists the `session.yaml` keys it adds: `player`, `players`, `blocks`, `player_height_m`, `phone.spot` and `warmup_end`. With a sidecar, the clip's own frame time stamps and frame rate are used, and a slow-motion factor is never guessed.
@@ -120,16 +136,16 @@ The contact spot on the floor (`contact_x_m`, `contact_z_m`) and the wall-point 
 ## The pilot report: `python -m measure.pilot` (Plan Prompt 7)
 
 ```
-python -m measure.pilot ask ../data/raw/sessions/2026-12-03-pilot
+python -m measure.pilot ask ../data/raw/sessions/2026-12-04-pilot
 ```
 
 asks the session's questions one at a time (phone spots A and B, hitting spot, taped cross, temperature, hand, which file is which recording) and writes `session.yaml` after every answer, with the `blocks:` and `feeds:` that `measure.build` reads. Each answer is checked as it is given. `--next` prints the next question and `--answer <value>` answers it, so the questions can be asked in a chat one per message. `--redo <key>` asks one again.
 
 ```
-python -m measure.pilot numbers 2026-12-03-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
+python -m measure.pilot numbers 2026-12-04-pilot --report ../docs/showcase/pilot-report.md --img ../docs/showcase/img
 ```
 
-fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`, `summary.json`, the clips' own sound and frame times, and the hand checks in `data/raw/sessions/2026-12-03-pilot/pilot_eye.yaml`, and writes them all to `pilot_numbers.json` beside the table. Hand-written text outside the blocks is left alone. MOCK input is labelled MOCK everywhere and never written into the real report.
+fills every number block in `docs/showcase/pilot-report.md` from `hits.parquet`, `summary.json`, the clips' own sound and frame times, and the hand checks in `data/raw/sessions/2026-12-04-pilot/pilot_eye.yaml`, and writes them all to `pilot_numbers.json` beside the table. Hand-written text outside the blocks is left alone. MOCK input is labelled MOCK everywhere and never written into the real report.
 
 ## Per-hit files: tracking overlays and skeletons (`measure/hit_files.py`)
 
@@ -259,6 +275,6 @@ The show tool's front-wall panel also carries the reference's clean hits (`displ
 Two read-only routes for the slider beside the front wall on `/ghost` (through `app/api/[...path]`). They never log a prediction, never write the trial log and never change the fix finder's search or its pick.
 
 - `GET /whatif/options` (`?block=<name>` or `?hit_id=<id>&hit_id=<id>`, else the table's last block): the hits the slider works on and, for every fix, its column, the room left inside the player's own range, or why it can't be explored.
-- `POST /whatif` with `{"fix": "...", "share": 0.5}` (a share of that room, above 0 and at most 1) or `{"fix": "...", "size": 4.0}` (the column change), plus `"block"` or `"hit_ids"`: the hits' MEASURED mean wall point (MOCK on the MOCK table), the PREDICTED point after the fix, its range (10th, 50th and 90th percentile), the gain in cm with the same range, and `basis`: `learned`, or `RULES, not learned`, decided as the coach decides it (`model/agent.py`). The numbers come from the finder's own functions (`model/fix.py`, `coach/rules_fix.py`), so they equal what the finder computes for that fix at that size; `model/tests/test_whatif.py` checks it.
+- `POST /whatif` with `{"fix": "...", "share": 0.5}` (a share of that room, above 0 and at most 1) or `{"fix": "...", "size": 4.0}` (the column change), plus `"block"` or `"hit_ids"`: the hits' MEASURED mean wall point (MOCK on the MOCK table), the PREDICTED point after the fix, its range (10th, 50th and 90th percentile), the gain in cm with the finder's own range (learned: the same percentiles; RULES: the lowest of its three mean gains, the median and the 90th percentile, as `coach/rules_fix.py` judges a change), and `basis`: `learned`, or `RULES, not learned`, decided as the coach decides it (`model/agent.py`). The numbers come from the finder's own functions (`model/fix.py`, `coach/rules_fix.py`), so they equal what the finder computes for that fix at that size; `model/tests/test_whatif.py` checks it.
 
 Refusals come back as `{"detail": {"refused": true, "kind", "why"}}`: 403 for a blind or trial session, 404 for hits that aren't in the table, 422 for a fix with no room or a size outside the player's own range (nothing is extrapolated).
