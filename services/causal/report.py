@@ -124,7 +124,8 @@ def session_text(r: dict[str, Any]) -> list[str]:
                       "least squares", "note"], rows)
         ov = s["over_identification"]
         if ov["dof"] > 0:
-            out.append(f"   Do the instruments agree? J = {num(ov['J'])} on {ov['dof']} d.o.f., p = {num(ov['p'], '.3f')}"
+            out.append(f"   Do the instruments agree? J = {num(ov['J'])} on {ov['dof']} d.o.f., "
+                       f"p = {num(ov['p'], '.3f')}"
                        f" under hit noise alone; intervals widened {num(ov['widen'], '.2f')} times and read on "
                        f"{ov['dof']} d.o.f.")
         else:

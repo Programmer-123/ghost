@@ -93,8 +93,8 @@ def rules_shifts(table: HitTable, rows: list[dict[str, Any]], hits: Hits, featur
                 for si, scale in enumerate(SCALES):
                     wall = fly_to_front_wall(p0, speed, elev + scale * float(k_elev @ d),
                                              az + side * scale * float(k_aim @ d), step_s)
-                    moved[bi, si] = (wall[1] - base[1],
-                                     table.geometry.forehand_x(float(wall[0])) - table.geometry.forehand_x(float(base[0])))
+                    fx = table.geometry.forehand_x
+                    moved[bi, si] = (wall[1] - base[1], fx(float(wall[0])) - fx(float(base[0])))
         except FixError:
             continue  # this ball, or a changed one, never reached the front wall: it is left out
         used += 1

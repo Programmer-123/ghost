@@ -29,9 +29,9 @@ from causal.plan import kind_of
 
 TRIAL_BLOCK = re.compile(r"T\d{2}", re.IGNORECASE)
 MIN_HITS = 30
-DATA_DAYS = ("2026-12-05", "2026-12-06")  # the pre-registered court test pools the two data days
-NO_SESSION = ("No court session exists yet: there is no hit table from a data day in this checkout, so no check "
-              "that needs real recordings can run. Nothing was computed.")
+DEFAULT_OUT = REPO_ROOT / "data" / "processed" / "frontier" / "causal"  # git-ignored; the only default place written
+NO_SESSION = ("No court session exists yet: there is no hit table of a data session (a folder named "
+              "YYYY-MM-DD-data...) in data/processed/sessions, so no check that needs real recordings can run.")
 
 
 def uncertainty_column(feature: str) -> str:
@@ -92,12 +92,22 @@ def synthetic_table(seed: int = 0) -> HitTable:
 
 
 def data_sessions(sessions_dir: Path | None = None) -> list[str]:
-    """The data days' sessions that have a hit table (names only; nothing is opened)."""
+    """Every data session (role "data" in its name) that has a hit table: names only, nothing is opened. Only
+    data/processed/sessions is listed; a trial session's name has the role "trial" and is never listed."""
     root = PROCESSED_SESSIONS if sessions_dir is None else Path(sessions_dir)
     if not root.is_dir():
         return []
-    return sorted(p.name for p in root.iterdir() if role_of(p.name) == "data" and p.name[:10] in DATA_DAYS
-                  and (p / "hits.parquet").is_file())
+    return sorted(p.name for p in root.iterdir() if role_of(p.name) == "data" and (p / "hits.parquet").is_file())
+
+
+def usable_counts(table: HitTable) -> tuple[int, int]:
+    """(usable drives, rows in the hit table): usable = clean drives with every feature and outcome, the rows
+    model.data.dataset keeps. Never raises: a table with none usable gives (0, rows)."""
+    try:
+        ds = dataset(table, min_rows=0)
+    except ModelDataError:
+        return 0, len(table.rows)
+    return len(ds.rows), len(table.rows)
 
 
 def read_plan(path: Path) -> dict[str, str]:
@@ -149,5 +159,5 @@ def write_json(path: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
-__all__ = ["DATA_DAYS", "MIN_HITS", "NO_SESSION", "data_sessions", "from_table", "load_session", "plain",
-           "read_plan", "synthetic_table", "uncertainty_column", "write_json"]
+__all__ = ["DEFAULT_OUT", "MIN_HITS", "NO_SESSION", "data_sessions", "from_table", "load_session", "plain",
+           "read_plan", "synthetic_table", "uncertainty_column", "usable_counts", "write_json"]

@@ -145,6 +145,29 @@ def truth(w: World) -> Truth:
                  outcome_shift=shifts @ B.T, measured_within_sd=meas, block_mean_sd=block_mean)
 
 
+def block_times(w: World) -> np.ndarray:
+    """Each block's mean place in the session, on the same -0.5 to 0.5 scale simulate() uses for the drift."""
+    n = len(w.blocks) * w.per_block
+    when = np.linspace(-0.5, 0.5, n)
+    return when.reshape(len(w.blocks), w.per_block).mean(axis=1)
+
+
+def iv_plim(w: World, outcome: str, targets: tuple[str, ...]) -> np.ndarray:
+    """What the block-indicator instrument estimate tends to with many hits in this world: least squares of the
+    expected block means of the outcome on those of the targeted features, with an intercept and a time trend
+    (as analysis.instruments controls). It differs from the causal slopes when a spill-over moves a feature
+    that is left out of `targets` and that feature moves the ball: the exclusion restriction is then broken."""
+    tr = truth(w)
+    k = OUTCOMES.index(outcome)
+    cols = [FEATURES.index(f) for f in targets]
+    t = block_times(w)
+    y = tr.outcome_shift[:, k] + w.drift.get(outcome, 0.0) * t
+    sd = np.array([BASE[f][1] for f in targets])
+    A = np.column_stack([np.ones(len(t)), t, tr.feature_shift[:, cols] + w.feature_drift * np.outer(t, sd)])
+    coef, *_ = np.linalg.lstsq(A, y, rcond=None)
+    return coef[2:]
+
+
 def simulate(w: World, seed: int, session: str = "mock-causal") -> tuple[Hits, Truth]:
     """One MOCK session in this world. The same world and seed give the same hits."""
     rng = np.random.default_rng(seed)
@@ -176,5 +199,5 @@ def simulate(w: World, seed: int, session: str = "mock-causal") -> tuple[Hits, T
     return hits, tr
 
 
-__all__ = ["HIT_NOISE", "LABEL", "SLOPES", "SPILL", "Truth", "World", "Y0", "clean_world", "planned_shifts",
-           "simulate", "truth", "world"]
+__all__ = ["HIT_NOISE", "LABEL", "SLOPES", "SPILL", "Truth", "World", "Y0", "block_times", "clean_world", "iv_plim",
+           "planned_shifts", "simulate", "truth", "world"]

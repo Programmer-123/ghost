@@ -1,4 +1,4 @@
-"""Instrumental-variable estimators written out in numpy: two-stage least squares, LIML and a jackknife IV. Owner: aryan.
+"""Instrumental-variable estimators in numpy: two-stage least squares, LIML and a jackknife IV. Owner: aryan.
 
 The setting.  y = X b + W g + u.  X (n, m) holds the features an instruction was aimed at. They are "endogenous":
 a mishit can move X and u together, so least squares of y on X is biased. Z (n, q) holds the instruments (one

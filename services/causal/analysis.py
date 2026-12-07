@@ -230,12 +230,19 @@ def instruments(hits: Hits, outcome: str, stage: list[dict[str, Any]] | None = N
             half = q * widen * fit.se[j]
             row[name] = {"estimate": _f(fit.coef[j]), "se_hit_noise": _f(fit.se[j]), "low": _f(fit.coef[j] - half),
                          "high": _f(fit.coef[j] + half)}
-        gap = abs(fits["2sls"].coef[j] - fits["liml"].coef[j])
-        row["estimators_disagree"] = bool(gap > q * widen * fits["liml"].se[j]
-                                          or abs(fits["jive"].coef[j] - fits["liml"].coef[j]) > q * widen * fits["liml"].se[j])
+        tol = q * widen * fits["liml"].se[j]
+        row["estimators_disagree"] = bool(abs(fits["2sls"].coef[j] - fits["liml"].coef[j]) > tol
+                                          or abs(fits["jive"].coef[j] - fits["liml"].coef[j]) > tol)
         row["blocks"] = [hits.names[b] for b in strong if by_name[hits.names[b]]["target"] == f]
         out["features"][f] = row
     return out
+
+
+def effect_p(shift: float, se: float) -> float:
+    """Two-sided p that a block's shift is zero under reading A (the gap between the normal blocks is drift):
+    hit noise only, normal approximation. It ignores block noise; reading B's p (stats.block_noise_reading)
+    does not, and is the one validate's C5 holds to the nominal rate."""
+    return float(2.0 * st.norm.sf(abs(shift / se))) if se > 0 else float("nan")
 
 
 def _interval_sign(low: float | None, high: float | None) -> int:
@@ -260,6 +267,8 @@ def calibration_rows(hits: Hits, table: dict[str, Any], outcome: str, blocks: tu
                "observed_low": _f(table["low"][b, j]), "observed_high": _f(table["high"][b, j]),
                "observed_low_block_noise": _f(nr.shift[b, j] - nr.half_width[b, j]),
                "observed_high_block_noise": _f(nr.shift[b, j] + nr.half_width[b, j]),
+               "observed_p_drift_reading": _f(effect_p(table["shift"][b, j], table["se"][b, j])),
+               "observed_p_block_noise_reading": _f(nr.p[b, j]),
                "same_sign": bool(np.sign(predicted[i]) == np.sign(table["shift"][b, j]))}
         if low_balls is not None and high_balls is not None:
             row.update(predicted_low_with_ball_noise=_f(low_balls[i]), predicted_high_with_ball_noise=_f(high_balls[i]))
@@ -447,5 +456,6 @@ def _combine(verdicts: list[str]) -> str:
     return "supported" if has_s else ("contradicted" if has_c else "not testable")
 
 
-__all__ = ["ALSO_Z", "DEALS", "DRAWS", "MIN_F", "MIN_SHIFT_SD", "NOT_MOVED", "PLANNED_INSTANCES", "analyse", "block_table", "calibration_rows", "drift_table", "first_stage", "fix_verdicts",
-           "gate", "instruments", "pool", "slopes"]
+__all__ = ["ALSO_Z", "DEALS", "DRAWS", "MIN_F", "MIN_SHIFT_SD", "NOT_MOVED", "PLANNED_INSTANCES", "analyse",
+           "block_table", "calibration_rows", "drift_table", "effect_p", "first_stage", "fix_verdicts", "gate",
+           "instruments", "pool", "slopes"]
