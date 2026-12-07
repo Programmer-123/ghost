@@ -477,7 +477,14 @@ def planted_settings() -> list[Check]:
     w = sim.World()
     tr = sim.truth(w)
     details = {"world": asdict(w), "mishit_y_m": tr.mishit_y, "causal_slope": tr.slopes[CONF_Y][CONF_X]}
-    return [Check("S0", f"default MOCK world (ASSUMED): within bias; mishit push on {CONF_X} (sd)",
+    plan = PLAN
+    settings = [Check("S1", "report settings: instrument gate (spreads; first-stage F); 'also moved' |z|",
+                      f"{an.MIN_SHIFT_SD:g}; {an.MIN_F:g}; {an.ALSO_Z:g}", "", "REPORT"),
+                Check("S1b", "  re-deals per refitted permutation p: validate; report", f"{plan.deals}; {an.DEALS}",
+                      "", "REPORT"),
+                Check("S1c", "  court test: blocks planned; scored blocks for a verdict; hits per block",
+                      f"{an.PLANNED_INSTANCES}; {MIN_REAL_INSTANCES}; {MIN_REAL_BLOCK_HITS}", "", "REPORT")]
+    return settings + [Check("S0", f"default MOCK world (ASSUMED): within bias; mishit push on {CONF_X} (sd)",
                   f"+{w.planted_bias:.0%}; {w.mishit_x:g}", "", "REPORT", details),
             Check("S0b", "  feature noise; spill-over on a second feature (both in spreads); hits per block",
                   f"{w.noise_sd:g}; {w.spill:g}; {w.per_block}", "", "REPORT"),
