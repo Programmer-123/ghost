@@ -6,6 +6,7 @@
 // draws what the service sent. The marks are exported so the panel's key draws them exactly as the wall does.
 
 import type { ReactNode } from "react";
+import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import type { WhatIfMark } from "./what-if";
@@ -102,12 +103,12 @@ export function WhatIfLabels({ mark, sx, at, lane, mid }: { mark: WhatIfMark } &
   return (
     <>
       <span className={base} style={at(mx, where.measuredY)}>
-        <WallTag colour={YOU_COLOUR}>
+        <WallTag tone="you">
           MEAN OF {mark.measured.hits} · {mark.measured.label}
         </WallTag>
       </span>
       <span className={base} style={at(px, where.predictedY)}>
-        <WallTag colour={GHOST_COLOUR}>WHAT IF · PREDICTED</WallTag>
+        <WallTag tone="ghost">WHAT IF · PREDICTED</WallTag>
       </span>
     </>
   );
@@ -115,11 +116,11 @@ export function WhatIfLabels({ mark, sx, at, lane, mid }: { mark: WhatIfMark } &
 
 /** A mark's label on the wall: a bracketed read-out in the mark's own colour, on the wall's black so a hairline
  *  passing behind it never runs through the words. */
-export function WallTag({ colour, children }: { colour: string; children: ReactNode }) {
+export function WallTag({ tone, children }: { tone: "you" | "ghost"; children: ReactNode }) {
   return (
-    <span className="ghost-tag bg-(--media) px-1" style={{ color: colour }}>
+    <Tag tone={tone} className="bg-(--media) px-1">
       {children}
-    </span>
+    </Tag>
   );
 }
 

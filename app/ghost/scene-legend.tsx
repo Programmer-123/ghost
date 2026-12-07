@@ -4,7 +4,7 @@
 // instead of showing two overlapping lines.
 
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+import { HonestyTag, Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
 import { OUTCOME_WORDS, type BallPath, type GhostAim } from "./compare";
@@ -39,16 +39,14 @@ export function SceneLegend({
       {ghost && (
         <Key colour={GHOST_COLOUR} name="Ghost" detail={ghost.label}>
           {ghost.mock && (
-            <Badge variant="outline" className="text-amber-300">
-              MOCK
-            </Badge>
+            <HonestyTag label="MOCK" />
           )}
         </Key>
       )}
       {ghost?.aim && (
         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pl-[26px] text-xs text-muted-foreground">
           <span>aiming {ghost.aim.intent}</span>
-          {ghost.aim.label && <Badge variant="outline">{ghost.aim.label}</Badge>}
+          {ghost.aim.label && <Tag tone="plain">{ghost.aim.label}</Tag>}
         </p>
       )}
       {reference && (
@@ -58,9 +56,7 @@ export function SceneLegend({
           detail={reference.playerId ? `${reference.playerId} at your size` : "at your size"}
         >
           {reference.mock && (
-            <Badge variant="outline" className="text-amber-300">
-              MOCK
-            </Badge>
+            <HonestyTag label="MOCK" />
           )}
         </Key>
       )}

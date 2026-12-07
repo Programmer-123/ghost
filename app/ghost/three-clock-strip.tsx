@@ -10,10 +10,11 @@
 // running through all three, a crosshair readout on hover and arrow keys, and a table with the same numbers.
 
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { HonestyTag, Segment, Segments, Summary as DisclosureSummary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "./colours";
 import { look } from "./look";
-import { HonestyTag, summaryClass, useWidth } from "./on-court-tag";
+import { useWidth } from "./use-width";
 import { nearestIndex, splitAtGaps, type ThreeClocks } from "./wall-clocks";
 import { MarkIcon } from "./what-if-marks";
 
@@ -108,25 +109,19 @@ export function ThreeClockStrip({ data, notice = null }: { data: ThreeClocks; no
         <HonestyTag label={label} />
         {/* Which hit, as the strip now sits under the wall rather than beside the picker (not for the page's own example with no hit). */}
         {data.hit_id !== "MOCK" && <span className="font-mono text-[11.5px] text-muted-foreground">{data.hit_id}</span>}
-        <div role="group" aria-label="Time window" className="ml-auto flex">
-          {(Object.keys(ZOOMS) as Zoom[]).map((z, i) => (
-            <button
+        {/* A value, not a word: the cells keep their case ("ms"). */}
+        <Segments aria-label="Time window" className="ml-auto">
+          {(Object.keys(ZOOMS) as Zoom[]).map((z) => (
+            <Segment
               key={z}
-              type="button"
-              aria-pressed={zoom === z}
+              pressed={zoom === z}
               onClick={() => setZoom(z)}
-              className={cn(
-                "min-h-11 min-w-[5.75rem] border px-3.5 font-mono text-[12px] tabular-nums transition-colors",
-                i > 0 && "-ml-px",
-                zoom === z
-                  ? "relative z-[1] border-foreground bg-[rgb(237_239_245/0.06)] text-foreground"
-                  : "border-(--line-strong) text-muted-foreground hover:text-foreground",
-              )}
+              className="min-w-[5.75rem] px-3.5 text-[12px] tracking-normal tabular-nums normal-case"
             >
               {z === "wide" ? `±${whole.format(data.window_s[1] * 1000)} ms` : `±${ZOOMS.close} ms`}
-            </button>
+            </Segment>
           ))}
-        </div>
+        </Segments>
       </div>
 
       {notice}
@@ -666,7 +661,7 @@ function NumbersTable({
   rows.sort((a, b) => a.ms - b.ms);
   return (
     <details className="-mt-2 text-sm">
-      <summary className={summaryClass}>Show the numbers (±{CLOSE_MS} ms)</summary>
+      <DisclosureSummary>Show the numbers (±{CLOSE_MS} ms)</DisclosureSummary>
       <div className="max-h-80 overflow-auto border">
         <table className="w-full border-separate border-spacing-0 text-left font-mono text-[12px] tabular-nums [&_tbody>tr:first-child>*]:border-t-0">
           <caption className="sr-only">Every frame, watch sample and sound mark within {CLOSE_MS} ms of the racket sound, on one time axis</caption>
