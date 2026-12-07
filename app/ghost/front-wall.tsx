@@ -20,7 +20,7 @@ import { look } from "./look";
 import { useWidth } from "./use-width";
 import type { CoachPrediction, WallCourt, WallHit } from "./wall-clocks";
 import type { WhatIfMark } from "./what-if";
-import { DiamondMark, MarkIcon, MeanMark, RangeBox, WallTag, WhatIfLabels, WhatIfMarks } from "./what-if-marks";
+import { DiamondMark, MarkIcon, MeanMark, playerTagTone, RangeBox, WallTag, WhatIfLabels, WhatIfMarks } from "./what-if-marks";
 
 const SCALE = 100; // cm per metre, for the halo rule below
 const DOT_R = 6; // 6 cm on the wall: an uncertainty bigger than this shows as a halo around the point
@@ -303,7 +303,7 @@ export function FrontWall({ court, hand, target, hits, selected, prediction, ove
               )}
               style={{ ...at(sx(chosen.wall_x_m), pickLane ?? pickY + 7), color: YOU_COLOUR }}
             >
-              <WallTag tone="you">
+              <WallTag tone={playerTagTone(chosen.label ?? "MEASURED")}>
                 {chosen.label ?? "MEASURED"}
                 {chosen.src_wall_point === "hand" ? " · HAND-CLICKED" : ""}
               </WallTag>
@@ -408,7 +408,7 @@ export function FrontWallKey({
             </MarkIcon>
           }
         >
-          Target from session.yaml ({targetLabel})
+          The session&apos;s target ({targetLabel})
         </KeyItem>
       )}
       {prediction && (
@@ -516,7 +516,7 @@ export function FrontWallTable({
                 <td className={cn(TD, "text-muted-foreground")}>—</td>
                 <td className={cn(TD, "text-muted-foreground")}>—</td>
                 <td className={cn(TD, "whitespace-nowrap")}>
-                  <HonestyTag label={target.label} /> <span className="text-muted-foreground">session.yaml</span>
+                  <HonestyTag label={target.label} /> <span className="text-muted-foreground">the session&apos;s target</span>
                 </td>
               </tr>
             )}

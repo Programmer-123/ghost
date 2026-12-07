@@ -15,6 +15,7 @@ import { HonestyTag, MockNote, SelectField } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSharedPrediction } from "./coach-prediction";
+import { DevCommand, ForDevelopers } from "./for-developers";
 import { describeWall, FrontWall, FrontWallKey, FrontWallTable, showsHalo } from "./front-wall";
 import { look } from "./look";
 import { ThreeClockStrip } from "./three-clock-strip";
@@ -129,7 +130,7 @@ export function OnCourtPanel() {
       {wall?.mock && (
         <MockNote>
           These hits are made up (the MOCK table the coach is built on), so every wall point here is MOCK. A real session replaces
-          them as soon as measure.build writes its hit table.
+          them as soon as the measuring step writes its hit table.
         </MockNote>
       )}
 
@@ -158,22 +159,25 @@ export function OnCourtPanel() {
               ))}
             </SelectField>
           </label>
-          <p className="min-w-0 flex-1 basis-56 pb-3 text-[12.5px] leading-snug text-pretty text-muted-foreground">
+          <div className="min-w-0 flex-1 basis-56 pb-3 text-[12.5px] leading-snug text-pretty text-muted-foreground">
             {offline ? (
               <>
-                The measuring service is not running. Start it from services/:{" "}
-                <code className="font-mono text-foreground [overflow-wrap:anywhere]">python -m uvicorn pipeline.server:app --port 8000</code>
+                <p>The measuring service isn&apos;t running.</p>
+                <ForDevelopers className="mt-1">
+                  <p>Start it from services/:</p>
+                  <DevCommand>python -m uvicorn pipeline.server:app --port 8000</DevCommand>
+                </ForDevelopers>
               </>
             ) : wallLoad?.kind === "none" ? (
-              <>The hit table couldn&apos;t be read: {wallLoad.reason}.</>
+              <p>The hit table couldn&apos;t be read: {wallLoad.reason}.</p>
             ) : wall ? (
-              <span className="font-mono text-[12px] tabular-nums">
+              <p className="font-mono text-[12px] tabular-nums">
                 <span className="text-foreground">{wall.measured}</span> of <span className="text-foreground">{wall.hits.length}</span> hits have a
                 wall point
                 {wall.hand_clicked > 0 ? ` (${wall.hand_clicked} hand-clicked)` : ""}.
-              </span>
+              </p>
             ) : null}
-          </p>
+          </div>
           <Button type="button" variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>
             <RefreshCw data-icon="inline-start" aria-hidden /> Check again
           </Button>

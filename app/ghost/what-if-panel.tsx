@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { words } from "./agent-events";
 import { useSharedFixChoice } from "./coach-prediction";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
+import { DevCommand, ForDevelopers } from "./for-developers";
 import { fmtM } from "./front-wall";
 import { look } from "./look";
 import type { Async } from "./use-async";
@@ -202,10 +203,13 @@ export function WhatIfPanel({
       {optionsLoad === null ? (
         <Note>{optionsStatus === "error" ? "The page couldn't ask the service." : "Asking which fixes can be explored…"}</Note>
       ) : optionsLoad.kind === "offline" ? (
-        <Note title="The service isn't running">
-          The slider needs the measuring service. Start it from services/:{" "}
-          <code className="font-mono text-foreground [overflow-wrap:anywhere]">python -m uvicorn pipeline.server:app --port 8000</code>
-        </Note>
+        <div className="flex flex-col gap-1">
+          <Note title="The measuring service isn't running">The slider needs it to predict where the ball would strike.</Note>
+          <ForDevelopers>
+            <p>Start it from services/:</p>
+            <DevCommand>python -m uvicorn pipeline.server:app --port 8000</DevCommand>
+          </ForDevelopers>
+        </div>
       ) : optionsLoad.kind === "none" ? (
         <Note title="Nothing to explore">{sentence(optionsLoad.reason)}</Note>
       ) : optionsLoad.kind === "refused" ? (

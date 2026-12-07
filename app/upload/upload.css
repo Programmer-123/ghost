@@ -60,11 +60,7 @@
 .upload-extra .upload-formats { letter-spacing: .12em; }
 .upload-extra-prompt { font-size: 14.5px; font-weight: 300; line-height: 1.45; text-wrap: pretty; }
 .upload-extra-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 300; }
-.upload-advanced summary { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--muted-foreground); transition: color .15s ease; }
-.upload-advanced summary::-webkit-details-marker { display: none; }
-.upload-advanced summary::before { content: ""; width: 0; height: 0; border-block: 4px solid transparent; border-left: 5px solid currentColor; transition: transform .15s ease; }
-.upload-advanced[open] summary::before { transform: rotate(90deg); }
-.upload-advanced summary:hover { color: var(--foreground); }
+/* The Advanced disclosure opens with the shared Summary (components/ghost/blocks.tsx: "+" closed, "−" open). */
 .upload-advanced-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 6px 15px; border-left: 1px solid var(--line); }
 .upload-field-label { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
 .upload-page .upload-offset { max-width: 10rem; min-height: 44px; }
@@ -77,14 +73,8 @@
 .upload-setting { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: 12px 24px; padding: 16px 0; border-top: 1px solid var(--line); }
 .upload-setting-label { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
 .upload-setting .upload-hint { grid-column: 1 / -1; }
-.upload-segments { display: flex; justify-self: start; max-width: 100%; }
-.upload-segments label { position: relative; display: flex; }
-.upload-segments label + label { margin-left: -1px; }
-.upload-segments span { display: flex; align-items: center; justify-content: center; min-height: 44px; min-width: 58px; padding: 0 16px; border: 1px solid var(--line-strong); font: 400 11px/1.2 var(--ghost-mono), monospace; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; color: var(--muted-foreground); cursor: pointer; user-select: none; transition: color .15s ease, border-color .15s ease; }
-.upload-segments input:enabled + span:hover { color: var(--foreground); }
-.upload-segments input:checked + span { position: relative; z-index: 1; border-color: var(--foreground); color: var(--foreground); }
-.upload-segments input:focus-visible + span { z-index: 2; outline: 1px solid var(--ring); outline-offset: 3px; }
-.upload-segments input:disabled + span { cursor: not-allowed; opacity: .38; }
+/* The choices are the shared segmented control (.ghost-segments, native radios); here it keeps to its own width. */
+.upload-setting .ghost-segments { justify-self: start; }
 
 /* ---- The one action ---- */
 .upload-actions { display: flex; flex-direction: column; gap: 20px; }
@@ -148,9 +138,9 @@
   .upload-extra-zone { flex-wrap: wrap; }
   .upload-extra-zone [data-slot=button] { width: 100%; }
   .upload-setting { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .upload-segments { justify-self: stretch; }
-  .upload-segments label { flex: 1; }
-  .upload-segments span { flex: 1; min-width: 0; padding: 0 8px; }
+  .upload-setting .ghost-segments { justify-self: stretch; }
+  .upload-setting .ghost-segments > label { flex: 1; }
+  .upload-setting .ghost-segment { flex: 1; min-width: 0; padding: 0 8px; }
   .upload-page .upload-submit { width: 100%; }
   .upload-progress-head { align-items: flex-start; flex-direction: column; }
   .upload-elapsed { font-size: 34px; }

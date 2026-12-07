@@ -11,6 +11,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "
 const destinations = [
   { label: "Home", href: "/" },
   { label: "Demo", href: "/demo" },
+  // The full session: the demo, then the coach agent, the front wall and Watch both.
+  { label: "Session", href: "/ghost" },
   { label: "Evidence", href: "/ghost/evidence" },
   { label: "Try your swing", href: "/upload" },
 ] as const;
@@ -22,10 +24,9 @@ export function SiteShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Pages under /ghost (e.g. /ghost/evidence) share the frame too.
   if (!productRoutes.has(path) && !path.startsWith("/ghost/")) return children;
-  const active = path === "/ghost" ? "/demo" : path;
   const links = (numbered: boolean) =>
     destinations.map(({ label, href }, i) => (
-      <Link key={href} href={href} aria-current={active === href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+      <Link key={href} href={href} aria-current={path === href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
         {numbered && <span aria-hidden>{String(i + 1).padStart(2, "0")}</span>}
         {label}
       </Link>

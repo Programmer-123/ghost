@@ -73,6 +73,7 @@ const STEPS = [
   {
     id: "swing",
     title: "Pick a swing",
+    short: "Swing",
     heading: "Pick a swing",
     intro: "One swing, filmed in slow motion and turned into a 3D skeleton.",
     next: null,
@@ -80,6 +81,7 @@ const STEPS = [
   {
     id: "coach",
     title: "Coach's call",
+    short: "Call",
     heading: "The coach's call",
     intro: "Code measured the swing. The coach names the one fix that matters most.",
     next: "Show the ghost",
@@ -87,6 +89,7 @@ const STEPS = [
   {
     id: "ghost",
     title: "The ghost",
+    short: "Ghost",
     heading: "Your ghost makes the fix",
     intro: "Orange is the swing you played. Cyan is the same swing with one fix applied by physics.",
     next: "Show the court",
@@ -94,6 +97,7 @@ const STEPS = [
   {
     id: "court",
     title: "On court",
+    short: "Court",
     heading: "Where the ball goes",
     intro: "Ball paths are PREDICTED from the estimated racket speed. There is no real ball.",
     next: "Try another swing",
@@ -552,13 +556,21 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
             }
           >
             {onCourt && (
+              // On the view's black (like the wall's tags), so a court line never runs through the words. The size
+              // stays on one line; where physics placed the player is said from xl up, where there's room.
               <p
                 data-tag-avoid
-                className={cn(look.label, "pointer-events-none absolute top-5 right-5 hidden max-w-[38%] text-right text-balance text-muted-foreground md:block")}
+                className={cn(
+                  look.label,
+                  "pointer-events-none absolute top-5 right-5 hidden max-w-[38%] bg-(--media) px-1.5 py-0.5 text-right text-balance text-muted-foreground md:block",
+                )}
               >
-                {coordinates.system === "court"
-                  ? "Court 6.40 × 9.75 m · player where physics placed them"
-                  : "Court 6.40 × 9.75 m · player placed with the hitting hand over the ball's assumed start (display only)"}
+                Court <span className="whitespace-nowrap">6.40 × 9.75 m</span>
+                {coordinates.system === "court" ? (
+                  <span className="hidden xl:inline"> · player where physics placed them</span>
+                ) : (
+                  " · player placed with the hitting hand over the ball's assumed start (display only)"
+                )}
               </p>
             )}
           </GhostStage>
@@ -695,7 +707,12 @@ function StepNav({ step, canAdvance, onGo }: { step: Step; canAdvance: boolean; 
                 )}
               >
                 <span className="tabular-nums opacity-60">{String(i + 1).padStart(2, "0")}</span>
-                <span>{s.title}</span>
+                {/* One short word on phones so the four steps sit on even rows; the full title from sm up (and
+                    always for screen readers). */}
+                <span aria-hidden className="sm:hidden">
+                  {s.short}
+                </span>
+                <span className="sr-only sm:not-sr-only">{s.title}</span>
               </button>
             </li>
           );
