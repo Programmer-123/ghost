@@ -5,8 +5,9 @@ Everything this file makes is MOCK. It exists so the checks have a truth to comp
 The swing is drawn from simple kinematics in the swing file's axes (hip-centred, y up, +z towards the
 front wall): a right-hander side-on to the front wall, the pelvis and shoulders unwinding, the hand
 travelling a smooth path from behind the body, through contact in front of the front foot, to a finish
-across the body, the elbow and knees placed by two-bone geometry. Three knobs move it, each sized by the
-spread the repo's own MOCK session uses (model/synthetic.py BASE), fixed before any check was run:
+across the body, the elbow and knees placed by two-bone geometry. Three knobs move it. Their sizes were
+CHOSEN BY HAND (ASSUMED), guided by the spread the repo's own MOCK session uses (model/synthetic.py BASE).
+Git does not show that they were fixed before the checks first ran, so no such claim is made:
 
     reach    the contact point 5 cm further forward, with the shoulders a little more open (3 degrees)
     height   the knees bent 5 cm deeper, the trunk leaning 2 degrees more
@@ -33,7 +34,7 @@ from measure.body import pose_plan
 from measure.hit_files import swing_record
 
 RATE_HZ = 240.0
-NOISE_M = 0.005
+NOISE_M = 0.005  # ASSUMED: the spec's planted pose noise, 5 mm a coordinate a frame
 TORSO_M = 0.47
 HEIGHT_M = 1.78
 RANK = 3

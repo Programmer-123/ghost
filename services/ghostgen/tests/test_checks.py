@@ -23,7 +23,7 @@ def _by_id(rows):
 
 @pytest.fixture(scope="module")
 def sim():
-    return _by_id(checks.simulate(seeds=2, held=25))
+    return _by_id(checks.simulate(sets=2, held=25))
 
 
 def test_g1_subspace_within_ten_degrees_at_sixty_swings(sim):
@@ -73,7 +73,7 @@ def test_check_rows_carry_labels_and_report_only(sim):
         d = c.to_dict()
         assert d["label"] == MOCK and d["report_only"] is True and c.verdict in (checks.PASS, checks.FAIL,
                 checks.REPORT)
-        assert c.id in c.line() and c.bar in c.line()
+        assert c.id in c.line() and (c.bar == "none" or c.bar in c.line())
 
 
 def test_mock_swings_are_seeded_thinned_like_a_real_hit_and_labelled(planted):

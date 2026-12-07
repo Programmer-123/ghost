@@ -15,7 +15,9 @@ swing down.
     rigid shift     for the edit task: a base swing with the hitting arm moved by one fixed vector
 
 loo() leaves one swing out at a time within one player. across() scores swings with a model trained on
-other swings (other players). Each held-out swing's own likelihood never votes on its fold's rank.
+other swings (other players). A held-out swing never takes part in choosing its model's rank: the swings are
+split into five outer folds, the rank for a fold is chosen on the other four only (factor.outer_ranks), and
+each held-out swing's model is then fitted on every swing but itself.
 """
 
 from __future__ import annotations
@@ -115,15 +117,16 @@ def loo(items: list[Item], basis: Basis, hand: str = "R", height_m: float | None
     n = len(items)
     x = np.stack([it.w for it in items])
     feats = np.stack([it.feats for it in items])
-    scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))
-    choice = fa.select_rank(x, max_rank=max_rank, seed=seed)
+    scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))  # a unit only: the same for every method
+    outer = fa.folds_for(n, fa.FOLDS, seed)
+    ranks = fa.outer_ranks(x, outer, seed=seed, max_rank=max_rank)  # chosen without the held-out swing
     keys = ["model", "knn", "mean", "model_at", "knn_at", "mean_at", "d2", "contour", "rank", "outside", "converged"]
     keys += ["current", "current_at", "model_same", "model_same_at"] if current else []
     keys += ["edit", "shift", "base", "edit_ok"] if edits else []
     out = {k: np.full(n, np.nan) for k in keys}
     for i, it in enumerate(items):
         tr = np.delete(np.arange(n), i)
-        rank = choice.without(i)
+        rank = ranks[int(outer[i])]
         model = fa.fit(x[tr], rank)
         torso = float(np.median([items[j].torso_m for j in tr]))
         rig = ft.canonical(basis, torso, hand, height_m)

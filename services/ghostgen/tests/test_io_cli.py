@@ -77,7 +77,7 @@ def test_fit_then_make_then_court_commands(sessions, tmp_path, capsys):
     code = validate.main(["--court", "--train", "mock-sat", "--test", "mock-sun", "--sessions-dir", str(sessions),
                           "--json", str(table)])
     out = capsys.readouterr().out
-    assert code == 0 and "C1   PASS" in out and "(MOCK)" in out
+    assert code == 0 and "C1   PASS" in out and "[MOCK]" in out
     rows = json.loads(table.read_text())
     assert rows["report_only"] is True and rows["checks"][0]["label"] == MOCK
     assert rows["checks"][0]["numbers"]["p"] < 0.05

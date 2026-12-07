@@ -54,11 +54,30 @@ def test_rank_is_chosen_by_held_out_likelihood(toy):
     _, _, _, draw = toy
     x = draw(60, 5)
     choice = fa.select_rank(x, seed=0)
-    assert choice.rank == 2 and choice.without(0) == 2
+    assert choice.rank == 2
     assert [r["rank"] for r in choice.table()][:2] == [1, 2]
     groups = np.repeat(np.arange(6), 10)
     fold = fa.folds_for(60, 5, 0, groups)
     assert all(len(set(fold[groups == g])) == 1 for g in range(6))
+
+
+def test_outer_ranks_never_let_a_held_out_swing_vote(toy, monkeypatch):
+    _, _, _, draw = toy
+    x = draw(40, 6)
+    outer = fa.folds_for(40, 5, 0)
+    seen: list[np.ndarray] = []
+    real = fa.select_rank
+
+    def spy(xs, **kw):
+        seen.append(np.asarray(xs))
+        return real(xs, **kw)
+
+    monkeypatch.setattr(fa, "select_rank", spy)
+    ranks = fa.outer_ranks(x, outer)
+    assert sorted(ranks) == [0, 1, 2, 3, 4] and all(1 <= r <= 8 for r in ranks.values())
+    for f, xs in zip(sorted(ranks), seen):
+        held = x[outer == f]
+        assert len(xs) == 40 - len(held) and not any(np.any(np.all(xs == h, axis=1)) for h in held)
 
 
 def test_contour_is_the_prediction_region_and_tends_to_chi_square():

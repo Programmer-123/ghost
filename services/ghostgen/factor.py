@@ -14,7 +14,8 @@ EM (Rubin and Thayer 1982), with M = I + B^T D^-1 B and beta = M^-1 B^T D^-1:
              psi_j = s_j^2 - (B sum_i E[z_i] (w_ij - mu_j))_j / n
 
 The rank is chosen by held-out likelihood: the swings are split into folds, each fold is scored by a model
-fitted on the others, and the rank with the highest total wins. Nothing here ever builds the full
+fitted on the others, and the rank with the highest total wins. When a swing is scored later (evaluate.py),
+its rank is chosen on the other swings only (outer_ranks). Nothing here ever builds the full
 (d x d) Sigma: every product goes through B and psi (the Woodbury identity).
 
 The latent place of a swing is z(w) = beta (w - mu). Under the model z(w) ~ N(0, G) with G = I - M^-1, so
@@ -169,10 +170,6 @@ class RankChoice:
         return [{"rank": int(r), "heldout_loglik_per_swing": float(tot[i])} for i, r in enumerate(self.ranks)
                 if np.isfinite(tot[i])]
 
-    def without(self, i: int | np.ndarray) -> int:
-        """The rank the other swings would have chosen: these swings' own held-out scores are left out of the vote."""
-        tot = np.delete(self.heldout, i, axis=0).sum(axis=0)
-        return int(self.ranks[int(np.nanargmax(np.where(np.isfinite(tot), tot, -np.inf)))])
 
 
 def folds_for(n: int, k: int = FOLDS, seed: int = 0, groups: np.ndarray | None = None) -> np.ndarray:
@@ -215,6 +212,20 @@ def select_rank(x: np.ndarray, max_rank: int = MAX_RANK, k: int = FOLDS, seed: i
     tot = held.sum(axis=0)
     rank = int(ranks[int(np.nanargmax(np.where(np.isfinite(tot), tot, -np.inf)))])
     return RankChoice(ranks, rank, held, fold)
+
+
+def outer_ranks(x: np.ndarray, outer: np.ndarray, groups: np.ndarray | None = None, seed: int = 0,
+                max_rank: int = MAX_RANK) -> dict[int, int]:
+    """The rank for each outer fold, chosen on the swings OUTSIDE that fold only (nested: a held-out swing never
+    votes on its own rank). With groups, the inner folds keep each group (a clip) whole."""
+    x = np.asarray(x, dtype=float)
+    outer = np.asarray(outer)
+    out: dict[int, int] = {}
+    for f in np.unique(outer):
+        train = outer != f
+        g = None if groups is None else np.asarray(groups)[train]
+        out[int(f)] = select_rank(x[train], max_rank=max_rank, seed=seed, groups=g).rank
+    return out
 
 
 def condition(model: Factor, a: np.ndarray, delta: np.ndarray, w0: np.ndarray | None = None) -> np.ndarray:
