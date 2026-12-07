@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -86,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
                          + (" (the first run's seeds)" if args.seed_set == 0 else " (fresh seeds)"),
             "real": "the pro clips are REFERENCE data; this package's numbers from them are PREDICTED",
             "court": "court sessions: the ghost model's rebuilds are PREDICTED (MOCK on a made-up session)"}[mode_name]
-    print(f"ghostgen.validate --{mode_name}: {head}; report only")
+    for text in textwrap.wrap(f"ghostgen.validate --{mode_name}: {head}; report only", width=checks.WIDTH,
+                              subsequent_indent="    "):
+        print(text)
     print("id   status  [label] what: value [bar]")
     try:
         rows = run(args)
@@ -98,7 +101,9 @@ def main(argv: list[str] | None = None) -> int:
             print(text)
     code = exit_code(rows, args.synthetic)
     seconds = time.perf_counter() - t0
-    print(f"{summary(rows)}; {seconds:.0f} s; exit {code}")
+    for text in textwrap.wrap(f"{summary(rows)}; {seconds:.0f} s; exit {code}", width=checks.WIDTH,
+                              subsequent_indent="    "):
+        print(text)
     if args.json is not None:
         name = f"validate_{mode_name}" + (f"_set{args.seed_set}" if args.synthetic else "") + ".json"
         try:

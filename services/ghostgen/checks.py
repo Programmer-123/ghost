@@ -36,6 +36,7 @@ REAL_LABEL = f"{PREDICTED} on {REFERENCE} pro clips"
 COUNT_LABEL = f"{REFERENCE} pro clips, counts"
 N_TRAIN = 60  # G1's "at 60 swings"
 MIN_COURT_TEST = 10  # the court test gives a verdict only with this many Sunday swings or more
+RANK_CAP_CHECK = 24  # P2r: how far past the rank cap the held-out likelihood is looked at (no scoring)
 WIDTH = 120
 CHANGES = ({"hand_vs_front_foot_m": 0.02}, {"elbow_deg": -3.0, "contact_height_m": 0.01}, {"hand_speed_mps": 0.15},
            {"stance_deg": 3.0, "hand_vs_front_foot_m": -0.015}, {"hand_z_m": 0.02, "hand_y_m": -0.01},
@@ -159,7 +160,7 @@ def _simulate(seeds: Seeds, sets: int, held: int, n_train: int, train_seed: int)
     pl = syn.planted(basis)
     g = grid(240.0, basis.tau_min, basis.tau_max)
     got: dict[str, list[Any]] = {k: [] for k in ("angles", "ranks", "model", "oracle", "mean", "noisy", "outside",
-                                                  "ratios", "rates")}
+                                                  "ratios", "rates", "knn", "model_at", "knn_at", "mean_at")}
     for k in range(sets):
         train, _ = syn.mock_swings(pl, n_train, seed=train_seed + k)
         preps = prepare_all(train, basis)
@@ -171,15 +172,27 @@ def _simulate(seeds: Seeds, sets: int, held: int, n_train: int, train_seed: int)
         tp = prepare_all(test, basis)
         rig = ft.canonical(basis, gm.torso_m, pl.hand, pl.height_m)
         orc = oracle(pl, tp[0].tau)
+        x_train = np.stack([p.w for p in preps])
+        f_train = gm.feats[:, : len(ft.BODY_FEATURES)]
         a, b, c, d = [], [], [], []
+        cm = 100 * pl.torso_m
         for p, zz in zip(tp, z):
             f = gmodel.swing_features(basis, p.w, p.torso_m, pl.hand, pl.height_m, ft.BODY_FEATURES)
             truth = evaluate.Item(p.id, p.w, g, body.rebuild(basis, pl.weights(zz), g), pl.torso_m, f)
             w = gmodel.rebuild(gm.factor, rig, f).w
-            a.append(evaluate.error(body.rebuild(basis, w, g), truth, 100 * pl.torso_m)[0])
-            b.append(evaluate.error(body.rebuild(basis, gmodel.rebuild(orc, rig, f).w, g), truth, 100 * pl.torso_m)[0])
-            c.append(evaluate.error(body.rebuild(basis, gm.factor.mu, g), truth, 100 * pl.torso_m)[0])
-            d.append(evaluate.error(body.rebuild(basis, w, p.tau), evaluate.item(p, f), 100 * pl.torso_m)[0])
+            e_model = evaluate.error(body.rebuild(basis, w, g), truth, cm)
+            a.append(e_model[0])
+            b.append(evaluate.error(body.rebuild(basis, gmodel.rebuild(orc, rig, f).w, g), truth, cm)[0])
+            e_mean = evaluate.error(body.rebuild(basis, gm.factor.mu, g), truth, cm)
+            c.append(e_mean[0])
+            ok = np.isfinite(f_train).all(axis=1)
+            nn = np.flatnonzero(ok)[evaluate.nearest(f_train[ok], f)]
+            e_knn = evaluate.error(body.rebuild(basis, x_train[nn].mean(axis=0), g), truth, cm)
+            got["knn"].append(e_knn[0])
+            got["model_at"].append(e_model[1])
+            got["knn_at"].append(e_knn[1])
+            got["mean_at"].append(e_mean[1])
+            d.append(evaluate.error(body.rebuild(basis, w, p.tau), evaluate.item(p, f), cm)[0])
         got["model"] += a
         got["oracle"] += b
         got["mean"] += c
@@ -201,7 +214,7 @@ def simulate(seeds: Seeds | None = None, sets: int = 8, held: int = 150, n_train
     shape = f"{sets} training sets of {n_train} MOCK swings"
     g2_ok = ratio <= 1.3
     return [
-        Check("G1", f"largest angle between the fitted and the planted rank-3 subspace, worst of {shape}",
+        Check("G1", f"largest angle between the fitted (at rank 3) and the planted rank-3 subspace, worst of {shape}",
               f"{max(angles):.2f} deg (mean {np.mean(angles):.2f})", "under 10 deg", _verdict(max(angles) < 10.0), MOCK,
               {"angles_deg": angles}, near_max(max(angles), 10.0)),
         Check("G1r", "rank chosen by held-out likelihood in each training set (planted rank 3)",
@@ -216,6 +229,14 @@ def simulate(seeds: Seeds | None = None, sets: int = 8, held: int = 150, n_train
               "200 swings."),
         Check("G2r", "the same ratio in the worst single training set, and the model's error against the noisy frames",
               f"{max(ratios):.3f}; {np.mean(r['noisy']):.3f} cm", "none", REPORT, MOCK, {}),
+        Check("G2b", "the spec's baselines on the same held-out swings, overall and 0.2 s before contact: the model, "
+              "the averaged ghost (8 nearest training swings by contact features) and the mean swing",
+              f"model {np.mean(r['model']):.3f} cm, averaged ghost {np.mean(r['knn']):.3f} cm, mean swing "
+              f"{np.mean(r['mean']):.3f} cm; at -0.2 s: model {np.nanmean(r['model_at']):.3f} cm, averaged ghost "
+              f"{np.nanmean(r['knn_at']):.3f} cm, mean swing {np.nanmean(r['mean_at']):.3f} cm", "none", REPORT,
+              MOCK, {"model_cm": float(np.mean(r["model"])), "knn_cm": float(np.mean(r["knn"])),
+                     "mean_swing_cm": float(np.mean(r["mean"])), "model_at_cm": float(np.nanmean(r["model_at"])),
+                     "knn_at_cm": float(np.nanmean(r["knn_at"])), "mean_at_cm": float(np.nanmean(r["mean_at"]))}),
         Check("G3", f"held-out own swings outside the 90% contour, pooled over {shape}",
               f"{100 * rate:.1f}% of {len(r['outside'])}", "between 5% and 15%", _verdict(0.05 <= rate <= 0.15), MOCK,
               {"rate": rate, "rate_by_set": rates}, near_range(rate, 0.05, 0.15),
@@ -483,6 +504,14 @@ def real(root: Path = io.PRO_DIR, clips: list[str] | None = None, min_unit: int 
                      f"{len(units)} with {sum(len(v) for v in units.values())} of {usable} usable swings"
                      + (": " + ", ".join(f"{u} {len(v)}" for u, v in units.items()) if units else ""),
                      "none", REPORT, COUNT_LABEL, {"units": {u: len(v) for u, v in units.items()}}))
+    if units:
+        sds = np.array([np.nanstd(np.stack([s.feats[: len(ft.BODY_FEATURES)] for s in v]), axis=0)
+                        for v in units.values()])
+        med = np.median(sds, axis=0)
+        out.append(Check("R3", "how widely each contact feature spreads within one player (median over players of "
+                         "its standard deviation), measured by the hit table's formulas on each swing's fitted curve",
+                         ", ".join(f"{n} {v:.3g}" for n, v in zip(ft.BODY_FEATURES, med)), "none", REPORT, L,
+                         {"median_sd": dict(zip(ft.BODY_FEATURES, med.tolist()))}))
     own_error = _real_within(out, units, usable, basis, seed)
     _real_across(out, data, usable, own_error, basis, seed)
     return out
@@ -525,7 +554,11 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
     out.append(Check("P1", f"{P1_WHAT} ({scored})",
                      f"model {_mean(r['model']):.2f} cm, averaged ghost {_mean(r['knn']):.2f} cm, mean swing "
                      f"{_mean(r['mean']):.2f} cm; Wilcoxon p(model below averaged ghost) = {p_knn:.2g}",
-                     P1_BAR, _verdict(ok1), L, nums, bool(ok1 and 0.045 <= p_knn < 0.05)))
+                     P1_BAR, _verdict(ok1), L, nums, bool(ok1 and 0.045 <= p_knn < 0.05),
+                     "" if ok1 else "Likely causes, read from P1d, P3r and R3 but not tested: the held-out likelihood "
+                     "keeps very few ways for the body to move together, and the solve meets five widely spread "
+                     "contact features exactly, so the rebuilt swing lands no nearer the real one than the mean "
+                     "swing does."))
     p_at, _ = evaluate.paired_less(r["model_at"], r["knn_at"])
     out.append(Check("P1a", "the same errors 0.2 s before contact, far from where the features pin the swing down",
                      f"model {_mean(r['model_at']):.2f} cm, averaged ghost {_mean(r['knn_at']):.2f} cm, mean swing "
@@ -550,7 +583,11 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
     out.append(Check("P1d", "ranks chosen inside each training fold (share of held-out swings at each rank), and "
                      "solves that met their target features",
                      ", ".join(f"rank {k}: {100 * np.mean(ranks == k):.0f}%" for k in sorted(set(ranks.tolist()))) +
-                     f"; {100 * _mean(r['converged']):.1f}%", "none", REPORT, L, {}))
+                     f"; {100 * _mean(r['converged']):.1f}% met the solver's own tolerance (10 x 0.005 deg, 0.05 mm, "
+                     f"0.002 m/s), {100 * float(np.mean(r['miss'] <= 1.0)):.1f}% within 0.5 deg, 0.5 cm and 0.05 m/s "
+                     "(the speed tolerance chosen by hand)", "none", REPORT, L,
+                     {"ranks": {int(k): int(np.sum(ranks == k)) for k in set(ranks.tolist())},
+                      "met_solver": _mean(r["converged"]), "met_loose": float(np.mean(r["miss"] <= 1.0))}))
     p_edit, n_edit = evaluate.paired_less(r["edit"], r["shift"])
     out.append(Check("E1", f"edit task ({n_edit} pairs): turn the player's previous swing into this one from its "
                      "contact features: the model's edit, a rigid shift of the hitting arm, and the base left alone",
@@ -563,7 +600,16 @@ def _real_within(out: list[Check], units: dict[str, list[prodata.ProSwing]], usa
     ok3 = 0.05 <= rate <= 0.20
     out.append(Check("P3", f"{P3_WHAT} ({scored}, pooled)",
                      f"{100 * rate:.1f}% (by player {100 * min(rates):.0f}% to {100 * max(rates):.0f}%)",
-                     P3_BAR, _verdict(ok3), L, {"rate": rate, "by_unit": rates}, near_range(rate, 0.05, 0.20)))
+                     P3_BAR, _verdict(ok3), L, {"rate": rate, "by_unit": rates}, near_range(rate, 0.05, 0.20),
+                     "" if ok3 else ("Cause, from P3r: held-out swings sit much nearer the middle than the training "
+                     "swings the contour is set on (with 768 weights and 15 to 50 swings the fitted directions take in "
+                     "noise a new swing does not share), so the contour is too wide for new swings."
+                     if rate < 0.05 else "Cause, from P3r: held-out swings sit further out than the model expects.")))
+    out.append(Check("P3r", "mean squared latent distance of the held-out swings, of the training swings under the "
+                     "same fold's model, and the mean contour", f"held out {_mean(r['d2']):.2f}; training "
+                     f"{_mean(r['d2_train']):.2f}; contour {_mean(r['contour']):.2f} (under the model a new swing's "
+                     "mean is about the rank)", "none", REPORT, L,
+                     {"d2_heldout": _mean(r["d2"]), "d2_train": _mean(r["d2_train"]), "contour": _mean(r["contour"])}))
     return own_error
 
 
@@ -615,7 +661,18 @@ def _real_across(out: list[Check], data: prodata.ProData, usable: int, own_error
                      f"other-player model {_mean(o_model_a):.2f} cm, other players' mean swing "
                      f"{_mean(o_mean_a):.2f} cm; Wilcoxon p(model below mean swing) = {p2:.2g}; held-out clips by "
                      f"rank chosen in fold: {rank_text}", P2_BAR, _verdict(ok2), L, nums,
-                     bool(ok2 and 0.045 <= p2 < 0.05)))
+                     bool(ok2 and 0.045 <= p2 < 0.05),
+                     "" if ok2 else "Likely cause, not tested: as for P1, and the rank stopped at the cap in "
+                     f"{sum(q >= fa.MAX_RANK for q in used_ranks)} of {len(used_ranks)} held-out clips (P2r)."))
+    if max(used_ranks) >= fa.MAX_RANK:
+        wide = fa.select_rank(x, max_rank=RANK_CAP_CHECK, seed=seed, groups=clip_of)
+        table = wide.table()
+        out.append(Check("P2r", f"the rank cap ({fa.MAX_RANK}) was reached, so held-out likelihood was tried up to "
+                         f"rank {RANK_CAP_CHECK} on all usable swings, clips kept whole (a look at the cap, added "
+                         "after P2 was first seen; no swing is scored with it)",
+                         f"peak at rank {wide.rank}; per swing: " + ", ".join(
+                             f"{t['rank']}: {t['heldout_loglik_per_swing']:.1f}" for t in table), "none", REPORT, L,
+                         {"rank": wide.rank, "table": table}))
     both = np.isfinite(own_a) & np.isfinite(o_model_a)
     if both.sum() < prodata.MIN_VERDICT_SWINGS:
         out.append(not_run("P2g", "the value of a personal model (other-player error minus own-player error)", "none",

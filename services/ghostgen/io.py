@@ -5,9 +5,9 @@ coach.own_swing.load_swing), the pro-swing skeletons (data/processed/pro_shape, 
 loaders), a fitted model, a swing file.
 
 Writing: only a path the caller named with --out or --json, or the default folder
-data/processed/frontier/ghostgen/ (git-ignored). guard() refuses anything under data/raw, anything under
-data/processed/trials or docs/showcase, and any file that already exists under data/processed outside this
-package's own folder. Nothing here opens data/processed/trials or an env file.
+data/processed/frontier/ghostgen/ (git-ignored). guard() refuses anything under data/raw, data/processed/trials,
+docs/showcase or the pro swings, and anything else under data/processed outside this package's own folder.
+Nothing here opens data/processed/trials or an env file.
 """
 
 from __future__ import annotations
@@ -32,20 +32,32 @@ class GhostIOError(ValueError):
     """A file this package needs is missing or unreadable, or a write would land where it must not."""
 
 
+def _under(p: Path, root: Path) -> bool:
+    return p == root or root in p.parents
+
+
 def guard(path: str | Path) -> Path:
-    """The path, if this package may write there. Raises GhostIOError with the reason otherwise."""
-    p = Path(path).expanduser()
-    p = (Path.cwd() / p if not p.is_absolute() else p).resolve()
-    for bad in FORBIDDEN:
-        if p == bad.resolve() or bad.resolve() in p.parents:
-            raise GhostIOError(f"ghostgen never writes under {bad.relative_to(REPO_ROOT)}: choose another --out path")
-    processed = (REPO_ROOT / "data" / "processed").resolve()
-    if p.exists() and processed in p.parents and OUT_DIR.resolve() not in p.parents:
-        raise GhostIOError(f"{p} already exists under data/processed and belongs to another part of Ghost: "
-                           f"choose another --out path (the default folder is {OUT_DIR.relative_to(REPO_ROOT)})")
-    if p.name.startswith(".env"):
+    """The path, if this package may write there. Raises GhostIOError with the reason otherwise.
+
+    Refused: anything under data/raw, data/processed/trials, docs/showcase or the pro swings, and anything else
+    under data/processed outside this package's own folder. Both the path as given and the path with links
+    followed are checked, so a link inside data/processed can't carry a write out of it."""
+    given = Path(path).expanduser()
+    given = Path(os.path.normpath(given if given.is_absolute() else Path.cwd() / given))
+    found = given.resolve()
+    processed = REPO_ROOT / "data" / "processed"
+    for p in (given, found):
+        for bad in FORBIDDEN + (PRO_DIR,):
+            if _under(p, bad) or _under(p, bad.resolve()):
+                raise GhostIOError(f"ghostgen never writes under {bad.relative_to(REPO_ROOT)}: choose another --out "
+                                   "path")
+        inside = _under(p, processed) or _under(p, processed.resolve())
+        if inside and not (_under(p, OUT_DIR) or _under(p, OUT_DIR.resolve())):
+            raise GhostIOError(f"{p} is under data/processed, which belongs to the rest of Ghost: ghostgen writes "
+                               f"there only inside {OUT_DIR.relative_to(REPO_ROOT)}. Choose another --out path")
+    if found.name.startswith(".env"):
         raise GhostIOError("ghostgen never writes an env file")
-    return p
+    return found
 
 
 def write_json(path: str | Path, obj: Any) -> Path:

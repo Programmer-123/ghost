@@ -13,6 +13,10 @@ def test_guard_keeps_writes_out_of_recordings_trials_and_the_showcase(tmp_path):
     for bad in ("data/raw/x.json", "data/processed/trials/x.json", "docs/showcase/results.json"):
         with pytest.raises(io.GhostIOError, match="never writes under"):
             io.guard(io.REPO_ROOT / bad)
+    for bad in ("data/processed/sessions/new-file.json", "data/processed/pro_shape/x.json",
+                "data/processed/frontier/other/x.json"):
+        with pytest.raises(io.GhostIOError, match="never writes under|belongs to the rest of Ghost"):
+            io.guard(io.REPO_ROOT / bad)
     with pytest.raises(io.GhostIOError, match="env file"):
         io.guard(tmp_path / ".env.local")
     with pytest.raises(io.GhostIOError, match="never reads an env file"):

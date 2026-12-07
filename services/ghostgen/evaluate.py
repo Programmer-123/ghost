@@ -120,7 +120,8 @@ def loo(items: list[Item], basis: Basis, hand: str = "R", height_m: float | None
     scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))  # a unit only: the same for every method
     outer = fa.folds_for(n, fa.FOLDS, seed)
     ranks = fa.outer_ranks(x, outer, seed=seed, max_rank=max_rank)  # chosen without the held-out swing
-    keys = ["model", "knn", "mean", "model_at", "knn_at", "mean_at", "d2", "contour", "rank", "outside", "converged"]
+    keys = ["model", "knn", "mean", "model_at", "knn_at", "mean_at", "d2", "contour", "rank", "outside", "converged",
+            "miss", "d2_train"]
     keys += ["current", "current_at", "model_same", "model_same_at"] if current else []
     keys += ["edit", "shift", "base", "edit_ok"] if edits else []
     out = {k: np.full(n, np.nan) for k in keys}
@@ -134,8 +135,9 @@ def loo(items: list[Item], basis: Basis, hand: str = "R", height_m: float | None
         try:
             sol = edit.solve(model, rig, NAMES, it.feats, model.mu)
             w_model, out["converged"][i] = sol.w, float(sol.converged)
+            out["miss"][i] = loose_miss(sol.targets - sol.values, NAMES)
         except (ft.FeatureError, edit.EditError):
-            w_model, out["converged"][i] = model.mu, 0.0
+            w_model, out["converged"][i], out["miss"][i] = model.mu, 0.0, np.inf
         nn = tr[nearest(feats[tr], it.feats)]
         m_pts = body.rebuild(basis, w_model, it.tau, phi)
         out["model"][i], out["model_at"][i] = error(m_pts, it, scale_cm)
@@ -143,6 +145,7 @@ def loo(items: list[Item], basis: Basis, hand: str = "R", height_m: float | None
         out["mean"][i], out["mean_at"][i] = error(body.rebuild(basis, model.mu, it.tau, phi), it, scale_cm)
         out["d2"][i], out["contour"][i], out["rank"][i] = model.distance2(it.w), fa.contour(rank, len(tr)), rank
         out["outside"][i] = float(out["d2"][i] > out["contour"][i])
+        out["d2_train"][i] = float(np.mean(model.distance2(x[tr]))) if rank > 0 else 0.0
         if current:
             pts = current_path([items[j] for j in nn], it, hand)
             if pts is not None:
@@ -194,6 +197,14 @@ def across(test: list[Item], model: fa.Factor, torso_m: float, basis: Basis, han
         out["model"][i], out["model_at"][i] = error(body.rebuild(basis, w, it.tau, phi), it, cm)
         out["mean"][i], out["mean_at"][i] = error(body.rebuild(basis, model.mu, it.tau, phi), it, cm)
     return out
+
+
+LOOSE_TOL = {"deg": 0.5, "m": 0.005, "m/s": 0.05}  # G5's 0.5 deg and 0.5 cm; 0.05 m/s chosen by hand (ASSUMED)
+
+
+def loose_miss(r: np.ndarray, names: tuple[str, ...]) -> float:
+    """The largest miss of a target, in units of LOOSE_TOL (1 = at the tolerance)."""
+    return float(max(abs(float(v)) / LOOSE_TOL[ft.UNIT[n]] for v, n in zip(r, names))) if len(names) else 0.0
 
 
 def paired_less(a: np.ndarray, b: np.ndarray) -> tuple[float, int]:
