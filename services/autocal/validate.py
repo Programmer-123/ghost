@@ -10,9 +10,11 @@ Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 1 when a check 
 little was compared (no session folder, no frames, no tape reference, fewer spots than the pre-registered
 minimum), because nothing was decided; else 0. --real never exits 0 after comparing nothing. 2: a bad path.
 
-The bars are the spec's (frontier-specs/12-autocal.md), read strictly: a view the solver calls "not found" counts
-as an infinite error in A1 to A3's medians, so refusing cannot help them. Seed set 0 is the pre-registered run;
---seed-set 1 and up draw fresh phone spots, looks and noise from the same registered world (autocal/synth.py).
+Every simulated frame is turned grey before it is solved, because the real path reads frames through
+measure/wall_point.py, which gives grey frames. The bars are the spec's (frontier-specs/12-autocal.md), read
+strictly: a view the solver calls "not found" counts as an infinite error in A1 to A3's medians, so refusing cannot
+help them. Seed set 0 is the pre-registered run; --seed-set 1 and up draw fresh phone spots, looks and noise from
+the same registered world (autocal/synth.py).
 """
 
 from __future__ import annotations
@@ -85,8 +87,11 @@ def _near_max(value: float, bar: float) -> bool:
 
 def run_view(tr: synth.Trial, use_sidecar: bool = True) -> dict[str, Any]:
     """Solve one simulated view and compare with its truth. MOCK."""
+    import cv2
+
     t0 = time.perf_counter()
-    sol = pl.place([tr.image], tr.told_fov_deg if use_sidecar else None)
+    grey = cv2.cvtColor(tr.image, cv2.COLOR_BGR2GRAY)  # as the real path reads frames (measure/wall_point.py)
+    sol = pl.place([grey], tr.told_fov_deg if use_sidecar else None)
     out: dict[str, Any] = {"found": sol.found, "why": sol.why, "kind": tr.kind, "lines_in_view": tr.lines_in_view,
                            "true_xyz": tr.cam.C.tolist(), "seconds": time.perf_counter() - t0}
     if sol.found and sol.cam is not None:
