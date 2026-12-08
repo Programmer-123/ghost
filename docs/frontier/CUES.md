@@ -33,9 +33,9 @@ LOGGED chance of the wording it picked, and a label. The response is
     response = d * (mean of the next k hits - mean of the last k hits)
 
 On court a row comes from a delivery log plus the session's hit table (`rows_from_table`). It is usable only when
-the block has k usable hits (clean drives with the metric, `model/data.py` select_rows) before and after the cue, and neither window reaches
-into the previous or next cue's windows; a row whose logged words no longer hash to the library's words is
-refused. A row may only be labelled MEASURED (a real hit table) or MOCK; any other label is refused, so no other
+the block has k usable hits (clean drives with the metric, `model/data.py` select_rows) before and after the cue,
+and neither window reaches into the previous or next cue's windows; a row whose logged words no longer hash to the
+library's words is refused. A row may only be labelled MEASURED (a real hit table) or MOCK; any other label is refused, so no other
 number can reach the model.
 
 **The response model** (`model.py`). A row's response is put in the player's own swing sds: z = response / s,
