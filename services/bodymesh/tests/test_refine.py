@@ -56,3 +56,19 @@ def test_refined_bones_hold_and_planted_swaps_are_found(clips, refined):
 def test_same_seed_same_answer():
     a, b = make_clip(50_203, TINY), make_clip(50_203, TINY)
     assert np.array_equal(a.clip.mesh, b.clip.mesh) and np.array_equal(a.clip.uv, b.clip.uv, equal_nan=True)
+
+
+def test_the_solver_says_why_it_stopped():
+    # added after the review: a stall (no step accepted) is no longer counted as converged
+    from bodymesh.refine import solve
+
+    s = make_clip(50_204, TINY)
+    p = Problem(s.clip, SETTINGS, s.clip.mesh, median_lengths(s.clip.mesh), huber=SETTINGS.huber)
+    x0 = np.concatenate([initial(s.clip, s.clip.mesh).ravel(), median_lengths(s.clip.mesh), [1.0]])
+    _, short = solve(p, x0, 1)
+    assert short["stop"] == "step_limit" and short["steps"] == 1 and not short["converged"]
+    x, long = solve(p, x0, 200, tries=25)
+    assert long["stop"] == "converged" and long["converged"] and long["cost"] < short["cost"]
+    _, again = solve(p, x, 5, tries=1)  # from the minimum one damping try finds no lower cost, or a negligible one
+    assert again["stop"] in ("stalled", "converged")
+    assert (again["stop"] == "stalled") == (again["steps"] == 0)

@@ -49,6 +49,7 @@ class World:
     uv_outliers: float = 0.02  # share of 2D joints thrown off ...
     uv_outlier_px: float = 40.0  # ... by this far
     uv_missing: float = 0.03
+    uv_swap_rate: float = 0.0  # share of frames whose 2D joints have the whole body's left and right swapped (X3)
     # MediaPipe-style noise: fusion/synth.py's brief sizes (1.5 cm across, 6 cm depth) times k = 0.386, the factor
     # that gives FUSION.md's measured 5.06% median bone wobble on raw pose output (tune.calibrate_mp, dev seeds)
     mp_sd_plane: float = 0.0058  # m, across the image
@@ -67,6 +68,8 @@ WORLD = World()
 # Registered before any result was seen (the mismatch worlds, REPORT rows): what M1 rests on.
 MISMATCH_CORRELATED = replace(WORLD, name="X1 correlated mesh noise", mesh_rho=0.9)
 MISMATCH_HIDDEN_DEPTH = replace(WORLD, name="X2 hidden depth offsets", mesh_offset_depth_sd=0.04)
+# Added after the review (a REPORT row): the 2D joints themselves swap left and right, at the baseline's rate.
+SWAPPED_2D = replace(WORLD, name="X3 2D left-right swaps", uv_swap_rate=0.02)
 # The MediaPipe-style baseline at fusion's brief sizes, before the calibration to the measured bone wobble.
 BRIEF_MP = replace(WORLD, name="MediaPipe-style at the brief's sizes", mp_sd_plane=0.015, mp_sd_depth=0.06)
 
@@ -125,6 +128,9 @@ def make_clip(seed: int, world: World = WORLD) -> SimClip:
     ang = r2.uniform(0, 2 * np.pi, size=(n, N_JOINTS))
     uv[out] += world.uv_outlier_px * np.stack([np.cos(ang), np.sin(ang)], axis=-1)[out]
     uv[r2.random((n, N_JOINTS)) < world.uv_missing] = np.nan
+    if world.uv_swap_rate > 0:  # X3, added after the review: its own stream, so the other worlds are unchanged
+        uv_sw = np.random.default_rng([seed, 19, 6]).random(n) < world.uv_swap_rate
+        uv[uv_sw] = uv[uv_sw][:, swap_permutation(list(GROUP_NAMES))]
     # the stand-in mesh model
     rm = streams[3]
     phase = int(rm.integers(0, world.mesh_every))
@@ -168,5 +174,5 @@ def planted_sizes(world: World = WORLD) -> dict[str, Any]:
     return asdict(world)
 
 
-__all__ = ["MISMATCH_CORRELATED", "MISMATCH_HIDDEN_DEPTH", "SimClip", "WORLD", "World", "make_clip",
+__all__ = ["MISMATCH_CORRELATED", "MISMATCH_HIDDEN_DEPTH", "SWAPPED_2D", "SimClip", "WORLD", "World", "make_clip",
            "planted_sizes"]

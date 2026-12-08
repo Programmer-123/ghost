@@ -63,6 +63,7 @@ class Settings:
     #                         started at 0.05)
     iterations: int = 12
     pass1_iterations: int = 8
+    lm_tries: int = 6  # damping tries (x4 each) per step; when none lowers the cost the solve stops, "stalled"
     use_watch: bool = True
 
 
@@ -332,19 +333,22 @@ def solve_normal(H: sp.csr_matrix, g: np.ndarray, nX: int) -> np.ndarray:
     return np.concatenate([ax - ab_ @ dl, dl])
 
 
-def solve(problem: Problem, x0: np.ndarray, iterations: int) -> tuple[np.ndarray, dict[str, Any]]:
-    """Gauss-Newton with Levenberg-Marquardt damping. Returns (x, info)."""
+def solve(problem: Problem, x0: np.ndarray, iterations: int, tries: int = 6) -> tuple[np.ndarray, dict[str, Any]]:
+    """Gauss-Newton with Levenberg-Marquardt damping. Returns (x, info). info["stop"] says why it stopped:
+    "converged" (a step cut the cost by under 1e-6 of itself), "stalled" (no step lowered the cost in `tries`
+    tries, which is not a minimum: the damping may simply not have grown enough) or "step_limit"."""
     x = x0.copy()
     lam = 1e-3
     cost, parts, J, r = problem.evaluate(x)
     history = [cost]
     converged = False
+    stop = "step_limit"
     for _ in range(iterations):
         H = (J.T @ J).tocsr()
         g = -(J.T @ r)
         diag = H.diagonal()
         accepted = False
-        for _try in range(6):
+        for _try in range(tries):
             A = H + sp.diags(lam * diag + 1e-9, format="csr")
             try:
                 step = solve_normal(A, g, problem.nX)
@@ -367,12 +371,13 @@ def solve(problem: Problem, x0: np.ndarray, iterations: int) -> tuple[np.ndarray
                 break
             lam *= 4.0
         if not accepted:
-            converged = True  # no step lowers the cost: a minimum to the solver's precision
+            stop = "stalled"
             break
         if converged:
+            stop = "converged"
             break
-    return x, {"cost": cost, "parts": parts, "steps": len(history) - 1, "converged": converged,
-               "history": history}
+    return x, {"cost": cost, "parts": parts, "steps": len(history) - 1, "converged": stop == "converged",
+               "stop": stop, "history": history}
 
 
 # ---- the watch ------------------------------------------------------------------------------------------------------
@@ -507,7 +512,7 @@ def refine(clip: Clip, settings: Settings = SETTINGS, detect: bool = True) -> Re
     x0 = np.concatenate([initial(clip, mesh).ravel(),
                          median_lengths(mesh) if lengths0 is None else np.asarray(lengths0, float), [1.0]])
     p1 = Problem(clip, settings, mesh, x0[-nb - 1:-1].copy(), settings.pass1_huber)
-    x1, info1 = solve(p1, x0, settings.pass1_iterations)
+    x1, info1 = solve(p1, x0, settings.pass1_iterations, settings.lm_tries)
     T = len(clip.times)
     X1 = x1[: T * N_JOINTS * 3].reshape(T, N_JOINTS, 3)
     scores = swap_scores(mesh, X1[clip.mesh_frames])
@@ -522,7 +527,7 @@ def refine(clip: Clip, settings: Settings = SETTINGS, detect: bool = True) -> Re
     if flags.any():
         x2[: T * N_JOINTS * 3] = initial(clip, fixed).ravel()
     x2[-nb - 1:-1] = L0
-    x2, info2 = solve(p2, x2, settings.iterations)
+    x2, info2 = solve(p2, x2, settings.iterations, settings.lm_tries)
     X = x2[: T * N_JOINTS * 3].reshape(T, N_JOINTS, 3)
     info = {"pass1": info1, "pass2": info2, "watch_samples": 0 if rates is None else int(len(rates.t)),
             "depth_ratio": ratio}

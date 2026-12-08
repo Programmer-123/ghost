@@ -33,7 +33,7 @@ from bodymesh.compare import (NUMBERS, angle_table, bone_spread, hip_centred, in
 from bodymesh.core import (ASSUMED, BONE_NAMES, JOINTS, MEASURED, MOCK, PREDICTED, REPORT_ONLY, REPORT_ONLY_LINE,
                            BodymeshError, to_swing_frame)
 from bodymesh.refine import SETTINGS, Clip, Settings, fix_swaps, forearm_rates, refine
-from bodymesh.sim import BRIEF_MP, MISMATCH_CORRELATED, MISMATCH_HIDDEN_DEPTH, WORLD, World, make_clip
+from bodymesh.sim import BRIEF_MP, MISMATCH_CORRELATED, MISMATCH_HIDDEN_DEPTH, SWAPPED_2D, WORLD, World, make_clip
 from physics.skeleton import R_WR
 
 MARGINAL_RULE = ("MARGINAL = a PASS within 10% of its bar: for 'at least 20% below' a reduction under 22%; for "
@@ -41,6 +41,8 @@ MARGINAL_RULE = ("MARGINAL = a PASS within 10% of its bar: for 'at least 20% bel
                  "within 10% of the 5% allowed (caught under 95.5%); for 'at most 5 deg' a value above 4.5 deg")
 SMOKE_SEED0 = 900_000  # --smoke's own seeds: never a verdict seed (sets use 1,000,000 k + 0..59) nor a dev seed
 MIN_R1_HITS = 20  # the court comparison gives a verdict only with this many hits that have a watch window
+AFTER_REVIEW = "(added after the review)"
+CONVERGED = {"iterations": 150, "lm_tries": 25}  # the after-review row's solve, as the review's probe ran it
 
 
 @dataclass(frozen=True)
@@ -109,7 +111,7 @@ def run_clip(seed: int, world: World, settings: Settings = SETTINGS, full: bool 
         "err_mp": np.linalg.norm(s.mp - truth_sw, axis=2).ravel(),
         "planted": s.planted, "flags": r.swaps,
         "bones_ref": bone_spread(r.X), "bones_mp": bone_spread(s.mp), "bones_mesh": bone_spread(s.clip.mesh),
-        "steps": r.info["pass2"]["steps"], "converged": r.info["pass2"]["converged"],
+        "steps": r.info["pass2"]["steps"], "stop": r.info["pass2"]["stop"],
     }
     d_ref = hip_centred(r.X) - hip_centred(s.truth)
     d_mp = s.mp - truth_sw
@@ -212,7 +214,7 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
         Check("M1a", "refined vs raw mesh joints on the mesh frames: median 3D error (hip-centred)",
               f"{mm(m['refined_mesh_frames_m'])} vs {mm(m['mesh_m'])}: {m['below_mesh']:.1%} below",
               ">= 20% below", _verdict(ok_a, ok_a and m["below_mesh"] < 0.22, sm), MOCK, m),
-        Check("M1b", "refined (every frame) vs MediaPipe-style 3D (every frame): median 3D error",
+        Check("M1b", "refined (every frame) vs MediaPipe-style 3D (every frame; its sizes ASSUMED): median 3D error",
               f"{mm(m['refined_all_m'])} vs {mm(m['mp_m'])}: {m['below_mp']:.1%} below", ">= 20% below",
               _verdict(ok_b, ok_b and m["below_mp"] < 0.22, sm), MOCK),
         Check("M1c", "  raw mesh with the swap test's corrections only (mesh frames)", mm(m["mesh_fixed_m"]), "",
@@ -227,9 +229,11 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
     b = float(np.median(b[np.isfinite(b)]))
     wob = float(np.median([np.nanmedian(r["bones_mp"]) for r in runs]))
     checks += [
-        Check("M1e", "  MediaPipe-style at fusion's brief sizes (1.5 / 6 cm), same clips: its error; refined below",
+        Check("M1e", "  MediaPipe-style at fusion's brief sizes (1.5 / 6 cm, ASSUMED), same clips: its error; refined "
+                     "below",
               f"{mm(b)}; {1 - m['refined_all_m'] / b:.1%} below", "", "REPORT"),
-        Check("M1f", "  MediaPipe-style median bone wobble here (repo: 5.06%, FUSION.md R1a, MEASURED there)",
+        Check("M1f", "  MediaPipe-style (sizes ASSUMED) median bone wobble here (repo: 5.06%, FUSION.md R1a, MEASURED "
+                     "there on broadcast-rate professional video)",
               f"{wob:.2%}", "", "REPORT"),
     ]
     ax = {k: [np.nanmedian(np.concatenate([r[k][i] for r in runs])) for i in (0, 1)] for k in ("axes_ref", "axes_mp")}
@@ -241,9 +245,9 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
     rseeds = range(plan.seed0, plan.seed0 + plan.report_clips)
     sub = _m1(runs[: plan.report_clips])
     for cid, name, world, st_ in (("M1g", "without the watch term", WORLD, replace(settings, use_watch=False)),
-                                  ("X1", MISMATCH_CORRELATED.name + " (rho 0.9 between mesh frames)",
+                                  ("X1", MISMATCH_CORRELATED.name + " (rho 0.9 between mesh frames, ASSUMED)",
                                    MISMATCH_CORRELATED, settings),
-                                  ("X2", MISMATCH_HIDDEN_DEPTH.name + " (4 cm sd per joint, fixed)",
+                                  ("X2", MISMATCH_HIDDEN_DEPTH.name + " (4 cm sd per joint, fixed, ASSUMED)",
                                    MISMATCH_HIDDEN_DEPTH, settings)):
         t1 = time.perf_counter()
         rr = [run_clip(s, world, st_, full=False) for s in rseeds]
@@ -253,12 +257,12 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
                                  f"{sub['below_mesh']:.0%}; {sub['below_mp']:.0%})",
                             f"{x['below_mesh']:.1%}; {x['below_mp']:.1%}", "", "REPORT", MOCK,
                             {"world": world.name, **x}))
+    checks += after_review_m1(plan, settings, rseeds, sub, log)
     # M2
     worst = np.array([np.nanmax(r["bones_ref"]) for r in runs])
     ok2 = float(np.max(worst)) <= 0.01
     checks += [
-        Check("M2", "each bone's length sd / mean across the swing, worst bone of any clip (bone term 2 mm: by "
-                    "construction for long bones only)",
+        Check("M2", "each bone's length sd / mean across the swing, worst bone of any clip",
               f"{np.max(worst):.3%} (median clip {np.median(worst):.3%})", "<= 1%",
               _verdict(ok2, ok2 and np.max(worst) > 0.009, sm)),
         Check("M2c", "  (added after the results were seen) clips over 1%; the worst clip's seed and bone",
@@ -319,10 +323,89 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
         checks.append(Check(f"N{i + 1}", f"  {k}: median |error| refined; MP-style; raw mesh by lines{note}",
                             f"{med['refined']:.3g}; {med['mp']:.3g}; {med['mesh']:.3g} ({n_ok} clips)", "", "REPORT",
                             MOCK, {"medians": med}))
-    conv = float(np.mean([r["converged"] for r in runs]))
-    checks.append(Check("C3", "share of clips whose final solve stopped on its own (not at the step limit)",
-                        f"{conv:.0%}", "", "REPORT"))
+    stops = [r["stop"] for r in runs]
+    checks.append(Check("C3", f"final solve's stop {AFTER_REVIEW}: converged; stalled (no step accepted in "
+                              f"{settings.lm_tries} damping tries); at the {settings.iterations}-step limit",
+                        "; ".join(f"{stops.count(k) / len(stops):.0%}" for k in ("converged", "stalled", "step_limit")),
+                        "", "REPORT", MOCK, {k: stops.count(k) for k in ("converged", "stalled", "step_limit")}))
+    checks += after_review_solve(plan, settings, seeds, runs, med4, m, worst, log)
     return checks
+
+
+def after_review_m1(plan: Plan, settings: Settings, rseeds: range, sub: dict[str, float], log: Any) -> list[Check]:
+    """REPORT rows added after the review, on the REPORT worlds' clips: M1b with the 2D noise scaled like the
+    baseline's, X3 (the 2D joints swap), and the registered court test R1 run on MOCK clips."""
+    mm = lambda x: f"{x * 1000:.1f} mm"  # noqa: E731
+    k = WORLD.mp_sd_plane / BRIEF_MP.mp_sd_plane
+    out = []
+    t1 = time.perf_counter()
+    w2 = replace(WORLD, name="2D noise scaled by k", uv_sd_px=WORLD.uv_sd_px * k)
+    x = _m1([run_clip(s, w2, settings, full=False) for s in rseeds])
+    log(f"  M1k: {len(rseeds)} clips ({time.perf_counter() - t1:.0f} s)")
+    out.append(Check("M1k", f"  {AFTER_REVIEW} M1b with the 2D noise also scaled by the baseline's k = {k:.3f} "
+                            f"({w2.uv_sd_px:.2f} px, ASSUMED): refined vs MP-style (main world, same clips: "
+                            f"{sub['below_mp']:.1%})",
+                     f"{mm(x['refined_all_m'])} vs {mm(x['mp_m'])}: {x['below_mp']:.1%} below", "", "REPORT", MOCK,
+                     {"k": k, "uv_sd_px": w2.uv_sd_px, **x}))
+    t1 = time.perf_counter()
+    rr = [run_clip(s, SWAPPED_2D, settings, full=False) for s in rseeds]
+    x, sw = _m1(rr), _swaps(rr)
+    log(f"  X3: {len(rr)} clips ({time.perf_counter() - t1:.0f} s)")
+    out.append(Check("X3", f"  {AFTER_REVIEW} M1 {SWAPPED_2D.name} ({SWAPPED_2D.uv_swap_rate:.0%} of frames, whole "
+                           f"body, ASSUMED): below mesh; below MP-style; planted mesh swaps caught; false swaps",
+                     f"{x['below_mesh']:.1%}; {x['below_mp']:.1%}; {sw['caught']} of {sw['swapped']}; {sw['false']} "
+                     f"of {sw['clean']}", "", "REPORT", MOCK, {"world": SWAPPED_2D.name, **x, **sw}))
+    t1 = time.perf_counter()
+    e = {"refined": [], "mp": [], "truth": []}
+    for seed in rseeds:
+        s = make_clip(seed, WORLD)
+        r0 = refine(replace(s.clip, watch=None), replace(settings, use_watch=False))
+        for key, X in (("refined", r0.X), ("mp", s.mp), ("truth", s.truth)):
+            g = _gyro_errors(X, s.clip.times, s.clip.watch, s.clip.hand)
+            e[key].append(float(np.median(g)) if len(g) else float("nan"))
+    med = {key: float(np.nanmedian(v)) for key, v in e.items()}
+    log(f"  R1m: {len(rseeds)} clips ({time.perf_counter() - t1:.0f} s)")
+    out.append(Check("R1m", f"  {AFTER_REVIEW} the registered court test R1 on MOCK clips (refit without the watch, "
+                            "nominal axis): median |error| refined; MP-style; truth; R1 = refined / MP-style",
+                     f"{med['refined']:.2f}; {med['mp']:.2f}; {med['truth']:.2f} rad/s; R1 "
+                     f"{med['refined'] / med['mp']:.3f}", "", "REPORT", MOCK, {"medians_rad_s": med}))
+    return out
+
+
+def after_review_solve(plan: Plan, settings: Settings, seeds: range, runs: list[dict[str, Any]], med4: float,
+                       m: dict[str, float], worst: np.ndarray, log: Any) -> list[Check]:
+    """REPORT rows added after the review: M2, M4 and M1b with the final solve allowed to converge (the registered
+    verdicts above keep the 12-step solve), and N3 for the MediaPipe-style baseline with its swaps off."""
+    t1 = time.perf_counter()
+    st_c = replace(settings, **CONVERGED)
+    rc = [run_clip(s, WORLD, st_c, full=False) for s in seeds]
+    mc = _m1(rc)
+    worst_c = np.array([np.nanmax(r["bones_ref"]) for r in rc])
+    e4c = float(np.median(np.abs([r["elbow_ref"] for r in rc])))
+    stops = [r["stop"] for r in rc]
+    log(f"  M2v: {len(rc)} clips ({time.perf_counter() - t1:.0f} s)")
+    out = [Check("M2v", f"  {AFTER_REVIEW} final solve allowed to converge ({CONVERGED['iterations']} steps, "
+                        f"{CONVERGED['lm_tries']} damping tries), same clips: M2 worst bone; M4; M1b below MP-style "
+                        f"(registered: {np.max(worst):.3%}; {med4:.2f} deg; {m['below_mp']:.1%})",
+                 f"{np.max(worst_c):.3%}; {e4c:.2f} deg; {mc['below_mp']:.1%} ({stops.count('converged')} of "
+                 f"{len(stops)} converged)", "", "REPORT", MOCK,
+                 {"m2_worst": float(np.max(worst_c)), "m2_over_1pct": int(np.sum(worst_c > 0.01)), "m4_deg": e4c,
+                  "m1": mc, "stops": {k: stops.count(k) for k in ("converged", "stalled", "step_limit")},
+                  "steps_median": float(np.median([r["steps"] for r in rc]))})]
+    nosw = replace(WORLD, name="MP-style without swaps", mp_swap_rate=0.0)
+    err, err_sw = [], []
+    for seed in seeds:
+        for w, acc in ((nosw, err), (WORLD, err_sw)):
+            s = make_clip(seed, w)
+            t = numbers(to_swing_frame(s.truth), s.clip.times, s.contact)["shoulder_turn_deg"]
+            acc.append(abs(numbers(s.mp, s.clip.times, s.contact)["shoulder_turn_deg"] - t))
+    n3 = float(np.nanmedian([abs(r["numbers"]["shoulder_turn_deg"]["refined"] - r["numbers"]["shoulder_turn_deg"]
+                                 ["truth"]) for r in runs]))
+    out.append(Check("N3s", f"  {AFTER_REVIEW} shoulder_turn_deg median |error|: MP-style with its whole-body swaps "
+                            f"off; with them (S3); refined",
+                     f"{np.nanmedian(err):.3g}; {np.nanmedian(err_sw):.3g}; {n3:.3g} deg ({len(err)} clips)", "",
+                     "REPORT", MOCK))
+    return out
 
 
 def m5_checks(plan: Plan) -> list[Check]:
