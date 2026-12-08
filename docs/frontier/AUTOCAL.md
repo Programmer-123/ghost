@@ -4,6 +4,11 @@
 `autocal`. It writes suggestions to a folder you name with `--out` and never edits session.yaml or
 pilot_eye.yaml.
 
+**Verdict on the simulation (MOCK).** A1, A2, A3 and A6 hold on both seed sets. A4 (an honest error bar)
+and A5 (no confident wrong answer on hard views) passed on seed set 0 and failed on seed set 1, so they are
+not met: one view's error was 10.8 times its stated sd, and two hard views were reported found more than
+50 cm off. No real court frame has been through it. Details in section 3.
+
 Labels used on this page:
 
 - **MOCK**: simulated. Every number in section 3 is MOCK: it comes from rendered court views.
@@ -106,8 +111,9 @@ out move neighbours together. So the covariance is the cluster-robust sandwich
 
 with clusters of 50 px of line, P the priors' information and W the Huber weights. It grows with the actual
 misfit. The scale k = 1.5 was set on 40 development views (seeds 992000 to 992039, never used by validate),
-where the sandwich alone gave z-scores with sd 1.50. That calibration is simulation only and is ASSUMED for a
-real court. The phone block's sd and the wall points' sd come from this covariance.
+where the sandwich alone gave z-scores with sd 1.50 (a development run, not printed by validate). That
+calibration is simulation only and is ASSUMED for a real court. The phone block's sd and the wall points'
+sd come from this covariance.
 
 ### When it says "not found"
 
@@ -134,7 +140,63 @@ things the solver is not told: lens k2 up to 0.005 (the solver has no k2 term), 
 the sidecar's, the principal point 8 px sd off centre, paint off plan drawn uniform to 1.5 cm while the solver
 assumes a 1 cm normal, the worn lines and the player.
 
-RESULTS_TABLE
+### Results
+
+Both seed sets were run once each, with the code of commit `4ea81b4`: seed set 0 (pre-registered) started a
+few minutes before that commit, which changed only docstrings, a test, this page and the `--real` clip
+finder, none of which a synthetic run uses; seed set 1 (fresh seeds) started after it. Every value is MOCK
+and is printed by `python -m autocal.validate --synthetic [--seed-set 1]`. The code's bars are the spec's.
+
+| bar | what | bar | seed set 0 | seed set 1 | met? |
+|-----|------|-----|------------|------------|------|
+| A1 | lens position error, median over 50 spots | <= 10 cm | 1.7 cm PASS | 1.5 cm PASS | yes |
+| A2 | lens height error, median over 50 spots | <= 5 cm | 0.1 cm PASS | 0.2 cm PASS | yes |
+| A3 | wall points, median error over 184 points | <= 3 px | 0.45 px PASS | 0.49 px PASS | yes |
+| A4 | sd of the position z-scores, pooled | 0.7 to 1.4 | 1.24 PASS | 1.59 FAIL | **no (flip)** |
+| A5 | wrong answers (over 50 cm) found, of 200 hard | 0 | 0 PASS | 2 FAIL | **no (flip)** |
+| A6 | package tests on one thread | <= 25 s, all pass | 22.3 s PASS | 18.5 s PASS | yes (close) |
+| A1n | REPORT: lens error, no sidecar, 15 spots | none | 1.4 cm | 1.7 cm | report |
+| T | REPORT: seconds per solve, median and worst | none | 2.1 s, 3.9 s | 1.9 s, 5.1 s | report |
+
+The summary lines: seed set 0 `6 PASS, 0 FAIL, 2 REPORT in 725 s; exit 0`; seed set 1
+`4 PASS, 2 FAIL, 2 REPORT; FAILED: A4, A5 in 646 s; exit 1`.
+
+More of what validate printed, seed set 0 then seed set 1:
+
+- **A1, A2.** Found in 46 and 45 of 50 views (a "not found" counts as an infinite error). Over the found
+  views, p90 5.8 and 3.5 cm, worst 17.9 and 12.4 cm.
+- **A3.** Over the found views, p90 0.63 and 0.67 px, worst 4.16 and 2.01 px.
+- **A4.** 138 and 135 z-scores. Per component (across, height, from the front wall): 1.15, 0.86, 1.56 on
+  set 0 and 1.94, 1.68, 0.98 on set 1; the largest |z| was 5.8 and 10.8. Without the scale k = 1.5 the sd
+  would be 1.85 and 2.39. REPORT: the wall points' z-scores have sd 3.59 (344 coordinates) and 3.60 (328),
+  so the wall points' stated sd is about 3.6 times too small.
+- **A5**, per kind of hard view (views; median court lines in view; found on set 0 / set 1; of those, worse
+  than 50 cm):
+
+  | kind | views | lines | found | worse than 50 cm |
+  |------|-------|-------|-------|------------------|
+  | front wall middle, zoomed | 34 | 3 | 0 / 0 | 0 / 0 |
+  | one front corner, zoomed | 34 | 4 | 5 / 3 | 0 / 0 |
+  | floor near the phone | 33 | 5 | 11 / 9 | 0 / 0 |
+  | a side wall | 33 | 7 | 13 / 12 | 0 / **1** |
+  | 60-85% hidden close to the lens | 33 | 10 | 0 / 0 | 0 / 0 |
+  | faded paint, heavy blur and noise | 33 | 10 | 8 / 12 | 0 / **1** |
+
+  The worst error among the found hard views was 23.9 cm on set 0 and 182.1 cm on set 1. None of the wrong
+  answers was the court's left/right twin. Kinds 3 and 4 aim mostly outside the search's range, so their
+  refusals say little; kinds 1, 2, 5 and 6 are the real test.
+
+**What the flips mean.** A4: the stated sd is not reliable view by view. On seed set 1 one view's error
+across the court was 10.8 of its stated sds, and that single view carries most of the pooled sd; the worst
+component also changes between the sets (from the front wall on set 0, across on set 1). A scale on the
+covariance cannot fix an sd that is far too small on a few views. A5: two answers that passed every test of
+the found rule were wrong, one side-wall view by 182.1 cm and one faded view by over 50 cm. The found rule
+is not strong enough for views that see few painted lines. Neither bar was loosened and nothing was changed
+after these runs; the cases are diagnosed in the builder report, not fixed.
+
+**Marginal results.** No PASS is within 10% of its bar by the code's rule, but two are close: A6 on set 0
+(22.3 s against 25 s) and A4 on set 0 (1.24 against 1.4). Validate does not meet the ten-minute aim for one
+mode either: 725 s and 646 s.
 
 ### How it got here (what was looked at before the verdict)
 
@@ -144,7 +206,9 @@ poses), a wider first search radius and the "displaced line" rule (one view conv
 ignored), a noise-aware line threshold (a faded, noisy view matched noise everywhere and was found 7 m off),
 the "two painted lines" and "unexplained line" rules (a floor view and a faded view were found 1.0 and 1.6 m
 off), the uncertainty scale k = 1.5, and solving grey frames as the real path does. Seed set 0 and then seed
-set 1 were each run once, at the end, with the committed code.
+set 1 were each run once, at the end, with the code of commit `4ea81b4`. Seed set 1's failures were looked at
+afterwards (builder report) and nothing was changed. The distances in this paragraph come from development
+runs, not from validate: they explain the choices and are not results.
 
 ## 4. The pre-registered test on court data (report only)
 
@@ -159,7 +223,8 @@ set 1 were each run once, at the end, with the committed code.
 - **What falsifies it.** Either spot outside its R1 limit, or an R2 median over 5 px, with the minimums met.
   A "not found" on a spot is not a pass: that spot is not compared and the count shows it.
 - **No session yet.** `--real` prints NOT RUN with "0 of M" and exits 3; it never exits 0 after comparing
-  nothing. Run in this build: REAL_RESULT
+  nothing. Run in this build with no folder: R1 `NOT RUN: 0 of 0 spots compared`, R2
+  `NOT RUN: 0 of 0 clicked points compared`, summary `0 PASS, 0 FAIL, 2 NOT RUN in 0 s; exit 3`.
 
 The exact command, once a session with its clips, session.yaml and pilot_eye.yaml exists (read only):
 
@@ -175,21 +240,31 @@ path under `data/processed/trials`, and any output under `data/raw`.
 
 ## 5. Limits and assumptions, most serious first
 
-1. **No real court frame has ever been through it.** Every number above is MOCK, from a renderer that draws
+1. **A4 and A5 are not met.** Both passed on seed set 0 and failed on seed set 1. The stated sd can be far
+   too small on a single view (largest |z| 10.8), and the found rule let through two hard views 50 cm or
+   more off (worst 182.1 cm). Until that is fixed, a "found" is a
+   suggestion to check against the tape, not a replacement for it.
+2. **No real court frame has ever been through it.** Every number above is MOCK, from a renderer that draws
    clean flat walls, a crisp tin, ideal 50 mm bands and a capsule player. Real courts have scuffs, ball marks,
    glass reflections, doors, shadows and lines of uneven width. The line finder's thresholds and the found
    rule were set on the simulation and are ASSUMED for a real court.
-2. **The error bar's scale k = 1.5 is calibrated on the simulation.** On a real court the stated sd may be
-   too small or too large; R1 is the first real test of it.
-3. **The band-edge convention is ASSUMED** (tin top edge, service line lower edge, and so on). If the court's
+3. **The error bar's scale k = 1.5 is calibrated on the simulation, and did not hold there.** A4 was 1.24 on
+   seed set 0 and 1.59 on seed set 1 (1.85 and 2.39 without the scale), and the wall points' stated sd is
+   about 3.6 times too small on both sets (the REPORT under A4). On a real court the stated sd may be wrong
+   either way; R1 is the first real test of it.
+4. **The band-edge convention is ASSUMED** (tin top edge, service line lower edge, and so on). If the court's
    paint is the other way, lines move by 5 cm, and the hand clicks may follow a different edge than the model.
-4. **The search covers a phone facing the front of the court**: yaw within 48 degrees, pitch -36 to 12
-   degrees, roll near level, lens 0.3 to 2.5 m high, from 5.5 to 11 m from the front wall. Other placements
-   are refused, not solved.
-5. **Distance from the front wall is the weakest number.** It trades against the focal length, so a sidecar
-   (3% prior) matters; without one the error grows (A1n).
-6. **Speed.** About 2 s a frame on one thread (row T), so `--synthetic` takes about ten minutes, over the
-   four minutes COMMON.md asks for. It cannot be shorter without fewer views than the spec requires.
-7. **Not built:** portrait clips are not tested; lens k2 and tangential distortion are not fitted; the
+5. **The search covers a phone facing the front of the court**: its grid runs over yaw -48 to 48 degrees,
+   pitch -36 to 12 degrees, roll level, lens spots 6.0 to 10.8 m from the front wall and 0.8 to 1.8 m high
+   (the fit can move off the grid, but an answer with the lens outside -0.3 to 6.7 m across, 3 to 12 m from
+   the front wall or 0.1 to 3 m high is refused). Placements far outside that are refused, not solved.
+6. **A1n is easy by construction.** Every simulated normal view has the nominal 69.4 degree field of view
+   (focal length 2% sd), so with no sidecar the prior's centre is still right and only its width (15%) is
+   tested; A1n (1.4 and 1.7 cm) says nothing about a phone at another zoom with no sidecar. Distance from the
+   front wall trades against the focal length, so the sidecar's field of view matters on a real phone.
+7. **Speed.** About 2 s a frame on one thread (row T), so `--synthetic` took 725 s and 646 s, over the ten
+   minutes the brief aims for and the four minutes COMMON.md asks for. It cannot be much shorter without
+   fewer views than the spec requires.
+8. **Not built:** portrait clips are not tested; lens k2 and tangential distortion are not fitted; the
    back-wall lines are not in the model (a phone behind the court does not see them); nothing chooses the
    best frames of a clip beyond a median of seven spread over its first ten seconds.
