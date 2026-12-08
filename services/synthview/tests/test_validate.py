@@ -184,9 +184,13 @@ def test_c2_failing_after_c1_prints_c1_first(tmp_path, capsys, monkeypatch):
     def broken(*a, **k):
         raise sio.SynthviewInputError("features c.npy could not be read")
 
+    class Middle:  # a stand-in T1 so the test spends no time training: this test is about what gets printed
+        def predict(self, fs):
+            return 16
+
     monkeypatch.setattr(validate, "_c2_rows", broken)
-    real = validate.real
-    monkeypatch.setattr(validate, "real", lambda *a, **k: real(*a, **{**k, "n_train": 6}))
+    monkeypatch.setattr(validate, "group", lambda *a, **k: [])
+    monkeypatch.setattr(validate, "fit_heads", lambda items: (Middle(), None))
     code, out = _run(["--real", "--sessions-dir", str(sdir), "--raw-dir", str(rdir)], capsys)
     assert code == 2
     c1_line = out.index("C1  ")
