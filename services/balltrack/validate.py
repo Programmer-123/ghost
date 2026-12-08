@@ -155,6 +155,17 @@ def planted_text(w: World) -> str:
             f"from the front wall")
 
 
+def settings_text() -> str:
+    """The detector's fixed settings (chosen in code, not measured), printed so the doc quotes only printed numbers."""
+    t = detector.TREES
+    return (f"detector settings (fixed in code): background the {features.BG_PERCENTILE:g}th percentile of the window; "
+            f"spots are DoG maxima above {features.SPOT_SIGMAS:g} noise sds and {features.SPOT_MIN:g} grey, at most "
+            f"{features.MAX_SPOTS} a frame; {features.N_FEATURES} features a spot ({features.PATCH} x "
+            f"{features.PATCH} patch); training labels: ball within {detector.POS_PX:g} px, not ball beyond "
+            f"{detector.NEG_PX:g} px; boosted trees: {t['max_iter']} trees of at most {t['max_leaf_nodes']} leaves, "
+            f"learning rate {t['learning_rate']:g}; isotonic calibration; not found below {FIND_MIN:g} confidence")
+
+
 # ---- scoring -----------------------------------------------------------------------------------------------------
 
 @dataclass
@@ -467,6 +478,7 @@ def synthetic_main(args: argparse.Namespace) -> int:
         f"{TEST_BASE}, so no clip is shared between them")
     say(planted_text(VERDICT))
     say(planted_text(MISMATCH))
+    say(settings_text())
     say("id   status  [label] what: value   bar")
 
     def show(c: Check) -> None:
