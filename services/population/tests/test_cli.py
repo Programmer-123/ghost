@@ -92,7 +92,7 @@ def test_fit_command_without_sessions_is_not_run(capsys):
 
 def test_validate_small_synthetic_plan_runs_and_labels_mock(monkeypatch, three):
     plan = validate.Plan(u1_players=40, u1_hits=20, u1_reps=1, u2_players=6, u2_reps=1, u3_players=8, u3_reps=1,
-                         u4_players=6, u4_reps=1, u5_players=10, u9_players=8, u9_reps=1, u9_report_shares=(),
+                         u4_players=6, u4_reps=1, u5_players=10, u9_players=8, u9_reps=1, u9_shares=(0.8,),
                          hits=60, test=20, grid=SMALL_GRID, bootstraps=20, chooser_tables=1, chooser_draws=1,
                          u6_reps=2)
     monkeypatch.setattr(validate, "mock_players", lambda seed: three)

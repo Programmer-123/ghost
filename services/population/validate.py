@@ -53,8 +53,11 @@ class Plan:
     u5_hits: int = 8
     u9_players: int = 20
     u9_reps: int = 4
-    u9_share: float = 1.0  # body metrics drive all of the coefficients' spread ("truly drive")
-    u9_report_shares: tuple[float, ...] = (0.5, 0.8)
+    # the share of the coefficients' spread that body metrics drive in each U9 world, in the order they are drawn
+    # (kept, so every world's numbers are the ones first printed). 0.8 was the world tried first, so it carries
+    # the verdict; 1.0 was set after 0.8 missed, and there the planted Sigma_u is 0, so it passes by construction
+    u9_shares: tuple[float, ...] = (1.0, 0.5, 0.8)
+    u9_verdict: float = 0.8
     bootstraps: int = 400
     chooser_tables: int = 3  # F1: mock players whose fixes both choosers pick
     chooser_draws: int = 3  # baseline draws per fault per player
@@ -413,16 +416,20 @@ def search_agreement(players: list[fit.Input], log: Callable[[str], None] = prin
 def check_u9(plan: Plan, tr: Tracker, un_cv: curves.Curves) -> list[Check]:
     rng = np.random.default_rng([plan.seed, 9])
     out = []
-    for share in (plan.u9_share, *plan.u9_report_shares):
+    for share in plan.u9_shares:
         world = sim.body_world(share, seed=plan.seed + 9)
         cv = _pooled_curves([_run(world, plan.u9_players, plan, rng, tr, metrics=True)[0]
                              for _ in range(plan.u9_reps)])
         w = curves.worth(cv, np.random.default_rng([plan.seed, 90]), plan.bootstraps)
         text = w.text()  # "> 80" means the own curve never came down to the prior's level in the grid
-        if share == plan.u9_share:
-            margin = " (marginal)" if math.isfinite(w.n) and w.n < 33.0 else ""
+        if share == plan.u9_verdict:
+            margin = " (marginal)" if math.isfinite(w.n) and 30.0 <= w.n < 33.0 else ""
             out.append(Check("U9a", f"metrics drive {share:.0%} of spread, P = {plan.u9_players}: prior worth",
                              text + margin, ">= 30 hits", "PASS" if w.n >= 30 else "FAIL", w.__dict__))
+        elif share >= 1.0:
+            out.append(Check("U9r", "  100%, set after 0.8 missed: Sigma_u = 0, by construction", text, "",
+                             "REPORT", {**w.__dict__, "note": "chosen after the 0.8 world missed the bar; the planted "
+                                        "Sigma_u is 0 here, so the own curve cannot reach the prior's level"}))
         else:
             out.append(Check("U9r", f"  metrics drive {share:.0%} of spread: prior worth", text, "", "REPORT",
                              w.__dict__))
