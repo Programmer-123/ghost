@@ -1,8 +1,10 @@
 """Shared fixtures: one small model trained once for the whole test run, on the tests' own seeds. Owner: aryan.
 
-Everything here is MOCK. The seeds are core.TEST_BASE, apart from development's and validate's. For the whole test
-run, the session fixtures included, OpenCV's video reader and writer refuse (no_video_file, session-scoped since
-the review), so no test or fixture reads or writes a video file: frames are made in memory.
+Everything here is MOCK. The seeds are core.TEST_BASE, apart from development's and validate's. For every balltrack
+test, the shared fixtures included, OpenCV's video reader and writer refuse (no_video_file), so no test or fixture
+reads or writes a video file: frames are made in memory. Every fixture here is package-scoped, so the guard is undone
+when the balltrack tests end. A session-scoped guard stayed in place for every later package in a full run and broke
+36 of their tests (batch suite, 8 Dec).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from balltrack.core import TEST_BASE, TEST_SIZES
 from balltrack.render import MISMATCH, VERDICT, Clip
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="package", autouse=True)
 def no_video_file() -> Iterator[None]:
     import cv2
 
@@ -50,7 +52,7 @@ class Trained:
         return X, y, self.cal_spots[:n_cal]
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def trained(no_video_file: None) -> Trained:
     """detector.train's own steps (training_rows, fit_rows, calibrate), with each clip's rows kept for reuse."""
     import cv2
@@ -68,12 +70,12 @@ def trained(no_video_file: None) -> Trained:
     return Trained(seeds, train, cal, test, model, validate.score(model, test), rows, cal_spots)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def mismatch_clips(no_video_file: None) -> list[Clip]:
     return validate.clips(MISMATCH, validate.seed_set(0, base=TEST_BASE), "mismatch", 2)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def mismatch_scored(trained: Trained, mismatch_clips: list[Clip]) -> validate.Scored:
-    """The session model scored on the mismatch clips (no wall_point beside it), worked out once."""
+    """The shared model scored on the mismatch clips (no wall_point beside it), worked out once."""
     return validate.score(trained.model, mismatch_clips, with_wall_point=False)
