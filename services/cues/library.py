@@ -3,8 +3,10 @@
 A fix (physics/ghost.py FIXES) moves one hit-table column one way (coach/rules_fix.py FIX_COLUMNS). The same fix
 can be said many ways, and this file holds those ways. Nothing here calls Claude: a Claude-worded cue enters the
 library only through add_reviewed, as a text a person has read, and every text must pass the repo's own spoken-cue
-check (coach/numbers.py cue_problems: one sentence, at most 12 words, no numbers). A fix with no hit-table column
-(hold_wrist_cock) has no library entry, because the change after its cue can't be measured.
+check (coach/numbers.py cue_problems: one sentence, at most 12 words, no numbers), the repo's number finder
+(unsourced_numbers, with no number allowed) and this file's number-word check, which also splits words on hyphens
+("twenty-five"). These are word lists: a number written some other way can still get past. A fix with no
+hit-table column (hold_wrist_cock) has no library entry, because the change after its cue can't be measured.
 
 Every wording below was written by hand for this package and has not been approved: its status is MOCK.
 """
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
@@ -122,10 +125,45 @@ def target(fix: str) -> tuple[str, int]:
     return column, (1 if sign > 0 else -1)
 
 
+# Words that say how much. Split on spaces and every kind of hyphen, so "twenty-five" and "forty-ish" are caught.
+NUMBER_WORDS = frozenset((
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred hundreds thousand "
+    "million half halves quarter quarters third thirds fourth fourths fifth fifths sixth sixths seventh eighth "
+    "ninth tenth tenths dozen dozens twice thrice double triple percent"
+).split())
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_JOINED = re.compile(rf"(?:{_TENS})(?:one|two|three|four|five|six|seven|eight|nine)")  # "twentyfive"
+_ROMAN = re.compile(r"[IVXLCDM]{2,}")  # "XX", "IV" written in capitals
+_SPLIT = re.compile(r"[\s\-\u2010-\u2015\u2212/]+")
+_EDGE = ".,!?;:'\"()[]{}\u2018\u2019\u201c\u201d"
+
+
+def number_words(text: str) -> list[str]:
+    """The words and characters in `text` that write a number: number words (hyphens split), joined tens
+    ("twentyfive"), capital Roman numerals, and any character Unicode gives a numeric value (a half sign, a
+    Roman numeral sign)."""
+    found = []
+    for word in _SPLIT.split(str(text)):
+        core = word.strip(_EDGE)
+        if core.casefold() in NUMBER_WORDS or _JOINED.fullmatch(core.casefold()) or _ROMAN.fullmatch(core):
+            found.append(core)
+    found += [c for c in str(text) if not c.isascii() and unicodedata.numeric(c, None) is not None]
+    return found
+
+
 def check_text(text: str) -> None:
-    """Refuse a cue text that can't be spoken mid-session (coach/numbers.py cue_problems): empty, more than one
-    sentence, over 12 words, or any number at all. A cue says how to move, never how much."""
-    problems = cue_problems(str(text))
+    """Refuse a cue text that can't be spoken mid-session: empty, more than one sentence, over 12 words
+    (coach/numbers.py cue_problems), or a number the repo's number finder sees (unsourced_numbers with nothing
+    allowed) or this file's number-word check sees. A cue says how to move, never how much."""
+    text = str(text)
+    problems = cue_problems(text)
+    seen = unsourced_numbers(text, [])
+    if seen:
+        problems.append(f"numbers in it: {', '.join(seen)}")
+    words = number_words(text)
+    if words:
+        problems.append(f"number words in it: {', '.join(words)}")
     if problems:
         raise CuesError(f"cue refused: {'; '.join(problems)}: {text!r}. A cue says how to move, never how much; "
                         "every number comes from the code")

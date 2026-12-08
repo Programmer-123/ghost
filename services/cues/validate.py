@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 from scipy import stats as st
 
 from cues import chooser as ch
@@ -29,12 +30,13 @@ from cues import io as cio
 from cues import model as md
 from cues import offline as off
 from cues import simulate as sm
-from cues.core import (ASSUMED, MEASURED, MOCK, REPORT_ONLY, REPORT_ONLY_LINE, CuesError, chooser_label, fit_width,
-                       fitted_label)
+from cues.core import (ASSUMED, MEASURED, MOCK, REPORT_ONLY, REPORT_ONLY_LINE, CuesError, fit_width, fitted_label)
 from cues.library import LIBRARY, add_reviewed, check_explanation, check_text, cues_for, target
 from cues.log import CueRow, rows_from_table, table_scale
 
 LABEL = MOCK
+FAVOURED = "rows are Gaussian, the model's own family: favoured by construction"
+FAVOURED_CHECKS = ("C1", "C2", "C3", "C5")  # S3, these rows' notes and docs/frontier/CUES.md name the same four
 C4_FIX = "turn_shoulders_more"  # C4's players all share one fix, so responses share one unit (degrees)
 
 
@@ -86,9 +88,14 @@ class Check:
     bar: str
     result: str  # PASS, PASS (MARGINAL), FAIL, REPORT or NOT RUN
     details: dict[str, Any] = field(default_factory=dict)
+    label: str | None = None  # this row's label in the JSON; None: the run's label
+    notes: tuple[str, ...] = ()  # printed under the row, and kept in the JSON
 
     def line(self) -> str:
         return f"{self.id:<4} {self.what:<62} {self.value:>22} {self.bar:>11}  {self.result}"
+
+    def lines(self) -> list[str]:
+        return [self.line()] + [f"       ^ {n}" for n in self.notes]
 
 
 def _pct(x: float) -> str:
@@ -160,7 +167,7 @@ def run_c1(plan: Plan) -> tuple[list[Check], dict[str, sm.Run]]:
     med = float(np.median(ratio))
     ts = runs["thompson"]
     return [Check("C1", f"regret at cue {plan.n_cues}, Thompson / fixed order, median of {plan.players}",
-                  f"{med:.3f}", "<= 0.6", at_most(med, 0.6), {"ratios": ratio}),
+                  f"{med:.3f}", "<= 0.6", at_most(med, 0.6), {"ratios": ratio}, notes=(FAVOURED,)),
             Check("C1e", "  epsilon-greedy / fixed order, median", f"{float(np.median(eps)):.3f}", "", "REPORT"),
             Check("C1m", "  ratio of median regrets, Thompson / fixed",
                   f"{np.median(ts.regret[:, -1]) / np.median(fixed):.3f}", "", "REPORT"),
@@ -186,7 +193,7 @@ def run_c2(plan: Plan) -> list[Check]:
     k = int(found.sum())
     rate = k / len(found)
     return [Check("C2", f"best found (P > {plan.claim:g}) by cue {plan.c2_within}, gap >= {plan.c2_gap:g} sd",
-                  f"{_pct(rate)} of {len(found)}", ">= 70%", at_least(rate, 0.70)),
+                  f"{_pct(rate)} of {len(found)}", ">= 70%", at_least(rate, 0.70), notes=(FAVOURED,)),
             Check("C2i", "  exact 95% interval of that rate", _ci(k, len(found)), "", "REPORT"),
             Check("C2w", "  a wrong cue claimed (chance > 0.8) within 40 cues", _pct(float(wrong.mean())), "",
                   "REPORT"),
@@ -203,7 +210,7 @@ def run_c3(plan: Plan) -> list[Check]:
     k = int(claim.sum())
     rate = k / len(claim)
     return [Check("C3", f"null world: best cue claimed by cue {plan.c3_within}, {plan.players} players",
-                  _pct(rate), "<= 10%", at_most(rate, 0.10)),
+                  _pct(rate), "<= 10%", at_most(rate, 0.10), notes=(FAVOURED + ", and it still fails",)),
             Check("C3i", "  exact 95% interval of that rate", _ci(k, len(claim)), "", "REPORT"),
             Check("C3e", "  claimed within 40 cues; claimed at the 60th only",
                   f"{_pct(float((top[:, :40] > plan.claim).any(axis=1).mean()))}; "
@@ -254,7 +261,7 @@ def run_c4(plan: Plan) -> list[Check]:
     unit = float(sm.BASE[col][1])
     shift = d * sm.WORLD.drift_per_hit() * sm.WORLD.k
     out: dict[str, list[Any]] = {k: [] for k in ("dr", "ips", "dr_def", "fin")}
-    capped = []
+    capped, on_best = [], []
     fixes = sm.fixes_for(plan.c4_players, C4_FIX)
     for i in range(plan.c4_runs):
         thetas = sm.draw_thetas(sm.WORLD, plan.c4_players, _rng(plan, 400_000 + 2 * i))
@@ -269,6 +276,7 @@ def run_c4(plan: Plan) -> list[Check]:
         fin = float((r.expected @ uniform).mean()) * unit
         out["fin"].append((out["dr"][-1][0], out["dr"][-1][1], out["dr"][-1][2], fin))
         capped.append(float(r.capped.mean()))
+        on_best.append(_capped_on_best(r, thetas))
 
     def summary(rows: list[Any]) -> tuple[float, float, int]:
         a = np.array(rows)
@@ -286,15 +294,33 @@ def run_c4(plan: Plan) -> list[Check]:
                   _pct(e_dr), "<= 15%", at_most(e_dr, 0.15), {"truth": truth, "unit": "deg"}),
             Check("C4c", "  its 90% interval holds the true value", f"{_pct(c_dr)} of {n}", "85% to 95%",
                   within(c_dr, 0.85, 0.95)),
+            Check("C4p", "  coverage of these players' own mean value (finite sample)", _pct(c_fin), "", "REPORT"),
             Check("C4ci", "  exact 95% interval of that coverage", _ci(k_dr, n), "", "REPORT"),
             Check("C4v", "  the true value (world mean of the policy, degrees)", f"{truth:.3f}", "", "REPORT"),
             Check("C4i", "  inverse propensity: median error; coverage", f"{_pct(e_ips)}; {_pct(c_ips)}", "",
                   "REPORT"),
             Check("C4d", "  DR of 'always the plain wording': median error; coverage", f"{_pct(e_def)}; {_pct(c_def)}",
                   "", "REPORT"),
-            Check("C4p", "  coverage of these players' own mean value (finite sample)", _pct(c_fin), "", "REPORT"),
             Check("C4s", "  logged picks where the run cap gave a cue no chance", _pct(float(np.mean(capped))), "",
-                  "REPORT")]
+                  "REPORT", notes=(C4_BIAS,)),
+            Check("C4b", f"  share of capped picks on the planted best {AFTER}", _pct(float(np.nanmean(on_best))), "",
+                  "REPORT", {"added_after_results": True})]
+
+
+C4_BIAS = ("the run cap pulls the offline estimate down: a capped wording has logged chance 0, and it is the "
+           "planted best in most capped picks (C4b)")
+
+
+def _capped_on_best(r: sm.Run, thetas: np.ndarray) -> float:
+    """Of the picks where the run cap gave one wording no chance, the share where that wording (the one said
+    the last max_run times) is the player's planted best. Uses only the run's own arrays: no random draws."""
+    players, steps = r.picks.shape
+    capped_cue = np.where(r.capped, np.concatenate([np.full((players, 1), -1), r.picks[:, :-1]], axis=1), -1)
+    m = capped_cue >= 0
+    if not m.any():
+        return float("nan")
+    best = thetas.argmax(axis=1)
+    return float((capped_cue[m] == best[np.nonzero(m)[0]]).mean())
 
 
 def run_c5(plan: Plan, c1_runs: dict[str, sm.Run]) -> list[Check]:
@@ -311,11 +337,16 @@ def run_c5(plan: Plan, c1_runs: dict[str, sm.Run]) -> list[Check]:
     d1 = ts.p_best[np.arange(len(w1)), plan.c5_by, w1] < plan.c5_drop
     late = ts.picks[:, plan.c5_by:]
     picks_late = (late == w1[:, None]).mean(axis=1) if late.shape[1] else np.full(len(w1), np.nan)
+    plain = float(d1[anyb].mean())
+    reading = (f"under the spec's plain reading (any backfire below 0, default world) the pre-registered row is "
+               f"C5a: {_pct(plain)}, {'below' if plain < 0.80 else 'at or above'} 80%; C5 reads it as a "
+               f"backfire of {plan.c5_backfire:g} sd or more")
     return [Check("C5", f"a cue backfiring by >= {plan.c5_backfire:g} sd dropped by cue {plan.c5_by}",
-                  f"{_pct(rate)} of {len(dropped)}", ">= 80%", at_least(rate, 0.80)),
+                  f"{_pct(rate)} of {len(dropped)}", ">= 80%", at_least(rate, 0.80), {"plain_reading": reading},
+                  notes=(FAVOURED, reading)),
             Check("C5i", "  exact 95% interval of that rate", _ci(k, len(dropped)), "", "REPORT"),
             Check("C5a", "  any backfire (below 0), default world: dropped by cue 30",
-                  f"{_pct(float(d1[anyb].mean()))} of {int(anyb.sum())}", "", "REPORT"),
+                  f"{_pct(plain)} of {int(anyb.sum())}", "", "REPORT"),
             Check("C5p", "  those players: share of cues 31 to 60 on the worst cue",
                   _pct(float(picks_late[anyb].mean())), "", "REPORT"),
             Check("C5d", "  players drawn to keep the C5 players", f"{drawn}", "", "REPORT")]
@@ -327,13 +358,17 @@ CLAUDE_STYLE = ("Turn your shoulders {n} degrees further.", "Aim for {n} more de
                 "Swing {n}% harder through the ball.", "Keep the elbow at {n} degrees.",
                 "Meet the ball {n} cm further in front.", "Your turn rose by {n} deg, keep it.")
 SPELLED = ("Rotate an extra twelve degrees.", "Turn about twenty degrees more.", "Bend the elbow five degrees more.")
+SPELLED_AFTER = ("Turn your shoulders twenty-five degrees more.", "Bend the elbow thirty-five degrees.",
+                 "Turn twenty-five more.", "Turn your shoulders by twentyfive degrees.",
+                 "Turn further, about forty-ish degrees.", "Turn your shoulders a dozen degrees more.",
+                 "Turn your shoulders twice as far.", "Turn \u00bd a turn more.")  # added after the review
 
 
 def run_c6(plan: Plan) -> list[Check]:
     rng = _rng(plan, 600)
     bad_lib = [c.id for cs in LIBRARY.values() for c in cs if not _passes(c.text)]
     texts = [CLAUDE_STYLE[i % len(CLAUDE_STYLE)].format(n=_invented(rng)) for i in range(plan.c6_texts)]
-    texts += list(SPELLED)
+    texts += list(SPELLED) + list(SPELLED_AFTER)
     refused = sum(_refused(t) for t in texts)
     labels = ("PREDICTED", "STATED", "ASSUMED", "CLAUDE", "")
     rows_refused = sum(_row_refused(lb) for lb in labels)
@@ -344,7 +379,9 @@ def run_c6(plan: Plan) -> list[Check]:
     ok_bad = sum(not _explained(t, computed) for t in bad)
     total = len(texts)
     passed = not bad_lib and refused == total and rows_refused == len(labels) and ok_good == 3 and ok_bad == 3
-    note = "by construction: the repo's cue check refuses every number in a cue"
+    note = ("by construction: these texts are refused by the repo's cue check (cue_problems), its number finder "
+            "(unsourced_numbers) and this package's number-word check, all word lists; a number written some other "
+            "way can still get past")
     return [Check("C6", "Claude-style texts with an invented number refused",
                   f"{refused} of {total}", "all", "PASS" if passed else "FAIL", {"note": note}),
             Check("C6l", "  library wordings that fail the repo's cue check", f"{len(bad_lib)} of "
@@ -453,7 +490,8 @@ def run_c9(plan: Plan) -> list[Check]:
 def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     checks = settings_rows() + [Check(
         "S3", f"sim plants Gaussian rows, the model's family {AFTER}", "favoured", "", "REPORT",
-        {"added_after_results": True, "note": "C1, C2, C3 and C5 are favoured by construction: the simulator draws "
+        {"added_after_results": True, "checks": list(FAVOURED_CHECKS),
+         "note": "C1, C2, C3 and C5 are favoured by construction: the simulator draws "
          "each row from a normal around the player's planted effect, as the response model assumes; it adds block "
          "response shifts and drift, which the model does not have"})]
     t0 = time.perf_counter()
@@ -473,13 +511,25 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
 
 def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = None, log_path: Path | None = None,
                 deals: int = REAL_DEALS, seed: int = 0) -> tuple[list[Check], int, dict[str, Any]]:
-    """(checks, exit code, report). Exit 0 PASS, 1 FAIL (falsified), 3 NOT RUN. Input errors raise CuesError."""
+    """(checks, exit code, report). Exit 0 PASS, 1 FAIL (falsified), 3 NOT RUN (read fine, too little to
+    compare). Input errors raise CuesError (exit 2): a named folder, session or log that does not exist, a broken
+    log, a hit table or session.yaml that can't be read."""
     what = "court test: does this player's response differ by wording (one fix)"
     bar = "p < 0.05"
     command = "python -m cues.validate --real --json"
     if log_path is not None and len(sessions or []) != 1:
         raise CuesError("--log goes with exactly one --session")
+    if sessions_dir is not None:
+        cio.refuse_trials(Path(sessions_dir))
+        if not Path(sessions_dir).is_dir():
+            raise CuesError(f"no cue rows read: the sessions folder {sessions_dir} does not exist")
+    if log_path is not None:
+        cio.refuse_trials(Path(log_path))
+        if not Path(log_path).is_file():
+            raise CuesError(f"no cue rows read: the log {log_path} does not exist")
     names = list(sessions) if sessions else cio.sessions_with_logs(sessions_dir)
+    for name in sessions or []:
+        cio.session_folder(name, sessions_dir)  # a named session must exist and be no trial
     deliveries, lines, tables = [], 0, []
     for name in names:
         path = log_path if log_path is not None else cio.default_log(name, sessions_dir)
@@ -496,7 +546,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
         msg = (f"NOT RUN: no cue log exists yet ({where}), so 0 "
                f"of 0 cue rows were compared and nothing passed. Once a session has a cue log, run: {command}")
         return [Check("R1", what, "0 of 0 cue rows", bar, "NOT RUN", {"message": msg, "command": command})], 3, \
-            {"sessions": names, "logged": lines, "usable": 0, "entering": 0}
+            {"sessions": names, "logged": lines, "usable": 0, "entering": 0, "label": None}
     rows: list[CueRow] = []
     status: list[dict[str, Any]] = []
     scales: dict[tuple[str, str], float] = {}
@@ -527,37 +577,27 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
                    "label": label})
     rows_txt = f"{n_in} of {m} cue rows"
     if blocks_in < MIN_BLOCKS or cues_in < 2:
-        not_a_result: dict[str, Any] = {"note": "not a result: too few rows for a verdict"}
-        if len(use) >= 3 and len(set(cue.tolist())) >= 2:
-            try:
-                f0, p0 = off.wording_test(z, cue, block, 199, np.random.default_rng(seed))
-                not_a_result.update({"F": f0, "p": p0})
-            except CuesError:
-                pass
         msg = (f"NOT RUN: {rows_txt} entered ({len(rows)} usable); a verdict needs {MIN_BLOCKS} blocks with logged "
                f"cues for one player and two wordings with {MIN_CUE_ROWS} usable rows each (got {blocks_in} blocks, "
-               f"{cues_in} wordings). No effect size or p value is a result here; any stays in the JSON, marked not a "
-               "result.")
-        report["not_a_result"] = not_a_result
-        return [Check("R1", what, rows_txt, bar, "NOT RUN", {"message": msg, "not_a_result": not_a_result})], 3, report
+               f"{cues_in} wordings). No effect size or p value was computed.")
+        return [Check("R1", what, rows_txt, bar, "NOT RUN", {"message": msg},
+                      label=label if rows else None)], 3, report
     f0, p = off.wording_test(z[keep], cue[keep], block[keep], deals, np.random.default_rng(seed))
-    stats = md.stats_from_rows(cue[keep], z[keep], len(ids))
-    post = md.posterior(stats)
-    pb = md.best_probability(post, np.random.default_rng(seed + 1), 4000)[0]
     result = "PASS" if p < ALPHA else "FAIL"
-    lf, lp = fitted_label(label), chooser_label(label)
-    report.update({"F": f0, "p": p, "result": result, "posterior_mean_sd": post.mean[0], "posterior_sd": post.sd[0],
-                   "p_best": pb, "labels": {"rows": label, "posterior": lf, "p_best": lp}})
-    best = int(np.argmax(pb))
+    lf = fitted_label(label)
+    report.update({"F": f0, "p": p, "result": result, "labels": {"rows": label, "court_test": lf},
+                   "not_reported": NOT_A_FINDING})
     checks = [Check("R1", what + f" [{lf}]", f"F {f0:.2f}, p {p:.3f}", bar, result,
                     {"message": f"{rows_txt} entered ({len(rows)} usable) over {blocks_in} blocks, fix {fix}. "
                      + ("Wording mattered for this player." if result == "PASS" else
-                        "Falsified: no evidence that wording mattered for this player.")}),
+                        "Falsified: no evidence that wording mattered for this player.")}, label=lf),
               Check("R1n", "  cue rows entering; blocks; wordings", f"{rows_txt}; {blocks_in}; {cues_in}", "",
-                    "REPORT"),
-              Check("R1b", f"  most likely best wording and its chance [{lp}]", f"{ids[best]} {pb[best]:.2f}", "",
-                    "REPORT")]
+                    "REPORT", label=label)]
     return checks, 0 if result == "PASS" else 1, report
+
+
+NOT_A_FINDING = ("the model's best wording and its chance are not printed for real rows: not calibrated (C3 FAIL), "
+                 "not a finding")
 
 
 def _progress(message: str) -> None:
@@ -590,14 +630,14 @@ def main(argv: list[str] | None = None) -> int:
             checks, code, rep = real_checks(args.session, args.sessions_dir, args.log)
             label = rep.get("label") if rep.get("usable") else None  # nothing measured, nothing labelled
             head = "court test NOT RUN: no verdict" if code == 3 else (
-                f"cue rows {label}, estimates {fitted_label(label)}, chooser {chooser_label(label)}")
-    except CuesError as exc:
+                f"cue rows {label}, court test {fitted_label(label)}; the model's best wording is not reported")
+    except (CuesError, yaml.YAMLError) as exc:
         print(f"Can't validate: {exc}\n{REPORT_ONLY_LINE}", file=sys.stderr)
         return 2
     runtime = time.perf_counter() - started
     lines = [f"cues validate --{'synthetic' if args.synthetic else 'real'}: {head}; report only",
              f"{'id':<4} {'what':<62} {'value':>22} {'bar':>11}  result"]
-    lines += [c.line() for c in checks]
+    lines += [ln for c in checks for ln in c.lines()]
     if args.real:
         lines += [c.details["message"] for c in checks if c.details.get("message")]
     else:
@@ -613,7 +653,8 @@ def main(argv: list[str] | None = None) -> int:
                    "mode": "synthetic" if args.synthetic else "real", "exit_code": code, "runtime_s": round(runtime, 1),
                    "plan": None if plan is None else asdict(plan),
                    "checks": [{"id": c.id, "what": c.what.strip(), "value": c.value, "bar": c.bar, "result": c.result,
-                               "label": label, "details": c.details} for c in checks]}
+                               "label": c.label if c.label is not None else label, "notes": list(c.notes),
+                               "details": c.details} for c in checks]}
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         name = (f"validate-synthetic-set{args.seed_set}-{stamp}.json" if args.synthetic else
                 f"validate-real-{stamp}.json")

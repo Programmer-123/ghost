@@ -5,11 +5,12 @@ the MOCK fixture by default), and a delivery log, one JSON object per line (log.
 session is data/processed/sessions/<session>/cues.jsonl; no such file exists yet. Writes: one JSON report.
 
 Never read: .env files, and anything under data/processed/trials (the blind trials' secret order), followed
-through symlinks and with letter case ignored (aryan's Mac disk ignores it). A session whose name has the role
-"trial" is refused before anything is opened. Never written: anything under data/raw, anything under
-data/processed except this package's own folder data/processed/frontier/cues, docs/showcase/results.json, and
-an existing file in that folder (a report is never overwritten).
-"""
+through symlinks and with letter case ignored (aryan's Mac disk ignores it). A session whose name, or whose
+folder's real name after symlinks, has the role "trial" is refused before anything is opened, and so is a session
+whose folder or hits.parquet resolves into data/processed/trials. Never written: anything under data/raw or
+data/processed/trials (after symlinks), anything under data/processed except this package's own folder
+data/processed/frontier/cues, docs/showcase/results.json, a path whose file or folder is a symlink, and any file
+that already exists anywhere (a report is never overwritten; the file is opened with "x")."""
 
 from __future__ import annotations
 
@@ -19,7 +20,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 
+import coach.hits as hits
 from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, load_table
 from measure.session_name import role_of
 
@@ -77,33 +80,68 @@ def sessions_with_logs(sessions_dir: Path | None = None) -> list[str]:
 
 
 def read_deliveries(path: Path) -> tuple[list[Delivery], int]:
-    """(deliveries, lines in the file). A missing file gives ([], 0): no cue was logged."""
+    """(deliveries, lines in the file). A missing file gives ([], 0): no cue was logged. A broken file is an
+    input error that says how many of its lines (cue rows) could be read: none."""
     full = refuse_trials(path)
     if not full.is_file():
         return [], 0
+    try:
+        lines = [ln for ln in full.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CuesError(f"no cue rows read: {path} can't be read as text ({exc})") from exc
     out: list[Delivery] = []
-    lines = [ln for ln in full.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    m = len(lines)
     for i, line in enumerate(lines, start=1):
         try:
             obj = json.loads(line)
         except ValueError as exc:
-            raise CuesError(f"{path} line {i} is not JSON ({exc})") from exc
+            raise CuesError(f"0 of {m} cue rows could be read: {path} line {i} is not JSON ({exc})") from exc
         if not isinstance(obj, dict):
-            raise CuesError(f"{path} line {i} must be a JSON object")
-        out.append(delivery_from_dict(obj, f"{path} line {i}"))
-    return out, len(lines)
+            raise CuesError(f"0 of {m} cue rows could be read: {path} line {i} must be a JSON object")
+        try:
+            out.append(delivery_from_dict(obj, f"{path} line {i}"))
+        except CuesError as exc:
+            raise CuesError(f"0 of {m} cue rows could be read: {exc}") from exc
+    return out, m
+
+
+def _refuse_trial_folder(folder: Path, name: str) -> None:
+    """Refuse a session folder whose real name (after symlinks) has the role "trial"."""
+    real = folder.name
+    if role_of(real) == "trial" or "trial" in real.casefold():
+        raise CuesError(f"session {name} is a symlink to {real}, a blind trial session, which this package never "
+                        "reads")
+
+
+def session_folder(name: str, sessions_dir: Path | None = None) -> Path:
+    """A named session's folder, resolved: CuesError when its name or its real (symlink-resolved) place or name is
+    a blind trial's, or when it does not exist. Nothing inside it is opened."""
+    refuse_trial_session(name)
+    root = Path(PROCESSED_SESSIONS if sessions_dir is None else sessions_dir)
+    folder = refuse_trials(root / name)
+    _refuse_trial_folder(folder, name)
+    if not folder.is_dir():
+        raise CuesError(f"no cue rows read: session {name} has no folder in {root}")
+    return folder
 
 
 def load_session(name: str, sessions_dir: Path | None = None) -> HitTable:
-    """A real session's hit table by name, never another session's and never the MOCK fixture."""
+    """A real session's hit table by name, never another session's and never the MOCK fixture.
+
+    Before any file is opened: the name, the session folder after symlinks (its place and its real name), its
+    hits.parquet after symlinks and its session.yaml after symlinks are all checked against the blind trials, for
+    the default sessions folder as well as a given one."""
     refuse_trial_session(name)
-    if sessions_dir is not None:
-        refuse_trials(Path(sessions_dir) / name)
+    root = Path(PROCESSED_SESSIONS if sessions_dir is None else sessions_dir)
+    _refuse_trial_folder(refuse_trials(root / name), name)
+    refuse_trials(root / name / "hits.parquet")
+    refuse_trials(Path(hits.RAW_SESSIONS) / name)
+    refuse_trials(Path(hits.RAW_SESSIONS) / name / "session.yaml")
     try:
-        return load_table(str(name), sessions_dir=sessions_dir)
-    except (HitTableError, OSError, ValueError) as exc:
-        raise CuesError(f"can't read session {name}: {exc}. Build its hit table first (python -m measure.build)") \
-            from exc
+        return load_table(str(name), sessions_dir=root)
+    except (HitTableError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+        raise CuesError(f"can't read session {name}: {type(exc).__name__}: {exc}. Build its hit table first "
+                        "(python -m measure.build), and check its session.yaml") from exc
 
 
 def plain(obj: Any) -> Any:
@@ -144,24 +182,53 @@ def _exists_any_case(full: Path) -> bool:
     return True
 
 
+def _symlinked_folder(path: Path) -> Path | None:
+    """The first symlink among the out folder and the folders below DATA on the way to it, as written."""
+    parent = Path(os.path.abspath(path)).parent
+    for anc in (parent, *parent.parents):
+        if anc.is_symlink() and (anc == parent or _below(anc, Path(DATA))):
+            return anc
+    return None
+
+
+def _below(path: Path, folder: Path) -> bool:
+    """Is `path` strictly inside `folder`, both as written, letter case ignored?"""
+    f = os.path.normcase(str(path)).casefold().rstrip(os.sep)
+    d = os.path.normcase(str(Path(os.path.abspath(folder)))).casefold().rstrip(os.sep)
+    return f.startswith(d + os.sep)
+
+
 def write_json(path: Path, payload: dict[str, Any]) -> Path:
-    """Write one report where the module docstring allows, never over an existing file under data/."""
+    """Write one new report where the module docstring allows; never over any existing file."""
     if payload.get("report_only") is not REPORT_ONLY:
         raise CuesError('every output of this package carries "report_only": true; this one does not')
     path = Path(path)
     full = path.resolve()
-    if _inside(full, REPO_ROOT / "docs" / "showcase" / "results.json"):
+    if _inside(full, REPO_ROOT / "docs" / "showcase" / "results.json") or \
+            _inside(Path(os.path.abspath(path)), REPO_ROOT / "docs" / "showcase" / "results.json"):
         raise CuesError("this package never writes docs/showcase/results.json: give another path")
+    if path.is_symlink():
+        raise CuesError(f"{path} is a symlink; this package writes only a new plain file: give another path")
+    link = _symlinked_folder(path)
+    if link is not None:
+        raise CuesError(f"{link} is a symlinked folder; this package never writes through one: give another path")
+    if _inside(full, TRIALS):
+        raise CuesError(f"{path} is inside data/processed/trials, which this package never opens")
     if _inside(full, DATA / "raw"):
         raise CuesError(f"{path} is inside data/raw, where this package never writes")
     if _inside(full, DATA / "processed") and not _inside(full, DEFAULT_OUT):
         raise CuesError(f"{path} is under data/processed but outside data/processed/frontier/cues: give another path")
-    if _inside(full, DATA) and _exists_any_case(full):
-        raise CuesError(f"{path} already exists; this package never overwrites a file under data/: give a new name")
+    if _exists_any_case(full) or full.exists():
+        raise CuesError(f"{path} already exists; this package never overwrites a file: give a new name")
     full.parent.mkdir(parents=True, exist_ok=True)
-    full.write_text(json.dumps(plain(payload), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    text = json.dumps(plain(payload), indent=1, ensure_ascii=False) + "\n"
+    try:
+        with open(full, "x", encoding="utf-8") as fh:
+            fh.write(text)
+    except FileExistsError as exc:
+        raise CuesError(f"{path} already exists; this package never overwrites a file: give a new name") from exc
     return path
 
 
 __all__ = ["DEFAULT_OUT", "LOG_NAME", "TRIALS", "default_log", "load_session", "plain", "read_deliveries",
-           "refuse_trial_session", "refuse_trials", "sessions_with_logs", "write_json"]
+           "refuse_trial_session", "refuse_trials", "session_folder", "sessions_with_logs", "write_json"]

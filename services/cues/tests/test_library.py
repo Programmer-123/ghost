@@ -41,6 +41,18 @@ def test_targets_come_from_rules_fix_and_unmeasurable_fixes_have_no_cues():
     "Rotate an extra twelve degrees.",
     "Hit it 20% harder.",
     "Keep the elbow at 145.",
+    "Turn your shoulders twenty-five degrees more.",
+    "Turn your shoulders twenty\u2011five degrees more.",
+    "Bend the elbow thirty-five degrees.",
+    "Turn twenty-five more.",
+    "Turn your shoulders by twentyfive degrees.",
+    "Turn further, about forty-ish degrees.",
+    "Turn your shoulders a dozen degrees more.",
+    "Turn your shoulders twice as far.",
+    "Turn your shoulders one more degree.",
+    "Turn \u00bd a turn more.",
+    "Turn your shoulders by \u2163 degrees.",
+    "Turn your shoulders XX degrees more.",
 ])
 def test_c6_a_claude_style_text_with_an_invented_number_is_refused(text):
     with pytest.raises(CuesError, match="number"):
