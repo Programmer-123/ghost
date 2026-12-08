@@ -20,8 +20,19 @@ and numbers in a tool's text that have neither a unit nor a count word.
 What counts as a number in Claude's text:
 - Any digits standing on their own: 42, 42.2, -13.5, −13.5 (Unicode minus), .148, 1,400, 1.5e2,
   the 18 in "18cm", both ends of "5-18 cm" or "5–18 cm", and the 2 in "2nd".
-- Spelled-out numbers next to a unit: "twelve degrees", "twenty-five cm", "half a metre". ("one
-  fix" or "the second hit" are words, not quantities, and are left alone.)
+- Fraction signs, on their own or after digits: "½ m", "1½ m" (read as if written to one decimal).
+- Spelled-out numbers next to a unit: "twelve degrees", "twenty-five cm", "half a metre", "ten more
+  degrees", "a dozen cm", "forty-ish degrees", "twentyfive cm", and Roman numerals in capitals ("XV
+  degrees").
+- Spelled-out numbers of two or more with no unit, when they are an amount of change: before a
+  direction word that ends the clause or leads on ("turn twenty-five more.", "twenty further
+  back", "ten more than now"), after "by" ("by about twenty"), or hedged ("forty-ish"). They are
+  checked like a bare number.
+- Multiples and fractions: "twice as fast", "double your speed", "a third more", "half as far".
+  Each needs a tool's number that has no unit and is not a count, such as a ratio.
+- Left alone: "one fix" and "the second hit" (words, not quantities), and counts written in words
+  ("three of the eight hits", "hit two more balls", "hit eight more"), which the agent is asked to write
+  that way.
 Not numbers: digits inside a word or an id (h07, C5, IMG_5341, data1, pred-3f9a01), dates, clock
 times, hashes, and "3D"/"2D".
 
@@ -50,6 +61,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -219,12 +231,53 @@ _ONES = {
 }
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _FRACTIONS = {"half": 0.5, "quarter": 0.25}
-_NUMBER_WORD = "|".join(sorted([*_ONES, *_TENS, *_FRACTIONS, "hundred", "thousand", "a", "and"], key=len, reverse=True))
+_MULTIPLIERS = {"hundred": 100, "thousand": 1000, "dozen": 12}
+_CORE_WORDS = tuple(sorted([*_ONES, *_TENS, *_FRACTIONS, *_MULTIPLIERS], key=len, reverse=True))
+# One word of a spelled number: a number word, number words run together ("twentyfive"), or "a"/"and".
+_SPELLED_TOKEN = rf"(?:(?:{'|'.join(_CORE_WORDS)})+|and|a)"
+_SPELLED_WORDS = rf"(?P<words>(?:{_SPELLED_TOKEN}[\s-]+)*{_SPELLED_TOKEN})(?P<approx>-?ish|[\s-]+odd)?"
+_MORE_UNIT = r"(?:(?:more|less|extra|fewer)\s+)?"
 _SPELLED = re.compile(
-    rf"\b(?P<words>(?:(?:{_NUMBER_WORD})[\s-]+)*(?:{_NUMBER_WORD}))(?:\s+of)?(?:\s+an?)?\s*"
-    rf"(?=-?\s*(?:{_UNIT_ALT})(?![A-Za-z/]))",
+    rf"\b{_SPELLED_WORDS}(?![A-Za-z])(?:\s+of(?![A-Za-z]))?(?:\s+an?(?![A-Za-z]))?\s*"
+    rf"(?=-?\s*{_MORE_UNIT}(?:{_UNIT_ALT})(?![A-Za-z/]))",
     re.IGNORECASE,
 )
+# The same words with no unit after them. Only some of these are amounts: see _bare_amount.
+_SPELLED_BARE = re.compile(rf"\b{_SPELLED_WORDS}(?![A-Za-z])", re.IGNORECASE)
+# A spelled number with no unit is an amount of change when a direction word follows it and then the clause
+# ends or leads on ("turn twenty-five more.", "twenty further back", "ten more than now"). "Two more things"
+# and "the two better swings" are left alone, and so is "hit eight more and I will score them": after a verb
+# for hitting, "N more" is a count of balls.
+_BARE_AFTER = re.compile(
+    r"\s+(?:(?P<generic>more|less|fewer|extra)|further|farther|closer|nearer|higher|lower|faster|slower|earlier|"
+    r"later|ahead|behind|in\s+front|forwards?|backwards?|back|wider|narrower|longer|shorter|bigger|smaller|"
+    r"to\s+the\s+(?:left|right))\b"
+    r"(?=\s*(?:$|[.,;:!?)\]\n—]|(?:than|and|or|but|so|then|to|now|away|at|through|on|in|of|from|back|forwards?|"
+    r"for|with|this|next|before|after)\b))",
+    re.IGNORECASE,
+)
+_COUNT_VERB_BEFORE = re.compile(r"\b(?:hit|play|take|try|do|swing|feed|drive|film|record|serve|score|give|log|"
+                                r"another)\s+(?:\S+\s+)?$", re.IGNORECASE)
+_BY_BEFORE = re.compile(r"\bby\s+(?:about\s+|around\s+|roughly\s+|some\s+|nearly\s+|almost\s+|just\s+|over\s+|"
+                        r"under\s+)?$", re.IGNORECASE)
+# Multiples and fractions of something: a ratio, which only a tool's ratio can vouch for.
+_RATIO_WORDS = {"twice": 2.0, "double": 2.0, "thrice": 3.0, "triple": 3.0, "treble": 3.0, "quadruple": 4.0,
+                "third": 1 / 3, "quarter": 0.25, "fifth": 0.2, "tenth": 0.1, "half": 0.5}
+_RATIO = re.compile(
+    r"\b(?:(?P<mult>twice|thrice|double|triple|treble|quadruple)(?=\s+(?:as|the|your|its|that|this|it|what|my|his|"
+    r"her|their)\b)"
+    r"|(?:a|one)\s+(?P<frac>third|quarter|fifth|tenth)(?=\s+(?:more|less|fewer|faster|slower|higher|lower|further|"
+    r"farther|closer|bigger|smaller|of|as)\b)"
+    r"|(?P<half>half)(?=\s+(?:as|again)\b))",
+    re.IGNORECASE,
+)
+# Fraction signs: "½ m", "1½ m".
+_VULGAR = "½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒"
+_GLYPH = re.compile(rf"(?<![\w.])(?P<sign>[-+−])?(?P<whole>\d+)?(?P<frac>[{_VULGAR}])")
+# Roman numerals in capitals, two letters or more ("XV degrees"); read only next to a unit.
+_ROMAN = re.compile(r"(?<![A-Za-z])(?=[IVXLCDM]{2,}(?![A-Za-z]))(?P<r>M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})"
+                    r"(?:IX|IV|V?I{0,3}))(?![A-Za-z])")
+_ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
 
 
 @dataclass(frozen=True)
@@ -236,6 +289,7 @@ class Found:
     tol: float  # how far a fact may be from it and still match (rounding)
     unit: str | None = None  # canonical unit written with it ("cm"), or taken from the far end of a range
     count: bool = False  # written as a count: "5 balls", "3 of 8 hits", "the 2nd"
+    ratio: bool = False  # a multiple or a fraction of something: "twice as fast", "a third more"
     sign: int = 0  # +1 or -1 when written with a sign
     dirs: frozenset[Direction] = frozenset()  # direction words near it
     unit_text: str = ""  # the unit as written
@@ -260,27 +314,59 @@ def _tolerance(num: str, exp: str | None) -> float:
     return 0.5 + 1e-9
 
 
-def _spelled_value(words: str) -> float | None:
-    """'twenty-five' -> 25, 'half' -> 0.5, 'a hundred and five' -> 105. None if not a number."""
-    total, current, seen = 0.0, 0.0, False
-    for w in re.split(r"[\s-]+", words.lower()):
-        if w in ("a", "and", ""):
-            continue  # "a hundred" is 100: the multiplier below starts from 1
-        if w in _ONES:
-            current += _ONES[w]
-        elif w in _TENS:
-            current += _TENS[w]
-        elif w in _FRACTIONS:
-            current += _FRACTIONS[w]
-        elif w == "hundred":
-            current = (current or 1.0) * 100
-        elif w == "thousand":
-            total += (current or 1.0) * 1000
-            current = 0.0
-        else:
+def split_run(token: str) -> list[str] | None:
+    """Number words run together, split: 'twentyfive' -> ['twenty', 'five']. None when token is not made of them."""
+    out, i, token = [], 0, token.lower()
+    while i < len(token):
+        w = next((w for w in _CORE_WORDS if token.startswith(w, i)), None)
+        if w is None:
             return None
-        seen = True
+        out.append(w)
+        i += len(w)
+    return out or None
+
+
+def _spelled_value(words: str) -> float | None:
+    """'twenty-five' -> 25, 'half' -> 0.5, 'a hundred and five' -> 105, 'a dozen' -> 12, 'twentyfive' -> 25.
+    None if not a number."""
+    total, current, seen = 0.0, 0.0, False
+    for token in re.split(r"[\s-]+", words.lower()):
+        if token in ("a", "and", ""):
+            continue  # "a hundred" is 100: the multiplier below starts from 1
+        for w in split_run(token) or [token]:
+            if w in _ONES:
+                current += _ONES[w]
+            elif w in _TENS:
+                current += _TENS[w]
+            elif w in _FRACTIONS:
+                current += _FRACTIONS[w]
+            elif w in ("hundred", "dozen"):
+                current = (current or 1.0) * _MULTIPLIERS[w]
+            elif w == "thousand":
+                total += (current or 1.0) * 1000
+                current = 0.0
+            else:
+                return None
+            seen = True
     return total + current if seen else None
+
+
+def _roman_value(r: str) -> int:
+    vals = [_ROMAN_VALUES[c] for c in r]
+    return sum(-v if i + 1 < len(vals) and v < vals[i + 1] else v for i, v in enumerate(vals))
+
+
+def _bare_amount(masked: str, m: re.Match[str], value: float) -> bool:
+    """Whether a spelled number with no unit after it is an amount (see _BARE_AFTER and _BY_BEFORE). A count
+    written in words ("three of the eight hits", "two more balls") is not: the agent is asked to write them so."""
+    end = m.end()
+    if value < 2 or _COUNT_AFTER.match(masked, end) or _N_OF_M.match(masked, end) \
+            or re.match(r"\s+of\s+(?:the\s+|your\s+|these\s+|those\s+)?\S", masked[end:], re.IGNORECASE):
+        return False
+    if m.group("approx") or _BY_BEFORE.search(masked, 0, m.start()):
+        return True
+    after = _BARE_AFTER.match(masked, end)
+    return bool(after) and not (after.group("generic") and _COUNT_VERB_BEFORE.search(masked, 0, m.start()))
 
 
 def _unit_at(text: str, pos: int) -> tuple[str, str, int] | None:
@@ -345,19 +431,11 @@ def numbers_in(text: str) -> list[Found]:
     """Every number written in text, in order, with its unit, count word, sign and nearby directions."""
     masked = mask(text)
     raw: list[dict[str, Any]] = []
-    for m in _DIGITS.finditer(masked):
-        num, exp, sign = m.group("num"), m.group("exp"), m.group("sign")
-        pos = m.end()
-        if _PICTURE.match(masked, pos):
-            continue
-        try:
-            value = abs(float(num.replace(",", "") + (exp or "")))
-        except ValueError:
-            continue
-        item: dict[str, Any] = {"text": (sign or "") + num + (exp or ""), "value": value, "tol": _tolerance(num, exp),
-                                "unit": None, "unit_text": "", "count": False,
-                                "sign": 0 if not sign else (+1 if sign == "+" else -1), "start": m.start(), "end": pos,
-                                "inner": pos}
+
+    def numeric(written: str, value: float, tol: float, sign: str | None, start: int, pos: int) -> None:
+        item: dict[str, Any] = {"text": written, "value": value, "tol": tol, "unit": None, "unit_text": "",
+                                "count": False, "sign": 0 if not sign else (+1 if sign == "+" else -1),
+                                "start": start, "end": pos, "inner": pos}
         ordinal = _ORDINAL.match(masked, pos)
         unit = None if ordinal else _unit_at(masked, pos)
         if ordinal:
@@ -369,6 +447,22 @@ def numbers_in(text: str) -> list[Found]:
             if c:
                 item["count"] = True
         raw.append(item)
+
+    for m in _DIGITS.finditer(masked):
+        num, exp, sign = m.group("num"), m.group("exp"), m.group("sign")
+        pos = m.end()
+        if _PICTURE.match(masked, pos) or masked[pos:pos + 1] in tuple(_VULGAR):
+            continue  # "1½" is read whole below
+        try:
+            value = abs(float(num.replace(",", "") + (exp or "")))
+        except ValueError:
+            continue
+        numeric((sign or "") + num + (exp or ""), value, _tolerance(num, exp), sign, m.start(), pos)
+    for m in _GLYPH.finditer(masked):
+        whole, frac, sign = m.group("whole"), m.group("frac"), m.group("sign")
+        value = (int(whole) if whole else 0) + unicodedata.numeric(frac)
+        numeric((sign or "") + (whole or "") + frac, value, 0.05 + 1e-9, sign, m.start(), m.end())
+    raw.sort(key=lambda r: r["start"])
     # The first end of a range takes the unit (or count word) of the second: "39 and 110 cm", "5-18 cm".
     for a, b in zip(raw, raw[1:]):
         if a["unit"] is None and not a["count"] and (b["unit"] or b["count"]) \
@@ -383,6 +477,28 @@ def numbers_in(text: str) -> list[Found]:
             continue
         raw.append({"text": m.group("words"), "value": abs(value), "tol": 1e-9, "unit": unit[0], "unit_text": unit[1],
                     "count": False, "sign": 0, "start": m.start("words"), "end": unit[2], "inner": m.end("words")})
+    for m in _ROMAN.finditer(masked):
+        unit = _unit_at(masked, m.end())
+        if unit is not None:
+            raw.append({"text": m.group("r"), "value": float(_roman_value(m.group("r"))), "tol": 1e-9, "unit": unit[0],
+                        "unit_text": unit[1], "count": False, "sign": 0, "start": m.start(), "end": unit[2],
+                        "inner": m.end()})
+
+    def free(start: int, end: int) -> bool:
+        return not any(r["start"] < end and start < r["end"] for r in raw)
+
+    for m in _SPELLED_BARE.finditer(masked):
+        value = _spelled_value(m.group("words"))
+        if value is not None and free(m.start("words"), m.end()) and _bare_amount(masked, m, value):
+            raw.append({"text": m.group(0), "value": abs(value), "tol": 1e-9, "unit": None, "unit_text": "",
+                        "count": False, "sign": 0, "start": m.start("words"), "end": m.end(), "inner": m.end()})
+    for m in _RATIO.finditer(masked):
+        word = (m.group("mult") or m.group("frac") or m.group("half")).lower()
+        value = _RATIO_WORDS[word]
+        if free(m.start(), m.end()):
+            raw.append({"text": m.group(0), "value": value, "tol": 0.5 + 1e-9 if value >= 2 else 0.01, "unit": None,
+                        "unit_text": "", "count": False, "ratio": True, "sign": 0, "start": m.start(), "end": m.end(),
+                        "inner": m.end()})
     raw.sort(key=lambda r: r["start"])
     dirs = _assign_directions(masked, raw)
     for r in raw:
@@ -484,6 +600,8 @@ def _kind_fits(f: Found, fact: Fact) -> bool:
         return not fact.count and fact.unit == f.unit
     if f.count:
         return fact.count
+    if f.ratio:
+        return not fact.count and fact.unit is None  # "twice as fast" needs a ratio, never a count
     return fact.count or fact.unit is None  # a bare number: a count, or a number that has no unit
 
 
@@ -580,6 +698,24 @@ def unsourced_numbers(text: str, allowed: Iterable[float]) -> list[str]:
 MAX_CUE_WORDS = 12
 CUE_PREFIX = re.compile(r"^\s*(?:\*\*)?cue(?:\*\*)?\s*:\s*(?:\*\*)?", re.IGNORECASE)
 _NUMBER_WORDS = set(_ONES) | set(_TENS) | set(_FRACTIONS) | {"hundred", "thousand"}
+# Words a spoken cue may not hold, beyond the number words: multiples and fractions.
+_CUE_NUMBER_WORDS = (_NUMBER_WORDS - {"one"}) | {"dozen", "dozens", "twice", "thrice", "double", "triple", "treble",
+                                                "quadruple", "third", "thirds", "quarters", "halves"}
+
+
+def _cue_has_number(cue: str) -> bool:
+    """Digits of any script and fraction signs (½), Roman numerals in capitals (IV), and number words, also inside
+    hyphens or run together: "twenty-five", "twentyfive", "forty-ish", "a dozen", "twice"."""
+    if any(unicodedata.numeric(c, None) is not None for c in cue):
+        return True
+    if any(m.group("r") for m in _ROMAN.finditer(cue)):
+        return True
+    for token in re.findall(r"[^\W\d_]+", cue.lower()):
+        for word in {token, token.removesuffix("ish")}:
+            run = split_run(word)
+            if word in _CUE_NUMBER_WORDS or (run and run != ["one"]):
+                return True
+    return False
 
 
 def split_cue(text: str) -> tuple[str, str | None]:
@@ -604,13 +740,13 @@ def cue_problems(cue: str) -> list[str]:
     words = cue.split()
     if len(words) > MAX_CUE_WORDS:
         problems.append(f"the cue has {len(words)} words; the limit is {MAX_CUE_WORDS}")
-    if re.search(r"\d", cue) or any(w.strip(".,!?;:'\"").lower() in _NUMBER_WORDS - {"one"} for w in words):
+    if _cue_has_number(cue):
         problems.append("the cue must have no numbers in it")
     return problems
 
 
 __all__ = [
     "AllowedNumbers", "CUE_PREFIX", "Fact", "Found", "MAX_CUE_WORDS", "SENSES", "canonical_unit", "cue_problems",
-    "direction_word", "facts_from_tools", "mask", "numbers_in", "split_cue", "unit_of_key",
+    "direction_word", "facts_from_tools", "mask", "numbers_in", "split_cue", "split_run", "unit_of_key",
     "unsourced_numbers",
 ]

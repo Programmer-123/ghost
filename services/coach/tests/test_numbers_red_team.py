@@ -99,6 +99,24 @@ BAD = [
     "Turn eleven degrees more.",
     "It lands eighty-four metres closer.",
     "Turn 10.4 more.",
+    # Numbers in words with no unit, run together, hedged, as multiples or fractions, or in signs and Roman
+    # numerals (the cues review, 8 Dec).
+    "Turn thirty-seven more.",
+    "Turn thirtyseven degrees more.",
+    "Turn seven more degrees.",
+    "Your hand came thirty-seven further back.",
+    "Lift the ball by about thirty-seven.",
+    "Aim seventeen to the right.",
+    "Turn forty-ish.",
+    "Turn forty-odd degrees more.",
+    "Your swing was twice as fast as your usual.",
+    "Double your racket speed.",
+    "Your speed was half as fast.",
+    "It should land a third closer.",
+    "Hit it a dozen centimetres higher.",
+    "Move ⅓ m further back.",
+    "Turn 1½ degrees more.",
+    "Turn XXXVII degrees more.",
 ]
 
 GOOD = [
@@ -124,6 +142,16 @@ GOOD = [
     "The changed swing would send it 2.6 degrees to the left, landing 1.38 m from the forehand wall.",
     "At worst it lands 16 cm further away, at best 23 cm closer.",
     "Aim was 14.1 degrees left of the target.",
+    # Counts in words (the agent is asked to write them so) and words that are not quantities.
+    "Three of the eight hits drifted across.",
+    "Hit five more balls and we'll score them.",
+    "Two more things to fix.",
+    "The last two better swings held the turn.",
+    "One fix for the second hit.",
+    "Watch out for a double bounce.",
+    "Double-check your grip before the next ball.",
+    "Swing twice before the next ball.",
+    "In the first half of the block your turn held.",
 ]
 
 
