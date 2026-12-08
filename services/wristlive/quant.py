@@ -32,6 +32,13 @@ class Int8Model:
         full = stream.budget(self.base).weight_bytes
         return full - 4 * (4 * F + 1) + (F + 4 * F + 8)
 
+    def folded_float32_bytes(self) -> int:
+        """The same model with the scaling folded in but the weights kept float32 (added after the review): float32
+        weights and biases and c, so the share of int8's saving that is only the folding can be seen."""
+        F = self.q.size
+        full = stream.budget(self.base).weight_bytes
+        return full - 4 * (4 * F + 1) + (4 * F + 4 * F + 4)
+
 
 def quantise(model: Model32, doc: dict) -> Int8Model:
     """The int8 variant of a model document (doc is the exported JSON, read in float64 for the folding)."""

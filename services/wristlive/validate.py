@@ -212,6 +212,74 @@ def _matched_fires(run: StreamRun) -> dict[int, fd.Fire]:
     return out
 
 
+def _block_bootstrap(y: np.ndarray, cam: np.ndarray, fin: np.ndarray, blocks: np.ndarray, rng: np.random.Generator,
+                     draws: int = 2000) -> tuple[float, float, float, int]:
+    """Added after the review: L3's relative drop over test blocks drawn with replacement (a block is one test
+    stream's block of hits, so hits that share a block stay together). 2.5% and 97.5% points, and the share of
+    draws whose drop is over L3's bar."""
+    names = np.unique(blocks)
+    idx = [np.flatnonzero(blocks == b) for b in names]
+    ds = []
+    for _ in range(draws):
+        pick = np.concatenate([idx[k] for k in rng.integers(0, names.size, names.size)])
+        rc = _r2(y[pick], cam[pick])
+        ds.append((rc - _r2(y[pick], fin[pick])) / rc if rc > 0 else np.nan)
+    d = np.array(ds)
+    return (float(np.nanquantile(d, 0.025)), float(np.nanquantile(d, 0.975)), float(np.nanmean(d > pl.L3_MAX_DROP)),
+            int(names.size))
+
+
+def _gate_maxima(runs: list[StreamRun]) -> dict[str, tuple[float, float]]:
+    """Added after the review: the largest turn rate and sharpness inside each kind of planted non-hit, against
+    the finder's gates (what makes L2b hold by construction)."""
+    reach = {"walk": None, "pickup": 1.0, "practice": 1.0}
+    out = {k: (0.0, 0.0) for k in reach}
+    for r in runs:
+        s = r.stream
+        turn = np.sqrt(fd.turn(s.gyro.astype(F32)).astype(float))
+        sharp = np.sqrt(fd.sharpness(s.acc_g.astype(F32)).astype(float))
+        for e in s.non_hits:
+            half = reach[e.kind] if reach[e.kind] is not None else s.world.walk_s / 2.0 + 0.5
+            sel = (s.t >= e.t_s - half) & (s.t <= e.t_s + half)
+            if sel.any():
+                a, b = out[e.kind]
+                out[e.kind] = (max(a, float(turn[sel].max())), max(b, float(sharp[sel].max())))
+    return out
+
+
+def _sync_definition(runs: list[StreamRun]) -> dict[str, Any]:
+    """Added after the review: how a court session's contact would be defined. sync times each watch knock at the
+    half-height crossing of its rise (sync/watch.py), and the hit table's contact on the watch clock is the camera's
+    contact carried through a robust clock line fitted to those knock times (sync/clocks.py: median intercept), so it
+    sits about the median knock-time offset away from true contact. On MOCK streams: that offset; the finder against
+    true contact plus the offset (the line, the camera's own timing error left out), raw and with the median error
+    removed; and the finder against each knock's own sync time (no line), raw and with the median removed."""
+    from sync.watch import watch_events
+    from wrist.load import Recording
+
+    off, fe = [], []
+    for r in runs:
+        s = r.stream
+        rec = Recording(t=s.t, acc=s.acc_g * G, gyro=s.gyro, quat=None, rate_hz=worlds.RATE_HZ, orientation="none",
+                        mock=True, source="MOCK stream", device="watch")
+        ev = np.array([e.t for e in watch_events(rec, kinds=("swing",))])
+        ft = np.array([_fire_time(s.t, f) for f in r.fires])
+        for h in s.hits:
+            if not ev.size or not ft.size:
+                continue
+            i, j = int(np.argmin(np.abs(ev - h.t_s))), int(np.argmin(np.abs(ft - h.t_s)))
+            if abs(ev[i] - h.t_s) <= pl.TOLERANCE_MS / 1000.0 and abs(ft[j] - h.t_s) <= pl.TOLERANCE_MS / 1000.0:
+                off.append(1000.0 * (ev[i] - h.t_s))
+                fe.append(1000.0 * (ft[j] - h.t_s))
+    o, f = np.array(off), np.array(fe)
+    c = float(np.median(o)) if o.size else float("nan")
+    line = _offset_shares(f - c)
+    knock = _offset_shares(f - o)
+    return {"hits": int(o.size), "offset_ms": c, "offset_sd_ms": float(o.std()) if o.size else float("nan"),
+            "line_raw": line[0], "line_corrected": line[1], "knock_raw": knock[0], "knock_corrected": knock[1],
+            "finder_minus_knock_median_ms": knock[2]}
+
+
 def _verdict(result: str, smoke: bool) -> str:
     return "SMOKE" if smoke and result in ("PASS", "MARGINAL", "FAIL") else result
 
@@ -239,10 +307,14 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     per_kind = {k: sum(1 for r in runs for e in r.stream.non_hits if e.kind == k) for k in ("practice", "walk",
                                                                                          "pickup")}
     rate = false / non if non else float("nan")
-    checks.append(Check("L2", "finder within 10 ms of true contact (MOCK; knock and template ASSUMED, row A1)",
+    checks.append(Check("L2", "finder within 10 ms of true contact (MOCK; by construction, its template is the planted "
+                        "knock, A1)",
                         f"{share:.2%} ({within} of {n_hits})", ">= 95%", v(pl.at_least(share, pl.L2_SHARE)),
                         {"within": within, "hits": n_hits, "found": int(errs.size)}))
-    checks.append(Check("L2b", "  false fires per planted non-hit movement (sizes ASSUMED, rows A)",
+    wm = runs[0].stream.world if runs else worlds.MAIN
+    checks.append(Check("L2b", f"  false fires per non-hit; by construction: walk, pick-up turns about "
+                        f"{wm.walk_gyro_rad_s[1]:g}, {wm.pickup_gyro_rad_s[1]:g} < {fd.TURN_RAD_S:g} rad/s gate, "
+                        "practice: no knock",
                         f"{false} in {non} ({rate:.3f})", "<= 0.010", v(pl.at_most(rate, pl.L2_FALSE_RATE)),
                         {"false_fires": false, "non_hits": non, "by_nearest_event": kinds, "planted": per_kind}))
     checks.append(Check("L2c", "  hits found at all (within 100 ms); timing error median, 95th pct of |error|",
@@ -251,6 +323,20 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     checks.append(Check("L2d", "  false fires by nearest event: practice / walk / pickup / hit / quiet",
                         " / ".join(str(kinds.get(k, 0)) for k in ("practice", "walk", "pickup", "hit", "quiet")),
                         "", "REPORT", {"planted": per_kind}))
+    gm = _gate_maxima(runs)
+    checks.append(Check("L2e", f"  added after the review: largest turn (rad/s), sharpness (g) in walks / pick-ups / "
+                        f"practice; gates {fd.TURN_RAD_S:g}, {fd.SHARP_G:g}",
+                        " / ".join(f"{gm[k][0]:.2f}, {gm[k][1]:.2f}" for k in ("walk", "pickup", "practice")), "",
+                        "REPORT", {k: {"turn_rad_s": a, "sharp_g": b} for k, (a, b) in gm.items()}))
+    sd = _sync_definition(runs)
+    checks.append(Check("L2s", "  added after the review: sync knock time - contact, median; finder within 10 ms of "
+                        "contact + it, raw; less median",
+                        f"{sd['offset_ms']:+.1f} ms; {sd['line_raw']:.1%}, {sd['line_corrected']:.1%} ({sd['hits']} "
+                        "hits)" if sd["hits"] else "no sync knock matched", "", "REPORT", sd))
+    checks.append(Check("L2t", "  added after the review: finder within 10 ms of each knock's sync time, raw; less "
+                        "median; knock time sd",
+                        f"{sd['knock_raw']:.1%}, {sd['knock_corrected']:.1%}; sd {sd['offset_sd_ms']:.1f} ms"
+                        if sd["hits"] else "no sync knock matched", "", "REPORT"))
 
     # ---- the pairs: L1, L3, L5, int8 ---------------------------------------------------------------------------
     t1 = time.perf_counter()
@@ -313,6 +399,13 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     r2c_ok, r2f_ok = _r2(y[ok], cam[ok]), _r2(y[ok], fin64[ok])
     checks.append(Check("L3g", "  added after results: only hits the finder timed within 10 ms: R2 camera, finder",
                         f"{r2c_ok:+.3f}, {r2f_ok:+.3f} ({int(ok.sum())} of {ok.size} hits)", "", "REPORT"))
+    blocks = np.concatenate([[f"{i}-{b}" for b in runs[2 * i + 1].stream.groups[p.found]]
+                             for i, p in enumerate(pairs)])
+    lo, hi, over, n_blocks = _block_bootstrap(y, cam, fin, blocks, np.random.default_rng([plan.streams[0], 41]))
+    checks.append(Check("L3i", f"  added after the review: L3 drop, block-bootstrap 95% interval ({n_blocks} blocks, "
+                        "2000 draws); draws over 20%",
+                        f"{lo:+.1%} to {hi:+.1%}; {over:.0%}" if r2c > 0 else "undefined", "", "REPORT",
+                        {"low": lo, "high": hi, "share_over_bar": over, "blocks": n_blocks}))
     hy = np.concatenate([p.hs["y"] for p in pairs])
     hc = np.concatenate([p.hs["cam"] for p in pairs])
     hf = np.concatenate([p.hs["fin"] for p in pairs])
@@ -364,10 +457,14 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
         f32_r2.append(_r2(p.y, pf))
         diffs.append(np.abs(pq.astype(float) - pf.astype(float)))
         sizes.append(q.weight_bytes())
+        folded = q.folded_float32_bytes()
     dd = np.concatenate(diffs)
     checks.append(Check("I8", "int8 weights: bytes; held-out R2 float32 to int8 (camera timing); worst change",
                         f"{sizes[0]:,} B; {np.mean(f32_r2):+.3f} to {np.mean(i8_r2):+.3f}; {dd.max() * 100:.2f} cm",
                         "", "REPORT"))
+    checks.append(Check("I8b", "  added after the review: bytes, scaling folded in, float32 weights; I8's R2 is a "
+                        "mean over pairs", f"{folded:,} B; {len(pairs)} pairs", "",
+                        "REPORT"))
 
     # ---- the mismatch world (registered before results) ----------------------------------------------------------
     t2 = time.perf_counter()
@@ -417,18 +514,20 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     gdoc2, gold2 = golden.make(plan.golden_vectors, plan.num_features, plan.hits_per_block)
     same_bytes = json.dumps(gdoc) == json.dumps(gdoc2) and json.dumps(gold) == json.dumps(gold2)
     ok_plain = None
-    if gold["vectors"]:
-        vec = gold["vectors"][0]
-        cnt, pred = golden.plain_predict(gdoc, golden.from_bits(vec["window_bits"], (6, 71)))
-        bits = int(np.array([pred], dtype=F32).view(np.uint32)[0])
-        ok_plain = cnt == vec["counts"] and bits == vec["prediction_bits"]
+    if gold["vectors"]:  # every vector since the review (it checked only the first before)
+        ok_plain = True
+        for vec in gold["vectors"]:
+            cnt, pred = golden.plain_predict(gdoc, golden.from_bits(vec["window_bits"], (6, 71)))
+            bits = int(np.array([pred], dtype=F32).view(np.uint32)[0])
+            ok_plain = ok_plain and cnt == vec["counts"] and bits == vec["prediction_bits"]
     sf_ = fd.Streaming(Q=np.asarray(gdoc["finder"]["basis"], dtype=np.float64).astype(F32))
     g32 = golden.from_bits(gold["gyro_bits"], (gold["samples"], 3))
     a32 = golden.from_bits(gold["acc_bits"], (gold["samples"], 3))
     streamed = [f for f in (sf_.push(g32[n], a32[n]) for n in range(gold["samples"])) if f is not None]
     ok_stream = [(f.j, f.shift_ms) for f in streamed] == [(f["j"], f["shift_ms"]) for f in gold["fires"]]
-    checks.append(Check("G1", "golden vectors: same bytes twice; plain loops equal; per-sample finder = batch",
-                        f"{same_bytes}; {ok_plain}; {ok_stream}", "", "REPORT",
+    checks.append(Check("G1", f"golden vectors: same bytes twice (this machine); plain loops equal on all "
+                        f"{len(gold['vectors'])}; per-sample finder = batch", f"{same_bytes}; {ok_plain}; {ok_stream}",
+                        "", "REPORT",
                         {"vectors": len(gold["vectors"]), "fires": len(gold["fires"])}))
     log(f"  golden vectors made and checked in {time.perf_counter() - t3:.0f} s")
 
@@ -450,16 +549,16 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     # ---- what the worlds assume ------------------------------------------------------------------------------------
     w = main_world
     checks += [
-        Check("A1", "hit knock at contact (ASSUMED, wristnet's): height, rise, decay",
+        Check("A1", "hit knock at contact (ASSUMED, wristnet's and sync/synth.py's; no source): height, rise, decay",
               f"{w.knock_g[0]:g}-{w.knock_g[1]:g} g, {w.knock_rise_s * 1000:g}/{w.knock_decay_s * 1000:g} ms", "",
               "REPORT"),
-        Check("A2", "practice swings (ASSUMED): wristnet's own swing draw, no knock; per stream",
+        Check("A2", "practice swings (ASSUMED, no source): wristnet's own swing draw, no knock; per stream",
               f"{w.practice}; 0 g", "", "REPORT"),
-        Check("A3", "walking (ASSUMED): cadence, arm turn, sway, heel knock at the wrist; bouts per stream",
+        Check("A3", "walking (ASSUMED, no source): cadence, arm turn, sway, heel knock at the wrist; bouts per stream",
               f"{w.walk_cadence_hz[0]:g}-{w.walk_cadence_hz[1]:g}/s, {w.walk_gyro_rad_s[0]:g}-"
               f"{w.walk_gyro_rad_s[1]:g} rad/s, {w.walk_acc_g[0]:g}-{w.walk_acc_g[1]:g} g, {w.heel_g[0]:g}-"
               f"{w.heel_g[1]:g} g; {w.walks}", "", "REPORT"),
-        Check("A4", "pick-up (ASSUMED): wrist turn, its spread, tap on the floor or ball; per stream",
+        Check("A4", "pick-up (ASSUMED, no source): wrist turn, its spread, tap on the floor or ball; per stream",
               f"{w.pickup_gyro_rad_s[0]:g}-{w.pickup_gyro_rad_s[1]:g} rad/s, {w.pickup_width_s:g} s, "
               f"{w.pickup_tap_g[0]:g}-{w.pickup_tap_g[1]:g} g; {w.pickups}", "", "REPORT"),
         Check("A5", "Series 4 budgets (ASSUMED, plan.py says what they rest on); measured in L4",
@@ -647,6 +746,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     runtime = time.perf_counter() - started
     print(f"wristlive validate --{'synthetic' if args.synthetic else 'real'}: {head}; report only")
+    if args.synthetic:
+        print("MARGINAL = a pass within 10% of its bar: for an at-most bar, a value of at least 0.9 x the bar;\nfor a "
+              "share bar, a miss of at least 90% of the allowed miss (for L2's 95%: a pass below 95.5%)")
     print(f"{'id':<5} {'what':<60} {'value':>28}  {'bar':>14}  result")
     for c in checks:
         print(c.line())

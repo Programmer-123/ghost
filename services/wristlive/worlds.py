@@ -43,9 +43,9 @@ class World:
 
     name: str = "main"
     swing: wsim.World = wsim.NORMAL  # the hits' and practice swings' motion (wristnet's NORMAL world)
-    knock_g: tuple[float, float] = (6.0, 10.0)  # wristnet's racket knock at contact (ASSUMED there too)
-    knock_rise_s: float = 0.015
-    knock_decay_s: float = 0.015
+    knock_g: tuple[float, float] = wsim.NORMAL.knock_g  # wristnet's racket knock at contact (ASSUMED there, no source)
+    knock_rise_s: float = wsim.NORMAL.knock_rise_s  # read from wristnet since the review (same values: 6-10 g,
+    knock_decay_s: float = wsim.NORMAL.knock_decay_s  # 15/15 ms), so a change there fails the fingerprint test
     practice: int = 20  # practice swings per stream (no ball, no knock)
     walks: int = 20  # walking bouts per stream
     pickups: int = 20  # ball pick-ups per stream

@@ -36,3 +36,21 @@ def test_windows_are_wristnets_own_cut_and_targets_line_up():
     assert w.data.shape == (6, 71) and w.usable and w.label == "MOCK"
     y = worlds.planted_wall(s, 0.25, np.random.default_rng(0))
     assert y.shape == (40,) and np.isfinite(y).all()
+
+
+def test_fingerprint_of_a_small_stream_pins_what_is_borrowed_from_wristnet():
+    """Added after the review: worlds.py calls wristnet's private swing functions and reads its knock, so a change
+    there would move every MOCK number silently. This hash (values rounded to 1e-6, so the last bit of a platform's
+    maths library does not matter) was taken on 5dee452's streams; the knock read from wristnet gives the same."""
+    import hashlib
+
+    import wristnet.simulate as wsim
+
+    assert (worlds.MAIN.knock_g, worlds.MAIN.knock_rise_s, worlds.MAIN.knock_decay_s) == \
+        (wsim.NORMAL.knock_g, wsim.NORMAL.knock_rise_s, wsim.NORMAL.knock_decay_s) == ((6.0, 10.0), 0.015, 0.015)
+    s = worlds.simulate_stream(4100, SMALL)
+    h = hashlib.sha256()
+    for a in (s.t, s.gyro, s.acc_g):
+        h.update((np.round(np.asarray(a, float), 6) + 0.0).astype("<f8").tobytes())
+    h.update(repr([(e.kind, round(e.t_s, 6)) for e in s.events]).encode())
+    assert h.hexdigest() == "ec6a656a4beec996c1287f4401cc67ee9eff50129d66723714779cbd98395a50"
