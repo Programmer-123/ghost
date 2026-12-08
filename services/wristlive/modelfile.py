@@ -1,4 +1,4 @@
-"""The plain model file: a fitted wristnet predictor and the contact finder as one versioned JSON document. Owner: aryan.
+"""The plain model file: a fitted wristnet predictor and the finder rule as one versioned JSON document. Owner: aryan.
 
     export(model, finder_rule)   a dict ready for json.dumps: every number a plain JSON number, lossless
     load(doc)                    the same model back as float32 arrays, ready for wristlive.stream (a ModelError

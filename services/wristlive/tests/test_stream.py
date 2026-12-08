@@ -1,0 +1,72 @@
+"""The float32 streaming predictor: wristnet's batch (L1), plain loops, the buffer, the budget. Owner: aryan."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+from wristlive import golden, modelfile, plan, stream
+from wristlive.tests.helpers import doc, small_model, held_out_windows
+
+
+def test_float32_matches_wristnets_float64_batch_l1_small():
+    model, text = small_model()
+    m32 = modelfile.load(json.loads(text))
+    X = held_out_windows()
+    p64 = model.predict(X)
+    p32 = stream.predict(m32, X.astype(np.float32)).astype(float)
+    rel = np.abs(p32 - p64) / np.abs(p64)
+    assert np.median(rel) <= plan.L1_MEDIAN_REL and rel.max() <= plan.L1_MAX_REL
+
+
+def test_plain_loops_give_the_same_bits():
+    d = doc()
+    m32 = modelfile.load(d)
+    X = held_out_windows()[:2].astype(np.float32)
+    cnt = stream.counts(m32, X)
+    pred = stream.predict_from_counts(m32, cnt)
+    for i in range(2):
+        c, p = golden.plain_predict(d, X[i])
+        assert c == cnt[i].tolist()
+        assert np.float32(p).view(np.uint32) == pred[i].view(np.uint32)
+
+
+def test_ring_buffer_keeps_the_last_samples_in_order():
+    buf = stream.RingBuffer(80)
+    data = np.arange(200 * 6, dtype=float).reshape(200, 6)
+    for row in data:
+        buf.push(row)
+    assert np.array_equal(buf.rows(150, 50), data[150:].astype(np.float32))
+    with pytest.raises(stream.StreamError, match="not all in the buffer"):
+        buf.rows(100, 20)  # gone
+    with pytest.raises(stream.StreamError, match="not all in the buffer"):
+        buf.rows(190, 20)  # not arrived
+    with pytest.raises(stream.StreamError):
+        stream.RingBuffer(50)
+
+
+def test_window_interpolates_in_float32_and_checks_its_fraction():
+    rows = np.random.default_rng(0).normal(size=(72, 6)).astype(np.float32)
+    assert np.array_equal(stream.window(rows, 0.0), rows[:-1].T)
+    f = np.float32(0.3)
+    expect = (rows[:-1] + f * (rows[1:] - rows[:-1])).T
+    assert np.array_equal(stream.window(rows, f), expect)
+    with pytest.raises(stream.StreamError):
+        stream.window(rows, 1.0)
+    with pytest.raises(stream.StreamError):
+        stream.window(rows[:-1], 0.5)
+
+
+def test_budget_of_the_full_size_model_fits_the_assumed_series4_budget_l4():
+    d = doc(10_000)
+    m32 = modelfile.load(d)
+    b = stream.budget(m32)
+    F, P = 9996, len(d["pairs"])
+    assert m32.n_features == F
+    assert b.conv_macs == P * 9 * 71 and b.ridge_macs == F
+    assert b.channel_adds == 71 * sum(len(p["channels"]) for p in d["pairs"])
+    assert b.comparisons == sum(stream.lengths(m32))
+    assert b.weight_bytes >= 16 * F
+    assert b.weight_bytes + 12_720 <= plan.BUDGET_WEIGHT_BYTES and b.macs <= plan.BUDGET_MACS

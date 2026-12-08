@@ -1,4 +1,4 @@
-"""The registered plan: seeds, worlds, targets, bars and the Series 4 budgets, fixed before any validate run. Owner: aryan.
+"""The registered plan: seeds, worlds, targets, bars and Series 4 budgets, fixed before validate ran. Owner: aryan.
 
 Seed set 0 is the verdict. Seed set 1 runs the same checks on fresh seeds to show which results hold. The
 development seeds (900000 to 900009), on which the finder's rule was settled, are never used by validate.
