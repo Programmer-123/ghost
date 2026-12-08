@@ -9,6 +9,7 @@ from exactly the operations listed, in this order, so it equals a plain loop (te
     window(buffer_rows, f)     the 71-sample window: contact lies a fraction f past the buffer row CONTACT_INDEX
     predict(model, windows)    float32 predictions, and features(model, windows) the PPV counts behind them
     budget(model)              multiply-adds, comparisons and bytes for one prediction
+    Live(model)                the whole loop, sample by sample: buffer, finder, and a prediction per contact
 
 The order of operations for one window x (6 channels by 71 samples), model in feature order:
 
@@ -163,6 +164,39 @@ def predict(model: Model32, windows: np.ndarray) -> np.ndarray:
     return predict_from_counts(model, counts(model, windows))
 
 
+class Live:
+    """The whole on-watch loop, one sample at a time: the ring buffer, the finder (finder.Streaming), and a
+    prediction as soon as a decided contact's window is complete in the buffer (about 0.23 s after contact).
+    push() returns the (Fire, float32 prediction) pairs completed by this sample."""
+
+    def __init__(self, model: Model32, Q: np.ndarray | None = None, capacity: int = BUFFER_SAMPLES):
+        from wristlive import finder
+
+        self.model = model
+        self.buffer = RingBuffer(capacity)
+        self.finder = finder.Streaming() if Q is None else finder.Streaming(Q=Q)
+        self.pending: list = []
+        self.dropped: list = []  # contacts whose window had already left the buffer (never with the default size)
+
+    def push(self, gyro: np.ndarray, acc_g: np.ndarray) -> list[tuple[object, np.float32]]:
+        self.buffer.push(np.concatenate([np.asarray(gyro, dtype=np.float64), np.asarray(acc_g, dtype=np.float64)]))
+        fire = self.finder.push(gyro, acc_g)
+        if fire is not None:
+            self.pending.append(fire)
+        done = []
+        for f in list(self.pending):
+            first, count = contact_rows(f.index)
+            if first + count > self.buffer.count:
+                continue
+            self.pending.remove(f)
+            if first < 0 or first < self.buffer.count - self.buffer.capacity:
+                self.dropped.append(f)
+                continue
+            win = window(self.buffer.rows(first, count), f.fraction)
+            done.append((f, predict(self.model, win[None])[0]))
+        return done
+
+
 @dataclass(frozen=True)
 class Budget:
     """What one prediction costs on the watch, counted from the model's own layout."""
@@ -196,7 +230,7 @@ def budget(model: Model32, finder_bytes: int = 0) -> Budget:
     channel_adds = sum(len(s) for s in model.channel_sets) * N_SAMPLES
     conv = P * mr.KERNEL_LENGTH * N_SAMPLES
     comparisons = int(lengths(model).sum())
-    tables = model.dilations.size * 2 * 2 + P * 1 + mr.N_KERNELS * 3  # dilations and counts (int16), a channel
+    tables = model.dilations.size * 2 * 2 + P * 1 + mr.N_KERNELS * 3  # dilations and counts (int16), channel
     # mask and padded flag per pair packed in one byte, and the three positions of each kernel (one byte each)
     weight_bytes = 4 * (4 * F + 1) + tables
     scratch = 4 * (2 * N_SAMPLES + F)
@@ -205,5 +239,5 @@ def budget(model: Model32, finder_bytes: int = 0) -> Budget:
                   finder_bytes=finder_bytes, buffer_bytes=4 * N_CHANNELS * BUFFER_SAMPLES, scratch_bytes=scratch)
 
 
-__all__ = ["BUFFER_SAMPLES", "Budget", "RingBuffer", "StreamError", "budget", "contact_rows", "counts", "features",
-           "lengths", "predict", "predict_from_counts", "window"]
+__all__ = ["BUFFER_SAMPLES", "Budget", "Live", "RingBuffer", "StreamError", "budget", "contact_rows", "counts",
+           "features", "lengths", "predict", "predict_from_counts", "window"]

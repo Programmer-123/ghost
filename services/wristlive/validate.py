@@ -36,6 +36,7 @@ from wristnet.windows import CONTACT_INDEX, G, N_SAMPLES, cut
 LABEL = "MOCK"
 F32 = np.float32
 SERVICES = Path(__file__).resolve().parents[1]
+JITTER_MS = 2.5  # L3d, added after the first set 0 results were seen: about the finder's 95th percentile error
 
 
 @dataclass
@@ -123,6 +124,7 @@ class PairRun:
     found: list[int]  # test hits the finder found
     p32_fin: np.ndarray  # float32 streaming at finder timing, found hits
     p64_fin: np.ndarray  # float64 batch at finder timing, found hits
+    p64_jit: np.ndarray  # float64 batch at camera timing plus a random +-2.5 ms, found hits (added after results)
     counts_cam: np.ndarray  # float32 counts at camera timing, every test hit (for the int8 report)
     l1: list[tuple[float, float, int]]  # (p32 streaming at camera timing, p64 batch, features that differ)
     l1_windows: np.ndarray  # the float32 windows of L1
@@ -173,6 +175,9 @@ def _pair(train: StreamRun, test: StreamRun, plan: Plan, l1_quota: int) -> PairR
         fin64.append(s_te.window(s_te.hits[h], _fire_time(s_te.t, f)).data)
     p32_fin = stream.predict(m32, np.stack(fin_wins)) if fin_wins else np.zeros(0, F32)
     p64_fin = model.predict(np.stack(fin64)) if fin64 else np.zeros(0)
+    jit = np.random.default_rng([s_te.seed, 31]).uniform(-JITTER_MS, JITTER_MS, len(found)) / 1000.0
+    p64_jit = model.predict(np.stack([s_te.window(s_te.hits[h], s_te.hits[h].t_s + d).data
+                                      for h, d in zip(found, jit)])) if found else np.zeros(0)
     hs_y = s_tr.target("hand_speed_mps")
     hs_model = WristModel.fit(X_tr, hs_y, s_tr.groups, target=plan.l3_report_target, num_features=plan.num_features)
     hs_doc = json.loads(json.dumps(modelfile.export(hs_model, label=LABEL)))
@@ -180,7 +185,8 @@ def _pair(train: StreamRun, test: StreamRun, plan: Plan, l1_quota: int) -> PairR
     hs = {"y": s_te.target("hand_speed_mps")[found], "cam": hs_model.predict(X_cam[found]) if found else np.zeros(0),
           "fin": stream.predict(hs_m32, np.stack(fin_wins)) if fin_wins else np.zeros(0)}
     return PairRun(doc=doc, m32=m32, y=y, p64_cam=p64_cam, found=found, p32_fin=p32_fin, p64_fin=p64_fin,
-                   counts_cam=counts_cam, l1=l1, l1_windows=np.stack(l1_wins) if l1_wins else np.zeros((0, 6, 71)),
+                   p64_jit=p64_jit, counts_cam=counts_cam, l1=l1,
+                   l1_windows=np.stack(l1_wins) if l1_wins else np.zeros((0, 6, 71)),
                    hs=hs)
 
 
@@ -277,6 +283,11 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     checks.append(Check("L3c", "  the same hits, finder timing but wristnet's float64 batch: R2",
                         f"{r2f64:+.3f} (drop {(r2c - r2f64) / r2c:+.1%})" if r2c > 0 else f"{r2f64:+.3f}", "",
                         "REPORT"))
+    jit = np.concatenate([p.p64_jit for p in pairs])
+    r2j = _r2(y, jit)
+    checks.append(Check("L3d", "  added after results: camera timing + random +-2.5 ms, float64 batch: R2",
+                        f"{r2j:+.3f} (drop {(r2c - r2j) / r2c:+.1%})" if r2c > 0 else f"{r2j:+.3f}", "",
+                        "REPORT"))
     hy = np.concatenate([p.hs["y"] for p in pairs])
     hc = np.concatenate([p.hs["cam"] for p in pairs])
     hf = np.concatenate([p.hs["fin"] for p in pairs])
@@ -335,7 +346,7 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
 
     # ---- the mismatch world (registered before results) ----------------------------------------------------------
     t2 = time.perf_counter()
-    s_found, s_within, s_hits, s_false, s_non = 0, 0, 0, 0, 0
+    s_found, s_within, s_hits, s_false, s_non, s_weak = 0, 0, 0, 0, 0, 0
     sy, sc, sf = [], [], []
     for i in range(plan.soft_pairs):
         run = _run_finder(worlds.simulate_stream(plan.streams[2 * i + 1], soft_world))
@@ -345,6 +356,11 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
         s_hits += len(run.stream.hits)
         s_false += len(run.match.spare)
         s_non += len(run.stream.non_hits)
+        sh = fd.sharpness(run.stream.acc_g.astype(F32))
+        thr = F32(fd.SHARP_G) * F32(fd.SHARP_G)
+        for ev in run.stream.hits:
+            k = int(round((ev.t_s - run.stream.t[0]) * worlds.RATE_HZ))
+            s_weak += int(sh[max(0, k - 5):k + 6].max() < thr)
         p = pairs[i]
         model = modelfile.to_wristnet(p.doc)
         rows32 = np.hstack([run.stream.gyro, run.stream.acc_g]).astype(F32)
@@ -361,6 +377,8 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
                         f"{s_within / s_hits:.1%} ({s_found} of {s_hits} found)", "", "REPORT"))
     checks.append(Check("M1b", "  mismatch: false fires per planted non-hit movement",
                         f"{s_false} in {s_non}", "", "REPORT"))
+    checks.append(Check("M1d", "  added after results: mismatch hits never 2 g sharp within 50 ms of contact",
+                        f"{s_weak} of {s_hits}", "", "REPORT"))
     if sy:
         yy, cc, ff = np.concatenate(sy), np.concatenate(sc), np.concatenate(sf)
         a, b = _r2(yy, cc), _r2(yy, ff)
@@ -487,8 +505,13 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
                     cam_y.append(float(yv))
                     cam_g.append(str(row.get("block")))
                     per_hit.append((stream.window(*fr), stream.window(*cr)))
+        model = None
         if len(cam_X) >= 10 and len(set(cam_g)) >= 2:
-            model = WristModel.fit(np.stack(cam_X), np.array(cam_y), np.array(cam_g))
+            try:
+                model = WristModel.fit(np.stack(cam_X), np.array(cam_y), np.array(cam_g))
+            except ValueError as exc:  # wristnet's RidgeError or MiniRocketError: say so, compare no predictions
+                info["model"] = {"hits": len(cam_X), "why": f"wristnet could not fit: {exc}"}
+        if model is not None:
             m32 = modelfile.load(json.loads(json.dumps(modelfile.export(model, label=data.label))))
             p64 = model.predict(np.stack(cam_X))
             p_fin = stream.predict(m32, np.stack([a for a, _ in per_hit]))
@@ -496,7 +519,7 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
             diffs += np.abs(p_fin.astype(float) - p64).tolist()
             rel_cam += (np.abs(p_cam.astype(float) - p64) / np.abs(p64)).tolist()
             info["model"] = {"hits": len(cam_X), "in_sample": True}
-        else:
+        elif "model" not in info:
             info["model"] = {"hits": len(cam_X), "why": "fewer than 10 found hits with a wall height, or one block"}
         sessions_out.append(info)
     json_out["sessions"] = sessions_out
@@ -570,7 +593,8 @@ def main(argv: list[str] | None = None) -> int:
             head = "report only, PREDICTED (MOCK when an input is MOCK)" if code == 0 else "NOT RUN: nothing compared"
     except (lio.InputError, fd.FinderError, modelfile.ModelError) as exc:
         print(f"Can't validate: {exc}. 0 hits were compared.", file=sys.stderr)
-        print("wristlive validate --real: an input could not be read; exit 2")
+        print(f"wristlive validate --{'synthetic' if args.synthetic else 'real'}: an input could not be read; "
+              "0 of 0 hits found or compared; exit 2")
         return 2
     runtime = time.perf_counter() - started
     print(f"wristlive validate --{'synthetic' if args.synthetic else 'real'}: {head}; report only")

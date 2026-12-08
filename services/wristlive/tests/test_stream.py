@@ -70,3 +70,20 @@ def test_budget_of_the_full_size_model_fits_the_assumed_series4_budget_l4():
     assert b.comparisons == sum(stream.lengths(m32))
     assert b.weight_bytes >= 16 * F
     assert b.weight_bytes + 12_720 <= plan.BUDGET_WEIGHT_BYTES and b.macs <= plan.BUDGET_MACS
+
+
+def test_live_loop_sample_by_sample_equals_the_batch_path():
+    from wristlive import finder
+    from wristlive.tests.helpers import small_stream
+
+    m32 = modelfile.load(doc())
+    s = small_stream(4102)
+    n = 3000
+    live = stream.Live(m32)
+    got = [x for i in range(n) for x in live.push(s.gyro[i], s.acc_g[i])]
+    rows = np.hstack([s.gyro[:n], s.acc_g[:n]]).astype(np.float32)
+    fires = [f for f in finder.find(s.gyro[:n], s.acc_g[:n]) if f.index + 22 <= n]
+    want = [stream.predict(m32, stream.window(rows[f.index - 50:f.index + 22], f.fraction)[None])[0] for f in fires]
+    assert fires and [f.contact_ms for f, _ in got] == [f.contact_ms for f in fires]
+    assert np.array_equal(np.array([p for _, p in got]).view(np.uint32), np.array(want).view(np.uint32))
+    assert live.dropped == []
