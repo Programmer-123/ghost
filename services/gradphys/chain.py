@@ -116,7 +116,8 @@ def _mv(R: np.ndarray, v: np.ndarray) -> np.ndarray:
 def rates_at_contact(X: np.ndarray, J: int) -> np.ndarray:
     """(m, J) each hinge's rate at contact, deg/s: rate * sech^2(peak / width)."""
     rate, peak, width = X[:, J:2 * J], X[:, 2 * J:3 * J], X[:, 3 * J:4 * J]
-    return rate / np.cosh(peak / width) ** 2
+    with np.errstate(over="ignore"):  # a peak many widths away: cosh overflows and the rate at contact is 0
+        return rate / np.cosh(peak / width) ** 2
 
 
 def angle_at(x: np.ndarray, J: int, t_ms: np.ndarray) -> np.ndarray:
