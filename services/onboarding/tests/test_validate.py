@@ -121,6 +121,49 @@ def test_real_with_no_session_is_not_run_and_exits_3(monkeypatch, capsys, tmp_pa
     assert (tmp_path / "r.json").is_file()
 
 
+def _short_warmup_days():
+    """Simulated player 0's two days, the training day's warm-up cut to one hit (MOCK stand-ins; the reviewer's
+    probe): every other part of the court minimum is met."""
+    from coach.hits import HitTable
+
+    _, d1, d2 = simulate.player_days(0, per_block=12)
+    keep, seen = [], 0
+    for r in d1.rows:
+        if r["block"] == "normal":
+            seen += 1
+            if seen > 1:
+                continue
+        keep.append(r)
+    short = HitTable(session="2026-12-08-data1", rows=keep, source=d1.source, mock=True, geometry=d1.geometry,
+                     geometry_label=d1.geometry_label, player=d1.player)
+    return {"2026-12-08-data1": short, "2026-12-08-data2": d2}
+
+
+def test_a_warm_up_with_fewer_than_two_usable_hits_is_not_run_and_exits_3(monkeypatch, capsys):
+    days = _short_warmup_days()
+    tc = validate.usable_counts(days["2026-12-08-data1"])
+    assert tc["warmup"] == "normal" and tc["warmup_usable_hits"] <= 1 and tc["usable_blocks"] >= 4
+    ready, missing = validate.court_ready(tc, validate.usable_counts(days["2026-12-08-data2"]))
+    assert not ready and "warm-up" in missing[0]
+    monkeypatch.setattr(validate, "load_session", lambda name: days[name])
+    assert validate.main(["--real", "--session", "2026-12-08-data1", "--test-session", "2026-12-08-data2"]) == 3
+    out = capsys.readouterr().out
+    assert "NOT RUN" in out and "warm-up (normal)" in out and "exit 3" in out
+
+
+def test_an_error_inside_the_court_path_exits_2_never_1(monkeypatch, capsys):
+    """BayesError and ModelDataError are ValueErrors: an input the court path stops on is an error, not a verdict."""
+    from model.data import ModelDataError
+    from onboarding.bayes import BayesError
+
+    for err in (BayesError("the warm-up block needs at least two clean drives"), ModelDataError("no rows")):
+        def boom(*a, err=err, **k):
+            raise err
+        monkeypatch.setattr(validate, "court_check", boom)
+        assert validate.main(["--real", "--session", "2026-12-08-data1", "--test-session", "2026-12-08-data2"]) == 2
+        assert type(err).__name__ in capsys.readouterr().err
+
+
 def test_real_never_reads_a_trial_session(tmp_path):
     for name in ("2026-12-09-trial", "2026-12-05-data1", "2026-12-06-data2", "dryrun-trial"):
         (tmp_path / name).mkdir()

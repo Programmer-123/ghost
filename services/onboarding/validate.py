@@ -11,7 +11,8 @@ nobody measured are printed first, marked ASSUMED.
 Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 1 when the court test is falsified; 3 when it
 gave no verdict (no pair of data sessions, too few usable hits, or both orders never reach M2), because nothing
 was decided; 0 only when the prediction was supported. --real never exits 0 after comparing nothing. 2: bad
-arguments or an input that can't be read.
+arguments, an input that can't be read, or an input the court path stops on (any ValueError, such as a warm-up
+the scale can't be set from): an error, never a verdict.
 
 Seed set 0 is the pre-registered run: the seeds of the snapshot 19d6735, kept as they were. --seed-set 1 and up
 re-run every check on fresh seeds, to show which results hold.
@@ -38,10 +39,10 @@ from onboarding import bayes, known, simulate
 from onboarding.bayes import MC, Posterior, decision_information_se, prior_precision, two_option_gain
 from onboarding.boot import NEVER, Boot, count_interval
 from onboarding.engine import CHOOSER, GATE_DECIDE, GATE_VERDICTS, OUTCOMES, Engine, make_setup
-from onboarding.io import COURT_ROLE, OnboardingIOError, REPORT_DIR, check_readable, load_session, real_sessions
+from onboarding.io import COURT_ROLE, REPORT_DIR, check_readable, load_session, real_sessions
 from onboarding.io import write_json
 from onboarding.metrics import run_curve, session_setup, synthetic_setup
-from onboarding.plan import CONFOUND, FAULTS, PlanError, TRIAL_BALLS, trials_from, wall_target
+from onboarding.plan import CONFOUND, FAULTS, TRIAL_BALLS, trials_from, wall_target
 from onboarding.policies import POLICIES, Planner, cards_from, deal_all
 from onboarding.replay import render as render_replay
 from onboarding.replay import replay
@@ -62,6 +63,7 @@ PLAYER_BOOT = 2000  # resamples of the players for the population intervals
 COURT_MIN_BLOCKS = 4  # training day: the warm-up plus at least three cards, so the orders can differ
 COURT_MIN_BLOCK_HITS = 5  # a block counts as played only with at least this many usable hits
 COURT_MIN_TRIALS_PER_FAULT = 2  # held-out day: at least two 5-ball trials of each of late, early, open, closed
+COURT_MIN_WARMUP_HITS = 2  # training day: the warm-up (its first block with a usable hit) sets each feature's scale
 
 
 class ValidateError(ValueError):
@@ -591,14 +593,19 @@ def usable_counts(table: HitTable) -> dict[str, Any]:
     per_block = {b: sum(str(r.get("block")) == b for r in usable) for b in blocks_all}
     trials = trials_from(usable)
     per_fault = {f: sum(t.condition == f for t in trials) for f in FAULTS}
+    warmup = next((b for b, n in per_block.items() if n > 0), None)  # the planner's warm-up: first usable block
     return {"session": table.session, "hits": len(rows), "usable_hits": len(usable), "blocks": len(blocks_all),
             "usable_blocks": sum(n >= COURT_MIN_BLOCK_HITS for n in per_block.values()),
-            "usable_per_block": per_block, "trials_per_fault": per_fault}
+            "usable_per_block": per_block, "trials_per_fault": per_fault, "warmup": warmup,
+            "warmup_usable_hits": per_block[warmup] if warmup else 0}
 
 
 def court_ready(train: dict[str, Any], test: dict[str, Any]) -> tuple[bool, list[str]]:
     """(enough for a verdict?, what is missing), against the minimum fixed on 8 Dec."""
     missing = []
+    if train["warmup_usable_hits"] < COURT_MIN_WARMUP_HITS:
+        missing.append(f"the training day's warm-up ({train['warmup'] or 'none'}) has {train['warmup_usable_hits']} "
+                       f"usable hits; at least {COURT_MIN_WARMUP_HITS} are needed to set each feature's scale")
     if train["usable_blocks"] < COURT_MIN_BLOCKS:
         missing.append(f"the training day has {train['usable_blocks']} of {train['blocks']} blocks with at least "
                        f"{COURT_MIN_BLOCK_HITS} usable hits; the minimum is {COURT_MIN_BLOCKS}")
@@ -759,13 +766,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return real_main(args) if args.real else synthetic_main(args)
-    except (ValidateError, PlanError, OnboardingIOError) as exc:
-        print(f"onboarding.validate: {exc}", file=sys.stderr)
+    except ValueError as exc:  # ValidateError, PlanError, OnboardingIOError, BayesError, ModelDataError and the rest
+        print(f"onboarding.validate: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
 
-__all__ = ["ASSUMED", "COURT_MIN_BLOCKS", "COURT_MIN_BLOCK_HITS", "COURT_MIN_TRIALS_PER_FAULT", "Check", "MIN_PLAYERS",
-           "Seeds", "ValidateError", "assumed", "court_check", "court_pair", "court_ready", "court_verdict",
+__all__ = ["ASSUMED", "COURT_MIN_BLOCKS", "COURT_MIN_BLOCK_HITS", "COURT_MIN_TRIALS_PER_FAULT", "COURT_MIN_WARMUP_HITS",
+           "Check", "MIN_PLAYERS", "Seeds", "ValidateError", "assumed", "court_check", "court_pair", "court_ready", "court_verdict",
            "exit_code", "m1_point", "m2_point", "main", "o2_check", "o3_check", "o4_o6_checks", "player_record",
            "population", "population_checks", "seed_set", "summary", "synthetic_checks", "usable_counts"]
 
