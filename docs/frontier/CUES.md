@@ -107,10 +107,14 @@ Commands, from `services/`:
     python -m cues.validate --synthetic --seed-set 1    # every simulation again on fresh seeds
 
 **What git shows.** The world, the response model and the chooser first appear in commit 9b49d06 and the plan
-(run counts, seeds, claim rules, bars C1 to C6, REPORT rows C7 to C9) in 74d36b3. `model.py`, `chooser.py`,
-`simulate.py`, `library.py` and `log.py` are unchanged from 9b49d06 to the final commit, and `offline.py` from
-74d36b3. No pass condition in `validate.py` changed after 74d36b3. Later commits added the rows marked
-"[added after results]" (C3f, C3d, C3a, C3o, S3 in 5a45c05; S4 to S6b in 469f371) and fixed the real path.
+(run counts, seeds, claim rules, bars C1 to C6, REPORT rows C7 to C9) in 74d36b3. `model.py`, `chooser.py` and
+`library.py` have no code change from 9b49d06 to the final commit, and `offline.py` none from 74d36b3 (a later
+commit only shortened the first line of three docstrings). `log.py` changed once
+after 9b49d06, in e012390, in the court path only (the window overlap rule). `simulate.py` changed once, in
+e012390, to keep each episode's before and after means for `to_rows`; it consumes the same random numbers, and
+both seed sets printed the same values before and after it. No pass condition in `validate.py` changed after
+74d36b3. Later commits added the rows marked "[added after results]" (C3f, C3d, C3a, C3o, S3 in 5a45c05; S4 to S6b
+in 469f371) and fixed the real path.
 
 **The builder's statement, which git cannot check.** The settings in 9b49d06 were written before any result was
 seen, except that one 200-player smoke run of the three policies' regret was made after the code was written and
@@ -246,6 +250,9 @@ Report only: it is never used to change the coach, the model, the library or the
    only compares Thompson sampling with the fixed order, as the spec asks.
 8. **The wordings are MOCK.** They were written by the builder, not by a coach, and need aryan's approval before
    any is said on court. Nothing here makes or approves a wording live.
-9. **Not built.** The simulator has no ball (the log keeps the ball's miss before and after on court only), voice
+9. **The court scale includes cued hits.** On court a row's z divides by the metric's pooled within-block sd over
+   every usable hit, cued ones too, so a strong cue inflates it a little. The court test's F does not depend on
+   that scale; the posterior means do.
+10. **Not built.** The simulator has no ball (the log keeps the ball's miss before and after on court only), voice
    and screen deliveries are logged but not modelled, and nothing in the app writes a cue log yet: the coach still
    says one cue per fix, and this package changes nothing in it. No prior is shared across players.

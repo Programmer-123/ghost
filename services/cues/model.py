@@ -1,5 +1,4 @@
-"""The response model: per player and cue, the change in the targeted metric, with a prior shared by the cues of
-one fix (empirical Bayes, numpy only). Owner: aryan.
+"""The response model: each player's change per wording, empirical Bayes over one fix's wordings. Owner: aryan.
 
 Responses are put in the player's own swing sds first (z = response / the metric's hit-to-hit sd, log.swing_scale).
 For one player and one fix with cues j = 1..J:

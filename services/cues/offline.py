@@ -1,5 +1,4 @@
-"""Offline scoring of a new policy from logged cue rows, and the court test of whether wording matters.
-Owner: aryan.
+"""Offline scoring of a new policy from logged cue rows, and the court test of wording. Owner: aryan.
 
 A logged row t has the cue a_t the chooser picked, the chooser's LOGGED chance mu_t of that pick and the response
 r_t. A new stationary policy pi (a chance for each cue) is scored per player p, over that player's T rows:

@@ -1,5 +1,4 @@
-"""The cue library: several hand-written wordings for each fix, each with an id, MOCK until aryan approves them.
-Owner: aryan.
+"""The cue library: several hand-written wordings for each fix, MOCK until approved. Owner: aryan.
 
 A fix (physics/ghost.py FIXES) moves one hit-table column one way (coach/rules_fix.py FIX_COLUMNS). The same fix
 can be said many ways, and this file holds those ways. Nothing here calls Claude: a Claude-worded cue enters the
