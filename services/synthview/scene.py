@@ -25,10 +25,9 @@ from fusion.config import L_ANKLE, L_HIP, L_SH, L_WR, R_ANKLE, R_HIP, R_SH, R_WR
 from fusion.synth import Motion, SynthConfig, make_motion
 from physics.ball import COURT_WIDTH_M, GRAVITY
 from synthview.camera import Camera, look_at
-from synthview.settings import LookRanges, RenderSettings
+from synthview.settings import COLOURS, LookRanges, RenderSettings
 
 SWING_TO_COURT = np.diag([-1.0, 1.0, -1.0])  # a half turn about y: swing z (towards the front wall) is court -z
-ANKLE_ABOVE_FLOOR_M = 0.08  # ASSUMED, no source
 WRIST_SLOT = SLOT[R_WR]  # the hitting wrist: synthview renders right-handers only (see the doc's limits)
 
 
@@ -60,8 +59,8 @@ def _hsv(h: float, s: float, v: float) -> tuple[float, float, float]:
     return (255.0 * b, 255.0 * g, 255.0 * r)
 
 
-SKIN_LIGHT = np.array([170.0, 195.0, 235.0])  # BGR (ASSUMED, no source)
-SKIN_DARK = np.array([45.0, 70.0, 105.0])
+SKIN_LIGHT = np.array(COLOURS.skin_light_bgr)  # BGR (settings.ColourDraws, ASSUMED, no source)
+SKIN_DARK = np.array(COLOURS.skin_dark_bgr)
 
 
 def draw_look(rng: np.random.Generator, ranges: LookRanges) -> Look:
@@ -74,14 +73,15 @@ def draw_look(rng: np.random.Generator, ranges: LookRanges) -> Look:
         vals[f.name] = float(rng.uniform(lo, hi)) if hi > lo else float(lo)
     u = lambda lo, hi: float(rng.uniform(lo, hi))  # noqa: E731
     floor = _hsv(vals["floor_hue"], vals["floor_sat"], vals["floor_val"])
-    wall = _hsv(u(0, 360), vals["wall_sat"], vals["wall_val"])
-    line = _hsv(vals["line_hue"], u(0.65, 0.9), vals["line_val"])
-    shirt = _hsv(u(0, 360), u(0.0, 0.9), vals["shirt_val"])
-    shorts = _hsv(u(0, 360), u(0.0, 0.7), u(0.1, 0.8))
-    skin = tuple(float(c) for c in SKIN_LIGHT + vals["skin_tone"] * (SKIN_DARK - SKIN_LIGHT))
-    shoe = _hsv(u(0, 360), u(0.0, 0.3), u(0.7, 1.0))
-    racket = _hsv(u(0, 360), u(0.3, 0.9), u(0.2, 0.8))
-    ball = _hsv(0.0, 0.0, u(0.04, 0.12))
+    c = COLOURS  # the order of the draws below is fixed: changing it changes every look
+    wall = _hsv(u(*c.wall_hue), vals["wall_sat"], vals["wall_val"])
+    line = _hsv(vals["line_hue"], u(*c.line_sat), vals["line_val"])
+    shirt = _hsv(u(*c.shirt_hue), u(*c.shirt_sat), vals["shirt_val"])
+    shorts = _hsv(u(*c.shorts_hue), u(*c.shorts_sat), u(*c.shorts_val))
+    skin = tuple(float(v) for v in SKIN_LIGHT + vals["skin_tone"] * (SKIN_DARK - SKIN_LIGHT))
+    shoe = _hsv(u(*c.shoe_hue), u(*c.shoe_sat), u(*c.shoe_val))
+    racket = _hsv(u(*c.racket_hue), u(*c.racket_sat), u(*c.racket_val))
+    ball = _hsv(0.0, 0.0, u(*c.ball_val))
     return Look(values=vals, floor_bgr=floor, wall_bgr=wall, line_bgr=line, shirt_bgr=shirt, shorts_bgr=shorts,
                 skin_bgr=skin, shoe_bgr=shoe, racket_bgr=racket, ball_bgr=ball)  # type: ignore[arg-type]
 
@@ -171,7 +171,7 @@ def make_scene(seed: int, ranges: LookRanges, render: RenderSettings = RenderSet
     heading = _heading_rot(motion)
     # Place the player: feet planted on the floor, the sweet spot at contact over the hitting spot.
     feet_y = float(np.min(motion.joints(np.array([-0.3]))[0][[SLOT[L_ANKLE], SLOT[R_ANKLE]], 1]))
-    base = np.array([0.0, ANKLE_ABOVE_FLOOR_M - feet_y, 0.0])
+    base = np.array([0.0, render.ankle_above_floor_m - feet_y, 0.0])
     # The racket is rigid with the forearm. At contact it points towards the forehand side wall (+x), tilted and
     # turned by the look's ASSUMED angles, with its face towards the front wall.
     tilt, yaw = np.radians(look["racket_tilt_deg"]), np.radians(look["racket_yaw_deg"])
@@ -191,20 +191,20 @@ def make_scene(seed: int, ranges: LookRanges, render: RenderSettings = RenderSet
     rk = draft.racket(np.array([-0.002, 0.0, 0.002]))
     contact_point = rk["centre"][1]
     head_v = (rk["centre"][2] - rk["centre"][0]) / 0.004
-    speed_out = float(np.clip(render.ball_speed_ratio * np.linalg.norm(head_v), 15.0, 60.0))
-    aim = np.array([rng.uniform(-0.08, 0.08), rng.uniform(0.02, 0.12), -1.0])
+    speed_out = float(np.clip(render.ball_speed_ratio * np.linalg.norm(head_v), *render.ball_out_speed_clip))
+    aim = np.array([rng.uniform(*render.ball_out_aim_x), rng.uniform(*render.ball_out_aim_y), -1.0])
     aim /= np.linalg.norm(aim)
     hv = head_v / max(np.linalg.norm(head_v), 1e-9)
-    out_dir = 0.3 * hv + 0.7 * aim
+    out_dir = render.ball_out_head_share * hv + (1.0 - render.ball_out_head_share) * aim
     out_dir[2] = min(out_dir[2], -0.5)  # always towards the front wall
     out_dir /= np.linalg.norm(out_dir)
-    in_dir = np.array([rng.uniform(-0.15, 0.15), rng.uniform(-0.25, 0.15), 1.0])
+    in_dir = np.array([rng.uniform(*render.ball_in_dir_x), rng.uniform(*render.ball_in_dir_y), 1.0])
     in_dir /= np.linalg.norm(in_dir)
     v_in = float(rng.uniform(*render.ball_in_speed)) * in_dir
     # The camera at the back wall, aimed at the player's middle with a small jitter.
     eye = np.array([COURT_WIDTH_M - look["cam_from_fh_wall_m"], look["cam_height_m"], look["cam_from_front_m"]])
     mid_body = draft.joints(np.zeros(1))[0][[SLOT[L_SH], SLOT[R_SH], SLOT[L_HIP], SLOT[R_HIP]]].mean(axis=0)
-    target = mid_body + np.array([0.0, -0.15, 0.0])
+    target = mid_body + np.array([0.0, -render.aim_below_mid_body_m, 0.0])
     jy, jp = np.radians(look["aim_jitter_deg"]), np.radians(float(rng.uniform(*_jitter(ranges))))
     target = eye + _turn(target - eye, jy, jp)
     R, t = look_at(eye, target, np.radians(look["roll_deg"]))

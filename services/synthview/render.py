@@ -29,7 +29,6 @@ from synthview.settings import LookRanges, RenderSettings
 SHIFT = 4  # cv2 drawing with 4 fractional bits: points land within 1/16 px of where they are projected
 SCALE = float(1 << SHIFT)
 SERVICE_LINE_M = 1.78  # acoustic/geometry.py (front-wall service line)
-LINE_W_M = 0.05  # ASSUMED, no source: court line width
 SUB_PER_EXPOSURE = 1920.0  # moments drawn per second of exposure: 4 at 1/480 s, 8 at 1/240 s (at least 2)
 
 
@@ -83,7 +82,7 @@ def background(scene: Scene) -> np.ndarray:
     cam, look, r = scene.camera, scene.look, scene.render
     img = np.empty((r.height, r.width, 3), np.uint8)
     img[:] = np.array(look.wall_bgr) * 0.9
-    W, L, H = COURT_WIDTH_M, COURT_LENGTH_M, 5.5
+    W, L, H = COURT_WIDTH_M, COURT_LENGTH_M, r.wall_height_m
     shade = lambda c, k: tuple(float(v) * k for v in c)  # noqa: E731
     _fill(img, _poly3(cam, np.array([[0, H, 0], [W, H, 0], [W, 0, 0], [0, 0, 0]], float)), look.wall_bgr)
     _fill(img, _poly3(cam, np.array([[0, H, 0], [0, H, L], [0, 0, L], [0, 0, 0]], float)), shade(look.wall_bgr, 0.93))
@@ -104,7 +103,7 @@ def background(scene: Scene) -> np.ndarray:
         (np.array([W - 0.002, FRONT_OUT_M, 0]), np.array([W - 0.002, BACK_OUT_M, L]), -x),
     ]
     for a, b, n in lines:
-        _fill(img, _poly3(cam, _strip(a.astype(float), b.astype(float), n, LINE_W_M), 8), look.line_bgr, aa=True)
+        _fill(img, _poly3(cam, _strip(a.astype(float), b.astype(float), n, r.line_width_m), 8), look.line_bgr, aa=True)
     return img
 
 
@@ -120,7 +119,7 @@ N_POINTS = P_HOOP + N_HOOP
 
 def _capsules(r: RenderSettings) -> list[tuple[int, int, float, str, str]]:
     """(point a, point b, radius m, colour, part) for every capsule of the body and racket."""
-    caps = [(L_SH, L_HIP, 0.08, "shirt", "torso"), (R_SH, R_HIP, 0.08, "shirt", "torso"),
+    caps = [(L_SH, L_HIP, r.r_torso_side, "shirt", "torso"), (R_SH, R_HIP, r.r_torso_side, "shirt", "torso"),
             (L_SH, R_SH, r.r_shoulder_line, "shirt", "torso"), (L_HIP, R_HIP, r.r_hip_line, "shorts", "hips"),
             (P_SH_MID, P_HIP_MID, r.r_torso, "shirt", "torso"), (P_SH_MID, P_HEAD, r.r_neck, "skin", "neck")]
     for sh, el, wr, slv in ((L_SH, L_EL, L_WR, P_SLV_L), (R_SH, R_EL, R_WR, P_SLV_R)):
@@ -157,7 +156,7 @@ def points(scene: Scene, t: np.ndarray) -> np.ndarray:
     P[:, P_SLV_R] = J[:, R_SH] + 0.45 * (J[:, R_EL] - J[:, R_SH])
     P[:, P_THI_L] = J[:, L_HIP] + 0.55 * (J[:, L_KNEE] - J[:, L_HIP])
     P[:, P_THI_R] = J[:, R_HIP] + 0.55 * (J[:, R_KNEE] - J[:, R_HIP])
-    down = np.array([0.0, -0.05, 0.0])
+    down = np.array([0.0, -r.heel_toe_drop_m, 0.0])
     P[:, P_HEEL_L], P[:, P_HEEL_R] = J[:, L_ANKLE] + down, J[:, R_ANKLE] + down
     P[:, P_TOE_L], P[:, P_TOE_R] = J[:, 31] + down, J[:, 32] + down
     P[:, P_HAND] = rk["hand"]
@@ -198,7 +197,8 @@ def _draw_moment(img: np.ndarray, uv: np.ndarray, z: np.ndarray, f: float, scene
         items.append((float(z[torso].mean()), 2, (torso, "shirt", "torso")))
     hz = z[P_HOOP:]
     if hz.min() > 0.1:
-        items.append((float(hz.mean()), 3, (max(1, int(round(2.0 * f * 0.009 / hz.mean()))), "racket", "hoop")))
+        hoop_px = max(1, int(round(2.0 * f * r.hoop_thickness_m / hz.mean())))
+        items.append((float(hz.mean()), 3, (hoop_px, "racket", "hoop")))
     items.sort(key=lambda it: -it[0])
     for _, kind, d in items:
         if kind == 0:

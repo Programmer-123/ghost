@@ -55,3 +55,16 @@ def test_held_out_look_never_overlaps_training():
         assert a[1] < b[0] or b[1] < a[0]
     look = make_scene(dev_seeds(1, offset=720)[0], HELD_OUT).look
     assert 1.9 <= look["cam_height_m"] <= 2.1
+
+
+def test_every_render_setting_and_colour_draw_is_printed_with_a_source():
+    from dataclasses import fields
+
+    from synthview.settings import COLOURS, RenderSettings, describe
+
+    text = "\n".join(describe())
+    for f in fields(RenderSettings()):
+        assert f"{f.name} = " in text
+    for f in fields(COLOURS):
+        assert f"colour {f.name}: " in text
+    assert all(line.rstrip().endswith(")") for line in describe())  # every line ends with its source

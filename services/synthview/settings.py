@@ -3,7 +3,8 @@
 Nothing in the repo measures how aryan's court looks on camera, so almost every level here is ASSUMED. Each
 field's source is in SOURCES; `describe()` prints them all, and validate prints that table before any result.
 
-    RenderSettings     fixed settings: frame size, frame rate, clip length, body and racket sizes
+    RenderSettings     fixed settings: frame size, frame rate, clip length, body, racket, court and ball sizes
+    ColourDraws        the colour ranges drawn per clip that every look shares (wall hue, clothes, racket, ball)
     LookRanges         the range each per-clip look setting is drawn from (court and clothing colours,
                        lighting, camera, exposure, noise, compression)
     TRAIN, HELD_OUT, FIXED, MISMATCH   the four registered look ranges (see the doc, section 2)
@@ -58,6 +59,46 @@ class RenderSettings:
     ball_radius_m: float = BALL_DIAMETER_M / 2.0  # physics/ball.py: 40 mm ball
     ball_speed_ratio: float = 1.31  # physics/ball.py: ball speed is about 1.31 x racket-head speed (an estimate)
     ball_in_speed: tuple[float, float] = (8.0, 14.0)  # m/s, the ball coming to the player (ASSUMED, no source)
+    # Moved here from render.py and scene.py after the review, so they print; every value is unchanged.
+    r_torso_side: float = 0.08  # ASSUMED, no source: the capsules down each side of the torso
+    hoop_thickness_m: float = 0.009  # ASSUMED, no source: the racket hoop's drawn thickness
+    wall_height_m: float = 5.5  # ASSUMED, no source: how high the walls are drawn
+    line_width_m: float = 0.05  # ASSUMED, no source: court line width
+    ankle_above_floor_m: float = 0.08  # ASSUMED, no source: the lower ankle's height above the floor
+    heel_toe_drop_m: float = 0.05  # ASSUMED, no source: heels and toes drawn this far below their joints
+    aim_below_mid_body_m: float = 0.15  # ASSUMED, no source: the camera aims this far below the mid-body
+    ball_out_aim_x: tuple[float, float] = (-0.08, 0.08)  # ASSUMED, no source: the ball's aim after contact ...
+    ball_out_aim_y: tuple[float, float] = (0.02, 0.12)  # ... sideways and up, per unit towards the front wall
+    ball_out_head_share: float = 0.3  # ASSUMED, no source: the outgoing direction is 0.3 head path, 0.7 aim
+    ball_out_speed_clip: tuple[float, float] = (15.0, 60.0)  # ASSUMED, no source: m/s limits after contact
+    ball_in_dir_x: tuple[float, float] = (-0.15, 0.15)  # ASSUMED, no source: the incoming ball's direction ...
+    ball_in_dir_y: tuple[float, float] = (-0.25, 0.15)  # ... sideways and up, per unit towards the back wall
+
+
+@dataclass(frozen=True)
+class ColourDraws:
+    """The per-clip colour draws that are the same for every look (scene.draw_look), HSV like LookRanges; moved
+    here after the review so they print. Every value is unchanged, and so is the order they are drawn in."""
+
+    wall_hue: tuple[float, float] = (0.0, 360.0)
+    line_sat: tuple[float, float] = (0.65, 0.9)
+    shirt_hue: tuple[float, float] = (0.0, 360.0)
+    shirt_sat: tuple[float, float] = (0.0, 0.9)
+    shorts_hue: tuple[float, float] = (0.0, 360.0)
+    shorts_sat: tuple[float, float] = (0.0, 0.7)
+    shorts_val: tuple[float, float] = (0.1, 0.8)
+    shoe_hue: tuple[float, float] = (0.0, 360.0)
+    shoe_sat: tuple[float, float] = (0.0, 0.3)
+    shoe_val: tuple[float, float] = (0.7, 1.0)
+    racket_hue: tuple[float, float] = (0.0, 360.0)
+    racket_sat: tuple[float, float] = (0.3, 0.9)
+    racket_val: tuple[float, float] = (0.2, 0.8)
+    ball_val: tuple[float, float] = (0.04, 0.12)
+    skin_light_bgr: tuple[float, float, float] = (170.0, 195.0, 235.0)  # skin_tone 0
+    skin_dark_bgr: tuple[float, float, float] = (45.0, 70.0, 105.0)  # skin_tone 1
+
+
+COLOURS = ColourDraws()
 
 
 @dataclass(frozen=True)
@@ -203,6 +244,10 @@ def describe(render: RenderSettings = RenderSettings()) -> list[str]:
         if vals["mismatch"] != vals["train"]:
             txt += f", mismatch {_fmt(vals['mismatch'])}"
         out.append(f"{f.name}: {txt}  ({source(f.name)})")
+    for f in fields(COLOURS):
+        v = getattr(COLOURS, f.name)
+        txt = _fmt(v) if len(v) == 2 else str(v)
+        out.append(f"colour {f.name}: {txt}, every look  ({source('colour_' + f.name)})")
     return out
 
 
@@ -210,6 +255,6 @@ def _fmt(r: tuple[float, float]) -> str:
     return f"{r[0]:.4g} to {r[1]:.4g}" if r[0] != r[1] else f"{r[0]:.4g}"
 
 
-__all__ = ["DEV_BASE", "DEV_COUNT", "FIXED", "HELD_OUT", "LOOKS", "LookRanges", "MISMATCH", "NO_SOURCE", "PLAN",
-           "Plan", "RenderSettings", "SEED_BASE", "SOURCES", "Seeds", "TRAIN", "describe", "dev_seeds", "seeds",
-           "source"]
+__all__ = ["COLOURS", "ColourDraws", "DEV_BASE", "DEV_COUNT", "FIXED", "HELD_OUT", "LOOKS", "LookRanges",
+           "MISMATCH", "NO_SOURCE", "PLAN", "Plan", "RenderSettings", "SEED_BASE", "SOURCES", "Seeds", "TRAIN",
+           "describe", "dev_seeds", "seeds", "source"]
