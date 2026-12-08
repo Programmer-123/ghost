@@ -127,6 +127,19 @@ def test_a_small_version_of_f1_and_f2_on_one_mock_player(monkeypatch):
     assert sum(r["clean"].verdict == FEASIBLE for r in run["held"]) >= 5
 
 
+def test_the_noisy_path_and_both_bone_rules_on_one_mock_player(monkeypatch):
+    monkeypatch.setattr(sim, "PLANTED_DRAWS", 60)
+    run = v.run_player(434343, v.Sizes(players=1, learn=12, held=3, f1=0, f1_tries=0, fixes=4, mismatch=0, mirror=0,
+                                       f4=0), noise=True)
+    made = [r for r in run["fixes"] if r["made"]]
+    assert made and all({"clean", "clean_reg", "noisy", "noisy_reg"} <= set(r) for r in made)
+    assert all(r["noisy"].bone_rule == "fixed" and r["noisy_reg"].bone_rule == "registered" for r in made)
+    assert all(r["noisy"] is r["noisy_reg"] for r in run["held"])  # no base swing: one verdict serves both rules
+    reg = v.registered_view(run)
+    assert [r["noisy"].bone_rule for r in reg["fixes"] if r["made"]] == ["registered"] * len(made)
+    assert len(run["ms"]) == 3 * 2 + 2 * len(made)  # one timing per verdict under the review's rule
+
+
 def test_f4_recovers_planted_powers_on_two_swings():
     c, _ = v.f4_check([7, 8], smoke=False)
     assert c.numbers["median"] <= 0.10 and "BY CONSTRUCTION" in c.value

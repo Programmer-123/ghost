@@ -5,7 +5,9 @@ never changes a ghost or a fix. Every number below was printed by `python -m fea
 simulated players are MOCK. Verdicts on real swings are PREDICTED. Settings nobody measured (segment masses and
 inertias, the racket, the body mass, the population ranges of motion, the joint noise, the simulator's sizes) are
 ASSUMED and printed with that word. No court session of aryan's exists in this container, so no ghost has been
-checked against a real player envelope, and the court test in section 4 has not been run.
+checked against a real player envelope, and the court test in section 4 has not been run. An independent review
+(MERGE AFTER FIXES) changed the bone rule, the population table and how real verdicts are made after the first
+results were seen; every row those changes move prints its value under the registered rules beside the new one.
 
 ## 1. What it is
 
@@ -22,11 +24,13 @@ session exists) as a side report; a counted veto would be a separate decision af
 skeleton array of `physics/skeleton.py`: the front knee (hip-knee-ankle) and front hip (shoulder-hip-knee) inside
 angles, the trunk's lean from the vertical, the shoulder line's heading from its heading at contact
 (`shoulder_yaw`), the hitting shoulder (hip-shoulder-elbow), the elbow (`elbow_angle`) and the wrist
-(`wrist_angle`). The front leg is the one opposite the hitting hand, and the shoulder turn is signed by the hand,
-so a left-hander reads like a right-hander. One Savitzky-Golay fit (25 ms, cubic) smooths each angle and gives its
-angular speed and acceleration. Peaks are read from 150 ms before contact to 100 ms after: the run of evenly spaced
-frames the measuring step writes into each session swing file (`metadata.full_rate_frames`). A short gap
-(`GAP_FRAMES` in `core.py`) is filled by straight lines; a longer gap drops that joint.
+(`wrist_angle`). The front leg is the one opposite the hitting hand, and the shoulder turn is signed by the hand, so
+a left-hander reads like a right-hander. One cubic Savitzky-Golay fit smooths each angle and gives its angular speed
+and acceleration. The setting asks for 25 ms, which is 7 frames (29.2 ms) at 240 fps and 5 frames (41.7 ms) at the
+120 fps of the committed swings (validate prints both). Peaks are read from 150 ms before contact to 100 ms after:
+the run of evenly spaced frames the measuring step writes into each session swing file
+(`metadata.full_rate_frames`). A short gap (`GAP_FRAMES` in `core.py`) is filled by straight lines; a longer gap
+drops that joint.
 
 **Joint power** (`dynamics.py`). A planar four-link chain: the trunk turns about the vertical, and the upper arm,
 the forearm and the hand with the racket swing in one plane on top of it (ASSUMED). With
@@ -38,7 +42,8 @@ theta_k = q_1 + ... + q_k, the equations of motion of a planar chain are
 
 the joint torque is tau_j = Q_j + ... + Q_4 and the joint power is P_j = tau_j q'_j. Lengths are the swing's own
 median bone lengths. Masses, centres and radii of gyration are ASSUMED from de Leva 1996 (J Biomech 29:1223,
-Table 4, male), printed by validate: trunk 0.4346 of body mass with radius of gyration 0.171 of its length,
+Table 4, male), printed by validate: trunk 0.4346 of body mass with radius of gyration 0.171 of its length
+(ASSUMED, not checked against de Leva's table: no source in the repo confirms it),
 upper arm 0.0271 (centre 0.5772, radius 0.285), forearm 0.0162 (0.4574, 0.276), hand 0.0061 (0.7900, 0.628). The
 racket is ASSUMED: 0.15 kg, 0.686 m, centre 0.36 m from the wrist, a uniform rod. Body mass is ASSUMED 70 kg unless
 the session's `session.yaml` gives `body_mass_kg`. Gravity is left out. Because the ghost and the envelope use the
@@ -51,15 +56,27 @@ peak angular speed, peak angular acceleration and, for the four chain joints, pe
 of the swings' peaks, times 1.15). A player needs at least 10 usable swings for an envelope. With fewer, only the
 ASSUMED population ranges of motion are checked, from the AAOS normal values (Greene and Heckman 1994) turned into
 inside angles and rounded: knee 40 to 180 deg, hip 60 to 180, trunk lean 0 to 90, shoulder 0 to 180, elbow 35 to
-180, wrist 100 to 180; the shoulder turn has none. Every row that uses them says so.
+180; the shoulder turn has none. The wrist (100 to 180 when registered) was taken out after the review saw the real
+output: the repo's wrist angle is MediaPipe's elbow-wrist-index angle, not the anatomical one. Every row that uses
+the population table says so.
 
 **The verdict** (`check.py`). Each check's excess is a share: peak / limit - 1 for a peak, and for a range how far
 the ghost's lowest or highest angle goes past it divided by the range's width. FEASIBLE when no excess is above 0,
 STRETCH when the largest is at most 10%, INFEASIBLE above that. The binding joint is the one with the largest
-excess, printed with its excess in %. A ghost whose bones change length by more than 2% of the base swing's median
-(frame by frame) is INFEASIBLE whatever its joints do. The proximal-to-distal order of peak speeds (shoulder turn,
-shoulder, elbow, wrist) is a REPORT only, because the evidence for that order in squash is weaker than for the
-limits.
+excess, printed with its excess in %. Bones: a ghost frame fails when a bone is longer than the base swing's own
+longest for that bone, over its whole even run, plus 2% of its median; such a ghost is INFEASIBLE whatever its
+joints do, and the change is printed as a share of the bone. This is the review's one-sided rule, which follows
+`physics/ghost.py`: its edits rotate segments, and its time shift "never lengthens" a bone. The registered rule (any
+bone changing by more than 2% of its median, frame by frame inside the window) misfired on time-shifted ghosts
+(section 5, limit 4); validate still computes it and prints its value beside every row it changes. The
+proximal-to-distal order of peak speeds (shoulder turn, shoulder, elbow, wrist) is a REPORT only, because the
+evidence for that order in squash is weaker than for the limits.
+
+**On real data** (changed after the review saw the real output), only the ranges of motion decide a verdict;
+speed, acceleration and power excesses are printed beside it as REPORT, because F3 shows they drown in the ASSUMED
+noise. A ghost is judged only on checks its own swing passes: every limit the base swing itself breaks is dropped
+from its ghosts and printed, and a ghost left with no deciding check is UNUSABLE and leaves the tallies. Each row
+prints how many checks decided it.
 
 **How the settings were fixed.** The quantile (0.95), the stretch share (10%) and the minimum swings (10) were fixed
 before any run. The filter and the margin were chosen by `python -m feasible.devtune` on development seeds (from
@@ -68,6 +85,9 @@ margins 5, 10, 15 and 20%, by a rule fixed before the sweep: the setting whose w
 F1a, F1b, F2a and F2b with and without noise, is largest. devtune prints DEV rows, never PASS or FAIL; validate
 prints the grid and the choice on its settings line. By devtune's own output, no setting in that grid reached every
 bar with noise; the rule picked 25 ms and 15%. They were committed (ac5377f) before the first validate run.
+The review's re-run of devtune shows what decided it: the worst cell was the noisy F1a, which no setting reaches, so
+the clean F2 bars never steered the margin, and that is why F2 sits on its bar. Next time the clean bars should be
+ranked first.
 
 **The simulator, MOCK** (`sim.py`). A MOCK player is seven joint motions plus the pelvis's turn, each a
 minimum-jerk move (theta = start + amount (10 s^3 - 15 s^4 + 6 s^5)). Forward kinematics builds the repo's 35-point
@@ -150,11 +170,15 @@ asks and under 10. Package tests: 64 passed in 12.71 s (`python -m pytest feasib
 
 ## 4. The pre-registered court test (report only)
 
-Registered on Tue 8 Dec 2026, before any session of aryan's was read by this package.
+Registered on Tue 8 Dec 2026, before any session of aryan's was read by this package. Re-registered the same day,
+after the review and still before any session was read: only the ranges of motion decide (speed, acceleration and
+power are not part of the test), as for every real verdict.
 
-- Hypothesis: aryan's normal swings stay inside the envelope learned from his own earlier swings.
-- Metric: on the oldest data session with at least 20 usable swings, the envelope is learned from the first half of
-  the usable swings in the hit table's time order; the share of the second half called FEASIBLE.
+- Hypothesis: aryan's normal swings stay inside the ranges of motion learned from his own earlier swings.
+- Metric: on the oldest data session with at least 20 usable swings (sessions are taken in name order, which starts
+  with the date, also when several `--session` flags are given), the envelope is learned from the first half of the
+  usable swings in the hit table's time order; the share of the second half called FEASIBLE. A usable swing is every
+  hit in the player's table that has a swing file the package can read, not only clean drives.
 - Pass bar: at least 95% (the share F2a asks of held-out normal swings in the simulation).
 - What falsifies it: fewer than 95% FEASIBLE. Row C1 then prints FAIL with the checks that bound the swings that
   were not FEASIBLE, and `--real` exits 1.
@@ -166,9 +190,9 @@ Registered on Tue 8 Dec 2026, before any session of aryan's was read by this pac
   (or with no `--session`, every data session found; the court test takes the oldest with 20 usable swings).
   It exits 3 (NOT RUN) when no ghost can be checked against a player envelope or no session has 20 usable swings.
 
-It is report only: whatever it prints changes no ghost, no fix and nothing the trials count. Section 3's F3 row
-predicts that with the repo's ASSUMED pose noise this test is likely to fail; a FAIL here would say the envelope's
-acceleration and power limits are too noisy to use as a veto, not that the ghost is wrong.
+It is report only: whatever it prints changes no ghost, no fix and nothing the trials count. A FAIL here would say
+the player's own ranges of motion, learned from half a session, are too tight or too noisy to use as a veto, not
+that the ghost is wrong.
 
 ## 5. Limits and assumptions, most serious first
 

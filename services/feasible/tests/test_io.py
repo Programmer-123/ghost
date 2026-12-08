@@ -148,6 +148,9 @@ def test_a_broken_session_yaml_through_the_real_load_table_is_an_input_error(tmp
     assert io.data_sessions(sessions) == [name]
     with pytest.raises(SwingInputError):
         io.session_swings(name, sessions)
+    (raw / name / "session.yaml").unlink()
+    hits, rows = io.session_swings(name, sessions)  # the real load_table with no session.yaml: rows, no swing files
+    assert hits == [] and rows > 0
 
 
 def test_a_missing_session_folder_is_an_input_error(tmp_path):
