@@ -193,6 +193,29 @@ def inside(full: Path, folder: Path) -> bool:
     return False
 
 
+def _exists_any_case(full: Path, folder: Path) -> bool:
+    """Does a file at `full` (inside `folder`) exist under any spelling of its letter case? On a Mac disk,
+    data/processed/frontier/soundprint/A.json and .../a.json are the same file."""
+    base = folder.resolve()
+    rel_parts = None
+    for d in (folder, base):
+        if _norm(full) == _norm(d) or _norm(full).startswith(_norm(d) + os.sep):
+            rel_parts = full.parts[len(d.parts):]
+            break
+    if rel_parts is None:
+        return False
+    level = [base]
+    for part in rel_parts:
+        nxt = []
+        for d in level:
+            if d.is_dir():
+                nxt += [e for e in d.iterdir() if e.name.casefold() == part.casefold()]
+        if not nxt:
+            return False
+        level = nxt
+    return True
+
+
 def write_json(path: Path | str, payload: dict[str, Any], repo_root: Path | None = None) -> Path:
     """Write one report (see the module docstring for what is refused)."""
     root = REPO_ROOT if repo_root is None else Path(repo_root)
@@ -210,7 +233,7 @@ def write_json(path: Path | str, payload: dict[str, Any], repo_root: Path | None
         if not inside(full, own):
             raise SoundprintError(f"{path} is inside data/processed but not in data/processed/frontier/soundprint, "
                                   "the only folder there soundprint writes to: give another path")
-        if full.exists() or path.exists() or path.is_symlink():
+        if full.exists() or path.exists() or path.is_symlink() or _exists_any_case(full, own):
             raise SoundprintError(f"{path} already exists, and soundprint never overwrites a file in "
                                   "data/processed/frontier/soundprint: give a new name")
     full.parent.mkdir(parents=True, exist_ok=True)

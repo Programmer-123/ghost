@@ -215,6 +215,19 @@ def run_wall_swap(plan: Plan) -> dict[str, int]:
     return {"tried": tried, "refused": refused, "racket_accepted": racket_ok, "hits": plan.wall_swaps}
 
 
+def run_realism(plan: Plan) -> dict[str, Any]:
+    """R0: the repo's slowed-audio measure (acoustic.slowed.impact_high_vs_mid_db, every strong impact, racket and
+    wall) on 20 MOCK clips of the first main session joined end to end, to set beside the real recordings'."""
+    from acoustic.audio import Audio
+    from acoustic.slowed import impact_high_vs_mid_db
+
+    block = synth.draw_block(synth.MAIN, plan.main_seeds[0], 0)
+    x = np.concatenate([synth.render(synth.MAIN, synth.draw_hit(synth.MAIN, plan.main_seeds[0], block, k)).samples
+                        for k in range(20)])
+    ratio, count = impact_high_vs_mid_db(Audio(samples=x, rate=synth.RATE, source="MOCK", original_rate=synth.RATE))
+    return {"ratio_db": ratio, "impacts": count}
+
+
 def run_tests() -> dict[str, Any]:
     """S7: the package's tests, in this process, one thread as the caller set it."""
     import pytest
@@ -233,6 +246,7 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     grids = run_grids(plan, main["models"], log)
     mism = run_mismatch(plan, main["models"], log)
     swap = run_wall_swap(plan)
+    real0 = run_realism(plan)
     checks: list[Check] = []
     by_c = "favoured by construction: the MOCK model plants the features the estimator reads"
     checks.append(Check("U", "MOCK hits whose racket sound acoustic.events found and paired", f"{main['used']} of "
@@ -326,6 +340,10 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
         checks.append(Check("M2", "main-world model applied to the mismatch world: R2; AUC",
                             f"{np.mean(mism['transfer_r2']):+.3f}; {np.mean(mism['transfer_auc']):.3f}", "",
                             "REPORT"))
+    checks.append(Check("R0", "MOCK clips: 5-7.5 kHz vs 1-3 kHz in 8 ms after impacts (real: -10.8 to -17.1 dB)",
+                        f"{real0['ratio_db']:.1f} dB ({real0['impacts']} impacts)", "", "REPORT",
+                        "real range: the 14 Nov clips filmed and written at once, from acoustic/slowed.py (MEASURED)",
+                        real0))
     w = synth.MAIN
     for cid, what, value in (
             ("A1", "ASSUMED modes: string bed; frame bend; torsion (Hz)",
