@@ -614,7 +614,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
     """(checks, exit code, the report or None). Exit 0 PASS, 1 FAIL, 3 NOT RUN. The registered test is the
     default run, every data session; a --session subset is reported but is not the registered test."""
     what = f"court test: slope of measured on predicted block shift in {PRIMARY_OUTCOME}, pooled"
-    bar = "> 0, p < 0.05"
+    bar = "> 0, p < 0.05; high >= 0.5"
     command = "python -m causal.validate --real --json"
     subset = bool(sessions)
     names = list(sessions) if sessions else cio.data_sessions(sessions_dir)
@@ -659,7 +659,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
                "NO: a --session subset" if subset else "NO: not real recordings")
     value = f"{res['slope']:.2f} ({res['low']:.2f} to {res['high']:.2f}), p {res['p_above_zero']:.3f}"
     lf, lp = rep["across_sessions"]["fitted_label"], rep["sessions"][0]["labels"]["predicted"]
-    checks = [Check("R1", what + f" [{lf} / {lp}]", value, bar + "; high >= 0.5", result,
+    checks = [Check("R1", what + f" [{lf} / {lp}]", value, bar, result,
                     {"result": res, "verdict": pre["verdict"], "usable": counts, "registered": registered,
                      "message": f"{hits_txt}. Verdict: {pre['verdict']}." + (
                          "" if registered else " This run is NOT the registered test.")}),
