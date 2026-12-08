@@ -52,6 +52,8 @@ def test_r1_prints_blocks_to_m2_and_never_is_never_averaged():
     assert "M2 at the warm-up alone (the same block, so the same answer, for every order): 0 of 100" in " ".join(
         rows["R1"].value.split())
     assert rows["R1"].status == "REPORT"
+    r2 = " ".join(rows["R2"].value.split())
+    assert "no measurement error" in r2 and "0.25 deg/deg roll" in r2 and "ball noise sd 1 m/s" in r2
 
 
 def test_o5_and_o7():
@@ -202,3 +204,14 @@ def test_the_court_path_runs_end_to_end_on_stand_in_days(monkeypatch):
     assert "MOCK for one player" in check.value or "UNDECIDED" in check.value
     assert "MEASURED" not in check.value
     assert "usable" in check.value and "replay" in extra
+
+
+def test_the_planted_numbers_are_printed_assumed_with_the_easy_world_note():
+    a = validate.assumed()
+    text = " ".join(" ".join(validate.assumed_lines(a)).split())
+    for bit in ("0.25 deg/deg roll", "40 deg/m hand vs front foot", "10 deg/m contact height",
+                "0.15 deg/deg shoulder turn", "ball noise sd 1 m/s speed, 0.6 deg elevation, 0.6 deg direction",
+                "slow hand_speed_mps -2.5", "early hand_vs_front_foot_m +0.15", "open forearm_roll_deg -15",
+                "big-turn shoulder_turn_deg +15", "no measurement error", "easy"):
+        assert bit in text, bit
+    assert a["planted"]["feature_measurement_error"] == "none" and a["label"] == "ASSUMED"

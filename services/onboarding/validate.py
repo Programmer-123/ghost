@@ -143,12 +143,47 @@ def seed_set(k: int) -> Seeds:
                  players=k)
 
 
+EASY = ("the simulated features carry no measurement error (the model sees the very values the ball rule uses) and "
+        "the ball is linear in them, so this MOCK world is easy")
+
+
+def planted() -> dict[str, Any]:
+    """The planted numbers every simulated player's version is scaled from (model/synthetic.py), ASSUMED."""
+    return {
+        "launch_slopes": {"speed_m_s_per_m_s_hand_speed": simulate.SPEED_PER_HAND,
+                          "elevation_deg_per_deg_forearm_roll": simulate.ELEV_PER_ROLL,
+                          "elevation_deg_per_m_contact_height": simulate.ELEV_PER_HEIGHT,
+                          "direction_deg_per_m_hand_vs_front_foot": simulate.DIR_PER_HAND_FOOT,
+                          "direction_deg_per_deg_shoulder_turn": simulate.DIR_PER_TURN},
+        "ball_noise_sd": {"speed_m_s": simulate.NOISE["speed"], "elevation_deg": simulate.NOISE["elev"],
+                          "direction_deg": simulate.NOISE["dir"]},
+        "block_shifts": {b: dict(v) for b, v in simulate.BLOCKS.items() if v},
+        "feature_measurement_error": "none",
+    }
+
+
+def planted_text(pl: dict[str, Any] | None = None) -> str:
+    pl = pl or planted()
+    sl, nz = pl["launch_slopes"], pl["ball_noise_sd"]
+    shifts = ", ".join(f"{b} " + " ".join(f"{k} {v:+g}" for k, v in sh.items())
+                       for b, sh in pl["block_shifts"].items())
+    return (f"planted numbers (ASSUMED, model/synthetic.py, each scaled per player): launch slopes "
+            f"{sl['elevation_deg_per_deg_forearm_roll']:g} deg/deg roll, "
+            f"{sl['direction_deg_per_m_hand_vs_front_foot']:g} deg/m hand vs front foot, "
+            f"{sl['elevation_deg_per_m_contact_height']:g} deg/m contact height, "
+            f"{sl['direction_deg_per_deg_shoulder_turn']:g} deg/deg shoulder turn, "
+            f"{sl['speed_m_s_per_m_s_hand_speed']:g} (m/s)/(m/s) hand speed; ball noise sd {nz['speed_m_s']:g} m/s "
+            f"speed, {nz['elevation_deg']:g} deg elevation, {nz['direction_deg']:g} deg direction; block shifts "
+            f"{shifts}")
+
+
 def assumed() -> dict[str, Any]:
     """The settings nobody measured, every one ASSUMED, printed before the checks and saved with them."""
     return {
         "label": ASSUMED,
         "population_spread": dict(simulate.POPULATION),
-        "planted_relations": "model/synthetic.py's launch slopes, block shifts and ball noise, each scaled per player",
+        "planted": planted(),
+        "easy_world": EASY,
         "aim": "each simulated player's usual swing lands on the target give or take aim_sd_m (simulate.py)",
         "prior": {"slope_variance_in_noise_units": bayes.SLOPE_PRIOR, "intercept_variance": bayes.INTERCEPT_PRIOR,
                   "noise_prior_sd_m": bayes.NOISE_PRIOR_SD, "noise_prior_a": bayes.NOISE_PRIOR_A},
@@ -163,7 +198,7 @@ def assumed_lines(a: dict[str, Any]) -> list[str]:
     pop = ", ".join(f"{k} {v:g}" for k, v in a["population_spread"].items())
     pr = a["prior"]
     bm = a["block_model"]
-    return wrap(f"ASSUMED: population spreads {pop}; planted relations: {a['planted_relations']}; {a['aim']}; "
+    return wrap(f"ASSUMED: population spreads {pop}; {planted_text(a['planted'])}; {a['easy_world']}; {a['aim']}; "
                 f"prior: slope variance {pr['slope_variance_in_noise_units']:g} x noise, intercept variance "
                 f"{pr['intercept_variance']:g} x noise, noise sd {pr['noise_prior_sd_m']:g} m (a = "
                 f"{pr['noise_prior_a']:g}); an unplayed block's shift is unsure by "
@@ -374,7 +409,7 @@ def population_checks(pop: dict[str, Any]) -> list[Check]:
         f"{_m(pop, 'mae_sideways', 3)} m; predict-the-average {_m(pop, 'average_mae_height', 3)} m and "
         f"{_m(pop, 'average_mae_sideways', 3)} m. Decision-focused already certain after the warm-up for "
         f"{pop['df_certain_after_warmup']} players; its order equals the fixed plan for "
-        f"{pop['df_order_same_as_fixed']}", "", REPORT))
+        f"{pop['df_order_same_as_fixed']}. Read these counts in their world: {EASY}; {planted_text()}", "", REPORT))
     return rows
 
 
@@ -792,9 +827,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["ASSUMED", "COURT_MIN_BLOCKS", "COURT_MIN_BLOCK_HITS", "COURT_MIN_TRIALS_PER_FAULT", "COURT_MIN_WARMUP_HITS",
-           "Check", "MIN_PLAYERS", "Seeds", "ValidateError", "assumed", "court_check", "court_pair", "court_ready", "court_verdict",
-           "exit_code", "m1_point", "m2_point", "main", "o2_check", "o3_check", "o4_o6_checks", "player_record",
-           "population", "population_checks", "seed_set", "summary", "synthetic_checks", "usable_counts"]
+           "Check", "EASY", "MIN_PLAYERS", "NO_NUMBERS", "Seeds", "ValidateError", "assumed", "court_check",
+           "court_pair", "court_ready", "court_verdict", "exit_code", "m1_point", "m2_point", "main", "o2_check",
+           "o3_check", "o4_o6_checks", "planted", "planted_text", "player_record", "population", "population_checks",
+           "seed_set", "summary", "synthetic_checks", "table_label", "usable_counts"]
 
 if __name__ == "__main__":
     raise SystemExit(main())
