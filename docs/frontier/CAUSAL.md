@@ -108,10 +108,11 @@ Seed set 0 is the pre-registered run; seed set 1 re-runs every check on new simu
 counts and seeds were set before the first full run. REPORT rows were added after it (C1m, C2i, C2s, C3e, C3h, C3k,
 C3y, C4e, C4x, C5i, the F rows and the S rows); no bar, no bar's world and no seed changed after a result was seen.
 Both runs print MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 42 REPORT in 147 s. Set 1: 7 PASS, 3 FAIL,
-43 REPORT in 144 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world (rows S0 to
-S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured
-forearm roll by 0.5 spreads, feature noise of 0.3 spreads, a spill-over of 0.5 spreads, 19 hits per block, and on
-wall height a block noise sd of 0.04 m, a drift of 0.04 m and a causal slope of -0.0224 m per degree of roll.
+43 REPORT in 144 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world
+(rows S0 to S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured forearm roll by 0.5
+spreads, feature noise of 0.3 spreads, a spill-over of 0.5 spreads, 19 hits per block, and on wall height a block
+noise sd of 0.04 m, a drift of 0.04 m and a causal slope of -0.0224 m per degree of roll. The causal world has no
+mishit and no feature noise, and keeps the spill-over, drift and block noise.
 
 | Id | What (all MOCK) | Bar | Set 0 | Set 1 | Result |
 |---|---|---|---|---|---|
@@ -153,9 +154,9 @@ wall height a block noise sd of 0.04 m, a drift of 0.04 m and a causal slope of 
 | C8o | the same bar, outcome shifts | 72% to 88% | 68.9% of 4800 | 69.6% of 4800 | FAIL |
 | C8b | outcome shifts, reading B | REPORT | 82.9% | 81.5% | REPORT |
 | C8f | feature shifts, feature block noise 0.3 sd | REPORT | 56.2% | 55.9% | REPORT |
-| F1 | per fix, causal, 20 sessions: supported / contradicted / not testable | REPORT | 100 / 0 / 0 | 100 / 0 / 0 | REPORT |
+| F1 | per fix, causal, 20 sessions: supported / contradicted / untestable | REPORT | 100/0/0 | 100/0/0 | REPORT |
 | F2 | causal: firm verdicts against the planted direction | REPORT | 0 of 100 | 0 of 100 | REPORT |
-| F1c | per fix, confounded: supported / contradicted / not testable | REPORT | 94 / 0 / 6 | 98 / 0 / 2 | REPORT |
+| F1c | per fix, confounded: supported / contradicted / untestable | REPORT | 94/0/6 | 98/0/2 | REPORT |
 | F2c | confounded: firm verdicts against the planted direction | REPORT | 0 of 94 | 0 of 98 | REPORT |
 
 **Why C3c fails.** In the confounded world the within slope is about twice the causal slope (C1w), but the model's
