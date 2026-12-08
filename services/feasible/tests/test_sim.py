@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from feasible import envelope as envm
 from feasible import sim
@@ -70,3 +71,38 @@ def test_noise_is_three_times_larger_along_depth():
     N = sim.add_noise(P, np.random.default_rng(0))
     sd = N.reshape(-1, 3).std(axis=0)
     assert abs(sd[2] / sd[0] - 3.0) < 0.1 and abs(sd[0] - 0.005) < 2e-4
+
+
+def test_the_bone_rule_catches_a_planted_forearm_stretch():
+    from feasible.check import verdict
+    from feasible.envelope import population
+    from feasible.signals import swing_signals
+    from physics import skeleton as sk
+    rng = np.random.default_rng(21)
+    player = sim.draw_player(rng)
+    P, contact = sim.swing_array(sim.draw_swing(player, rng), player.body)
+    G = P.copy()
+    shift = 0.05 * (G[:, sk.R_WR] - G[:, sk.R_EL])  # the forearm 5% longer in every frame
+    for k in (sk.R_WR, sk.R_INDEX, sk.R_PINKY, sk.R_THUMB, sk.RACKET_TIP, sk.RACKET_THROAT):
+        G[:, k] = G[:, k] + shift
+    base, ghost = swing_signals(P, sim.FPS, contact, "R"), swing_signals(G, sim.FPS, contact, "R")
+    assert bone_change(ghost, base) == pytest.approx(0.05, abs=0.002)
+    v = verdict(ghost, population(), base)
+    assert v.verdict == "INFEASIBLE" and v.binding_joint == "bones" and v.excess_pct == pytest.approx(3.0, abs=0.2)
+
+
+def test_a_committed_real_swings_contact_shift_ghosts_keep_their_bones():
+    from feasible import io
+    from feasible.check import bone_change_registered
+    from feasible.signals import swing_signals
+    from physics.ghost import apply_fix
+    swing = io.read_swing(io.REPO_ROOT / io.COMMITTED_SWINGS[0])
+    P, fps, c, hand = io.even_run(swing)
+    base = swing_signals(P, fps, c, hand)
+    old = []
+    for fix, size in (("contact_forward", 0.025), ("contact_back", 0.05)):
+        G, gfps, gc, _ = io.even_run(apply_fix(swing, fix, size, hand=hand))
+        ghost = swing_signals(G, gfps, gc, hand)
+        assert bone_change(ghost, base) <= BONE_TOL, fix
+        old.append(bone_change_registered(ghost, base))
+    assert max(old) > BONE_TOL  # the registered rule misfired on these, which is why it was replaced

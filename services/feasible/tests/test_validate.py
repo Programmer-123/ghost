@@ -43,9 +43,10 @@ def test_real_with_a_player_envelope_counts_only_what_was_checked(monkeypatch, c
     code = v.main(["--real", "--json", str(out_path)])
     out = capsys.readouterr().out
     rep = json.loads(out_path.read_text())
-    checked = [g for g in rep["ghosts"] if g["envelope"] == "player" and g["verdict"]]
+    checked = [g for g in rep["ghosts"] if g["envelope"] == "player" and g["verdict"]
+               and g["verdict"]["verdict"] != "UNUSABLE"]
     assert checked and rep["count"].startswith(f"{len(checked)} of {len(rep['ghosts'])} ")
-    assert "player envelope built from 12 swings" in out
+    assert "player envelope (PREDICTED) built from 12 swings" in out and "range checks" in out
     # 12 swings: ghosts are checked, but the court test needs 20, so nothing was decided: exit 3, never 0
     court = [c for c in rep["checks"] if c["id"] == "C1"][0]
     assert court["status"] == "NOT RUN" and code == 3 and rep["exit_code"] == 3 and rep["report_only"] is True
@@ -163,9 +164,44 @@ def test_bone_note_names_the_bone_that_changed_and_its_own_spread():
     base[:, k] = [0.25, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.35]  # median 0.3, spread 0.1 / 0.3
     base[:, n - 1] = np.nan  # a racket bone never seen is left out
     ghost = base.copy()
-    ghost[4, k] = 0.3 * 1.08  # one frame 8% longer
-    ghost[2, 0] = 0.3 * 1.03  # a smaller change elsewhere
+    ghost[4, k] = 0.35 + 0.3 * 0.08  # one frame 8% of the bone longer than the base's own longest
+    ghost[2, 0] = 0.3 * 1.03  # a smaller growth elsewhere (3%)
+    ghost[6, k] = 0.2  # shorter frames never count
     name, change, spread = v.bone_note(SimpleNamespace(bones=ghost), SimpleNamespace(bones=base), "R")
     assert name in ("R_EL-R_WR", "R_WR-R_EL")
     assert change == pytest.approx(8.0)
     assert spread == pytest.approx(100.0 * 0.1 / 0.3)
+
+
+def test_a_row_that_passes_only_after_the_bone_fix_is_marked_and_not_counted():
+    new = [v.Check("F3.2b", "w", "9 of 10 = 90.0%", "at least 80%", v.PASS, numbers={"k": 9, "n": 10}),
+           v.Check("F2a", "w", "same", "at least 95%", v.PASS)]
+    reg = [v.Check("F3.2b", "w", "7 of 10 = 70.0%", "at least 80%", v.FAIL, numbers={"k": 7, "n": 10}),
+           v.Check("F2a", "w", "same", "at least 95%", v.PASS)]
+    out = v.merge_registered(new, reg)
+    assert out[0].after_fix and "registered bone rule, before the review's fix: 7 of 10 = 70.0% (FAIL)" in out[0].value
+    assert "not a clean pass" in out[0].text() and not out[1].after_fix and out[1].value == "same"
+    line = v.summary(out)
+    assert line.startswith("1 PASS, 0 FAIL") and "PASS ONLY AFTER THE REVIEW'S BONE FIX (not counted as PASS): F3.2b" \
+        in line
+
+
+def test_real_ghosts_are_judged_only_on_checks_their_swing_passes_and_on_ranges_only():
+    from feasible import envelope as envm
+    from feasible.check import verdict
+    from feasible.core import UNUSABLE
+    from feasible.signals import swing_signals
+    rng = np.random.default_rng(8)
+    player = sim.draw_player(rng)
+    P, contact = sim.swing_array(sim.draw_swing(player, rng), player.body)
+    sig = swing_signals(P, sim.FPS, contact, "R")
+    env = envm.population()
+    assert ("wrist", "rom") not in env.limits and ("wrist", "rom") in envm.population(registered=True).limits
+    every = frozenset(env.limits)
+    v_all = verdict(sig, env, sig, skip=every, decide=("rom",), unusable_when_empty=True)
+    assert v_all.verdict == UNUSABLE and v_all.n_checks == 0 and len(v_all.dropped) == len(every)
+    learned = envm.learn([swing_signals(sim.swing_array(sim.draw_swing(player, rng), player.body)[0], sim.FPS,
+                                        contact, "R") for _ in range(10)])
+    v_rom = verdict(sig, learned, sig, decide=("rom",))
+    assert {e.quantity for e in v_rom.checks} == {"rom"} and v_rom.n_checks == len(v_rom.checks) > 0
+    assert {e.quantity for e in v_rom.report_checks} >= {"speed", "accel"}

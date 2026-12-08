@@ -35,7 +35,7 @@ import numpy as np
 
 from feasible import envelope as envm
 from feasible import io, sim
-from feasible.check import joint_excess, verdict
+from feasible.check import excesses, joint_excess, verdict
 from feasible.core import (ANTHRO, ANTHRO_SOURCE, BODY_MASS_KG, BONE_TOL, CHAIN, DEV_BASE, DEV_FILTERS_MS,
                            DEV_MARGINS, FEASIBLE, FILTER_MS, FILTER_ORDER, INFEASIBLE, JOINTS, MARGIN, MIN_SWINGS,
                            MOCK, NOISE_DEPTH_FACTOR, NOISE_M, NOISE_SOURCE, POP_ROM, POP_ROM_LEFT_OUT,
@@ -629,7 +629,7 @@ def proposed_sizes(swing: dict[str, Any]) -> list[tuple[str, float, str]]:
     try:
         for f in detect_faults(swing):
             if f["fix"] in JOINT_FIXES and f["ghost_ready"] and f["fix_amount"]:
-                out.append((f["fix"], float(f["fix_amount"]), f"coach/faults.py {f['id']} amount (PREDICTED)"))
+                out.append((f["fix"], float(f["fix_amount"]), f"coach/faults.py {f['id']} amount"))
     except (ValueError, KeyError, TypeError):
         pass  # a swing the fault library can't measure proposes nothing from it
     for fix in JOINT_FIXES:
@@ -651,18 +651,19 @@ class RealGhost:
     why: str = ""
     is_base: bool = False  # the unedited swing itself: shown beside its ghosts, never counted as a ghost
     bone: tuple[str, float, float] | None = None  # bones verdict: (bone, change %, the base's own spread of it %)
+    registered: Verdict | None = None  # the verdict under the rules as registered, before the review's fixes
 
 
 def bone_note(ghost: Any, base: Any, hand: str) -> tuple[str, float, float]:
-    """(bone, change %, spread %): the bone that changed most between ghost and base, frame by frame, as a share
-    of the base's median (the rule check.bone_change applies), and how far that same bone already moves inside the
-    base swing (largest minus smallest, over the median). Only `.bones` of each is read."""
+    """(bone, growth %, spread %): the bone that grew most past the base swing's own longest for it (the review's
+    one-sided rule, check.bone_change), as a share of the base's median, and how far that same bone already moves
+    inside the base swing (largest minus smallest, over the median). Only `.bones` of each is read."""
     g, b = np.asarray(ghost.bones, dtype=float), np.asarray(base.bones, dtype=float)
     with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
         warnings.simplefilter("ignore", RuntimeWarning)
         med = np.nanmedian(b, axis=0)
-        rel = np.abs(g - b) / med
-        worst = np.where(np.isfinite(rel), rel, -1.0).max(axis=0)
+        rel = (g - np.nanmax(b, axis=0)) / med
+        worst = np.where(np.isfinite(rel), rel, -np.inf).max(axis=0)
         spread = (np.nanmax(b, axis=0) - np.nanmin(b, axis=0)) / med
     k = int(np.argmax(worst))
     names = {v: n for n, v in sorted(vars(sk).items(), reverse=True)
@@ -671,27 +672,41 @@ def bone_note(ghost: Any, base: Any, hand: str) -> tuple[str, float, float]:
     return f"{names.get(a, a)}-{names.get(c, c)}", 100.0 * float(worst[k]), 100.0 * float(spread[k])
 
 
+REAL_DECIDE = ("rom",)  # on real data only the ranges of motion decide; speed, acceleration and power are REPORT
+
+
+def real_verdict(sig: Signals, env: envm.Envelope, base: Signals | None, skip: frozenset) -> Verdict:
+    return verdict(sig, env, base, skip=skip, decide=REAL_DECIDE, unusable_when_empty=True)
+
+
 def check_swing_ghosts(sid: str, swing: dict[str, Any], env: envm.Envelope, mass: float, source: str,
                        extra_ghosts: list[tuple[str, dict[str, Any]]] = ()) -> list[RealGhost]:
+    """The swing itself and each of its ghosts. A ghost is judged only on checks its own swing passes: every limit
+    the base swing breaks is dropped from its ghosts (and printed). Only ranges of motion decide (REAL_DECIDE)."""
     P, fps, contact, hand = io.even_run(swing)
     base = swing_signals(P, fps, contact, hand, mass)
-    out = [RealGhost(source, sid, "none (the swing itself)", 0.0, "no edit", verdict(base, env, base), env.source,
-                     is_base=True)]
+    reg_env = envm.population(registered=True) if env.source == envm.POPULATION else env
+    skip = frozenset((e.joint, e.quantity) for e in excesses(base, env) if e.share > 0)
+    out = [RealGhost(source, sid, "none (the swing itself)", 0.0, "no edit",
+                     verdict(base, env, base, decide=REAL_DECIDE), env.source, is_base=True,
+                     registered=verdict(base, reg_env, base, bone_rule="registered"))]
     for fix, size, where in proposed_sizes(swing):
         try:
             g = apply_fix(swing, fix, size, hand=hand)
             G, gfps, gcontact, _ = io.even_run(g)
             gsig = swing_signals(G, gfps, gcontact, hand, mass)
-            v = verdict(gsig, env, base)
+            v = real_verdict(gsig, env, base, skip)
             note = bone_note(gsig, base, hand) if v.bones_ok is False else None
-            out.append(RealGhost(source, sid, fix, size, where, v, env.source, bone=note))
+            out.append(RealGhost(source, sid, fix, size, where, v, env.source, bone=note,
+                                 registered=verdict(gsig, reg_env, base, bone_rule="registered")))
         except ValueError as exc:
             out.append(RealGhost(source, sid, fix, size, where, None, env.source, f"not made: {exc}"))
     for name, g in extra_ghosts:
         try:
             G, gfps, gcontact, _ = io.even_run(g)
-            v = verdict(swing_signals(G, gfps, gcontact, hand, mass), env, None)
-            out.append(RealGhost(source, sid, name, float("nan"), "ghostgen", v, env.source))
+            gsig = swing_signals(G, gfps, gcontact, hand, mass)
+            out.append(RealGhost(source, sid, name, float("nan"), "ghostgen", real_verdict(gsig, env, None, skip),
+                                 env.source, registered=verdict(gsig, reg_env, None)))
         except ValueError as exc:
             out.append(RealGhost(source, sid, name, float("nan"), "ghostgen", None, env.source, f"not checked: {exc}"))
     return out
@@ -715,16 +730,77 @@ def ghostgen_ghosts(session: str, sessions_dir: Path | None, hit_ids: list[str])
         return {}, f"ghostgen could not make its ghost: {exc}"
 
 
-COURT_WHAT = ("court test (pre-registered, report only): the envelope from the first half of the session's usable "
-              "swings in time order calls the second half FEASIBLE")
+COURT_WHAT = ("court test (pre-registered, report only; re-registered on Tue 8 Dec 2026 after the review, before any "
+              "session was read: ranges of motion only decide): the envelope from the first half of the session's "
+              "usable swings (every hit with a swing file) in time order calls the second half FEASIBLE")
 COURT_BAR = "at least 95% (the share F2a asks of held-out normal swings)"
+
+
+LIMB_BONES = ("L_SH-L_EL", "L_EL-L_WR", "R_SH-R_EL", "R_EL-R_WR", "L_HIP-L_KNEE", "L_KNEE-L_ANKLE", "R_HIP-R_KNEE",
+              "R_KNEE-R_ANKLE")
+
+
+def jitter_row(committed: list[tuple[str, dict[str, Any]]]) -> Check:
+    """REPORT, added after the review: frame-to-frame jitter of each hinge angle (RMS of the angle minus a 7-frame
+    cubic Savitzky-Golay fit, inside the window) and how much the limb bones change inside the window, on the
+    committed real swings, beside clean and noisy MOCK swings resampled to 120 fps under the ASSUMED noise."""
+    from scipy.signal import savgol_filter
+
+    from feasible.signals import fill_gaps, joint_angles, window
+    pairs = list(sk.BONES)
+    names = {v: n for n, v in sorted(vars(sk).items(), reverse=True)
+             if n.isupper() and isinstance(v, int) and not isinstance(v, bool)}
+    limb_idx = [i for i, (a, b) in enumerate(pairs) if f"{names.get(a)}-{names.get(b)}" in LIMB_BONES]
+
+    def measure(P: np.ndarray, fps: float, c: int, hand: str) -> tuple[dict[str, float], float]:
+        a = joint_angles(P, hand, c)
+        w = window(len(P), fps, c)
+        jit = {}
+        for j in JOINTS:
+            x = fill_gaps(a[j])
+            if x is not None and len(x) >= 7:
+                r = x - savgol_filter(x, 7, 3)
+                jit[j] = float(np.sqrt(np.mean(r[w] ** 2)))
+        b = sk.bone_lengths(P, hand)[w][:, limb_idx]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            spread = float(np.nanmax((np.nanmax(b, axis=0) - np.nanmin(b, axis=0)) / np.nanmedian(b, axis=0)))
+        return jit, spread
+
+    parts, nums = [], {}
+    for rel, swing in committed:
+        P, fps, c, hand = io.even_run(swing)
+        jit, spread = measure(P, fps, c, hand)
+        nums[rel] = {"jitter_deg": jit, "limb_bone_spread": spread}
+        parts.append(f"REAL {rel.split('/')[-1]} ({fps:.0f} fps): " + ", ".join(f"{j} {v:.2f}" for j, v in jit.items())
+                     + f" deg; limb bones change up to {100 * spread:.1f}%")
+    rng = np.random.default_rng(31)
+    player = sim.draw_player(rng)
+    _, contact = sim.times()
+    for label, noisy in (("MOCK clean, 120 fps", False), (f"MOCK with the ASSUMED noise, 120 fps", True)):
+        jits, spreads = [], []
+        for _ in range(10):
+            P = sim.swing_array(sim.draw_swing(player, rng), player.body)[0]
+            if noisy:
+                P = sim.add_noise(P, rng)
+            jit, spread = measure(P[::2], 120.0, contact // 2, "R")
+            jits.append(jit)
+            spreads.append(spread)
+        med = {j: float(np.median([x[j] for x in jits if j in x])) for j in JOINTS}
+        nums[label] = {"jitter_deg": med, "limb_bone_spread": float(np.median(spreads))}
+        parts.append(f"{label} (median of 10 swings): " + ", ".join(f"{j} {v:.2f}" for j, v in med.items())
+                     + f" deg; limb bones change up to {100 * float(np.median(spreads)):.1f}%")
+    return Check("R9", "frame-to-frame jitter of each hinge angle (RMS of the angle minus a 7-frame cubic fit, inside "
+                 "the window) and limb-bone change inside the window, real swings beside the ASSUMED noise model "
+                 "(this row was added after the review; two swings that may already be smoothed)", "; ".join(parts),
+                 "", REPORT, "MEASURED / MOCK", numbers={**nums, "added_after_review": True})
 
 
 def court_check(session: str, sigs: list[Signals]) -> Check:
     """The pre-registered court test on one session's usable swings, in the hit table's time order."""
     half = len(sigs) // 2
     env = envm.learn(sigs[:half])
-    vs = [verdict(s, env) for s in sigs[half:]]
+    vs = [verdict(s, env, decide=REAL_DECIDE) for s in sigs[half:]]
     k = sum(x.verdict == FEASIBLE for x in vs)
     binds: dict[str, int] = {}
     for x in vs:
@@ -752,7 +828,7 @@ def real_main(args: argparse.Namespace) -> int:
     checks: list[Check] = []
     ghosts: list[RealGhost] = []
     lines: list[str] = []
-    names = args.session or io.data_sessions(sessions_dir)
+    names = sorted(args.session) if args.session else io.data_sessions(sessions_dir)  # oldest first (date first)
     for name in names:  # every named session is checked before anything is read, so a bad name stops at once
         io.session_folder(name, sessions_dir)
     committed, notes = io.committed_swings()
@@ -783,8 +859,8 @@ def real_main(args: argparse.Namespace) -> int:
         envelopes.append({"session": name, "rows": rows, "swing_files": len(hits), "used": len(sigs),
                           "source": env.source, "mass": mass_word})
         if env.source == envm.PLAYER:
-            lines.append(f"{name}: player envelope built from {len(sigs)} swings ({len(hits)} swing files, "
-                         f"{rows} rows); body mass {mass_word} (PREDICTED)")
+            lines.append(f"{name}: player envelope (PREDICTED) built from {len(sigs)} swings ({len(hits)} swing "
+                         f"files, {rows} rows); body mass {mass_word}")
             for (j, q), lim in sorted(env.limits.items()):
                 rng_ = f"{lim.low:.1f} to {lim.high:.1f}" if q == "rom" else f"{lim.high:.1f}"
                 lines.append(f"   {j} {q}: {rng_} {'deg' if q == 'rom' else ''} from {lim.n} swings (PREDICTED"
@@ -801,32 +877,60 @@ def real_main(args: argparse.Namespace) -> int:
     bases = [g for g in ghosts if g.is_base]
     ghosts = [g for g in ghosts if not g.is_base]
     made = [g for g in ghosts if g.verdict is not None]
-    vs_player = [g for g in made if g.envelope == envm.PLAYER]
+    vs_player = [g for g in made if g.envelope == envm.PLAYER and g.verdict.verdict != UNUSABLE]
     m = len(ghosts)
     count = f"{len(vs_player)} of {m} ghosts checked against a player envelope"
+    def ex_text(es: tuple) -> str:
+        return ", ".join(f"{e.joint} {e.quantity} {100 * e.share:+.1f}%" for e in es) or "none"
+
+    def report_text(v: Verdict) -> str:
+        top = sorted((e for e in v.report_checks if e.share > 0), key=lambda e: -e.share)[:3]
+        return f"; REPORT, not deciding: speed, acceleration and power past a limit: {ex_text(tuple(top))}" \
+            if v.report_checks else ""
+
     for g in bases:
         v = g.verdict
+        broke = tuple(e for e in v.checks + v.report_checks if e.share > 0)
         bind = f"{v.binding_joint} {v.binding_quantity} {v.excess_pct:+.1f}%" if v.binding_joint else "-"
         lines.append(f"   {g.source} {g.swing_id}, the swing itself before any fix: {v.verdict} [PREDICTED], binding "
-                     f"{bind} ({'ASSUMED population ranges only' if v.population_only else 'player envelope'}); "
-                     "a ghost can only be judged on a joint where its own swing passes")
+                     f"{bind}, {v.n_checks} range checks "
+                     f"({'ASSUMED population ranges only' if v.population_only else 'player envelope'}). Its ghosts "
+                     f"are judged only on checks it passes itself; dropped from its ghosts: {ex_text(broke)} (since "
+                     "the review saw the real output)")
     for g in ghosts:
         if g.verdict is None:
             lines.append(f"   {g.source} {g.swing_id} {g.fix} {g.size:.3g} ({g.size_from}): {g.why}")
             continue
         v = g.verdict
         where = "population ranges only (ASSUMED), REPORT" if v.population_only else "player envelope"
-        bind = f"{v.binding_joint} {v.binding_quantity} {v.excess_pct:+.1f}%" if v.binding_joint else "-"
+        bind = (f"{v.binding_joint} {v.binding_quantity} {v.excess_pct:+.1f}%" + (" of the bone" if
+                v.binding_joint == "bones" else "")) if v.binding_joint else "-"
+        bones = "-" if v.bones_ok is None else (
+            f"kept (longest {100 * v.bone_change:+.1f}% of the bone past the base's own longest, "
+            f"{100 * BONE_TOL:g}% allowed)" if v.bones_ok else "changed")
         lines.append(f"   {g.source} {g.swing_id} {g.fix} {g.size:.3g} ({g.size_from}): {v.verdict} [PREDICTED], "
-                     f"binding {bind}; {where}; bones "
-                     f"{'kept' if v.bones_ok else 'changed' if v.bones_ok is False else '-'}")
-    pop_rows = [g for g in made if g.envelope == envm.POPULATION]
+                     f"binding {bind}; {v.n_checks} range checks, {len(v.dropped)} dropped; {where}; bones {bones}"
+                     f"{report_text(v)}")
+    jitter = jitter_row(committed)
+    pop_all = [g for g in made if g.envelope == envm.POPULATION]
+    pop_rows = [g for g in pop_all if g.verdict.verdict != UNUSABLE]
+    unusable = len(pop_all) - len(pop_rows)
     tally: dict[str, int] = {}
     for g in pop_rows:
         tally[g.verdict.verdict] = tally.get(g.verdict.verdict, 0) + 1
-    checks.append(Check("P1", "ghosts checked against the ASSUMED population ranges of motion only (REPORT rows)",
-                        f"{len(pop_rows)} of {m} ghosts; verdicts {tally or 'none'}", "", REPORT,
-                        PREDICTED if pop_rows else NO_NUMBERS, numbers={"n": len(pop_rows), "verdicts": tally}))
+    tally_reg: dict[str, int] = {}
+    for g in pop_all:
+        if g.registered is not None:
+            tally_reg[g.registered.verdict] = tally_reg.get(g.registered.verdict, 0) + 1
+    checks.append(Check("P1", "ghosts checked against the ASSUMED population ranges of motion only (REPORT rows; "
+                        "changed after the review saw the real output: the wrist is out of the population table, "
+                        "limits a ghost's own swing breaks are dropped, a ghost left with no check is UNUSABLE, and "
+                        "the bone rule is the review's one-sided one)",
+                        f"{len(pop_rows)} of {m} ghosts; verdicts {tally or 'none'}; {unusable} UNUSABLE, left out; "
+                        f"under the rules as registered, before the review: {len(pop_all)} ghosts, verdicts "
+                        f"{tally_reg or 'none'}", "", REPORT, PREDICTED if pop_rows else NO_NUMBERS,
+                        numbers={"n": len(pop_rows), "verdicts": tally, "unusable": unusable,
+                                 "registered_verdicts": tally_reg, "changed_after_review": True}))
     if vs_player:
         tv: dict[str, int] = {}
         for g in vs_player:
@@ -854,6 +958,7 @@ def real_main(args: argparse.Namespace) -> int:
                             REPORT, PREDICTED, numbers={"added_after_results": True, "bones": {
                                 b: {"ghosts": n, "max_change_pct": c, "max_base_spread_pct": sp, "fixes": fx}
                                 for b, (n, c, sp, fx) in per.items()}}))
+    checks.append(jitter)
     if court is None:
         found = ", ".join(str(e["session"]) + " " + str(e["used"]) for e in envelopes) or "none"
         court = Check("C1", COURT_WHAT, f"NOT RUN: no data session has {2 * MIN_SWINGS} usable swings (found: "
@@ -874,7 +979,14 @@ def real_main(args: argparse.Namespace) -> int:
                  "verdict": None if g.verdict is None else {
                      "verdict": g.verdict.verdict, "binding_joint": g.verdict.binding_joint,
                      "binding_quantity": g.verdict.binding_quantity, "excess_pct": g.verdict.excess_pct,
-                     "bones_ok": g.verdict.bones_ok, "order_kept": g.verdict.order_kept, "label": PREDICTED},
+                     "bones_ok": g.verdict.bones_ok, "bone_change": g.verdict.bone_change,
+                     "order_kept": g.verdict.order_kept, "n_checks": g.verdict.n_checks,
+                     "dropped": [[e.joint, e.quantity, e.share] for e in g.verdict.dropped],
+                     "report_checks": [[e.joint, e.quantity, e.share] for e in g.verdict.report_checks],
+                     "label": PREDICTED},
+                 "registered_verdict": None if g.registered is None else {
+                     "verdict": g.registered.verdict, "binding_joint": g.registered.binding_joint,
+                     "binding_quantity": g.registered.binding_quantity, "excess_pct": g.registered.excess_pct},
                  "bone": None if g.bone is None else {"bone": g.bone[0], "change_pct": g.bone[1],
                                                        "base_spread_pct": g.bone[2]}}
                 for g in ghosts]
