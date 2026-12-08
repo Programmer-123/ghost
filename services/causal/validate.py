@@ -1,14 +1,14 @@
 """Check causal's pass bars C1 to C8 on MOCK sessions, or run the pre-registered court test. Owner: aryan.
 
     python -m causal.validate --synthetic [--seed-set K] [--json [PATH]]
-    python -m causal.validate --real [--session NAME ...] [--json [PATH]]
+    python -m causal.validate --real [--session NAME ...] [--plan plan.json] [--json [PATH]]
 
 One line per check: id, what it checks, the value measured, the bar, and PASS, FAIL, REPORT or NOT RUN. Exits 1
 if any check fails. --real exits 3 when the court test could not give a verdict (no data session, or too few
-usable block instances): it never exits 0 after comparing nothing. Everything --synthetic prints is MOCK and
-report only. The plan below (worlds, runs, seeds, re-deals) was fixed before any result was looked at; seed set 0
-is the pre-registered run and set 1 re-runs every simulation on fresh seeds. docs/frontier/CAUSAL.md copies the
-numbers this prints.
+usable block instances, or a block named in no plan): it never exits 0 after comparing nothing. Everything
+--synthetic prints is MOCK and report only. Seed set 0 is the pre-registered run and set 1 re-runs every
+simulation on fresh seeds. Plan fields and rows marked "added after review" came after the first results were
+seen; they add rows and never change a bar. docs/frontier/CAUSAL.md copies the numbers this prints.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import argparse
 import sys
 import time
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from causal import io as cio
 from causal import report as crep
 from causal import sim
 from causal import stats as cs
-from causal.core import PRIMARY_OUTCOME, REPORT_ONLY, REPORT_ONLY_LINE, CausalError
+from causal.core import PRIMARY_OUTCOME, REPORT_ONLY, REPORT_ONLY_LINE, UNKNOWN, CausalError
 from causal.plan import INSTRUCTIONS
 from model.data import OUTCOMES
 
@@ -51,9 +52,13 @@ class Plan:
     c3_null_runs: int = 60  # the swing does nothing to the ball: the size of the refitted permutation test
     c3_range_runs: int = 30  # causal sessions whose stated ranges are computed (one GP fit per block)
     c3_extra_runs: int = 40  # sensitivity worlds: instructions at half strength; planted within bias +50%
+    c3_null16_runs: int = 120  # added after review: more null sessions, pooled in pairs (the court test's 16 blocks)
     deals: int = 199  # re-deals per refitted permutation p (smallest p 1 in 200)
     c4_runs: int = 200  # weak instructions
     c4_sizes: tuple[float, ...] = (0.0, 0.1, 0.2)  # planted shift of the weak target, in its true spreads
+    c4_more_sets: int = 20  # added after review: C4 again on this many further sets of c4_runs sessions
+    c4_more_draws: int = 20  # bootstrap draws there: the gate uses no bootstrap, so this only saves time
+    c4_strong_runs: int = 50  # default-world sessions for the share of strong instructed blocks (C4s)
     c5_runs: int = 400  # instructions that do nothing, drift of half a block-noise sd
     c6_runs: int = 200  # known feature noise
     c6_noise: float = 0.5  # feature noise sd in the feature's true spreads (reliability 0.8)
@@ -100,6 +105,12 @@ def _ci(k: int, n: int) -> str:
     """The exact (Clopper-Pearson) 95% interval of a rate of k in n, so a REPORT rate shows how little n can tell."""
     ci = st.binomtest(int(k), int(n)).proportion_ci(0.95)
     return f"{100.0 * ci.low:.1f} to {100.0 * ci.high:.1f}%"
+
+
+@lru_cache(maxsize=2)
+def _synthetic_table(seed: int) -> Any:
+    """model.synthetic.session(seed), made once per run: C1m and C7 read it and neither changes it."""
+    return cio.synthetic_table(seed)
 
 
 def _seeds(plan: Plan, offset: int, n: int) -> range:
@@ -150,7 +161,7 @@ def run_c1(plan: Plan) -> list[Check]:
                      "REPORT", {"median_rel_error": med}))
     out.append(Check("C1c", "  same runs: LIML 80% interval holds the causal slope; estimators disagree",
                      f"{_pct(covered / max(n_ok, 1))}; {disagree} of {n_ok}", "", "REPORT"))
-    gen, _ = cio.from_table(cio.synthetic_table(0))
+    gen, _ = cio.from_table(_synthetic_table(0))
     gen_sd = float(cs.within_sd(gen.y(CONF_Y), gen.block, gen.n_blocks)[0])
     out.append(Check("C1m", f"  size check: mishit's push on {CONF_Y} (m per sd, ASSUMED); within-block sd: here, "
                             "repo generator", f"{abs(tr.mishit_y):.2f}; {np.median(spread):.2f} vs {gen_sd:.2f}", "",
@@ -209,6 +220,7 @@ class CalRun:
     covered_balls: int = 0
     signs: int = 0
     grid_edge: tuple[str, ...] = ()
+    slope_full_bias: float | None = None  # roll blocks predicted at (1 + planted bias) x their planted shift
 
 
 def _cal_run(w: sim.World, seed: int, deals: int, ranges: bool = False) -> CalRun:
@@ -222,6 +234,11 @@ def _cal_run(w: sim.World, seed: int, deals: int, ranges: bool = False) -> CalRu
              if INSTRUCTIONS[hits.kinds[b]].target == CONF_X and tr.outcome_shift[b, k] != 0]
     run = CalRun(line["slope"], p, line["low"], line["high"], ms.predicted, ms.observed, ms.predicted_deals,
                  ms.observed_deals, ratio, signs=int((np.sign(ms.predicted) == np.sign(ms.observed)).sum()))
+    full = ms.predicted.copy()
+    for i, b in enumerate(ms.blocks):
+        if INSTRUCTIONS[hits.kinds[b]].target == CONF_X:
+            full[i] = (1.0 + w.planted_bias) * tr.outcome_shift[b, k]
+    run.slope_full_bias = calib.slope_line(full, ms.observed, g)["slope"]
     if ranges:
         run.covered = int(((ms.observed >= ms.low) & (ms.observed <= ms.high)).sum())
         run.covered_balls = int(((ms.observed >= ms.low_balls) & (ms.observed <= ms.high_balls)).sum())
@@ -248,6 +265,8 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
     null = [_cal_run(sim.world(**CAUSAL, effects=0.0), s, plan.deals)
             for s in _seeds(plan, 230_000, plan.c3_null_runs)]
     ranged = [_cal_run(worlds["causal"], s, 0, ranges=True) for s in _seeds(plan, 260_000, plan.c3_range_runs)]
+    null16 = null + [_cal_run(sim.world(**CAUSAL, effects=0.0), s, plan.deals)
+                     for s in _seeds(plan, 270_000, plan.c3_null16_runs)]
     out = []
     med = {}
     for name, rs in runs.items():
@@ -261,6 +280,11 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
     out.append(Check("C3c", "confounded world (planted within bias +100%): the same median slope",
                      f"{med['confounded']:.3f}", "< 0.6", "PASS" if k_ok else "FAIL",
                      {"slopes": [r.slope for r in runs["confounded"]]}))
+    full = float(np.median([r.slope_full_bias for r in runs["confounded"] if r.slope_full_bias is not None]))
+    out.append(Check("C3f", "  same sessions: slope if open and closed were predicted at 2x their planted shift",
+                     f"{full:.3f}", "", "REPORT",
+                     {"note": "a model carrying the whole +100% bias on the two roll blocks, the other six blocks as "
+                              "fitted: the ceiling of what the < 0.6 bar can see with 8 blocks"}))
     ratio = np.concatenate([r.ratio_conf for r in runs["confounded"]])
     ratio_c = np.concatenate([r.ratio_conf for r in runs["causal"]])
     out.append(Check("C3g", "  model's predicted over planted shift, open and closed blocks: causal; confounded",
@@ -288,6 +312,18 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
     out.append(Check("C3z", f"  swing does nothing to the ball: refitted p < 0.05 ({plan.c3_null_runs} runs, 8 blocks)",
                      f"{_pct(k_null / len(null))}", "", "REPORT"))
     out.append(Check("C3y", "  same runs: exact 95% interval of that rate", _ci(k_null, len(null)), "", "REPORT"))
+    pairs16 = [_pooled(null16[2 * i], null16[2 * i + 1]) for i in range(len(null16) // 2)]
+    k8 = int(sum(r.p < calib.ALPHA for r in null16))
+    k16 = int(sum(p < calib.ALPHA for _, p, _ in pairs16))
+    out.append(Check("C3w", f"  same world, {len(null16)} sessions: refitted p < 0.05 at 8 blocks; 16 pooled "
+                            f"({len(pairs16)} pairs)", f"{_pct(k8 / len(null16))}; {_pct(k16 / len(pairs16))}", "",
+                     "REPORT", {"added": "after review"}))
+    out.append(Check("C3x", "  same runs: exact 95% intervals of those rates, 8; 16",
+                     f"{_ci(k8, len(null16))}; {_ci(k16, len(pairs16))}", "", "REPORT"))
+    ns8 = float(np.mean([r.high is not None and r.high < calib.NOT_SUPPORTED_BELOW for r in null16]))
+    ns16 = float(np.mean([h is not None and h < calib.NOT_SUPPORTED_BELOW for _, _, h in pairs16]))
+    out.append(Check("C3v", "  same runs: share 'not supported' (80% interval wholly below 0.5), 8; 16",
+                     f"{_pct(ns8)}; {_pct(ns16)}", "", "REPORT"))
     blocks = sum(len(r.pred) for r in ranged)
     out.append(Check("C3r", f"  causal: stated 80% ranges hold measured shift; with ball noise ({blocks} blocks)",
                      f"{_pct(sum(r.covered for r in ranged) / blocks)}; "
@@ -296,8 +332,8 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
     kinds = {k: edges.count(k) for k in dict.fromkeys(edges)}
     out.append(Check("C3e", "  same fits: GP settings at an end of the repo's search grid", f"{len(edges)} of {blocks}",
                      "", "REPORT", {"where": kinds}))
-    for k, n in kinds.items():
-        out.append(Check("C3e", f"    of which: {k}", f"{n}", "", "REPORT"))
+    for i, (k, n) in enumerate(kinds.items()):
+        out.append(Check(f"C3e{i + 1}", f"    of which: {k}", f"{n}", "", "REPORT"))
     signs = sum(r.signs for r in runs["causal"]) / sum(len(r.pred) for r in runs["causal"])
     out.append(Check("C3s", "  causal: predicted and measured shifts point the same way", _pct(signs), "", "REPORT"))
     return out
@@ -305,48 +341,75 @@ def run_c3(plan: Plan, log: Any) -> list[Check]:
 
 # ---- C4: weak instructions ------------------------------------------------------------------------------------
 
+def _c4_session(size: float, seed: int, draws: int = an.DRAWS) -> tuple[int, list[tuple[Any, ...]], list[str]]:
+    """(weak blocks, block leaks, feature leaks) of one weak-instruction session under the report's own gate."""
+    w = sim.world(weak={"open": size, "closed": size, "slow": size})
+    hits, _ = sim.simulate(w, seed)
+    stage = an.first_stage(hits, an.block_table(hits, draws))
+    ins = an.instruments(hits, CONF_Y, stage)
+    instances, leaks, feats = 0, [], []
+    for r in stage:
+        if r["instruction"] not in w.weak:
+            continue
+        instances += 1
+        target = INSTRUCTIONS[r["instruction"]].target
+        said = an.NOT_MOVED in r["verdict"] and r["block"] in ins["no_estimate"]
+        if r["strong"] or not said or r["block"] in ins.get("instrument_blocks", []):
+            leaks.append((seed, r["block"], size, r["features"][target]["spreads"], r.get("first_stage_F"),
+                          r["verdict"]))
+    all_weak = {i.target for k, i in INSTRUCTIONS.items() if k in w.weak} - {
+        i.target for k, i in INSTRUCTIONS.items() if k not in w.weak}  # no strong block moves these
+    for f in sorted(all_weak):
+        row = ins["features"].get(f, {})
+        if row.get("liml") is not None or an.NOT_MOVED not in str(row.get("why", "")):
+            feats.append(f)
+    return instances, leaks, feats
+
+
 def run_c4(plan: Plan) -> list[Check]:
-    leaks, runs, instances, expected = [], 0, 0, 0.0
-    cut = float(np.sqrt(an.MIN_F))
+    leaks, feats, runs, instances = [], [], 0, 0
     for i, seed in enumerate(_seeds(plan, 40_000, plan.c4_runs)):
         size = plan.c4_sizes[i % len(plan.c4_sizes)]
-        w = sim.world(weak={"open": size, "closed": size, "slow": size})
-        hits, tr = sim.simulate(w, seed)
-        stage = an.first_stage(hits)
-        ins = an.instruments(hits, CONF_Y, stage)
+        n, lk, ft = _c4_session(size, seed)
         runs += 1
-        for r in stage:
-            if r["instruction"] not in w.weak:
-                continue
-            instances += 1
-            target = INSTRUCTIONS[r["instruction"]].target
-            b = hits.names.index(r["block"])
-            z_true = tr.feature_shift[b, hits.features.index(target)] / r["features"][target]["se"]
-            expected += float(st.norm.sf(cut - z_true) + st.norm.cdf(-cut - z_true))  # P(F >= MIN_F) by hit noise
-            said = an.NOT_MOVED in r["verdict"] and r["block"] in ins["no_estimate"]
-            if r["strong"] or not said or r["block"] in ins.get("instrument_blocks", []):
-                leaks.append((seed, r["block"], size, r["features"][target]["spreads"], r.get("first_stage_F"),
-                              r["verdict"]))
-        all_weak = {i.target for k, i in INSTRUCTIONS.items() if k in w.weak} - {
-            i.target for k, i in INSTRUCTIONS.items() if k not in w.weak}  # no strong block moves these
-        for f in sorted(all_weak):
-            row = ins["features"].get(f, {})
-            if row.get("liml") is not None or an.NOT_MOVED not in str(row.get("why", "")):
-                leaks.append((seed, f, size, None, None, "an estimate was given for a feature no instruction moved"))
+        instances += n
+        leaks += lk
+        feats += [(seed, f, size) for f in ft]
+    more_leaks = more_feats = more_blocks = failed = 0
+    for j in range(plan.c4_more_sets):
+        set_leaks = 0
+        for i, seed in enumerate(_seeds(plan, 500_000 + 1000 * j, plan.c4_runs)):
+            n, lk, ft = _c4_session(plan.c4_sizes[i % len(plan.c4_sizes)], seed, plan.c4_more_draws)
+            more_blocks += n
+            more_leaks += len(lk)
+            more_feats += len(ft)
+            set_leaks += len(lk) + len(ft)
+        failed += set_leaks > 0
     strong = []
-    for seed in _seeds(plan, 45_000, 50):
+    for seed in _seeds(plan, 45_000, plan.c4_strong_runs):
         hits, _ = sim.simulate(sim.world(), seed)
         strong += [bool(r["strong"]) for r in an.first_stage(hits)]
-    out = [Check("C4", f"weak instructions (planted {', '.join(f'{s:g}' for s in plan.c4_sizes)} spreads): "
-                       f"estimate given or no reason", f"{len(leaks)} of {instances} in {runs} runs",
-                 "0, every run", "PASS" if not leaks else "FAIL", {"leaks": leaks[:20]}),
-           Check("C4e", f"  same blocks: leaks expected from hit noise alone, P(F >= {an.MIN_F:g}) summed",
-                 f"{expected:.2f}", "", "REPORT",
-                 {"note": "the gate sees only the measured shift, so a weak instruction whose block lands far from "
-                          "normal by chance passes it; no rule on measured data can promise zero leaks"})]
+    per = more_leaks / plan.c4_more_sets if plan.c4_more_sets else float("nan")
+    out = [Check("C4", f"weak instructions (planted {', '.join(f'{s:g}' for s in plan.c4_sizes)} spreads): blocks "
+                       f"given an estimate or no reason; features estimated",
+                 f"{len(leaks)} of {instances}; {len(feats)}", "0, every run",
+                 "PASS" if not leaks and not feats else "FAIL",
+                 {"block_leaks": leaks[:20], "feature_leaks": feats[:20], "runs": runs}),
+           Check("C4e", f"  same gate, {plan.c4_more_sets} more sets of {plan.c4_runs} runs: block leaks per set "
+                        f"(Monte Carlo)", f"{per:.2f} ({more_leaks} of {more_blocks})", "",
+                 "REPORT", {"feature_leaks": more_feats, "added": "after review",
+                            "note": "Monte Carlo under the same studentised gate; it replaces a normal-tail sum "
+                                    "that treated the estimated se as known and understated the leaks"}),
+           Check("C4f", f"  those {plan.c4_more_sets} sets: how many would FAIL C4 (any block or feature leak)",
+                 f"{failed} of {plan.c4_more_sets}", "", "REPORT"),
+           Check("C4g", "  those sets: features given an estimate though no instruction moved them",
+                 f"{more_feats}", "", "REPORT")]
     for seed, block, size, spreads, F, _ in leaks[:3]:
         out.append(Check("C4x", f"    leak: seed {seed}, block {block}, planted {size:g} spreads; measured, F",
-                         "-" if spreads is None else f"{spreads:+.2f} sd; F {F:.0f}", "", "REPORT"))
+                         f"{spreads:+.2f} sd; F {F:.0f}", "", "REPORT"))
+    for seed, f, size in feats[:3]:
+        out.append(Check("C4y", f"    leak: seed {seed}, feature {f} given an estimate, planted {size:g} spreads",
+                         "-", "", "REPORT"))
     out.append(Check("C4s", "  default world: share of instructed blocks strong enough to be instruments",
                      f"{_pct(np.mean(strong))} of {len(strong)}", "", "REPORT"))
     return out
@@ -378,13 +441,13 @@ def run_c5(plan: Plan) -> list[Check]:
             else:
                 a0_rej += int((pa < 0.05).sum())
     rate = b_rej / tests
-    return [Check("C5", "drift 0.5 block-noise sd, inert instructions: false effects at 5%, reading B",
+    return [Check("C5", "drift 0.5 block-noise sd, inert instructions: false effects at 5%, reading B only",
                   f"{_pct(rate)} of {tests}", "2% to 8%", "PASS" if 0.02 <= rate <= 0.08 else "FAIL",
                   {"note": "reading B is an exact t test (1 d.o.f.) when there is no drift: this checks that the "
                            "planted drift does not break it"}),
             Check("C5i", "  same tests: exact 95% interval of that rate (tests in one session are not independent)",
                   _ci(b_rej, tests), "", "REPORT"),
-            Check("C5a", "  same sessions, reading A (gap = drift, hit noise only; blind to block noise)",
+            Check("C5a", "  same sessions, reading A, which the first stage and per-fix verdicts use",
                   f"{_pct(a_rej / tests)}", "", "REPORT"),
             Check("C5b", "  same drift, no block noise planted: reading A", f"{_pct(a0_rej / tests)}", "", "REPORT")]
 
@@ -419,7 +482,7 @@ def run_c6(plan: Plan) -> list[Check]:
 # ---- C7: end to end on model.synthetic.session() -----------------------------------------------------------------
 
 def run_c7(plan: Plan) -> list[Check]:
-    table = cio.synthetic_table(plan.seed0 % 1000)
+    table = _synthetic_table(plan.seed0 % 1000)
     rep = crep.build([table], deals=plan.c7_deals, draws=500, seed=plan.seed0 % 1000)
     txt = crep.text(rep)
     heads = ["1. What each instruction did", "2. Drift across the session", "3. Two slopes", "4. Instructions as "
@@ -537,12 +600,23 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
 
 # ---- --real: the pre-registered court test ------------------------------------------------------------------------
 
+def court_result(res: dict[str, Any]) -> str:
+    """PASS only when the slope is shown above 0 (p < ALPHA) AND its 80% interval is not wholly below
+    NOT_SUPPORTED_BELOW. 'Not supported' is a FAIL even with a small p; so is a p that is not small."""
+    shown = res["p_above_zero"] < calib.ALPHA
+    falsified = res["high"] < calib.NOT_SUPPORTED_BELOW
+    return "PASS" if shown and not falsified else "FAIL"
+
+
 def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = None, deals: int = an.DEALS,
-                draws: int = an.DRAWS) -> tuple[list[Check], int, dict[str, Any] | None]:
-    """(checks, exit code, the report or None). Exit 0 PASS, 1 FAIL, 3 NOT RUN."""
+                draws: int = an.DRAWS, plan: dict[str, str] | None = None
+                ) -> tuple[list[Check], int, dict[str, Any] | None]:
+    """(checks, exit code, the report or None). Exit 0 PASS, 1 FAIL, 3 NOT RUN. The registered test is the
+    default run, every data session; a --session subset is reported but is not the registered test."""
     what = f"court test: slope of measured on predicted block shift in {PRIMARY_OUTCOME}, pooled"
     bar = "> 0, p < 0.05"
     command = "python -m causal.validate --real --json"
+    subset = bool(sessions)
     names = list(sessions) if sessions else cio.data_sessions(sessions_dir)
     if not names:
         msg = (f"NOT RUN: {cio.NO_SESSION} 0 of 0 hits were usable and 0 instructed blocks were compared, so nothing "
@@ -555,7 +629,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
             t = cio.load_session(name, sessions_dir)
             counts[name] = cio.usable_counts(t)
             tables.append(t)
-        rep = crep.build(tables, deals=deals, draws=draws)
+        rep = crep.build(tables, plan, deals=deals, draws=draws)
     except CausalError as exc:
         said = "; ".join(f"{k}: {u} of {m} hits usable" for k, (u, m) in counts.items()) or "no table read"
         msg = f"NOT RUN: the court test could not run ({said}): {exc}. Nothing was compared, so nothing passed."
@@ -566,23 +640,33 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
     res = pre["result"]
     small = [f"{s['session']}:{b['name']}" for s in rep["sessions"] for b in s["blocks"]
              if b["kind"] != "normal" and b["hits"] < MIN_REAL_BLOCK_HITS]
+    unknown = [f"{s['session']}:{b['name']}" for s in rep["sessions"] for b in s["blocks"] if b["kind"] == UNKNOWN]
     k = int(res.get("blocks") or 0)
     hits_txt = f"{used} of {rows} hits; {k} blocks"
-    if not res.get("available") or k < MIN_REAL_INSTANCES or small:
-        why = (f"{k} instructed blocks were scored and a verdict needs {MIN_REAL_INSTANCES} (16 planned)" if
+    if not res.get("available") or k < MIN_REAL_INSTANCES or small or unknown:
+        why = (f"blocks whose names are in no plan, so they have no stated instruction: {', '.join(unknown)} "
+               "(name each block by its instruction, or give --plan plan.json)" if unknown else
+               f"{k} instructed blocks were scored and a verdict needs {MIN_REAL_INSTANCES} (16 planned)" if
                k < MIN_REAL_INSTANCES or not res.get("available") else
                f"blocks with under {MIN_REAL_BLOCK_HITS} usable hits: {', '.join(small)}")
         msg = (f"NOT RUN: {why}. No effect size or p value is a result here; the numbers stay in the JSON, marked "
                "not a result.")
         return [Check("R1", what, hits_txt, bar, "NOT RUN", {"message": msg, "not_a_result": res, "usable": counts})], \
             3, rep
-    passed = res["p_above_zero"] < calib.ALPHA
+    result = court_result(res)
+    registered = bool(pre["counts_as_the_registered_test"]) and not subset
+    reg_txt = ("yes: every data session" if registered else
+               "NO: a --session subset" if subset else "NO: not real recordings")
     value = f"{res['slope']:.2f} ({res['low']:.2f} to {res['high']:.2f}), p {res['p_above_zero']:.3f}"
-    checks = [Check("R1", what + f" [{rep['label']} / {rep['sessions'][0]['labels']['predicted']}]", value, bar,
-                    "PASS" if passed else "FAIL", {"result": res, "verdict": pre["verdict"], "usable": counts,
-                                                   "message": f"{hits_txt}. Verdict: {pre['verdict']}."}),
-              Check("R1n", "  usable hits and scored instructed blocks", hits_txt, "", "REPORT")]
-    return checks, 0 if passed else 1, rep
+    lf, lp = rep["across_sessions"]["fitted_label"], rep["sessions"][0]["labels"]["predicted"]
+    checks = [Check("R1", what + f" [{lf} / {lp}]", value, bar + "; high >= 0.5", result,
+                    {"result": res, "verdict": pre["verdict"], "usable": counts, "registered": registered,
+                     "message": f"{hits_txt}. Verdict: {pre['verdict']}." + (
+                         "" if registered else " This run is NOT the registered test.")}),
+              Check("R1n", "  usable hits and scored instructed blocks", hits_txt, "", "REPORT"),
+              Check("R1r", "  the registered test (the default run: every data session, real recordings)", reg_txt,
+                    "", "REPORT")]
+    return checks, 0 if result == "PASS" else 1, rep
 
 
 def _progress(message: str) -> None:
@@ -599,6 +683,8 @@ def main(argv: list[str] | None = None) -> int:
                     "re-run every check on fresh seeds")
     ap.add_argument("--session", action="append", default=[], help="--real: a data session (default: every one)")
     ap.add_argument("--sessions-dir", type=Path, help="--real: where the session folders are")
+    ap.add_argument("--plan", type=Path, help='--real: JSON {"block name": "instruction or normal"} for blocks named '
+                    "B01, B02, ...")
     ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                     help=f"write the table here (default folder {cio.DEFAULT_OUT})")
     args = ap.parse_args(argv)
@@ -613,10 +699,12 @@ def main(argv: list[str] | None = None) -> int:
             labels = f"every number is MOCK; seed set {args.seed_set}" + (" (pre-registered)" if args.seed_set == 0
                                                                               else " (a re-run on fresh seeds)")
         else:
-            checks, code, rep = real_checks(args.session, args.sessions_dir)
+            checks, code, rep = real_checks(args.session, args.sessions_dir,
+                                            plan=cio.read_plan(args.plan) if args.plan else None)
             label = None if rep is None else rep["label"]
             labels = ("court test NOT RUN: nothing was scored" if code == 3 else
-                      f"observed {label}, model {rep['sessions'][0]['labels']['predicted']}")
+                      f"block shifts {label}, slope {rep['across_sessions']['fitted_label']}, model "
+                      f"{rep['sessions'][0]['labels']['predicted']}")
     except CausalError as exc:
         print(f"Can't validate: {exc}\n{REPORT_ONLY_LINE}", file=sys.stderr)
         return 2
