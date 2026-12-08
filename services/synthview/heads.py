@@ -192,7 +192,7 @@ class WristHead:
             off.append([(pt[0] - (gx + 0.5) * cw) / cw, (pt[1] - (gy + 0.5) * ch) / ch])
             neg = {(gy + dy, gx + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
                    if (dy or dx) and 0 <= gy + dy < h and 0 <= gx + dx < w}
-            want = min(len(neg) + self.s.t2_negatives, h * w - 1)
+            want = min(8 + self.s.t2_negatives, h * w - 1)  # all but the wrist's cell on a small grid
             while len(neg) < want:
                 cell = (int(rng.integers(h)), int(rng.integers(w)))
                 if cell != (gy, gx):
