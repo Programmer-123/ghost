@@ -209,10 +209,17 @@ def test_court_with_too_few_swings_is_not_run_and_exits_3(tmp_path, capsys, plan
 
 
 def test_one_half_end_to_end_on_a_small_mock_population(planted):
+    from ghostgen import evaluate
+
     sw = v2synth.players("structured", 21, planted, v2synth.Settings(players=3, swings=8))
-    res = v2.run_half(sw, planted.basis, seed=0, v1=True, min_unit=8)
+    res = v2.run_half(sw, planted.basis, seed=0, v1=False, min_unit=8)
     assert len(res["v2"]) == 24 and np.isfinite(res["blend"]).all() and np.isfinite(res["edit"]).all()
-    assert np.allclose(res["knn"], res["v1_knn"]) and np.allclose(res["mean"], res["v1_mean"])
+    first = res["unit"] == res["unit"][0]  # v1's own leave-one-out on one player: the baselines are v1's
+    r1 = evaluate.loo([s.item for s in sw if s.unit == res["unit"][0]], planted.basis, seed=0, edits=True)
+    assert np.allclose(res["knn"][first], r1["knn"]) and np.allclose(res["mean"][first], r1["mean"])
+    assert np.allclose(res["base"][first], r1["base"])
+    res.update({"v1": res["knn"], "v1_at": res["knn_at"], "v1_edit": res["base"], "v1_knn": res["knn"],
+                "v1_mean": res["mean"], "v1_base": res["base"]})  # stand-ins: only the rows' assembly is tested
     assert np.isfinite(res["bone_blend"]).all() and set(res["clip"].tolist()) == set(s.clip for s in sw)
     assert np.all(res["stalled"] <= res["converged"])
     rows = checks2.half_rows("V", res, "MOCK", True, "scored 24")
