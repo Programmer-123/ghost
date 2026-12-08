@@ -42,6 +42,7 @@ only inputs are the trial's name and the tools.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -53,7 +54,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,6 +82,7 @@ REPLAYED = "REPLAYED"
 CLAUDE = "claude"
 CODE = "code (offline)"
 DRY_ROOT = REPO_ROOT / "data" / "processed" / "trials-dryrun"
+RUNNER_LOCK = "runner.lock"  # held by the one trial runner going on a trials folder (one_runner)
 TRIAL_IDS: tuple[str, ...] = tuple(f"T{i:02d}" for i in range(1, TRIALS + 1))
 BUILD_GAP_S = 20.0  # --build: at most one measure.build run every this many seconds
 
@@ -129,6 +131,10 @@ class TrialRunError(RuntimeError):
 
 class StopRequested(Exception):
     """The operator asked to stop. Everything done so far is on disk."""
+
+
+class RunnerBusy(TrialRunError):
+    """Another trial runner is going on the same trial log."""
 
 
 def utc_now() -> datetime:
@@ -802,6 +808,20 @@ class TrialRunner:
 
 # ---- before the trials, and after an offline day ---------------------------------------------------------
 
+@contextlib.contextmanager
+def one_runner(paths: TrialPaths) -> Iterator[None]:
+    """Hold the trials folder for this runner alone. Two runners on one log would make the order twice or play the
+    same trial's steps against each other, so the second one is refused (RunnerBusy) before it touches anything.
+    The operating system lets the lock go when the runner stops, even by a crash, so it is never left behind.
+    On a system without fcntl (Windows) it holds nothing."""
+    paths.trials_dir.mkdir(parents=True, exist_ok=True)
+    with open(paths.trials_dir / RUNNER_LOCK, "a+b") as handle:
+        if not trial_log.flock(handle, 0.0):
+            raise RunnerBusy(f"another blind_trial.py run is going on {paths.log}: stop it first (Ctrl-C in its "
+                             "window), then run this again")
+        yield
+
+
 def preflight(paths: TrialPaths, session: str, *, offline: bool) -> list[str]:
     """Problems that would stop a trial, as plain sentences (empty when ready)."""
     problems = []
@@ -917,8 +937,9 @@ def status(paths: TrialPaths, session: str) -> list[dict[str, Any]]:
 
 __all__ = [
     "CLAUDE", "CODE", "CODE_CUES", "CONDITION_SCREEN", "ClaudeAgent", "CodeAgent", "AutoOperator", "Builder",
-    "DRY_ROOT", "NullScreen", "NullSpeaker", "ORDER_KIND", "Outcome", "REPLAYED", "REPLAY_KIND",
-    "STEP_KIND", "StopRequested", "TRIAL_IDS", "TrialPaths", "TrialRunError", "TrialRunner", "TrialState",
-    "check_commitment", "commitment", "create_order", "frozen_table", "make_order", "preflight", "read_secret_order",
+    "DRY_ROOT", "NullScreen", "NullSpeaker", "ORDER_KIND", "Outcome", "REPLAYED", "REPLAY_KIND", "RUNNER_LOCK",
+    "RunnerBusy", "STEP_KIND", "StopRequested", "TRIAL_IDS", "TrialPaths", "TrialRunError", "TrialRunner", "TrialState",
+    "check_commitment", "commitment", "create_order", "frozen_table", "make_order", "one_runner", "preflight",
+    "read_secret_order",
     "read_states", "remove_dry_run", "replay", "status", "trial_message", "utc_now",
 ]
