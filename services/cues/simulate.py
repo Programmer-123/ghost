@@ -28,9 +28,9 @@ from model.synthetic import BASE
 
 from cues import chooser as ch
 from cues import model as md
-from cues.core import K_HITS, CuesError
-from cues.library import LIBRARY, target
-from cues.log import response, swing_scale
+from cues.core import K_HITS, MOCK, CuesError
+from cues.library import LIBRARY, cues_for, target
+from cues.log import CueRow, response, swing_scale
 
 
 @dataclass(frozen=True)
@@ -115,6 +115,8 @@ class Run:
     tau_ceiling: np.ndarray
     capped: np.ndarray  # (players, cues said) bool: some cue had no chance at that pick (the run cap)
     expected: np.ndarray = field(default_factory=lambda: np.zeros(0))  # (players, cues) E[response] / scale
+    before: np.ndarray = field(default_factory=lambda: np.zeros(0))  # (players, cues said) mean of the k reset hits
+    after: np.ndarray = field(default_factory=lambda: np.zeros(0))  # (players, cues said) mean of the k cued hits
 
     @property
     def z(self) -> np.ndarray:
@@ -151,6 +153,8 @@ def run(world: World, policy: str, thetas: np.ndarray, rng: np.random.Generator,
     picks = np.zeros((players, n_cues), int)
     props = np.zeros((players, n_cues))
     resp = np.zeros((players, n_cues))
+    b_mean = np.zeros((players, n_cues))
+    a_mean = np.zeros((players, n_cues))
     p_best = np.zeros((players, n_cues + 1, cues))
     capped = np.zeros((players, n_cues), bool)
     blocks = np.arange(n_cues) // world.episodes_per_block
@@ -175,6 +179,7 @@ def run(world: World, policy: str, thetas: np.ndarray, rng: np.random.Generator,
         carry = world.carryover * effect
         md.add(stats, pick, r / scale_hat)
         picks[:, t], props[:, t], resp[:, t] = pick, prop, r
+        b_mean[:, t], a_mean[:, t] = before.mean(axis=1), after.mean(axis=1)
         last, run_len = ch.update_run(last, run_len, pick)
     post = md.posterior(stats, settings)
     p_best[:, n_cues] = md.best_probability(post, rng, chooser.draws)
@@ -183,7 +188,20 @@ def run(world: World, policy: str, thetas: np.ndarray, rng: np.random.Generator,
     expected = thetas + (direction * world.drift_per_hit() * k)[:, None]
     return Run(policy=policy, thetas=thetas, fixes=fixes, scale=scale, scale_hat=scale_hat, picks=picks, props=props,
                responses=resp, blocks=blocks, p_best=p_best, regret=regret, tau_floor=post.tau_at_floor,
-               tau_ceiling=post.tau_at_ceiling, capped=capped, expected=expected)
+               tau_ceiling=post.tau_at_ceiling, capped=capped, expected=expected, before=b_mean, after=a_mean)
 
 
-__all__ = ["Run", "WORLD", "World", "draw_thetas", "fixes_for", "gap", "run", "thetas_where"]
+def to_rows(r: Run, player: int, policy_name: str | None = None) -> list[CueRow]:
+    """One simulated player's cues as cue-log rows (log.CueRow, labelled MOCK), the schema court rows use."""
+    fix = r.fixes[player]
+    column, direction = target(fix)
+    lib = cues_for(fix)
+    k = WORLD.k
+    return [CueRow(player=f"mock-player-{player}", session="mock-simulation", block=f"B{int(r.blocks[t]) + 1:02d}",
+                   fix=fix, cue_id=lib[int(r.picks[player, t])].id, cue_hash=lib[int(r.picks[player, t])].hash,
+                   delivery="voice", metric=column, direction=direction, k=k, before=float(r.before[player, t]),
+                   after=float(r.after[player, t]), label=MOCK, hit_no=t + 1, propensity=float(r.props[player, t]),
+                   policy=policy_name or r.policy) for t in range(r.picks.shape[1])]
+
+
+__all__ = ["Run", "WORLD", "World", "draw_thetas", "fixes_for", "gap", "run", "thetas_where", "to_rows"]

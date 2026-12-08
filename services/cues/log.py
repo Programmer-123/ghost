@@ -167,7 +167,9 @@ def rows_from_table(table: HitTable, deliveries: Sequence[Delivery], k: int = K_
         after = [r for r in hits if int(r["hit_no"]) >= dl.hit_no][:k]
         if not why and (len(before) < k or len(after) < k):
             why = f"only {len(before)} usable hits before and {len(after)} after in block {dl.block}; {k} needed"
-        if not why and prev_no is not None and int(before[0]["hit_no"]) < prev_no + k:
+        prev_after = [r for r in hits if int(r["hit_no"]) >= prev_no][:k] if prev_no is not None else []
+        if not why and prev_no is not None and (not prev_after or
+                                                int(before[0]["hit_no"]) <= int(prev_after[-1]["hit_no"])):
             why = "its before window reaches into the previous cue's after window"
         if not why and next_no is not None and int(after[-1]["hit_no"]) >= next_no:
             why = "its after window reaches past the next cue"

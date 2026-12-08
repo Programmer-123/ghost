@@ -59,3 +59,13 @@ def test_small_c5_a_strongly_backfiring_cue_is_dropped():
 def test_rejection_sampling_keeps_only_the_asked_players():
     th, drawn = sm.thetas_where(sm.WORLD, 30, np.random.default_rng(14), "gap", 1.0)
     assert len(th) == 30 and drawn >= 30 and (sm.gap(th) >= 1.0).all()
+
+
+def test_simulated_cues_become_mock_log_rows_with_the_same_responses():
+    th = sm.draw_thetas(sm.WORLD, 3, np.random.default_rng(15))
+    r = _run("thompson", th, n=12)
+    rows = sm.to_rows(r, 1)
+    assert len(rows) == 12 and all(x.label == "MOCK" for x in rows)
+    assert np.allclose([x.response for x in rows], r.responses[1])
+    assert np.allclose([x.propensity for x in rows], r.props[1])
+    assert [x.block for x in rows[:6]] == ["B01"] * 5 + ["B02"]

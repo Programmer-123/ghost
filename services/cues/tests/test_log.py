@@ -82,3 +82,12 @@ def test_delivery_lines_need_every_field():
     d = delivery_from_dict({"player": "p", "block": "b", "fix": FIX, "cue_id": "c", "cue_hash": "h",
                             "delivery": "screen", "hit_no": "7"})
     assert d.hit_no == 7 and d.propensity is None
+
+
+def test_an_unclean_hit_stretches_the_previous_after_window(table):
+    by_no = {int(r["hit_no"]): r for r in table.rows}
+    assert by_no[66]["block"] == "early" and by_no[66]["clean"] is False
+    _, status = rows_from_table(table, [_dl(64, block="early"), _dl(70, block="early")])
+    assert [s["usable"] for s in status] == [True, False]  # the first cue's after window is hits 64, 65 and 67
+    _, status = rows_from_table(table, [_dl(64, block="early"), _dl(71, block="early")])
+    assert [s["usable"] for s in status] == [True, True]
