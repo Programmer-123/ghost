@@ -26,6 +26,7 @@ import argparse
 import math
 import sys
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ from feasible.core import (ANTHRO, ANTHRO_SOURCE, BODY_MASS_KG, BONE_TOL, CHAIN,
 from feasible.signals import swing_signals
 from model.fix import SIZE_STEPS
 from physics.ghost import EDITS, FIXES, apply_fix
+from physics import skeleton as sk
 from physics.skeleton import to_array
 
 PASS, FAIL, REPORT, NOT_RUN, SMOKE = "PASS", "FAIL", "REPORT", "NOT RUN", "SMOKE"
@@ -562,6 +564,25 @@ class RealGhost:
     envelope: str
     why: str = ""
     is_base: bool = False  # the unedited swing itself: shown beside its ghosts, never counted as a ghost
+    bone: tuple[str, float, float] | None = None  # bones verdict: (bone, change %, the base's own spread of it %)
+
+
+def bone_note(ghost: Any, base: Any, hand: str) -> tuple[str, float, float]:
+    """(bone, change %, spread %): the bone that changed most between ghost and base, frame by frame, as a share
+    of the base's median (the rule check.bone_change applies), and how far that same bone already moves inside the
+    base swing (largest minus smallest, over the median). Only `.bones` of each is read."""
+    g, b = np.asarray(ghost.bones, dtype=float), np.asarray(base.bones, dtype=float)
+    with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nanmedian(b, axis=0)
+        rel = np.abs(g - b) / med
+        worst = np.where(np.isfinite(rel), rel, -1.0).max(axis=0)
+        spread = (np.nanmax(b, axis=0) - np.nanmin(b, axis=0)) / med
+    k = int(np.argmax(worst))
+    names = {v: n for n, v in sorted(vars(sk).items(), reverse=True)
+             if n.isupper() and isinstance(v, int) and not isinstance(v, bool)}
+    a, c = (list(sk.BONES) + list(sk.racket_bones(hand)))[k]
+    return f"{names.get(a, a)}-{names.get(c, c)}", 100.0 * float(worst[k]), 100.0 * float(spread[k])
 
 
 def check_swing_ghosts(sid: str, swing: dict[str, Any], env: envm.Envelope, mass: float, source: str,
@@ -574,8 +595,10 @@ def check_swing_ghosts(sid: str, swing: dict[str, Any], env: envm.Envelope, mass
         try:
             g = apply_fix(swing, fix, size, hand=hand)
             G, gfps, gcontact, _ = io.even_run(g)
-            v = verdict(swing_signals(G, gfps, gcontact, hand, mass), env, base)
-            out.append(RealGhost(source, sid, fix, size, where, v, env.source))
+            gsig = swing_signals(G, gfps, gcontact, hand, mass)
+            v = verdict(gsig, env, base)
+            note = bone_note(gsig, base, hand) if v.bones_ok is False else None
+            out.append(RealGhost(source, sid, fix, size, where, v, env.source, bone=note))
         except ValueError as exc:
             out.append(RealGhost(source, sid, fix, size, where, None, env.source, f"not made: {exc}"))
     for name, g in extra_ghosts:
@@ -728,6 +751,21 @@ def real_main(args: argparse.Namespace) -> int:
                             f"NOT RUN: {count}. No player has {MIN_SWINGS} usable swings (data sessions found: "
                             f"{found}). Nothing was compared", "", NOT_RUN, NO_NUMBERS,
                             numbers={"not_a_result": {"n": 0, "of": m}}))
+    stretched = [g for g in made if g.bone is not None]
+    if stretched:
+        per: dict[str, list] = {}
+        for g in stretched:
+            row = per.setdefault(g.bone[0], [0, 0.0, 0.0, {}])
+            row[0] += 1
+            row[1], row[2] = max(row[1], g.bone[1]), max(row[2], g.bone[2])
+            row[3][g.fix] = row[3].get(g.fix, 0) + 1
+        text = "; ".join(f"{b} {n} ghosts, change up to {c:.1f}%, that bone's own spread inside the base swing up to "
+                         f"{sp:.1f}%, fixes {fx}" for b, (n, c, sp, fx) in sorted(per.items()))
+        checks.append(Check("R7", "ghosts called INFEASIBLE on bones, by the bone that changed most (this row was "
+                            "added after the real results were seen)", f"{len(stretched)} of {m} ghosts: {text}", "",
+                            REPORT, PREDICTED, numbers={"added_after_results": True, "bones": {
+                                b: {"ghosts": n, "max_change_pct": c, "max_base_spread_pct": sp, "fixes": fx}
+                                for b, (n, c, sp, fx) in per.items()}}))
     for ln in lines:
         for w in wrap(ln, indent=6):
             print(w)
@@ -748,7 +786,9 @@ def real_main(args: argparse.Namespace) -> int:
                  "verdict": None if g.verdict is None else {
                      "verdict": g.verdict.verdict, "binding_joint": g.verdict.binding_joint,
                      "binding_quantity": g.verdict.binding_quantity, "excess_pct": g.verdict.excess_pct,
-                     "bones_ok": g.verdict.bones_ok, "order_kept": g.verdict.order_kept, "label": PREDICTED}}
+                     "bones_ok": g.verdict.bones_ok, "order_kept": g.verdict.order_kept, "label": PREDICTED},
+                 "bone": None if g.bone is None else {"bone": g.bone[0], "change_pct": g.bone[1],
+                                                       "base_spread_pct": g.bone[2]}}
                 for g in ghosts]
         rep = as_report(checks, "real", PREDICTED if made else None, seconds, code,
                         {"count": count, "ghosts": rows, "sessions": envelopes, "lines": lines})
@@ -779,7 +819,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["Check", "F1_EXCESS", "FIX_ROOM", "FULL", "JOINT_FIXES", "SMOKE_SIZES", "Sizes", "Tuning", "as_report",
-           "bar_checks", "gather", "main", "planted_ghost", "proposed_sizes", "run_player", "summary",
+           "bar_checks", "bone_note", "gather", "main", "planted_ghost", "proposed_sizes", "run_player", "summary",
            "synthetic_checks"]
 
 if __name__ == "__main__":

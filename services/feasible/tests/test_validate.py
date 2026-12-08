@@ -149,3 +149,21 @@ def test_real_refuses_a_trial_session_by_name_and_exits_2(tmp_path, capsys):
     (sessions / "2026-12-09-trial").mkdir(parents=True)
     code = v.main(["--real", "--session", "2026-12-09-trial", "--sessions-dir", str(sessions)])
     assert code == 2 and "trial" in capsys.readouterr().err
+
+
+def test_bone_note_names_the_bone_that_changed_and_its_own_spread():
+    from types import SimpleNamespace
+
+    from physics.skeleton import BONES, R_EL, R_WR, racket_bones
+    n = len(BONES) + len(racket_bones("R"))
+    base = np.full((10, n), 0.3)
+    k = list(BONES).index((R_EL, R_WR)) if (R_EL, R_WR) in BONES else list(BONES).index((R_WR, R_EL))
+    base[:, k] = [0.25, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.35]  # median 0.3, spread 0.1 / 0.3
+    base[:, n - 1] = np.nan  # a racket bone never seen is left out
+    ghost = base.copy()
+    ghost[4, k] = 0.3 * 1.08  # one frame 8% longer
+    ghost[2, 0] = 0.3 * 1.03  # a smaller change elsewhere
+    name, change, spread = v.bone_note(SimpleNamespace(bones=ghost), SimpleNamespace(bones=base), "R")
+    assert name in ("R_EL-R_WR", "R_WR-R_EL")
+    assert change == pytest.approx(8.0)
+    assert spread == pytest.approx(100.0 * 0.1 / 0.3)
