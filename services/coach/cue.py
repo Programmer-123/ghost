@@ -21,7 +21,7 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from coach.env import require_env
-from coach.numbers import unsourced_numbers
+from coach.numbers import AllowedNumbers, cue_problems, numbers_in
 
 MODEL = "claude-opus-5-5"
 
@@ -98,11 +98,24 @@ def _numbers_in(text: str) -> list[str]:
 def check_only_measured_numbers(result: CoachCue, metrics: SwingMetrics) -> None:
     """Enforce 'code measures, Claude explains': reject any number we did not measure.
 
-    The rules live in coach/numbers.py, shared with the session agent: signs are ignored
-    ("18 cm behind your foot" quotes -18), rounding is allowed only to the precision written
-    ("148.5" does not stand for 148), and spelled-out quantities ("ninety degrees") count.
+    The rules live in coach/numbers.py, shared with the session agent: a number written with a unit
+    needs a measured number in that unit (the unit is in the field name, so elbow_bend_deg is in
+    degrees and "148 km/h" does not quote it), a written sign must agree ("18 cm behind your foot"
+    quotes -18, "+18 cm" does not), rounding is allowed only to the precision written ("148.5"
+    does not stand for 148), and spelled-out quantities ("ninety degrees") count. A bare number
+    with no unit ("your elbow was 148") may quote any measured number of that size.
     """
-    invented = unsourced_numbers(result.fix + " " + result.cue, metrics.measured().values())
+    measured = metrics.measured()
+    allowed = AllowedNumbers()
+    allowed.add_result(measured)
+    invented = []
+    for found in numbers_in(result.fix + " " + result.cue):
+        bare = found.unit is None and not found.count and not found.ratio
+        if bare and any(abs(abs(v) - found.value) <= found.tol for v in measured.values()):
+            continue
+        problem = allowed.problem(found)
+        if problem is not None:
+            invented.append(problem)
     if invented:
         raise CoachError(f"Coach used numbers that were not measured: {invented}")
 
@@ -124,6 +137,8 @@ def check_cue_is_speakable(result: CoachCue) -> None:
     words = len(cue.split())
     if words > MAX_CUE_WORDS:
         raise CoachError(f"Cue has {words} words; the limit is {MAX_CUE_WORDS}: {cue!r}")
+    if any("number" in p for p in cue_problems(cue)):  # the same check as the session agent's cue
+        raise CoachError(f"Cue must have no numbers in it: {cue!r}")
 
 
 def get_cue(metrics: SwingMetrics, client: Optional[anthropic.Anthropic] = None) -> CoachCue:
