@@ -580,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
             f"with {pl.u1_hits} hits; U2 {pl.u2_reps} x P {pl.u2_players}; U3 {pl.u3_reps} x P {pl.u3_players}; "
             f"U4 {pl.u4_reps} x P {pl.u4_players}; U5 P {pl.u5_players} with {pl.u5_hits} hits; "
             f"U9 {pl.u9_reps} x P {pl.u9_players}; F1 {pl.chooser_tables} tables x 4 faults x {pl.chooser_draws} "
-            f"baselines; players (simulate.World): {w.W.shape[0] - 1} features and a 1, between-player sd "
+            f"baselines; players (simulate.World, ASSUMED): {w.W.shape[0] - 1} features and a 1, between-player sd "
             f"{w.tau[0]:.2f} on each coefficient, one hit's noise sd {w.noise:.2f}, log-noise sd {w.noise_log_sd:.2f} "
             f"between players", 118)))
     print(f"{'id':<4} {'what':<58} {'value':>32}  {'bar':>12}  result")

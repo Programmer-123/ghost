@@ -44,7 +44,7 @@ class BodyMetrics:
     player: str
     value: dict[str, float]
     sd: dict[str, float]
-    label: dict[str, str]  # MEASURED, ASSUMED or MOCK per metric
+    label: dict[str, str]  # MEASURED, STATED (typed into session.yaml), ASSUMED or MOCK per metric
     hits: int  # clean swing files read
     notes: list[str] = field(default_factory=list)
 
@@ -154,7 +154,7 @@ def body_metrics(player: str, swings: list[dict[str, Any]], session_info: dict[s
     h_yaml = info.get("player_height_m")
     if h_yaml is not None:
         value["height_m"], sd["height_m"] = float(h_yaml), 0.01  # ASSUMED: a stated height is good to about 1 cm
-        label["height_m"] = "MOCK" if mock or info.get("mock") else "MEASURED"
+        label["height_m"] = "MOCK" if mock or info.get("mock") else "STATED"  # typed in, not code-measured
     else:
         v, s = est["chain_m"]
         value["height_m"] = v / CHAIN_PER_HEIGHT if math.isfinite(v) else math.nan
@@ -164,7 +164,7 @@ def body_metrics(player: str, swings: list[dict[str, Any]], session_info: dict[s
         notes.append("height from the skeleton's chain over CHAIN_PER_HEIGHT (no player_height_m in session.yaml)")
     value["hand"] = math.nan if hand is None else float(hand)
     sd["hand"] = 0.0 if hand_yaml is not None else (math.nan if hand is None else 0.0)
-    label["hand"] = "MOCK" if mock else ("MEASURED" if hand_yaml is not None else "ASSUMED")
+    label["hand"] = "MOCK" if mock else ("STATED" if hand_yaml is not None else "ASSUMED")
     return BodyMetrics(player=player, value=value, sd=sd, label=label, hits=len(per_hit), notes=notes)
 
 
