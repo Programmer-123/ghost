@@ -3,7 +3,8 @@
 Report only. Nothing in Ghost's coach, trial runner, measuring code, model or web app imports this package.
 Every number below was printed by `python -m visionprops.validate`. Every result is MOCK: a made-up world and a
 stub client that returns canned proposals. No live Claude call was made in this build, and the live mode
-(`--live`) has never been run. No court session exists yet.
+(`--live`) has never been run with Claude. Its code runs end to end in two tests, with the stub in place of
+Claude and a made-up day in place of the hit table (MOCK). No court session exists yet.
 
 ## 1. What it is
 
@@ -79,7 +80,7 @@ carries h (S1 prints the largest correlation). A day is 10 blocks of 19 hits.
 
 **The stub's proposals** (`stub.py`), seven a study in three replies, in an order shuffled per study:
 
-- good: "elbow leads wrist", lead = 1000 (t_peak(wrist) - t_peak(elbow)), where t_peak is the time of the
+- good: "elbow leads wrist", lead = t_peak(wrist) - t_peak(elbow) in milliseconds, where t_peak is the time of the
   joint's top speed, refined between frames by a parabola through the log speeds:
   shift = (ln v[i-1] - ln v[i+1]) / (2 (ln v[i-1] - 2 ln v[i] + ln v[i+1])). It measures exactly what the world
   plants, so V2 is favoured by construction: it tests the plumbing and the gate's power, not Claude's eyes.
@@ -94,7 +95,8 @@ carries h (S1 prints the largest correlation). A day is 10 blocks of 19 hits.
 `data/processed/` except this package's own `data/processed/frontier/visionprops/`. The guard resolves symlinks
 (the final file included), ignores letter case and never overwrites (it creates with `O_CREAT | O_EXCL`, and
 `O_NOFOLLOW`). Reads are refused for anything under `data/processed/trials/`, a trial session by name, and a
-symlink that leads there.
+symlink that leads there. Before `--live` hands a session to discovery, every entry under the session folder is
+checked the same way (`io.check_session_tree`); nothing is opened to check it.
 
 ## 3. The checks
 
@@ -106,8 +108,8 @@ Commands, from `services/`:
 
 Summary lines, as printed:
 
-- seed set 0: `24 checks in 105 s: 6 PASS, 1 FAIL, 17 REPORT; exit code 1`
-- seed set 1: `24 checks in 107 s: 6 PASS, 1 FAIL, 17 REPORT; exit code 1`
+- seed set 0: `24 checks in 126 s: 6 PASS, 1 FAIL, 17 REPORT; exit code 1`
+- seed set 1: `24 checks in 116 s: 6 PASS, 1 FAIL, 17 REPORT; exit code 1`
 - real: `3 checks in 0 s: 0 PASS, 0 FAIL, 3 NOT RUN; 0 of 0 swings rendered; exit code 3`
 
 Seed set 0 starts at seed 170000 and seed set 1 at seed 1170000. The tests and `--smoke` use development seeds
@@ -135,7 +137,7 @@ What each bar measures:
 | V3 | at most 5% | 0.3% (1 of 300) | 0.0% (0 of 300) | PASS |
 | V4 | all | 300 of 300 | 300 of 300 | PASS, by construction |
 | V5 | 0 printed; all refused | 0 in 2100; 285 of 300 | 0 in 2100; 280 of 300 | **FAIL** |
-| V6 | all pass in at most 25 s | 92 passed, 2 xfailed in 5.60s | 92 passed, 2 xfailed in 5.59s | PASS |
+| V6 | all pass in at most 25 s | 95 passed, 2 xfailed in 9.38s | 95 passed, 2 xfailed in 9.20s | PASS |
 | E1 | all agree | 7 of 7 | 7 of 7 | PASS |
 
 V2 also prints the day-1 screen: 90.0% (270 of 300) in set 0 and 90.7% (272 of 300) in set 1.
@@ -227,8 +229,9 @@ Written before any court session exists. Nothing below has been run, and the liv
       python -m discovery.confirm --session 2026-12-06-data2 --out data/processed/frontier/visionprops/live
 
   The first renders the strips only and makes no call. The second asks Claude and runs stage 1 into its own
-  registry in that folder. `discovery.confirm` prints `REGISTRY FROZEN` and the last hash before it reads
-  Sunday; write that hash in a commit message before going on.
+  registry in that folder; it exits 0 once stage 1 has tested at least one proposal (R3 is then a screen, not
+  an admission), and 3 when nothing was tested. `discovery.confirm` prints `REGISTRY FROZEN` and the last hash
+  before it reads Sunday; write that hash in a commit message before going on.
 - **Labels.** Proposals are free text plus code, never PREDICTED numbers. Gate results carry discovery's labels.
 - **Report only.** An admitted instrument changes nothing in the coach, the trials or the model. The result is
   reported whatever it is.
@@ -241,7 +244,9 @@ keeps it marked as not a result.
 ## 5. Limits and assumptions, most serious first
 
 1. **Nothing has run on real data, and no live Claude call was ever made.** Whether Claude can see an elbow
-   lead, or anything else useful, in a few skeleton frames is untested. Every number above is MOCK.
+   lead, or anything else useful, in a few skeleton frames is untested. Every number above is MOCK. The live
+   code path is tested only with the stub and a made-up day; a real hit table, real swing files and Claude's
+   real replies have never been through it.
 2. **V5 fails by the rule first registered.** The stricter rule the package prints by was added after seeing
    results. It withholds any rationale that quotes a number at all, so on court most rationales that mention a
    size will print as withheld.
