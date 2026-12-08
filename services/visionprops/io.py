@@ -197,5 +197,5 @@ def load_swing(path: Path) -> dict[str, Any] | None:
         return None
 
 
-__all__ = ["check_read", "check_session_name", "check_session_tree", "check_write_target", "list_swings", "load_swing", "next_free",
-           "own_out_dir", "plain", "write_json", "write_new"]
+__all__ = ["check_read", "check_session_name", "check_session_tree", "check_write_target", "list_swings",
+           "load_swing", "next_free", "own_out_dir", "plain", "write_json", "write_new"]
