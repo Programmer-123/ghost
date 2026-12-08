@@ -5,14 +5,17 @@ the swing files of a built data session, data/processed/sessions/<date>-data.../
 hits coach.hits.load_table keeps (one player's rows, never a reference player's). Before anything inside a session
 is opened, its name must have the role data (measure/session_name.py), contain no "..", and its folder, resolved
 through every symlink, must sit directly in the resolved sessions folder and have the role data too. Each swing
-file is resolved the same way and must sit directly in that folder's swings/. So nothing here opens
-data/processed/trials/ or a blind trial's session, even through a symlink. A session's body mass is read from
+file is resolved the same way and must sit directly in that folder's swings/. The session's hits.parquet must not
+be a symlink and must resolve directly inside the session's own folder, checked before coach.hits.load_table opens
+it (data_sessions skips such a session, session_swings refuses it). A session's body mass is read from
 data/raw/sessions/<name>/session.yaml (body_mass_kg) when it is there; otherwise the mass is ASSUMED.
 
 Writes: one JSON report, only where --json points. The guard resolves the path through every symlink (the final
-file included), folds letter case (aryan's Mac disk ignores it), allows nothing under the repo's data/ folder
-except data/processed/frontier/feasible/ (the default), refuses docs/showcase, and creates the file with
-O_CREAT | O_EXCL, so an existing file is never overwritten.
+file included). The deny checks fold letter case (aryan's Mac disk ignores it): nothing under the repo's data/
+folder, and nothing under docs/showcase. The one allowed folder under data/, data/processed/frontier/feasible/
+(the default), is compared exactly, without folding, against the resolved path, and is refused outright when it
+or a folder above it inside data/processed is a symlink (own_dir(root).resolve() must equal own_dir(root)). The
+file is created with O_CREAT | O_EXCL | O_NOFOLLOW, so an existing file is never overwritten.
 """
 
 from __future__ import annotations
@@ -59,6 +62,11 @@ def _fold(p: Path) -> str:
     return os.path.normcase(str(p)).casefold().rstrip(os.sep)
 
 
+def _inside_exact(full: Path, folder: Path) -> bool:
+    """Is `full` the folder or inside it, comparing the path exactly as written (letter case counts)?"""
+    return full == folder or folder in full.parents
+
+
 def _under(full: Path, folder: Path) -> bool:
     """Is the resolved path `full` the folder or inside it, ignoring letter case? The folder is compared both as
     written and resolved."""
@@ -79,9 +87,15 @@ def check_json_path(path: str | Path, root: Path = REPO_ROOT) -> Path:
     if p.is_symlink() or full.exists() or os.path.lexists(p):
         raise WriteRefused(f"{path} already exists (or is a link): reports never overwrite anything; give a new path")
     data = Path(root) / "data"
-    if _under(full, data) and not _under(full, own_dir(root)):
-        raise WriteRefused(f"{path} is under data/ but not under data/processed/frontier/feasible/, the only place "
-                           "under data/ this package writes: give another --json path")
+    if _under(full, data):
+        own = own_dir(root)
+        if own.resolve() != own:
+            raise WriteRefused(f"{own} is (or sits under) a symlink to {own.resolve()}: this package writes under "
+                               "data/ only in its own real folder, never through a link; remove the link")
+        if not _inside_exact(full, own):
+            raise WriteRefused(f"{path} is under data/ but not under data/processed/frontier/feasible/ (exact "
+                               "letter case), the only place under data/ this package writes: give another --json "
+                               "path")
     if _under(full, Path(root) / "docs" / "showcase"):
         raise WriteRefused("this package never writes under docs/showcase: give another --json path")
     return full
@@ -139,18 +153,27 @@ def read_swing(path: str | Path) -> dict[str, Any]:
     return swing
 
 
+def _finite3(v: Any) -> bool:
+    return (isinstance(v, list) and len(v) == 3
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v))
+
+
 def check_swing(swing: Any, where: str) -> None:
     frames = swing.get("frames") if isinstance(swing, dict) else None
     if not isinstance(frames, list) or len(frames) < 2:
         raise SwingInputError(f"{where} has no frames: it is not a swing file, or it is damaged")
+    if "metadata" in swing and swing["metadata"] is not None and not isinstance(swing["metadata"], dict):
+        raise SwingInputError(f"metadata in {where} is not a mapping: the file is damaged")
     for i, f in enumerate(frames):
+        for key in ("racketTip", "racketThroat"):
+            if isinstance(f, dict) and f.get(key) is not None and not _finite3(f.get(key)):
+                raise SwingInputError(f"{key} of frame {i} in {where} is neither null nor three finite numbers: the "
+                                      "file is damaged")
         joints = f.get("joints") if isinstance(f, dict) else None
         if not isinstance(joints, list) or len(joints) != 33:
             raise SwingInputError(f"frame {i} of {where} does not hold 33 joints: the file is damaged")
         for k, j in enumerate(joints):
-            if (not isinstance(j, list) or len(j) != 3
-                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-                               for v in j)):
+            if not _finite3(j):
                 raise SwingInputError(f"joint {k} of frame {i} in {where} is not three finite numbers (a null or "
                                       "damaged joint): the file is damaged; a lost joint is written [0, 0, 0]")
 
@@ -224,6 +247,16 @@ def session_folder(name: str, sessions_dir: Path | None = None) -> Path:
     return folder
 
 
+def hit_table_path(folder: Path, name: str) -> Path:
+    """<folder>/hits.parquet, refused when it is a symlink or resolves outside the session's own folder. Run before
+    coach.hits.load_table opens it."""
+    hp = Path(folder) / "hits.parquet"
+    if hp.is_symlink() or hp.resolve().parent != Path(folder):
+        raise SwingInputError(f"the hit table of {name} is a symlink or resolves outside {folder}: refused (a link "
+                              "is never followed, so a trial's table can't be read through it)")
+    return hp
+
+
 def data_sessions(sessions_dir: Path | None = None) -> list[str]:
     """Names of the data sessions with a hits.parquet, oldest first. Names are filtered before any folder is
     looked inside, and every name passes session_folder first."""
@@ -235,9 +268,10 @@ def data_sessions(sessions_dir: Path | None = None) -> list[str]:
     for n in names:
         try:
             folder = session_folder(n, sessions_dir)
+            hp = hit_table_path(folder, n)
         except SwingInputError:
             continue
-        if (folder / "hits.parquet").is_file():
+        if hp.is_file():
             out.append(n)
     return out
 
@@ -246,9 +280,10 @@ def session_swings(name: str, sessions_dir: Path | None = None) -> tuple[list[tu
     """([(hit_id, swing)] of the player's hits that have a swing file, rows in the table). Read only."""
     folder = session_folder(name, sessions_dir)
     root = folder.parent
+    hit_table_path(folder, name)
     try:
         table = load_table(folder.name, sessions_dir=root)
-    except (HitTableError, OSError, ValueError) as exc:
+    except (HitTableError, OSError, ValueError, yaml.YAMLError) as exc:
         raise SwingInputError(f"can't read the hit table of {name}: {exc}") from exc
     swings_dir = (folder / "swings").resolve()
     out = []
@@ -292,5 +327,5 @@ def session_mass(name: str, raw_dir: Path | None = None) -> float | None:
 
 
 __all__ = ["COMMITTED_SWINGS", "WriteRefused", "check_json_path", "check_swing", "committed_swings", "data_sessions",
-           "default_report", "even_run", "jsonable", "own_dir", "read_swing", "session_folder", "session_mass",
-           "session_swings", "write_json"]
+           "default_report", "even_run", "hit_table_path", "jsonable", "own_dir", "read_swing", "session_folder",
+           "session_mass", "session_swings", "write_json"]

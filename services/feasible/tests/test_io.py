@@ -57,6 +57,22 @@ def test_a_symlinked_final_file_is_refused_even_dangling(tmp_path):
     assert not (root / "data" / "raw" / "new.json").exists()
 
 
+def test_an_own_folder_symlinked_into_trials_is_refused(tmp_path):
+    root = root_with_data(tmp_path)
+    (root / "data" / "processed" / "frontier").mkdir()
+    (root / "data" / "processed" / "frontier" / "feasible").symlink_to(root / "data" / "processed" / "trials")
+    with pytest.raises(io.WriteRefused):
+        io.write_json(io.own_dir(root) / "h.json", payload(), root)
+    assert not any((root / "data" / "processed" / "trials").iterdir())
+
+
+def test_the_own_folder_in_another_letter_case_is_refused_and_nothing_is_made(tmp_path):
+    root = root_with_data(tmp_path)
+    with pytest.raises(io.WriteRefused):
+        io.write_json(root / "data" / "processed" / "Frontier" / "Feasible" / "b.json", payload(), root)
+    assert not (root / "data" / "processed" / "Frontier").exists()
+
+
 def test_a_dotdot_path_into_trials_is_refused(tmp_path):
     root = root_with_data(tmp_path)
     p = io.own_dir(root) / ".." / ".." / "trials" / "r.json"
@@ -96,6 +112,42 @@ def test_a_data_named_link_to_a_trial_folder_is_refused(tmp_path):
     with pytest.raises(SwingInputError):
         io.session_folder("2026-12-05-data1", sessions)
     assert io.data_sessions(sessions) == []
+
+
+def test_a_symlinked_hit_table_is_refused_before_load_table(tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions"
+    trial = tmp_path / "trials" / "2026-12-09-trial1"
+    trial.mkdir(parents=True)
+    (trial / "hits.parquet").write_bytes(b"secret trial table")
+    (sessions / "2026-12-06-data1" / "swings").mkdir(parents=True)
+    (sessions / "2026-12-06-data1" / "hits.parquet").symlink_to(trial / "hits.parquet")  # straight at the trial's
+    (sessions / "2026-12-07-data1" / "swings").mkdir(parents=True)
+    (sessions / "2026-12-07-data1" / "inner.parquet").write_bytes(b"x")
+    (sessions / "2026-12-07-data1" / "hits.parquet").symlink_to("inner.parquet")  # a link, even one inside
+
+    def never(*a, **k):
+        raise AssertionError("load_table was reached")
+    monkeypatch.setattr(io, "load_table", never)
+    assert io.data_sessions(sessions) == []
+    for name in ("2026-12-06-data1", "2026-12-07-data1"):
+        with pytest.raises(SwingInputError):
+            io.session_swings(name, sessions)
+
+
+def test_a_broken_session_yaml_through_the_real_load_table_is_an_input_error(tmp_path, monkeypatch):
+    pd = pytest.importorskip("pandas")
+    import coach.hits as ch
+    name = "2026-12-05-data1"
+    sessions, raw = tmp_path / "sessions", tmp_path / "raw"
+    (sessions / name / "swings").mkdir(parents=True)
+    pd.DataFrame(ch.load_mock().rows).to_parquet(sessions / name / "hits.parquet")
+    (raw / name).mkdir(parents=True)
+    (raw / name / "session.yaml").write_text("hand: [right\nbody_mass_kg: 70\n")
+    monkeypatch.setattr(ch, "RAW_SESSIONS", raw)
+    monkeypatch.setattr(io, "RAW_SESSIONS", raw)
+    assert io.data_sessions(sessions) == [name]
+    with pytest.raises(SwingInputError):
+        io.session_swings(name, sessions)
 
 
 def test_a_missing_session_folder_is_an_input_error(tmp_path):
@@ -143,6 +195,24 @@ def test_damaged_and_null_swing_files_are_input_errors(tmp_path):
     p.write_text(json.dumps(sw))
     with pytest.raises(SwingInputError):
         io.read_swing(p)
+
+
+@pytest.mark.parametrize("damage", ["metadata list", "racket dict", "racket two numbers", "racket string",
+                                    "racket nan"])
+def test_damaged_metadata_and_racket_points_are_input_errors(damage):
+    sw = _mock_swing()
+    if damage == "metadata list":
+        sw["metadata"] = [1]
+    else:
+        bad = {"racket dict": {"x": 1}, "racket two numbers": [1.0, 2.0], "racket string": "abc",
+               "racket nan": [1.0, float("nan"), 0.0]}[damage]
+        for f in sw["frames"]:
+            f["racketTip"] = bad
+    with pytest.raises(SwingInputError):
+        io.check_swing(sw, "test")
+    ok = _mock_swing()
+    ok["frames"][0]["racketTip"] = None
+    io.check_swing(ok, "test")  # a null racket point is allowed
 
 
 def test_even_run_uses_the_full_rate_frames_and_refuses_uneven_times():
