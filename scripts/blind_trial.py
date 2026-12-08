@@ -140,10 +140,19 @@ def cmd_draw(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    from coach import trial_screen as ts  # noqa: PLC0415
-
     paths, session = make_paths(args)
     court = set_up_dry_run(args, paths, session) if args.dry_run else None
+    try:
+        with tr.one_runner(paths):  # one runner per trial log: a second one is refused before it touches anything
+            return run_trials(args, paths, session, court)
+    except tr.RunnerBusy as exc:
+        print(f"Not started: {exc}", file=sys.stderr)
+        return 1
+
+
+def run_trials(args: argparse.Namespace, paths: tr.TrialPaths, session: str, court: object) -> int:
+    from coach import trial_screen as ts  # noqa: PLC0415
+
     if not args.offline:
         from coach.env import load_env  # noqa: PLC0415 - reads .env.local into the environment, prints nothing
 

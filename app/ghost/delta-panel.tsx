@@ -57,6 +57,8 @@ type Row = {
   same: boolean;
   /** Why this number isn't a measurement, when the coach says it reads a guessed joint. */
   caveat?: string;
+  /** The number's honesty label from the file (e.g. "ESTIMATE (video)"), drawn as a tag beside the name. */
+  tag?: string;
 };
 
 function changeRow(key: string, name: string, c: Change, unit: string): Row {
@@ -152,7 +154,8 @@ export function BallChanges({
     withCaveat(
       {
         key: "racket",
-        name: `Racket speed (${you.racketSpeed.label})`,
+        name: "Racket speed",
+        tag: you.racketSpeed.label,
         you: formatValue(you.racketSpeed.value, you.racketSpeed.unit),
         ghost: formatValue(ghost.racketSpeed.value, ghost.racketSpeed.unit),
         change: "",
@@ -308,6 +311,12 @@ function ChangeTable({
                 )}
               >
                 {row.name}
+                {row.tag && (
+                  <>
+                    {" "}
+                    <HonestyTag label={row.tag} />
+                  </>
+                )}
                 {row.caveat && <span className="mt-1 block text-xs leading-relaxed text-pretty text-muted-foreground">{row.caveat}</span>}
               </th>
               <td role="cell" className={cell} style={lit ? { color: YOU_COLOUR } : undefined}>

@@ -15,6 +15,14 @@ export function JointLegend({
   marked: boolean;
 }) {
   const unrecorded = summary ? summary.totalFrames - summary.recordedFrames : 0;
+  // Nothing is marked and nothing is faded: the keys would describe lines that aren't drawn, so the sentence says it.
+  if (summary && summary.recordedFrames === 0 && summary.fadedFrames === 0) {
+    return (
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        This swing&apos;s file doesn&apos;t mark guessed joints frame by frame, so nothing is faded.
+      </p>
+    );
+  }
   const solid = !marked
     ? "not marked in this file"
     : summary?.fields.includes("visibility")

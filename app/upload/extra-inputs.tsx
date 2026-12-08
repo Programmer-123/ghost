@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Summary } from "@/components/ghost/blocks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,13 +39,10 @@ export function ExtraInputsPanel({
   const offsetProblem = checkOffset(value.offset);
   return (
     <section aria-label="Optional inputs" className="flex flex-col">
+      {/* Unnumbered: part of 01, what you send, in the same column (upload-form.tsx), so the numbered heads read
+          01 → 02 at every width. */}
       <div className="upload-head">
-        <p>
-          <span aria-hidden className="upload-index">
-            02
-          </span>
-          Optional inputs
-        </p>
+        <p>Optional inputs</p>
       </div>
       <div className="upload-extras-list">
         <ExtraDrop
@@ -62,7 +60,7 @@ export function ExtraInputsPanel({
           onHover={onHover}
         >
           <details className="upload-advanced">
-            <summary>Advanced</summary>
+            <Summary>Advanced</Summary>
             <div className="upload-advanced-body">
               <label htmlFor={offsetId} className="upload-field-label">
                 Second clip offset (s)
