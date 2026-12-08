@@ -32,17 +32,54 @@ BLACKHAT_PX = 41  # black-hat window at full size (wider than any band the phone
 SMOOTH_SD_PX = 1.5  # smoothing before the profile search. ASSUMED
 RIDGE_REL = 0.25  # a line pixel holds at least this share of the frame's 99.5th percentile black-hat. ASSUMED
 RIDGE_MIN = 6.0  # and at least this many grey levels. ASSUMED
+RIDGE_NOISE_K = 6.0  # and at least this many robust sds above the frame's typical black-hat (its noise). ASSUMED
+PRE_SMOOTH_SD_PX = 1.0  # the line grey is smoothed this much before the black-hat, so noise lights up less. ASSUMED
+MAX_LINE_SHARE = 0.15  # more of the quarter-size frame than this marked as line means noise, not lines. ASSUMED
 STEP_MIN = 1.5  # a corner's step is at least this many grey levels per pixel. ASSUMED
 CANNY = (12, 30)  # edge thresholds at quarter size. ASSUMED
 
 
+N_BINS = 6  # line directions in the picture, 30 deg apart; a found pixel counts in a bin within 30 deg of it
+
+
 @dataclass(frozen=True)
 class Level:
-    """One coarse level: the frame scaled by `scale`, distance transforms to line and edge pixels."""
+    """One coarse level: the frame scaled by `scale`, and for each of N_BINS image directions the distance to the
+    nearest line pixel (dt_ridge) and edge pixel (dt_step) running that way, stacked bin over bin (N_BINS h, w)."""
 
     scale: float
     dt_ridge: np.ndarray
     dt_step: np.ndarray
+    h: int
+    w: int
+
+
+def direction_bin(du: np.ndarray, dv: np.ndarray) -> np.ndarray:
+    """The direction bin (0..N_BINS-1) of image directions (du, dv), which run either way."""
+    ang = np.nan_to_num(np.mod(np.arctan2(dv, du), np.pi))
+    return np.mod(np.round(ang / (np.pi / N_BINS)).astype(np.int64), N_BINS)
+
+
+def _binned_dt(mask: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    """Stacked distance transforms, one per direction bin, of the mask's pixels whose direction is within
+    30 deg of the bin's."""
+    out = []
+    for b in range(N_BINS):
+        c = b * np.pi / N_BINS
+        dang = np.abs(np.mod(theta - c + np.pi / 2, np.pi) - np.pi / 2)
+        m = (mask > 0) & (dang <= np.pi / N_BINS)
+        out.append(cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 3))
+    return np.concatenate(out, axis=0)
+
+
+def _ridge_direction(r: np.ndarray) -> np.ndarray:
+    """Each pixel's line direction from the structure tensor of the black-hat image (radians, 0..pi)."""
+    gx = cv2.Sobel(r, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(r, cv2.CV_32F, 0, 1, ksize=3)
+    jxx = cv2.GaussianBlur(gx * gx, (0, 0), 1.5)
+    jyy = cv2.GaussianBlur(gy * gy, (0, 0), 1.5)
+    jxy = cv2.GaussianBlur(gx * gy, (0, 0), 1.5)
+    return np.mod(0.5 * np.arctan2(2 * jxy, jxx - jyy) + np.pi / 2, np.pi)
 
 
 @dataclass(frozen=True)
@@ -87,14 +124,17 @@ def features(img: np.ndarray) -> Features:
     if img.ndim not in (2, 3) or min(img.shape[:2]) < 64:
         raise InputError(f"a frame of shape {img.shape} is too small to find court lines in")
     h, w = img.shape[:2]
-    lg = line_grey(img)
+    lg = cv2.GaussianBlur(line_grey(img), (0, 0), PRE_SMOOTH_SD_PX)
     k = max(9, int(round(BLACKHAT_PX * w / 1920.0)) | 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
     ridge = cv2.morphologyEx(lg, cv2.MORPH_BLACKHAT, kernel)
     ridge = cv2.GaussianBlur(ridge, (0, 0), SMOOTH_SD_PX)
     grey = img.astype(np.float32) if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
     grey = cv2.GaussianBlur(grey, (0, 0), SMOOTH_SD_PX)
-    thr = max(RIDGE_MIN, RIDGE_REL * float(np.percentile(ridge[::4, ::4], 99.5)))
+    sub = ridge[::4, ::4]
+    med = float(np.median(sub))
+    mad = 1.4826 * float(np.median(np.abs(sub - med)))
+    thr = max(RIDGE_MIN, med + RIDGE_NOISE_K * mad, RIDGE_REL * float(np.percentile(sub, 99.5)))
     levels = []
     share = 0.0
     for s in (0.25, 0.5):
@@ -104,21 +144,43 @@ def features(img: np.ndarray) -> Features:
         g = cv2.resize(grey, size, interpolation=cv2.INTER_AREA)
         lo, hi = (CANNY[0], CANNY[1]) if s == 0.25 else (CANNY[0] * 0.8, CANNY[1] * 0.8)
         m_s = cv2.Canny(np.clip(g, 0, 255).astype(np.uint8), lo, hi)
-        dt_r = cv2.distanceTransform(1 - m_r, cv2.DIST_L2, 3)
-        dt_s = cv2.distanceTransform((m_s == 0).astype(np.uint8), cv2.DIST_L2, 3)
-        levels.append(Level(s, dt_r, dt_s))
+        th_s = np.mod(np.arctan2(cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3), cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3))
+                      + np.pi / 2, np.pi)
+        levels.append(Level(s, _binned_dt(m_r, _ridge_direction(r)), _binned_dt(m_s, th_s), size[1], size[0]))
         if s == 0.25:
             share = float(m_r.mean())
     return Features(w, h, ridge, grey, thr, tuple(levels), share)
+
+
+def level_distance(lv: Level, kind: np.ndarray, b: np.ndarray, uv: np.ndarray, bilinear: bool) -> np.ndarray:
+    """Distance (level pixels) from each point uv (n, 2) to the nearest found pixel of its kind running in its
+    direction bin b. Points outside the level's frame get nan."""
+    u, v = uv[..., 0], uv[..., 1]
+    with np.errstate(invalid="ignore"):
+        inside = (u >= 0) & (u <= lv.w - 1) & (v >= 0) & (v <= lv.h - 1)
+    vv = np.clip(np.nan_to_num(v), 0, lv.h - 1) + b * lv.h
+    uu = np.clip(np.nan_to_num(u), 0, lv.w - 1)
+    if bilinear:
+        xy = np.stack([uu, vv], -1)
+        d = np.where(kind == 0, sample_image(lv.dt_ridge, xy), sample_image(lv.dt_step, xy))
+    else:
+        vi, ui = vv.astype(np.int64), uu.astype(np.int64)
+        d = np.where(kind == 0, lv.dt_ridge[vi, ui], lv.dt_step[vi, ui])
+    return np.where(inside, d, np.nan)
 
 
 def sample_image(img: np.ndarray, xy: np.ndarray) -> np.ndarray:
     """Bilinear samples of a float32 image at pixel positions xy (..., 2); outside the frame gives nan."""
     shp = xy.shape[:-1]
     flat = xy.reshape(-1, 2).astype(np.float32)
-    mx, my = flat[:, 0].reshape(1, -1), flat[:, 1].reshape(1, -1)
+    n = len(flat)
+    cols = 4096
+    rows = max(1, -(-n // cols))
+    pad = np.full((rows * cols, 2), -10.0, np.float32)
+    pad[:n] = flat
+    mx, my = pad[:, 0].reshape(rows, cols), pad[:, 1].reshape(rows, cols)
     out = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan)
-    return out.reshape(shp)
+    return out.reshape(-1)[:n].reshape(shp)
 
 
 @dataclass(frozen=True)
@@ -168,7 +230,8 @@ def search(feat: Features, uv: np.ndarray, normal: np.ndarray, kind: np.ndarray,
         peak = der[j, i]
         lo, hi = der[j, np.clip(i - 1, 0, len(s) - 1)], der[j, np.clip(i + 1, 0, len(s) - 1)]
         den = lo - 2 * peak + hi
-        frac = np.where(np.abs(den) > 1e-9, 0.5 * (lo - hi) / den, 0.0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            frac = np.where(np.abs(den) > 1e-9, 0.5 * (lo - hi) / np.where(np.abs(den) > 1e-9, den, 1.0), 0.0)
         good &= (peak >= STEP_MIN) & (np.abs(frac) <= 1.0)
         off[st] = np.where(good, s[i] + frac * step, np.nan)
         strength[st] = peak

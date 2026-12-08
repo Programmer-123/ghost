@@ -40,7 +40,7 @@ from scipy.optimize import least_squares
 
 from autocal import court as ct
 from autocal.camera import Camera, aim, angles, rodrigues, rotation_gap_deg
-from autocal.lines import Features, sample_image, search
+from autocal.lines import MAX_LINE_SHARE, Features, direction_bin, level_distance, search
 
 SURFACE_NORMAL = {"front": np.array([0.0, 0.0, 1.0]), "side": np.array([1.0, 0.0, 0.0]),
                   "floor": np.array([0.0, 1.0, 0.0]), "corner": np.array([0.0, 0.0, 0.0])}
@@ -60,13 +60,14 @@ class Settings:
     k1_sd: float = 0.02  # twoview/calibrate.py CalibPrior
     centre_sd_px: float = 25.0  # twoview/calibrate.py CalibPrior
     paint_sd_m: float = 0.01  # how far a painted band may sit from where the plan says
+    uncertainty_scale: float = 1.0  # the covariance is multiplied by this squared (see UNCERTAINTY_SCALE below)
     grid_x: tuple[float, ...] = (0.4, 1.33, 2.27, 3.2, 4.13, 5.07, 6.0)
     grid_z: tuple[float, ...] = (6.0, 7.2, 8.4, 9.6, 10.8)
     grid_h: tuple[float, ...] = (0.8, 1.3, 1.8)
     yaw_deg: tuple[float, ...] = tuple(float(v) for v in range(-48, 49, 4))
     pitch_deg: tuple[float, ...] = tuple(float(v) for v in range(-36, 13, 4))
     focal_steps_nominal: tuple[float, ...] = (0.85, 1.0, 1.18)
-    coarse_spacing_m: float = 0.35
+    coarse_spacing_m: float = 0.45
     chamfer_spacing_m: float = 0.10
     fine_spacing_m: float = 0.05
     tau_coarse_px: float = 12.0  # truncation of the distance in the search (quarter-size pixels)
@@ -75,7 +76,10 @@ class Settings:
     keep: int = 6  # poses kept from the search
     nms_m: float = 0.8
     nms_deg: float = 8.0
-    radii_px: tuple[float, ...] = (12.0, 8.0, 5.0, 3.0, 3.0, 2.0)
+    radii_px: tuple[float, ...] = (30.0, 20.0, 12.0, 8.0, 5.0, 3.0, 3.0, 2.0)
+    wide_px: float = 40.0  # a painted line in view that did not match is looked for this far away
+    displaced_share: float = 0.6  # and called "seen but displaced" when this share of its points find a band
+    displaced_px: float = 4.0  # at least this far from the fit, all at about the same distance (MAD under 2.5 px)
     huber_px: float = 1.5
     match_px: float = 2.0
     chunk_px: float = 50.0
@@ -88,6 +92,9 @@ class Settings:
     ambiguity: float = 0.85
     same_pose_m: float = 0.30
     same_pose_deg: float = 3.0
+    min_painted: int = 2  # at least this many of the matched lines are painted bands (corners alone are weak)
+    max_unexplained: float = 0.40  # at most this share of the clearly found line pixels lie off every court band
+    unexplained_margin_px: int = 4  # half-size pixels of slack round each band when counting them
     region_x: tuple[float, float] = (-0.3, 6.7)
     region_z: tuple[float, float] = (3.0, 12.0)
     region_h: tuple[float, float] = (0.1, 3.0)
@@ -138,16 +145,24 @@ def _cam(width: int, height: int, R: np.ndarray, C: np.ndarray, f: float, k1: fl
 
 # ---- 1. search -------------------------------------------------------------------------------------------
 
-def _score_points(uv: np.ndarray, z: np.ndarray, kind: np.ndarray, dt_r: np.ndarray, dt_s: np.ndarray,
-                  tau: float, miss: float = DEFAULT_MISS) -> np.ndarray:
-    """Score of each pose (..., m points): sum over points in view of 1 - d / tau, or -miss when d >= tau."""
-    h, w = dt_r.shape
-    u, v = uv[..., 0], uv[..., 1]
-    ok = (z > 0.3) & (u >= 0) & (u <= w - 1) & (v >= 0) & (v <= h - 1)
-    ui = np.clip(np.nan_to_num(u), 0, w - 1).astype(np.int32)
-    vi = np.clip(np.nan_to_num(v), 0, h - 1).astype(np.int32)
-    d = np.where(kind == 0, dt_r[vi, ui], dt_s[vi, ui])
+def _score_points(lv, uv: np.ndarray, ahead: np.ndarray, z: np.ndarray, kind: np.ndarray, tau: float,
+                  miss: float = DEFAULT_MISS) -> np.ndarray:
+    """Score of each pose (..., m points): over points in view, 1 - d / tau, or -miss when d >= tau, d being the
+    distance to the nearest found pixel of the point's kind running in the point's image direction."""
+    dvec = ahead - uv
+    b = direction_bin(dvec[..., 0], dvec[..., 1])
+    d = level_distance(lv, kind, b, uv, bilinear=False)
+    ok = (z > 0.3) & np.isfinite(d)
+    d = np.nan_to_num(d, nan=tau)
     return np.where(ok, np.where(d < tau, 1.0 - d / tau, -miss), 0.0).sum(-1)
+
+
+def _project_level(Xc: np.ndarray, fs: float, w: int, h: int) -> np.ndarray:
+    zz = Xc[..., 2]
+    zs = np.where(zz > 1e-6, zz, 1.0)
+    uv = np.stack([fs * Xc[..., 0] / zs + (w - 1) / 2.0, fs * Xc[..., 1] / zs + (h - 1) / 2.0], -1)
+    uv[zz <= 1e-6] = np.nan
+    return uv
 
 
 def coarse(feat: Features, focal_px: float, nominal: bool, st: Settings = DEFAULT) -> list[Pose]:
@@ -155,22 +170,23 @@ def coarse(feat: Features, focal_px: float, nominal: bool, st: Settings = DEFAUL
     lv = feat.levels[0]
     s = lv.scale
     S = ct.samples(st.coarse_spacing_m)
-    h, w = lv.dt_ridge.shape
+    h, w = lv.h, lv.w
     Rs = np.array([aim(np.zeros(3), y, p) for y in st.yaw_deg for p in st.pitch_deg])
-    RsT = np.ascontiguousarray(Rs.transpose(0, 2, 1))
+    RsT = np.ascontiguousarray(Rs.transpose(0, 2, 1)).astype(np.float32)
+    P0, P1 = S.P.astype(np.float32), (S.P + 0.1 * S.D).astype(np.float32)
     focals = [focal_px * k for k in (st.focal_steps_nominal if nominal else (1.0,))]
     rows = []
     for x in st.grid_x:
         for z in st.grid_z:
             for hh in st.grid_h:
                 C = np.array([x, hh, z])
-                Xc = (S.P - C)[None] @ RsT
-                zz = Xc[..., 2]
-                zs = np.where(zz > 1e-6, zz, 1.0)
+                C32 = C.astype(np.float32)
+                Xc = (P0 - C32)[None] @ RsT
+                Xa = (P1 - C32)[None] @ RsT
                 for f in focals:
-                    fs = f * s
-                    uv = np.stack([fs * Xc[..., 0] / zs + (w - 1) / 2.0, fs * Xc[..., 1] / zs + (h - 1) / 2.0], -1)
-                    sc = _score_points(uv, zz, S.kind, lv.dt_ridge, lv.dt_step, st.tau_coarse_px, st.miss_cost)
+                    uv = _project_level(Xc, f * s, w, h)
+                    ua = _project_level(Xa, f * s, w, h)
+                    sc = _score_points(lv, uv, ua, Xc[..., 2], S.kind, st.tau_coarse_px, st.miss_cost)
                     for i in range(len(Rs)):
                         rows.append((float(sc[i]), i, C, f))
     rows.sort(key=lambda r: -r[0])
@@ -190,9 +206,8 @@ def _chamfer(feat: Features, pose: Pose, level: int, focal_px: float, rel_sd: fl
     lv = feat.levels[level]
     s = lv.scale
     S = ct.samples(st.chamfer_spacing_m)
-    h, w = lv.dt_ridge.shape
+    h, w = lv.h, lv.w
     tau = st.tau_px[level]
-    ridge = S.kind == 0
 
     def cam_of(p: np.ndarray) -> Camera:
         return _cam(w, h, rodrigues(p[:3]) @ pose.R, pose.C + p[3:6], pose.f * s * np.exp(p[6]))
@@ -201,24 +216,22 @@ def _chamfer(feat: Features, pose: Pose, level: int, focal_px: float, rel_sd: fl
         cam = cam_of(p)
         Xc = cam.to_cam(S.P)
         uv = cam.project_cam(Xc)
-        ok = (Xc[:, 2] > 0.3) & np.all(np.isfinite(uv), axis=1)
-        ok &= (uv[:, 0] >= 0) & (uv[:, 0] <= w - 1) & (uv[:, 1] >= 0) & (uv[:, 1] <= h - 1)
-        d = np.full(len(uv), 0.5 * tau)
-        if ok.any():
-            q = uv[ok]
-            dr = sample_image(lv.dt_ridge, q)
-            ds = sample_image(lv.dt_step, q)
-            d[ok] = np.minimum(np.where(ridge[ok], dr, ds), tau)
+        ua = cam.project_cam(cam.to_cam(S.P + 0.1 * S.D))
+        dv = ua - uv
+        b = direction_bin(dv[:, 0], dv[:, 1])
+        d = level_distance(lv, S.kind, b, uv, bilinear=True)
+        d = np.where((Xc[:, 2] > 0.3) & np.isfinite(d), np.minimum(d, tau), 0.5 * tau)
         prior = (np.log(pose.f * np.exp(p[6]) / focal_px)) / rel_sd
-        return np.concatenate([np.nan_to_num(d, nan=tau), [prior]])
+        return np.concatenate([d, [prior]])
 
     x_scale = np.array([0.01, 0.01, 0.01, 0.1, 0.1, 0.1, 0.02])
     sol = least_squares(resid, np.zeros(7), method="trf", x_scale=x_scale, diff_step=1e-3, max_nfev=60)
     p = sol.x
     cam = cam_of(p)
-    Xc = cam.to_cam(ct.samples(st.coarse_spacing_m).P)
     S2 = ct.samples(st.coarse_spacing_m)
-    sc = float(_score_points(cam.project_cam(Xc), Xc[:, 2], S2.kind, lv.dt_ridge, lv.dt_step, tau, st.miss_cost))
+    Xc = cam.to_cam(S2.P)
+    sc = float(_score_points(lv, cam.project_cam(Xc), cam.project_cam(cam.to_cam(S2.P + 0.1 * S2.D)), Xc[:, 2],
+                             S2.kind, tau, st.miss_cost))
     return Pose(rodrigues(p[:3]) @ pose.R, pose.C + p[3:6], pose.f * float(np.exp(p[6])), 0.0, sc)
 
 
@@ -267,6 +280,7 @@ class Fine:
     lines: tuple[str, ...]
     groups: tuple[str, ...]
     J_ok: bool
+    displaced: tuple[tuple[str, float], ...] = ()
 
 
 def _theta_cam(base: Camera, th: np.ndarray, f0: float) -> Camera:
@@ -364,11 +378,18 @@ def fine(feat: Features, pose: Pose, focal_px: float, rel_sd: float, st: Setting
         for _ in range(2):
             J = np.einsum("ni,nik->nk", n_sel, _jac(base, th, f0, md, sel))
             r = np.einsum("ni,ni->n", _theta_cam(base, th, f0).project(_points(md, th, sel)) - q, n_sel)
+            fin = np.isfinite(r) & np.all(np.isfinite(J), axis=1)
+            if fin.sum() < 8:
+                return bad
+            J, r = J[fin], r[fin]
             a = np.abs(r)
             w = np.where(a <= st.huber_px, 1.0, st.huber_px / np.maximum(a, 1e-9))
             H = J.T @ (w[:, None] * J) + np.diag(lam)
             g = J.T @ (w * r) + lam * (th - mean)
-            step = -np.linalg.lstsq(H, g, rcond=None)[0]
+            try:
+                step = -np.linalg.lstsq(H, g, rcond=None)[0]
+            except np.linalg.LinAlgError:
+                return bad
             step[:3] = np.clip(step[:3], -0.05, 0.05)
             step[3:6] = np.clip(step[3:6], -0.5, 0.5)
             step[8:10] = np.clip(step[8:10], -20.0, 20.0)
@@ -389,6 +410,17 @@ def fine(feat: Features, pose: Pose, focal_px: float, rel_sd: float, st: Setting
         if n_m >= st.min_line_points and n_m >= st.min_line_share * max(n_in, 1):
             lines.append(ln.name)
             groups.add(DIRECTION_GROUP[ln.name])
+    displaced = []
+    for i, ln in enumerate(ct.LINES):
+        rows = idx[S.line[idx] == i]
+        if ln.kind != ct.RIDGE or ln.name in lines or len(rows) < 20:
+            continue
+        wide = search(feat, uv[rows], nrm[rows], S.kind[rows], hw[rows], st.wide_px)
+        o = wide.offset[wide.ok]
+        if len(o) >= st.displaced_share * len(rows):
+            med = float(np.median(o))
+            if abs(med) > st.displaced_px and float(np.median(np.abs(o - med))) < 2.5:
+                displaced.append((ln.name, med))
     share = len(sel) / max(len(idx), 1)
     if len(sel) < N_CAM + 2:
         return Fine(cam, bad.theta_cov, th[N_CAM:], np.inf, score, len(sel), share, tuple(lines),
@@ -396,6 +428,8 @@ def fine(feat: Features, pose: Pose, focal_px: float, rel_sd: float, st: Setting
     q = uv[sel] + got.offset[matched][:, None] * nrm[sel]
     r = np.einsum("ni,ni->n", uv[sel] - q, nrm[sel])
     J = np.einsum("ni,nik->nk", nrm[sel], _jac(base, th, f0, md, sel))
+    fin = np.isfinite(r) & np.all(np.isfinite(J), axis=1)
+    sel, r, J = sel[fin], r[fin], J[fin]
     a = np.abs(r)
     w = np.where(a <= st.huber_px, 1.0, st.huber_px / np.maximum(a, 1e-9))
     H = J.T @ (w[:, None] * J) + np.diag(lam)
@@ -408,12 +442,12 @@ def fine(feat: Features, pose: Pose, focal_px: float, rel_sd: float, st: Setting
     corr = (G / max(G - 1, 1)) * ((n - 1) / max(n - N_CAM, 1))
     try:
         Hi = np.linalg.inv(H)
-        cov = Hi @ (corr * meat + np.diag(lam)) @ Hi
+        cov = (st.uncertainty_scale ** 2) * (Hi @ (corr * meat + np.diag(lam)) @ Hi)
         ok = bool(np.all(np.isfinite(cov)))
     except np.linalg.LinAlgError:
         cov, ok = bad.theta_cov, False
     return Fine(cam, cov, th[N_CAM:].copy(), float(np.sqrt(np.mean(r ** 2))), score, n, share, tuple(lines),
-                tuple(sorted(groups)), ok)
+                tuple(sorted(groups)), ok, tuple(displaced))
 
 
 def position_cov(fn: Fine) -> np.ndarray:
@@ -452,11 +486,38 @@ def wall_pixels(fn: Fine, names: tuple[str, ...] = ct.FOUR_WALL_POINTS) -> dict[
                 "in_frame": bool(inside[i])} for i, n in enumerate(names)}
 
 
+def unexplained_share(feat: Features, cam: Camera, st: Settings = DEFAULT) -> float:
+    """The share of clearly found line pixels (black-hat over 1.5 x the threshold, half size) that lie off every
+    court band as the solved camera draws them: line the answer cannot explain. 0 when too few are found."""
+    import cv2
+
+    from autocal.render import project_polygon
+
+    lv = feat.levels[1]
+    strong = cv2.resize(feat.ridge, (lv.w, lv.h), interpolation=cv2.INTER_AREA) > 1.5 * feat.ridge_thr
+    if strong.sum() < 50:
+        return 0.0
+    camq = cam.scaled(lv.scale)
+    raster = np.zeros((lv.h, lv.w), np.uint8)
+    for X in ct.BANDS.values():
+        uv = project_polygon(camq, X)
+        if uv is not None:
+            pts = np.clip(np.round(uv * 16), -(1 << 28), 1 << 28).astype(np.int32).reshape(-1, 1, 2)
+            cv2.fillPoly(raster, [pts], 1, lineType=cv2.LINE_8, shift=4)
+    k = 2 * st.unexplained_margin_px + 1
+    raster = cv2.dilate(raster, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return float((strong & (raster == 0)).sum() / strong.sum())
+
+
 def solve(feat: Features, focal_px: float, from_sidecar: bool, st: Settings = DEFAULT) -> Solution:
     """Find the phone from one frame's features. focal_px: from the sidecar's field of view, or nominal."""
     rel_sd = st.focal_rel_sd_sidecar if from_sidecar else st.focal_rel_sd_nominal
     if feat.line_share < 1e-4:
-        return Solution(False, "no court lines were found in the frame", focal_prior_px=focal_px, focal_rel_sd=rel_sd)
+        return Solution(False, "not found: no court lines were found in the frame", focal_prior_px=focal_px,
+                        focal_rel_sd=rel_sd)
+    if feat.line_share > MAX_LINE_SHARE:
+        return Solution(False, f"not found: {100 * feat.line_share:.0f}% of the frame looks like line, so the lines "
+                        "cannot be told from noise", focal_prior_px=focal_px, focal_rel_sd=rel_sd)
     starts = coarse(feat, focal_px, not from_sidecar, st)
     refined = []
     for p in starts:
@@ -491,6 +552,16 @@ def solve(feat: Features, focal_px: float, from_sidecar: bool, st: Settings = DE
         why.append(f"lines in {len(top.groups)} of the court's directions, {st.min_groups} needed")
     if not big_sd <= st.max_position_sd_m:
         why.append(f"the lens position's sd is {big_sd:.2f} m, over {st.max_position_sd_m:.2f} m")
+    painted = [n for n in top.lines if ct.LINES[ct.LINE_NAMES.index(n)].kind == ct.RIDGE]
+    if len(painted) < st.min_painted:
+        why.append(f"{len(painted)} painted lines matched, {st.min_painted} needed")
+    unexplained = unexplained_share(feat, top.cam, st) if top.J_ok else 1.0
+    if unexplained > st.max_unexplained:
+        why.append(f"{100 * unexplained:.0f}% of the clearly seen line lies off every court line in this answer "
+                   f"(at most {100 * st.max_unexplained:.0f}%)")
+    if top.displaced:
+        why.append("a painted line in view does not fit: " + ", ".join(f"{n} is {abs(o):.0f} px off"
+                                                                       for n, o in top.displaced))
     if top.match_share < st.min_match_share:
         why.append(f"{100 * top.match_share:.0f}% of the lines in view matched, {100 * st.min_match_share:.0f}% needed")
     if not (st.region_x[0] <= C[0] <= st.region_x[1] and st.region_z[0] <= C[2] <= st.region_z[1]
@@ -505,5 +576,6 @@ def solve(feat: Features, focal_px: float, from_sidecar: bool, st: Settings = DE
     return Solution(found, "found" if found else "not found: " + "; ".join(why), top.cam, top.theta_cov, pos_sd,
                     top.rms_px, top.lines, top.groups, top.match_share, top.score, ru, gap, top.n_points, focal_px,
                     rel_sd, {"yaw_deg": yaw, "pitch_deg": pitch, "roll_deg": roll, "largest_position_sd_m": big_sd,
+                             "unexplained_share": unexplained,
                              "starts": len(starts)},
                     wall_pixels(top), {ct.LINES[i].name: float(v) for i, v in zip(BAND_IDS, top.band_offsets_m)})
