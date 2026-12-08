@@ -358,14 +358,15 @@ run once after every design choice was fixed on TUNE, and run again after review
 to V4 came out identical. What the bars show:
 
 - **V2**: v2 beats the averaged ghost that v1 lost to: 19.40 against 19.95 cm, with 10 of 10 players favouring
-  v2 (sign-flip p = 0.00098) and 5 of 5 clips (p = 0.031). The "10 players" are 10 tracker slots in 5 match
-  clips, and the same professionals appear in several clips and in TUNE. Refitting each fold without the clips
-  that show the same named player still gives 19.45 cm and 10 of 10 (V2p). About half of the 0.55 cm gain comes
-  from the averaged ghost inside the blend: v2's posterior alone is 19.67 cm and wins for 7 of 10 players.
+  v2 (sign-flip p = 0.00098) and 5 of 5 clips (p = 0.031). The lead holds with both written on the player's
+  bones, as the ghost would be shown: 20.16 against 20.67 cm, again 10 of 10 and 5 of 5 (Vbx). The "10 players"
+  are 10 tracker slots in 5 match clips, and the same professionals appear in several clips and in TUNE.
+  Refitting each fold without the clips that show the same named player still gives 19.45 cm and 10 of 10 (V2p).
+  About half of the 0.55 cm gain comes from the averaged ghost inside the blend: v2's posterior alone is 19.67 cm
+  and wins for 7 of 10 players.
 - **V3**: every player's median ratio to their own mean swing is at most 0.988 (the row is MARGINAL because the
-  median over all swings, 0.949, is within 10% of 1.00). It is a median, not
-  a guarantee for every swing: 13.5% of swings are more than 5% worse than the mean swing, and 27.9% are worse at
-  all.
+  median over all swings, 0.949, is within 10% of 1.00). It is a median, not a guarantee for every swing: 13.5%
+  of swings are more than 5% worse than the mean swing, and 27.9% are worse at all.
 - **V4**: the 80% band covers 78.0% overall, but under 77% for six of 10 players, and it is centred on v2's
   posterior, not on the blended ghost.
 - **V1 passes but does not test editing.** With rho about 0.01, v2's edit is its rebuild from the player's pooled
@@ -470,15 +471,18 @@ when nothing was compared, which is why `--half tune` and `--half all` (REPORT r
 error. A PASS within 10% of its bar is printed MARGINAL.
 
 The x, b, m and p rows were added after the independent review (ghostgen_v2_review.md, kept outside the repo),
-as REPORT rows only. The TUNE and ALL numbers below are from the runs at 6584336, before
-those rows existed; no model value changed since (checked on SCORE and both MOCK seed sets, below).
+and the bx row after the lead's review, as REPORT rows only. The TUNE and ALL numbers below are from the runs at
+6584336, before those rows existed; no model value changed since (checked on SCORE and both MOCK seed sets,
+below).
 
 ### SCORE half: the pre-registered test (PREDICTED on REFERENCE pro clips)
 
 Run once for the verdicts, at commit 6584336, after every design choice had been made on TUNE (see v2.4):
 `9 lines: 4 PASS (1 MARGINAL: V3), 0 FAIL, 5 REPORT, 0 NOT RUN; 301 s; exit 0`. Re-run after review at 977d096
 only to print the new REPORT rows: `16 lines: 4 PASS (1 MARGINAL: V3), 0 FAIL, 12 REPORT, 0 NOT RUN; 229 s;
-exit 0`. V1 to V4 (their values, numbers and verdicts in the JSON), Vd and Vc are identical in the two runs.
+exit 0`. Re-run once more at 11c4d73 only to print the bx row asked for in the lead's review: `17 lines: 4 PASS
+(1 MARGINAL: V3), 0 FAIL, 13 REPORT, 0 NOT RUN; 165 s; exit 0`. V1 to V4 (their values, numbers and verdicts in
+the JSON), Vd and Vc are identical in all three runs.
 
 312 of 391 usable swings, 10 players (10 tracker slots in 5 match clips):
 
@@ -511,12 +515,16 @@ REPORT rows of the same run:
 | V3x | worst player's median ratio; swings over 1.05; swings over 1.00 | 0.988; 13.5%; 27.9% |
 | V4x | coverage of each player, lowest first | 65, 71, 73, 75, 75, 76, 81, 82, 83, 86% |
 | Vb | blend on the player's bones / before bone projection, cm | 20.16 / 19.40 |
+| Vbx | on the player's bones: blend / averaged ghost / mean swing, cm | 20.16 / 20.67 / 21.27 |
+| Vbx | blend below averaged ghost on bones: players; clips | 10 of 10, p = 0.00098; 5 of 5, p = 0.031 |
 
 Every p in the x, m and p rows marked "players" or "clips" is a sign-flip test counting each player or clip once.
 The p values in V1, V2 and Vd are swing-level Wilcoxon tests that treat the 312 swings as independent; they are
 secondary. V3 is MARGINAL because its median (0.949) is within 10% of 1.00. V4's bar is on all swings together;
 the band covers under 77% for six of 10 players. The bone-fixed ghost scores 0.76 cm worse than the curve every
-other row scores (Vb), so the numbers above are of the curve before bone projection.
+other row scores (Vb), so the numbers above are of the curve before bone projection. The bx row, added after the
+lead's review, puts the averaged ghost and the mean swing on the same bones: the blend still leads, 20.16 against
+20.67 cm, for 10 of 10 players and 5 of 5 clips, so the ghost that would be shown beats the averaged ghost too.
 
 ### TUNE half ("tuned on": every design choice was made here)
 
@@ -596,7 +604,9 @@ the code against a known answer, not clean tests.
 - a2cfb27, 2026-12-08 00:59:36 +0000: this doc only.
 - After the independent review: 97310e4 (stalled posteriors counted apart, the bone-fixed ghost scored,
   prediction split from scoring), 977d096 (REPORT rows, a missing court session made NOT RUN, tests), 7c61124
-  (a faster test only), then this doc. The code commits say no V or VS value changes; the runs above show it.
+  (a faster test only), then this doc; then 11c4d73 (the bx row: the averaged ghost and the mean swing on bones,
+  after the lead's review) and a doc update. The code commits say no V or VS value changes; the runs above show
+  it.
 - `git diff 6ed8127 HEAD -- services/ghostgen/prereg.py services/ghostgen/split.py` is empty.
 
 **What I claim and git cannot show.** v2's code existed uncommitted in the worktree between 6ed8127 and e7590db,
@@ -688,7 +698,9 @@ and too few drives give NOT RUN and exit 3. The unit tests run it end to end on 
    off the population's it picks 2 to 4. So "own directions at the cap" may be partly a noise-shape mismatch,
    not personal style; the effect on error is unknown. Higher caps were not tried, because the design was frozen.
 9. **The scored curve is not the written ghost.** Every error row scores the curve before bone projection, as v1
-   does. Written on the player's bones, the blend scores 20.16 cm against 19.40 (Vb).
+   does. Written on the player's bones, the blend scores 20.16 cm against 19.40 (Vb). Bone projection costs every
+   method about as much: on the same bones the averaged ghost scores 20.67 cm and the mean swing 21.27, and the
+   blend still leads the averaged ghost for 10 of 10 players and 5 of 5 clips (Vbx).
 10. **VS4 fails on seed set 0** (v2.3), VS1 is favoured by construction, and the MARGINAL marks on VS2 and VS3
     carry no information.
 11. **Report only.** Nothing in the coach, the trials, the measuring code or the web app imports ghostgen (a test
