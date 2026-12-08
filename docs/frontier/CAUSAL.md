@@ -106,9 +106,9 @@ Commands, from `services/`:
 
 Seed set 0 is the pre-registered run; seed set 1 re-runs every check on new simulated sessions. The bars' worlds, run
 counts and seeds were set before the first full run. REPORT rows were added after it (C1m, C2i, C2s, C3e, C3h, C3k,
-C3y, C4e, C4x, C5i and the S rows); no bar, no bar's world and no seed changed after a result was seen. Both runs print
-MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 38 REPORT in 106 s. Set 1: 7 PASS, 3 FAIL, 39 REPORT in
-105 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world (rows S0 to
+C3y, C4e, C4x, C5i, the F rows and the S rows); no bar, no bar's world and no seed changed after a result was seen.
+Both runs print MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 42 REPORT in 147 s. Set 1: 7 PASS, 3 FAIL,
+43 REPORT in 144 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world (rows S0 to
 S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured
 forearm roll by 0.5 spreads, feature noise of 0.3 spreads, a spill-over of 0.5 spreads, 19 hits per block, and on
 wall height a block noise sd of 0.04 m, a drift of 0.04 m and a causal slope of -0.0224 m per degree of roll.
@@ -153,6 +153,10 @@ wall height a block noise sd of 0.04 m, a drift of 0.04 m and a causal slope of 
 | C8o | the same bar, outcome shifts | 72% to 88% | 68.9% of 4800 | 69.6% of 4800 | FAIL |
 | C8b | outcome shifts, reading B | REPORT | 82.9% | 81.5% | REPORT |
 | C8f | feature shifts, feature block noise 0.3 sd | REPORT | 56.2% | 55.9% | REPORT |
+| F1 | per fix, causal, 20 sessions: supported / contradicted / not testable | REPORT | 100 / 0 / 0 | 100 / 0 / 0 | REPORT |
+| F2 | causal: firm verdicts against the planted direction | REPORT | 0 of 100 | 0 of 100 | REPORT |
+| F1c | per fix, confounded: supported / contradicted / not testable | REPORT | 94 / 0 / 6 | 98 / 0 / 2 | REPORT |
+| F2c | confounded: firm verdicts against the planted direction | REPORT | 0 of 94 | 0 of 98 | REPORT |
 
 **Why C3c fails.** In the confounded world the within slope is about twice the causal slope (C1w), but the model's
 predicted shifts for the open and closed blocks are only 1.37 and 1.43 times the planted shift (C3g). The model is
@@ -230,8 +234,11 @@ every data session instead of fixing two dates. This was written down before any
 8. **The test that the two slopes are equal is conservative** (C2: 2.2% and 3.0%; C2a: 2.9%).
 9. **The noise correction needs a known noise sd.** The hit table has no per-feature uncertainty column, so on court
    data no slope is corrected. At a reliability of 0.5 the corrected error grows to +16.2% and +10.6% (C6b).
-10. **Per-fix verdicts** read a block that moved a feature away from normal as evidence for a fix that moves it back
-    (they assume the ball responds the same way in both directions), use one block per fix, and use reading A.
+10. **Per-fix verdicts check direction, not size.** No firm verdict pointed against the planted direction (F2, F2c),
+    but the confounded world, whose model overstates the roll effect, got "supported" almost as often (F1c: 94 and
+    98 of 100) as the causal world (F1: 100 of 100). They also read a block that moved a feature away from normal as
+    evidence for a fix that moves it back (they assume the ball responds the same way both ways), use one block per
+    fix, and use reading A. There is no spec bar for them.
 11. **Spec differences, stated openly.** The spec says `--real` exits 0 when no session exists; it exits 3 with
     NOT RUN instead, because a check that compared nothing must not look like a pass. The spec named Sat 5 and
     Sun 6 Dec; the test now pools every data session (section 4).
