@@ -510,6 +510,19 @@ def build_checks(runs: list[dict[str, Any]], mm: list[dict[str, Any]], f4: Check
                                                                                   sorted(d.items())) or "none")
                                                                 for n, d in binds.items()), "", REPORT,
               numbers={"binding": binds, "added_after_results": True}))
+    noisy = gather(runs, "noisy")
+    if noisy["held"] or noisy["fixes"]:
+        nb: dict[str, dict[str, int]] = {"held-out swings": {}, "apply_fix ghosts": {}}
+        for name, recs in (("held-out swings", noisy["held"]), ("apply_fix ghosts", noisy["fixes"])):
+            for r in recs:
+                if r["noisy"].verdict != FEASIBLE:
+                    q = "bones" if r["noisy"].binding_joint == "bones" else str(r["noisy"].binding_quantity)
+                    nb[name][q] = nb[name].get(q, 0) + 1
+        add(Check("R10", "what bound the F3.2a swings and F3.2b ghosts that were not FEASIBLE, with the ASSUMED noise, "
+                  "by quantity (this row was added after the review)",
+                  "; ".join(f"{n} ({len(noisy['held'] if n.startswith('held') else noisy['fixes'])}): "
+                            + (", ".join(f"{k} {c}" for k, c in sorted(d.items())) or "none") for n, d in nb.items()),
+                  "", REPORT, numbers={"binding": nb, "added_after_review": True}))
     infl: dict[str, list[float]] = {}
     for run in runs:
         for key, r in run.get("inflation", {}).items():
