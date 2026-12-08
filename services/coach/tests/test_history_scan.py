@@ -155,6 +155,16 @@ def test_placeholders_and_code_are_not_failures(hs: ModuleType, repo: Path) -> N
     assert [(f.status, f.path) for f in secrets] == [("PLACEHOLDER", "docs/setup.md:1")]
 
 
+def test_a_planted_key_that_says_it_is_not_real_is_a_placeholder(hs: ModuleType, repo: Path) -> None:
+    # The shape the remote route's test plants to prove a key never leaks (built in pieces, so this file holds none).
+    planted = "sk-" + "ant-" + "api03-" + "PLANTED-not-a-real-key"
+    named = "ANTHROPIC_API_" + "KEY=" + "Not_A_Real_Value_1234567890"
+    commit(repo, {"services/tests/test_route.py": f"PLANTED = {planted!r}\n", "docs/env.md": named + "\n"}, "planted")
+    secrets = [f for f in scan(hs, repo) if f.rule == "secret"]
+    assert sorted((f.status, f.path) for f in secrets) == [("PLACEHOLDER", "docs/env.md:1"),
+                                                           ("PLACEHOLDER", "services/tests/test_route.py:1")]
+
+
 def test_private_key_blocks_show_only_their_header(hs: ModuleType, repo: Path) -> None:
     body = made_up("pem", 64)
     header = "-----BEGIN OPENSSH " + "PRIVATE KEY-----"  # split, so this file holds no key header
