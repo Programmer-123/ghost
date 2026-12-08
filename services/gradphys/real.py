@@ -120,6 +120,8 @@ class RealState:
     notes: tuple[str, ...] = field(default=())
     # (hinge, bell height / rate at contact = cosh^2(peak / width)) where contact sits far out on the bell's tail.
     tails: tuple[tuple[str, float], ...] = field(default=())
+    # the inputs that rest wholly on ASSUMED state (added after the review): tagged where they are printed
+    assumed: tuple[str, ...] = field(default=())
 
 
 def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[float, float] | None = None,
@@ -167,6 +169,9 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
         width = x_nom[3 * J + j]
         x[j] = angles[ci, k]
         x[2 * J + j] = peak_ms
+        if not abs(peak_ms / width) <= chain.MAX_PEAK_WIDTHS:  # cosh would overflow (added after the review)
+            raise SwingStateError(f"the {name} rate peak is {abs(peak_ms / width):.0f} widths from contact (the "
+                                  f"limit is {chain.MAX_PEAK_WIDTHS:g}): this swing can't be reported")
         x[J + j] = float(series[ci]) * np.cosh(peak_ms / width) ** 2
         if bool(at_edge):
             edge.append(name)
@@ -184,7 +189,7 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
     raw = World(name=f"swing {swing.get('id')}", joints=tuple(joints), head=nominal_world.head)
     # The inverse kinematics put back: forward kinematics from the hip centre, no turn, must give the joints.
     probe = replace(raw, anchor=tuple(float(v) for v in bones["hip"][ci]))
-    rk = chain.racket(probe, x[None])
+    rk = chain.racket(probe, x[None], aim=False)
     got = rk.origins[0][[names.index("shoulder_swing"), names.index("elbow"), names.index("wrist_cock")]]
     ik_error = float(np.max(np.abs(got - Xp[ci, 3:6])))
     elev, az = launch if launch is not None else (DRIVE_ELEV_DEG, DRIVE_AZ_DEG)
@@ -204,11 +209,24 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
             sd[names.index(name)] = float(fusion_sd[key])
             source[f"angle.{name}"] = "PREDICTED (fusion's sd at contact)"
     notes = ["the forearm roll, both wrist angles, the racket and the face are ASSUMED (nominal swing)",
+             "every bell width is ASSUMED (the nominal swing's), so each cm per ms of peak time is set by it",
              "every speed is relative to the hips: how the whole body travels is not in the file"]
     return RealState(world=world, x=x, sd=sd, sd_source=source, hand=inp.hand, contact_from=inp.contact_from,
                      peaks_at_edge=tuple(edge), ik_error_m=ik_error, tails=tuple(tails),
+                     assumed=assumed_state_inputs(world),
                      launch_from="MEASURED launch of the hit" if launch is not None else
                      f"ASSUMED straight drive ({DRIVE_ELEV_DEG:g} deg up, straight)", mock=inp.mock, notes=tuple(notes))
+
+
+ASSUMED_JOINTS = ("forearm_roll", "wrist_cock", "wrist_bend")  # no camera hinge stands for these
+
+
+def assumed_state_inputs(world: World) -> tuple[str, ...]:
+    """The inputs of a real swing that rest wholly on ASSUMED state: every input of the forearm roll and both
+    wrist hinges, the two face angles (the racket and its face are the nominal swing's) and every bell width."""
+    names = world.names()
+    out = [nm for nm in names if nm.split(".", 1)[1] in ASSUMED_JOINTS or nm.startswith(("face.", "width."))]
+    return tuple(out)
 
 
 def fusion_sd(swing: dict[str, Any], t_contact: float, hand: str) -> tuple[dict[str, float] | None, str]:

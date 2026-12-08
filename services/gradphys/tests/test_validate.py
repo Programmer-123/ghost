@@ -61,3 +61,73 @@ def test_the_registered_court_reading():
     assert "NOT RUN" in validate.court_reading({"s": res(10, 12)})
     assert ": AGREE" in validate.court_reading({"a": res(20, 25), "b": res(9, 15)})
     assert "DISAGREE" in validate.court_reading({"a": res(20, 40)})
+
+
+def _built_session(tmp_path):
+    """A fake built data session under tmp_path: the repo's MOCK hit table doubled to 46 rows (so a GP can be
+    fitted), written as hits.parquet, with swing files for three hits and one hit's launch missing."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from coach.hits import load_mock
+    from measure.hit_files import swing_path
+
+    name = "2026-12-05-data"
+    sessions = tmp_path / "sessions"
+    (sessions / name).mkdir(parents=True)
+    base = load_mock().rows
+    rows = []
+    for copy in range(2):
+        for i, r in enumerate(base):
+            r = dict(r, session=name, hit_id=f"{name}-{copy}{i:03d}", hit_no=100 * copy + i)
+            for c in ("elbow_deg", "forearm_roll_deg", "wall_y_m"):
+                if isinstance(r.get(c), float):
+                    r[c] = r[c] + 0.01 * copy * (i % 5)
+            rows.append(r)
+    rows[1]["launch_elev_deg"] = float("nan")
+    pq.write_table(pa.Table.from_pylist(rows), sessions / name / "hits.parquet")
+    sample = (validate.io.REPO / "data" / "samples" / "swing_sample.json").read_text()
+    for r in rows[:3]:
+        p = swing_path(name, r["hit_id"], sessions)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(sample)
+    return sessions, name
+
+
+def test_the_agreement_path_runs_on_a_built_session(tmp_path, monkeypatch):
+    sessions, name = _built_session(tmp_path)
+    monkeypatch.setattr(validate.io, "SESSIONS", sessions)
+    monkeypatch.setattr(validate.io, "stored_model", lambda player, models_dir=None: None)
+    row = validate.agreement_check([name])
+    text = " ".join(" ".join(row.line()).split())
+    assert row.status == REPORT and row.numbers["compared"] == 3
+    assert row.value.startswith("3 of ") and "dropped" in row.value
+    assert row.numbers["assumed_launch"] == 1  # the NaN launch fell back to the ASSUMED drive, not dropped
+    assert row.numbers["dropped"]["no usable swing file"] == row.numbers["of"] - 3
+    assert "shoulder_turn_deg +5: NOT COMPARED" in text
+    assert set(next(iter(row.numbers["result"].values()))) == {"elbow_deg", "forearm_roll_deg"}
+    assert "registered reading NOT RUN" in text  # 3 swings, fewer than the 30 it needs
+
+
+def test_a_damaged_swing_file_exits_2(tmp_path):
+    swing = json.loads((validate.io.REPO / "data" / "samples" / "swing_sample.json").read_text())
+    swing["frames"][5]["joints"][13] = None
+    bad = tmp_path / "null_joint.json"
+    bad.write_text(json.dumps(swing))
+    assert validate.main(["--real", "--swing", str(bad), "--session", "--no-fusion"]) == 2
+
+
+def test_an_existing_json_path_exits_2_before_the_run(tmp_path, capsys):
+    out = tmp_path / "taken.json"
+    out.write_text("keep")
+    assert validate.main(["--synthetic", "--smoke", "--json", str(out)]) == 2
+    assert "summary" not in capsys.readouterr().out  # refused before any check ran
+    assert out.read_text() == "keep"
+
+
+def test_the_json_label_is_mock_for_synthetic(tmp_path):
+    out = tmp_path / "s.json"
+    assert validate.main(["--synthetic", "--smoke", "--json", str(out)]) == 0
+    payload = json.loads(out.read_text())
+    assert payload["label"] == "MOCK" and payload["exit"] == 0
+    assert {c["id"] for c in payload["checks"]} >= {"G1s", "A3"}

@@ -113,11 +113,39 @@ def _mv(R: np.ndarray, v: np.ndarray) -> np.ndarray:
     return np.einsum("...ij,...j->...i", R, v)
 
 
+# Refusals added after the review. They apply where a derivative is taken (complex input): there a peak more
+# than MAX_PEAK_WIDTHS widths from contact (cosh overflows, so the complex step would return NaN silently) or a
+# face normal pointing away from the front wall (the face aim's arctan would mirror it) raises SwingStateError.
+# A real-valued flight (a Monte Carlo draw, a difference step) behaves exactly as before and is only counted, so
+# no registered value can move. REACH records how close a run came; validate's A3 row prints it.
+MAX_PEAK_WIDTHS = 300.0
+REACH: dict[str, float] = {}
+
+
+def reach_reset() -> None:
+    REACH.update(peak_widths=0.0, normal_z=-np.inf, past_peak_limit=0, past_normal_limit=0)
+
+
+reach_reset()
+
+
 def rates_at_contact(X: np.ndarray, J: int) -> np.ndarray:
-    """(m, J) each hinge's rate at contact, deg/s: rate * sech^2(peak / width)."""
+    """(m, J) each hinge's rate at contact, deg/s: rate * sech^2(peak / width). SwingStateError when a peak is
+    more than MAX_PEAK_WIDTHS widths from contact, where cosh overflows (never a silent NaN)."""
     rate, peak, width = X[:, J:2 * J], X[:, 2 * J:3 * J], X[:, 3 * J:4 * J]
-    with np.errstate(over="ignore"):  # a peak many widths away: cosh overflows and the rate at contact is 0
-        return rate / np.cosh(peak / width) ** 2
+    ratio = peak / width
+    far = np.max(np.abs(ratio.real), axis=1) if ratio.size else np.zeros(len(X))
+    if np.iscomplexobj(X):
+        worst = float(np.max(far)) if far.size else 0.0
+        REACH["peak_widths"] = max(REACH["peak_widths"], worst)
+        if not worst <= MAX_PEAK_WIDTHS:
+            raise SwingStateError(f"a hinge's rate peak is {worst:.0f} widths from contact (the limit is "
+                                  f"{MAX_PEAK_WIDTHS:g}): its derivative can't be taken there, so this swing is "
+                                  "refused")
+    else:
+        REACH["past_peak_limit"] += int(np.sum(~(far <= MAX_PEAK_WIDTHS)))
+    with np.errstate(over="ignore"):  # a real flight only: cosh overflows and the rate at contact is 0, as before
+        return rate / np.cosh(ratio) ** 2
 
 
 def angle_at(x: np.ndarray, J: int, t_ms: np.ndarray) -> np.ndarray:
@@ -138,8 +166,9 @@ class Racket:
     axes: np.ndarray  # (m, J, 3)
 
 
-def racket(world: World, X: np.ndarray) -> Racket:
-    """Forward kinematics at contact for inputs X (m, n), real or complex."""
+def racket(world: World, X: np.ndarray, aim: bool = True) -> Racket:
+    """Forward kinematics at contact for inputs X (m, n), real or complex. aim=False skips the face angles (the
+    normal is the grip's or gimbal's own): for placing and turning a world, where the face is not used yet."""
     X = np.atleast_2d(X)
     m, J = len(X), world.J
     if X.shape[1] != world.n_inputs:
@@ -161,6 +190,17 @@ def racket(world: World, X: np.ndarray) -> Racket:
     else:
         n0 = _mv(R, np.asarray(world.normal, float))
     n0 = n0 / cx.size(n0)[:, None]
+    if not aim:
+        return Racket(head=head, v_head=v, normal=n0, origins=O, axes=A)
+    nz = n0[:, 2].real
+    if np.iscomplexobj(X):
+        worst = float(np.max(nz))
+        REACH["normal_z"] = max(REACH["normal_z"], worst)
+        if not worst < 0.0:  # the arctan below would mirror the normal (and has a pole at 0): refuse instead
+            raise SwingStateError("the face normal before the face angles points away from the front wall (its z is "
+                                  f"{worst:+.3f} >= 0): the face aim can't be taken from it, so this swing is refused")
+    else:
+        REACH["past_normal_limit"] += int(np.sum(~(nz < 0.0)))
     el = np.arcsin(n0[:, 1]) * cx.DEG
     az = np.arctan(n0[:, 0] / -n0[:, 2]) * cx.DEG
     n = cx.launch_direction(el + X[:, -2], az + world.side_sign * X[:, -1])
@@ -230,14 +270,14 @@ def calibrate(world: World, x: np.ndarray, elev_deg: float = 8.0, az_deg: float 
     (a world whose impact ignores the face), the grip is left as it is."""
     x = np.asarray(x, float)[None]
     flat = replace(world, base=tuple(map(tuple, np.eye(3))), anchor=(0.0, 0.0, 0.0))
-    rk = racket(flat, x)
+    rk = racket(flat, x, aim=False)
     v = rk.v_head[0]
     if not np.all(np.isfinite(v)) or np.hypot(v[0], v[2]) < 1e-6:
         raise SwingStateError(f"world {world.name}: the racket does not move across the floor at contact, so it "
                               "can't be aimed at the front wall")
     psi = float(np.arctan2(v[0], -v[2]))
     base = yaw(psi)
-    rk2 = racket(replace(flat, base=tuple(map(tuple, base))), x)
+    rk2 = racket(replace(flat, base=tuple(map(tuple, base))), x, aim=False)
     anchor = np.asarray(contact, float) - rk2.head[0]
     d = cx.launch_direction(np.array(elev_deg), np.array(az_deg))
     n = _square_normal(rk2.v_head[0], d, world.e, world.k, np.asarray(world.v_in, float))

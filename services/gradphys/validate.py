@@ -30,7 +30,7 @@ from typing import Any
 import numpy as np
 
 from gradphys import chain, io, real, sens, sim
-from gradphys.errors import GradPhysError, InputFileError, SwingStateError
+from gradphys.errors import GradPhysError, InputFileError, SwingStateError, WriteRefused
 from mechanics.labels import fit_width
 
 PASS, FAIL, REPORT, NOT_RUN, SMOKE = "PASS", "FAIL", "REPORT", "NOT RUN", "SMOKE"
@@ -99,7 +99,7 @@ def _cov(sd: np.ndarray) -> np.ndarray:
 def check_g1(seed_set: int, n: int, smoke: bool) -> list[Check]:
     world, x0 = sim.main_world()
     X = sim.population(world, x0, n, seed(seed_set, 1))
-    errs, entry, fd_self, shrunk, straddled, pairs = [], [], [], 0, 0, 0
+    errs, entry, entry10, fd_self, shrunk, straddled, pairs = [], [], [], [], 0, 0, 0
     for x in X:
         _, J = sens.jacobian(world, x)
         Jf, info = sens.jacobian_fd(world, x)
@@ -111,6 +111,8 @@ def check_g1(seed_set: int, n: int, smoke: bool) -> list[Check]:
         den = np.where(big, np.abs(Jf), 1.0)
         entry.append(float(np.nanmax(np.where(big, np.abs(J - Jf) / den, 0.0))))
         fd_self.append(float(np.nanmax(np.where(big, np.abs(Jf10 - Jf) / den, 0.0))))
+        den10 = np.where(big, np.abs(Jf10), 1.0)
+        entry10.append(float(np.nanmax(np.where(big, np.abs(J - Jf10) / den10, 0.0))))
         shrunk += int(info["shrunk"])
         straddled += len(info["straddled"])
         pairs += len(x)
@@ -129,7 +131,13 @@ def check_g1(seed_set: int, n: int, smoke: bool) -> list[Check]:
                 "relative difference): how noisy the check itself is", f"{max(fd_self):.1e}", "",
                 SMOKE if smoke else REPORT, numbers={"worst_fd_vs_fd": max(fd_self)},
                 note="added after the results were seen, to explain G1e")
-    return [g1, g1e, g1n]
+    g1s = Check("G1s", "entry by entry, the same entries as G1e (worst relative error), with the central difference at "
+                f"the registered step ({sens.FD_REL:g} of each input, as G1e) and at a step of {10 * sens.FD_REL:g}",
+                f"{max(entry):.1e} at {sens.FD_REL:g}; {max(entry10):.1e} at {10 * sens.FD_REL:g}", "",
+                SMOKE if smoke else REPORT, numbers={"at_registered_step": max(entry), "at_1e-5": max(entry10)},
+                note="added after the review: the entry-level gap is the central difference's error, not the "
+                "complex step's")
+    return [g1, g1e, g1n, g1s]
 
 
 # ---- G2: the delta method against Monte Carlo ----------------------------------------------------------------------
@@ -227,7 +235,8 @@ def check_g3(seed_set: int, n: int, smoke: bool) -> list[Check]:
     for x in Xp:
         _, J = sens.jacobian(pw, x)
         ratios.append(J[0, pw.index("angle.shoulder_raise")] / J[0, pw.index("angle.elbow")])
-    by = "favoured by construction: every other input reaches the wall height only by second-order paths"
+    by = ("favoured by construction: every other input reaches the wall height only by second-order paths; "
+          "MARGINAL from 95% to 97.5%, since a strict 10% band would cover every pass")
 
     def counts(c: dict[str, int]) -> str:
         return ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: -kv[1]))
@@ -252,32 +261,65 @@ def check_g3(seed_set: int, n: int, smoke: bool) -> list[Check]:
 
 # ---- G4: units -----------------------------------------------------------------------------------------------------
 
+G4_STEP_DEG, G4_STEP_RAD = 1e-4, 1e-5  # the independent central difference's steps (added after the review)
+
+
+def wall_height_by_repo(world: chain.World, x: np.ndarray):
+    """face.open (deg) -> wall height (m) through the repo's own impact rule and flight (racket.ball.strike and
+    launch_of, physics.ball.launch_direction, coach.rules_fix.fly_to_front_wall). The package's forward
+    kinematics only give the racket at contact (string centre, its velocity, the grip's normal). Nothing here
+    uses the complex-step copies."""
+    from coach.rules_fix import fly_to_front_wall
+    from physics.ball import launch_direction
+    from racket.ball import Impact, launch_of, strike
+
+    rk = chain.racket(world, np.asarray(x, float)[None], aim=False)
+    head, vh, n0 = rk.head[0].real, rk.v_head[0].real, rk.normal[0].real
+    el0, az0 = np.degrees(np.arcsin(n0[1])), np.degrees(np.arctan2(n0[0], -n0[2]))
+    v_in = np.asarray(world.v_in, float)
+
+    def height(face_open_deg: float) -> float:
+        n = launch_direction(el0 + face_open_deg, az0 + world.side_sign * float(x[-1]))
+        lo = launch_of(strike(v_in, vh, n, Impact(e=world.e, k=world.k)))
+        return float(fly_to_front_wall(head, float(lo[0]), float(lo[1]), float(lo[2]))[1])
+
+    return height
+
+
 def worked_example() -> dict[str, float]:
-    """The nominal main-world swing's wall height per radian of face.open (a separate path that takes the face
-    angle in radians) and per degree (the package's own path, in cm)."""
+    """The nominal main-world swing's wall height per degree and per radian of face.open, by central differences
+    through the repo's own functions (changed after the review, so that G4 is independent of the complex-step
+    code), and the package's complex-step value per degree."""
     world, x = sim.main_world()
     k = world.index("face.open")
     _, J = sens.jacobian(world, x)
-    cm_per_deg = float(sens.in_units(J)[0, k])
-    xc = x.astype(complex)
-    rad = np.radians(x[k])
-    xc[k] = np.degrees(1.0) * (rad + 1j * sens.H_CS)  # the same swing, its face angle given in radians
-    m_per_rad = float(chain.outputs(world, xc[None])[0, 0].imag / sens.H_CS)
-    return {"m_per_rad": m_per_rad, "cm_per_deg": cm_per_deg,
-            "round_trip": m_per_rad * 100.0 * np.pi / 180.0}
+    cs_cm_per_deg = float(sens.in_units(J)[0, k])
+    f = wall_height_by_repo(world, x)
+    a = float(x[k])
+    fd_cm_per_deg = 100.0 * (f(a + G4_STEP_DEG) - f(a - G4_STEP_DEG)) / (2.0 * G4_STEP_DEG)
+    r = np.radians(a)
+    fd_m_per_rad = (f(np.degrees(r + G4_STEP_RAD)) - f(np.degrees(r - G4_STEP_RAD))) / (2.0 * G4_STEP_RAD)
+    return {"m_per_rad": fd_m_per_rad, "cm_per_deg": fd_cm_per_deg, "cs_cm_per_deg": cs_cm_per_deg,
+            "round_trip": fd_m_per_rad * 100.0 * np.pi / 180.0}
 
 
 def check_g4(smoke: bool) -> list[Check]:
     w = worked_example()
-    trip = abs(w["round_trip"] - w["cm_per_deg"]) / abs(w["cm_per_deg"])
-    typed = max(abs(w["m_per_rad"] - WORKED["m_per_rad"]) / abs(WORKED["m_per_rad"]),
-                abs(w["cm_per_deg"] - WORKED["cm_per_deg"]) / abs(WORKED["cm_per_deg"]))
-    worst = max(trip, typed)
-    return [Check("G4", "units round trip on the nominal swing: wall height per radian of face.open x 100 x pi / 180 "
-                  "against cm per degree, and both against the worked example typed into the doc",
-                  f"{w['m_per_rad']:.10f} m per rad = {w['round_trip']:.10f} cm per deg; the code's cm per deg "
-                  f"{w['cm_per_deg']:.10f}; worst relative difference {worst:.1e}", f"<= {G4_BAR:g}",
-                  _verdict(worst <= G4_BAR, smoke), numbers={**w, "round_trip_err": trip, "typed_err": typed})]
+    rel = lambda a, b: abs(a - b) / abs(b)  # noqa: E731
+    parts = {"repo_fd_against_complex_step": rel(w["cm_per_deg"], w["cs_cm_per_deg"]),
+             "round_trip": rel(w["round_trip"], w["cm_per_deg"]),
+             "typed_m_per_rad": rel(w["m_per_rad"], WORKED["m_per_rad"]),
+             "typed_cm_per_deg": rel(w["cs_cm_per_deg"], WORKED["cm_per_deg"])}
+    worst = max(parts.values())
+    return [Check("G4", "units on the nominal swing: wall height per degree and per radian of face.open by central "
+                  f"differences through the repo's strike and flight (steps {G4_STEP_DEG:g} deg, {G4_STEP_RAD:g} rad), "
+                  "against the package's complex step and the worked example typed into the doc",
+                  f"repo {w['cm_per_deg']:.10f} cm per deg, {w['m_per_rad']:.10f} m per rad (x 100 x pi / 180 = "
+                  f"{w['round_trip']:.10f} cm per deg); complex step {w['cs_cm_per_deg']:.10f} cm per deg; typed "
+                  f"{WORKED['m_per_rad']:.10f} m per rad, {WORKED['cm_per_deg']:.10f} cm per deg; worst relative "
+                  f"difference {worst:.1e}", f"<= {G4_BAR:g}", _verdict(worst <= G4_BAR, smoke),
+                  numbers={**w, **parts}, marginal=0.9 * G4_BAR < worst <= G4_BAR,
+                  note="computed independently since the review; before it, both sides used the complex step")]
 
 
 # ---- G5 and G6 -----------------------------------------------------------------------------------------------------
@@ -316,8 +358,13 @@ def check_g6(seed_set: int, n: int, smoke: bool) -> list[Check]:
 
 # ---- reports with no bar -------------------------------------------------------------------------------------------
 
-def sens_lines(world: chain.World, out: np.ndarray, J: np.ndarray, sd_d: np.ndarray, side_sign: float = 1.0
-               ) -> list[str]:
+def sens_lines(world: chain.World, out: np.ndarray, J: np.ndarray, sd_d: np.ndarray, side_sign: float = 1.0,
+               assumed: frozenset[str] = frozenset(), real_swing: bool = False, sd_note: str = "") -> list[str]:
+    """The printed sensitivities. On a real swing (added after the review) every input that rests wholly on
+    ASSUMED state is tagged, the peak-time line says the ASSUMED bell width sets it, and sd_note follows the sd."""
+    def tag(k: str) -> str:
+        return f"{k} (ASSUMED state)" if k in assumed else k
+
     U = sens.in_units(J)
     top_h = sens.ranked(world, J, 0)[:3]
     top_s = sens.ranked(world, J, 1)[:3]
@@ -325,13 +372,15 @@ def sens_lines(world: chain.World, out: np.ndarray, J: np.ndarray, sd_d: np.ndar
     top_v = sens.ranked(world, J, 2)[:2]
     return [
         f"wall point {100 * out[0]:.1f} cm high, ball {out[2]:.2f} m/s; delta-method sd: height "
-        f"{100 * sd_d[0]:.1f} cm, side {100 * sd_d[1]:.1f} cm, speed {sd_d[2]:.2f} m/s",
-        "wall height, cm per deg: " + ", ".join(f"{k} {v:+.2f}" for k, v in top_h),
+        f"{100 * sd_d[0]:.1f} cm, side {100 * sd_d[1]:.1f} cm, speed {sd_d[2]:.2f} m/s" + sd_note,
+        "wall height, cm per deg: " + ", ".join(f"{tag(k)} {v:+.2f}" for k, v in top_h),
         "wall side (+ = towards the right wall), cm per deg: "
-        + ", ".join(f"{k} {side_sign * v:+.2f}" for k, v in top_s),
-        "wall height, cm per ms of peak time: " + ", ".join(f"{k} {v:+.3f}" for k, v in top_t),
-        "ball speed, m/s per deg: " + ", ".join(f"{k} {v:+.3f}" for k, v in top_v),
-        f"face.open: {U[0, world.index('face.open')]:+.2f} cm per deg of wall height",
+        + ", ".join(f"{tag(k)} {side_sign * v:+.2f}" for k, v in top_s),
+        "wall height, cm per ms of peak time" + (" (set by the ASSUMED bell width, not a finding about the swing; "
+                                                 "added after the review)" if real_swing else "") + ": "
+        + ", ".join(f"{k} {v:+.3f}" for k, v in top_t),
+        "ball speed, m/s per deg: " + ", ".join(f"{tag(k)} {v:+.3f}" for k, v in top_v),
+        f"{tag('face.open')}: {U[0, world.index('face.open')]:+.2f} cm per deg of wall height",
     ]
 
 
@@ -389,15 +438,16 @@ def fit_learned(F: np.ndarray, Y: np.ndarray):
     return predict
 
 
-def compare_swings(items: list[tuple[chain.World, np.ndarray, np.ndarray]], features: tuple[str, ...], predict
-                   ) -> tuple[dict[str, Any], int]:
+def compare_swings(items: list[tuple[chain.World, np.ndarray, np.ndarray]], features: tuple[str, ...], predict,
+                   columns: tuple[str, ...] = tuple(real.FIX_SIZE)) -> tuple[dict[str, Any], int]:
     """(agreement per fix column, swings compared) over (world, x, that hit's features) items."""
-    per_fix: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {c: [] for c in real.FIX_SIZE}
+    per_fix: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {c: [] for c in columns}
     compared = 0
     for world, x, f in items:
         _, J = sens.jacobian(world, x)
         any_pair = False
-        for column, size in real.FIX_SIZE.items():
+        for column in columns:
+            size = real.FIX_SIZE[column]
             learned = real.learned_fix_change(predict, f, features, column, size)
             if learned is None:
                 continue
@@ -407,7 +457,19 @@ def compare_swings(items: list[tuple[chain.World, np.ndarray, np.ndarray]], feat
     return {c: real.agreement(p) for c, p in per_fix.items() if p}, compared
 
 
-def agreement_lines(result: dict[str, Any]) -> list[str]:
+# Since the review (and before any court data): the hit table's shoulder_turn_deg is not compared on a real session.
+NOT_COMPARED = {"shoulder_turn_deg": (
+    "NOT COMPARED: the hit table's shoulder_turn_deg is the shoulder line's coil from the top of the backswing to "
+    "contact (physics/metrics.py), not the trunk-on-pelvis angle at contact this package moves; the ASSUMED mapping "
+    "takes its sense from the trunk rate, so it flips on a backhand, and it runs opposite to coach/rules_fix.py's "
+    "AIM_MODELS (changed after the review, before any court data)")}
+BY_CONSTRUCTION = {"shoulder_turn_deg": (
+    "held by construction: the MOCK session defines shoulder_turn_deg exactly as physics maps it, and it is NOT "
+    "COMPARED on a real session (added after the review)")}
+
+
+def agreement_lines(result: dict[str, Any], notes: dict[str, str] | None = None) -> list[str]:
+    notes = notes or {}
     lines = []
     for column, res in result.items():
         bits = []
@@ -415,7 +477,8 @@ def agreement_lines(result: dict[str, Any]) -> list[str]:
             r = res[o]
             ratio = "-" if r["median_ratio"] is None else f"{r['median_ratio']:+.2f}"
             bits.append(f"{name}: signs agree {r['sign_agree']} of {r['of']}, ratio physics / learned median {ratio}")
-        lines.append(f"{column} +{real.FIX_SIZE[column]:g}: " + "; ".join(bits))
+        lines.append(f"{column} +{real.FIX_SIZE[column]:g}: " + "; ".join(bits)
+                     + (f" ({notes[column]})" if column in notes else ""))
     return lines
 
 
@@ -427,13 +490,14 @@ def check_a2(seed_set: int, n: int, smoke: bool) -> list[Check]:
     return [Check("A2", "agreement check on a made-up session flown by the main world: physics' change against the "
                   "repo's GP fitted on the same hits (MOCK; neither is called right)",
                   f"{compared} of {len(s['X'])} swings compared", "", SMOKE if smoke else REPORT,
-                  lines=tuple(agreement_lines(result) + [court_reading({"mock": result})
+                  lines=tuple(agreement_lines(result, BY_CONSTRUCTION) + [court_reading({"mock": result})
                                                          + " (MOCK; this line was added after the first full run)"]),
                   numbers={"compared": compared, "result": result})]
 
 
 def synthetic(seed_set: int, smoke: bool) -> list[Check]:
     n = SMOKE_SIZES if smoke else SIZES
+    chain.reach_reset()
     checks: list[Check] = []
     checks += check_g1(seed_set, n["g1"], smoke)
     checks += check_g2(seed_set, n["g2"], n["g2_draws"], n["g2_wide"], smoke)
@@ -443,6 +507,14 @@ def synthetic(seed_set: int, smoke: bool) -> list[Check]:
     checks += check_g6(seed_set, n["g6"], smoke)
     checks += check_a1(seed_set, smoke)
     checks += check_a2(seed_set, n["a2"], smoke)
+    r = dict(chain.REACH)
+    checks.append(Check("A3", "how close this run's derivatives came to the two refusals, and how many real-valued "
+                        "flights (Monte Carlo draws, difference steps) passed either limit, where nothing changed",
+                        f"largest |peak / width| {r['peak_widths']:.1f} (refused above {chain.MAX_PEAK_WIDTHS:g}); "
+                        f"largest face-normal z before the face angles {r['normal_z']:+.3f} (refused at 0 or above); "
+                        f"real-valued flights past the peak limit {r['past_peak_limit']}, past the face limit "
+                        f"{r['past_normal_limit']}", "", SMOKE if smoke else REPORT, numbers=r,
+                        note="added after the review, with the refusals"))
     return checks
 
 
@@ -463,11 +535,15 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
     st = real.swing_state(swing, fusion_sd=fsd)
     s = sens.swing_sens(st.world, st.x, _cov(st.sd))
     side_sign = -1.0 if st.hand == "L" else 1.0
-    lines = sens_lines(st.world, s.outputs, s.J, s.sd_delta, side_sign)
+    wide = (" FAR TAIL: this sd and ranking may be dominated by the ASSUMED bell width, R6 compares (added after the "
+            "review)") if st.tails else ""
+    lines = sens_lines(st.world, s.outputs, s.J, s.sd_delta, side_sign, assumed=frozenset(st.assumed),
+                       real_swing=True, sd_note=(";" + wide) if wide else "")
     spread = sens.rank_spread(st.world, st.x, _cov(st.sd), SPREAD_DRAWS, seed(0, 300))
-    lines.append(spread_line(spread))
+    lines.append(spread_line(spread) + ((";" + wide) if wide else ""))
     lines += [f"input sd: {why}; " + ", ".join(f"{k} {st.sd[st.world.index(k)]:.2f} deg ({v})"
-                                               for k, v in st.sd_source.items() if k in ("angle.elbow", "angle.trunk")),
+                                               for k, v in st.sd_source.items() if k in ("angle.elbow", "angle.trunk"))
+              + "; every input sd is treated as independent of the others",
               f"ASSUMED sd elsewhere: {sim.ASSUMED_SD['angle']:g} deg on a seen hinge, "
               f"{sim.ASSUMED_SD['hidden_angle']:g} deg on a hidden one, "
               f"{100 * sim.ASSUMED_SD['rate_share']:.0f}% of each rate and width, "
@@ -478,6 +554,7 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
     if st.tails:
         lines.append("contact on the far tail of the rate bell (bell height / rate at contact, added after the first "
                      "full run): " + ", ".join(f"{k} {v:.3g}" for k, v in st.tails))
+    lines += [f"ASSUMED: {n}" for n in st.notes]  # printed since the review
     label = MOCK if st.mock else PREDICTED
     return (Check("R1", f"{path}: top sensitivities", "see below", "", REPORT, label=label, lines=tuple(lines),
                   numbers={"outputs": s.outputs, "sd_delta": s.sd_delta, "hand": st.hand,
@@ -485,8 +562,10 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
                                [[1.0], [side_sign], [1.0]])).T.tolist())),
                            "units": "cm (wall height, wall side as court x) or m/s (ball speed) per each input's unit",
                            "sd": dict(zip(st.world.names(), st.sd.tolist())), "sd_source": st.sd_source,
-                           "ranking_spread": spread, "bell_tails": dict(st.tails)}),
-            {"state": st, "J": s.J})
+                           "ranking_spread": spread, "bell_tails": dict(st.tails), "notes": list(st.notes),
+                           "assumed_state_inputs": sorted(st.assumed), "width_dominated": bool(st.tails),
+                           "peak_time_rows": "set by the ASSUMED bell width, not a finding about the swing"}),
+            {"state": st, "J": s.J, "spread": spread})
 
 
 def fusion_for(swing: dict[str, Any], inp: Any, use: bool) -> tuple[dict[str, float] | None, str]:
@@ -541,8 +620,36 @@ def real_checks(paths: list[str], sessions: list[str], use_fusion: bool = True) 
     checks.append(Check("R5", f"delta-method sd against Monte Carlo ({SIZES['g2_draws']} draws) on each real swing, "
                         f"flagged when they differ by more than {100 * sens.DISAGREE:.0f}%",
                         f"{flagged} of {ran} swings flagged", "", REPORT, label=PREDICTED, lines=tuple(mc_lines)))
+    checks.append(tail_check(states, ran))
     checks.append(agreement_check(sessions))
     return checks
+
+
+def tail_check(states: list[dict[str, Any]], ran: int) -> Check:
+    """R6 (added after the review): on each swing whose contact sits on a far bell tail, the delta-method height
+    sd and the ranking with the peak and width sds (both ASSUMED) set to zero, against the full input sd."""
+    lines, numbers = [], {}
+    for e in states:
+        st = e["state"]
+        if not st.tails:
+            continue
+        J9 = st.world.J
+        sd0 = st.sd.copy()
+        sd0[2 * J9:4 * J9] = 0.0
+        full = sens.delta_sd(e["J"], _cov(st.sd))[0]
+        none = sens.delta_sd(e["J"], _cov(sd0))[0]
+        sp0 = sens.rank_spread(st.world, st.x, _cov(sd0), SPREAD_DRAWS, seed(0, 300))
+        top = max(e["spread"]["first_share"].items(), key=lambda kv: kv[1])[0]
+        lines.append(f"{e['path']}: height sd {100 * full:.1f} cm, {100 * none:.1f} cm with no peak or width sd; "
+                     f"{top} first in {100 * e['spread']['first_share'][top]:.0f}% of redraws, "
+                     f"{100 * sp0['first_share'][top]:.0f}% with none")
+        numbers[e["path"]] = {"height_sd_m": full, "height_sd_no_bell_sd_m": none,
+                              "first_share": e["spread"]["first_share"][top],
+                              "first_share_no_bell_sd": sp0["first_share"][top], "input": top}
+    return Check("R6", "swings whose contact sits on a far rate-bell tail: the delta-method height sd and the "
+                 "ranking with the ASSUMED peak and width sds set to zero, against the full input sd",
+                 f"{len(lines)} of {ran} swings on a far tail", "", REPORT, label=PREDICTED, lines=tuple(lines),
+                 numbers=numbers, note="added after the review: on these swings the sd and ranking are width-dominated")
 
 
 def agreement_check(sessions: list[str]) -> Check:
@@ -552,6 +659,8 @@ def agreement_check(sessions: list[str]) -> Check:
 
     items, total, learned_from = [], 0, []
     predicts: dict[str, Any] = {}
+    dropped = {"no finite features": 0, "no usable swing file": 0, "swing could not be made a state": 0}
+    assumed_launch = 0
     for name in sessions:
         table, rows = io.load_session(name)
         total += len(rows)
@@ -574,36 +683,58 @@ def agreement_check(sessions: list[str]) -> Check:
             continue
         predicts[name] = (predict, feats)
         for r in rows:
+            f = np.array([_number(r.get(c)) for c in feats])
+            if not np.all(np.isfinite(f)):
+                dropped["no finite features"] += 1
+                continue
             swing = io.hit_swing(name, str(r.get("hit_id")))
             if swing is None:
+                dropped["no usable swing file"] += 1
                 continue
-            launch = (float(r["launch_elev_deg"]), float(r["launch_dir_deg"])) \
-                if r.get("launch_elev_deg") is not None and r.get("launch_dir_deg") is not None else None
+            el, az = _number(r.get("launch_elev_deg")), _number(r.get("launch_dir_deg"))
+            launch = (el, az) if np.isfinite(el) and np.isfinite(az) else None
+            assumed_launch += int(launch is None)
             try:
                 st = real.swing_state(swing, launch=launch, contact=tuple(contact_point(table, r)))
             except SwingStateError:
+                dropped["swing could not be made a state"] += 1
                 continue
-            items.append((st.world, st.x, np.array([float(r[c]) for c in feats]), name))
+            items.append((st.world, st.x, f, name))
+    drop = ", ".join(f"{k} {v}" for k, v in dropped.items())
+    drop_line = (f"hits dropped: {sum(dropped.values())} ({drop}); measured launch missing or not finite, so the "
+                 f"ASSUMED drive used: {assumed_launch}")
     if not items:
         why = "no data session is built yet" if not sessions else "no hit had both a swing file and a learned model"
         return Check("R4", "agreement with the learned model's fix effects (sign and ratio; neither is called right)",
                      f"0 of {total} swings compared: {why}", "", NOT_RUN, label="",
-                     lines=tuple(learned_from), numbers={"compared": 0, "of": total})
+                     lines=tuple(learned_from + ([drop_line] if total else [])),
+                     numbers={"compared": 0, "of": total, "dropped": dropped})
     result: dict[str, Any] = {}
     compared = 0
     for name, (predict, feats) in predicts.items():
         mine = [(w, x, f) for w, x, f, s in items if s == name]
-        res, n = compare_swings(mine, feats, predict)
+        res, n = compare_swings(mine, feats, predict, tuple(c for c in real.FIX_SIZE if c not in NOT_COMPARED))
         result[name] = res
         compared += n
-    lines = list(learned_from)
+    lines = list(learned_from) + [drop_line]
     for name, res in result.items():
         lines += [f"{name}: {line}" for line in agreement_lines(res)]
+        lines += [f"{name}: {c} +{real.FIX_SIZE[c]:g}: {why}" for c, why in NOT_COMPARED.items()]
     lines.append(court_reading(result))
     status = REPORT if compared else NOT_RUN
     return Check("R4", "agreement with the learned model's fix effects (sign and ratio; neither is called right)",
-                 f"{compared} of {total} swings compared", "", status, label=PREDICTED if compared else "",
-                 lines=tuple(lines), numbers={"compared": compared, "of": total, "result": result})
+                 f"{compared} of {total} swings compared; {sum(dropped.values())} dropped", "", status,
+                 label=PREDICTED if compared else "", lines=tuple(lines),
+                 numbers={"compared": compared, "of": total, "result": result, "dropped": dropped,
+                          "assumed_launch": assumed_launch, "not_compared": list(NOT_COMPARED)})
+
+
+def _number(v: Any) -> float:
+    """A hit-table cell as a float, NaN when it is missing or not a number."""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float("nan")
 
 
 COURT_COLUMN, COURT_OUTCOME, COURT_SHARE, COURT_MIN = "forearm_roll_deg", "wall_y_m", 0.70, 30
@@ -660,6 +791,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     start = time.perf_counter()
     name = "synthetic" if args.synthetic else "real"
+    out_path = None
+    if args.json is not None:  # checked before the run (since the review), so a refusal never follows a long run
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        out_path = Path(args.json) if args.json else io.default_json(
+            f"{name}-set{args.seed_set}" if args.synthetic else name, stamp)
+        try:
+            full = io.check_path(out_path)
+            if full.exists() or Path(out_path).is_symlink():
+                raise WriteRefused(f"{full} already exists: this package never replaces a file, give a new path")
+        except GradPhysError as exc:
+            print(f"gradphys.validate: {exc}", file=sys.stderr)
+            return 2
     try:
         if args.synthetic:
             head = (f"gradphys validate --synthetic, seed set {args.seed_set}" + (", SMOKE (fewer draws, no verdict)"
@@ -681,19 +824,21 @@ def main(argv: list[str] | None = None) -> int:
     for c in checks:
         lines += c.line()
     code = exit_code(checks, name)
-    lines += ["", f"summary: {summary(checks, seconds)}; exit {code}"]
-    print("\n".join(lines))
-    if args.json is not None:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        path = args.json or io.default_json(f"{name}-set{args.seed_set}" if args.synthetic else name, stamp)
+    written, refused = None, None
+    if out_path is not None:  # written before the summary line, so the line always names the true exit code
         payload = {"report_only": True, "mode": name, "seed_set": args.seed_set if args.synthetic else None,
                    "smoke": bool(args.smoke), "label": MOCK if args.synthetic else PREDICTED,
                    "checks": [c.as_json() for c in checks], "summary": summary(checks, seconds), "exit": code}
         try:
-            print(f"report written to {io.write_json(path, payload)}")
+            written = io.write_json(out_path, payload)
         except GradPhysError as exc:
-            print(f"gradphys.validate: {exc}", file=sys.stderr)
-            return 2
+            refused, code = exc, 2
+    lines += ["", f"summary: {summary(checks, seconds)}; exit {code}"]
+    print("\n".join(lines))
+    if written is not None:
+        print(f"report written to {written}")
+    if refused is not None:
+        print(f"gradphys.validate: {refused}", file=sys.stderr)
     return code
 
 

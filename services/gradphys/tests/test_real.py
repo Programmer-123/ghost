@@ -103,3 +103,12 @@ def test_learned_change_is_none_for_a_column_the_model_does_not_read():
     assert real.learned_fix_change(predict, np.array([1.0]), ("elbow_deg",), "forearm_roll_deg", 5.0) is None
     got = real.learned_fix_change(predict, np.array([1.0]), ("elbow_deg",), "elbow_deg", 5.0)
     assert np.allclose(got, [10.0, -5.0])
+
+
+def test_the_assumed_state_inputs_are_the_unmeasured_ones():
+    st = real.swing_state(io.read_swing(SAMPLE))
+    a = set(st.assumed)
+    assert {"angle.wrist_cock", "angle.wrist_bend", "angle.forearm_roll", "face.open", "face.side"} <= a
+    assert {f"width.{j.name}" for j in st.world.joints} <= a
+    assert not a & {f"angle.{n}" for n in real.OBSERVED}
+    assert any("ASSUMED" in n for n in st.notes)

@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from gradphys import chain, cx, sim
+from gradphys import chain, cx, sens, sim
 from gradphys.errors import SwingStateError
 
 
@@ -86,3 +86,22 @@ def test_a_gimbal_face_ignores_the_arm():
     assert np.allclose(chain.racket(fw, x[None]).normal, chain.racket(fw, y[None]).normal, atol=1e-14)
     hand = replace(fw, face="hand")
     assert not np.allclose(chain.racket(hand, x[None]).normal, chain.racket(hand, y[None]).normal, atol=1e-6)
+
+
+def test_a_peak_too_far_from_contact_is_refused_not_nan():
+    world, x = sim.main_world()
+    far = x.copy()
+    far[2 * world.J] = 400.0 * far[3 * world.J]  # the pelvis peak 400 widths away: cosh would overflow
+    with pytest.raises(SwingStateError):
+        sens.jacobian(world, far)  # a derivative there is refused, never NaN
+    chain.reach_reset()
+    assert np.all(np.isfinite(chain.outputs(world, far[None])))  # a real flight is as before, and counted
+    assert chain.REACH["past_peak_limit"] == 1
+    assert np.all(np.isfinite(sens.jacobian(world, x)[1]))
+
+
+def test_a_face_normal_pointing_away_from_the_wall_is_refused():
+    world, x = sim.face_world()
+    back = replace(world, gimbal_normal=(0.0, 0.1, 0.995))
+    with pytest.raises(SwingStateError):
+        sens.jacobian(back, x)

@@ -6,7 +6,10 @@ Writes: one JSON report, only where write_json allows.
 
 Never read here: .env files, and anything under data/processed/trials (the blind trials' secret order). Sessions
 are listed by name from data/processed/sessions only, and a session whose name has the role "trial" is refused
-before anything is opened.
+before anything is opened. Since the review, every session folder and every file under it is resolved first
+(symlinks followed): the real folder must sit directly in the real sessions folder, have the role "data" itself
+and lie under no folder named trials (letter case ignored), and each file must resolve inside that real folder.
+Anything else is refused, or left out of the listing, before a byte is read.
 
 write_json refuses, after resolving every symlink (the final file's own included) and ignoring letter case
 (aryan's Mac disk ignores it): anything under data/raw or data/processed/trials, docs/showcase/results.json,
@@ -40,7 +43,7 @@ def read_swing(path: str | Path) -> dict[str, Any]:
     from mechanics.io import read_swing as _read
 
     p = Path(path)
-    if _inside(p.resolve(), REPO / "data" / "processed" / "trials"):
+    if _inside(p.resolve(), REPO / "data" / "processed" / "trials") or _under_trials(p.resolve()):
         raise InputFileError(f"{p} is under data/processed/trials, which this package never opens")
     try:
         return _read(p)
@@ -48,16 +51,65 @@ def read_swing(path: str | Path) -> dict[str, Any]:
         raise InputFileError(str(exc)) from exc
     except OSError as exc:
         raise InputFileError(f"can't read {p}: {exc}") from exc
+    except (TypeError, ValueError, KeyError, IndexError) as exc:  # a damaged file (a null joint, a short frame)
+        raise InputFileError(f"{p} is not a usable swing file ({type(exc).__name__}: {exc})") from exc
+
+
+def _under_trials(full: Path) -> bool:
+    """Does the resolved path lie under any folder named trials, in any letter case?"""
+    return any(part.casefold() == "trials" for part in full.parts[:-1])
+
+
+def _sessions_root(sessions_dir: Path | None) -> Path:
+    return SESSIONS if sessions_dir is None else Path(sessions_dir)
+
+
+def session_folder(name: str, sessions_dir: Path | None = None) -> Path:
+    """The resolved folder of one data session, or InputFileError. Nothing inside it is opened. The name must
+    have the role "data"; the folder, after every symlink is followed, must sit directly in the resolved sessions
+    folder, have the role "data" itself, and lie under no trials folder (letter case ignored)."""
+    from measure.session_name import role_of
+
+    if not name or role_of(str(name)) != "data":
+        raise InputFileError(f"{name!r} is not a data session's name (YYYY-MM-DD-data...): this report only reads "
+                             "the data days' sessions, never a trial")
+    root = _sessions_root(sessions_dir).resolve()
+    full = (root / str(name)).resolve()
+    if (_fold(full.parent) != _fold(root) or role_of(full.name) != "data" or _under_trials(full)
+            or _inside(full, REPO / "data" / "processed" / "trials")):
+        raise InputFileError(f"session {name!r} resolves to {full}, which is not a data session folder directly "
+                             f"in {root}: refused before anything is opened (a symlink to a trial is never read)")
+    return full
+
+
+def session_file(folder: Path, *parts: str) -> Path:
+    """A file under a resolved session folder (from session_folder), resolved; InputFileError unless it stays
+    inside that folder and under no trials folder. Nothing is opened."""
+    full = Path(folder, *parts).resolve()
+    if not _inside(full, folder) or _fold(full) == _fold(folder) or _under_trials(full):
+        raise InputFileError(f"{Path(folder, *parts)} resolves to {full}, outside its session folder: refused before "
+                             "anything is opened")
+    return full
 
 
 def session_names(sessions_dir: Path | None = None) -> list[str]:
     """Data sessions with a hit table: names only, nothing opened. A trial session is never listed."""
     from measure.session_name import role_of
 
-    root = SESSIONS if sessions_dir is None else Path(sessions_dir)
+    root = _sessions_root(sessions_dir)
     if not root.is_dir():
         return []
-    return sorted(p.name for p in root.iterdir() if role_of(p.name) == "data" and (p / "hits.parquet").is_file())
+    names = []
+    for p in root.iterdir():
+        if role_of(p.name) != "data":
+            continue
+        try:
+            folder = session_folder(p.name, root)
+            if session_file(folder, "hits.parquet").is_file():
+                names.append(p.name)
+        except InputFileError:
+            continue  # a link out of the sessions folder, or to a trial: never listed
+    return sorted(names)
 
 
 def check_session_names(names: list[str]) -> None:
@@ -73,14 +125,13 @@ def check_session_names(names: list[str]) -> None:
 def load_session(name: str, sessions_dir: Path | None = None):
     """(hit table, usable rows) of one data session. Refuses a trial session by its name, before opening it."""
     from coach.hits import HitTableError, load_table
-    from measure.session_name import role_of
     from model.data import ModelDataError, dataset
 
-    if not name or role_of(str(name)) != "data":
-        raise InputFileError(f"{name!r} is not a data session's name (YYYY-MM-DD-data...): this report only reads "
-                             "the data days' sessions, never a trial")
+    folder = session_folder(name, sessions_dir)  # resolved and checked; refuses before anything is opened
+    session_file(folder, "hits.parquet")
     try:
-        table = load_table(str(name), sessions_dir=sessions_dir)
+        # load_table opens <sessions>/<folder name>/hits.parquet: the folder and the file just checked
+        table = load_table(folder.name, sessions_dir=folder.parent)
     except (HitTableError, OSError, ValueError) as exc:
         raise InputFileError(f"can't read session {name}: {exc}. Build its hit table first (python -m measure.build)") \
             from exc
@@ -92,13 +143,20 @@ def load_session(name: str, sessions_dir: Path | None = None):
 
 
 def hit_swing(session: str, hit_id: str, sessions_dir: Path | None = None) -> dict[str, Any] | None:
-    """The swing file the measuring step wrote for one hit, or None when there is none or it can't be read."""
+    """The swing file the measuring step wrote for one hit, or None when there is none or it can't be read.
+    InputFileError when the session or the file links out of its data session folder (refused, nothing opened)."""
     from measure.hit_files import HitFileError, swing_path
 
+    folder = session_folder(session, sessions_dir)  # InputFileError for a link to a trial, before anything opens
     try:
-        path = swing_path(str(session), str(hit_id), SESSIONS if sessions_dir is None else Path(sessions_dir))
+        path = swing_path(folder.name, str(hit_id), folder.parent)
     except HitFileError:
         return None
+    try:
+        rel = path.relative_to(folder).parts
+    except ValueError:
+        return None
+    path = session_file(folder, *rel)  # a swing file that links out of its session is refused (InputFileError)
     if not path.is_file():
         return None
     try:
@@ -186,4 +244,5 @@ def default_json(mode: str, stamp: str) -> Path:
 
 __all__ = ["COMMITTED_SWINGS", "DEFAULT_OUT", "REPO", "REPORT_ONLY", "SESSIONS", "check_path", "check_session_names",
            "default_json",
-           "hit_swing", "load_session", "plain", "read_swing", "session_names", "stored_model", "write_json"]
+           "hit_swing", "load_session", "plain", "read_swing", "session_file", "session_folder", "session_names",
+           "stored_model", "write_json"]

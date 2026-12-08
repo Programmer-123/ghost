@@ -80,7 +80,7 @@ def _forward_signs(world: World, x: np.ndarray) -> np.ndarray:
     x = x.copy()
     J = world.J
     for _ in range(6):
-        rk = racket(world, x[None])
+        rk = racket(world, x[None], aim=False)
         w = x[J:2 * J] / np.cosh(x[2 * J:3 * J] / x[3 * J:4 * J]) ** 2
         parts = w[:, None] * np.cross(rk.axes[0], rk.head[0][None, :] - rk.origins[0])
         total = parts.sum(axis=0)
