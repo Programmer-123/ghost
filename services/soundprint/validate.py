@@ -406,7 +406,7 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
 # ---- the court check ------------------------------------------------------------------------------------------
 
 def _not_run(what: str, value: str, message: str, **details: Any) -> tuple[list[Check], int]:
-    rule = (f" Verdict rule, fixed before any court data: AUC >= {COURT_AUC_BAR:.2f} and p < {COURT_P_BAR} from "
+    rule = (f"\nVerdict rule, fixed before any court data: AUC >= {COURT_AUC_BAR:.2f} and p < {COURT_P_BAR} from "
             f"{COURT_SHUFFLES} shuffles within blocks, with at least {COURT_MIN_HITS} hits in {COURT_MIN_BLOCKS} "
             "blocks.")
     return [Check("C1", what, value, f">= {COURT_AUC_BAR:.2f}, p < {COURT_P_BAR}", "NOT RUN",
