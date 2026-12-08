@@ -125,6 +125,8 @@ class PairRun:
     p32_fin: np.ndarray  # float32 streaming at finder timing, found hits
     p64_fin: np.ndarray  # float64 batch at finder timing, found hits
     p64_jit: np.ndarray  # float64 batch at camera timing plus a random +-2.5 ms, found hits (added after results)
+    p64_shuf: np.ndarray  # float64 batch at camera timing plus the finder's errors shuffled (added after results)
+    err_ms: np.ndarray  # the finder's timing error for each found hit (added after results)
     counts_cam: np.ndarray  # float32 counts at camera timing, every test hit (for the int8 report)
     l1: list[tuple[float, float, int]]  # (p32 streaming at camera timing, p64 batch, features that differ)
     l1_windows: np.ndarray  # the float32 windows of L1
@@ -178,6 +180,11 @@ def _pair(train: StreamRun, test: StreamRun, plan: Plan, l1_quota: int) -> PairR
     jit = np.random.default_rng([s_te.seed, 31]).uniform(-JITTER_MS, JITTER_MS, len(found)) / 1000.0
     p64_jit = model.predict(np.stack([s_te.window(s_te.hits[h], s_te.hits[h].t_s + d).data
                                       for h, d in zip(found, jit)])) if found else np.zeros(0)
+    errs = dict(test.match.found)
+    err_ms = np.array([errs[h] for h in found], dtype=float)
+    shuf = np.random.default_rng([s_te.seed, 32]).permutation(err_ms) / 1000.0
+    p64_shuf = model.predict(np.stack([s_te.window(s_te.hits[h], s_te.hits[h].t_s + d).data
+                                       for h, d in zip(found, shuf)])) if found else np.zeros(0)
     hs_y = s_tr.target("hand_speed_mps")
     hs_model = WristModel.fit(X_tr, hs_y, s_tr.groups, target=plan.l3_report_target, num_features=plan.num_features)
     hs_doc = json.loads(json.dumps(modelfile.export(hs_model, label=LABEL)))
@@ -185,7 +192,7 @@ def _pair(train: StreamRun, test: StreamRun, plan: Plan, l1_quota: int) -> PairR
     hs = {"y": s_te.target("hand_speed_mps")[found], "cam": hs_model.predict(X_cam[found]) if found else np.zeros(0),
           "fin": stream.predict(hs_m32, np.stack(fin_wins)) if fin_wins else np.zeros(0)}
     return PairRun(doc=doc, m32=m32, y=y, p64_cam=p64_cam, found=found, p32_fin=p32_fin, p64_fin=p64_fin,
-                   p64_jit=p64_jit, counts_cam=counts_cam, l1=l1,
+                   p64_jit=p64_jit, p64_shuf=p64_shuf, err_ms=err_ms, counts_cam=counts_cam, l1=l1,
                    l1_windows=np.stack(l1_wins) if l1_wins else np.zeros((0, 6, 71)),
                    hs=hs)
 
@@ -284,11 +291,26 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     checks.append(Check("L3c", "  the same hits, finder timing but wristnet's float64 batch: R2",
                         f"{r2f64:+.3f} (drop {(r2c - r2f64) / r2c:+.1%})" if r2c > 0 else f"{r2f64:+.3f}", "",
                         "REPORT"))
+    tau = np.array([r.stream.hits[h].truth["tau_ms"] for r in runs for h, _ in r.match.found])
+    err = np.concatenate([r.match.errors_ms() for r in runs])
+    r_tau = float(np.corrcoef(err, tau)[0, 1]) if err.size > 2 else float("nan")
+    slope = float(np.polyfit(tau, err, 1)[0]) if err.size > 2 else float("nan")
+    checks.append(Check("L3e", "  added after results: finder error against planted roll timing: r; ms per ms",
+                        f"{r_tau:+.2f}; {slope:+.3f}", "", "REPORT"))
     jit = np.concatenate([p.p64_jit for p in pairs])
     r2j = _r2(y, jit)
     checks.append(Check("L3d", "  added after results: camera timing + random +-2.5 ms, float64 batch: R2",
                         f"{r2j:+.3f} (drop {(r2c - r2j) / r2c:+.1%})" if r2c > 0 else f"{r2j:+.3f}", "",
                         "REPORT"))
+    shf = np.concatenate([p.p64_shuf for p in pairs])
+    r2s = _r2(y, shf)
+    checks.append(Check("L3f", "  added after results: camera timing + the finder's own errors shuffled, float64: R2",
+                        f"{r2s:+.3f} (drop {(r2c - r2s) / r2c:+.1%})" if r2c > 0 else f"{r2s:+.3f}", "",
+                        "REPORT"))
+    ok = np.abs(np.concatenate([p.err_ms for p in pairs])) <= 10.0
+    r2c_ok, r2f_ok = _r2(y[ok], cam[ok]), _r2(y[ok], fin64[ok])
+    checks.append(Check("L3g", "  added after results: only hits the finder timed within 10 ms: R2 camera, finder",
+                        f"{r2c_ok:+.3f}, {r2f_ok:+.3f} ({int(ok.sum())} of {ok.size} hits)", "", "REPORT"))
     hy = np.concatenate([p.hs["y"] for p in pairs])
     hc = np.concatenate([p.hs["cam"] for p in pairs])
     hf = np.concatenate([p.hs["fin"] for p in pairs])
