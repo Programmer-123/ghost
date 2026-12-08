@@ -350,3 +350,262 @@ Also printed: the TUNE half (marked "tuned on") and all 705 swings (marked "a lo
 design saw them). If a bar fails, the row says so with its cause backed by a printed row. No bar is loosened and
 the split is not changed after SCORE is seen. The first fully clean test is new data: the player's own forehand
 session (`--court`), which is NOT run in this build.
+
+## v2.0 The result
+
+On the SCORE half, run once after every design choice was fixed on TUNE, all four pre-registered bars pass
+(PREDICTED on REFERENCE pro clips; section v2.3): v2's edit beats v1's edit and the unchanged base (V1), v2 beats
+the averaged ghost that v1 lost to (V2: 19.40 against 19.95 cm, p = 9.4e-18), no player's ghost is worse than
+their own mean swing by more than 5% (V3, MARGINAL), and the 80% band covers 78.0% (V4). On MOCK swings VS1 to
+VS3 pass on both seed sets; VS4 fails on seed set 0. The gains are real but small, the ghost is the player's
+typical swing rather than their last one, and the cleanest test, the player's own court sessions, has not been
+run (section v2.6).
+
+## v2.1 Why v1 lost, in one paragraph
+
+v1 learnt one player's way of moving from that player's swings alone: 15 or more swings, 768 numbers each. That
+is too few swings to learn which directions of change are real, so v1's rebuilt swing was noisier than simply
+averaging the player's swings that had similar contact features (the averaged ghost). v1 also forced the
+rebuilt swing to meet five contact features exactly, although those features are themselves noisy. v2 fixes
+both: it learns the directions of change from many players at once and lets each player depart from them only
+as far as their own swings justify, and it treats the features as noisy observations.
+
+## v2.2 How v2 works
+
+Every swing is v1's weight vector w (16 points x 3 axes x 16 orthonormal bumps = 768 numbers, contact-aligned,
+in torso units), so v2 reuses v1's features, error, averaged ghost, mean swing and base swing unchanged.
+Everything below is fitted inside the training folds only (`prior.py`, `condition.py`, `v2.py`).
+
+1. **Population basis** (`prior.pick_rank`, `prior.fit`). PCA of the training players' swings,
+   w = m + U c + r, with U the first L principal directions. L is chosen from 1 to 48 by the held-out
+   likelihood of probabilistic PCA (Tipping and Bishop), five inner folds that keep each clip whole. PPCA's
+   loadings are the principal directions, so this is also the population factor model. The s rows print the
+   chosen ranks and whether the cap of 48 was hit.
+2. **Between and within players**, in basis coordinates: c_ij = b + a_i + e_ij, a_i ~ N(0, T),
+   e_ij ~ N(0, W_i).
+   - W, the pooled within-player spread, comes from every training player's swings about their own mean, its
+     off-diagonal part shrunk towards zero (Schafer-Strimmer intensity).
+   - T and b are fitted by empirical Bayes with W fixed: for each direction l the players' means are
+     N(b_l, t_l + W_ll / n_i), and t_l maximises that marginal likelihood over a grid that includes 0 (full
+     pooling). T is diagonal: a full T from about 16 players has rank 15 at most.
+   - The held-out player's own mean joins this fit as one more player (`personal(join=True)`), so a player who
+     is unusual along a direction where the training players happen not to differ widens T there.
+3. **Partial pooling of the player's mean and directions** (`prior.personal`).
+   - Mean: mean_i = b + K_i (cbar_i - b), K_i = T (T + W_i / n_i)^-1. T is scaled up by s = max(1, d2 / L)
+     for a player whose mean lies further out than T expects (a heavy-tailed prior). T can reach 0, which pools
+     the mean fully.
+   - Directions: W_i = (nu W + S_i) / (nu + n_i - 1), an inverse-Wishart prior with mean W (S_i: the player's
+     scatter). nu is chosen by empirical Bayes from the closed-form marginal likelihood of every training
+     player's scatter, each scored against the other players' W, on 29 values from 0.25 to 4096 and infinity.
+     nu = infinity is zero personal departure (rank 0 personal structure); a small nu shares almost nothing.
+4. **Outside the basis.** The player's mean leftover is shrunk towards zero weight by weight, with between and
+   within variances estimated by moments (the held-out player joins this estimate too). The player may also
+   have up to 4 own directions there: a factor model of their leftovers whose noise has the population's shape
+   at the player's own level, spikes debiased (Baik-Silverstein), rank 0 to 4 by five-fold held-out
+   likelihood over their own swings. A player's swings are then w = origin + D x, D = [U, own directions].
+5. **Soft conditioning** (`condition.posterior`). The five contact features are noisy observations,
+   f_obs = f(w) + eps, eps ~ N(0, R), with f the hit table's own formulas (v1's `features.py`). R is
+   estimated in-fold: the mean square of each feature's change between a training swing's own curve and the
+   same swing drawn in its player's frame (frame from their other swings), on 150 training swings, floored at
+   v1's loose tolerance. The posterior mode is found by the iterated extended Kalman filter (Gauss-Newton on
+   the MAP objective) with a backtracking line search. It always returns an answer: if the features cannot be
+   measured at the prior mean, it returns the prior mean, marked unsettled. The hand's position at contact is
+   linear in w, so for it one step is the exact closed form (the `hand` column, a REPORT: a different input).
+6. **Edit.** The player's previous swing is moved towards this one by conditioning on this one's five features,
+   under the player's prior moved towards the previous swing by rho, the carry-over of a swing's departure into
+   the next swing (lag-one correlation, learnt in-fold).
+7. **Band.** The posterior covariance, plus the variance left outside the frame and each frame's own noise,
+   gives each joint a 3-D covariance at each frame; the band is its 80% ellipsoid (chi-square, 3 degrees of
+   freedom), times a scale calibrated by split conformal on the nested inner rebuilds.
+8. **Stacking.** The ghost is alpha x (v2 posterior) + (1 - alpha) x (averaged ghost), alpha on 0, 0.1, ..., 1
+   chosen by four-fold nested cross-validation over clips inside the training clips (6 swings of each inner
+   player with 8 or more). The s rows print alpha for every fold.
+9. **Writing a ghost** (`v2.ghost_frames`). The model's curve at the player's median torso, then every bone
+   set to the player's own length (v1's `body.project_bones`). The s rows print the largest bone error left.
+
+**What is learnt where.** A held-out player's swings and features never touch the population basis, T, W, nu,
+the leftover spreads, R, rho, alpha or the band scale: all of those are fitted on the other clips (both tracker
+slots of the held-out clip are left out). The player's own other swings (leave one out) set only their own
+posterior: their pooled mean, their directions, their own directions outside the basis, and their place in
+the between-player fit.
+
+## v2.3 The checks
+
+Run from `services/` (the times are wall-clock from this build's runs, five runs sharing four cores):
+
+    python -m ghostgen.validate2 --synthetic --seed-set 0   # MOCK, 330 s here
+    python -m ghostgen.validate2 --synthetic --seed-set 1   # MOCK, 330 s here
+    python -m ghostgen.validate2 --real --half score        # the verdicts, 301 s here
+    python -m ghostgen.validate2 --real --half tune         # "tuned on", 265 s here
+    python -m ghostgen.validate2 --real --half all          # "a look, not a test", 466 s here
+
+`--real` with no `--half` runs all three in one go. Row S2 prints every setting chosen by hand (ASSUMED), S3 the
+MOCK players, R5 the split's counts. Exit codes follow v1: 1 for any FAIL; 3 when a verdict row is NOT RUN or
+when nothing was compared, which is why `--half tune` and `--half all` (REPORT rows only) exit 3; 2 for a usage or
+file error. A PASS within 10% of its bar is printed MARGINAL.
+
+### SCORE half: the pre-registered test (PREDICTED on REFERENCE pro clips)
+
+Run once, at commit 6584336, after every design choice had been made on TUNE (see v2.4). Summary line:
+`9 lines: 4 PASS (1 MARGINAL: V3), 0 FAIL, 5 REPORT, 0 NOT RUN; 301 s; exit 0`.
+
+312 of 391 usable swings, 10 players:
+
+| Bar | What | Bar value | Value | Result |
+|---|---|---|---|---|
+| V1 | edit: v2 / v1's model edit / base, cm | p < 0.05 each | 19.70 / 27.94 / 28.23; p 1.3e-50, 1.4e-50 | **PASS** |
+| V2 | rebuild: v2 (blend) / averaged ghost, cm | p < 0.05 | 19.40 / 19.95; p 9.4e-18 | **PASS** |
+| V3 | v2 over mean swing: median; worst player | 1.00; 1.05 | 0.949; farag-coll-bo-2019-p2 0.988 | **PASS** (MARG.) |
+| V4 | held-out joint positions in the 80% band | 70% to 90% | 78.0% (by player 65% to 86%) | **PASS** |
+
+REPORT rows of the same run:
+
+| Row | What | Value |
+|---|---|---|
+| Vd | prior, post., blend, hand, av. ghost, mean, v1 (cm) | 20.32 / 19.67 / 19.40 / 18.73 / 19.95 / 20.43 / 21.07 |
+| Vd | p(posterior below averaged ghost); p(hand below averaged ghost) | 0.0028; 3.9e-15 |
+| Vs | prior rank (cap hit in 0 of 5 folds); nu; rho; blend weight | 30 to 37; 45.3; 0.008 to 0.019; 0.4 to 0.5 |
+| Vs | own directions at the cap of 4; posterior settled; bone error | 98% of swings; 71.8%; 2.2e-13 mm |
+| Vc | v2's baselines against v1's own, largest difference | 0 cm |
+
+V3 is MARGINAL because its median (0.949) is within 10% of 1.00. One player's band covers only 65% (V4's bar is on
+all swings together).
+
+### TUNE half ("tuned on": every design choice was made here)
+
+Summary line: `9 lines: 0 PASS, 0 FAIL, 9 REPORT, 0 NOT RUN; 265 s; exit 3`. 265 of 314 usable swings, 8 players.
+
+| Row | What | Value |
+|---|---|---|
+| T1 | edit: v2 / v1's model edit / base, cm; p against each | 19.48 / 26.85 / 27.22; 1.6e-42, 1.1e-42 |
+| T2 | rebuild: v2 (blend) / averaged ghost, cm; p | 19.14 / 19.65; 4.3e-18 |
+| T3 | v2 over the mean swing: median; worst player | 0.959; fh-drive-slowmo-a 0.977 (0 of 8 over 1.05) |
+| T4 | band coverage | 84.1% (by player 76% to 95%) |
+| Td | prior, post., blend, hand, av. ghost, mean, v1 (cm) | 20.02 / 19.48 / 19.14 / 18.93 / 19.65 / 20.03 / 20.46 |
+| Ts | prior rank (cap hit in 0 of 5); nu; blend weight; settled | 11 to 35; 32 to 128; 0.4 to 0.6; 79.6% |
+
+### All 705 usable swings ("a look, not a test": v2's design saw v1's results on them)
+
+Summary line: `9 lines: 0 PASS, 0 FAIL, 9 REPORT, 0 NOT RUN; 466 s; exit 3`. 577 of 705 usable swings, 18 players.
+
+| Row | What | Value |
+|---|---|---|
+| A1 | edit: v2 / v1's model edit / base, cm; p against each | 19.45 / 27.44 / 27.77; 3.2e-91, 2.1e-91 |
+| A2 | rebuild: v2 (blend) / averaged ghost, cm; p | 19.19 / 19.81; 6.1e-29 |
+| A3 | v2 over the mean swing: median; worst player | 0.949; asal-gaultier-toc-2020-p1 0.975 (0 of 18 over 1.05) |
+| A4 | band coverage | 79.3% (by player 71% to 94%) |
+| Ad | prior, post., blend, hand, av. ghost, mean, v1 (cm) | 20.16 / 19.45 / 19.19 / 18.62 / 19.81 / 20.25 / 20.79 |
+| As | prior rank (cap hit in 10 of 10); nu; blend weight; settled | 48; 45.3 to 64; 0.5 to 0.7; 67.2% |
+
+The averaged ghost, the mean swing and v1 on all swings (19.81, 20.25, 20.79 cm) are the same numbers v1's P1
+prints above, and the c rows print 0 cm between v2's baselines and v1's own, so the comparison is like for like.
+
+### MOCK checks (every number MOCK; the generator's settings are ASSUMED, row S3)
+
+| Bar | Bar value | Seed set 0 | Seed set 1 |
+|---|---|---|---|
+| VS1 | p < 0.05 each | 3.590 / 4.226 / 4.280: **PASS** | 3.749 / 4.339 / 4.346: **PASS** |
+| VS1 p | below v1; below averaged ghost | 7.9e-09; 7.5e-19 | 5.5e-09; 2.5e-17 |
+| VS2 | at most 1.02 | 0.982: **PASS** (MARGINAL) | 0.980: **PASS** (MARGINAL) |
+| VS3 | 75% to 85% | 78.6%: **PASS** (MARGINAL) | 80.2%: **PASS** (MARGINAL) |
+| VS4 | 0.10; 0.90 | 0.001, 0.130; 0.797, 1.000: **FAIL** | 0.001, 0.095; 1.000, 1.000: **PASS** (MARGINAL) |
+
+VS1: rebuild error of v2 (blend) / v1 / averaged ghost, cm, 200 held-out swings of 10 players. VS2: no
+structure, median of v2 over the mean swing. VS3: band coverage on VS1's swings. VS4: pooled share of the mean
+and of the directions when players share nothing (at most 0.10), then when they are identical (at least 0.90).
+
+Summary lines: seed set 0 `8 lines: 3 PASS (2 MARGINAL: VS3, VS2), 1 FAIL (VS4), 4 REPORT, 0 NOT RUN; 330 s;
+exit 1`; seed set 1 `8 lines: 4 PASS (3 MARGINAL: VS3, VS2, VS4), 0 FAIL, 4 REPORT, 0 NOT RUN; 330 s; exit 0`.
+
+**Why VS4 fails on seed set 0, from the printed VS4d row.** Identical players: empirical Bayes put the
+between-player spread above zero in 2 of the 3 basis directions (VS4d: "2 of 3"; seed set 1: "0 of 3"), so the
+mean is pooled 0.797, and 0.825 with the heavy-tailed scale off: the heavy tail is not the cause. With 10
+players, a point estimate of the between-player spread lands above zero by chance often. Players sharing nothing:
+the empirical Bayes pick nu = 2.83 (its marginal likelihood is 11.0 above infinity's), and with 20 swings a player
+the directions' pooled share is 2.83 / (2.83 + 19) = 0.130, over the 0.10 bar. The bar is kept as written.
+
+VS1d prints the parts on seed set 0: posterior 3.569 cm, pooled prior alone 5.264, mean swing 5.256; edit v2
+3.586, v1 5.516, base 7.178. Both seed sets were seen during development (v2.4), so the MOCK bars are checks of
+the code against a known answer, not clean tests.
+
+## v2.4 What git shows, and what changed after seeing results
+
+**What git shows** (`git log --format='%h %ci %s'` on this branch, oldest first):
+
+- f2f6cd8, main with v1 merged: no v2 file.
+- 6ed8127, 2026-12-07 23:58:22 +0000: `split.py`, `prereg.py`, `tests/test_split.py` and the pre-registration
+  section of this doc. No v2 model code is in this commit or any earlier one.
+- e7590db, 2026-12-08 00:37:25 +0000: the v2 model code (`prior.py`, `condition.py`, `v2.py`, `v2synth.py`,
+  `checks2.py`, `validate2.py`, `tests/test_v2.py`). Its message says the SCORE half had not been run.
+- 6584336, 2026-12-08 00:47:50 +0000: the last design change (below) and the bone-fixed writer.
+- The commit after 6584336 changes only this doc (sections v2.0 to v2.6); no code changed after 6584336.
+
+**What I claim and git cannot show.** v2's code existed uncommitted in the worktree between 6ed8127 and e7590db,
+and was run on TUNE and on MOCK during that time. The first v2 run on any real swing was after 6ed8127 (the
+earliest saved dev output is from 00:03 UTC). The SCORE half was run once, at 6584336, at about 00:48 UTC, and
+its rows above are what it printed. Neither the TUNE runs nor the SCORE run is recorded in git.
+
+**Changes made after seeing results**, in order (all on TUNE or on MOCK seed sets 0 and 1; none after SCORE):
+
+1. A full between-player spread T, fitted from fewer players than directions, pooled every player's mean fully
+   along most directions, and the pooled mean alone was worse than the player's raw mean on TUNE. T became
+   diagonal.
+2. The player's mean outside the basis (the offset) and the heavy-tailed scale on T were added after
+   fh-drive-slowmo-a (a single-player coaching clip) was hurt by pooling on TUNE.
+3. On MOCK seed set 0 with planted personal directions, v2 lost to the averaged ghost and the blend weight went
+   to 0: the population basis cannot hold a player's own directions. The player's own directions outside the
+   basis were added, with conditioning in the player's frame.
+4. The band was too wide on MOCK (it counted the player's own directions twice): it now uses only what the
+   player's frame leaves out.
+5. The within-player spread was shrunk towards a scaled identity, which distorted the PCA coordinates; it is now
+   shrunk towards its own diagonal.
+6. VS3 failed (the band covered under 75% on MOCK, on both seed sets in dev runs): the band scale is now
+   calibrated by split conformal on the nested inner rebuilds.
+7. EM for T crawled towards zero and stopped short; the identical-players unit test failed. T is now fitted by
+   an exact grid search of its marginal likelihood. This did not fix VS4 on seed set 0.
+8. On TUNE, validate2 at e7590db printed T3's worst player fh-drive-slowmo-a at 1.066, over the 1.05 bar.
+   The held-out player's own mean now joins the empirical Bayes fit of the between-player spread (in the basis
+   and outside it). At 6584336 T3 prints 0.977 for that player.
+9. VS4d gained two columns (directions with a between-player spread above zero; swings per player) after VS4
+   failed on seed set 0, to print the cause. A reporting change only.
+
+Nothing in the bars, the split, the minimums or the protocol changed after 6ed8127.
+
+## v2.5 The court test (the first fully clean test; NOT run in this build)
+
+    python -m ghostgen.validate2 --court --train <session> --test <session>
+
+The pro clips are REFERENCE data that v2's design has seen in part (TUNE, and v1's results on all of them). The
+first fully clean test is the player's own court sessions, recorded after this build: `--court` fits the
+population level on all usable pro swings, turns the court swings about the vertical so the hip line at contact
+matches the pros' heading, takes the player's personal prior from the `--train` session and rebuilds every
+`--test` drive (row C2: PASS when v2's mean error is below the averaged ghost's with a Wilcoxon p below 0.05,
+"N of M drives" printed). Left-handed sessions, missing sessions and too few
+drives give NOT RUN and exit 3. The unit tests run it end to end on MOCK sessions only. It reads only
+`data/processed/sessions`; it never opens blind-trial output.
+
+## v2.6 Limits, most serious first
+
+1. **The ghost is the typical swing, not the last swing.** The carry-over rho is 0.008 to 0.019 on SCORE (Vs):
+   consecutive swings share almost none of their departure from the player's own mean. So v2's edit is in effect
+   a rebuild from the player's pooled mean (V1's 19.70 cm is close to the posterior's 19.67 cm), and V1's large
+   margin over v1's edit comes from v1 starting at the previous swing. For a coach this means the ghost shows
+   "your usual swing, adjusted to these contact features", not "this swing, changed".
+2. **The hand's position at contact predicts the swing better than the five features.** The hand-only posterior
+   (closed form) is 18.73 cm on SCORE against the blend's 19.40 (Vd). The five features are noisy (v1's R3
+   prints the within-player standard deviation of the two angles as 29.6 and 26 degrees), and soft conditioning
+   gives them little weight. The headline uses the five features because they were pre-registered.
+3. **The posterior often does not settle within 12 steps**: 71.8% settled on SCORE, 67.2% on all swings (s
+   rows). The answer is still the best point the line search found (the objective never rises), but it is not a
+   proven mode.
+4. **Search ceilings hit.** The player's own directions sit at the cap of 4 for 98% of SCORE swings (Vs), and
+   the population rank sits at the cap of 48 in every fold on all swings (As; not on TUNE or SCORE, whose
+   training folds are smaller). Higher caps were not tried, because the design was frozen before SCORE.
+5. **VS4 fails on seed set 0** (v2.3): with 10 players the empirical Bayes point estimate of the between-player
+   spread is noisy, so "identical players pool fully" holds on one seed set and not the other.
+6. **Small absolute gains.** v2's blend beats the averaged ghost by 0.55 cm on SCORE (19.40 against 19.95) on
+   errors near 20 cm from broadcast clips at 25 to 30 frames a second. The gain is consistent (p = 9.4e-18; 0 of
+   10 players worse than their mean swing by more than 5%) but small.
+7. **One band coverage per player is low**: 65% for one SCORE player (V4's bar is on all swings together).
+8. **Report only.** Nothing in the coach, the trials, the measuring code or the web app imports ghostgen
+   (a test enforces it). No web view shows a v2 ghost yet.
