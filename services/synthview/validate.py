@@ -24,7 +24,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import cv2
 import numpy as np
@@ -406,7 +406,8 @@ def court_rows(name: str, sessions_dir: Path, raw_dir: Path) -> tuple[list[dict[
     from coach.hits import is_reference_block
 
     rows = sio.read_hits(name, sessions_dir)
-    info = sio.read_session_yaml(name, raw_dir) if os.path.lexists(raw_dir / name) else {}
+    here = os.path.lexists(sio.check_base(raw_dir, "raw sessions folder") / name)
+    info = sio.read_session_yaml(name, raw_dir) if here else {}
     player = str(info.get("player") or "player1")
     hand = str(info.get("hand") or "right")
     trial_block = re.compile(r"T\d{2}", re.IGNORECASE)
@@ -432,21 +433,36 @@ class Window:
         return list(range(self.start, self.start + RenderSettings().n_frames))
 
 
+FPS_TOLERANCE = 0.05  # added after the review: a hit filmed off the renders' 240 fps by more than 5% is skipped
+
+
+def unique_names(names: list[str]) -> list[str]:
+    """The session names in their first order, each once (a repeated --session would count its hits twice)."""
+    return list(dict.fromkeys(names))
+
+
 def court_windows(names: list[str], sessions_dir: Path, raw_dir: Path) -> tuple[list[Window], list[str], int]:
     """Every usable window of the named data sessions, the reasons the others were skipped, and how many rows."""
+    names = unique_names(names)
     for n in names:
         sio.check_session_name(n)
+    sio.check_base(sessions_dir)
+    sio.check_base(raw_dir, "raw sessions folder")
     render = RenderSettings()
     todo: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     for n in names:
         rows, info = court_rows(n, sessions_dir, raw_dir)
         todo += [(n, r, info) for r in rows]
     windows, skipped = [], []
+    counts: dict[Path, int] = {}
     for n, row, info in todo:
         hid = str(row.get("hit_id"))
         cf, fps = _int(row.get("contact_frame")), _fps(row.get("fps_real"))
         if cf is None or fps is None:
             skipped.append(f"{hid}: no contact_frame or fps_real")
+            continue
+        if abs(fps - render.fps) > FPS_TOLERANCE * render.fps:
+            skipped.append(f"{hid}: fps_real {fps:g} is more than 5% off the renders' {render.fps:g} fps")
             continue
         start, place = sio.window_start(hid, cf, render.contact_lo, render.contact_hi)
         if start < 0:
@@ -456,15 +472,29 @@ def court_windows(names: list[str], sessions_dir: Path, raw_dir: Path) -> tuple[
         if path is None:
             skipped.append(f"{hid}: no clip {row.get('clip')!r} on this machine")
             continue
+        if path not in counts:
+            counts[path] = sio.clip_frame_count(path)  # exit 2 for a clip that can't be opened or reads 0 frames
+        if start + render.n_frames > counts[path]:
+            skipped.append(f"{hid}: contact too near the clip's end")
+            continue
         windows.append(Window(n, hid, path, start, place, fps, info["hand"] == "left"))
     return windows, skipped, len(todo)
 
 
-def read_court_window(w: Window) -> np.ndarray:
-    """The window's frames shrunk to 640x360, mirrored for a left-hander (the heads learned right-handers)."""
+def court_frames(windows: list[Window]) -> Iterator[tuple[int, np.ndarray]]:
+    """(index into windows, frames) for every window: one in-order pass per clip (io.read_windows, never a seek),
+    frames shrunk to 640x360 and mirrored for a left-hander (the heads learned right-handers)."""
     render = RenderSettings()
-    frames = sio.read_window(w.clip, w.start, render.n_frames, (render.width, render.height))
-    return frames[:, :, ::-1].copy() if w.left else frames
+    by_clip: dict[Path, list[int]] = {}
+    for k, w in enumerate(windows):
+        by_clip.setdefault(w.clip, []).append(k)
+    for clip, ks in by_clip.items():
+        by_start: dict[int, list[int]] = {}
+        for k in ks:
+            by_start.setdefault(windows[k].start, []).append(k)
+        for start, frames in sio.read_windows(clip, list(by_start), render.n_frames, (render.width, render.height)):
+            for k in by_start[start]:
+                yield k, (frames[:, :, ::-1].copy() if windows[k].left else frames)
 
 
 C2_WHAT = ("C2 court test with a real encoder ({model}, NOT CHECKED model calls): its head's contact frame "
@@ -530,9 +560,17 @@ def _c2_rows(windows: list[Window], train: list[Item], m: int, root: Path) -> li
     return rows
 
 
+class CourtStopped(Exception):
+    """C2 failed on its input after C1 had finished; carries C1's rows so they are printed, not dropped."""
+
+    def __init__(self, rows: list[Check], cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.rows, self.cause = rows, cause
+
+
 def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Callable[[str], None],
          counts: dict[str, int], n_train: int = PLAN.n_train, root: Path = sio.REPO_ROOT) -> list[Check]:
-    names = sessions if sessions else sio.data_sessions(sessions_dir)
+    names = unique_names(sessions) if sessions else sio.data_sessions(sessions_dir)
     for n in names:
         sio.check_session_name(n)
     if not names:
@@ -545,7 +583,8 @@ def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Cal
                       COURT_BAR, "NOT RUN")]
     render = RenderSettings()
     # every window is read and encoded before any training, so a damaged clip stops the run early
-    ready = [(w, standin_encode(read_court_window(w), w.frames)) for w in windows]
+    encoded = {k: standin_encode(frames, windows[k].frames) for k, frames in court_frames(windows)}
+    ready = [(w, encoded[k]) for k, w in enumerate(windows)]
     if len(ready) < MIN_COURT_HITS:
         return [Check("C1", COURT_WHAT, f"{len(ready)} of {m} hits compared (fewer than {MIN_COURT_HITS}); skipped: "
                       f"{'; '.join(skipped[:3]) or 'none'}", COURT_BAR, "NOT RUN")]
@@ -562,14 +601,29 @@ def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Cal
     out.append(Check("C1r", "the same hits, always guessing the window's middle frame (what C1 must beat to mean "
                      "anything)", f"{100 * np.mean(np.abs(np.array(mids)) <= 2):.1f}% within 2 frames", "none",
                      "REPORT"))
-    return out + _c2_rows(windows, train, m, root)
+    try:
+        return out + _c2_rows(windows, train, m, root)
+    except (sio.SynthviewInputError, ContractError, HeadError, ValueError, OSError, KeyError, TypeError,
+            IndexError) as exc:
+        raise CourtStopped(out, exc) from exc
 
 
 # ---- the command ---------------------------------------------------------------------------------------------
 
+class _ArgError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse that hands its errors back to main, so --real can still print its "N of M" line."""
+
+    def error(self, message: str) -> Any:  # type: ignore[override]
+        raise _ArgError(message)
+
+
 def main(argv: list[str] | None = None) -> int:
     cv2.setNumThreads(1)
-    ap = argparse.ArgumentParser(description="Check synthview's pass bars (report only).")
+    ap = _Parser(description="Check synthview's pass bars (report only).")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--synthetic", action="store_true", help="V1 to V5 on MOCK renders")
     mode.add_argument("--real", action="store_true", help="the court test C1 on data sessions")
@@ -580,7 +634,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--raw-dir", default=None, help="--real: raw sessions folder (default the repo's)")
     ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                     help="also write the table as JSON (default folder data/processed/frontier/synthview/)")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except _ArgError as exc:
+        ap.print_usage(sys.stderr)
+        print(f"input error: {exc}")
+        if "--real" in (sys.argv[1:] if argv is None else argv):
+            print("0 of 0 hits compared; exit 2 (input error)")
+        return 2
     t0 = time.perf_counter()
     counts = {"compared": 0, "of": 0}
     out_path: Path | None = None
@@ -621,9 +682,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"synthview validate --real: C1, the pre-registered court test. Contact frames from the {STAND_IN} head "
               f"are {PREDICTED}; the sound's contact_frame is {MEASURED}. Report only.")
         try:
+            sio.check_base(sdir)
+            sio.check_base(rdir, "raw sessions folder")
             if args.sessions_dir and not sdir.is_dir():
                 raise sio.SynthviewInputError(f"no sessions folder at {sdir}")
             checks = real(args.session, sdir, rdir, log, counts)
+        except CourtStopped as exc:  # C1 finished, then reading a real encoder's features failed
+            for c in exc.rows:
+                print(c.line())
+            print(f"input error in C2: {type(exc.cause).__name__}: {exc.cause}")
+            print(f"{counts['compared']} of {counts['of']} hits compared; exit 2 (input error; the C1 rows above "
+                  "finished, C2 stopped)")
+            return 2
         except (sio.SynthviewInputError, ContractError, HeadError, ValueError, OSError, KeyError, TypeError,
                 IndexError, cv2.error) as exc:
             print(f"input error: {type(exc).__name__}: {exc}")

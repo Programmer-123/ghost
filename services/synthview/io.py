@@ -14,7 +14,8 @@ Read guard (session_folder, safe_file). Real data is read only from data session
 measure/session_name.py): data/processed/sessions/<name>/ and data/raw/sessions/<name>/. Every folder and file is
 resolved before it is opened: the folder must sit directly in the resolved sessions folder under its own name,
 every file must resolve to exactly its own place inside that folder (no symlink anywhere on the way), and no
-resolved part may be "trials" in any case. synthview never opens data/processed/trials/, and it never hands a
+resolved part may be "trials" in any case. A sessions base that is, or resolves into, a trials folder is refused
+before anything lists it (check_base). synthview never opens data/processed/trials/, and it never hands a
 path to another package's reader without checking it first: hits.parquet is read with coach.hits.read_parquet
 (not load_table, which opens session.yaml itself), session.yaml with yaml.safe_load, and clips with
 cv2.VideoCapture, each on a checked path.
@@ -26,7 +27,7 @@ import json
 import os
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import numpy as np
 
@@ -169,10 +170,19 @@ def _no_trials(p: Path, what: str) -> None:
         raise SynthviewInputError(f"refusing {what} {p}: it leads into a trials folder")
 
 
+def check_base(base: Path | str, what: str = "sessions folder") -> Path:
+    """A sessions base (processed or raw), refused before anything looks inside it when it is, or resolves into,
+    a trials folder in any case. Only lstat and readlink run here; nothing in the base is listed or opened."""
+    base = Path(base)
+    if "trials" in _fold(base) or "trials" in _fold(base.resolve()):
+        raise SynthviewInputError(f"refusing {what} {base}: it is, or leads into, a trials folder")
+    return base
+
+
 def session_folder(base: Path | str, name: str) -> Path:
     """The resolved folder base/name, which must sit directly in the resolved base under its own name."""
     name = check_session_name(name)
-    base = Path(base)
+    base = check_base(base)
     if not base.is_dir():
         raise SynthviewInputError(f"no sessions folder at {base}")
     rb = base.resolve()
@@ -210,7 +220,7 @@ def safe_file(folder: Path, rel: str) -> Path:
 
 def data_sessions(base: Path | str = PROCESSED_SESSIONS) -> list[str]:
     """Data session names in base that have a hits.parquet, oldest first; trial and odd names never listed."""
-    base = Path(base)
+    base = check_base(base)  # before any listing: a trials base is refused, never listed
     if not base.is_dir():
         return []
     out = []
@@ -273,7 +283,7 @@ def clip_if_here(name: str, clip: Any, raw_dir: Path | str = RAW_SESSIONS) -> Pa
     name = check_session_name(name)
     if not isinstance(clip, str) or not clip or any(c in clip for c in "/\\\0") or clip.startswith("."):
         raise SynthviewInputError(f"bad clip name {clip!r} in the hit table")
-    if not os.path.lexists(Path(raw_dir) / name):
+    if not os.path.lexists(check_base(raw_dir, "raw sessions folder") / name):
         return None
     folder = session_folder(raw_dir, name)
     phone = folder / "phone"
@@ -284,26 +294,73 @@ def clip_if_here(name: str, clip: Any, raw_dir: Path | str = RAW_SESSIONS) -> Pa
     return safe_file(folder, f"phone/{clip}")
 
 
-def read_window(path: Path, start: int, n: int, size: tuple[int, int] = (640, 360)) -> np.ndarray:
-    """n frames from frame `start` of a checked clip, shrunk to `size`: (n, h, w, 3) uint8 BGR."""
+def clip_frame_count(path: Path) -> int:
+    """The checked clip's frame count from its header; SynthviewInputError when it can't be opened or reads 0."""
     import cv2
 
     cap = cv2.VideoCapture(str(path))
     try:
         if not cap.isOpened():
             raise SynthviewInputError(f"{path.name} could not be opened as a video")
-        if start < 0:
-            raise SynthviewInputError(f"{path.name}: the window starts before the clip")
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(start))
-        out = []
-        for _ in range(n):
-            ok, frame = cap.read()
-            if not ok or frame is None or frame.ndim != 3:
-                raise SynthviewInputError(f"{path.name}: frames {start} to {start + n - 1} could not be read")
-            out.append(cv2.resize(frame, size, interpolation=cv2.INTER_AREA))
-        return np.stack(out)
+        count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     finally:
         cap.release()
+    if count <= 0:
+        raise SynthviewInputError(f"{path.name}: its frame count reads 0, so no window can be placed in it")
+    return count
+
+
+def read_windows(path: Path, starts: list[int], n: int,
+                 size: tuple[int, int] = (640, 360)) -> Iterator[tuple[int, np.ndarray]]:
+    """(start, frames) for every window [start, start + n) of one checked clip, each (n, h, w, 3) uint8 BGR shrunk
+    to `size`, in order of start. The clip is decoded in order from frame 0 in one pass and never seeks: grab()
+    for each frame outside every window, read() for each frame inside one. So window frame i is index start + i
+    of the same ordered frame table measure's index_of uses (measure.body.pose_clip reads the same way). A seek
+    with CAP_PROP_POS_FRAMES can land frames off on a clip with dropped frames."""
+    import cv2
+
+    want = sorted({int(s) for s in starts})
+    if not want:
+        return
+    if want[0] < 0:
+        raise SynthviewInputError(f"{path.name}: a window starts before the clip")
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise SynthviewInputError(f"{path.name} could not be opened as a video")
+        if int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0) <= 0:
+            raise SynthviewInputError(f"{path.name}: its frame count reads 0, so no window can be placed in it")
+        need = {i for s in want for i in range(s, s + n)}
+        held: dict[int, np.ndarray] = {}
+        pending = list(want)
+        for i in range(max(need) + 1):
+            if i in need:
+                ok, frame = cap.read()
+                if not ok or frame is None or getattr(frame, "ndim", 0) != 3:
+                    raise SynthviewInputError(f"{path.name}: frame {i} could not be read")
+                held[i] = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+            elif not cap.grab():
+                raise SynthviewInputError(f"{path.name}: frame {i} could not be read")
+            while pending and pending[0] + n - 1 == i:
+                s0 = pending.pop(0)
+                window = np.stack([held[j] for j in range(s0, s0 + n)])
+                low = pending[0] if pending else i + 1
+                for j in [j for j in held if j < low]:
+                    del held[j]
+                yield s0, window
+    finally:
+        cap.release()
+
+
+def read_window(path: Path, start: int, n: int, size: tuple[int, int] = (640, 360)) -> np.ndarray:
+    """n frames from frame `start` of a checked clip, read in order from frame 0 (read_windows), never a seek."""
+    gen = read_windows(path, [start], n, size)
+    try:
+        return next(gen)[1]
+    except StopIteration as exc:  # pragma: no cover - read_windows yields one window or raises
+        raise SynthviewInputError(f"{path.name}: no frames read") from exc
+    finally:
+        gen.close()
 
 
 def window_start(hit_id: str, contact_frame: int, lo: int, hi: int) -> tuple[int, int]:
@@ -330,6 +387,7 @@ def read_features(folder: Path | str, stem: str, root: Path = REPO_ROOT) -> Feat
         raise SynthviewInputError(f"features {npy.name} could not be read: {exc}") from exc
 
 
-__all__ = ["DATA", "OWN", "SynthviewInputError", "check_out_path", "check_session_name", "clip_if_here", "clip_path",
-           "data_sessions", "own_folder", "read_features", "read_hits", "read_session_yaml", "read_window",
-           "safe_file", "session_folder", "window_start", "write_features", "write_json_new", "write_new"]
+__all__ = ["DATA", "OWN", "SynthviewInputError", "check_base", "check_out_path", "check_session_name",
+           "clip_frame_count", "clip_if_here", "clip_path", "data_sessions", "own_folder", "read_features",
+           "read_hits", "read_session_yaml", "read_window", "read_windows", "safe_file", "session_folder",
+           "window_start", "write_features", "write_json_new", "write_new"]

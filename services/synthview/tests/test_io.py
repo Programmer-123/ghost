@@ -169,3 +169,84 @@ def test_clip_if_here_tells_missing_from_refused(tmp_path):
         sio.clip_if_here("2026-12-06-data2", "t.mov", raw)
     with pytest.raises(sio.SynthviewInputError):
         sio.clip_if_here("2026-12-05-data1", "../t.mov", raw)
+
+
+class _NoSeekCapture:
+    """A cv2.VideoCapture stand-in for a 60-frame clip: set() raises, so any seek fails the test; grab() and
+    read() count frames in order, and each frame's pixels hold its own index."""
+
+    frames = 60
+
+    def __init__(self, path: str) -> None:
+        self.i, self.grabs, self.reads = 0, 0, 0
+
+    def isOpened(self) -> bool:
+        return True
+
+    def get(self, prop: int) -> float:
+        import cv2
+
+        return float(self.frames) if prop == cv2.CAP_PROP_FRAME_COUNT else 0.0
+
+    def set(self, prop: int, value: float) -> bool:
+        raise AssertionError("the reader seeked")
+
+    def grab(self) -> bool:
+        if self.i >= self.frames:
+            return False
+        self.i += 1
+        self.grabs += 1
+        return True
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        if self.i >= self.frames:
+            return False, None
+        frame = np.full((36, 64, 3), self.i, np.uint8)
+        self.i += 1
+        self.reads += 1
+        return True, frame
+
+    def release(self) -> None:
+        pass
+
+
+def test_windows_are_read_in_order_from_frame_0_and_never_seek(monkeypatch, tmp_path):
+    import cv2
+
+    made: list[_NoSeekCapture] = []
+    monkeypatch.setattr(cv2, "VideoCapture", lambda p: made.append(_NoSeekCapture(p)) or made[-1])
+    got = dict(sio.read_windows(tmp_path / "c.mov", [30, 5, 33], 4, (64, 36)))
+    assert sorted(got) == [5, 30, 33] and len(made) == 1  # one pass for the whole clip
+    for start, frames in got.items():
+        assert [int(f[0, 0, 0]) for f in frames] == list(range(start, start + 4))
+    assert made[0].reads == 4 + 7 and made[0].grabs == 37 - 11  # frames 0..36: 11 inside a window, 26 grabbed
+    assert [int(f[0, 0, 0]) for f in sio.read_window(tmp_path / "c.mov", 12, 3, (64, 36))] == [12, 13, 14]
+    with pytest.raises(sio.SynthviewInputError, match="frame 60 could not be read"):
+        dict(sio.read_windows(tmp_path / "c.mov", [58], 4, (64, 36)))
+
+
+def test_a_clip_whose_frame_count_reads_0_is_refused(monkeypatch, tmp_path):
+    import cv2
+
+    class Empty(_NoSeekCapture):
+        frames = 0
+
+    monkeypatch.setattr(cv2, "VideoCapture", Empty)
+    with pytest.raises(sio.SynthviewInputError, match="frame count reads 0"):
+        sio.clip_frame_count(tmp_path / "c.mov")
+    with pytest.raises(sio.SynthviewInputError, match="frame count reads 0"):
+        dict(sio.read_windows(tmp_path / "c.mov", [0], 4))
+
+
+@pytest.mark.parametrize("base", ["data/processed/trials", "data/processed/Trials", "link_to_trials"])
+def test_a_trials_sessions_base_is_refused_before_it_is_listed(tmp_path, monkeypatch, base):
+    root = _root(tmp_path)
+    (root / "link_to_trials").symlink_to(root / "data/processed/trials", target_is_directory=True)
+    listed: list[Path] = []
+    real_iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: listed.append(self) or real_iterdir(self))
+    for call in (lambda: sio.data_sessions(root / base), lambda: sio.session_folder(root / base, "2026-12-05-data1"),
+                 lambda: sio.clip_if_here("2026-12-05-data1", "c.mov", root / base)):
+        with pytest.raises(sio.SynthviewInputError, match="trials"):
+            call()
+    assert listed == []

@@ -77,7 +77,22 @@ def check_clip(path: Path | str) -> Path:
     return rp
 
 
-def _encode(torch: Any, model: str, frames: np.ndarray,
+def load_model(torch: Any, model: str) -> Any:
+    """NOT CHECKED: the frozen encoder in eval mode. The released V-JEPA 2 hub entry returns (encoder, predictor);
+    only the encoder is kept. Any failure here is a RunnerError (exit 2), never a traceback."""
+    spec = MODELS[model]
+    if spec["hub"] is None:
+        raise RunnerError(f"{model}: no loader written yet (NOT CHECKED)")
+    try:
+        net = torch.hub.load(*spec["hub"])
+        if isinstance(net, tuple):
+            net = net[0]
+        return net.eval()
+    except Exception as exc:  # the model calls are NOT CHECKED, so any error is reported plainly
+        raise RunnerError(f"model call failed (NOT CHECKED): loading {model}: {type(exc).__name__}: {exc}") from exc
+
+
+def _encode(torch: Any, model: str, net: Any, frames: np.ndarray,
             frame_ids: list[int] | None = None) -> FeatureSet:  # pragma: no cover - needs torch
     """NOT CHECKED: one clip's frames (n, H, W, 3) uint8 BGR to the contract, patch tokens on a grid per frame."""
     import cv2
@@ -85,22 +100,22 @@ def _encode(torch: Any, model: str, frames: np.ndarray,
     spec = MODELS[model]
     w, h = spec["size"]
     gh, gw = h // spec["patch"], w // spec["patch"]
-    rgb = np.stack([cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)[..., ::-1] for f in frames])
-    x = torch.from_numpy(np.ascontiguousarray(rgb)).float().div(255.0)
-    mean, std = torch.tensor([0.485, 0.456, 0.406]), torch.tensor([0.229, 0.224, 0.225])
-    x = ((x - mean) / std).permute(0, 3, 1, 2)
-    if spec["hub"] is None:
-        raise RunnerError(f"{model}: no loader written yet (NOT CHECKED)")
-    net = torch.hub.load(*spec["hub"]).eval()
-    with torch.no_grad():
-        if model == "dinov2":
-            out = net.forward_features(x)["x_norm_patchtokens"]  # (n, gh * gw, c)
-            tokens = out.reshape(len(frames), gh, gw, -1)
-        else:  # vjepa2: tubelets of 2 frames; each tubelet's tokens are given to both of its frames
-            out = net(x.permute(1, 0, 2, 3).unsqueeze(0))
-            t = out.reshape(1, len(frames) // 2, gh, gw, -1)[0]
-            tokens = t.repeat_interleave(2, dim=0)
-    feats = tokens.reshape(len(frames), -1).cpu().numpy().astype(np.float16)
+    try:
+        rgb = np.stack([cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)[..., ::-1] for f in frames])
+        x = torch.from_numpy(np.ascontiguousarray(rgb)).float().div(255.0)
+        mean, std = torch.tensor([0.485, 0.456, 0.406]), torch.tensor([0.229, 0.224, 0.225])
+        x = ((x - mean) / std).permute(0, 3, 1, 2)
+        with torch.no_grad():
+            if model == "dinov2":
+                out = net.forward_features(x)["x_norm_patchtokens"]  # (n, gh * gw, c)
+                tokens = out.reshape(len(frames), gh, gw, -1)
+            else:  # vjepa2: tubelets of 2 frames; each tubelet's tokens are given to both of its frames
+                out = net(x.permute(1, 0, 2, 3).unsqueeze(0))
+                t = out.reshape(1, len(frames) // 2, gh, gw, -1)[0]
+                tokens = t.repeat_interleave(2, dim=0)
+        feats = tokens.reshape(len(frames), -1).cpu().numpy().astype(np.float16)
+    except Exception as exc:  # the model calls are NOT CHECKED, so any error is reported plainly
+        raise RunnerError(f"model call failed (NOT CHECKED): {model} forward: {type(exc).__name__}: {exc}") from exc
     ids = frame_ids if frame_ids is not None else list(range(len(frames)))
     meta = make_meta(model, "NOT CHECKED", "REAL ENCODER (NOT CHECKED)", ids, (gh, gw),
                      int(tokens.shape[-1]), (frames.shape[2], frames.shape[1]))
@@ -121,6 +136,8 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--stem", default=None, help="--clip: output file name (default: the clip's name)")
     args = ap.parse_args(argv)
     try:
+        if MODELS[args.model]["hub"] is None:
+            raise RunnerError(f"{args.model}: no loader written yet (NOT CHECKED)")
         if args.clip:
             clip = check_clip(args.clip)
             stem = args.stem or clip.stem
@@ -152,24 +169,27 @@ def run(argv: list[str] | None = None) -> int:
             check_out_path(folder / f"{stem}.npy")
             check_out_path(folder / f"{stem}.json")
         torch = _require_torch()
-        for stem, job in jobs:  # pragma: no cover - needs torch
-            out, name, frame_ids = folder, stem, None
+        net = load_model(torch, args.model)
+        if args.court:  # pragma: no cover - needs torch
+            from synthview.validate import court_frames
+
+            for k, frames in court_frames(windows):  # one in-order pass per clip, never a seek
+                w = windows[k]
+                write_features(folder / w.session, w.hit_id, _encode(torch, args.model, net, frames, w.frames))
+                print(f"wrote {folder / w.session / w.hit_id}.npy and .json (NOT CHECKED model calls)")
+        for stem, job in ([] if args.court else jobs):  # pragma: no cover - needs torch
+            frame_ids = None
             if job is None:
                 from synthview.io import read_window
 
                 frames = read_window(clip, args.start, args.frames)
                 frame_ids = list(range(args.start, args.start + len(frames)))
-            elif isinstance(job, int):
+            else:
                 from synthview.render import render_clip
                 from synthview.settings import TRAIN
 
                 frames = render_clip(job, TRAIN).frames
-            else:
-                from synthview.validate import read_court_window
-
-                frames, frame_ids = read_court_window(job), job.frames
-                out, name = folder / job.session, job.hit_id
-            write_features(out, name, _encode(torch, args.model, frames, frame_ids))
+            write_features(folder, stem, _encode(torch, args.model, net, frames, frame_ids))
             print(f"wrote {folder / stem}.npy and .json (not {STAND_IN}; NOT CHECKED model calls)")
     except (RunnerError, SynthviewInputError) as exc:
         print(f"run_encoder: {exc}", file=sys.stderr)

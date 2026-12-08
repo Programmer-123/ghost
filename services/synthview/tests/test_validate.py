@@ -81,31 +81,43 @@ def test_input_errors_exit_2(tmp_path, capsys, problem):
     assert code == 2 and "hits compared; exit 2" in out
 
 
-def test_court_test_runs_end_to_end_on_a_small_video(tmp_path, capsys, monkeypatch):
-    rows = _rows(20, start=30)
-    sdir, rdir = _session(tmp_path, rows)
+def _court_video(rdir: Path) -> None:
     clip = render_clip(dev_seeds(1, offset=800)[0], TRAIN)
     writer = cv2.VideoWriter(str(rdir / NAME / "phone" / "c1.mov"), cv2.VideoWriter_fourcc(*"MJPG"), 240.0,
                              (640, 360))
-    frames = np.concatenate([clip.frames] * 26)[:830]
-    for f in frames:
+    for f in np.concatenate([clip.frames] * 26)[:830]:
         writer.write(f)
     writer.release()
-    _fake_real_features(tmp_path, rows)
+
+
+def _court_rows() -> list[dict]:
+    """20 good drives, then one filmed at 120 fps and one whose window runs past the clip's 830 frames."""
+    rows = _rows(22, start=30)
+    rows[20]["fps_real"] = 120.0
+    rows[21]["contact_frame"] = 825
+    return rows
+
+
+def test_court_test_runs_end_to_end_on_a_small_video(tmp_path, capsys, monkeypatch):
+    rows = _court_rows()
+    sdir, rdir = _session(tmp_path, rows)
+    _court_video(rdir)
+    _fake_real_features(tmp_path, rows[:20])
     real = validate.real
     monkeypatch.setattr(validate, "real", lambda *a, **k: real(*a, **{**k, "n_train": 6, "root": tmp_path}))
     out_json = tmp_path / "c1.json"
-    code, out = _run(["--real", "--sessions-dir", str(sdir), "--raw-dir", str(rdir), "--json", str(out_json)], capsys)
+    code, out = _run(["--real", "--session", NAME, "--session", NAME, "--sessions-dir", str(sdir), "--raw-dir",
+                      str(rdir), "--json", str(out_json)], capsys)
     assert code in (0, 1)
-    assert "20 of 20 hits compared" in out and f"exit {code}" in out
+    assert "20 of 22 hits compared" in out and f"exit {code}" in out  # the repeated --session counts once
     table = json.loads(out_json.read_text())
     c1 = table["checks"][0]
     assert c1["id"] == "C1" and c1["details"]["compared"] == 20 and table["label"].startswith("PREDICTED")
     c2 = [c for c in table["checks"] if c["id"] == "C2"]
     assert len(c2) == 2  # dinov2 and vjepa2 have features; videomae2 has none and gets no row
     assert c2[0]["result"] in ("PASS", "FAIL") and c2[0]["details"]["model"] == "dinov2"
-    assert c2[0]["value"].startswith("20 of 20 hits compared")
-    assert c2[1]["result"] == "NOT RUN" and c2[1]["value"].startswith("19 of 20 hits compared")
+    assert c2[0]["value"].startswith("20 of 22 hits compared")
+    assert c2[1]["result"] == "NOT RUN" and c2[1]["value"].startswith("19 of 22 hits compared")
     assert "1 feature files for another window" in c2[1]["value"] and c2[1]["details"] == {}
     assert code == (1 if any(c["result"] == "FAIL" for c in table["checks"]) else 0)
 
@@ -152,3 +164,50 @@ def test_c2_refuses_a_symlinked_feature_folder(tmp_path, link):
 def test_c2_without_features_is_one_not_run_row(tmp_path):
     rows = validate._c2_rows([], [], 5, tmp_path / "repo")
     assert [(c.id, c.result) for c in rows] == [("C2", "NOT RUN")] and "no real encoder features" in rows[0].value
+
+
+def test_end_and_fps_skips_are_named(tmp_path):
+    rows = _court_rows()
+    sdir, rdir = _session(tmp_path, rows)
+    _court_video(rdir)
+    windows, skipped, m = validate.court_windows([NAME, NAME], sdir, rdir)
+    assert (len(windows), m) == (20, 22)
+    assert any("more than 5% off" in r for r in skipped) and any("too near the clip's end" in r for r in skipped)
+
+
+def test_c2_failing_after_c1_prints_c1_first(tmp_path, capsys, monkeypatch):
+    rows = _rows(20, start=30)
+    sdir, rdir = _session(tmp_path, rows)
+    _court_video(rdir)
+    from synthview import io as sio
+
+    def broken(*a, **k):
+        raise sio.SynthviewInputError("features c.npy could not be read")
+
+    monkeypatch.setattr(validate, "_c2_rows", broken)
+    real = validate.real
+    monkeypatch.setattr(validate, "real", lambda *a, **k: real(*a, **{**k, "n_train": 6}))
+    code, out = _run(["--real", "--sessions-dir", str(sdir), "--raw-dir", str(rdir)], capsys)
+    assert code == 2
+    c1_line = out.index("C1  ")
+    assert c1_line < out.index("input error in C2") and "20 of 20 hits compared; exit 2" in out
+    assert "the C1 rows above finished, C2 stopped" in out
+
+
+@pytest.mark.parametrize("which", ["--sessions-dir", "--raw-dir"])
+def test_a_trials_folder_given_as_a_base_exits_2_unlisted(tmp_path, capsys, monkeypatch, which):
+    sdir, rdir = _session(tmp_path, _rows(2))
+    trials = tmp_path / "data" / "processed" / "trials"
+    (trials / "2026-12-09-trial1").mkdir(parents=True)
+    listed: list[Path] = []
+    real_iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: listed.append(self) or real_iterdir(self))
+    args = {"--sessions-dir": str(sdir), "--raw-dir": str(rdir), which: str(trials)}
+    code, out = _run(["--real"] + [x for kv in args.items() for x in kv], capsys)
+    assert code == 2 and "trials" in out and "0 of 0 hits compared; exit 2" in out
+    assert not [p for p in listed if "trials" in str(p).casefold()]
+
+
+def test_a_bad_real_command_line_still_prints_n_of_m(capsys):
+    code, out = _run(["--real", "--seed-set", "x"], capsys)
+    assert code == 2 and "0 of 0 hits compared; exit 2 (input error)" in out
