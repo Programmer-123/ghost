@@ -588,8 +588,8 @@ def main(argv: list[str] | None = None) -> int:
                 " (pre-registered)" if args.seed_set == 0 else " (a re-run on fresh seeds)")
         else:
             checks, code, rep = real_checks(args.session, args.sessions_dir, args.log)
-            label = rep.get("label", MEASURED)
-            head = "court test NOT RUN: nothing was compared" if code == 3 else (
+            label = rep.get("label") if rep.get("usable") else None  # nothing measured, nothing labelled
+            head = "court test NOT RUN: no verdict" if code == 3 else (
                 f"cue rows {label}, estimates {fitted_label(label)}, chooser {chooser_label(label)}")
     except CuesError as exc:
         print(f"Can't validate: {exc}\n{REPORT_ONLY_LINE}", file=sys.stderr)
