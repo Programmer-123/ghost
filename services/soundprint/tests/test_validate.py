@@ -28,7 +28,8 @@ def small_checks() -> dict[str, validate.Check]:
 
 
 def test_every_bar_has_a_row_and_the_wall_swap_is_refused(small_checks):
-    for cid in ("U", "S1", "S2", "S3", "S4", "S5", "S5a", "S5b", "S5c", "S6", "S7", "M1", "M2", "A1"):
+    for cid in ("U", "S1", "S2", "S2p", "S3", "S4", "S5", "S5a", "S5b", "S5c", "S5p", "S6", "S7", "M1", "M2", "R0",
+                "A1", "A10", "P1", "P2", "W1", "W2", "W3"):
         assert cid in small_checks
     s6 = small_checks["S6"]
     assert s6.result == "PASS" and s6.details["refused"] == s6.details["tried"] == 3 * s6.details["racket_accepted"]

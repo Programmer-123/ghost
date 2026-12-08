@@ -31,7 +31,9 @@ from soundprint import model as mdl
 from soundprint import simulate as sim
 from soundprint import synth
 from soundprint import window as win
-from soundprint.core import ASSUMED, MOCK, OFF_CENTRE_M, PREDICTED, REPORT_ONLY, SoundprintError, WallSoundError
+from soundprint import features as feat
+from soundprint.core import ASSUMED, MOCK, NOISE_BEFORE_S, OFF_CENTRE_M, PREDICTED, REPORT_ONLY, WINDOW_AFTER_S
+from soundprint.core import WINDOW_BEFORE_S, SoundprintError, WallSoundError
 
 S1_BAR = 0.5  # held-out R^2 at least
 S2_BAR = 0.8  # AUC at least
@@ -142,7 +144,7 @@ def run_main(plan: Plan, log: Any) -> dict[str, Any]:
             sc = mdl.cross_validate(s.X, s.L, y0, s.groups, "ridge")
             control = mdl.auc(y0 > OFF_CENTRE_M, rng.normal(size=len(y0)))
             out["null"].append((sc.r2, sc.auc, int((y0 > OFF_CENTRE_M).sum()), len(y0), control, sc.at_edge,
-                                len(sc.settings)))
+                                len(sc.settings), sc.auc_pooled))
         if i < len(plan.grid_seeds):
             out["models"].append({
                 "ridge": mdl.fit(s.X, s.L, s.y, s.groups, "ridge"),
@@ -268,6 +270,9 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     auk = np.array([s.auc for s in main["knn"]])
     checks.append(Check("S2k", "AUC, k-nearest-neighbours baseline, mean [range]",
                         f"{auk.mean():.3f} [{auk.min():.3f}, {auk.max():.3f}]", "", "REPORT"))
+    aup = np.array([s.auc_pooled for s in main["ridge"]])
+    checks.append(Check("S2p", "AUC ranked by raw pooled predictions (fold intercepts left in), mean",
+                        f"{aup.mean():.3f}", "", "REPORT"))
     ba = np.array([s.balanced_accuracy() for s in main["ridge"]])
     off = np.mean([np.mean(s.y > OFF_CENTRE_M) for s in main["sessions"]])
     checks.append(Check("S2a", "fixed 4 cm classifier: balanced accuracy; share off-centre", f"{ba.mean():.3f}; "
@@ -313,6 +318,10 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     checks.append(Check("S5c", "control: the same null labels ranked by random scores: in band; AUC sd (theory)",
                         f"{np.mean((ctrl >= S5_AUC_BAND[0]) & (ctrl <= S5_AUC_BAND[1])):.1%}; {ctrl.std():.3f} "
                         f"({hsd:.3f})", "", "REPORT"))
+    pooled = null[:, 7]
+    checks.append(Check("S5p", "null ranked by raw pooled predictions: AUC in band; mean AUC; sd",
+                        f"{np.mean((pooled >= S5_AUC_BAND[0]) & (pooled <= S5_AUC_BAND[1])):.1%}; "
+                        f"{pooled.mean():.3f}; {pooled.std():.3f}", "", "REPORT"))
     pairs = np.array(main.get("null_pairs", []), dtype=float).reshape(-1, 2)
     if len(pairs):
         okp = (pairs[:, 0] <= S5_R2_MAX) & (pairs[:, 1] >= S5_AUC_BAND[0]) & (pairs[:, 1] <= S5_AUC_BAND[1])
@@ -344,7 +353,7 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
                         f"{real0['ratio_db']:.1f} dB ({real0['impacts']} impacts)", "", "REPORT",
                         "real range: the 14 Nov clips filmed and written at once, from acoustic/slowed.py (MEASURED)",
                         real0))
-    w = synth.MAIN
+    w, mw = synth.MAIN, synth.MISMATCH
     for cid, what, value in (
             ("A1", "ASSUMED modes: string bed; frame bend; torsion (Hz)",
              f"{w.string_hz:g}; {w.frame_bend_hz:g}; {w.frame_torsion_hz:g}"),
@@ -356,16 +365,52 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
             ("A4", "ASSUMED court: SNR (dB); RT60 low, mid, high (s); floor gain",
              f"{w.snr_db:g}; {w.rt60_s[0]:g}, {w.rt60_s[1]:g}, {w.rt60_s[2]:g}; {w.floor_gain:g}"),
             ("A5", "ASSUMED phone distance (m), block sd; hit sd; tape sd",
-             f"{w.phone_distance_m:g}, {w.block_distance_sd_m:g}; {w.hit_distance_sd_m:g}; {w.tape_unc_m:g}")):
+             f"{w.phone_distance_m:g}, {w.block_distance_sd_m:g}; {w.hit_distance_sd_m:g}; {w.tape_unc_m:g}"),
+            ("A6", "ASSUMED string ring (ms), share lost at rim; frame, torsion decay (ms)",
+             f"{1000 * w.string_tau_s:g}, {w.string_rim_drop:g}; {1000 * w.frame_tau_s:g}, "
+             f"{1000 * w.torsion_tau_s:g}"),
+            ("A7", "ASSUMED pop corner (kHz), rim dulling; speed powers; contact (ms), power",
+             f"{w.pop_corner_hz / 1000:g}, {w.pop_dull:g}; {w.speed_exp_modes:g}, {w.speed_exp_pop:g}; "
+             f"{1000 * w.contact_time_s:g}, {w.contact_time_exp:g}"),
+            ("A8", "ASSUMED court volume (m^3); head radius (cm); air absorption at 8 kHz (dB/m)",
+             f"{w.volume_m3:g}; {100 * w.head_radius_m:g}; {float(feat.air_absorption_db_per_m(8000.0)):.3f}"),
+            ("A9", "ASSUMED wall above racket (dB); gap (ms); block tilt sd (dB/oct); string tension sd",
+             f"3 to 9; 100 to 160; {w.block_tilt_db_per_oct:g}; {w.block_freq_jitter:.0%}"),
+            ("A10", "ASSUMED mismatch: string, frame Hz; law; torsion; jitter; SNR dB; RT60 s",
+             f"{mw.string_hz:g}, {mw.frame_bend_hz:g}; {mw.frame_law}; {'on' if mw.torsion else 'none'}; "
+             f"{mw.amp_jitter:.0%}; {mw.snr_db:g}; {mw.rt60_s[0]:g}, {mw.rt60_s[1]:g}, {mw.rt60_s[2]:g}")):
         checks.append(Check(cid, what, value, "", "REPORT", details={"label": ASSUMED}))
+    n_grid = len(plan.grid_seeds)
+    for cid, what, value in (
+            ("P1", "plan: sessions x blocks x hits; null runs (pooled); grids x contacts",
+             f"{len(plan.main_seeds)} x {plan.blocks} x {plan.per_block}; "
+             f"{len(plan.main_seeds) * plan.null_draws} ({len(plan.main_seeds) // 2 * plan.null_pair_draws}); "
+             f"{n_grid} x {plan.grid_contacts}"),
+            ("P2", "plan seeds: main; mismatch; grids (development and tests: 900000 up)",
+             f"{plan.main_seeds[0]} to {plan.main_seeds[-1]}; {', '.join(map(str, plan.mismatch_seeds))}; "
+             f"{plan.grid_seeds[0]} to {plan.grid_seeds[-1]}"),
+            ("W1", "window: ms before, after the onset; FFT points; noise read from (ms before)",
+             f"{1000 * WINDOW_BEFORE_S:g}, {1000 * WINDOW_AFTER_S:g}; {feat.NFFT}; "
+             f"{1000 * NOISE_BEFORE_S[0]:g} to {1000 * NOISE_BEFORE_S[1]:g}"),
+            ("W2", "bands (Hz): frame; string; high; string-mode search; mode ratio",
+             f"{feat.FRAME_BAND_HZ[0]:g}-{feat.FRAME_BAND_HZ[1]:g}; {feat.STRING_BAND_HZ[0]:g}-"
+             f"{feat.STRING_BAND_HZ[1]:g}; {feat.HIGH_BAND_HZ[0]:g}-{feat.HIGH_BAND_HZ[1]:g}; "
+             f"{feat.STRING_SEARCH_HZ[0]:g}-{feat.STRING_SEARCH_HZ[1]:g}; {feat.MODE_RATIO:.3f}"),
+            ("W3", "ridge penalties; k grid; off-centre line (cm)",
+             f"{len(mdl.ALPHAS)} from {mdl.ALPHAS[0]:g} to {mdl.ALPHAS[-1]:g}; "
+             f"{', '.join(map(str, mdl.NEIGHBOURS))}; {100 * OFF_CENTRE_M:g}")):
+        checks.append(Check(cid, what, value, "", "REPORT"))
     return checks
 
 
 # ---- the court check ------------------------------------------------------------------------------------------
 
 def _not_run(what: str, value: str, message: str, **details: Any) -> tuple[list[Check], int]:
-    return [Check("C1", what, value, f">= {COURT_AUC_BAR}, p < {COURT_P_BAR}", "NOT RUN",
-                  details={"message": message, **details})], 3
+    rule = (f" Verdict rule, fixed before any court data: AUC >= {COURT_AUC_BAR:.2f} and p < {COURT_P_BAR} from "
+            f"{COURT_SHUFFLES} shuffles within blocks, with at least {COURT_MIN_HITS} hits in {COURT_MIN_BLOCKS} "
+            "blocks.")
+    return [Check("C1", what, value, f">= {COURT_AUC_BAR:.2f}, p < {COURT_P_BAR}", "NOT RUN",
+                  details={"message": message + rule, **details})], 3
 
 
 def real_checks(session: str | None, labels: str = "racket", sessions_dir: Path | None = None,
@@ -412,7 +457,7 @@ def real_checks(session: str | None, labels: str = "racket", sessions_dir: Path 
     label = MOCK if MOCK in (data.inputs_label, data.labels_label) else PREDICTED
     ok = sc.auc >= COURT_AUC_BAR and p < COURT_P_BAR
     checks = [Check("C1", what, f"{sc.auc:.3f}, p {p:.3f} ({data.n_used} of {data.n_rows} hits)",
-                    f">= {COURT_AUC_BAR}, p < {COURT_P_BAR}", "PASS" if ok else "FAIL", label,
+                    f">= {COURT_AUC_BAR:.2f}, p < {COURT_P_BAR}", "PASS" if ok else "FAIL", label,
                     {"auc": sc.auc, "p": p, "label": label, **info}),
               Check("C2", "court: held-out R2 of contact distance (REPORT)", f"{sc.r2:+.3f}", "", "REPORT", label)]
     return checks, (0 if ok else 1), {**info, "label": label}

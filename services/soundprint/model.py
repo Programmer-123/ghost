@@ -14,7 +14,8 @@ with "off-centre" meaning a labelled distance over 4 cm. The score is the held-o
 intercept (the training blocks' mean label). The intercept is the same for every hit of a held-out block and says
 nothing about any hit, but it is lower when the held-out block's own labels are higher (the overall mean is
 fixed), so pooled raw predictions rank blocks against their labels. On development seeds that widened the null
-AUC's spread from the expected 0.023 to 0.037; the raw pooled AUC is still printed as a REPORT row.
+AUC's spread; this was changed before the plan was committed (docs/frontier/SOUNDPRINT.md, section 2), and
+validate still prints the raw pooled AUC as REPORT rows (S2p, S5p).
 """
 
 from __future__ import annotations
