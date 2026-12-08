@@ -1,0 +1,103 @@
+"""io.py: the write guard, the read guard and the hand clicks of a fake session. Owner: aryan."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from balltrack import io
+from balltrack.core import InputError
+from balltrack.tests import fake
+
+OK = {"report_only": True, "x": 1}
+
+
+def test_reports_go_only_to_its_own_folder_or_outside_data(tmp_path):
+    own = tmp_path / "data" / "processed" / "frontier" / "balltrack" / "a.json"
+    assert io.write_json(own, OK, root=tmp_path) == own
+    assert json.loads(own.read_text())["report_only"] is True
+    out = tmp_path / "elsewhere" / "b.json"
+    io.write_json(out, OK, root=tmp_path)
+    for bad in (tmp_path / "data" / "raw" / "c.json", tmp_path / "data" / "processed" / "sessions" / "c.json",
+                tmp_path / "data" / "processed" / "trials" / "c.json", tmp_path / "docs" / "showcase" / "c.json",
+                tmp_path / "data" / "Processed" / "sessions" / "c.json", tmp_path / "DATA" / "RAW" / "c.json",
+                tmp_path / "data" / "processed" / "frontier" / "other" / "c.json"):
+        with pytest.raises(InputError):
+            io.write_json(bad, OK, root=tmp_path)
+        assert not bad.exists()
+
+
+def test_never_overwrites_and_never_follows_a_symlink_into_a_forbidden_place(tmp_path):
+    own = tmp_path / "data" / "processed" / "frontier" / "balltrack"
+    own.mkdir(parents=True)
+    first = own / "a.json"
+    io.write_json(first, OK, root=tmp_path)
+    with pytest.raises(InputError):
+        io.write_json(first, OK, root=tmp_path)
+    raw = tmp_path / "data" / "raw"
+    raw.mkdir(parents=True)
+    link = tmp_path / "out.json"
+    os.symlink(raw / "target.json", link)  # a dangling symlink whose target is in data/raw
+    with pytest.raises(InputError):
+        io.write_json(link, OK, root=tmp_path)
+    assert not (raw / "target.json").exists()
+    folder_link = tmp_path / "linked"
+    os.symlink(raw, folder_link)
+    with pytest.raises(InputError):
+        io.write_json(folder_link / "x.json", OK, root=tmp_path)
+    benign = tmp_path / "ok_link.json"
+    os.symlink(tmp_path / "somewhere.json", benign)
+    with pytest.raises(InputError):  # an existing symlink is never written through
+        io.write_json(benign, OK, root=tmp_path)
+    with pytest.raises(InputError):
+        io.write_json(tmp_path / "no_flag.json", {"x": 1}, root=tmp_path)
+
+
+def test_only_data_or_pilot_names_are_read():
+    assert io.check_name("2026-12-05-data1") == "2026-12-05-data1"
+    assert io.check_name("2026-12-03-pilot") == "2026-12-03-pilot"
+    for bad in ("2026-12-09-trial", "2026-12-09-trial-am", "../2026-12-05-data1", "2026-12-05-data1/..", "x",
+                "", " 2026-12-05-data1", "2026-12-05-data1\\x"):
+        with pytest.raises(InputError):
+            io.check_name(bad)
+
+
+def test_listing_never_names_a_trial_and_a_symlink_into_trials_is_refused(tmp_path):
+    proc = tmp_path / "data" / "processed" / "sessions"
+    for n in ("2026-12-05-data1", "2026-12-09-trial", "2026-12-03-pilot", "2026-12-06-data2"):
+        (proc / n).mkdir(parents=True)
+        (proc / n / "fixes.jsonl").write_text("")
+    trials = tmp_path / "data" / "processed" / "trials"
+    trials.mkdir(parents=True)
+    (trials / "order.jsonl").write_text("secret\n")
+    (proc / "2026-12-06-data2" / "fixes.jsonl").unlink()
+    os.symlink(trials / "order.jsonl", proc / "2026-12-06-data2" / "fixes.jsonl")
+    assert io.data_sessions(proc) == ["2026-12-05-data1"]
+    with pytest.raises(InputError):
+        io.safe_path(proc / "2026-12-06-data2" / "fixes.jsonl", proc, proc)
+    os.symlink(trials, proc / "2026-12-07-data3")
+    with pytest.raises(InputError):
+        io.safe_path(proc / "2026-12-07-data3", proc, proc)
+    os.symlink(proc / "2026-12-09-trial", proc / "2026-12-08-data4")
+    with pytest.raises(InputError):
+        io.safe_path(proc / "2026-12-08-data4" / "fixes.jsonl", proc, proc)
+
+
+def test_a_malformed_line_is_an_input_error(tmp_path):
+    p = tmp_path / "fixes.jsonl"
+    p.write_text('{"action": "fix"\n')
+    with pytest.raises(InputError):
+        io.read_clicks(p)
+    assert io.read_clicks(tmp_path / "missing.jsonl") == []
+
+
+def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path):
+    raw, proc, n = fake.make_session(tmp_path)
+    g = io.gather([fake.NAME], raw, proc, fake.media)
+    assert g.clicks == n and len(g.windows) == n and not g.skipped
+    w = g.windows[0]
+    assert w.frames.ndim == 3 and 0 <= w.k < w.frames.shape[0] and w.ball_px == fake.BALL_PX
+    x, y = int(round(w.click[0])), int(round(w.click[1]))
+    assert w.frames[w.k, y, x] < 120  # the hand click sits on the dark ball in the cropped frame
