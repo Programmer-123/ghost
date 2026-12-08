@@ -164,9 +164,9 @@ degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, 
 
 ## 4. The pre-registered court test (report only)
 
-- **Status.** Report only, by the spec's design: the agreement check never says which answer is right and never
-  changes validate's exit code. No data session is built yet, so today R4 prints NOT RUN with "0 of 0 swings
-  compared" and `--real` exits 3.
+- **Status.** Report only, by the spec's design: the agreement check never says which answer is right, and its
+  result never changes validate's exit code. Only whether anything was compared does: with no swing compared R4
+  prints NOT RUN and `--real` exits 3. No data session is built yet, so today R4 prints "0 of 0 swings compared".
 - **Hypothesis.** On the data days' clean forehand drives, physics and the learned model move the wall height the
   same way for the face fix: forearm_roll_deg + 5 deg (the face closing at the repo's ASSUMED 0.3 deg of face per
   deg of roll) lowers the wall point in both, or raises it in both.
