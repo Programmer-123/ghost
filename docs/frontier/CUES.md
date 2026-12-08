@@ -33,7 +33,7 @@ LOGGED chance of the wording it picked, and a label. The response is
     response = d * (mean of the next k hits - mean of the last k hits)
 
 On court a row comes from a delivery log plus the session's hit table (`rows_from_table`). It is usable only when
-the block has k usable hits (clean drives with the metric) before and after the cue, and neither window reaches
+the block has k usable hits (clean drives with the metric, `model/data.py` select_rows) before and after the cue, and neither window reaches
 into the previous or next cue's windows; a row whose logged words no longer hash to the library's words is
 refused. A row may only be labelled MEASURED (a real hit table) or MOCK; any other label is refused, so no other
 number can reach the model.
@@ -109,8 +109,9 @@ Commands, from `services/`:
 **What git shows.** The world, the response model and the chooser first appear in commit 9b49d06 and the plan
 (run counts, seeds, claim rules, bars C1 to C6, REPORT rows C7 to C9) in 74d36b3. `model.py`, `chooser.py` and
 `library.py` have no code change from 9b49d06 to the final commit, and `offline.py` none from 74d36b3 (a later
-commit only shortened the first line of three docstrings). `log.py` changed once
-after 9b49d06, in e012390, in the court path only (the window overlap rule). `simulate.py` changed once, in
+commit only shortened the first line of three docstrings). `log.py` changed after
+9b49d06 in the court path only: the window overlap rule (e012390) and the usable-hit gate, which is now the repo's
+`model/data.py` select_rows. `simulate.py` changed once, in
 e012390, to keep each episode's before and after means for `to_rows`; it consumes the same random numbers, and
 both seed sets printed the same values before and after it. No pass condition in `validate.py` changed after
 74d36b3. Later commits added the rows marked "[added after results]" (C3f, C3d, C3a, C3o, S3 in 5a45c05; S4 to S6b

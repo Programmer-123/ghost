@@ -25,6 +25,7 @@ import numpy as np
 
 from coach.hits import HitTable, finite
 from measure.session_name import role_of
+from model.data import select_rows
 
 from cues.core import K_HITS, MEASURED, MOCK, ROW_LABELS, CuesError
 from cues.library import LIBRARY, Cue, target
@@ -117,8 +118,11 @@ def delivery_from_dict(d: Mapping[str, Any], where: str = "the log") -> Delivery
                     policy=str(d.get("policy") or ""))
 
 
-def _usable(row: Mapping[str, Any], column: str) -> bool:
-    return row.get("event") == "drive" and row.get("clean") is True and finite(row.get(column)) is not None
+def usable_hits(rows: Sequence[Mapping[str, Any]], column: str) -> list[dict[str, Any]]:
+    """The hits a cue row may use: clean drives with the metric as a finite number (model/data.py select_rows,
+    the repo's own gate for the model's rows), in table order."""
+    kept, _ = select_rows([dict(r) for r in rows], features=(column,), outcomes=())
+    return kept
 
 
 def _mean_or_none(rows: Sequence[Mapping[str, Any]], column: str) -> float | None:
@@ -148,6 +152,7 @@ def rows_from_table(table: HitTable, deliveries: Sequence[Delivery], k: int = K_
     order = sorted(deliveries, key=lambda d: (d.player, d.block, d.hit_no))
     out: list[CueRow] = []
     status: list[dict[str, Any]] = []
+    usable: dict[str, list[dict[str, Any]]] = {}
     for i, dl in enumerate(order):
         why = ""
         try:
@@ -158,7 +163,9 @@ def rows_from_table(table: HitTable, deliveries: Sequence[Delivery], k: int = K_
             continue
         if dl.player != table.player:
             why = f"player {dl.player} is not this table's player ({table.player})"
-        hits = [r for r in table.rows if str(r.get("block")) == dl.block and _usable(r, column)]
+        if column not in usable:
+            usable[column] = usable_hits(table.rows, column)
+        hits = [r for r in usable[column] if str(r.get("block")) == dl.block]
         hits.sort(key=lambda r: int(r.get("hit_no") or 0))
         prev_no = max((d.hit_no for d in order[:i] if d.player == dl.player and d.block == dl.block), default=None)
         next_no = min((d.hit_no for d in order[i + 1:] if d.player == dl.player and d.block == dl.block),
@@ -203,9 +210,9 @@ def swing_scale(values: np.ndarray, blocks: np.ndarray) -> float:
 
 def table_scale(table: HitTable, column: str) -> float:
     """swing_scale of one column over a hit table's usable hits."""
-    rows = [r for r in table.rows if _usable(r, column)]
+    rows = usable_hits(table.rows, column)
     return swing_scale(np.array([finite(r[column]) for r in rows]), np.array([str(r.get("block")) for r in rows]))
 
 
 __all__ = ["CueRow", "DELIVERIES", "Delivery", "OUTCOME", "delivery_from_dict", "response", "rows_from_table",
-           "swing_scale", "table_scale"]
+           "swing_scale", "table_scale", "usable_hits"]
