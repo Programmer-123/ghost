@@ -8,7 +8,9 @@ folder named otherwise (a dry run keeps its own name) is never opened. On a real
 from its hits.parquet; it changes a copy in memory and writes nothing. Reports are written only where --json
 points (by default a new file under data/processed/frontier/onboarding/, which is git-ignored), and an existing
 file under data/processed is never overwritten. Nothing here opens data/processed/trials/, and nothing writes
-inside data/raw/.
+inside data/raw/. The write guard compares case-folded resolved paths (aryan's Mac disk ignores case, so data/Raw
+is data/raw there) and also checks each existing folder on the way by file identity, so a symlink, a case change
+or a .. never gets a report into a forbidden folder.
 """
 
 from __future__ import annotations
@@ -104,14 +106,66 @@ def jsonable(x: Any) -> Any:
     return x
 
 
+def _folded(p: Path) -> str:
+    """A resolved path folded for comparing: a case-insensitive disk (macOS by default, Windows) treats data/Raw
+    and data/raw as one folder, so the guard folds case on every system."""
+    return os.path.normcase(str(Path(p).resolve())).casefold()
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def is_under(path: Path, folder: Path) -> bool:
+    """Is path the folder or inside it? Compares case-folded resolved paths, then, for each part of the path that
+    exists, its file identity against the folder's (os.path.samefile), which also sees a hard link or a mount."""
+    p, f = _folded(path), _folded(folder)
+    if p == f or p.startswith(f.rstrip(os.sep) + os.sep):
+        return True
+    if not Path(folder).exists():
+        return False
+    resolved = Path(path).resolve()
+    return any(_same_folder(a, folder) for a in (resolved, *resolved.parents) if a.exists())
+
+
+def _exists_folded(path: Path, root: Path) -> bool:
+    """Does a file at path exist, matching each part below root with case folded (as a case-insensitive disk
+    would)? path must be under root (is_under)."""
+    if Path(path).exists():
+        return True
+    p, r = _folded(path), _folded(root).rstrip(os.sep)
+    if not p.startswith(r + os.sep):
+        return False  # under root only by file identity: Path.exists above already asked the disk itself
+    rel = p[len(r) + 1:]
+    here = Path(root).resolve()
+    for part in [x for x in rel.split(os.sep) if x]:
+        if not here.is_dir():
+            return False
+        match = [n for n in os.listdir(here) if n.casefold() == part]
+        if not match:
+            return False
+        here = here / match[0]
+    return here.exists()
+
+
+def _shown(folder: Path) -> str:
+    try:
+        return str(Path(folder).relative_to(REPO_ROOT))
+    except ValueError:
+        return str(folder)
+
+
 def write_json(path: Path, report: dict[str, Any]) -> Path:
-    """Write a report atomically. Refuses data/raw, data/processed/trials, docs/showcase, and any existing file
-    under data/processed."""
+    """Write a report atomically. Refuses data/raw, data/processed/trials, docs/showcase (in any letter case,
+    through a symlink or a ..), and any existing file under data/processed."""
     path = Path(path).resolve()
     for bad in FORBIDDEN:
-        if path == bad.resolve() or bad.resolve() in path.parents:
-            raise OnboardingIOError(f"reports never go under {bad.relative_to(REPO_ROOT)}; pick another --json path")
-    if PROCESSED.resolve() in path.parents and path.exists():
+        if is_under(path, bad):
+            raise OnboardingIOError(f"reports never go under {_shown(bad)}; pick another --json path")
+    if is_under(path, PROCESSED) and _exists_folded(path, PROCESSED):
         raise OnboardingIOError(f"{path} already exists under data/processed and is never overwritten; "
                                 "pick a new --json path or delete the old report yourself")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,4 +177,4 @@ def write_json(path: Path, report: dict[str, Any]) -> Path:
 
 
 __all__ = ["COURT_ROLE", "OnboardingIOError", "READABLE_ROLES", "REPORT_DIR", "check_readable", "default_report",
-           "jsonable", "load_session", "real_sessions", "skeleton_folder", "write_json"]
+           "is_under", "jsonable", "load_session", "real_sessions", "skeleton_folder", "write_json"]
