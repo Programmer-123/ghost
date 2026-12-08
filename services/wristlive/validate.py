@@ -31,11 +31,13 @@ from wristlive import io as lio
 from wristlive import plan as pl
 from wristlive.plan import Plan
 from wristnet.predictor import WristModel
-from wristnet.windows import CONTACT_INDEX, G, N_SAMPLES, cut
+from wristnet.windows import CONTACT_INDEX, G, N_SAMPLES, POST_S, PRE_S, RATE_HZ, cut
 
 LABEL = "MOCK"
 F32 = np.float32
 SERVICES = Path(__file__).resolve().parents[1]
+REACH_BEFORE_S = PRE_S + 1.0 / RATE_HZ  # added after the review: a window reaches 0.5 s back (one sample margin)
+REACH_AFTER_S = POST_S + 1.0 / RATE_HZ  # and 0.2 s on, so a fire or a hit whose window touches a gap is left out
 JITTER_MS = 2.5  # L3d, added after the first set 0 results were seen: about the finder's 95th percentile error
 
 
@@ -470,9 +472,18 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
 
 # ---- --real ------------------------------------------------------------------------------------------------------
 
+def _spans_gap(t: float, gaps: tuple[tuple[float, float], ...]) -> bool:
+    """Does the window around t (0.5 s before, 0.2 s after, one sample of margin) touch a gap in the samples?"""
+    return any(a - REACH_AFTER_S <= t <= b + REACH_BEFORE_S for a, b in gaps)
+
+
 def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, json_out: dict[str, Any],
-                log: Callable[[str], None] = print) -> tuple[list[Check], int]:
-    """Report only, PREDICTED. Exit 0 when at least one hit was compared, 3 when none was. InputError -> 2."""
+                log: Callable[[str], None] = print) -> tuple[list[Check], int, str]:
+    """Report only, PREDICTED (MOCK when an input is MOCK). Returns the rows, the exit code (0 when at least one
+    hit was compared, 3 when none was) and the run's label. InputError -> 2."""
+    for given, what in ((base, "--sessions-dir"), (raw_base, "--raw-dir")):
+        if given is not None and not Path(given).is_dir():
+            raise lio.InputError(f"the folder given with {what}, {given}, does not exist")
     names = list(sessions) if sessions else lio.data_sessions(base)
     for n in names:
         lio.check_name(n)
@@ -480,7 +491,7 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
     if not names:
         msg = ("NOT RUN: no data session with a hit table in data/processed/sessions, so 0 of 0 hits were found or "
                "compared. Once a session is built: python -m wristlive.validate --real --json")
-        return [Check("R1", what, "0 of 0 hits found", "", "NOT RUN", {"message": msg})], 3
+        return [Check("R1", what, "0 of 0 hits found", "", "NOT RUN", {"message": msg})], 3, "NOT RUN"
     found_total, m_total = 0, 0
     errs: list[float] = []
     false_between = 0
@@ -498,12 +509,12 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
         for clip in data.clips:
             fires = [f for f in fd.find(clip.gyro, clip.acc_g)]
             times = np.array([_fire_time(clip.t, f) for f in fires])
-            keep = np.array([not any(a - 0.1 <= t <= b + 0.1 for a, b in clip.gaps) for t in times], dtype=bool)
+            keep = np.array([not _spans_gap(t, clip.gaps) for t in times], dtype=bool)
             in_gaps += int((~keep).sum()) if times.size else 0
             fires = [f for f, k in zip(fires, keep) if k] if times.size else []
             times = times[keep] if times.size else times
             usable = [i for i, tw in enumerate(clip.t_watch) if clip.t[0] + 0.6 <= tw <= clip.t[-1] - 0.3
-                      and not any(a <= tw <= b for a, b in clip.gaps)]
+                      and not _spans_gap(tw, clip.gaps)]
             tw_used = np.array([clip.t_watch[i] for i in usable])
             m = fd.match(times, tw_used, pl.TOLERANCE_MS)
             m_total += len(usable)
@@ -553,20 +564,34 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
         msg = ("NOT RUN: no hit had a watch recording around its contact, so nothing was compared. "
                + "; ".join(f"{s['session']}: {len(s['left_out'])} of {s['rows']} hits left out" for s in sessions_out)
                + (f". Reasons: {'; '.join(why)}" if why else ""))
-        return [Check("R1", what, hits_txt, "", "NOT RUN", {"message": msg})], 3
+        return [Check("R1", what, hits_txt, "", "NOT RUN", {"message": msg})], 3, "NOT RUN"
     e = np.array(errs)
+    shares = _offset_shares(e)
     checks = [Check("R1", what + f" [{label}]", hits_txt, "", "REPORT"),
-              Check("R2", "  timing error, finder minus camera: median; 95th pct of |error|",
+              Check("R2", f"  timing error, finder minus camera: median; 95th pct of |error| [{label}]",
                     f"{np.median(e):+.1f}; {np.quantile(np.abs(e), .95):.1f} ms" if e.size else "none found", "",
                     "REPORT"),
-              Check("R3", "  fires matched to no hit, between the first and last hit; fires in gaps dropped",
-                    f"{false_between}; {in_gaps}", "", "REPORT"),
-              Check("R4", "  on-watch path (finder, float32) vs wristnet batch (camera, float64): median |diff|",
-                    f"{np.median(diffs) * 100:.2f} cm ({len(diffs)} hits, in sample)" if diffs else
+              Check("R2b", f"  added after the review: within 10 ms raw; of error minus its median; median [{label}]",
+                    f"{shares[0]:.1%}; {shares[1]:.1%}; {shares[2]:+.1f} ms" if e.size else "none found", "",
+                    "REPORT", {"within_raw": shares[0], "within_offset_removed": shares[1],
+                               "median_ms": shares[2]}),
+              Check("R3", f"  fires matched to no hit, between the first and last hit; fires in gaps dropped "
+                    f"[{label}]", f"{false_between}; {in_gaps}", "", "REPORT"),
+              Check("R4", f"  on-watch path (finder, float32) vs wristnet batch (camera, float64): median |diff| "
+                    f"[{label}]", f"{np.median(diffs) * 100:.2f} cm ({len(diffs)} hits, in sample)" if diffs else
                     "no model (see JSON)", "", "REPORT"),
-              Check("R5", "  float32 streaming at camera timing vs wristnet batch: median relative",
+              Check("R5", f"  float32 streaming at camera timing vs wristnet batch: median relative [{label}]",
                     f"{np.median(rel_cam):.1e}" if rel_cam else "no model", "", "REPORT")]
-    return checks, 0
+    return checks, 0, label
+
+
+def _offset_shares(err_ms: np.ndarray) -> tuple[float, float, float]:
+    """Share within 10 ms of the raw error, share within 10 ms of the error minus its median, and the median."""
+    if err_ms.size == 0:
+        return float("nan"), float("nan"), float("nan")
+    med = float(np.median(err_ms))
+    return (float(np.mean(np.abs(err_ms) <= pl.L2_WITHIN_MS)),
+            float(np.mean(np.abs(err_ms - med) <= pl.L2_WITHIN_MS)), med)
 
 
 def _progress(message: str) -> None:
@@ -596,6 +621,8 @@ def main(argv: list[str] | None = None) -> int:
                                 lio.new_folder(None, name).with_suffix(".json"))
     except lio.WriteError as exc:
         print(f"Can't validate: {exc}", file=sys.stderr)
+        print(f"wristlive validate --{'synthetic' if args.synthetic else 'real'}: the JSON path was refused before "
+              "the run; 0 of 0 hits found or compared; exit 2")
         return 2
     started = time.perf_counter()
     extra: dict[str, Any] = {}
@@ -611,9 +638,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.smoke:
                 head = "SMOKE: a tiny plan for tests, no verdict; every number is MOCK"
         else:
-            checks, code = real_checks(args.session, args.sessions_dir, args.raw_dir, extra, log=_progress)
-            label = "PREDICTED" if code == 0 else "NOT RUN"
-            head = "report only, PREDICTED (MOCK when an input is MOCK)" if code == 0 else "NOT RUN: nothing compared"
+            checks, code, label = real_checks(args.session, args.sessions_dir, args.raw_dir, extra, log=_progress)
+            head = f"every number is {label}" if code == 0 else "NOT RUN: nothing compared"
     except (lio.InputError, fd.FinderError, modelfile.ModelError) as exc:
         print(f"Can't validate: {exc}. 0 hits were compared.", file=sys.stderr)
         print(f"wristlive validate --{'synthetic' if args.synthetic else 'real'}: an input could not be read; "
@@ -642,6 +668,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {lio.write_new(out, payload)}")
         except lio.WriteError as exc:
             print(f"Can't write the JSON: {exc}", file=sys.stderr)
+            r1 = next((c.value for c in checks if c.id == "R1"), "0 of 0 hits found")
+            print(f"the JSON could not be written, so the run is not kept: {r1}; exit 2")
             return 2
     return code
 

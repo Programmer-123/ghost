@@ -5,14 +5,18 @@ Reading (only for --real): data sessions' hit tables (coach/hits.py load_table),
 name (wrist/load.py). Only sessions whose name has the role data or pilot (measure/session_name.py) are read,
 never a trial's. Every folder and file is resolved (symlinks followed) before it is opened: a session folder must
 sit directly in the resolved sessions folder and its resolved name must have the data or pilot role; its files
-must resolve inside it; a watch export must resolve inside the same session's raw folder, which must itself sit
-directly in the resolved raw sessions folder with that role. Nothing that resolves into data/processed/trials/
-(any letter case) is opened. A damaged file raises InputError (exit 2), never a guess.
+must resolve inside it; a session folder that is itself a link is refused; a watch export must resolve inside the
+same session's raw folder, which must itself sit directly in the resolved raw sessions folder with that role. A
+watch export folder is walked (os.walk, links not followed) before the wrist loader reads anything in it: any link
+inside it, anything that resolves outside it, or anything in a trials folder is refused. Nothing that resolves into
+data/processed/trials/ (any letter case) is opened. A damaged file raises InputError (exit 2), never a guess.
 
 Writing: a report or golden file is always a new file (O_CREAT | O_EXCL, so nothing is overwritten and a symlink
-in its place is refused). Its resolved path, compared without regard to letter case (aryan's Mac disk ignores
-case), must not be inside data/raw/, docs/showcase/ or data/processed/, except this package's own folder
-(root/"data"/"processed").resolve()/"frontier"/"wristlive". Paths are checked before a run starts.
+in its place is refused). Its resolved path must not be inside data/raw/, docs/showcase/ or data/processed/
+(these refusals ignore letter case, because aryan's Mac disk does), except this package's own folder
+(root/"data"/"processed").resolve()/"frontier"/"wristlive", which is matched letter for letter. The own folder must
+not be a link and must resolve to itself, and a path written inside it must not pass through a link. Paths are
+checked before a run starts.
 """
 
 from __future__ import annotations
@@ -51,6 +55,12 @@ def _inside(full: Path, folder: Path) -> bool:
     return f == d or f.startswith(d + os.sep)
 
 
+def _within(full: Path, folder: Path) -> bool:
+    """Is `full` the folder or inside it, letter for letter (for allow-lists; refusals use _inside)?"""
+    f, d = str(full).rstrip(os.sep), str(folder).rstrip(os.sep)
+    return f == d or f.startswith(d + os.sep)
+
+
 def own_folder(root: Path = REPO_ROOT) -> Path:
     return (Path(root) / "data" / "processed").resolve() / "frontier" / "wristlive"
 
@@ -65,12 +75,20 @@ def check_new(path: Path | str, root: Path = REPO_ROOT) -> Path:
         raise WriteError(f"{path} leads to an existing file ({full}): give a new path")
     root = Path(root)
     processed = (root / "data" / "processed").resolve()
+    own = own_folder(root)
+    if os.path.islink(own) or (os.path.lexists(own) and own.resolve() != own):
+        raise WriteError(f"its own folder {own} is a link or resolves elsewhere ({own.resolve()}): remove the link "
+                         "or give a path outside data/")
+    lex = Path(os.path.abspath(path))
+    lex_own = Path(os.path.abspath(root / "data" / "processed" / "frontier" / "wristlive"))
+    if _inside(lex, lex_own) and full != own.joinpath(*lex.parts[len(lex_own.parts):]):
+        raise WriteError(f"{path} lies in its own folder but resolves to {full}: a link or a change of letter case "
+                         "on the way; give the folder's exact name and no links")
     for bad in {root / "data" / "raw", (root / "data" / "raw").resolve(), root / "docs" / "showcase",
                 (root / "docs" / "showcase").resolve()}:
         if _inside(full, bad):
             raise WriteError(f"{path} resolves inside {bad}, where this package never writes")
-    if (_inside(full, processed) or _inside(full, root / "data" / "processed")) \
-            and not _inside(full, own_folder(root)):
+    if (_inside(full, processed) or _inside(full, root / "data" / "processed")) and not _within(full, own):
         raise WriteError(f"{path} resolves inside data/processed but not inside its own folder "
                          f"{own_folder(root)}: give a path there or outside data/")
     return full
@@ -159,6 +177,8 @@ def session_folder(name: str, base: Path) -> Path:
         raise InputError(f"session {name} resolves to {full}, which is not directly in {rbase}")
     if _role(full.name) not in READABLE_ROLES:
         raise InputError(f"session {name} resolves to a folder named {full.name!r}, which has no data role")
+    if os.path.islink(Path(base) / name):
+        raise InputError(f"session {name} is a link (to {full}): a session folder is read only under its own name")
     return full
 
 
@@ -169,6 +189,24 @@ def inside_file(path: Path, folder: Path, what: str) -> Path:
     if not _inside(full, folder):
         raise InputError(f"{what} resolves to {full}, outside {folder}")
     return full
+
+
+def check_export(folder: Path, what: str) -> None:
+    """Walk a watch export folder, links not followed, before anything in it is read. InputError on any link,
+    anything that resolves outside the folder, or anything in a trials folder or a trial session's folder."""
+    folder = Path(folder)
+    _refuse_trials(folder.resolve(), what)
+    if not folder.is_dir():
+        return
+    for top, dirs, files in os.walk(folder, followlinks=False):
+        for n in sorted(dirs) + sorted(files):
+            p = Path(top) / n
+            if os.path.islink(p):
+                raise InputError(f"{what}: {p} is a link; a watch export is read only when nothing in it is a link")
+            full = p.resolve()
+            _refuse_trials(full, f"{what}: {n}")
+            if not _inside(full, folder):
+                raise InputError(f"{what}: {p} resolves to {full}, outside the export folder {folder}")
 
 
 def data_sessions(base: Path | None = None) -> list[str]:
@@ -252,7 +290,11 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
                 data = json.loads(full.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise InputError(f"sync file {p.name} of {name} is damaged: {exc}") from exc
-            clip = (data.get("source") or {}).get("clip") if isinstance(data, dict) else None
+            src = data.get("source") if isinstance(data, dict) else None
+            if src is not None and not isinstance(src, dict):
+                raise InputError(f"sync file {p.name} of {name} is damaged: its source is a "
+                                 f"{type(src).__name__}, not an object")
+            clip = src.get("clip") if src else None
             if clip:
                 syncs.setdefault(Path(str(clip)).name.lower(), (full, data))
     by_clip: dict[str, list[dict[str, Any]]] = {}
@@ -271,7 +313,7 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
         sync_path, sync = syncs[clip]
         if sync.get("label") == "MOCK":
             label = "MOCK"
-        named = (sync.get("source") or {}).get("watch")
+        named = (sync.get("source") or {}).get("watch")  # source checked to be an object above
         path = resolve_watch(str(named), name, raw_base) if named else None
         if path is None or raw_folder is None:
             why = f"{sync_path.name} names no watch file that is there" if path is None else \
@@ -279,6 +321,7 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
             left += [{"hit": str(r.get("hit_id")), "why": why} for r in rows]
             continue
         wpath = inside_file(path, raw_folder, f"watch file {Path(str(named)).name}")
+        check_export(wpath, f"watch file {Path(str(named)).name}")
         try:
             rec = load_recording(wpath, device="auto")
             fit = clock_fit_from_sync(sync)
@@ -288,6 +331,10 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
             left += [{"hit": str(r.get("hit_id")), "why": f"{wpath.name} holds phone sensors"} for r in rows]
             continue
         label = "MOCK" if rec.mock else label
+        if not math.isfinite(float(rec.rate_hz)) or abs(float(rec.rate_hz) - 100.0) > 0.5:
+            left += [{"hit": str(r.get("hit_id")), "why": f"{wpath.name} runs at {float(rec.rate_hz):.1f} Hz, not "
+                      "the 100 Hz the finder and the buffer assume"} for r in rows]
+            continue
         track = Track(rec=rec, fit=fit, rots=None, orientation="none", sign=1, sync=sync)
         tw, unc = [], []
         for r in rows:
@@ -301,6 +348,6 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
     return SessionData(session=name, label=label, rows=len(table.rows), clips=clips, left_out=left)
 
 
-__all__ = ["Clip", "DEFAULT_OUT", "InputError", "READABLE_ROLES", "SessionData", "WriteError", "check_name",
-           "check_new", "data_sessions", "inside_file", "new_folder", "own_folder", "plain", "read_session",
-           "session_folder", "write_new"]
+__all__ = ["Clip", "DEFAULT_OUT", "InputError", "READABLE_ROLES", "SessionData", "WriteError", "check_export",
+           "check_name", "check_new", "data_sessions", "inside_file", "new_folder", "own_folder", "plain",
+           "read_session", "session_folder", "write_new"]

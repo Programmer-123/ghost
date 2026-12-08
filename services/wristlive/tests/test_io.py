@@ -27,11 +27,29 @@ def test_write_guard_refuses_forbidden_places(tmp_path: Path, rel: str):
         lio.check_new(root / rel, root)
 
 
-def test_write_guard_allows_its_own_folder_any_case_and_outside_data(tmp_path: Path):
+def test_write_guard_allows_its_own_folder_letter_for_letter_and_outside_data(tmp_path: Path):
     root = _root(tmp_path)
     assert lio.check_new(root / "data/processed/frontier/wristlive/a.json", root)
-    assert lio.check_new(root / "data/processed/FRONTIER/WristLive/a.json", root)
     assert lio.check_new(root / "elsewhere/a.json", root)
+    with pytest.raises(lio.WriteError):  # changed after the review: the allow-list is matched case-sensitively
+        lio.check_new(root / "data/processed/FRONTIER/WristLive/a.json", root)
+    assert not (root / "data/processed/FRONTIER").exists()
+
+
+def test_write_guard_refuses_an_own_folder_or_sub_folder_that_is_a_link(tmp_path: Path):
+    root = _root(tmp_path)
+    (root / "services/coach").mkdir(parents=True)
+    (root / "data/processed/frontier").mkdir()
+    own = root / "data/processed/frontier/wristlive"
+    os.symlink(root / "services/coach", own)
+    with pytest.raises(lio.WriteError, match="own folder"):
+        lio.write_new(own / "x.json", {"report_only": True}, root)
+    os.unlink(own)
+    own.mkdir()
+    os.symlink(root / "services/coach", own / "sub")
+    with pytest.raises(lio.WriteError, match="link"):
+        lio.write_new(own / "sub" / "y.json", {"report_only": True}, root)
+    assert list((root / "services/coach").iterdir()) == []
 
 
 def test_never_overwrites_and_refuses_a_symlink_in_place(tmp_path: Path):
@@ -86,3 +104,30 @@ def test_read_guard_refuses_a_session_or_file_that_resolves_into_trials(tmp_path
     with pytest.raises(lio.InputError, match="not directly"):
         lio.session_folder("2026-12-05-data4", base)
     assert lio.data_sessions(base) == []  # data2 and data3 lead into trials, data4 elsewhere, data1's file too
+
+
+def test_watch_export_walk_refuses_links_and_trials(tmp_path: Path):
+    root = _root(tmp_path)
+    export = root / "data/raw/sessions/2026-12-05-data1/watch/export1"
+    export.mkdir(parents=True)
+    (export / "Gyroscope.csv").write_text("t,x,y,z\n")
+    lio.check_export(export, "watch export")  # plain files: fine
+    secret = root / "data/processed/trials/2026-12-09-trial1"
+    secret.mkdir()
+    (secret / "WristMotion.csv").write_text("secret")
+    os.symlink(secret / "WristMotion.csv", export / "WristMotion.csv")
+    with pytest.raises(lio.InputError, match="link"):
+        lio.check_export(export, "watch export")
+    os.unlink(export / "WristMotion.csv")
+    os.symlink(secret, export / "more")
+    with pytest.raises(lio.InputError, match="link"):
+        lio.check_export(export, "watch export")
+
+
+def test_a_session_folder_linked_to_another_data_session_is_refused(tmp_path: Path):
+    root = _root(tmp_path)
+    base = root / "data/processed/sessions"
+    os.symlink(base / "2026-12-05-data1", base / "2026-12-05-data2")
+    with pytest.raises(lio.InputError, match="link"):
+        lio.session_folder("2026-12-05-data2", base)
+    assert lio.session_folder("2026-12-05-data1", base) == (base / "2026-12-05-data1").resolve()
