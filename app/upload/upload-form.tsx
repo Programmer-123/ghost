@@ -43,7 +43,7 @@ const TIPS = [
   "Normal video at 60 fps works best",
   "Whole body in frame",
   "One clear swing per clip",
-  "Slow motion? Set Slowdown below",
+  "Slow motion? Set Slowdown in Settings",
 ];
 
 /**
@@ -213,6 +213,9 @@ function UploadFlow() {
 
   return (
     <form onSubmit={send} noValidate className="upload-flow">
+      {/* Two columns from 1000 px up, one below, in this order: what you send (01 the video, its tips, the
+          unnumbered optional inputs), then 02 Settings and the one action, which stay in view (sticky) on wide
+          screens. Only the two columns' heads are numbered, so they read 01 → 02 side by side and stacked. */}
       <div className="upload-input-column">
         <ClipDrop
           file={file}

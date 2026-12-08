@@ -87,6 +87,7 @@ export function GhostStage({
   call,
   layers = null,
   layerControls,
+  sideBySideByDefault = false,
   children,
 }: {
   you: LoadedSwing | null;
@@ -116,6 +117,11 @@ export function GhostStage({
   layers?: StageLayers | null;
   /** The layer switches, under the playback controls. */
   layerControls?: ReactNode;
+  /**
+   * How this step opens: the ghost beside the player (true) or overlaid on them (false). Once the viewer presses
+   * the toggle, their choice holds instead, across steps, for as long as the stage stays mounted.
+   */
+  sideBySideByDefault?: boolean;
   /** Other overlays drawn over the view (the court note). */
   children?: ReactNode;
 }) {
@@ -124,7 +130,9 @@ export function GhostStage({
   const [tau, setTau] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
-  const [sideBySide, setSideBySide] = useState(false);
+  // Null until the viewer presses the toggle: until then the step's own default.
+  const [sideBySideChoice, setSideBySideChoice] = useState<boolean | null>(null);
+  const sideBySide = sideBySideChoice ?? sideBySideByDefault;
 
   // The animation loop reads these refs so it never restarts on a state change.
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -134,7 +142,7 @@ export function GhostStage({
   const tauRef = useRef(0);
   const playingRef = useRef(false);
   const speedRef = useRef(1);
-  const sideBySideRef = useRef(false);
+  const sideBySideRef = useRef(sideBySide);
   const viewRef = useRef<CameraView>(view);
 
   const layout = useMemo<StageLayout | null>(() => {
@@ -160,6 +168,11 @@ export function GhostStage({
     viewRef.current = view;
     sceneRef.current?.setView(view);
   }, [view]);
+
+  useEffect(() => {
+    sideBySideRef.current = sideBySide;
+    sceneRef.current?.setSideBySide(sideBySide);
+  }, [sideBySide]);
 
   // One scene for the stage. New swings and ball paths are swapped in by the loop, so
   // changing the fix or the step keeps the camera where the viewer left it.
@@ -294,10 +307,7 @@ export function GhostStage({
   }
 
   function toggleSideBySide() {
-    const next = !sideBySide;
-    sideBySideRef.current = next;
-    sceneRef.current?.setSideBySide(next);
-    setSideBySide(next);
+    setSideBySideChoice(!sideBySide);
   }
 
   function retryScene() {
@@ -338,8 +348,9 @@ export function GhostStage({
       <div className="border bg-(--media)">
         {/* Below lg the call sits under the view; from lg up it's a column beside it, at the stage's height. */}
         <div className={cn("flex flex-col lg:flex-row", look.stageWide)}>
-          <div data-stage-view className="relative lg:min-w-0 lg:flex-1">
-            <div className={cn("ghost-hud relative lg:absolute lg:inset-0 lg:h-auto", look.stageView)}>
+          {/* From lg up the view fills its column; below 1400 px the key takes a row under it. */}
+          <div data-stage-view className="relative flex flex-col lg:min-w-0 lg:flex-1">
+            <div className={cn("ghost-hud relative lg:h-auto lg:min-h-64 lg:flex-1", look.stageView)}>
             <div
               ref={viewportRef}
               role="img"
@@ -376,19 +387,21 @@ export function GhostStage({
             )}
             {ready && !error && children}
             </div>
-            {/* The key: over the view's top left from sm up; under the view on phones, where it would cover the player. */}
+            {/* The key: over the view's top left from 1400 px up, where the view is wide enough to keep it clear of
+                the player and the ball paths; a row of its own under the view below that, as on phones. */}
             {ready && !error && legend && (
               <div
                 data-tag-avoid
-                className="flex flex-col items-start gap-3 border-t p-4 sm:pointer-events-none sm:absolute sm:top-12 sm:left-5 sm:max-w-xs sm:border-t-0 sm:p-0"
+                className="flex flex-col items-start gap-3 border-t p-4 sm:px-5 min-[87.5rem]:pointer-events-none min-[87.5rem]:absolute min-[87.5rem]:top-12 min-[87.5rem]:left-5 min-[87.5rem]:max-w-xs min-[87.5rem]:border-t-0 min-[87.5rem]:p-0"
               >
                 {legend}
               </div>
             )}
           </div>
           {ready && !error && call && (
-            // From lg up: centred in its column while it fits, scrolling from the top when it doesn't.
-            <div className="border-t p-4 sm:p-6 lg:flex lg:w-[26rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-t-0 lg:border-l lg:p-7">
+            // From lg up: centred in its column while it fits; a longer call makes the stage taller instead of
+            // being cut off (the view grows with it).
+            <div className="border-t p-4 sm:p-6 lg:flex lg:w-[26rem] lg:shrink-0 lg:flex-col lg:border-t-0 lg:border-l lg:p-7">
               <div className="lg:my-auto">{call}</div>
             </div>
           )}
@@ -445,26 +458,33 @@ export function GhostStage({
 
           <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
             <p className={cn(look.label, "tabular-nums text-muted-foreground sm:mr-auto")}>
-              <span className="text-foreground">{timeLabel || "–"}</span>
+              {/* Each item stays on one line; a narrow screen breaks the read-out only between items. */}
+              <span className="whitespace-nowrap text-foreground">{timeLabel || "–"}</span>
               {ready && (
                 <>
                   {" · "}
-                  <span style={{ color: YOU_COLOUR }}>you f{youFrame}</span>
-                  {fadedLabel && <span className="opacity-60"> (est. {fadedLabel})</span>}
+                  <span className="whitespace-nowrap" style={{ color: YOU_COLOUR }}>
+                    you f{youFrame}
+                  </span>
+                  {fadedLabel && <span className="whitespace-nowrap opacity-60"> (est. {fadedLabel})</span>}
                   {ghost && (
                     <>
                       {" · "}
-                      <span style={{ color: GHOST_COLOUR }}>ghost f{ghostFrame}</span>
+                      <span className="whitespace-nowrap" style={{ color: GHOST_COLOUR }}>
+                        ghost f{ghostFrame}
+                      </span>
                     </>
                   )}
                   {proPhase && (
                     <>
                       {" · "}
-                      <span style={{ color: REFERENCE_COLOUR }}>pro shape: {proPhase}</span>
+                      <span className="whitespace-nowrap" style={{ color: REFERENCE_COLOUR }}>
+                        pro shape: {proPhase}
+                      </span>
                     </>
                   )}
                   {" · "}
-                  {slowMo ? `${SLOW_MO}×` : "1×"}
+                  <span className="whitespace-nowrap">{slowMo ? `${SLOW_MO}×` : "1×"}</span>
                 </>
               )}
             </p>

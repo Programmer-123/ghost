@@ -4,7 +4,7 @@
 // nothing here decides a label or measures anything.
 
 import type { ReactNode } from "react";
-import { HonestyTag, Rows, Summary, Tag } from "@/components/ghost/blocks";
+import { HonestyTag, Rows, Summary } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { listWords, notJudgedReason, type CompareResult, type LaunchFact } from "./compare";
 import { look } from "./look";
@@ -62,7 +62,7 @@ export function PredictionPanel({ you, compare }: { you: LoadedSwing; compare: C
           {compare ? (
             <>
               <p className="text-pretty text-(--soft)">
-                Both ball paths are <Tag tone="plain">PREDICTED</Tag> from these inputs; there is no real
+                Both ball paths are <HonestyTag label="PREDICTED" /> from these inputs; there is no real
                 ball. Each label is the one physics gave it.
               </p>
               <FactList facts={compare.howPredicted.facts} />
