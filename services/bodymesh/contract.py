@@ -136,7 +136,7 @@ def from_json(d: Any, source: str = "model output") -> MeshOutput:
             raise BodymeshError(f"{source}: root_world must be a list of {{t, p}}")
         try:
             root = np.array([[_num(r["t"], "root_world t")] + [_num(v, "root_world p") for v in r["p"]] for r in rw])
-        except (KeyError, TypeError) as err:
+        except (KeyError, TypeError, ValueError) as err:  # ValueError: entries of different lengths
             raise BodymeshError(f"{source}: root_world entries need t and p [x, y, z] ({err})") from err
         if root.ndim != 2 or root.shape[1] != 4:
             raise BodymeshError(f"{source}: root_world entries need t and p [x, y, z]")

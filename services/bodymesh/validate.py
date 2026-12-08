@@ -398,18 +398,36 @@ def _gyro_errors(X: np.ndarray, times: np.ndarray, watch: Any, hand: str) -> np.
 
 
 def real_checks(sessions: list[str] | None, sessions_dir: Path | None, outputs_dir: Path | None,
-                settings: Settings = SETTINGS) -> tuple[list[Check], int, dict[str, Any]]:
-    """(checks, exit code, details). Exit 0 R1 PASS, 1 R1 FAIL, 3 NOT RUN. Input errors raise BodymeshError."""
-    from fusion.io import watch_window_or_reason
+                settings: Settings = SETTINGS, raw_dir: Path | None = None,
+                counts: dict[str, int] | None = None) -> tuple[list[Check], int, dict[str, Any]]:
+    """(checks, exit code, details). Exit 0 R1 PASS, 1 R1 FAIL, 3 NOT RUN. Input errors raise BodymeshError
+    (a damaged file anywhere, fusion's own errors and YAML errors included), so they exit 2, never 1. counts, when
+    given, is filled with how many clips were found and how many have model outputs, for the exit-2 message."""
+    import yaml
 
-    command = "python -m bodymesh.validate --real --json"
-    what = "R1 forearm turn rate against the held-out gyro: refined error / MediaPipe error (median over hits)"
-    bar = "<= 0.8, >= 20 hits"
+    for flag, folder in (("--sessions-dir", sessions_dir), ("--outputs-dir", outputs_dir), ("--raw-dir", raw_dir)):
+        if folder is not None and not Path(folder).is_dir():
+            raise BodymeshError(f"{flag} {folder} is not a folder")
     names = list(sessions) if sessions else bio.data_sessions(sessions_dir)
     entries = []
     for name in names:
         entries += [(name, *e) for e in bio.session_clips(name, sessions_dir, outputs_dir)]
     total, have = len(entries), sum(1 for e in entries if e[3] is not None)
+    if counts is not None:
+        counts.update(total=total, have=have)
+    try:
+        return _real_rows(entries, total, have, sessions_dir, raw_dir, settings)
+    except BodymeshError:
+        raise
+    except (ValueError, KeyError, TypeError, yaml.YAMLError) as err:  # fusion's FusionError is a ValueError
+        raise BodymeshError(f"a court-data input could not be read ({type(err).__name__}: {err})") from err
+
+
+def _real_rows(entries: list[tuple[str, str, Path, Path | None]], total: int, have: int, sessions_dir: Path | None,
+               raw_dir: Path | None, settings: Settings) -> tuple[list[Check], int, dict[str, Any]]:
+    from fusion.io import watch_window_or_reason
+
+    command = "python -m bodymesh.validate --real --json"
     head = f"{have} of {total} clips have model outputs"
     if have == 0:
         msg = (f"NOT RUN: {head}. No body mesh model output exists until the Mac runner is run after Thursday "
@@ -432,8 +450,11 @@ def real_checks(sessions: list[str] | None, sessions_dir: Path | None, outputs_d
         hit_rows = bio.read_hit_rows(name, sessions_dir)
         watch, why = None, "no hit table row"
         if hit_id in hit_rows:
-            watch, why = watch_window_or_reason(name, hit_rows[hit_id], times=clip.times,
-                                                processed=bio.sessions_root(sessions_dir))
+            why = bio.watch_paths(name, hit_rows[hit_id].get("clip"), sessions_dir, raw_dir)
+            if not why:  # fusion opens the sync file and the raw folder itself: both were checked just now
+                watch, why = watch_window_or_reason(name, hit_rows[hit_id], times=clip.times,
+                                                    processed=bio.sessions_root(sessions_dir),
+                                                    raw=bio.raw_sessions_root(raw_dir))
         clip = replace(clip, watch=watch)
         r = refine(clip, settings)
         mp = swing.joints[:, list(JOINTS)]
@@ -478,21 +499,26 @@ def real_checks(sessions: list[str] | None, sessions_dir: Path | None, outputs_d
         checks.append(Check(f"R5.{i + 1}", f"  {k}: median refined - MediaPipe (both from the repo's functions)",
                             f"{np.nanmedian(d):.3g} ({int(np.isfinite(d).sum())} hits)" if np.isfinite(d).any() else
                             "none", "", "REPORT", f"{PREDICTED} / {MEASURED}"))
-    g = [x for x in rows if "gyro_ref" in x]
-    details: dict[str, Any] = {"rows": rows}
+    r1, code = r1_check([x for x in rows if "gyro_ref" in x], f"{head}; {entered} entered")
+    checks.insert(1, r1)
+    return checks, code, {"rows": rows}
+
+
+def r1_check(g: list[dict[str, Any]], head: str) -> tuple[Check, int]:
+    """The registered court test from the hits that had a watch window (each with gyro_ref and gyro_mp): (the R1
+    row, exit code). Fewer than MIN_R1_HITS hits: NOT RUN, exit 3, and no effect size anywhere (the hit count
+    only). Otherwise PASS (exit 0) when the ratio is at most 0.8, else FAIL (exit 1)."""
+    what = "R1 forearm turn rate against the held-out gyro: refined error / MediaPipe error (median over hits)"
+    bar = "<= 0.8, >= 20 hits"
     if len(g) < MIN_R1_HITS:
-        ratio = (float(np.median([x["gyro_ref"] for x in g])) / max(float(np.median([x["gyro_mp"] for x in g])), 1e-9)
-                 if g else None)
-        msg = (f"NOT RUN: {head}; {entered} entered; {len(g)} had a watch window and R1 needs {MIN_R1_HITS}. No ratio "
-               "is a result here; it stays in the JSON, marked not a result.")
-        checks.insert(1, Check("R1", what, f"{len(g)} hits with a watch", bar, "NOT RUN", "",
-                               {"message": msg, "not_a_result": {"ratio": ratio, "hits": len(g)}}))
-        return checks, 3, details
+        msg = (f"NOT RUN: {head}; {len(g)} had a watch window and R1 needs {MIN_R1_HITS}. Nothing was compared, so "
+               "no ratio is given.")
+        return Check("R1", what, f"{len(g)} hits with a watch", bar, "NOT RUN", "",
+                     {"message": msg, "not_a_result": {"hits": len(g)}}), 3
     ratio = float(np.median([x["gyro_ref"] for x in g])) / max(float(np.median([x["gyro_mp"] for x in g])), 1e-9)
     res = "PASS" if ratio <= 0.8 else "FAIL"
-    checks.insert(1, Check("R1", what, f"{ratio:.3f} over {len(g)} hits", bar, res, PREDICTED,
-                           {"message": f"{head}; {entered} entered; {len(g)} with a watch. R1 {res}."}))
-    return checks, 0 if res == "PASS" else 1, details
+    return Check("R1", what, f"{ratio:.3f} over {len(g)} hits", bar, res, PREDICTED,
+                 {"message": f"{head}; {len(g)} with a watch. R1 {res}."}), 0 if res == "PASS" else 1
 
 
 # ---- the command ---------------------------------------------------------------------------------------------------
@@ -511,12 +537,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--session", action="append", default=[], help="--real: a data session (default: every one)")
     ap.add_argument("--sessions-dir", type=Path, help="--real: where the session folders are")
     ap.add_argument("--outputs-dir", type=Path, help="--real: where the model outputs are")
+    ap.add_argument("--raw-dir", type=Path, help="--real: where the raw session folders are (fusion's watch reader)")
     ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                     help=f"write the table as JSON (default a new file in {bio.DEFAULT_OUT})")
     args = ap.parse_args(argv)
     started = time.perf_counter()
     mode_name = "synthetic" if args.synthetic else "smoke" if args.smoke else "real"
     target = None
+    counts: dict[str, int] = {}
     try:
         if args.json is not None:  # the write guard runs before any work
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -526,7 +554,8 @@ def main(argv: list[str] | None = None) -> int:
             bio.check_out_path(target)
         plan = None
         if args.real:
-            checks, code, details = real_checks(args.session, args.sessions_dir, args.outputs_dir)
+            checks, code, details = real_checks(args.session, args.sessions_dir, args.outputs_dir,
+                                                raw_dir=args.raw_dir, counts=counts)
             label = "court comparison NOT RUN: nothing was compared" if code == 3 else (
                 "refined joints PREDICTED, MediaPipe joints MEASURED")
         else:
@@ -541,6 +570,9 @@ def main(argv: list[str] | None = None) -> int:
                      (" (pre-registered)" if args.seed_set == 0 else " (a re-run on fresh seeds)"))
     except BodymeshError as exc:
         print(f"Can't validate: {exc}\n{REPORT_ONLY_LINE}", file=sys.stderr)
+        if args.real:
+            print(f"{counts['have']} of {counts['total']} clips have model outputs; nothing was compared"
+                  if counts else "clips not counted: the input error came first")
         print("0 PASS, 0 FAIL; exit 2 (input error)")
         return 2
     runtime = time.perf_counter() - started

@@ -7,6 +7,7 @@
     session_clips(name, ...)      its swing files and, for each, the model output file if the runner wrote one
     read_contract(path)           a model output file (contract.py), checked
     read_swing(path)              a swing file through fusion.io.load_swing_json, plus its 2D pixels
+    watch_paths(session, clip)    "" when fusion's watch reader may open this hit's sync file and raw folder
 
 Writes go only to data/processed/frontier/bodymesh/ (git-ignored) or a path the caller gives outside data/raw and
 data/processed. The guard resolves symlinks (the final file too). Its refusals (data/raw, data/processed, trials,
@@ -269,6 +270,41 @@ def read_swing(path: Path) -> tuple[Any, np.ndarray]:
     return s, uv
 
 
+def raw_sessions_root(raw_dir: str | Path | None = None) -> Path:
+    if raw_dir is not None:
+        return Path(raw_dir)
+    from coach.hits import RAW_SESSIONS  # where fusion's watch reader looks by default
+
+    return RAW_SESSIONS
+
+
+def watch_paths(session: str, clip: Any, sessions_dir: str | Path | None = None,
+                raw_dir: str | Path | None = None) -> str:
+    """"" when fusion's watch reader may open this hit's files, else why not. fusion opens
+    <session>/sync/<clip stem>.json and the raw session folder itself, so both are checked here first: the sync
+    file as safe_file checks a file, and the raw folder (and every entry in it) must resolve inside the resolved
+    raw sessions folder, with no trials part on the way."""
+    from measure.session_name import role_of
+
+    if not clip:
+        return "the hit table's row names no clip"
+    folder = session_folder(session, sessions_dir)
+    try:
+        safe_file(folder, Path("sync") / f"{Path(str(clip)).stem}.json")
+    except BodymeshError as err:
+        return f"watch skipped: {err}"
+    base = raw_sessions_root(raw_dir).resolve()
+    raw = (raw_sessions_root(raw_dir) / session).resolve()
+    if _cf(raw.parent) != _cf(base) or role_of(raw.name) != "data" or _trial_path(raw):
+        return f"watch skipped: the raw session folder resolves to {raw}, not a data session folder in {base}"
+    if raw.is_dir():
+        for entry in sorted(raw.rglob("*")):
+            full = entry.resolve()
+            if _trial_path(full) or not _inside(full, raw):
+                return f"watch skipped: {entry} resolves to {full}, outside the raw session folder"
+    return ""
+
+
 def read_hit_rows(session: str, sessions_dir: str | Path | None = None) -> dict[str, dict[str, Any]]:
     """The session's hit table rows by hit_id ({} when there is no hits.parquet)."""
     from coach.hits import read_parquet
@@ -284,5 +320,5 @@ def read_hit_rows(session: str, sessions_dir: str | Path | None = None) -> dict[
 
 
 __all__ = ["DEFAULT_OUT", "OUTPUTS", "REPO_ROOT", "check_out_path", "data_sessions", "outputs_folder", "own_folder",
-           "plain", "read_contract", "read_hit_rows", "read_swing", "safe_file", "session_clips", "session_folder",
-           "sessions_root", "write_json_new"]
+           "plain", "raw_sessions_root", "read_contract", "read_hit_rows", "read_swing", "safe_file", "session_clips",
+           "session_folder", "sessions_root", "watch_paths", "write_json_new"]
