@@ -104,6 +104,11 @@ def wrap(line: str, width: int = 118, indent: int = 14) -> list[str]:
     return out + [cur]
 
 
+MARGINAL_LINE = ("MARGINAL rule: a PASS within 10% of its bar is marked MARGINAL. For a share that must reach a bar b "
+                 "it means below b + min(0.1 b, half of 1 - b): for a 90% bar below 95%, for a 95% bar below 97.5%, "
+                 "and a 100% bar has no MARGINAL band. For a number that must stay at most b it means above 0.9 b")
+
+
 def near_min_share(value: float, bar: float) -> bool:
     return bar <= value < bar + min(0.1 * bar, 0.5 * (1.0 - bar))
 
@@ -516,7 +521,7 @@ def synthetic_main(args: argparse.Namespace) -> int:
             + (" (registered)" if args.seed_set == 0 else " (fresh seeds)"))
     for ln in wrap(head + ". " + REPORT_ONLY_LINE, indent=0):
         print(ln)
-    for line in assumed_lines(sizes):
+    for line in assumed_lines(sizes) + ([] if args.smoke else [MARGINAL_LINE]):
         for ln in wrap(line):
             print(ln)
     print("id    status  [label] what: value   bar")
@@ -660,6 +665,8 @@ def real_main(args: argparse.Namespace) -> int:
     sessions_dir = Path(args.sessions_dir) if args.sessions_dir else None
     for ln in wrap("feasible.validate --real: every verdict on a real swing is PREDICTED; masses, inertias and the "
                    "population ranges are ASSUMED. " + REPORT_ONLY_LINE, indent=0):
+        print(ln)
+    for ln in wrap(MARGINAL_LINE):
         print(ln)
     checks: list[Check] = []
     ghosts: list[RealGhost] = []
