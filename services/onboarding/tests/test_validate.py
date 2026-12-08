@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from types import SimpleNamespace
 
@@ -117,8 +118,20 @@ def test_real_with_no_session_is_not_run_and_exits_3(monkeypatch, capsys, tmp_pa
     monkeypatch.setattr(validate, "real_sessions", lambda: [])
     assert validate.main(["--real", "--json", str(tmp_path / "r.json")]) == 3
     out = capsys.readouterr().out
-    assert "NOT RUN" in out and "0 of 0 usable hits" in out and "exit 3" in out
-    assert (tmp_path / "r.json").is_file()
+    assert "NOT RUN" in out and "0 of 0 usable hits" in out and "exit 3" in out and "[no numbers]" in out
+    report = json.loads((tmp_path / "r.json").read_text())
+    assert report["label"] is None and report["checks"][0]["label"] == "no numbers"  # never MEASURED with no numbers
+
+
+def test_one_data_session_is_counted_as_the_training_day(monkeypatch, capsys):
+    _, d1, _ = simulate.player_days(0, per_block=12)
+    monkeypatch.setattr(validate, "real_sessions", lambda: ["2026-12-08-data1"])
+    monkeypatch.setattr(validate, "load_session", lambda name: d1)
+    assert validate.main(["--real"]) == 3
+    out = " ".join(capsys.readouterr().out.split())
+    tc = validate.usable_counts(d1)
+    assert f"training day {d1.session}: {tc['usable_hits']} of {tc['hits']} hits usable" in out
+    assert "held-out day: none, so 0 of 0" in out and "[MOCK]" in out and "exit 3" in out
 
 
 def _short_warmup_days():
@@ -185,6 +198,7 @@ def test_the_court_path_runs_end_to_end_on_stand_in_days(monkeypatch):
     check, extra = validate.court_check(("2026-12-08-data1", "2026-12-08-data2"), list(days),
                                         validate.Boot(trials=100, blocks=50, gate=0),
                                         validate.MC(designs=2, outer=4, inner=64, now=1024))
-    assert check.status in ("PASS", "FAIL", "UNDECIDED") and check.label == "MEASURED"
-    assert "MEASURED for one player" in check.value or "UNDECIDED" in check.value
+    assert check.status in ("PASS", "FAIL", "UNDECIDED") and check.label == "MOCK"  # stand-in days are simulated
+    assert "MOCK for one player" in check.value or "UNDECIDED" in check.value
+    assert "MEASURED" not in check.value
     assert "usable" in check.value and "replay" in extra

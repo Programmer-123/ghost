@@ -50,6 +50,7 @@ from onboarding.text import wrap
 
 PASS, FAIL, REPORT, NOT_RUN, UNDECIDED = "PASS", "FAIL", "REPORT", "NOT RUN", "UNDECIDED"
 MOCK, MEASURED, ASSUMED = "MOCK", "MEASURED", "ASSUMED"
+NO_NUMBERS = "no numbers"  # the label of a NOT RUN line that read nothing, so it carries no number to label
 BASE_BOOT_SEED = Boot.seed  # seed set 0: the snapshot's bootstrap seed
 MIN_PLAYERS = 100
 O1_RATIO, O1_NOT_WORSE = 0.75, 0.80
@@ -569,7 +570,8 @@ def exit_code(checks: list[Check], real: bool) -> int:
     return 0
 
 
-def as_report(checks: list[Check], mode: str, label: str, seconds: float, code: int, extra: dict[str, Any]) -> dict:
+def as_report(checks: list[Check], mode: str, label: str | None, seconds: float, code: int,
+              extra: dict[str, Any]) -> dict:
     return {"command": f"validate --{mode}", "mode": mode, "label": label, "report_only": True,
             "seconds": round(seconds, 1), "exit_code": code, "summary": summary(checks),
             "failed": [c.id for c in checks if c.status == FAIL],
@@ -633,25 +635,41 @@ def court_verdict(m2_df: Any, m2_fixed: Any) -> str:
     return PASS if a < b else FAIL
 
 
+def table_label(*tables: HitTable) -> str:
+    """MEASURED for real recordings, MOCK when any table is simulated (as the tests' stand-in days are)."""
+    return MOCK if any(t.mock for t in tables) else MEASURED
+
+
 def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot,
                 mc: MC = MC()) -> tuple[Check, dict[str, Any]]:
-    """The court test on a training day and a held-out day, or NOT RUN with what is missing."""
+    """The court test on a training day and a held-out day, or NOT RUN with what is missing. The label comes
+    from the days: MEASURED on real sessions, MOCK on simulated stand-ins, and no label when nothing was read."""
     what = ("court test: decision-focused ordering reaches M2 in fewer hits than the order as played (one real player, "
             "report only)")
     bar = "decision-focused M2 < as-played M2 (a never counts as infinitely many hits)"
+    if pair is None and len(found) == 1:  # one data session: it is the training day, so "N of M" counts it
+        one = load_session(found[0])
+        tc = usable_counts(one)
+        counts = {"training_day": tc, "held_out_day": None}
+        value = (f"NOT RUN: one {COURT_ROLE} session with a hit table ({found[0]}), counted as the training day; the "
+                 f"held-out day must be another session. {counts_text(tc, 'training day')}; "
+                 f"{counts_text(None, 'held-out day')}. Nothing was compared")
+        return Check("C1", what, value, bar, NOT_RUN, label=table_label(one), numbers=counts), {"counts": counts}
     if pair is None:
         value = (f"NOT RUN: no pair of {COURT_ROLE} sessions with a hit table (found: {', '.join(found) or 'none'}); "
                  f"{counts_text(None, 'training day')}; {counts_text(None, 'held-out day')}. Nothing was compared")
-        return Check("C1", what, value, bar, NOT_RUN, label=MEASURED), {}
+        return Check("C1", what, value, bar, NOT_RUN, label=NO_NUMBERS), {}
     train_t, test_t = load_session(pair[0]), load_session(pair[1])
+    label = table_label(train_t, test_t)
     tc, hc = usable_counts(train_t), usable_counts(test_t)
     ready, missing = court_ready(tc, hc)
     counts = {"training_day": tc, "held_out_day": hc}
     if not ready:
         value = (f"NOT RUN: {'; '.join(missing)}. {counts_text(tc, 'training day')}; "
                  f"{counts_text(hc, 'held-out day')}. Nothing was compared")
-        return Check("C1", what, value, bar, NOT_RUN, label=MEASURED, numbers=counts), {"counts": counts}
+        return Check("C1", what, value, bar, NOT_RUN, label=label, numbers=counts), {"counts": counts}
     setup = session_setup(*pair)
+    label = setup.label
     res = replay(setup, ("both",), boot, mc=mc)
     both = res["curves"]["both"]
     df, fixed = both["decision-focused"]["m2"], both["fixed"]["m2"]
@@ -664,12 +682,12 @@ def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot,
     value = (f"decision-focused M2 {_fmt(df['value'])} (90% interval {_fmt(df['interval'][0])} to "
              f"{_fmt(df['interval'][1])}), as played {_fmt(fixed['value'])} (90% interval {_fmt(fixed['interval'][0])}"
              f" to {_fmt(fixed['interval'][1])}) clean hits. {counts_text(tc, 'training day')}; "
-             f"{counts_text(hc, 'held-out day')}. MEASURED for one player and nothing more. {CONFOUND}")
+             f"{counts_text(hc, 'held-out day')}. {label} for one player and nothing more. {CONFOUND}")
     if status == UNDECIDED:
         value = (f"UNDECIDED: M2 is never for both orders, so nothing was compared. {counts_text(tc, 'training day')}; "
                  f"{counts_text(hc, 'held-out day')}. {CONFOUND}")
         numbers = {"counts": counts, "not_a_result": numbers}
-    return Check("C1", what, value, bar, status, label=MEASURED, numbers=numbers), {"replay": res}
+    return Check("C1", what, value, bar, status, label=label, numbers=numbers), {"replay": res}
 
 
 def court_pair(args: argparse.Namespace) -> tuple[tuple[str, str] | None, list[str]]:
@@ -690,13 +708,14 @@ def real_main(args: argparse.Namespace) -> int:
     t0 = time.perf_counter()
     pair, found = court_pair(args)
     for text in wrap("onboarding.validate --real: the pre-registered court test (docs/frontier/ONBOARDING.md, "
-                     "section 4); MEASURED for one player and nothing more; report only. " + CONFOUND):
+                     "section 4); on real sessions every number is MEASURED for one player and nothing more; report "
+                     "only. " + CONFOUND):
         print(text)
     check, extra = court_check(pair, found, Boot())
     for text in check.text():
         print(text)
     if "replay" in extra:
-        print(render_replay(extra["replay"], MEASURED))
+        print(render_replay(extra["replay"], check.label))
     code = exit_code([check], real=True)
     seconds = time.perf_counter() - t0
     print(f"{summary([check])} in {seconds:.0f} s; exit {code}")
@@ -705,7 +724,8 @@ def real_main(args: argparse.Namespace) -> int:
         extra_out = {"confound": CONFOUND, "minimum": {"blocks": COURT_MIN_BLOCKS, "block_hits": COURT_MIN_BLOCK_HITS,
                                                        "trials_per_fault": COURT_MIN_TRIALS_PER_FAULT},
                      "sessions_found": found, "pair": list(pair) if pair else None, **extra}
-        print(f"table written to {write_json(path, as_report([check], 'real', MEASURED, seconds, code, extra_out))}")
+        top = None if check.label == NO_NUMBERS else check.label  # no top-level label on a report with no numbers
+        print(f"table written to {write_json(path, as_report([check], 'real', top, seconds, code, extra_out))}")
     return code
 
 
