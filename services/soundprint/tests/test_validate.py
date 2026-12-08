@@ -56,7 +56,7 @@ def test_speed_and_distance_barely_move_the_prediction_in_the_small_run(small_ch
         assert len(moves) == 2 and np.all(np.isfinite(moves))
         assert 0.0 < float(np.median(moves)) <= validate.S3_BAR_M and small_checks[cid].result == "PASS"
     assert "row R0" in small_checks["S1"].note and "row R0" in small_checks["S2"].note
-    assert small_checks["A11"].value.startswith("0.6, 0.08, 2.5; 0.5, 0.05; 0.75, 0.6; 0.6; 3, 0.5, 0.3; 0.95")
+    assert small_checks["A11"].value == "0.6, 0.08, 2.5; 0.5, 0.05; 0.75, 0.6; 0.6; 3, 0.5; 1.2, 0.3; 0.95"
 
 
 def test_seed_sets_change_every_simulation_seed():

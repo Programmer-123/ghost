@@ -124,7 +124,7 @@ def _effects(w: synth.World) -> str:
     """Row A11: the contact-effect sizes the features read (synth.dry_sound; the laws are in synth's docstring)."""
     return (f"{w.frame_gain:g}, {w.frame_floor:g}, {w.frame_square_gain:g}; {w.torsion_gain:g}, {w.torsion_floor:g}; "
             f"{w.mode_decay_ratios[0]:g}, {w.mode_decay_ratios[1]:g}; {w.j2_gain:g}; {w.pop_gain:g}, "
-            f"{w.pop_rim_drop:g}, {w.pop_decay_rim:g}; {w.rho_cap:g}")
+            f"{w.pop_rim_drop:g}; {1000 * w.pop_tau_s:g}, {w.pop_decay_rim:g}; {w.rho_cap:g}")
 
 
 def _hanley_sd(n_pos: float, n_neg: float) -> float:
@@ -405,8 +405,8 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
             ("A10", "ASSUMED mismatch: string, frame Hz; law; torsion; jitter; SNR dB; RT60 s",
              f"{mw.string_hz:g}, {mw.frame_bend_hz:g}; {mw.frame_law}; {'on' if mw.torsion else 'none'}; "
              f"{mw.amp_jitter:.0%}; {mw.snr_db:g}; {mw.rt60_s[0]:g}, {mw.rt60_s[1]:g}, {mw.rt60_s[2]:g}"),
-            ("A11", "ASSUMED contact effects: frame g, floor, sq; torsion g, floor; decay x; J2 x; pop g, rim, "
-             "decay rim; rho cap" + ("" if _effects(w) == _effects(mw) else f" (mismatch: {_effects(mw)})"),
+            ("A11", "ASSUMED contact effects: frame g, floor, sq; torsion g, floor; decay x; J2 x; pop g, rim; "
+             "pop ms, rim; rho cap" + ("" if _effects(w) == _effects(mw) else f" (mismatch: {_effects(mw)})"),
              _effects(w))):
         checks.append(Check(cid, what, value, "", "REPORT", details={"label": ASSUMED}))
     n_grid = len(plan.grid_seeds)
