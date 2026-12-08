@@ -62,3 +62,27 @@ def test_smpl_joints_need_a_nose_and_use_the_shared_body_order():
     assert np.allclose(out[:, SLOT[NOSE]], 1.0)
     with pytest.raises(BodymeshError, match="left_index1"):
         from_smpl_joints(J[:, :22], {"nose": np.ones((2, 3))})
+
+
+def test_intrinsics_source_and_a_ragged_root_world(clips):
+    # added after the review
+    d = contract_dict(clips[0], "2026-12-05-data1", "h001")
+    assert d["intrinsics_source"] == "ASSUMED" and from_json(d, "t").intrinsics_source == "ASSUMED"
+    del d["intrinsics_source"]  # a file from before the field: the runner always assumed the focal length
+    assert from_json(d, "t").intrinsics_source == "ASSUMED"
+    bad = dict(d, intrinsics_source="guessed")
+    with pytest.raises(BodymeshError, match="intrinsics_source"):
+        from_json(bad, "t")
+    ragged = dict(d, root_world=[{"t": 0.0, "p": [0, 0, 1]}, {"t": 0.1, "p": [0, 0]}])
+    with pytest.raises(BodymeshError, match="root_world"):
+        from_json(ragged, "t")
+
+
+def test_smplx_sized_joints_need_their_own_index_points():
+    # added after the review: in SMPL-X's longer joint list places 22 and 23 are not the hands
+    J = np.random.default_rng(0).normal(size=(2, 55, 3))
+    nose = np.zeros((2, 3))
+    with pytest.raises(BodymeshError, match="left_index1"):
+        from_smpl_joints(J, {"nose": nose})
+    out = from_smpl_joints(J, {"nose": nose, "left_index1": J[:, 30], "right_index1": J[:, 45]})
+    assert np.allclose(out[:, SLOT[L_INDEX]], J[:, 30])

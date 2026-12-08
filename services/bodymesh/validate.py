@@ -520,6 +520,7 @@ def _real_rows(entries: list[tuple[str, str, Path, Path | None]], total: int, ha
                       f"{head}; 0 entered", "", "NOT RUN", "", {"message": msg})], 3, {"message": msg}
     rows: list[dict[str, Any]] = []
     dropped = 0
+    sources: dict[str, int] = {}
     for name, hit_id, swing_path, out_path in entries:
         if out_path is None:
             continue
@@ -530,6 +531,7 @@ def _real_rows(entries: list[tuple[str, str, Path, Path | None]], total: int, ha
                                 f"{name!r}, {hit_id!r}")
         clip, lost = clip_from_files(swing, uv, out)
         dropped += lost
+        sources[out.intrinsics_source] = sources.get(out.intrinsics_source, 0) + 1
         hit_rows = bio.read_hit_rows(name, sessions_dir)
         watch, why = None, "no hit table row"
         if hit_id in hit_rows:
@@ -563,8 +565,10 @@ def _real_rows(entries: list[tuple[str, str, Path, Path | None]], total: int, ha
         msg = f"NOT RUN: {head}, but none entered the comparison. Nothing was compared, so nothing passed."
         return [Check("R0", "clips with model outputs; clips that entered the comparison", f"{head}; 0 entered", "",
                       "NOT RUN", "", {"message": msg})], 3, {"message": msg}
-    checks = [Check("R0", "clips with model outputs; clips that entered the comparison",
-                    f"{head}; {entered} entered", "", "REPORT", "", {"model_frames_dropped": dropped})]
+    src = ", ".join(f"{k} {v}" for k, v in sorted(sources.items()))
+    checks = [Check("R0", "clips with model outputs; clips that entered; where their intrinsics came from",
+                    f"{head}; {entered} entered; intrinsics {src}", "", "REPORT", "",
+                    {"model_frames_dropped": dropped, "intrinsics_source": sources})]
     med = lambda key: float(np.median([np.nanmax(x[key]) for x in rows]))  # noqa: E731
     checks += [
         Check("R2", "worst bone's length sd / mean, median over hits: refined [PREDICTED]; MediaPipe [MEASURED]",

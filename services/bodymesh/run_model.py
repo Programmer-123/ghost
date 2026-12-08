@@ -11,14 +11,20 @@ downloads them, and none of them, nor any output, is ever committed.
 
 What each model gives and how it becomes the contract (contract.py): SAM 3D Body, named 3D keypoints per frame
 in the camera frame and the camera it assumed (from_named_keypoints); GVHMR, SMPL-X or SMPL parameters, turned
-into joints by the body model (from_smpl_joints). The two model calls in _infer are NOT CHECKED against the
-released code (it could not be read or run from here): check them against each model's README on the Mac first.
-Exit codes: 0 written, 2 cannot run (no torch, no model package, a bad session, a path it must not write).
+into joints by the body model (from_smpl_joints). The model calls in _infer are NOT CHECKED against the released
+code (it was never run here): SAM 3D Body follows its README's entry point (notebook.utils.setup_sam_3d_body, then
+estimator.process_one_image), run with the Hugging Face hub offline so that only checkpoints aryan downloaded
+himself are used; GVHMR's call is a placeholder. Check both against each model's README on the Mac first. When
+the model answers in another shape the runner stops with exit 2. No swing file carries a focal length today, so
+the runner ASSUMES the repo's own guess, 1400 px at 1920 px wide (pipeline/process.py), and the contract says so
+(intrinsics_source). Exit codes: 0 written, 2 cannot run (no torch, no model package, a bad session, a path it
+must not write, a model answer in an unexpected shape).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,6 +34,8 @@ import numpy as np
 from bodymesh.core import MODELS, PREDICTED, REPORT_ONLY_LINE, BodymeshError, Intrinsics
 
 MODEL_PACKAGES = {"sam3d_body": "sam_3d_body", "gvhmr": "hmr4d"}  # NOT CHECKED: the import names on the Mac
+SAM3D_HUB_ID = "facebook/sam-3d-body-dinov3"  # the README's checkpoint name; used offline, from the local cache only
+FOCAL_PX_AT_1920 = 1400.0  # the repo's own focal guess for a 1920 px wide phone frame (pipeline/process.py), ASSUMED
 
 
 class RunnerUnavailable(BodymeshError):
@@ -69,10 +77,14 @@ def _infer(model: str, frames: list[np.ndarray], intrinsics: Intrinsics) -> tupl
     pkg = _require(MODEL_PACKAGES[model], f"Install {model} on the Mac from its official repository.")
     with torch.no_grad():
         if model == "sam3d_body":
-            estimator = pkg.build_estimator()  # NOT CHECKED
+            os.environ["HF_HUB_OFFLINE"] = "1"  # never download: only checkpoints already in the local cache
+            setup = getattr(_require("notebook.utils", "Run from the SAM 3D Body repository folder (README)."),
+                            "setup_sam_3d_body")  # the README's entry point, NOT CHECKED
+            estimator = setup(hf_repo_id=SAM3D_HUB_ID)  # NOT CHECKED
             names, kps, scores = [], [], []
             for img in frames:
-                res = estimator.process_one_image(img, cam_int=intrinsics.as_dict())  # NOT CHECKED
+                res = estimator.process_one_image(img, cam_int=intrinsics.as_dict())  # NOT CHECKED: cam_int
+                res = res[0] if isinstance(res, list) else res  # NOT CHECKED: one result per person
                 names = list(res["keypoint_names"])
                 kps.append(np.asarray(res["pred_keypoints_3d"], float))
                 scores.append(np.asarray(res.get("keypoint_scores", np.ones(len(names))), float))
@@ -81,6 +93,16 @@ def _infer(model: str, frames: list[np.ndarray], intrinsics: Intrinsics) -> tupl
         res = runner.run(frames, intrinsics.as_dict())  # NOT CHECKED: SMPL-X joints in the camera frame
         joints = from_smpl_joints(np.asarray(res["joints_incam"], float), res.get("extra_points"))
         return joints, np.ones(joints.shape[:2])
+
+
+def infer_checked(model: str, frames: list[np.ndarray], intrinsics: Intrinsics) -> tuple[np.ndarray, np.ndarray]:
+    """_infer, with an answer in an unexpected shape (the calls are NOT CHECKED) turned into a plain BodymeshError,
+    so the runner exits 2 with a message instead of a traceback."""
+    try:
+        return _infer(model, frames, intrinsics)
+    except (AttributeError, KeyError, TypeError, IndexError) as err:
+        raise BodymeshError(f"{model} did not answer as the runner expects ({type(err).__name__}: {err}). The model "
+                            "calls in run_model._infer are NOT CHECKED: fix them against the model's README") from err
 
 
 def run(session: str, model: str, sessions_dir: Path | None = None, out_dir: Path | None = None,
@@ -120,12 +142,13 @@ def run(session: str, model: str, sessions_dir: Path | None = None, out_dir: Pat
         if len(images) < 2:
             raise BodymeshError(f"{clip}: fewer than 2 frames could be read for hit {hit_id}")
         h, w = images[0].shape[:2]
-        K = Intrinsics(fx=float(meta.get("focal_px", 1.0 * w)), fy=float(meta.get("focal_px", 1.0 * w)),
-                       cx=w / 2.0, cy=h / 2.0, width=w, height=h)  # ASSUMED when the file gives no focal length
-        joints, conf = _infer(model, images, K)
+        given = meta.get("focal_px")
+        focal = float(given) if given is not None else FOCAL_PX_AT_1920 * w / 1920.0
+        K = Intrinsics(fx=focal, fy=focal, cx=w / 2.0, cy=h / 2.0, width=w, height=h)
+        joints, conf = infer_checked(model, images, K)
         out = MeshOutput(session=session, hit_id=hit_id, model=model, model_version="", label=PREDICTED,
                          intrinsics=K, times=np.array(times), clip_frames=np.array(clip_frames), joints=joints,
-                         confidence=conf)
+                         confidence=conf, intrinsics_source="given" if given is not None else "ASSUMED")
         written.append(io.write_json_new(target, {**to_json(out)}))
     return written
 

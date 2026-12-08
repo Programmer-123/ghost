@@ -10,9 +10,11 @@ The file (data/processed/frontier/bodymesh/outputs/<session>/<hit_id>.json, git-
     {"contract": 1, "report_only": true, "label": "PREDICTED" (a real clip) or "MOCK",
      "session": ..., "hit_id": ..., "model": "sam3d_body" or "gvhmr", "model_version": "...",
      "joint_layout": [0, 11, 12, ...] (core.JOINTS, MediaPipe numbers),
-     "intrinsics": {"fx", "fy", "cx", "cy", "width", "height"} (pixels, the camera the model used),
+     "intrinsics": {"fx", "fy", "cx", "cy", "width", "height"} (pixels, the camera given to the model),
+     "intrinsics_source": "given" (the swing file's), "ASSUMED" (the runner's guess) or "model" (its own estimate),
      "frames": [{"t": s on the swing file's clock, "clip_frame": n, "joints": 15 x [x, y, z] metres in the camera
-                 frame (x right, y down, z along the lens), "confidence": 15 numbers in [0, 1]}, ...],
+                 frame (x right, y down, z along the lens), "confidence": 15 numbers in [0, 1], read and checked
+                 but not used by the smoother}, ...],
      "root_world": optional [{"t": s, "p": [x, y, z]}, ...] (GVHMR's world-frame path; not used by the smoother)}
 
 Every joint must be three finite numbers: a mesh model gives the whole body, so a null joint is a damaged file.
@@ -37,6 +39,7 @@ from bodymesh.core import (JOINTS, MOCK, MODELS, N_JOINTS, PREDICTED, REPORT_ONL
 from physics.skeleton import L_INDEX, NOSE, R_INDEX
 
 CONTRACT = 1
+INTRINSICS_SOURCES = ("given", "ASSUMED", "model")
 
 
 @dataclass(frozen=True)
@@ -52,8 +55,9 @@ class MeshOutput:
     times: np.ndarray  # (M,) s, on the swing file's clock
     clip_frames: np.ndarray  # (M,) frame numbers in the phone clip
     joints: np.ndarray  # (M, N_JOINTS, 3) camera frame, metres
-    confidence: np.ndarray  # (M, N_JOINTS)
+    confidence: np.ndarray  # (M, N_JOINTS), checked but not used by the smoother
     root_world: np.ndarray | None = None  # (n, 4): t, x, y, z
+    intrinsics_source: str = "ASSUMED"  # "given", "ASSUMED" or "model": where the intrinsics came from
 
 
 def _num(v: Any, what: str) -> float:
@@ -68,7 +72,8 @@ def to_json(out: MeshOutput) -> dict[str, Any]:
               for t, f, j, c in zip(out.times, out.clip_frames, out.joints, out.confidence)]
     d: dict[str, Any] = {"contract": CONTRACT, "report_only": REPORT_ONLY, "label": out.label, "session": out.session,
                          "hit_id": out.hit_id, "model": out.model, "model_version": out.model_version,
-                         "joint_layout": list(JOINTS), "intrinsics": out.intrinsics.as_dict(), "frames": frames}
+                         "joint_layout": list(JOINTS), "intrinsics": out.intrinsics.as_dict(),
+                         "intrinsics_source": out.intrinsics_source, "frames": frames}
     if out.root_world is not None:
         d["root_world"] = [{"t": float(r[0]), "p": [float(x) for x in r[1:4]]} for r in out.root_world]
     return d
@@ -140,9 +145,13 @@ def from_json(d: Any, source: str = "model output") -> MeshOutput:
             raise BodymeshError(f"{source}: root_world entries need t and p [x, y, z] ({err})") from err
         if root.ndim != 2 or root.shape[1] != 4:
             raise BodymeshError(f"{source}: root_world entries need t and p [x, y, z]")
+    source_k = d.get("intrinsics_source", "ASSUMED")  # files from before the field: the runner always assumed
+    if source_k not in INTRINSICS_SOURCES:
+        raise BodymeshError(f"{source}: intrinsics_source must be one of {', '.join(INTRINSICS_SOURCES)}")
     return MeshOutput(session=d["session"], hit_id=d["hit_id"], model=d["model"],
                       model_version=str(d.get("model_version", "")), label=d["label"], intrinsics=K, times=t,
-                      clip_frames=np.array(cf), joints=joints_a, confidence=np.array(C), root_world=root)
+                      clip_frames=np.array(cf), joints=joints_a, confidence=np.array(C), root_world=root,
+                      intrinsics_source=source_k)
 
 
 # ---- converting each model's output (pure numpy; the runner calls these on the Mac) ---------------------------------
@@ -167,7 +176,8 @@ def from_smpl_joints(joints: np.ndarray, extras: Mapping[str, np.ndarray] | None
     """(F, N_JOINTS, 3) from body-model joints (F, >= 22, 3) in the camera frame. The body joints come from
     core.SMPL_BODY_INDEX (the first 22 joints of SMPL and SMPL-X share their order). The nose and the index points
     need extras {"nose", "left_index1", "right_index1"} (SMPL-X's own points), or SMPL's joints 22 and 23
-    (left_hand, right_hand) stand in for the index points when joints has 24."""
+    (left_hand, right_hand) stand in for the index points when joints has exactly 24 (SMPL's count; in SMPL-X's
+    longer list those places hold other joints, so SMPL-X needs the extras)."""
     J = np.asarray(joints, float)
     if J.ndim != 3 or J.shape[1] < 22 or J.shape[2] != 3:
         raise BodymeshError(f"body-model joints must be (frames, >= 22, 3), not {J.shape}")
@@ -181,10 +191,10 @@ def from_smpl_joints(joints: np.ndarray, extras: Mapping[str, np.ndarray] | None
     for j, key, smpl in ((L_INDEX, "left_index1", 22), (R_INDEX, "right_index1", 23)):
         if key in ex:
             out[:, SLOT[j]] = np.asarray(ex[key], float)
-        elif J.shape[1] >= 24:
+        elif J.shape[1] == 24:
             out[:, SLOT[j]] = J[:, smpl]
         else:
-            raise BodymeshError(f"no {key} point: give SMPL-X's {key}, or SMPL's 24 joints")
+            raise BodymeshError(f"no {key} point: give SMPL-X's {key}, or exactly SMPL's 24 joints")
     if not np.isfinite(out).all():
         raise BodymeshError("the converted joints hold a missing value")
     return out
