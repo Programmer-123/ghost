@@ -215,3 +215,13 @@ def test_the_planted_numbers_are_printed_assumed_with_the_easy_world_note():
                 "big-turn shoulder_turn_deg +15", "no measurement error", "easy"):
         assert bit in text, bit
     assert a["planted"]["feature_measurement_error"] == "none" and a["label"] == "ASSUMED"
+
+
+def test_zero_width_population_intervals_are_marked():
+    recs = [_record(i, _m2(36.0, 36.0, 55.0), null_m1=NEVER) for i in range(100)]
+    rows = _rows(recs)
+    o1 = " ".join(rows["O1"].value.split())
+    assert "ratio 1.00 (90% interval 1.00 to 1.00, zero width)" in o1
+    assert "36.0 (90% interval 36.0 to 36.0, zero width)" in o1
+    assert "100% to 100%, zero width" in " ".join(rows["O5"].value.split())
+    assert validate._iv("18", "36") == "18 to 36"

@@ -343,10 +343,14 @@ def population(records: list[dict[str, Any]], seed: int) -> dict[str, Any]:
     }
 
 
+def _iv(lo: str, hi: str) -> str:
+    """lo to hi as printed, marked when it has zero width (every resample agreed, which is not certainty)."""
+    return f"{lo} to {hi}, {ZERO_WIDTH}" if lo == hi else f"{lo} to {hi}"
+
+
 def _m(pop: dict[str, Any], key: str, digits: int = 1) -> str:
     med, iv = pop["median"][key], pop["interval"][key]
-    lo, hi = _fmt(iv[0], digits), _fmt(iv[1], digits)
-    return f"{_fmt(med, digits)} (90% interval {lo} to {hi}{', ' + ZERO_WIDTH if lo == hi else ''})"
+    return f"{_fmt(med, digits)} (90% interval {_iv(_fmt(iv[0], digits), _fmt(iv[1], digits))})"
 
 
 def population_checks(pop: dict[str, Any]) -> list[Check]:
@@ -358,13 +362,14 @@ def population_checks(pop: dict[str, Any]) -> list[Check]:
     nw = pop["df_not_worse_than_random"]
     o1 = r_ok and nw >= O1_NOT_WORSE and enough
     o1_marginal = o1 and (near_max(pop["ratio"], O1_RATIO) or near_min_share(nw, O1_NOT_WORSE))
+    r_iv = _iv(_fmt(pop["ratio_interval"][0], 2), _fmt(pop["ratio_interval"][1], 2))
+    nw_iv = _iv(f"{pop['df_not_worse_interval'][0]:.0%}", f"{pop['df_not_worse_interval'][1]:.0%}")
     rows = [Check(
         "O1", "decision-focused reaches M2 in at most 0.75 x the fixed plan order's hits (median over players) and is "
               "not worse than random in at least 80% of players",
         f"median M2 decision-focused {_m(pop, 'decision-focused')} vs fixed {_m(pop, 'fixed')} clean hits, ratio "
-        f"{_fmt(pop['ratio'], 2)} (90% interval {_fmt(pop['ratio_interval'][0], 2)} to "
-        f"{_fmt(pop['ratio_interval'][1], 2)}); not worse than random in {nw:.0%} (90% interval "
-        f"{pop['df_not_worse_interval'][0]:.0%} to {pop['df_not_worse_interval'][1]:.0%}) of {P} players, both never "
+        f"{_fmt(pop['ratio'], 2)} (90% interval {r_iv}); not worse than random in {nw:.0%} (90% interval {nw_iv}) of "
+        f"{P} players, both never "
         f"for {pop['df_and_random_both_never']} (counted as not worse){short}",
         f"ratio <= {O1_RATIO} and not worse than random in >= {O1_NOT_WORSE:.0%} of >= {MIN_PLAYERS} players",
         _verdict(o1), marginal=o1_marginal,
@@ -390,7 +395,7 @@ def population_checks(pop: dict[str, Any]) -> list[Check]:
         "O5", "in a null world (each ball given to another drive of the same day) M1 is never for at least 95% of "
               "players",
         f"M1 never for {pop['null_m1_never_count']} of {P} players ({o5v:.0%}; 90% interval "
-        f"{pop['null_m1_never_interval'][0]:.0%} to {pop['null_m1_never_interval'][1]:.0%}){short}",
+        f"{_iv(*(f'{x:.0%}' for x in pop['null_m1_never_interval']))}){short}",
         f">= {O5_NEVER:.0%} of >= {MIN_PLAYERS} players", _verdict(o5), marginal=o5 and near_min_share(o5v, O5_NEVER),
         numbers={"share": o5v}))
     vs = pop["df_vs_dopt"]
