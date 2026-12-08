@@ -127,10 +127,10 @@ function rankingSentence(caption: CoachCaption): string {
 function NotJudgedList({ caption }: { caption: CoachCaption }) {
   if (checkedEverything(caption)) return null;
   return (
-    <div className="mt-2 flex flex-col">
+    <div className="flex flex-col">
       <ReasonList label="Not judged" items={caption.notJudged} />
       {caption.notMeasured.length > 0 && (
-        <p className="flex flex-col gap-1 border-b py-3 text-[13px] leading-relaxed sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-4 [&:first-child]:border-t">
+        <p className="flex flex-col gap-1 border-b py-3 text-[13px] leading-relaxed sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-4">
           <span className={cn(look.label, "text-muted-foreground sm:pt-0.5")}>
             Not checked<span className="sr-only">:</span>
           </span>

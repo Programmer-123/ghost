@@ -20,13 +20,13 @@ export const look = {
   /** The 3D view's height below lg, where the coach's call sits under it and the stage grows with the call. */
   stageView: "h-[max(20rem,min(52vh,520px))]",
   /**
-   * The replay stage's height from lg up (#76), where the coach's call sits beside the 3D view: it
-   * fills the screen between the step heading and the playback controls, so the view, the call and
-   * the film strip all fit above the fold (a 460 px view at 1440×900, 640 px at 1920×1080). A long
-   * call scrolls in its column instead of resizing the view. The loading placeholder uses both
-   * heights, so the page doesn't jump.
+   * The replay stage's least height from lg up (#76), where the coach's call sits beside the 3D view:
+   * it fills the screen between the step heading and the playback controls, so the view, the call and
+   * the film strip all fit above the fold (a 460 px view at 1440×900, 640 px at 1920×1080). A call
+   * longer than that makes the stage taller rather than being cut off. The loading placeholder uses
+   * both heights, so the page doesn't jump.
    */
-  stageWide: "lg:h-[max(20rem,min(760px,calc(100svh-27.5rem)))]",
+  stageWide: "lg:h-auto lg:min-h-[max(20rem,min(760px,calc(100svh-27.5rem)))]",
   /**
    * A row of buttons that scrolls sideways on phones instead of wrapping into several rows; from
    * `sm` up its buttons join the parent's wrapping row. The padding keeps focus rings unclipped.

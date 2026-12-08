@@ -6,7 +6,7 @@
 // draws what the service sent. The marks are exported so the panel's key draws them exactly as the wall does.
 
 import type { ReactNode } from "react";
-import { Tag } from "@/components/ghost/blocks";
+import { honestyTone, Tag, type Tone } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "./colours";
 import type { WhatIfMark } from "./what-if";
@@ -103,7 +103,7 @@ export function WhatIfLabels({ mark, sx, at, lane, mid }: { mark: WhatIfMark } &
   return (
     <>
       <span className={base} style={at(mx, where.measuredY)}>
-        <WallTag tone="you">
+        <WallTag tone={playerTagTone(mark.measured.label)}>
           MEAN OF {mark.measured.hits} · {mark.measured.label}
         </WallTag>
       </span>
@@ -114,9 +114,17 @@ export function WhatIfLabels({ mark, sx, at, lane, mid }: { mark: WhatIfMark } &
   );
 }
 
+/**
+ * The tone for the label of a player's mark: orange like the mark, but amber when the label says MOCK, so made-up
+ * data is never read as a measurement (the mark itself stays orange).
+ */
+export function playerTagTone(label: string): Tone {
+  return honestyTone(label) === "mock" ? "mock" : "you";
+}
+
 /** A mark's label on the wall: a bracketed read-out in the mark's own colour, on the wall's black so a hairline
  *  passing behind it never runs through the words. */
-export function WallTag({ tone, children }: { tone: "you" | "ghost"; children: ReactNode }) {
+export function WallTag({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <Tag tone={tone} className="bg-(--media) px-1">
       {children}

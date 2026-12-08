@@ -36,6 +36,8 @@ import {
   type Turn,
 } from "./agent-events";
 import { AgentWall } from "./agent-wall";
+import { fixName } from "./compare";
+import { DevCommand, ForDevelopers } from "./for-developers";
 import { usePublishFixChoice, usePublishPrediction } from "./coach-prediction";
 import { CueCard, Value } from "./agent-values";
 import { look } from "./look";
@@ -353,7 +355,7 @@ function LockedPrediction({ tool }: { tool: ToolItem }) {
       value:
         fix || size ? (
           <span className="inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span className="font-mono text-foreground">{fix}</span>
+            {fix && <span className="text-foreground">{fixName(fix)}</span>}
             {size && <Value value={size} />}
           </span>
         ) : null,
@@ -537,12 +539,34 @@ function Stage({ display, cue, mock }: { display: ShowDisplay | null; cue: strin
           <p className={cn(look.title, "text-balance")}>{display.caption}</p>
           {display.wall && <AgentWall display={display} />}
           {display.ghost && (
-            <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
-              The coach asked for the ghost of clip {display.ghost.clip ?? "(no clip)"} at contact frame{" "}
-              {display.ghost.contact_frame ?? "(unknown)"}
-              {display.fix && display.fix.size ? <> with {display.fix.fix} by {formatQuantity(display.fix.size)} (PREDICTED)</> : null}.
-              This panel does not draw agent ghosts in 3D yet.
-            </p>
+            <div className="flex flex-col gap-1">
+              {/* One plain line: what the ghost changes, by how much, and that it is PREDICTED. */}
+              <p className="text-[13px] leading-relaxed text-pretty text-(--soft)">
+                <span className="text-foreground">Ghost:</span>{" "}
+                {display.fix ? (
+                  <>
+                    {fixName(display.fix.fix).toLowerCase()}
+                    {display.fix.size ? (
+                      <>
+                        {" by "}
+                        <Value value={display.fix.size} />
+                      </>
+                    ) : null}{" "}
+                    at contact.
+                  </>
+                ) : (
+                  "this hit's swing at contact, with no fix."
+                )}
+              </p>
+              <details>
+                <Summary>Which clip</Summary>
+                <p className="pb-1 text-xs leading-relaxed text-pretty break-words text-muted-foreground">
+                  Clip <span className="font-mono break-all text-(--soft)">{display.ghost.clip ?? "(no clip)"}</span>, contact frame{" "}
+                  <span className="font-mono text-(--soft) tabular-nums">{display.ghost.contact_frame ?? "(unknown)"}</span>. This panel
+                  doesn&apos;t draw the ghost in 3D; the demo&apos;s ghost step does.
+                </p>
+              </details>
+            </div>
           )}
         </>
       ) : (
@@ -604,6 +628,19 @@ export function AgentPanel() {
   const skipRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true); // follow new events unless the reader has scrolled up
+  // Replay swaps the message form for the replay notice and disables the Replay buttons, so focus moves to
+  // "Back to live" instead of dropping to the page.
+  const backToLiveRef = useRef<HTMLButtonElement | null>(null);
+  const [replayStarts, setReplayStarts] = useState(0);
+  useEffect(() => {
+    if (replayStarts > 0) backToLiveRef.current?.focus();
+  }, [replayStarts]);
+  // "Back to live" swaps the notice back for the message form, so focus goes to the Replay button of the run just
+  // left (or the panel's heading if that run is gone), not the page. A replay still stopping keeps the Replay
+  // buttons disabled for a moment, so this waits until it has stopped.
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const leftRunRef = useRef<string | null>(null);
   // PRO SHAPE's group for the coach's tools: the same remembered "Compare me with" as the 3D view.
   const [compareWith] = useStoredChoice<CompareWith>(STORED.compareWith, COMPARE_WITH, "all");
 
@@ -695,9 +732,19 @@ export function AgentPanel() {
     }
   };
 
+  useEffect(() => {
+    const left = leftRunRef.current;
+    if (left === null || replaying !== null || busy !== null) return;
+    leftRunRef.current = null;
+    const button = sectionRef.current?.querySelector<HTMLButtonElement>(`button[data-run-id="${CSS.escape(left)}"]`);
+    if (button && !button.disabled) button.focus();
+    else headingRef.current?.focus();
+  }, [replaying, busy]);
+
   const replay = async (entry: RunIndexEntry) => {
     if (busy) return;
     setReplaying(entry);
+    setReplayStarts((n) => n + 1);
     dispatchRecorded({ kind: "reset" });
     setBusy("replay");
     skipRef.current = false;
@@ -739,7 +786,7 @@ export function AgentPanel() {
   usePublishFixChoice(choice && { choice, session: shown.session?.session ?? replaying?.session ?? ready?.session ?? null, recorded: replaying !== null });
 
   return (
-    <section aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-6">
+    <section ref={sectionRef} aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <p className={cn(look.label, "text-muted-foreground")}>Coach agent</p>
@@ -751,7 +798,12 @@ export function AgentPanel() {
             <Tag>Fix finder: RULES, not learned</Tag>
           </div>
         </div>
-        <h2 id="agent-heading" className="ghost-swing-display text-[28px] leading-[1.08] text-balance sm:text-[36px]">
+        <h2
+          ref={headingRef}
+          id="agent-heading"
+          tabIndex={-1}
+          className="ghost-swing-display text-[28px] leading-[1.08] text-balance outline-none sm:text-[36px]"
+        >
           Your session, coached and checked
         </h2>
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
@@ -794,7 +846,17 @@ export function AgentPanel() {
                       <FastForward data-icon="inline-start" aria-hidden /> Show all
                     </Button>
                   )}
-                  <Button type="button" variant="outline" size="sm" onClick={() => { abortRef.current?.abort(); setReplaying(null); }}>
+                  <Button
+                    ref={backToLiveRef}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      leftRunRef.current = replaying.run_id;
+                      abortRef.current?.abort();
+                      setReplaying(null);
+                    }}
+                  >
                     Back to live
                   </Button>
                 </span>
@@ -904,25 +966,29 @@ function StatusLine({ status, onRetry }: { status: Status; onRetry: () => void }
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="flex min-w-0 flex-1 basis-72 gap-2.5 text-xs leading-relaxed text-muted-foreground">
           <Dot on={false} />
-          <span className="min-w-0">
-            The coach service is not running, so live turns are off. Start it from services/:{" "}
-            <code className="font-mono break-all text-(--soft)">python -m uvicorn pipeline.server:app --port 8000</code>. Recorded runs still replay.
-          </span>
+          <span className="min-w-0">Live coach turns aren&apos;t available right now: the coach service isn&apos;t running. Recorded runs still replay.</span>
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           <RefreshCw data-icon="inline-start" aria-hidden /> Check again
         </Button>
+        <ForDevelopers>
+          <p>Start the coach service from services/:</p>
+          <DevCommand>python -m uvicorn pipeline.server:app --port 8000</DevCommand>
+        </ForDevelopers>
       </div>
     );
   }
   if (!status.available) {
     return (
-      <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
-        <Dot on={false} />
-        <span className="min-w-0">
-          {status.reason ?? "Live turns need ANTHROPIC_API_KEY in .env.local at the repo root; restart the service after adding it."} Recorded runs still replay.
-        </span>
-      </p>
+      <div className="flex flex-col gap-1">
+        <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
+          <Dot on={false} />
+          <span className="min-w-0">Live coach turns aren&apos;t available right now. Recorded runs still replay.</span>
+        </p>
+        <ForDevelopers>
+          <p>{status.reason ?? "Live turns need ANTHROPIC_API_KEY in .env.local at the repo root; restart the service after adding it."}</p>
+        </ForDevelopers>
+      </div>
     );
   }
   return (
@@ -977,6 +1043,7 @@ function RecordedRuns({
                 disabled={busy}
                 aria-label={`Replay the run from ${new Date(run.recorded_at).toLocaleString("en-GB")}`}
                 aria-pressed={current?.run_id === run.run_id}
+                data-run-id={run.run_id}
                 onClick={() => onReplay(run)}
               >
                 <Play data-icon="inline-start" aria-hidden /> Replay
