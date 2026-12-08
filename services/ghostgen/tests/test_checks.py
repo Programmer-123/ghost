@@ -142,9 +142,14 @@ def test_pro_swings_are_turned_to_face_plus_z_at_contact():
     assert prodata._to_file_axes(world, np.array([0.0, 0.1, 0.2]), 0.5) is None
 
 
+# feasible (frontier build P3, report only) checks the ghostgen v2 ghost on real sessions, as its spec asks; its own
+# test keeps every other file from importing feasible. Nothing else may import ghostgen.
+BUILT_ON_GHOSTGEN = {"feasible"}
+
+
 def test_nothing_else_in_ghost_imports_this_package_and_the_text_rules_hold():
     for path in SERVICES.rglob("*.py"):
-        if PKG in path.parents or ".venv" in path.parts:
+        if PKG in path.parents or ".venv" in path.parts or path.relative_to(SERVICES).parts[0] in BUILT_ON_GHOSTGEN:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         assert not re.search(r"^\s*(from|import)\s+ghostgen\b", text, re.M), f"{path} imports ghostgen"
