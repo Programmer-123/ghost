@@ -21,7 +21,10 @@ the same hits, so R = 1 holds exactly and the row gives the rule's false GO rate
 
 Each cell simulates `reps` studies of P players with n hits each and runs the study's own analysis on each
 (study.fold_priors, accuracy_curves, estimate, the rule). Each probability carries its Monte Carlo standard
-error, sqrt(p (1 - p) / reps). The same seed gives the same table.
+error, sqrt(p (1 - p) / reps); a probability of 0 or 1 prints its count and an exact one-sided 95% bound
+instead. REPS is 40, not 60: since each leave-one-player-out fit starts from the other players only and runs
+until its prior settles, a table of 60 studies per cell took well over 10 minutes. The same seed gives the same
+table.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from population import study
 PLAYERS: tuple[int, ...] = (6, 10, 15, 20)
 HITS: tuple[int, ...] = (60, 100, 150)
 TRUE_R: tuple[float, ...] = (0.3, 0.5, 0.7, 1.0)
-REPS = 60
+REPS = 40  # studies per cell (60 ran well over 10 minutes once the folds ran to convergence)
 SEED = 20261207
 PATH_H: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
 CAL_PLAYERS = 600
@@ -55,6 +58,8 @@ REFINE_BOOTSTRAPS = 200
 LABEL = "MOCK"
 WIDTH = 118  # printed lines stay within 120 characters
 NOISE_DEFAULT_LABEL = "MOCK, and ASSUMED for real players (no session anchors it)"
+NOISE_SESSION_LABEL = "estimated from MEASURED hits (a least-squares residual)"
+FIX_CHOOSER = "fixdir.choose, the feature-space stand-in for model.fix.search"
 
 
 class PowerError(ValueError):
@@ -167,6 +172,8 @@ class Cell:
     mc_se: dict[str, float]
     r_median: float  # the median estimate of R over the simulated studies (no value counts as infinite)
     no_value: float  # the share of studies where R had no value
+    counts: dict[str, int] = field(default_factory=dict)  # studies with each decision
+    bound95: dict[str, float] = field(default_factory=dict)  # exact one-sided 95% bound where p is 0 or 1
 
 
 @dataclass
@@ -180,10 +187,13 @@ class Table:
     label: str = LABEL
     notes: list[str] = field(default_factory=list)
     cal_players: int = CAL_PLAYERS
+    max_decrease: float = 0.0  # the largest EM log-likelihood drop over every fold fit in the table (U8)
+    fold_steps: int = 0  # the most EM steps any fold took
+    unconverged: int = 0  # folds stopped by study.FOLD_MAX_STEPS
 
 
 def _studies(world: sim.StudyWorld, P: int, n: int, reps: int, rng: np.random.Generator,
-             null: bool) -> study.Estimate:
+             null: bool) -> tuple[study.Estimate, study.Prior]:
     d = sim.draw_study(world, reps, P, n, rng)
     sums = study.sums_of_stack(d.X, d.Y)
     prior = study.fold_priors(sums)
@@ -191,7 +201,17 @@ def _studies(world: sim.StudyWorld, P: int, n: int, reps: int, rng: np.random.Ge
     aw, ao = study.accuracy_curves(d.X, d.Y, d.block, d.codes, prior, grid, rng)
     if null:  # the exchangeable null: the "with" arm is the own learner again, on independent shuffles
         _, aw = study.accuracy_curves(d.X, d.Y, d.block, d.codes, prior, grid, rng)
-    return study.estimate(aw, ao, grid, rng)
+    return study.estimate(aw, ao, grid, rng), prior
+
+
+def bound95(count: int, reps: int) -> float:
+    """The exact one-sided 95% bound on a probability seen count times in reps: the upper bound when count is 0,
+    the lower bound when count is reps (Clopper and Pearson)."""
+    if count == 0:
+        return 1.0 - 0.05 ** (1.0 / reps)
+    if count == reps:
+        return 0.05 ** (1.0 / reps)
+    return math.nan
 
 
 def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, players: tuple[int, ...] = PLAYERS,
@@ -205,7 +225,7 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
     cal = calibrate(a, seed, path, cal_players, log)
     chosen: dict[float, float | None] = {t: h_for(t, cal) for t in targets}
     null_h = chosen.get(NULL_WORLD_R) or h_for(NULL_WORLD_R, cal) or path[-1]
-    cells, notes = [], []
+    cells, notes, worst, fold_steps, capped = [], [], 0.0, 0, 0
     for i, t in enumerate(targets):
         h = chosen[t]
         if h is None:
@@ -221,40 +241,54 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
             for k, n in enumerate(hits):
                 t0 = time.perf_counter()
                 rng = np.random.default_rng([seed, i, j, k])
-                est = _studies(world, P, n, reps, rng, null=(kind == "null"))
+                est, prior = _studies(world, P, n, reps, rng, null=(kind == "null"))
+                worst, fold_steps = max(worst, prior.max_decrease), max(fold_steps, prior.steps)
+                capped += prior.unconverged
                 dec = np.asarray(est.decision)
-                p = {name: float(np.mean(dec == code)) for code, name in enumerate(study.DECISIONS)}
+                counts = {name: int(np.sum(dec == code)) for code, name in enumerate(study.DECISIONS)}
+                p = {name: k / reps for name, k in counts.items()}
                 se = {name: math.sqrt(v * (1 - v) / reps) for name, v in p.items()}
+                bounds = {name: bound95(k, reps) for name, k in counts.items() if k in (0, reps)}
                 rv = np.where(np.isfinite(est.r), est.r, np.inf)
                 cells.append(Cell(t, kind, h, float(tr), float(tr_sd), P, n, reps, p, se, float(np.median(rv)),
-                                  float(np.mean(~np.isfinite(est.r)))))
+                                  float(np.mean(~np.isfinite(est.r))), counts, bounds))
                 if log:
                     log(f"  R {t:g} P {P} n {n}: GO {p['GO']:.2f} NO-GO {p['NO-GO']:.2f} "
                         f"inconclusive {p['INCONCLUSIVE']:.2f} ({time.perf_counter() - t0:.1f} s)")
-    return Table(cells, cal, seed, reps, noise_source, noise_label, notes=notes, cal_players=cal_players)
+    return Table(cells, cal, seed, reps, noise_source, noise_label, notes=notes, cal_players=cal_players,
+                 max_decrease=worst, fold_steps=fold_steps, unconverged=capped)
 
 
 def table_lines(tb: Table) -> list[str]:
     lines = [*textwrap.wrap(f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
                             f"{tb.noise_label}; between-player spread ASSUMED: the dial h, a usual-ball sd of "
                             f"{sim.INTERCEPT_SD:.2f} outcome spreads and a log-noise sd of {sim.NOISE_LOG_SD:.2f}; "
-                            f"fix chooser: the feature-space stand-in, fixdir.choose; seed {tb.seed}, {tb.reps} "
-                            "studies per cell)", WIDTH),
-             f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
-             f"{'P(inconcl.)':>12}  {'median R est':>12} {'no value':>8}"]
+                            f"fix chooser: {FIX_CHOOSER}; seed {tb.seed}, {tb.reps} studies per cell; a "
+                            "probability of 0 or 1 shows its count and an exact one-sided 95% bound)", WIDTH),
+             f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>13} {'P(NO-GO)':>13} "
+             f"{'P(inconcl.)':>13}  {'median R est':>12} {'no value':>8}"]
     for c in tb.cells:
         def f(name: str) -> str:
+            k = c.counts.get(name)
+            if k == 0:
+                return f"0/{c.reps} <={c.bound95[name]:.2f}"
+            if k == c.reps:
+                return f"{k}/{c.reps} >={c.bound95[name]:.2f}"
             return f"{c.p[name]:.2f} +- {c.mc_se[name]:.2f}"
         med = "inf" if not math.isfinite(c.r_median) else f"{c.r_median:.2f}"
         read = f"{c.true_r:.3f} ({c.true_r_sd:.3f})"
-        lines.append(f"{c.target_r:>6.2f} {c.kind:>5} {read:>13} {c.players:>3} {c.hits:>4}  {f('GO'):>12} "
-                     f"{f('NO-GO'):>12} {f('INCONCLUSIVE'):>12}  {med:>12} {c.no_value:>8.2f}")
+        lines.append(f"{c.target_r:>6.2f} {c.kind:>5} {read:>13} {c.players:>3} {c.hits:>4}  {f('GO'):>13} "
+                     f"{f('NO-GO'):>13} {f('INCONCLUSIVE'):>13}  {med:>12} {c.no_value:>8.2f}")
     lines.extend(textwrap.wrap(f"calibration path (oracle prior on {tb.cal_players} simulated new players with "
                                f"{CAL_HITS} hits each, MOCK): h, flip, extra, true R, N with / N without, the "
                                "oracle arm's share right at the largest n", WIDTH))
     for c in tb.calibration:
         lines.append(f"  h {c.h:.2f}  flip {c.flip:.2f}  extra {c.extra:.2f}  true R {c.r:.3f}  N {c.n_with:.1f} / "
                      f"{c.n_without:.1f}  share {c.cap:.2f}")
+    lines.extend(textwrap.wrap(
+        f"fold fits (study.fold_priors): each fold from the other players only, until a chunk of {study.FOLD_CHUNK} "
+        f"steps moves its prior by less than {study.FOLD_TOL:g}; most steps {tb.fold_steps}, stopped unconverged "
+        f"by the {study.FOLD_MAX_STEPS}-step cap {tb.unconverged}; EM largest drop {tb.max_decrease:.1e}", WIDTH))
     for n in tb.notes:
         lines.extend(textwrap.wrap(f"note: {n}", WIDTH, subsequent_indent="  "))
     return lines
@@ -264,7 +298,10 @@ def to_json(tb: Table) -> dict[str, Any]:
     return {"label": tb.label, "report_only": True, "seed": tb.seed, "reps": tb.reps,
             "calibration_players": tb.cal_players, "calibration_hits": CAL_HITS,
             "noise_source": tb.noise_source, "noise_label": tb.noise_label,
-            "between_player_spread": "ASSUMED", "rule": study.rule_text(),
+            "between_player_spread": "ASSUMED", "rule": study.rule_text(), "fix_chooser": FIX_CHOOSER,
+            "fold_fits": {"tol": study.FOLD_TOL, "chunk": study.FOLD_CHUNK, "max_steps": study.FOLD_MAX_STEPS,
+                          "most_steps": tb.fold_steps, "unconverged": tb.unconverged,
+                          "max_decrease": tb.max_decrease},
             "cells": [c.__dict__ for c in tb.cells], "calibration": [c.__dict__ for c in tb.calibration],
             "notes": tb.notes}
 
@@ -289,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"population power: NOT RUN: {exc}", file=sys.stderr)
             return 3
         a = sim.anchor(noise_sd=sim.session_noise(table), source=f"session {args.from_session}")
-        source, nlabel = f"session {args.from_session}", "MEASURED noise"
+        source, nlabel = f"session {args.from_session}", NOISE_SESSION_LABEL
     tb = build(a, seed=args.seed, reps=args.reps, noise_source=source, noise_label=nlabel,
                log=lambda m: print(m, file=sys.stderr, flush=True))
     print("\n".join(textwrap.wrap(f"population power: report only; the rule ({study.rule_text()})", WIDTH)))

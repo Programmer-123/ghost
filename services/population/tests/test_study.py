@@ -11,7 +11,7 @@ from population import power, study
 from population import simulate as sim
 
 
-def test_the_rule_was_written_on_7_december_and_reads_as_the_spec():
+def test_the_rule_is_dated_7_december_and_reads_as_the_spec():
     assert study.DATE_FIXED == "2026-12-07"
     assert (study.GO_AT, study.NO_GO_AT, study.INTERVAL, study.THRESHOLD) == (0.5, 0.8, 0.8, 0.7)
     assert study.decide(0.5, 0.99) == study.GO
@@ -65,3 +65,25 @@ def test_fold_priors_and_accuracy_curves_run_on_a_small_mock_study():
     assert np.all((aw >= 0) & (aw <= 1)) and np.all(ao[..., 0] == 0)  # own data: no answer at 0 hits
     with pytest.raises(study.StudyError):
         study.fold_priors(study.sums_of_stack(d.X[:, :2], d.Y[:, :2]))
+
+
+@pytest.mark.parametrize("h", [0.0, 0.3])
+def test_held_out_players_hits_cannot_move_their_own_folds_prior(h):
+    """Change only player 0's hits (a lot): fold 0's prior (fitted on players 1..) must not move at all, while
+    other folds, which do see player 0, must. The old warm start from the all-players fit moved it by up to 14%
+    of a prior sd at h <= 0.3."""
+    a = sim.anchor()
+    rng = np.random.default_rng([4242, int(h * 1000)])
+    d = sim.draw_study(power.world_at(h, a), 1, 6, 60, rng)
+    X, Y = d.X[0], d.Y[0]
+    X2, Y2 = X.copy(), Y.copy()
+    Y2[0] = Y2[0] + 0.5 * rng.normal(size=Y2[0].shape) + np.array([0.3, -0.4])
+    X2[0] = X2[0][::-1]
+    p1, p2 = study.fold_priors(study.sums_of_stack(X, Y)), study.fold_priors(study.sums_of_stack(X2, Y2))
+    # the sums come in the whole study's units (player 0 included), re-standardised over the rest in each fold:
+    # the same numbers up to rounding, which EM's steps carry to about 1e-8, so the bar is 1e-6, not 0
+    sd = np.sqrt(np.diagonal(p1.S0[0], axis1=-2, axis2=-1))
+    assert np.max(np.abs(p1.m0[0] - p2.m0[0]) / sd) < 1e-6
+    assert np.max(np.abs(np.sqrt(np.diagonal(p2.S0[0], axis1=-2, axis2=-1)) / sd - 1.0)) < 1e-6
+    assert np.max(np.abs(p1.m0[1:] - p2.m0[1:])) > 1e-4  # the folds that see player 0 do move
+    assert p1.max_decrease <= 1e-9 and p1.unconverged == 0

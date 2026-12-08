@@ -251,12 +251,13 @@ def check_u5(plan: Plan, tr: Tracker) -> list[Check]:
                   f"{b['tau2']:.1e} / {b['loglik']:.1e}", "", "REPORT")]
 
 
-def check_u6(plan: Plan) -> list[Check]:
+def check_u6(plan: Plan, tr: Tracker) -> list[Check]:
     kw = dict(reps=plan.u6_reps, players=(6,), hits=(60,), targets=(0.5,), path=(0.5, 1.0, 1.25), cal_players=60)
     a = sim.anchor()
-    t1 = power.to_json(power.build(a, seed=plan.seed, **kw))
-    t2 = power.to_json(power.build(a, seed=plan.seed, **kw))
-    t3 = power.to_json(power.build(a, seed=plan.seed + 1, **kw))
+    tables = [power.build(a, seed=seed, **kw) for seed in (plan.seed, plan.seed, plan.seed + 1)]
+    for tb in tables:  # every fold fit behind the table: studies x players x 2 outcomes
+        tr.add(tb.max_decrease, sum(c.reps * c.players * 2 for c in tb.cells))
+    t1, t2, t3 = (power.to_json(tb) for tb in tables)
     same, differs = t1 == t2, t1["calibration"] != t3["calibration"]
     return [Check("U6", "power table rebuilt from its seed (by construction)", f"{same}",
                   "True", "PASS" if same and differs else "FAIL",
@@ -264,19 +265,32 @@ def check_u6(plan: Plan) -> list[Check]:
                    "hidden state leaks in; a reduced table (one cell, 4 studies) to keep validate short"})]
 
 
-def check_s1(plan: Plan) -> list[Check]:
-    """S1: the study's fixed-step fits (study.fold_priors) against fits run far longer, on one MOCK study."""
-    rng = np.random.default_rng([plan.seed, 11])
-    d = sim.draw_study(power.world_at(1.0, sim.anchor()), 1, 10, 100, rng)
-    sums = study.sums_of_stack(d.X, d.Y)
-    fast = study.fold_priors(sums)
-    slow = study.fold_priors(sums, full_steps=1500, fold_steps=1500)
-    sd = np.sqrt(np.diagonal(slow.S0, axis1=-2, axis2=-1))
-    gap = float(np.max(np.abs(fast.m0 - slow.m0) / sd))
-    sd_gap = float(np.max(np.abs(np.sqrt(np.diagonal(fast.S0, axis1=-2, axis2=-1)) / sd - 1.0)))
-    return [Check("S1", "study prior: fixed-step vs 1500-step fits (P 10, n 100)",
-                  f"mean {gap:.1e} sd; sd {sd_gap:.1e} rel.", "", "REPORT",
-                  {"max_mean_gap_in_prior_sds": gap, "max_relative_sd_gap": sd_gap})]
+S1_STEPS = 20000  # the long fits S1 compares the study's fold fits with
+S1_H = (0.0, 0.3, 1.0)  # players alike (h 0, where EM creeps towards a zero spread), close, and differing
+
+
+def check_s1(plan: Plan, tr: Tracker) -> list[Check]:
+    """S1: the study's fold fits (study.fold_priors, run until a chunk moves the prior by less than FOLD_TOL)
+    against fits run S1_STEPS steps each, on one MOCK study per world. The sd gap is signed: above 0 means the
+    study's prior is wider than the long fit's (it gives less away)."""
+    out = []
+    for i, h in enumerate(S1_H):
+        rng = np.random.default_rng([plan.seed, 11, i])
+        d = sim.draw_study(power.world_at(h, sim.anchor()), 1, 10, 100, rng)
+        sums = study.sums_of_stack(d.X, d.Y)
+        fast = study.fold_priors(sums)
+        slow = study.fold_priors(sums, tol=0.0, chunk=2000, max_steps=S1_STEPS)
+        for f in (fast, slow):
+            tr.add(f.max_decrease, 10 * 2)
+        sd = np.sqrt(np.diagonal(slow.S0, axis1=-2, axis2=-1))
+        gap = float(np.max(np.abs(fast.m0 - slow.m0) / sd))
+        rel = np.sqrt(np.diagonal(fast.S0, axis1=-2, axis2=-1)) / sd - 1.0
+        lo, hi = float(rel.min()), float(rel.max())
+        out.append(Check("S1", f"study prior, h {h:g}: fold fits vs {S1_STEPS} steps (P 10, n 100)",
+                         f"m {gap:.1e}; sd {lo:+.3f} to {hi:+.3f}", "", "REPORT",
+                         {"h": h, "max_mean_gap_in_prior_sds": gap, "relative_sd_gap_min": lo,
+                          "relative_sd_gap_max": hi, "fold_steps": fast.steps, "unconverged": fast.unconverged}))
+    return out
 
 
 MOCK_SIZES = (0.94, 1.00, 1.07)  # the three mock players' builds, times simulate.REF_BONES
@@ -302,6 +316,8 @@ def check_u7(plan: Plan, tr: Tracker) -> list[Check]:
     res = fit.run(players, seed=plan.seed)
     for cv in res.curves.values():
         tr.add(cv.max_decrease, len(players))
+    if res.study and "fold_fits" in res.study:  # the study's own leave-one-player-out fits
+        tr.add(res.study["fold_max_decrease"], res.study["fold_fits"])
     finite = all(np.isfinite(cv.median(a)[1:]).all() for cv in res.curves.values() for a in curves.ARMS)
     ok = finite and res.label == "MOCK" and res.study is not None and "r" in res.study
     sizes = {p.name: round(p.metrics.value["arm_m"], 3) for p in players}
@@ -405,8 +421,8 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
     u4, un_cv = check_u4(plan, tr)
     checks += u4
     log(f"  U4 done in {time.perf_counter() - t0:.0f} s")
-    for name, fn in (("U5", lambda: check_u5(plan, tr)), ("U6", lambda: check_u6(plan)),
-                     ("S1", lambda: check_s1(plan)),
+    for name, fn in (("U5", lambda: check_u5(plan, tr)), ("U6", lambda: check_u6(plan, tr)),
+                     ("S1", lambda: check_s1(plan, tr)),
                      ("U7", lambda: check_u7(plan, tr)), ("F1", lambda: [chooser_agreement(plan)]),
                      ("U9", lambda: check_u9(plan, tr, un_cv))):
         t0 = time.perf_counter()

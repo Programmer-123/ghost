@@ -95,12 +95,16 @@ def study_estimate(players: list[Input], rng: np.random.Generator) -> dict[str, 
         code = {k: j for j, k in enumerate(FAULT_KINDS)}
         block = np.array([code.get(k, len(FAULT_KINDS)) for k in kinds])
         codes = {k: (code[k],) for k in FAULT_KINDS}
-        pr = study.Prior(*(np.asarray(getattr(prior, f))[i] for f in prior.__dataclass_fields__))
+        pr = study.Prior(**{f: (np.asarray(getattr(prior, f))[i] if f in study.PRIOR_ARRAYS else getattr(prior, f))
+                            for f in prior.__dataclass_fields__})
         w, o = study.accuracy_curves(p.X, p.Y, block, codes, pr, grid, rng, features=FEATURES)
         acc_w.append(w)
         acc_o.append(o)
     est = study.estimate(np.array(acc_w), np.array(acc_o), grid, rng)
-    return {"usable_players": len(usable), "of": len(players), "r": float(est.r), "lo": float(est.lo),
+    return {"usable_players": len(usable), "of": len(players), "usable": [p.name for p in usable],
+            "hits_used": int(sum(len(p.Y) for p in usable)), "fold_fits": 2 * len(usable),
+            "fold_max_decrease": prior.max_decrease, "fold_steps": prior.steps, "unconverged": prior.unconverged,
+            "r": float(est.r), "lo": float(est.lo),
             "hi": float(est.hi), "n_with": float(est.n_with), "n_without": float(est.n_without),
             "decision": study.words(est.decision), "grid": list(grid), "curve_with": est.curve_with.tolist(),
             "curve_without": est.curve_without.tolist()}

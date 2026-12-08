@@ -1,4 +1,4 @@
-"""The January study's analysis and its GO or NO-GO rule, written on Mon 7 Dec 2026. Owner: aryan.
+"""The January study's analysis and its GO or NO-GO rule, dated Mon 7 Dec 2026. Owner: aryan.
 
 The question: does knowing other players make a new player cheaper? The number:
 
@@ -41,7 +41,7 @@ import numpy as np
 from coach.hits import OWN_RANGE_PCT
 from population import fixdir, model, own
 
-DATE_FIXED = "2026-12-07"  # the rule was written before any population data existed
+DATE_FIXED = "2026-12-07"  # the date string; git shows the same thresholds in a commit dated 3 Dec 2026
 GRID: tuple[int, ...] = (0, 3, 6, 9, 12, 15, 20, 25, 30, 40, 50, 65, 80, 100, 130)
 RESHUFFLES = 4
 PAIRS: tuple[tuple[str, str], ...] = (("late", "open"), ("early", "closed"))
@@ -50,8 +50,9 @@ GO_AT = 0.5
 NO_GO_AT = 0.8
 INTERVAL = 0.8
 BOOTSTRAPS = 400
-FULL_STEPS = 90  # steps of the fast EM for the all-players fit
-FOLD_STEPS = 12  # and for each leave-one-player-out fit, which starts from it
+FOLD_CHUNK = 30  # fast-EM steps between two looks at a leave-one-player-out fit
+FOLD_TOL = 1e-3  # a fold stops when one chunk moves its prior's mean by less than this many prior sds and its sd
+FOLD_MAX_STEPS = 3000  # by less than this share; it stops anyway after this many steps (counted as unconverged)
 GO, NO_GO, INCONCLUSIVE = "GO", "NO-GO", "INCONCLUSIVE"
 DECISIONS: tuple[str, ...] = (GO, NO_GO, INCONCLUSIVE)  # decide_many's codes 0, 1, 2
 
@@ -72,6 +73,12 @@ class Prior:
     S0: np.ndarray  # (..., 2, d, d)
     nu0: np.ndarray  # (..., 2)
     s0_2: np.ndarray  # (..., 2)
+    max_decrease: float = 0.0  # the largest drop in the log-likelihood over every fit behind it (U8)
+    steps: int = 0  # the most EM steps any fold took
+    unconverged: int = 0  # folds stopped by FOLD_MAX_STEPS before meeting FOLD_TOL
+
+
+PRIOR_ARRAYS = ("x_mean", "x_sd", "y_mean", "y_sd", "m0", "S0", "nu0", "s0_2")  # Prior's per-player fields
 
 
 @dataclass(frozen=True)
@@ -115,14 +122,48 @@ def sums_of_stack(X: np.ndarray, Y: np.ndarray) -> Sums:
                 np.einsum("...nd,...no->...od", D, t), (t ** 2).sum(-2))
 
 
-def fold_priors(sums: Sums, full_steps: int = FULL_STEPS, fold_steps: int = FOLD_STEPS) -> Prior:
+def _converge(st: model.Stats, tol: float, chunk: int, max_steps: int) -> tuple[np.ndarray, ...]:
+    """Fit every fold (leading axes of st) from its own start, chunk steps at a time, until one chunk moves its
+    prior by less than tol (mean in prior sds, sd relative). A fold that has stopped is never stepped again, so
+    no fold's answer depends on any other fold or study in the stack. Returns (m, S, nu0, s0_2, largest drop,
+    most steps, folds stopped by max_steps)."""
+    lead, Pm, d = st.n.shape[:-1], st.n.shape[-1], st.A.shape[-1]
+    B = int(np.prod(lead))
+    n, A, b, c = st.n.reshape(B, Pm), st.A.reshape(B, Pm, d, d), st.b.reshape(B, Pm, d), st.c.reshape(B, Pm)
+    m_out, S_out, nu_out, s2_out = np.zeros((B, d)), np.zeros((B, d, d)), np.zeros(B), np.zeros(B)
+    active, par, prev, steps, worst, capped = np.arange(B), None, None, 0, 0.0, 0
+    while active.size:
+        # tol=-inf: exactly `chunk` steps, never an early stop that would depend on the other folds
+        f = model.fit(model.Stats(n=n[active], A=A[active], b=b[active], c=c[active]), accelerate=True,
+                      tol=-np.inf, max_steps=chunk, init=par)
+        steps += chunk
+        worst = max(worst, f.max_decrease)
+        m, S = model.prior_for(f)
+        sd = np.sqrt(np.diagonal(S, axis1=-2, axis2=-1))
+        done = np.zeros(active.size, dtype=bool)
+        if prev is not None:
+            done = (np.max(np.abs(m - prev[0]) / sd, -1) < tol) & (np.max(np.abs(sd / prev[1] - 1.0), -1) < tol)
+        if steps >= max_steps:
+            capped += int((~done).sum())
+            done[:] = True
+        idx = active[done]
+        m_out[idx], S_out[idx], nu_out[idx], s2_out[idx] = m[done], S[done], f.nu0[done], f.s0_2[done]
+        keep = ~done
+        active = active[keep]
+        par = model.Params(Wf=f.W[keep], tau2=f.tau2[keep], omega2=f.omega2[keep], s2=f.noise2[keep])
+        prev = (m[keep], sd[keep])
+    return (m_out.reshape(*lead, d), S_out.reshape(*lead, d, d), nu_out.reshape(lead), s2_out.reshape(lead), worst,
+            steps, capped)
+
+
+def fold_priors(sums: Sums, tol: float = FOLD_TOL, chunk: int = FOLD_CHUNK, max_steps: int = FOLD_MAX_STEPS) -> Prior:
     """Step 1 for every player at once: leave each one out, fit the population model on the rest (in units
     standardised over the rest only) and return the held-out player's prior, with leading axes (..., P).
 
-    Every fit takes a fixed number of steps of the fast EM, so that a study's answer never depends on which
-    other studies sit in the same stack: full_steps on all players first, then each fold starts from that
-    fit's variances and takes fold_steps more. (validate's S1 row reports how far this is from fits run
-    1500 steps each, on one MOCK study.)"""
+    Each fold starts from its own players' lightly ridged fits (model.fit's own start) and nothing else: no fit
+    that saw the held-out player touches their fold. It runs until one chunk of steps moves its prior by less
+    than tol (see _converge). Near the boundary (players alike, so some spread is truly zero) EM creeps, so the
+    answer can still sit some way from a fit run far longer: validate's S1 rows print that gap."""
     P, d = sums.A.shape[-3], sums.A.shape[-1]
     if P < 3:
         raise StudyError("leaving one player out needs at least three players (two to learn a spread from)")
@@ -139,24 +180,21 @@ def fold_priors(sums: Sums, full_steps: int = FULL_STEPS, fold_steps: int = FOLD
     T[..., 0, 1:] = -mu / sd
     T[..., np.arange(1, d), np.arange(1, d)] = 1.0 / sd
     Af = np.swapaxes(T, -1, -2)[..., None, :, :] @ A @ T[..., None, :, :]
-    m0, S0, nu0, s0_2 = [], [], [], []
+    m0, S0, nu0, s0_2, worst, steps, capped = [], [], [], [], 0.0, 0, 0
     for o in range(sums.b.shape[-2]):
-        full = model.fit(model.Stats(n=sums.n, A=sums.A, b=sums.b[..., o, :], c=sums.c[..., o]), accelerate=True,
-                         tol=0.0, max_steps=full_steps)
-        start = model.Params(Wf=np.zeros((*n.shape[:-1], d, 1)), tau2=np.repeat(full.tau2[..., None, :], P, axis=-2),
-                             omega2=np.zeros((*n.shape[:-1], 0)), s2=full.noise2[..., keep])
         mo, so = my[..., o][..., None], sy[..., o][..., None]
         bo = np.einsum("...ji,...pj->...pi", T, b[..., o, :] - mo[..., None] * A[..., :, 0]) / so[..., None]
         co = (c[..., o] - 2.0 * mo * b[..., o, 0] + n * mo ** 2) / so ** 2
-        f = model.fit(model.Stats(n=n, A=Af, b=bo, c=co), accelerate=True, tol=0.0, max_steps=fold_steps, init=start)
-        m, S = model.prior_for(f)
+        m, S, nu, s2, w, st, cp = _converge(model.Stats(n=n, A=Af, b=bo, c=co), tol, chunk, max_steps)
         m0.append(m)
         S0.append(S)
-        nu0.append(f.nu0)
-        s0_2.append(f.s0_2)
+        nu0.append(nu)
+        s0_2.append(s2)
+        worst, steps, capped = max(worst, w), max(steps, st), capped + cp
     return Prior(x_mean=sums.x_mean[..., None, :] + sums.x_sd[..., None, :] * mu, x_sd=sums.x_sd[..., None, :] * sd,
                  y_mean=sums.y_mean[..., None, :] + sums.y_sd[..., None, :] * my, y_sd=sums.y_sd[..., None, :] * sy,
-                 m0=np.stack(m0, -2), S0=np.stack(S0, -3), nu0=np.stack(nu0, -1), s0_2=np.stack(s0_2, -1))
+                 m0=np.stack(m0, -2), S0=np.stack(S0, -3), nu0=np.stack(nu0, -1), s0_2=np.stack(s0_2, -1),
+                 max_decrease=worst, steps=steps, unconverged=capped)
 
 
 def grid_for(pool_hits: int, grid: tuple[int, ...] = GRID) -> tuple[int, ...]:
@@ -345,11 +383,11 @@ def words(decision: Any) -> str:
 
 def rule_text() -> str:
     """The rule in one line, as printed by power and validate."""
-    return (f"written {DATE_FIXED}: GO if R <= {GO_AT} and the {INTERVAL:.0%} interval's upper end < 1; "
+    return (f"dated {DATE_FIXED}: GO if R <= {GO_AT} and the {INTERVAL:.0%} interval's upper end < 1; "
             f"NO-GO if R >= {NO_GO_AT}; otherwise inconclusive")
 
 
 __all__ = ["BOOTSTRAPS", "DATE_FIXED", "DECISIONS", "Estimate", "GO", "GO_AT", "GRID", "INCONCLUSIVE", "INTERVAL",
-           "NO_GO", "NO_GO_AT", "PAIRS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD", "accuracy_curves",
-           "decide", "decide_many", "estimate", "first_reach", "fold_priors", "grid_for", "isotonic", "ratio",
-           "rule_text", "sums_of", "sums_of_stack", "words"]
+           "NO_GO", "NO_GO_AT", "PAIRS", "PRIOR_ARRAYS", "Prior", "RESHUFFLES", "StudyError", "Sums", "THRESHOLD",
+           "accuracy_curves", "decide", "decide_many", "estimate", "first_reach", "fold_priors", "grid_for",
+           "isotonic", "ratio", "rule_text", "sums_of", "sums_of_stack", "words"]

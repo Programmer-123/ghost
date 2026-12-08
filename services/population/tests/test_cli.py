@@ -100,8 +100,8 @@ def test_validate_small_synthetic_plan_runs_and_labels_mock(monkeypatch, three):
     monkeypatch.setattr(validate.sim, "body_world", lambda share, metrics=6, seed=0: body_world(share, 2, seed))
     monkeypatch.setattr(validate, "_noise_world", lambda base, metrics=6: noise_world(base, 2))
     monkeypatch.setattr(fit, "GRID", SMALL_GRID)
-    monkeypatch.setattr(validate, "check_u6", lambda plan: [validate.Check("U6", "skipped here", "", "", "REPORT")])
-    monkeypatch.setattr(validate, "check_s1", lambda plan: [])
+    monkeypatch.setattr(validate, "check_u6", lambda plan, tr: [validate.Check("U6", "skipped here", "", "", "REPORT")])
+    monkeypatch.setattr(validate, "check_s1", lambda plan, tr: [])
     checks = validate.synthetic_checks(plan, log=lambda m: None)
     ids = {c.id for c in checks}
     assert {"U1", "U2", "U3", "U4", "U5", "U7", "U8", "U9a", "U9b", "F1"} <= ids
