@@ -45,9 +45,12 @@ TOL = 1e-6  # stop when the objective improves by less than this share
 class Posterior:
     c: np.ndarray  # posterior mode of the coordinates x
     cov: np.ndarray  # their posterior covariance
-    converged: bool  # the iterations settled (False also when the features could not be measured at all)
+    converged: bool  # the iterations stopped before the step limit (False also when the features could not be
+    # measured at all): either the objective improved by less than TOL, or no step of the line search improved it
     iters: int
     measured: bool  # the features could be measured at the prior mean
+    stalled: bool = False  # it stopped because no step of the line search improved the objective (counted in
+    # converged; reported apart, because it is a stall, not a proven mode)
 
 
 def _feats(origin: np.ndarray, D: np.ndarray, rig: ft.Rig, x: np.ndarray,
@@ -89,7 +92,7 @@ def posterior(origin: np.ndarray, D: np.ndarray, mu: np.ndarray, C: np.ndarray, 
         return Posterior(mu.copy(), C.copy(), False, 0, False)
     x = mu.copy()
     obj = objective(x, f)
-    converged, done = False, 0
+    converged, stalled, done = False, False, 0
     for done in range(1, max_iters + 1):
         S = J @ C @ J.T + np.diag(R)
         gain = np.linalg.solve(S, J @ C).T  # C J^T S^-1
@@ -106,7 +109,7 @@ def posterior(origin: np.ndarray, D: np.ndarray, mu: np.ndarray, C: np.ndarray, 
                 moved = True
                 break
         if not moved:
-            converged = True  # no step improves the objective: a local mode
+            converged, stalled = True, True  # no step improves the objective: stopped, not a proven mode
             break
         gained = obj - o2
         x, f, J, obj = trial, f2, J2, o2
@@ -115,7 +118,7 @@ def posterior(origin: np.ndarray, D: np.ndarray, mu: np.ndarray, C: np.ndarray, 
             break
     S = J @ C @ J.T + np.diag(R)
     cov = C - C @ J.T @ np.linalg.solve(S, J @ C)
-    return Posterior(x, 0.5 * (cov + cov.T), converged, done, True)
+    return Posterior(x, 0.5 * (cov + cov.T), converged, done, True, stalled)
 
 
 def tolerance_floor(names: tuple[str, ...]) -> np.ndarray:

@@ -289,43 +289,71 @@ def choose_alpha(train: list[Swing], basis: Basis, seed: int = 0, hand: str = "R
 KEYS = ("v2", "blend", "hand", "knn", "mean", "prior", "edit", "base", "v2_at", "blend_at", "knn_at", "mean_at",
         "prior_at",
         "cov_in", "cov_all", "converged", "edit_converged", "measured", "mean_pooled", "dir_pooled", "own_q",
-        "bone_err_m")
+        "bone_err_m", "stalled", "bone_blend")
+
+
+def predict(level: Level, items: list[evaluate.Item], feats_full: np.ndarray, i: int, basis: Basis,
+            hand: str = "R", height_m: float | None = None) -> dict[str, Any]:
+    """Every prediction for held-out swing i of one player: the weights of v2's posterior, the blend, the averaged
+    ghost, the mean swing, the pooled prior, the hand-only posterior and the edit, with the posteriors and the
+    personal prior. It reads only the player's OTHER swings and swing i's own contact features (items[i].feats
+    and feats_full[i]); swing i's weights and frames are never read (a test perturbs them)."""
+    n = len(items)
+    own = [items[j] for j in range(n) if j != i]
+    own_w = np.stack([o.w for o in own])
+    rig = rig_for(basis, own, hand, height_m)
+    feats5 = items[i].feats
+    w2, post, per = rebuild(level, own_w, feats5, rig)
+    alpha = 1.0 if level.alpha is None else level.alpha
+    wk = knn_weights(own, feats5)
+    wm = own_w.mean(axis=0)
+    wb = alpha * w2 + (1.0 - alpha) * wk
+    origin, D, mu, _ = per.frame(level.pop)
+    wp = origin + D @ mu
+    wh, _, _ = rebuild(level, own_w, feats_full[i, len(NAMES):], rig, HAND, per)
+    b = (i - 1) % n  # v1's base: the swing before (the last for the first); it is among the player's own
+    we, pe = edit(level, own_w, items[b].w, feats5, rig, per=per)
+    return {"v2": w2, "blend": wb, "knn": wk, "mean": wm, "prior": wp, "hand": wh, "edit": we, "base": items[b].w,
+            "post": post, "edit_post": pe, "per": per, "own": own, "rig": rig}
+
+
+def bone_fixed_points(basis: Basis, w: np.ndarray, own: list[evaluate.Item], tau: np.ndarray, hand: str = "R",
+                      height_m: float | None = None) -> np.ndarray:
+    """(frames, 16, 3) the ghost w drawn at these times with every bone at the player's own length (as
+    ghost_frames writes it), back in torso units at the player's median torso, so v1's error can score it."""
+    bones = body.player_bones([body.to_joints(o.points, o.torso_m) for o in own], hand)
+    torso = float(np.median([o.torso_m for o in own]))
+    P = ft.Rig(basis, np.asarray(tau, dtype=float), torso, hand, height_m, bones=bones).frames(w)
+    return body.to_points(P, torso)
 
 
 def score_unit(level: Level, items: list[evaluate.Item], feats_full: np.ndarray, basis: Basis, hand: str = "R",
                height_m: float | None = None) -> dict[str, np.ndarray]:
     """Leave one swing out within one held-out player, under a population level fitted without them. Arrays of
-    one value per swing; errors in cm (v1's error and unit)."""
+    one value per swing; errors in cm (v1's error and unit). The errors are of each method's curve before any
+    bone projection, as v1 scores; bone_blend is the blend written on the player's bones (ghost_frames),
+    scored the same way, as a REPORT."""
     n = len(items)
     out = {k: np.full(n, np.nan) for k in KEYS}
-    x = np.stack([it.w for it in items])
     scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))
-    alpha = 1.0 if level.alpha is None else level.alpha
     for i, it in enumerate(items):
-        own = [items[j] for j in range(n) if j != i]
-        own_w = np.delete(x, i, axis=0)
-        rig = rig_for(basis, own, hand, height_m)
+        pr_ = predict(level, items, feats_full, i, basis, hand, height_m)
+        post, per, own = pr_["post"], pr_["per"], pr_["own"]
         phi = basis.phi(it.tau)
-        w2, post, per = rebuild(level, own_w, it.feats, rig)
         out["own_q"][i] = per.q
-        wk = knn_weights(own, it.feats)
-        wm = np.delete(x, i, axis=0).mean(axis=0)
-        wb = alpha * w2 + (1.0 - alpha) * wk
-        origin, D, mu, _ = per.frame(level.pop)
-        wp = origin + D @ mu
-        for key, w in (("v2", w2), ("blend", wb), ("knn", wk), ("mean", wm), ("prior", wp)):
-            out[key][i], out[key + "_at"][i] = evaluate.error(body.rebuild(basis, w, it.tau, phi), it, scale_cm)
+        for key in ("v2", "blend", "knn", "mean", "prior"):
+            out[key][i], out[key + "_at"][i] = evaluate.error(body.rebuild(basis, pr_[key], it.tau, phi), it,
+                                                              scale_cm)
         out["converged"][i], out["measured"][i] = float(post.converged), float(post.measured)
+        out["stalled"][i] = float(post.stalled)
         out["mean_pooled"][i], out["dir_pooled"][i] = per.mean_pooled, per.dir_pooled
-        out["cov_in"][i], out["cov_all"][i] = coverage(level, post, per, w2, it, basis)
-        wh, _, _ = rebuild(level, own_w, feats_full[i, len(NAMES):], rig, HAND, per)
-        out["hand"][i], _ = evaluate.error(body.rebuild(basis, wh, it.tau, phi), it, scale_cm)
-        b = (i - 1) % n  # v1's base: the swing before (the last for the first); it is among the player's own
-        we, pe = edit(level, own_w, x[b], it.feats, rig, per=per)
-        out["edit"][i], _ = evaluate.error(body.rebuild(basis, we, it.tau, phi), it, scale_cm)
-        out["base"][i], _ = evaluate.error(body.rebuild(basis, items[b].w, it.tau, phi), it, scale_cm)
-        out["edit_converged"][i] = float(pe.converged)
-        out["bone_err_m"][i] = ghost_frames(basis, wb, own, hand, height_m)[1]
+        out["cov_in"][i], out["cov_all"][i] = coverage(level, post, per, pr_["v2"], it, basis)
+        for key in ("hand", "edit", "base"):
+            out[key][i], _ = evaluate.error(body.rebuild(basis, pr_[key], it.tau, phi), it, scale_cm)
+        out["edit_converged"][i] = float(pr_["edit_post"].converged)
+        out["bone_err_m"][i] = ghost_frames(basis, pr_["blend"], own, hand, height_m)[1]
+        out["bone_blend"][i], _ = evaluate.error(bone_fixed_points(basis, pr_["blend"], own, it.tau, hand, height_m),
+                                                 it, scale_cm)
     return out
 
 
@@ -341,6 +369,7 @@ def run_half(swings: list[Swing], basis: Basis, seed: int = 0, v1: bool = True, 
     rows: dict[str, list[np.ndarray]] = {}
     levels: dict[str, dict[str, Any]] = {}
     unit_of: list[str] = []
+    clip_of: list[str] = []
     for clip, us in by_clip.items():
         train = [s for s in swings if s.clip != clip]
         level = fit_level(train, basis, seed, True, hand, height_m)
@@ -363,10 +392,12 @@ def run_half(swings: list[Swing], basis: Basis, seed: int = 0, v1: bool = True, 
             for k, v in r.items():
                 rows.setdefault(k, []).append(v)
             unit_of += [u] * len(items)
+            clip_of += [clip] * len(items)
             if log is not None:
                 log(f"  {u}: {len(items)} swings scored")
     out: dict[str, Any] = {k: np.concatenate(v) for k, v in rows.items()}
     out["unit"] = np.array(unit_of)
+    out["clip"] = np.array(clip_of)
     out["levels"] = levels
     out["units"] = {u: len(v) for u, v in units.items()}
     return out

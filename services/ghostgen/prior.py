@@ -23,8 +23,9 @@ does not model those 768 numbers directly. Inside each training fold it learns:
 
        mean_i = b + K_i (cbar_i - b),    K_i = T (T + W_i / n_i)^-1,    V_i = T - K_i T
 
-   with T scaled up for a player whose mean lies further out than T expects (a heavy-tailed prior: the scale is
-   the moment estimate d2 / L of their mean's distance, never below 1), and their own directions are shrunk
+   with T scaled up for a player whose mean lies further out than T expects (a scale-up heuristic, not a fitted
+   heavy-tailed prior: the scale is the moment estimate d2 / L of their mean's distance over all L directions,
+   never below 1, so a large gap along one direction moves it little), and their own directions are shrunk
    towards the population's through an inverse-Wishart prior with mean W:
 
        W_i = (nu W + S_i) / (nu + n_i - 1)     (S_i: the scatter of their swings about their own mean)
@@ -141,7 +142,7 @@ class Personal:
     V: np.ndarray  # (d, q) their own directions outside the population basis (q may be 0)
     lam: np.ndarray  # (q,) the variance of a swing along each
     own_table: list[float] = field(default_factory=list)  # held-out log likelihood at q = 0, 1, ...
-    scale: float = 1.0  # the heavy-tailed prior's scale on T for this player (1 = T as fitted)
+    scale: float = 1.0  # the scale-up heuristic's factor on T for this player (1 = T as fitted)
 
     @property
     def cov(self) -> np.ndarray:
@@ -431,7 +432,7 @@ def own_directions(pop: Population, r: np.ndarray, max_q: int = MAX_OWN, folds: 
 
 def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool = True, join: bool = True) -> Personal:
     """A player's posterior from their own swings (weights, (n, d); n may be 0). own: also look for their own
-    directions outside the population basis. heavy: the heavy-tailed scale on T (False: T as fitted, for the
+    directions outside the population basis. heavy: the scale-up heuristic on T (False: T as fitted, for the
     VS4 diagnostic). join: the player's own mean joins the training players' in the empirical Bayes fit of b
     and T (fit_between), as one more player; False for a player who is already among the training players."""
     w_own = np.asarray(w_own, dtype=float).reshape(-1, len(pop.m))
@@ -461,9 +462,9 @@ def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool =
     else:
         Wi = pop.W.copy()
         dir_pooled = 1.0
-    # a heavy-tailed (scale-mixture) prior on how far a player's mean sits from the population's: a player whose
-    # own mean lies further out than T expects gets T scaled up by the moment estimate s = d2 / L (never below 1),
-    # so an unusual player is pooled less
+    # a scale-up heuristic on how far a player's mean sits from the population's: a player whose own mean lies
+    # further out than T expects gets T scaled up by the moment estimate s = d2 / L (never below 1), so an unusual
+    # player is pooled less. Not a fitted heavy-tailed prior: d2 is spread over all L directions
     A = T_pop + Wi / n
     gap = cbar - b_pop
     d2 = float(gap @ np.linalg.solve(A, gap))
