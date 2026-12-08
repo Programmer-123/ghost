@@ -79,3 +79,21 @@ def test_confirm_cannot_pass_when_no_survivor_was_compared_on_day_two(tmp_path: 
     failed = {**conf, "results": [{k: v for k, v in r.items() if k != "n_rows"} for r in conf["results"]]}
     short = confirm.too_few_hits(tmp_path / "study-42.jsonl", failed)
     assert f"confirmation day 0 of {conf['n_hits']} usable hits" in short
+
+
+def test_the_live_run_is_on_hold_and_opens_nothing(tmp_path: Path, monkeypatch, capsys) -> None:
+    """8 Dec 2026 review: an instrument could read files outside the Python installation, so Claude-written code
+    must not run on a real day until the sandbox has an operating-system boundary. --mock still runs."""
+    from discovery import io as dio
+
+    def opened(*args, **kwargs):
+        raise AssertionError("the live run read a session while on hold")
+
+    monkeypatch.setattr(dio, "load_session", opened)
+    out = tmp_path / "live"
+    assert run.main(["--session", "2026-12-05-data1", "--budget", "3", "--out", str(out)]) == 2
+    assert "on hold" in capsys.readouterr().err
+    assert not out.exists()
+    with pytest.raises(DiscoveryError, match="on hold"):
+        run.run_real("2026-12-05-data1", out, 3, with_sound=False, client=object())
+    assert not out.exists()

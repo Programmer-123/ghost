@@ -2,7 +2,8 @@
 
 Report only. Nothing in Ghost's coach, trial runner, measuring code or trial model imports this package.
 Every number below was printed by `python -m discovery.validate`. Every result is MOCK (simulated), because no
-court session exists yet. The live mode (Claude proposing on a real day) has never been run.
+court session exists yet. The live mode (Claude proposing on a real day) has never been run, and since 8 Dec 2026
+it is refused in code until the sandbox has an operating-system boundary (section 5, limit 6).
 
 ## 1. What it is
 
@@ -41,8 +42,9 @@ numpy (with `numpy.fft`, `numpy.linalg`) and `math` may be used.
    writing; opening a file outside the Python installation for reading; sockets and the modules that open them;
    new processes (`os.system`, `os.exec*`, `os.posix_spawn`, `os.fork`, `subprocess`, and loading
    `_posixsubprocess`, which can start one without an audit event of its own); file-system changes; ctypes; and
-   every way to a frame (frame, code and traceback attributes such as `gi_frame`, `tb_frame`, `f_code` and
-   `__globals__`, `sys._getframe`, and the garbage collector's object lists). The hook keeps its settings in
+   every way to a frame (frame, code and traceback attributes such as `gi_frame`, `tb_frame` and `f_code`,
+   `sys._getframe`, and the garbage collector's object lists). A function's `__globals__` raises no audit event,
+   so the hook does not refuse it (limit 6). The hook keeps its settings in
    default arguments, reads no global name and is held by nothing but the interpreter, so editing names in the
    child cannot loosen it. The instrument is called from a function whose globals are empty, and the per-hit
    loop runs inside a function, so the child's module holds nothing worth reaching. The child's report must
@@ -122,7 +124,9 @@ any proposal, so the survivors are a fixed family when it is read. The confirmat
 for the study and for each survivor: `admitted`, `not admitted`, or `NOT RUN` when a day had too few usable hits
 (section 4), with the usable-hit counts beside it.
 
-**Live run** (`run.py`, `live.py`, only on the owner's Mac, where the key is). Claude gets the four tools and a
+**Live run** (`run.py`, `live.py`, only on the owner's Mac, where the key is). **On hold since 8 Dec 2026:**
+`run.py` refuses a real session with exit 2, and `run_real` raises, before any file is opened, until the sandbox
+has an operating-system boundary (limit 6). What follows describes the run as built. Claude gets the four tools and a
 budget. The client, model name, token limit and fallbacks are `coach.session_agent`'s; the key is checked with
 `coach.env.require_env` and read by the SDK, as in `coach/cue.py`. Token usage is logged. Claude's summary goes
 through the repo's number checker (`coach.numbers.AllowedNumbers`). The checker learns a tool result's numbers only
@@ -271,6 +275,19 @@ never exits 0 after comparing nothing.
    layers 1 and 3 and both are tested. Python has no private members in the parent either: code in the same
    process as the gate can reach `Gate._stage_one` and the outcomes. The public API and the registry's order
    rules (an evaluation must follow its own proposal) are what make "evaluate before logging" impossible.
+   **Reviews on 8 Dec 2026 (the visionprops build and its review) found more ways through, each shown with a
+   probe through this sandbox on scratch files only.** (a) Python's `operator` module is reachable through
+   numpy's own imports, and its `attrgetter` and `methodcaller` take attribute names as strings, so code that
+   passes `check_code` can reach the os module and the real builtins. (b) With that, rebinding
+   `posixpath.abspath` lets the read check pass for a file outside the Python installation, so an instrument can
+   read a file's contents and return them as its values. Writes stayed refused. (c) A function's `__globals__`
+   raises no audit event. (d) `os.mkfifo`, `os.mknod`, `os.utime` and `os.stat` outside the installation get
+   through the hook. (e) An instrument can keep a value in numpy's module dictionary and return it on later
+   swings. Because of (a) and (b), Claude-written code could read the outcomes, the trial folders or
+   `.env.local`, so the live run is refused in code. Patching the hook further would not settle it: audit hooks
+   are not a sandbox. The lasting fix is an operating-system boundary (a separate user, a container or
+   `sandbox-exec` on the Mac) with the outcomes and secrets out of reach. `--mock` runs only the scripted
+   proposers' fixed code and stays available.
 7. **The hash chain has no key.** Anyone who can write the registry can rewrite every record and the head file
    consistently, and `verify()` still passes; only a freeze hash written down elsewhere (a commit message)
    exposes that (`confirm --expect HASH`, tested). The head file alone catches a lost tail, not a consistent

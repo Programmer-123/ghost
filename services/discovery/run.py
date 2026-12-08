@@ -1,6 +1,6 @@
 """Stage 1 from the command line: Claude proposes instruments on the discovery day. Owner: aryan.
 
-    python -m discovery.run --session 2026-12-05-data1 --budget 12
+    python -m discovery.run --session 2026-12-05-data1 --budget 12   # ON HOLD: refused, see LIVE_HOLD below
     python -m discovery.run --mock --budget 12          # a made-up day and scripted proposers: no key, all MOCK
 
 Writes the registry (registry.jsonl and registry.jsonl.head) and a run log (run-N.json: tool calls, token
@@ -27,6 +27,14 @@ from discovery.sandbox import SandboxRunner
 from discovery.tools import DiscoveryTools
 
 MOCK_SEED = 20261205
+
+# The live run (Claude proposing on a real day) is refused until the sandbox has an operating-system boundary.
+# Reviews on 8 Dec 2026 showed code that passes check_code can reach the os module through numpy's own imports,
+# and can then read the contents of files outside the Python installation (docs/frontier/DISCOVERY.md, limit 6).
+# Claude-written code must not run where it could read the outcomes, the trial folders or .env.local.
+LIVE_HOLD = ("the live run is on hold: an 8 Dec 2026 review showed that an instrument can read files outside the "
+             "Python installation through this sandbox (docs/frontier/DISCOVERY.md, limit 6). It stays refused "
+             "until the sandbox has an operating-system boundary. --mock still runs.")
 
 
 def _now() -> str:
@@ -67,7 +75,9 @@ def run_mock(out: Path, budget: int, seed: int) -> dict[str, Any]:
 
 
 def run_real(session: str, out: Path, budget: int, with_sound: bool, client: Any | None = None) -> dict[str, Any]:
-    """Stage 1 on a real session with Claude proposing."""
+    """Stage 1 on a real session with Claude proposing. Refused while LIVE_HOLD stands."""
+    if LIVE_HOLD:
+        raise DiscoveryError(LIVE_HOLD)
     from discovery.live import run_live
 
     day, outcomes = dio.load_session(session, "discovery", with_sound=with_sound)
@@ -96,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--budget must be at least 1")
     if not args.mock and not args.session:
         parser.error("give --session (the discovery day) or --mock")
+    if not args.mock:
+        print(f"discovery.run: {LIVE_HOLD}", file=sys.stderr)
+        return 2
     out = (dio.default_out_dir() / ("mock" if args.mock else "")) if args.out is None else args.out
     try:
         log = run_mock(out, args.budget, args.seed) if args.mock else \
