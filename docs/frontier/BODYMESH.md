@@ -4,7 +4,8 @@ Frontier build 19. Code: `services/bodymesh/`. Owner: aryan.
 
 **REPORT ONLY.** Nothing here is read by the coach, the trial runner, the measuring code, the model or the web
 app, and it never changes the counted skeleton or any number in the hit table. Every result on this page was
-printed by `python -m bodymesh.validate` and carries its label: **MOCK** for the simulated swings; on court data
+printed by `python -m bodymesh.validate` and carries its label, except a few development-seed numbers that say
+they come from `python -m bodymesh.tune`: **MOCK** for the simulated swings; on court data
 the refined joints are **PREDICTED** (the smoother's output for a real swing) and MediaPipe's are **MEASURED**.
 Every planted simulation size is printed and marked **ASSUMED**. Settings (a 2 mm bone tolerance, say) are
 design choices, not results, and carry no label.
@@ -66,6 +67,10 @@ Two things the mesh gets wrong that the fit can see are handled before and insid
   joints' depth offsets before they are compared with the mesh's, and the 2D joints with fixed bones say how
   much.
 
+The main MOCK world (section 3) plants exactly these two systematic errors, a pure scale along the sight lines
+and a pure depth squeeze, plus white mesh noise: the fit's own error model. So the main world is the friendly
+case; X1 and X2 are the worlds built to break that model.
+
 ### The watch
 
 fusion's watch reader (`fusion.io.watch_window_or_reason`, read only) gives the gyro on the swing file's clock
@@ -73,7 +78,7 @@ when fusion can tie the clocks. The gyro's turn rate across the forearm's axis, 
 on the forearm's roll or on the camera, so it can be compared with how fast the refined forearm's direction
 turns. The axis a in the watch's own axes starts at fusion's nominal mounting and its two free numbers are
 fitted to the first pass's forearm (a robust fit), because a watch can sit up to 25 degrees off nominal and the
-roll rate (up to 2,500 deg/s) would leak into the term. Samples near the gyro's range are left out, and the
+forearm's fast roll would leak into the term. Samples near the gyro's range are left out, and the
 clock fit's uncertainty widens each sample's noise size (|dw_perp/dt| times the sync uncertainty). This is the
 turn rate, not the full orientation: the watch's roll is invisible to joints.
 
@@ -90,8 +95,15 @@ right exchanged. A score above swap_tau calls the group swapped; it is exchanged
 Gauss-Newton with Levenberg-Marquardt damping, Huber by reweighting. The joints are stored frame by frame, so
 the normal equations are banded (a frame touches only its neighbours) with a dense border of 15 numbers (the
 bone lengths and gamma); a banded Cholesky factorisation and the Schur complement solve each step. A test checks
-the analytic Jacobian against central differences on every column of a small clip. validate's progress lines
-(on stderr) print each world's time on one thread: 30 clips in 15 to 19 s.
+the analytic Jacobian against central differences on 40 random joint columns and every border column of a small
+clip. validate's progress lines (on stderr) print each world's time on one thread.
+
+The final pass stops at the first of three things: 12 steps (a registered setting); a step that cuts the cost by
+less than 1e-6 of itself ("converged"); or six damping tries in a row (each 4 times the last) that find no lower
+cost ("stalled"). Before the review a stall was counted as converged; it is not a minimum, only a damping that
+had not grown enough. C3 now counts the three apart. The review found that the 12-step limit acts as a hidden
+regulariser: stopping early helps the elbow angle (M4) and hurts bone steadiness (M2). The registered verdicts
+keep the 12-step solve; row M2v (section 3) shows a solve allowed to converge.
 
 ### Settings, chosen on development seeds only
 
@@ -107,6 +119,10 @@ baseline's calibration (tune.calibrate_mp, below) and the two mismatch worlds.
 
 One more thing git does not show: the first `--smoke` run used validate's seeds 0 to 2 (3 clips) before smoke
 got its own seeds (900,000 and up, second commit). Nothing was changed after it except the smoke seeds.
+
+The tuning traded 3D error for the elbow: on the development clips the rule raised the median 3D error from
+20.1 to 23.1 mm to bring the elbow error at contact under 5 degrees (from tune.py's printout, which the review
+re-ran; validate does not print these). That costs M1b a few millimetres.
 
 | setting | start | chosen (12 dev clips) |
 |---|---|---|
@@ -141,14 +157,22 @@ is missing. The SAM 3D Body names are COCO-style names, NOT CHECKED against the 
 
 One JSON per hit, `data/processed/frontier/bodymesh/outputs/<session>/<hit_id>.json` (git-ignored): for each
 processed frame its time on the swing file's clock, its clip frame, the 15 joints in the camera frame in metres
-with a confidence each, the camera intrinsics used, and optionally a world-frame root path. Every joint must be
+with a confidence each (read and checked, but the smoother does not use them), the camera intrinsics given to the
+model with where they came from (intrinsics_source: given, ASSUMED or model), and optionally a world-frame root
+path. Every joint must be
 three finite numbers, so a null joint is a damaged file. `contract.from_named_keypoints` converts SAM 3D Body's
 named keypoints; `contract.from_smpl_joints` converts the joints GVHMR's SMPL-X (or SMPL) parameters give through
 the body model, on the Mac. Neither model is imported here.
 
 `python -m bodymesh.run_model --session S --model sam3d_body|gvhmr [--every 8]` checks every output path first,
 then imports torch and the model inside the function; with no torch it exits 2 with a plain message and writes
-nothing. Its two model calls are NOT CHECKED against the released code. It never downloads weights or
+nothing. For SAM 3D Body it follows the README's entry point (`notebook.utils.setup_sam_3d_body`, then
+`process_one_image`) with the Hugging Face hub set offline, so only checkpoints aryan downloaded himself are used;
+GVHMR's call is a placeholder. Both are NOT CHECKED against the released code (never run), and an answer in
+another shape exits 2 with a message. No swing file in the repo carries a focal length, so the runner always
+ASSUMES one: the repo's own guess, 1400 px at 1920 px wide (pipeline/process.py), recorded as ASSUMED in the
+contract and shown in R0. The README's default instead estimates the field of view with MoGe2; if the model
+ignores the camera it is given, the recorded intrinsics are not the ones it used. It never downloads weights or
 body-model files, and nothing it writes is committed.
 
 ### The candidate models and their licences
@@ -159,12 +183,24 @@ says; this is not legal advice.
 | model | code licence | weights licence | body-model dependency | commercial use |
 |---|---|---|---|---|
 | SAM 3D Body | SAM License (L1) | SAM License (L2) | MHR: Apache License 2.0 (L3) | not barred, with conditions (L1) |
+| SAM 3D Body's detector (ViTDet, or SAM3) (L6) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
+| SAM 3D Body's field-of-view model, MoGe2 (L6) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
 | GVHMR | research and non-profit only (L4) | NOT CHECKED (L5) | SMPL-X and SMPL (L5); terms NOT CHECKED | no (L4) |
+| GVHMR's DPVO checkpoint (optional) (L7) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
+| GVHMR's HMR2 checkpoint (L7) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
+| GVHMR's ViTPose checkpoint (L7) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
+| GVHMR's YOLOv8 checkpoint (L7) | NOT CHECKED | NOT CHECKED | | NOT CHECKED |
 
 - **L1.** https://github.com/facebookresearch/sam-3d-body/blob/main/LICENSE, read 8 Dec 2026: the SAM License,
   last updated 19 Nov 2025. It has no non-commercial clause; it grants use, copying, distribution and derivative
   works, with conditions (trade controls, no military or ITAR uses, acknowledge it in publications, pass the
-  licence on).
+  licence on). Three more conditions, quoted from the same file (the review's copy, fetched on 8 Dec 2026 from
+  raw.githubusercontent.com): 1.b.iv, "Your use of the SAM Materials will not involve or encourage others to
+  reverse engineer, decompile or discover the underlying components of the SAM Materials."; 5.b, "If you
+  institute litigation or other proceedings against Meta [...] alleging that the SAM Materials, outputs or results
+  [...] constitutes infringement of intellectual property or other rights owned or licensable by you, then any
+  licenses granted to you under this Agreement shall terminate"; 8, "Meta may modify this Agreement from time to
+  time [...] All such changes will be effective immediately."
 - **L2.** https://github.com/facebookresearch/sam-3d-body/blob/main/README.md, read 8 Dec 2026: "The SAM 3D Body
   model checkpoints and code are licensed under SAM License". The checkpoints need an access request on Hugging
   Face.
@@ -177,6 +213,11 @@ says; this is not legal advice.
   parameters and uses SMPL for rendering and evaluation; downloading the pretrained models means agreeing to
   "the corresponding licences", which I could not read. The SMPL and SMPL-X terms are NOT CHECKED
   (smpl-x.is.tue.mpg.de and smpl.is.tue.mpg.de were unreachable from here).
+- **L6.** The SAM 3D Body README (L2's address), read 8 Dec 2026: its demo runs "with default ViTdet detector and
+  MoGe2 FOV model", or SAM3 as the detector. Each has its own licence, not read: NOT CHECKED.
+- **L7.** GVHMR's docs/INSTALL.md (L5's address), read 8 Dec 2026: the checkpoints folder holds dpvo/dpvo.pth
+  (DPVO is marked optional), hmr2/, vitpose/vitpose-h-multi-coco.pth and yolo/yolov8x.pt. Each has its own
+  licence, not read: NOT CHECKED.
 
 ## 3. The checks
 
@@ -189,24 +230,27 @@ Commands, from `services/`, on one thread (`OMP_NUM_THREADS=1`):
 
 Seed set 0 uses seeds 0 to 59 and set 1 uses 1,000,000 to 1,000,059. Each MOCK clip runs from 300 ms before
 contact to 120 ms after at 240 fps (S0). Errors are 3D distances per joint and frame after both skeletons are
-hip-centred, pooled over the clips. The REPORT worlds (M1g without the watch, X1, X2) use the first 30 clips of
-each set, and their rows print the main world's figures on those same clips. MARGINAL means a PASS within 10% of
-its bar, as validate prints it: "at least 20% below" is MARGINAL under 22%, "at most 1%" above 0.9%, "at most 2%"
-above 1.8%, "at least 95%" when the miss rate is within 10% of the 5% allowed (caught under 95.5%), and "at most
-5 deg" above 4.5 deg.
+hip-centred, pooled over the clips. The REPORT worlds (M1g without the watch, X1, X2, and after the review M1k,
+X3 and R1m) use the first 30 clips of each set, and their rows print the main world's figures on those same
+clips where they compare with it. MARGINAL means a PASS within 10% of its bar, as validate prints it: "at least
+20% below" is MARGINAL under 22%, "at most 1%" above 0.9%, "at most 2%" above 1.8%, "at least 95%" when the miss
+rate is within 10% of the 5% allowed (caught under 95.5%), and "at most 5 deg" above 4.5 deg.
 
 **What git shows.** `validate.py` first appears in 0ea52b1 (8 Dec, 05:29 UTC) with every bar (M1 to M5), the
 seeds and the REPORT worlds. The settings, the planted sizes, the baseline's calibration and the two mismatch
 worlds are in 33a1ac6 (05:22 UTC), which has no validate code. 6070043 (05:32 UTC) added rows M1h and M2c and
-changed M2's description from "favoured by construction" to "by construction for long bones only"; no bar,
-world, setting or seed changed. The commit after it adds row S0 (the clip window and camera placement, printed
-from the world), makes S4 read fusion.synth's defaults instead of typed values (the same values, plus the gyro
-bias), and wraps a line; no other row changes.
+changed M2's description to "by construction for long bones only"; no bar, world, setting or seed changed.
+066eea0 added row S0 and made S4 read fusion.synth's defaults. After the independent review (MERGE AFTER FIXES),
+commits 2af7b31, ae93187, 0b78afc, ef38fe7 and 0aad875 fixed the guards and the court path, removed M2's wrong
+"by construction" note, split C3, and added the REPORT rows marked "added after the review" (M1k, X3, R1m, M2v,
+N3s). refine.py's only change is that the solver now reports why it stopped and takes the number of damping
+tries as a setting whose default is the old fixed 6, so every registered row prints what it printed before.
 
 **The builder's own statement, which git cannot check.** The first full set 0 run was on 0ea52b1's code; its
 JSON (git-ignored) has the same value as the final run below for every bar except M5c's wall time. After it I
 added M1h and M2c (each says it was added after the results were seen) and reworded M2; no bar, world, setting
-or seed changed. The first `--smoke` run used validate's seeds, as section 2 says.
+or seed changed. The first `--smoke` run used validate's seeds, as section 2 says. After the review, the
+registered rows printed the same values as before on both sets (checked with a diff of the outputs).
 
 ### 3.1 The MOCK world: every planted size ASSUMED, and where each level comes from
 
@@ -227,15 +271,19 @@ or seed changed. The first `--smoke` run used validate's seeds, as section 2 say
 | S4 | watch: 2 deg/s, 100 Hz, bias <= 1 deg/s, mounting <= 25 deg, clock <= 3 ms | fusion.synth's defaults |
 | X1 | mesh noise correlated 0.9 between mesh frames | an assumption chosen to break the white-noise model |
 | X2 | a fixed depth offset per joint and clip, 4 cm sd | a joint-definition mismatch the 2D joints cannot see |
+| M1k | 2D noise 1.74 px (4.5 px x k = 0.387), added after the review | the baseline's scale factor, on the 2D |
+| X3 | whole-body left-right swaps in the 2D joints on 2% of frames, added after the review | the baseline's swap rate |
 
 The MediaPipe-style scale was fixed on development seeds by `tune.calibrate_mp` so that its median bone wobble
-matches the 5.06% FUSION.md R1a measured on raw MediaPipe output; M1f prints the wobble it gives on the validate
-clips. X1 and X2 were registered, with their rows, before any validate result.
+matches the 5.06% FUSION.md R1a measured on raw pose-model output. That measurement is of broadcast-rate video
+of professional players (FUSION.md's pro_shape windows), not of the 240 fps phone, and it is the median of
+fusion's 12 bones, where bodymesh calibrates its own 14. M1f prints the wobble it gives on the validate clips.
+X1 and X2 were registered, with their rows, before any validate result.
 
 ### 3.2 Results
 
-Every number is MOCK and was printed by validate. Rows marked * were added after the results were seen. A bar of
-"20% below" means at least 20% below; "<=" means at most.
+Every number is MOCK and was printed by validate. Rows marked * were added after the results were seen; rows
+marked + were added after the review. A bar of "20% below" means at least 20% below; "<=" means at most.
 
 | Id | What (all MOCK) | Bar | Set 0 | Set 1 | Result |
 |---|---|---|---|---|---|
@@ -249,6 +297,9 @@ Every number is MOCK and was printed by validate. Rows marked * were added after
 | M1g | no watch: below mesh; below MP-style (main: 64%; 2%) | REPORT | 61.8%; -2.4% | 63.7%; 2.3% | REPORT |
 | X1 | correlated mesh noise: below mesh; below MP-style | REPORT | 52.8%; -23.8% | 53.7%; -24.4% | REPORT |
 | X2 | hidden depth offsets: below mesh; below MP-style | REPORT | 50.8%; -47.1% | 51.6%; -51.6% | REPORT |
+| M1k+ | 2D noise x k: refined vs MP-style, below | REPORT | 15.6 vs 20.5 mm: 23.9% | 15.2 vs 20.8 mm: 26.7% | REPORT |
+| X3+ | 2D swaps: mesh; MP; caught; false | REPORT | 60.5%; -6.3%; 18/18; 0/366 | 61.2%; -4.0%; 19/19; 0/365 | REPORT |
+| R1m+ | R1 on MOCK: refined; MP; truth; R1 | REPORT | 4.80; 10.56; 0.30; 0.454 | 4.97; 10.28; 0.40; 0.484 | REPORT |
 | M2 | worst bone's length sd / mean, any clip (median clip) | <= 1% | 7.165% (0.304%) | 4.898% (0.315%) | FAIL |
 | M2c* | clips over 1%; the worst clip's seed | REPORT | 3 of 60; seed 50 | 2 of 60; seed 1000030 | REPORT |
 | M2b | same, medians: raw mesh; MP-style | REPORT | 34.52%; 25.57% | 36.04%; 23.47% | REPORT |
@@ -262,47 +313,85 @@ Every number is MOCK and was printed by validate. Rows marked * were added after
 | N1 | elbow_at_contact_deg: refined; MP; mesh by lines | REPORT | 4.96; 6.94; 7.24 | 3.76; 6.34; 7.58 | REPORT |
 | N2 | wrist_at_contact_deg (MOCK hand rigid) | REPORT | 8.85; 10.9; 14.8 | 9.32; 11.7; 14.6 | REPORT |
 | N3 | shoulder_turn_deg | REPORT | 4.98; 185; 11.3 | 3.91; 95; 11.8 | REPORT |
+| N3s+ | shoulder turn: MP swaps off; MP with swaps; refined | REPORT | 4.44; 185; 4.98 | 5.2; 95; 3.91 | REPORT |
 | N4 | wrist_release_ms (MOCK hand rigid) | REPORT | 79.8; 91.9; 88.5 | 94.1; 97.5; 98.7 | REPORT |
 | N5 | stance_open_deg | REPORT | 6.92; 10.4; 9.81 | 6.83; 10.5; 12.5 | REPORT |
 | N6 | hand_vs_front_foot_m | REPORT | 0.0291; 0.0237; 0.0313 | 0.0251; 0.0305; 0.0286 | REPORT |
 | N7 | hand_speed_mps | REPORT | 0.58; 0.583; 0.808 | 0.478; 0.58; 0.965 | REPORT |
 | N8 | contact_height_m | REPORT | 0.00815; 0.0057; 0.0288 | 0.00695; 0.0056; 0.023 | REPORT |
-| C3 | final solves that stopped on their own | REPORT | 12% | 15% | REPORT |
+| C3+ | final solve: converged; stalled; at the step limit | REPORT | 2%; 10%; 88% | 2%; 13%; 85% | REPORT |
+| M2v+ | converged solve: M2; M4; M1b below MP | REPORT | 0.414%; 5.12 deg; 0.9% | 0.450%; 3.75 deg; 3.4% | REPORT |
 | M5a | importing bodymesh imports no torch or body-model package | none | none | none | PASS |
 | M5b | files in services/bodymesh that are not .py or .md | none | none | none | PASS |
-| M5c | package tests, one thread, fresh interpreter | pass, <= 25 s | 47 passed; 12.5 s | 47 passed; 10.0 s | PASS |
+| M5c | package tests, one thread | pass, <= 25 s | 58 passed, 1 xfailed; 17.8 s | 58 passed, 1 xfailed; 19.2 s | PASS |
 
-Set 0 printed "7 PASS (1 MARGINAL), 2 FAIL, 31 REPORT, 0 NOT RUN in 106 s; exit 1" and set 1 "7 PASS (0
-MARGINAL), 2 FAIL, 30 REPORT, 0 NOT RUN in 101 s; exit 1", each well under the spec's 4 minutes on one thread.
-The N rows are median absolute errors against the truth over 60 clips, each skeleton measured with the repo's
-own functions in its own metres.
+Set 0 printed "7 PASS (1 MARGINAL), 2 FAIL, 36 REPORT, 0 NOT RUN in 320 s; exit 1" and set 1 "7 PASS (0
+MARGINAL), 2 FAIL, 35 REPORT, 0 NOT RUN in 308 s; exit 1" (the two ran side by side, with other work on the
+machine). That is over the spec's 4 minutes; the converged-solve row M2v takes about two minutes of it (limit
+11). In M2v, 60 of 60 and 59 of 60 final solves converged.
 
-**Why M1b fails.** The MediaPipe-style baseline was scaled so that its bone wobble matches MediaPipe's measured
-5.06% (M1f prints 4.95% and 5.05%). At that scale its median 3D error is about the refined joints' own (M1b),
-and M1h shows both are mostly error along the lens, of about the same size. At fusion's brief sizes the refined
-joints are 61.7% and 62.8% below the baseline (M1e). So the verdict turns on a number nobody has measured: real
-MediaPipe's 3D error on these clips. Bone wobble only sees the fast part of an error. The bar was not loosened.
+The N rows are median absolute errors against the truth over 60 clips, each skeleton measured with the repo's own
+functions in its own metres. C3 replaces an earlier C3 ("stopped on its own": 12% and 15% before the review), which
+counted stalls as convergence.
 
-**Why M2 fails.** The bone term holds every bone to about 2 mm, whatever its length; on the short wrist-to-index
-bone that is several per cent. M2c shows few clips over 1% (3 and 2 of 60), the median clip far under it, and
-the worst bone in both sets is the right wrist to right index. Set 0's worst clip (seed 50) is also the clip
-with the one missed swap (M3c 50:11).
+**Why M2 fails: the solver stops early, not the bone term.** Until the review this page blamed the 2 mm bone term;
+that was wrong. Row M2v runs the same clips with the final solve allowed to converge (150 steps, 25 damping tries):
+the worst bone falls from 7.165% to 0.414% on set 0 and from 4.898% to 0.450% on set 1, so M2 would pass on both,
+and the same 2 mm term then holds the short wrist-to-index bone too. The registered solve stops after 12 steps on
+most clips (C3: 88% and 85% at the step limit) or stalls when six damping tries find no lower cost (10% and 13%).
+The review traced set 0's worst clip, seed 50 (M2c), to a stall that started from the one missed leg swap (M3c
+50:11). The registered M2 FAIL stands, because the 12-step solve is the registered setting.
 
-**What reads as weak even where it passes.** M3a passes on its point estimate, but the 95% interval of set 0
-(83.8 to 99.9%) reaches far below 95%: 32 and 35 swapped frames cannot show a 95% rate firmly. M4 is MARGINAL on
-set 0 (4.96 deg), and its 5 deg bar was also the limit in the tuning rule on development seeds, so its pass shows
-that the tuning carried over to fresh seeds, not a margin. M3b's threshold was chosen as the smallest that
-flagged no clean development frame, so no false swap is what the tuning aimed at. M5a and M5b check structure,
-not accuracy, and pass by construction of the package. M1a compares against the raw mesh, which the smoother
-starts from, so a pass is expected; its size is the result.
+**The 12-step limit is a hidden regulariser.** The same converged solve moves M4 the other way: 5.12 deg on set 0,
+above the 5 deg bar, and 3.75 deg on set 1 (M2v). So the early stop helps the elbow angle and hurts bone steadiness,
+and the registered M4 PASS (MARGINAL on set 0) leans on it as well as on the tuning rule, which used the same 5 deg
+as its limit on development seeds. M1b barely moves (0.9% and 3.4% below).
 
-**N3's MediaPipe-style column (185 and 95 deg).** The MediaPipe-style skeleton has whole-body left-right swaps
-on 2% of frames (S3). A swapped frame turns the shoulder line by half a turn, and physics.metrics' shoulder_coil
-takes the frame furthest from the heading at contact, so a few swapped frames dominate the number. A check run
-outside validate on six clips, with the swaps turned off, put the MediaPipe-style shoulder turn back near the
-truth; it is not a validate row, so no number from it is given. I found no swap repair in pipeline/, so a real
-swing file with such swaps would do the same; how often real MediaPipe swaps in this view is not measured, and
-the 2% is an assumption. The refined joints never swap here (their 2D joints carry no swaps; see limit 5).
+**Why M1b fails, and why that verdict is fragile.** Three things push it towards FAIL and one pulls the other way;
+before the review this page named only the first:
+- The baseline's size. Its noise was scaled down (by k = 0.387) until its bone wobble matched the 5.06% of
+  FUSION.md R1a (M1f prints 4.95% and 5.05%). That figure was measured on broadcast-rate video of professional
+  players, not on the phone, and bone wobble sees only the fast part of an error. At fusion's brief sizes the
+  refined joints are 61.7% and 62.8% below the baseline (M1e).
+- The 2D input keeps the brief's full noise (4.5 px, S2) while the baseline that stands for the same MediaPipe
+  has its noise across the image cut by k, so the simulated MediaPipe 3D is 1/k, about 2.6 times, more precise
+  across the image than MediaPipe's own 2D. With the 2D noise scaled by the same k, M1b gives 23.9% and 26.7% below
+  on 30 clips (M1k), above the bar. M1h shows where the error sits: mostly along the lens, for both.
+- The tuning traded 3D error for the elbow: on development clips it raised the median 3D error from 20.1 to
+  23.1 mm (tune.py's printout as the review re-ran it, section 2) to bring the elbow under 5 deg.
+- In the other direction, the baseline's white noise at 240 fps is kind to the smoother; real MediaPipe errors
+  on neighbouring frames are correlated.
+
+So M1b's FAIL says: against a baseline this precise, with 2D joints this noisy, the refinement does not win.
+Real MediaPipe's 3D error on the phone, and its 2D noise, are both unmeasured; the court test (section 4) is what
+can settle it.
+
+**What reads as weak even where it passes.** M3a passes on its point estimate, but the 95% interval of set 0 (83.8
+to 99.9%) reaches far below 95%: 32 and 35 swapped frames cannot show a 95% rate firmly. M3b's threshold was chosen
+as the smallest that flagged no clean development frame, and every value in the tuning grid flagged none (tune.py's
+printout as the review re-ran it), so no false swap is what the tuning aimed at. M5a and M5b check structure, not
+accuracy, and pass by construction of the package. M1a compares against the raw mesh, which the smoother starts
+from, so a pass is expected; its size is the result.
+
+**N3's MediaPipe-style column (185 and 95 deg).** Row N3s, added after the review, prints the baseline's
+shoulder-turn error on the same clips with its planted whole-body swaps switched off: 4.44 deg on set 0 and 5.2 deg
+on set 1, against 185 and 95 with them. A swapped frame turns the shoulder line by half a turn, and physics.metrics'
+shoulder_coil takes the frame furthest from the heading at contact, so a few swapped frames dominate the number.
+Without swaps the baseline and the refined joints are close on this number: the baseline is better on set 0 (4.44
+against 4.98 deg) and worse on set 1 (5.2 against 3.91 deg). The review's probe, on 12 clips, found the swap-free
+baseline better; set 1 does not repeat that. Either way, the 185 and 95 against 4.98 and 3.91 contrast exists only
+because the baseline gets swaps and the refined joints' 2D input does not.
+
+**When the 2D joints swap too (X3).** With whole-body swaps in 2% of the 2D frames, the refined joints stay 60.5%
+and 61.2% below the raw mesh but fall to -6.3% and -4.0% against the baseline (from 2.5% and 2.4% on the same clips
+without them, M1k's comparison), and the swap test still caught 18 of 18 and 19 of 19 planted mesh swaps with no
+false ones (0 of 366 and 0 of 365). So isolated 2D swaps cost accuracy but did not make the swap test relabel a
+correct mesh frame on these clips; long runs of swapped 2D frames were not simulated (limit 5).
+
+**The court test on MOCK (R1m).** The registered R1 metric, run on 30 MOCK clips with the nominal watch axis and a
+refit without the watch, gives 0.454 and 0.484 on set 0 and set 1 (refined 4.80 and 4.97 rad/s, the baseline 10.56
+and 10.28); the truth scores 0.30 and 0.40 rad/s. So the registered test can pass and is not swamped by roll leaking
+through the nominal axis, at least in MOCK.
 
 ### 3.3 The court run
 
@@ -323,7 +412,8 @@ Report only, labelled PREDICTED. It needs the Mac runner's outputs, so it cannot
   the gyro is not used to choose anything. R1 = median over hits of the refined error / median over hits of
   MediaPipe's error.
 - **Pass bar.** R1 <= 0.8 (at least 20% closer, M1's margin) over at least 20 hits. Fewer than 20 hits with a
-  watch window: NOT RUN, exit 3, the ratio kept in the JSON marked not a result.
+  watch window: NOT RUN, exit 3, and no ratio is given anywhere, the JSON included (it keeps the hit count only;
+  changed after the review, which found the ratio written there).
 - **What would falsify it.** R1 above 0.8 on 20 or more hits: the refinement does not make the forearm's motion
   more right than MediaPipe on court, whatever the MOCK checks say.
 - **The comparison rows** (REPORT): the worst bone's length spread, the hitting wrist's jitter, the 8 joint
@@ -336,47 +426,62 @@ python -m bodymesh.validate --real --json
 ```
 
 The default `--real` run reads every data session (role `data` in the folder name) and is the registered test;
-`--session` picks a subset. It never opens data/processed/trials, and it exits 3, never 0, when nothing was
-compared.
+`--session` picks a subset; `--raw-dir` says where the raw session folders are (fusion's watch reader opens them).
+It never opens data/processed/trials: before fusion reads a hit's sync file and raw session folder, both are
+checked as every other file is, and the watch is skipped with its reason when either fails (added after the
+review). It exits 3, never 0, when nothing was compared, and 2 on any damaged or missing input (a session.yaml,
+a sync file or a model output that cannot be read, or a missing folder given on the command line), never 1,
+which means R1 FAIL.
 
 ## 5. Limits and assumptions, most serious first
 
-1. **M1b fails, and the verdict against MediaPipe rests on an unmeasured number.** The MediaPipe-style baseline's
-   noise was set (before any validate run) so its bone wobble matches the one MediaPipe measurement the repo has,
-   5.06% on raw pose output (FUSION.md R1a). That makes its median 3D error 20.3 and 20.9 mm, next to the refined
-   joints' 20.2 and 20.1 mm (M1b, M1h). At fusion's brief sizes (1.5 cm across, 6 cm in depth, an assumption
-   in the brief) the refined joints are 61.7% and 62.8% below it (M1e). Bone wobble fixes only the frame-to-frame part
-   of MediaPipe's error; a slow or fixed depth error barely moves it. So M1b says: against a baseline whose
-   error is all fast noise of that size, the refinement does not win. The court test (section 4) is what can
-   settle it.
-2. **The mesh model's errors are assumed.** Every planted size of the stand-in mesh model (S1, S1b) is a plain
-   assumption: no paper's reported error was read for this build (web reading was for licences only). M1a
-   passes in the main world and in both mismatch worlds (X1, X2), but its size moves with the error model, and
-   against MediaPipe the mismatch worlds lose badly (X1, X2).
-3. **M2 fails on a short bone.** The bone term holds each bone to about 2 mm (S5) whatever its length, a far
-   larger share of the short wrist-to-index bone than of a forearm. M2c names the bone and the clips. A tighter
-   term for short bones would pass M2 by construction; it was not changed after the result.
-4. **The solver often stops at its step limit** (12 steps; C3 shows the share that stopped on their own). The
-   cost is still falling slowly there, so some results are a few steps short of the minimum.
-5. **One simulator for the truth.** The true swing is fusion.synth's: a right-hander, planted feet, the hand
+1. **M1b fails, and the verdict rests on two unmeasured things.** The MediaPipe-style baseline was scaled
+   (before any validate run) so its bone wobble matches 5.06%, the one MediaPipe measurement the repo has
+   (FUSION.md R1a), which comes from broadcast-rate video of professional players, not from the phone. That
+   makes its median 3D error 20.3 and 20.9 mm, next to the refined joints' 20.2 and 20.1 mm (M1b, M1h). The 2D
+   input keeps the brief's full noise while the baseline's is cut by k; with both scaled alike M1b gives 23.9%
+   and 26.7% (M1k, added after the review). At fusion's brief sizes (an assumption in the brief) the refined
+   joints are 61.7% and 62.8% below (M1e). The tuning also gave up about 3 mm of 3D error on development clips
+   for the elbow (section 2). The court test (section 4) is what can settle it.
+2. **The registered solve stops early, and that decides two bars.** The final pass stops at 12 steps on most
+   clips, or stalls (C3). M2 fails because of it (M2v: a converged solve gives 0.414% and 0.450%, a pass on
+   both sets), and M4 passes partly because of it (M2v: 5.12 deg and 3.75 deg when converged). The registered
+   verdicts keep the 12-step solve; changing it now would be choosing a setting after the results, so it is
+   reported, not changed. The earlier claim on this page that M2 fails "by construction" on the short
+   wrist-to-index bone was wrong, and is withdrawn.
+3. **The mesh model's errors are assumed, and the main world matches the fit's own error model.** Every planted
+   size of the stand-in mesh model (S1, S1b) is a plain assumption: no paper's reported error was read for this
+   build (web reading was for licences only). The main world plants exactly the two systematic errors the fit
+   models (a scale along the sight lines, a depth squeeze) and white noise. M1a passes in the main world and in
+   both mismatch worlds (X1, X2), but against the baseline the mismatch worlds lose badly (X1, X2).
+4. **One simulator for the truth.** The true swing is fusion.synth's: a right-hander, planted feet, the hand
    rigid with the forearm. So the wrist angle never changes in the MOCK world and its rows (N2, N4) only show
-   noise. The 2D joints carry noise, thrown points and gaps but never a left-right swap, which real MediaPipe 2D
-   joints do have.
+   noise. The main world's 2D joints never swap; X3 (added after the review) adds whole-body 2D swaps at 2% and
+   shows what they do, but real MediaPipe may swap more often, or one limb at a time.
+5. **The swap test trusts the 2D labels.** It compares each mesh frame with a first pass that follows the 2D
+   joints. Where the 2D joints themselves swap for many frames in a row, the first pass follows them and the test
+   would "fix" a correct mesh frame into the wrong labels. X3's isolated 2% swaps did not do that on these clips.
 6. **A mesh joint is not MediaPipe's landmark.** A body model's hip sits inside the pelvis and its hand joint is
    not MediaPipe's index point. X2 plants a fixed hidden depth offset per joint to show what such a mismatch
    does; a fixed offset across the image is not simulated (the 2D joints would pull it, and their own landmark
-   definition would win).
+   definition would win). Shoulder width and hip width are held to 2 mm, as in fusion: fine in MOCK, where bones
+   are rigid, but these are the least rigid pairs on real MediaPipe output.
 7. **The watch term uses the turn rate across the forearm only**, not its roll or full orientation, and the
    forearm's axis in the watch is fitted to the first pass. In the MOCK world it changes little (M1g against
    M1a and M1b).
 8. **The real path is untested on real files.** --real, the contract reader and the runner's conversions are
-   tested on MOCK files under pytest's tmp_path only. The runner's two model calls and the SAM 3D Body keypoint
-   names are NOT CHECKED against the released code. When a swing file gives no focal length, the runner ASSUMES
-   one equal to the frame width.
+   tested on MOCK files under pytest's tmp_path only. The runner's model calls and the SAM 3D Body keypoint names
+   are NOT CHECKED against the released code. No swing file carries a focal length, so the runner always
+   ASSUMES the repo's guess (1400 px at 1920 px wide) and records it as ASSUMED; if the model ignores the camera
+   it is given (its README's default estimates its own), the recorded intrinsics are not the ones it used. The
+   contract's per-joint confidences are checked but not used.
 9. **"The 12 numbers".** The spec asks for the 12 numbers; the repo defines no list of twelve. The comparison
    uses the 8 skeleton numbers the repo computes (physics.metrics.measure's five, hand_vs_front_foot, and
    measure.body.body_numbers' hand speed and contact height), each skeleton in its own metres.
-10. **Licences.** The weights licence of GVHMR and the SMPL and SMPL-X terms are NOT CHECKED. Read them before
-   running GVHMR, even for research.
-11. **What was not built:** no model run, no GVHMR world-frame root path used by the smoother (the contract keeps
+10. **Licences.** GVHMR's weights licence, the SMPL and SMPL-X terms, and the licences of GVHMR's other
+   checkpoints (DPVO, HMR2, ViTPose, YOLOv8) and of SAM 3D Body's detector and MoGe2 are NOT CHECKED. Read them
+   before running either model, even for research.
+11. **Run time.** With the rows added after the review, each `--synthetic` run takes 320 s and 308 s on one thread
+   (the converged-solve row M2v alone takes about two minutes), over the spec's 4 minutes and under 10.
+12. **What was not built:** no model run, no GVHMR world-frame root path used by the smoother (the contract keeps
    it), no per-player bone lengths from a session (the smoother takes them when given), no second camera.
