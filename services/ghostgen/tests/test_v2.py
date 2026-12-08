@@ -1,0 +1,203 @@
+"""Tests for ghostgen v2: the population prior, soft conditioning, the band and the v2 commands. Owner: aryan."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from ghostgen import checks2, condition, prereg, v2, v2synth, validate2
+from ghostgen import features as ft
+from ghostgen import prior as pr
+
+
+SMALL = v2synth.Settings(players=16, swings=6)  # a small, fast version of VS4's MOCK players
+
+
+@pytest.fixture(scope="module")
+def identical(planted):
+    return v2synth.players("identical", 5, planted, SMALL)
+
+
+@pytest.fixture(scope="module")
+def nothing(planted):
+    return v2synth.players("nothing", 6, planted, SMALL)
+
+
+def _xg(swings):
+    return np.stack([s.item.w for s in swings]), np.array([s.unit for s in swings])
+
+
+def test_marginal_likelihood_of_nu_tends_to_the_fixed_spread_one():
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=(4, 4))
+    W = a @ a.T + 4 * np.eye(4)
+    x = rng.multivariate_normal(np.zeros(4), W, size=9)
+    S = (x - x.mean(0)).T @ (x - x.mean(0))
+    at_inf = pr.log_marginal_scatter(S, 8, W, float("inf"))
+    assert abs(pr.log_marginal_scatter(S, 8, W, 1e8) - at_inf) < 1e-3
+    # singular scatter (fewer swings than directions) is allowed
+    assert np.isfinite(pr.log_marginal_scatter(S[:2, :2] * 0 + np.outer(x[0, :2], x[0, :2]), 1, W[:2, :2], 3.0))
+
+
+def test_spike_is_zero_inside_the_noise_bulk_and_inverts_outside():
+    gamma = 4.0
+    assert pr.spike(np.array([1.0, (1 + np.sqrt(gamma)) ** 2 - 1e-6]), gamma).tolist() == [0.0, 0.0]
+    ell = 10.0
+    e = (1 + ell) * (1 + gamma / ell)
+    assert pr.spike(np.array([e]), gamma)[0] == pytest.approx(ell, rel=1e-9)
+
+
+def test_identical_players_pool_far_more_than_players_sharing_nothing(identical, nothing):
+    # VS4 (validate2 --synthetic) holds the bar; at this small size the empirical Bayes estimate of the between-
+    # player spread is noisy, so the test asks only for the order and a wide gap
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    pers = [pr.personal(pop, x[g == u], own=False) for u in dict.fromkeys(g.tolist())]
+    assert np.mean([p.mean_pooled for p in pers]) > 0.6
+    x, g = _xg(nothing)
+    pop = pr.fit(x, g)
+    pers = [pr.personal(pop, x[g == u], own=False) for u in dict.fromkeys(g.tolist())]
+    assert np.mean([p.mean_pooled for p in pers]) < 0.05
+
+
+def test_a_player_with_no_swings_gets_the_population_and_rank_zero_personal_is_possible(identical):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    per = pr.personal(pop, np.zeros((0, x.shape[1])))
+    assert np.allclose(per.mean, pop.b) and per.q == 0 and per.mean_pooled == 1.0
+    pop.nu = float("inf")
+    per = pr.personal(pop, x[g == g[0]], own=False)
+    assert per.dir_pooled == 1.0 and np.allclose(per.W, pop.W)
+    assert pop.pick.rank <= pop.pick.cap and pop.pick.cap <= prereg.PRIOR_RANK_CAP
+
+
+def test_own_directions_find_nothing_in_matched_noise_and_find_a_planted_direction(identical):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    rng = np.random.default_rng(3)
+    sd = np.sqrt(pop.resid)
+    noise = rng.normal(size=(30, len(sd))) * sd
+    noise -= noise @ pop.U @ pop.U.T
+    V, lam, _ = pr.own_directions(pop, noise - noise.mean(0))
+    assert V.shape[1] == 0
+    direction = sd * rng.normal(size=len(sd))
+    direction -= pop.U @ (pop.U.T @ direction)
+    planted = noise + np.outer(rng.normal(size=30) * 3.0, direction)
+    V, lam, _ = pr.own_directions(pop, planted - planted.mean(0))
+    assert V.shape[1] >= 1
+    cos = abs(V[:, 0] @ direction) / (np.linalg.norm(V[:, 0]) * np.linalg.norm(direction))
+    assert cos > 0.8
+
+
+def test_linear_conditioning_is_the_closed_form_kalman_update(identical, basis):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    per = pr.personal(pop, x[g == g[0]], own=False)
+    origin, D, mu, C = per.frame(pop)
+    rig = ft.canonical(basis, identical[0].item.torso_m)
+    f_obs = identical[0].feats[len(v2.NAMES):] + np.array([0.02, -0.01, 0.03])
+    R = np.full(3, 1e-4)
+    post = condition.posterior(origin, D, mu, C, rig, v2.HAND, f_obs, R)
+    P = rig.frames(origin + D @ mu)
+    ctx = ft.context(P, rig.tau, rig.hand, rig.height_m)
+    J = ft.slopes(rig, P, ctx, v2.HAND) @ D
+    f0 = ft.quick(P, ctx, rig.hand, v2.HAND)
+    gain = C @ J.T @ np.linalg.inv(J @ C @ J.T + np.diag(R))
+    assert np.allclose(post.c, mu + gain @ (f_obs - f0), atol=1e-8)
+    assert np.allclose(post.cov, C - gain @ J @ C, atol=1e-10)
+    assert post.measured
+
+
+def test_the_posterior_always_answers_even_when_features_cannot_be_measured(identical, basis):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    per = pr.personal(pop, x[g == g[0]], own=False)
+    origin, D, mu, C = per.frame(pop)
+    rig = ft.Rig(basis, np.linspace(0.05, 0.2, 20), 0.47)  # contact is not inside these frames
+    post = condition.posterior(origin, D, mu, C, rig, v2.NAMES, identical[0].feats[:5], np.ones(5))
+    assert not post.measured and np.allclose(post.c, mu)
+
+
+def test_band_covariance_is_symmetric_and_positive(identical, basis):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    per = pr.personal(pop, x[g == g[0]])
+    _, D, _, C = per.frame(pop)
+    phi = basis.phi(identical[0].item.tau)
+    cov = condition.band_cov(D, C, phi, pop.resid, np.full((16, 3), 1e-4))
+    assert cov.shape == (len(phi), 16, 3, 3)
+    assert np.allclose(cov, np.swapaxes(cov, 2, 3))
+    assert np.linalg.eigvalsh(cov).min() > 0
+
+
+def test_band_scale_puts_the_level_inside():
+    d2 = np.random.default_rng(0).chisquare(3, 5000) * 2.0
+    s = v2.band_scale_of(d2, np.ones_like(d2))
+    assert np.mean(d2 / s <= v2.CHI2_BAND) == pytest.approx(prereg.BAND_LEVEL, abs=0.01)
+    assert s == pytest.approx(2.0, rel=0.08)
+
+
+def test_a_turn_about_the_vertical_round_trips_and_points_the_hips(basis, identical):
+    w = identical[0].item.w
+    back = checks2.turn_weights(checks2.turn_weights(w, basis.k, 0.7), basis.k, -0.7)
+    assert np.allclose(back, w)
+    target = 0.3
+    s = checks2.turned(basis, identical[0], target, "R", None)
+    assert s is not None and checks2.heading(basis, s.item.w) == pytest.approx(target, abs=1e-9)
+
+
+def test_real_with_no_pro_data_is_not_run_and_exits_3(tmp_path, capsys):
+    code = validate2.main(["--real", "--pro-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert code == 3 and "NOT RUN" in out and "V1" in out
+
+
+def test_bars_are_the_pre_registered_ones():
+    assert (prereg.P_BAR, prereg.V3_MEDIAN_MAX, prereg.V3_PLAYER_MAX) == (0.05, 1.00, 1.05)
+    assert (prereg.V4_LO, prereg.V4_HI, prereg.VS2_MEDIAN_MAX) == (0.70, 0.90, 1.02)
+    assert (prereg.VS3_LO, prereg.VS3_HI, prereg.VS4_NOTHING_MAX, prereg.VS4_IDENTICAL_MIN) == (0.75, 0.85, 0.10, 0.90)
+    assert prereg.PRIOR_RANK_CAP >= 32
+
+
+def test_nothing_outside_ghostgen_imports_v2():
+    from pathlib import Path
+
+    services = Path(__file__).resolve().parents[2]
+    for path in services.rglob("*.py"):
+        if "ghostgen" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        assert "ghostgen" not in text, path
+
+
+def test_court_runs_end_to_end_on_mock_sessions_and_says_mock(tmp_path, planted):
+    from ghostgen import io, synthetic
+
+    io.write_mock_session(tmp_path, "mock-a", synthetic.mock_swings(planted, 13, 7)[0], synthetic.HEIGHT_M)
+    io.write_mock_session(tmp_path, "mock-b", synthetic.mock_swings(planted, 10, 8)[0], synthetic.HEIGHT_M)
+    population = v2synth.players("structured", 9, planted, v2synth.Settings(players=4, swings=8))
+    rows = checks2.court("mock-a", "mock-b", tmp_path, population=population)
+    assert len(rows) == 1 and rows[0].id == "C2" and rows[0].label == "MOCK"
+    assert rows[0].verdict in ("PASS", "FAIL") and "10 of 10 mock-b drives" in rows[0].what
+
+
+def test_court_with_too_few_swings_is_not_run_and_exits_3(tmp_path, capsys, planted):
+    from ghostgen import io, synthetic
+
+    io.write_mock_session(tmp_path, "mock-a", synthetic.mock_swings(planted, 13, 7)[0], synthetic.HEIGHT_M)
+    io.write_mock_session(tmp_path, "mock-b", synthetic.mock_swings(planted, 4, 8)[0], synthetic.HEIGHT_M)
+    code = validate2.main(["--court", "--train", "mock-a", "--test", "mock-b", "--sessions-dir", str(tmp_path),
+                           "--pro-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert code == 3 and "NOT RUN" in out and "4 of 4 mock-b drives" in out
+
+
+def test_one_half_end_to_end_on_a_small_mock_population(planted):
+    sw = v2synth.players("structured", 21, planted, v2synth.Settings(players=3, swings=15))
+    res = v2.run_half(sw, planted.basis, seed=0, v1=True, min_unit=15)
+    assert len(res["v2"]) == 45 and np.isfinite(res["blend"]).all() and np.isfinite(res["edit"]).all()
+    assert np.allclose(res["knn"], res["v1_knn"]) and np.allclose(res["mean"], res["v1_mean"])
+    rows = checks2.half_rows("V", res, "MOCK", True, "scored 45")
+    assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "Vd", "Vs", "Vc"]
+    assert all(r.verdict in ("PASS", "FAIL") for r in rows[:4]) and all(r.verdict == "REPORT" for r in rows[4:])
+    assert all(r.to_dict()["report_only"] for r in rows)
