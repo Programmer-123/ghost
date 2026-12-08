@@ -53,8 +53,8 @@ from balltrack.core import (ASSUMED, B1_PX, B1_SHARE, B2_SHARE, B3_CM, B4_CONF, 
                             TEST_SIZES, VALIDATE_BASE, VALIDATE_SIZES, BalltrackError, Sizes, clip_seed, near_max,
                             near_min)
 from balltrack.io import REPORT_DIR, data_sessions, gather, write_json  # noqa: E402
-from balltrack.render import (ABSENT, CROP_H, CROP_W, MISMATCH, VERDICT, VISIBLE, Clip, World,  # noqa: E402
-                              render_clip)
+from balltrack.render import (ABSENT, ABSENT_SHARE, CROP_H, CROP_W, MISMATCH, VERDICT, VISIBLE,  # noqa: E402
+                              VISIBLE_SHARE, Clip, World, render_clip)
 
 PASS, FAIL, REPORT, NOT_RUN = "PASS", "FAIL", "REPORT", "NOT RUN"
 TIMING = "TIMING on this machine"
@@ -152,16 +152,26 @@ def planted_text(w: World) -> str:
             f"{w.player_grey[1]:g} grey, racket {w.racket_grey[0]:g} to {w.racket_grey[1]:g}); "
             f"{100 * w.no_ball_share:g}% of clips have no ball; wall sound's moment off the impact by sd "
             f"{w.sound_sd_frames:g} frame; camera {w.focal_px:g} px focal length at {w.cam_z[0]:g} to {w.cam_z[1]:g} m "
-            f"from the front wall")
+            f"from the front wall, {w.cam_x[0]:g} to {w.cam_x[1]:g} m from the left wall, {w.cam_y[0]:g} to "
+            f"{w.cam_y[1]:g} m high; impact {w.impact_x[0]:g} to {w.impact_x[1]:g} m from the left wall, "
+            f"{w.impact_y[0]:g} to {w.impact_y[1]:g} m high; incoming direction {w.yaw_deg[0]:g} to {w.yaw_deg[1]:g} "
+            f"deg sideways and {w.pitch_deg[0]:g} to {w.pitch_deg[1]:g} deg up; rebound keeps {w.rebound_normal[0]:g} "
+            f"to {w.rebound_normal[1]:g} of the speed into the wall and {w.rebound_along[0]:g} to "
+            f"{w.rebound_along[1]:g} along it, under gravity; flicker at 100 Hz")
 
 
 def settings_text() -> str:
     """The detector's fixed settings (chosen in code, not measured), printed so the doc quotes only printed numbers."""
     t = detector.TREES
-    return (f"detector settings (fixed in code): background the {features.BG_PERCENTILE:g}th percentile of the window; "
-            f"spots are DoG maxima above {features.SPOT_SIGMAS:g} noise sds and {features.SPOT_MIN:g} grey, at most "
-            f"{features.MAX_SPOTS} a frame; {features.N_FEATURES} features a spot ({features.PATCH} x "
-            f"{features.PATCH} patch); training labels: ball within {detector.POS_PX:g} px, not ball beyond "
+    return (f"settings (fixed in code): a frame is VISIBLE with at least {VISIBLE_SHARE:g} of the ball's disc in view "
+            f"and its centre in the crop, ball-free under {ABSENT_SHARE:g}, else PARTIAL; background the "
+            f"{features.BG_PERCENTILE:g}th percentile of the window; spots are maxima of a DoG with sds d/2.8 and "
+            f"twice that (d the ball's size in px) above {features.SPOT_SIGMAS:g} noise sds and "
+            f"{features.SPOT_MIN:g} grey, at most {features.MAX_SPOTS} a frame; position within "
+            f"{features.REFINE_BALLS:g} ball; big dark regions are over {features.BIG_DISCS:g} discs or "
+            f"{features.BIG_LEN:g} balls long; {features.N_FEATURES} features a spot ({features.PATCH} x "
+            f"{features.PATCH} patch, frames {', '.join(f'{o:+d}' for o in features.SUPPORT)} and +-1 around); "
+            f"training labels: ball within {detector.POS_PX:g} px, not ball beyond "
             f"{detector.NEG_PX:g} px; boosted trees: {t['max_iter']} trees of at most {t['max_leaf_nodes']} leaves, "
             f"learning rate {t['learning_rate']:g}; isotonic calibration; not found below {FIND_MIN:g} confidence")
 
