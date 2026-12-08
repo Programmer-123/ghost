@@ -172,14 +172,21 @@ def test_bars_are_the_pre_registered_ones():
 
 
 def test_nothing_outside_ghostgen_imports_v2():
+    """An import of ghostgen anywhere outside the package fails this test. A plain mention (another frontier
+    package's own isolation test lists the package names) does not."""
+    import re
     from pathlib import Path
 
+    imports = re.compile(r"^\s*(from\s+ghostgen\b|import\s+[^#\n]*\bghostgen\b)|import_module\(\s*['\"]ghostgen",
+                         re.MULTILINE)
     services = Path(__file__).resolve().parents[2]
     for path in services.rglob("*.py"):
         if "ghostgen" in path.parts:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        assert "ghostgen" not in text, path
+        assert not imports.search(text), path
+    assert imports.search("from ghostgen import v2") and imports.search("import numpy, ghostgen")
+    assert not imports.search('FRONTIER = ("fusion", "ghostgen")')
 
 
 def test_court_runs_end_to_end_on_mock_sessions_and_says_mock(tmp_path, planted):
