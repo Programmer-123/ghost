@@ -51,3 +51,12 @@ def test_real_input_errors_exit_2(tmp_path):
     assert validate.main(["--real", "--swing", str(bad), "--session"]) == 2
     assert validate.main(["--real", "--swing", str(tmp_path / "none.json"), "--session"]) == 2
     assert validate.main(["--real", "--session", "2026-12-09-trial1"]) == 2
+
+
+def test_the_registered_court_reading():
+    def res(agree, of):
+        return {"forearm_roll_deg": {"wall_y_m": {"sign_agree": agree, "of": of}}}
+
+    assert "NOT RUN" in validate.court_reading({"s": res(10, 12)})
+    assert ": AGREE" in validate.court_reading({"a": res(20, 25), "b": res(9, 15)})
+    assert "DISAGREE" in validate.court_reading({"a": res(20, 40)})

@@ -134,5 +134,6 @@ def crossing_steps(p0: np.ndarray, v0: np.ndarray, dt: float = DT_S) -> np.ndarr
     return step
 
 
-__all__ = ["DEG", "DT_S", "E_APPARENT", "K_TANGENT", "MAX_S", "RAD", "crossing_steps", "dot", "fly_to_wall", "launch_direction",
+__all__ = ["DEG", "DT_S", "E_APPARENT", "K_TANGENT", "MAX_S", "RAD", "crossing_steps", "dot", "fly_to_wall",
+           "launch_direction",
            "launch_of", "size", "strike"]

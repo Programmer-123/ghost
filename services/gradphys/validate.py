@@ -97,15 +97,18 @@ def _cov(sd: np.ndarray) -> np.ndarray:
 def check_g1(seed_set: int, n: int, smoke: bool) -> list[Check]:
     world, x0 = sim.main_world()
     X = sim.population(world, x0, n, seed(seed_set, 1))
-    errs, entry, shrunk, straddled, pairs = [], [], 0, 0, 0
+    errs, entry, fd_self, shrunk, straddled, pairs = [], [], [], 0, 0, 0
     for x in X:
         _, J = sens.jacobian(world, x)
         Jf, info = sens.jacobian_fd(world, x)
+        Jf10, _ = sens.jacobian_fd(world, x, rel=10 * sens.FD_REL)
         sd = sim.assumed_sd(world, x)
         errs.append(sens.relative_error(J, Jf, sd))
-        a, b = np.abs(J * sd), np.abs(Jf * sd)
+        b = np.abs(Jf * sd)
         big = b >= 0.01 * np.nanmax(b, axis=1, keepdims=True)
-        entry.append(float(np.nanmax(np.where(big, np.abs(J - Jf) / np.where(big, np.abs(Jf), 1.0), 0.0))))
+        den = np.where(big, np.abs(Jf), 1.0)
+        entry.append(float(np.nanmax(np.where(big, np.abs(J - Jf) / den, 0.0))))
+        fd_self.append(float(np.nanmax(np.where(big, np.abs(Jf10 - Jf) / den, 0.0))))
         shrunk += int(info["shrunk"])
         straddled += len(info["straddled"])
         pairs += len(x)
@@ -120,7 +123,11 @@ def check_g1(seed_set: int, n: int, smoke: bool) -> list[Check]:
     g1e = Check("G1e", "the same, entry by entry, for every entry at least 1% of its row's largest one-sd effect "
                 "(worst relative error)", f"{max(entry):.1e}", "", SMOKE if smoke else REPORT,
                 numbers={"worst_entry": max(entry)})
-    return [g1, g1e]
+    g1n = Check("G1n", "the central difference against itself at a 10 times larger step, the same entries (worst "
+                "relative difference): how noisy the check itself is", f"{max(fd_self):.1e}", "",
+                SMOKE if smoke else REPORT, numbers={"worst_fd_vs_fd": max(fd_self)},
+                note="added after the results were seen, to explain G1e")
+    return [g1, g1e, g1n]
 
 
 # ---- G2: the delta method against Monte Carlo ----------------------------------------------------------------------
@@ -146,8 +153,9 @@ def g2_rows(world: chain.World, X: np.ndarray, draws: int, seed0: int, scale: fl
         d = sens.delta_sd(J, cov)[:2]
         mc, missed = sens.monte_carlo_sd(world, x, cov, draws, seed0 + i)
         err = np.abs(d / mc[:2] - 1.0)
-        rows.append({"delta": d, "mc": mc[:2], "err": float(err.max()), "kappa": float(curvature(world, x, J, cov).max()),
-                     "missed": missed, "flag": bool(err.max() > sens.DISAGREE)})
+        kappa = float(curvature(world, x, J, cov).max())
+        rows.append({"delta": d, "mc": mc[:2], "err": float(err.max()), "kappa": kappa, "missed": missed,
+                     "flag": bool(err.max() > sens.DISAGREE)})
     return rows
 
 
@@ -231,8 +239,8 @@ def check_g3(seed_set: int, n: int, smoke: bool) -> list[Check]:
               "swings", f"{100 * share_e:.1f}%", f">= {100 * G3_BAR:.0f}%", _verdict(share_e >= G3_BAR, smoke),
               numbers={"share": share_e, "first": ce}, note=by, marginal=G3_BAR <= share_e < min(1.1 * G3_BAR, 0.975),
               lines=(f"first: {counts(ce)}",)),
-        Check("G3r", f"two hinges that tilt the lever the same way (elbow and a shoulder raise on one axis), {n} swings: "
-              "how often each ranks first, and shoulder raise / elbow cm per deg",
+        Check("G3r", f"two hinges that tilt the lever the same way (elbow and a shoulder raise on one axis), {n} "
+              "swings: how often each ranks first, and shoulder raise / elbow cm per deg",
               f"elbow first {100 * share_p:.1f}%; ratio median {np.median(ratios):.3f} (10th to 90th percentile "
               f"{np.percentile(ratios, 10):.3f} to {np.percentile(ratios, 90):.3f})", "", SMOKE if smoke else REPORT,
               numbers={"share_elbow": share_p, "first": cp, "ratio_median": float(np.median(ratios))},
@@ -314,10 +322,11 @@ def sens_lines(world: chain.World, out: np.ndarray, J: np.ndarray, sd_d: np.ndar
     top_t = sens.ranked(world, J, 0, kind="peak")[:2]
     top_v = sens.ranked(world, J, 2)[:2]
     return [
-        f"wall point {100 * out[0]:.1f} cm high, ball {out[2]:.2f} m/s; delta-method sd: height {100 * sd_d[0]:.1f} cm, "
-        f"side {100 * sd_d[1]:.1f} cm, speed {sd_d[2]:.2f} m/s",
+        f"wall point {100 * out[0]:.1f} cm high, ball {out[2]:.2f} m/s; delta-method sd: height "
+        f"{100 * sd_d[0]:.1f} cm, side {100 * sd_d[1]:.1f} cm, speed {sd_d[2]:.2f} m/s",
         "wall height, cm per deg: " + ", ".join(f"{k} {v:+.2f}" for k, v in top_h),
-        "wall side (+ = towards the right wall), cm per deg: " + ", ".join(f"{k} {side_sign * v:+.2f}" for k, v in top_s),
+        "wall side (+ = towards the right wall), cm per deg: "
+        + ", ".join(f"{k} {side_sign * v:+.2f}" for k, v in top_s),
         "wall height, cm per ms of peak time: " + ", ".join(f"{k} {v:+.3f}" for k, v in top_t),
         "ball speed, m/s per deg: " + ", ".join(f"{k} {v:+.3f}" for k, v in top_v),
         f"face.open: {U[0, world.index('face.open')]:+.2f} cm per deg of wall height",
@@ -439,15 +448,20 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
     lines = sens_lines(st.world, s.outputs, s.J, s.sd_delta, side_sign)
     lines += [f"input sd: {why}; " + ", ".join(f"{k} {st.sd[st.world.index(k)]:.2f} deg ({v})"
                                                for k, v in st.sd_source.items() if k in ("angle.elbow", "angle.trunk")),
-              f"ASSUMED sd elsewhere: {sim.ASSUMED_SD['angle']:g} deg on a seen hinge, {sim.ASSUMED_SD['hidden_angle']:g} "
-              f"deg on a hidden one, {100 * sim.ASSUMED_SD['rate_share']:.0f}% of each rate and width, "
+              f"ASSUMED sd elsewhere: {sim.ASSUMED_SD['angle']:g} deg on a seen hinge, "
+              f"{sim.ASSUMED_SD['hidden_angle']:g} deg on a hidden one, "
+              f"{100 * sim.ASSUMED_SD['rate_share']:.0f}% of each rate and width, "
               f"{sim.ASSUMED_SD['peak_ms']:g} ms on each peak, {sim.ASSUMED_SD['face']:g} deg on the face",
               f"hand {st.hand}; contact from {st.contact_from}; launch: {st.launch_from}; inverse kinematics put the "
               f"joints back to {st.ik_error_m:.1e} m" + (f"; peaks at the edge of the search: "
                                                         f"{', '.join(st.peaks_at_edge)}" if st.peaks_at_edge else "")]
     label = MOCK if st.mock else PREDICTED
     return (Check("R1", f"{path}: top sensitivities", "see below", "", REPORT, label=label, lines=tuple(lines),
-                  numbers={"outputs": s.outputs, "sd_delta": s.sd_delta, "hand": st.hand}),
+                  numbers={"outputs": s.outputs, "sd_delta": s.sd_delta, "hand": st.hand,
+                           "per_unit": dict(zip(st.world.names(), (sens.in_units(s.J) * np.array(
+                               [[1.0], [side_sign], [1.0]])).T.tolist())),
+                           "units": "cm (wall height, wall side as court x) or m/s (ball speed) per each input's unit",
+                           "sd": dict(zip(st.world.names(), st.sd.tolist())), "sd_source": st.sd_source}),
             {"state": st, "J": s.J})
 
 
@@ -468,13 +482,19 @@ def real_checks(paths: list[str], sessions: list[str], use_fusion: bool = True) 
             checks.append(Check("R1", f"{path}: top sensitivities", f"could not run ({exc})", "", REPORT, label=""))
             continue
         checks.append(c)
-        states.append(extra)
+        states.append({**extra, "path": path})
         ran += 1
-    worst_ik = max((e["state"].ik_error_m for e in states), default=float("nan"))
+    if not ran:
+        for cid, what in (("R2", "inverse kinematics on the real swings"), ("R3", "each real swing mirrored"),
+                          ("R5", "delta method against Monte Carlo on each real swing")):
+            checks.append(Check(cid, what, f"0 of {len(paths)} swings ran", "", NOT_RUN, label=""))
+        checks.append(agreement_check(sessions))
+        return checks
+    worst_ik = max(e["state"].ik_error_m for e in states)
     checks.append(Check("R2", "inverse kinematics on the real swings: forward kinematics puts the shoulder, elbow "
                         "and wrist back where the file has them (worst)",
                         f"{worst_ik:.1e} m over {ran} of {len(paths)} swings", "<= 1e-9 m",
-                        (PASS if worst_ik <= 1e-9 else FAIL) if ran else NOT_RUN, label=PREDICTED if ran else ""))
+                        PASS if worst_ik <= 1e-9 else FAIL, label=PREDICTED))
     worst_m = 0.0
     for e in states:
         st = e["state"]
@@ -482,7 +502,21 @@ def real_checks(paths: list[str], sessions: list[str], use_fusion: bool = True) 
         worst_m = max(worst_m, sens.mirror_difference(e["J"], Jl, st.sd))
     checks.append(Check("R3", "each real swing mirrored gives the same sensitivities, side flipped (worst)",
                         f"{worst_m:.1e} over {ran} of {len(paths)} swings", f"<= {G5_BAR:g}",
-                        (PASS if worst_m <= G5_BAR else FAIL) if ran else NOT_RUN, label=PREDICTED if ran else ""))
+                        PASS if worst_m <= G5_BAR else FAIL, label=PREDICTED))
+    mc_lines, flagged = [], 0
+    for i, e in enumerate(states):
+        st = e["state"]
+        cov = _cov(st.sd)
+        d = sens.delta_sd(e["J"], cov)
+        mc, missed = sens.monte_carlo_sd(st.world, st.x, cov, SIZES["g2_draws"], seed(0, 100 + i))
+        err = float(np.max(np.abs(d[:2] / mc[:2] - 1.0)))
+        flagged += int(err > sens.DISAGREE)
+        mc_lines.append(f"{e['path']}: height {100 * d[0]:.1f} against {100 * mc[0]:.1f} cm, side {100 * d[1]:.1f} "
+                        f"against {100 * mc[1]:.1f} cm; differ by {100 * err:.1f}%"
+                        + ("  FLAGGED" if err > sens.DISAGREE else "") + f"; {missed} draws missed the wall")
+    checks.append(Check("R5", f"delta-method sd against Monte Carlo ({SIZES['g2_draws']} draws) on each real swing, "
+                        f"flagged when they differ by more than {100 * sens.DISAGREE:.0f}%",
+                        f"{flagged} of {ran} swings flagged", "", REPORT, label=PREDICTED, lines=tuple(mc_lines)))
     checks.append(agreement_check(sessions))
     return checks
 
@@ -541,10 +575,29 @@ def agreement_check(sessions: list[str]) -> Check:
     lines = list(learned_from)
     for name, res in result.items():
         lines += [f"{name}: {line}" for line in agreement_lines(res)]
+    lines.append(court_reading(result))
     status = REPORT if compared else NOT_RUN
     return Check("R4", "agreement with the learned model's fix effects (sign and ratio; neither is called right)",
                  f"{compared} of {total} swings compared", "", status, label=PREDICTED if compared else "",
                  lines=tuple(lines), numbers={"compared": compared, "of": total, "result": result})
+
+
+COURT_COLUMN, COURT_OUTCOME, COURT_SHARE, COURT_MIN = "forearm_roll_deg", "wall_y_m", 0.70, 30
+
+
+def court_reading(result: dict[str, Any]) -> str:
+    """The reading registered in docs/frontier/GRADPHYS.md section 4, before any court data existed: the share of
+    swings where physics and the learned model give the face fix's change in wall height the same sign, pooled
+    over the sessions. Report only: it never changes the exit code, and it says nothing about which is right."""
+    agree = sum(r[COURT_COLUMN][COURT_OUTCOME]["sign_agree"] for r in result.values() if COURT_COLUMN in r)
+    of = sum(r[COURT_COLUMN][COURT_OUTCOME]["of"] for r in result.values() if COURT_COLUMN in r)
+    if of < COURT_MIN:
+        return (f"registered reading NOT RUN: {of} of the {COURT_MIN} swings it needs compared on the face fix's "
+                "wall height")
+    share = agree / of
+    word = "AGREE" if share >= COURT_SHARE else "DISAGREE"
+    return (f"registered reading (report only): the face fix's wall-height change has the same sign in {agree} of "
+            f"{of} swings ({100 * share:.0f}%), bar {100 * COURT_SHARE:.0f}%: {word}. Neither is called right.")
 
 
 # ---- the command ---------------------------------------------------------------------------------------------------
