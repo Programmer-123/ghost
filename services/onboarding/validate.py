@@ -710,8 +710,11 @@ def synthetic_main(args: argparse.Namespace) -> int:
     a = assumed()
     tag = " (pre-registered)" if seeds.k == 0 else " (fresh seeds)"
     for text in wrap(f"onboarding.validate --synthetic: every number is MOCK (simulated players and made-up tables); "
-                     f"seed set {seeds.k}{tag}; {args.players} players; gate {SHUFFLES} shuffles; Monte Carlo "
-                     f"{MC().designs} x {MC().outer} x {MC().inner}; report only"):
+                     f"seed set {seeds.k}{tag}; {args.players} players; gate {SHUFFLES} shuffles; decision-focused "
+                     f"Monte Carlo {MC().designs} x {MC().outer} x {MC().inner} draws with {MC().now} for the entropy "
+                     f"now; D-optimal {Planner.d_draws} draws of a block's swings; closed form {bayes.GH_NODES} "
+                     f"Gauss-Hermite nodes; population intervals from {PLAYER_BOOT} resamples of the players; "
+                     "report only"):
         print(text)
     for text in assumed_lines(a):
         print(text)
