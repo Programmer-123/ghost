@@ -223,7 +223,9 @@ def test_one_half_end_to_end_on_a_small_mock_population(planted):
     assert np.isfinite(res["bone_blend"]).all() and set(res["clip"].tolist()) == set(s.clip for s in sw)
     assert np.all(res["stalled"] <= res["converged"])
     rows = checks2.half_rows("V", res, "MOCK", True, "scored 24")
-    assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "V1x", "V2x", "V3x", "V4x", "Vb", "Vd", "Vs", "Vc"]
+    assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "V1x", "V2x", "V3x", "V4x", "Vb", "Vbx", "Vd", "Vs",
+                                    "Vc"]
+    assert np.isfinite(res["bone_knn"]).all() and np.isfinite(res["bone_mean"]).all()
     assert all(r.verdict in ("PASS", "FAIL") for r in rows[:4]) and all(r.verdict == "REPORT" for r in rows[4:])
     assert all(r.to_dict()["report_only"] for r in rows)
     assert np.nanmax(res["bone_err_m"]) < 1e-6
@@ -266,3 +268,31 @@ def test_a_v2_ghost_is_written_on_the_players_own_bones(planted):
     raw = v2.rig_for(planted.basis, own).raw(w)
     assert P.shape == raw.shape and np.isfinite(P[:, list(body.MODEL_JOINTS)]).all()
     assert err < 1e-6 and body.bone_error_m(raw, bones) > 1e-3
+
+
+def test_the_averaged_ghost_and_mean_swing_are_put_on_bones_by_the_same_function_as_the_blend(planted, monkeypatch):
+    from ghostgen import evaluate
+
+    sw = v2synth.players("structured", 24, planted, v2synth.Settings(players=3, swings=6))
+    level = v2.fit_level([s for s in sw if s.unit != sw[0].unit], planted.basis, blend=False)
+    level.alpha = 0.5
+    mine = [s for s in sw if s.unit == sw[0].unit]
+    items, feats = [s.item for s in mine], np.stack([s.feats for s in mine])
+    seen = []
+    real = v2.bone_fixed_points
+
+    def spy(basis, w, own, tau, hand="R", height_m=None):
+        seen.append(np.array(w))
+        return real(basis, w, own, tau, hand, height_m)
+
+    monkeypatch.setattr(v2, "bone_fixed_points", spy)
+    out = v2.score_unit(level, items, feats, planted.basis)
+    assert len(seen) == 3 * len(items)  # blend, averaged ghost and mean swing, for every swing
+    scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))
+    for i, it in enumerate(items):
+        p = v2.predict(level, items, feats, i, planted.basis)
+        assert [np.array_equal(a, b) for a, b in zip(seen[3 * i: 3 * i + 3], (p["blend"], p["knn"], p["mean"]))] == \
+            [True, True, True]
+        for key in ("blend", "knn", "mean"):
+            want = evaluate.error(real(planted.basis, p[key], p["own"], it.tau), it, scale_cm)[0]
+            assert out["bone_" + key][i] == want

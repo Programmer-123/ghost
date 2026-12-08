@@ -289,7 +289,7 @@ def choose_alpha(train: list[Swing], basis: Basis, seed: int = 0, hand: str = "R
 KEYS = ("v2", "blend", "hand", "knn", "mean", "prior", "edit", "base", "v2_at", "blend_at", "knn_at", "mean_at",
         "prior_at",
         "cov_in", "cov_all", "converged", "edit_converged", "measured", "mean_pooled", "dir_pooled", "own_q",
-        "bone_err_m", "stalled", "bone_blend")
+        "bone_err_m", "stalled", "bone_blend", "bone_knn", "bone_mean")
 
 
 def predict(level: Level, items: list[evaluate.Item], feats_full: np.ndarray, i: int, basis: Basis,
@@ -331,8 +331,8 @@ def score_unit(level: Level, items: list[evaluate.Item], feats_full: np.ndarray,
                height_m: float | None = None) -> dict[str, np.ndarray]:
     """Leave one swing out within one held-out player, under a population level fitted without them. Arrays of
     one value per swing; errors in cm (v1's error and unit). The errors are of each method's curve before any
-    bone projection, as v1 scores; bone_blend is the blend written on the player's bones (ghost_frames),
-    scored the same way, as a REPORT."""
+    bone projection, as v1 scores; bone_blend, bone_knn and bone_mean are the blend, the averaged ghost and the
+    mean swing written on the player's bones (ghost_frames), scored the same way, as REPORTs."""
     n = len(items)
     out = {k: np.full(n, np.nan) for k in KEYS}
     scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))
@@ -352,8 +352,9 @@ def score_unit(level: Level, items: list[evaluate.Item], feats_full: np.ndarray,
             out[key][i], _ = evaluate.error(body.rebuild(basis, pr_[key], it.tau, phi), it, scale_cm)
         out["edit_converged"][i] = float(pr_["edit_post"].converged)
         out["bone_err_m"][i] = ghost_frames(basis, pr_["blend"], own, hand, height_m)[1]
-        out["bone_blend"][i], _ = evaluate.error(bone_fixed_points(basis, pr_["blend"], own, it.tau, hand, height_m),
-                                                 it, scale_cm)
+        for key in ("blend", "knn", "mean"):
+            out["bone_" + key][i], _ = evaluate.error(bone_fixed_points(basis, pr_[key], own, it.tau, hand, height_m),
+                                                      it, scale_cm)
     return out
 
 

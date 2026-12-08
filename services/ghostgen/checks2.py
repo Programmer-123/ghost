@@ -209,6 +209,15 @@ def half_rows(prefix: str, res: dict[str, Any], label: str, verdict: bool, what_
                      f"bone-fixed {_mean(res['bone_blend']):.2f} cm, before projection {_mean(res['blend']):.2f} cm",
                      "none", REPORT, label, {"bone_fixed_cm": _mean(res["bone_blend"]),
                                              "before_projection_cm": _mean(res["blend"])}))
+    t_np, n_np = _cl(res["bone_blend"], res["bone_knn"], unit, "players")
+    t_nc, n_nc = _cl(res["bone_blend"], res["bone_knn"], clip, "clips")
+    out.append(Check(f"{prefix}bx", "the blend, the averaged ghost and the mean swing all written on the player's own "
+                     "bones and scored the same way (added after the lead's review, so the b row is a fair "
+                     "comparison); blend below averaged ghost on bones, each player and each clip counted once",
+                     f"blend {_mean(res['bone_blend']):.2f} cm, averaged ghost {_mean(res['bone_knn']):.2f} cm, mean "
+                     f"swing {_mean(res['bone_mean']):.2f} cm; blend below averaged ghost: {t_np}; {t_nc}", "none",
+                     REPORT, label, {"bone_blend_cm": _mean(res["bone_blend"]), "bone_knn_cm": _mean(res["bone_knn"]),
+                                     "bone_mean_cm": _mean(res["bone_mean"]), "by_player": n_np, "by_clip": n_nc}))
     p_post = _p(res["v2"], res["knn"])
     p_hand = _p(res["hand"], res["knn"])
     out.append(Check(f"{prefix}d", "what each part adds, mean error in cm: the player's pooled prior alone (no "
