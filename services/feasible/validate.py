@@ -10,10 +10,11 @@ means the share is below b + min(0.1 b, half of 1 - b), so for a 90% bar below 9
 for a number that must stay at most b, above 0.9 b. Everything --synthetic prints is MOCK; the settings nobody
 measured are printed first, marked ASSUMED.
 
-Exit codes. --synthetic: 1 when any check FAILs, else 0. --smoke: 0 (it decides nothing). --real: 3 (NOT RUN)
-when no ghost could be checked against a player envelope, because nothing was compared; else 0 (its rows are
-REPORT, PREDICTED). 2: bad arguments or an input that can't be read (a damaged swing file, a null joint, a missing
-folder, a session.yaml that will not parse): an error, never a verdict.
+Exit codes. --synthetic: 1 when any check FAILs, else 0. --smoke: 0 (it decides nothing). --real: 1 when the
+pre-registered court test (C1) FAILs; 3 (NOT RUN) when no ghost could be checked against a player envelope or the
+court test could not run, because nothing was decided; else 0 (the ghost rows are REPORT, PREDICTED). --real never
+exits 0 after comparing nothing. 2: bad arguments or an input that can't be read (a damaged swing file, a null
+joint, a missing folder, a session.yaml that will not parse): an error, never a verdict.
 
 Seed set 0 is the registered run; --seed-set 1 and up re-run every check on fresh seeds. devtune.py's development
 seeds (from 900000) are never used here.
@@ -453,6 +454,17 @@ def synthetic_checks(k: int, sizes: Sizes, smoke: bool, say=print) -> tuple[list
     add(Check("R3", "apply_fix ghosts that keep the base swing's order of peak speeds (shoulder turn, shoulder, elbow,"
               " wrist); REPORT only, the evidence for the order in squash is weaker than for the limits",
               f"{sum(kept)} of {len(kept)} = {pct(share(sum(kept), len(kept)))}", "", REPORT))
+    binds: dict[str, dict[str, int]] = {"held-out swings": {}, "apply_fix ghosts": {}}
+    for name, recs in (("held-out swings", clean["held"]), ("apply_fix ghosts", clean["fixes"])):
+        for r in recs:
+            if r["clean"].verdict != FEASIBLE:
+                key = f"{r['clean'].binding_joint} {r['clean'].binding_quantity} ({r['clean'].verdict})"
+                binds[name][key] = binds[name].get(key, 0) + 1
+    add(Check("R6", "what bound the F2a swings and F2b ghosts that were not FEASIBLE, noise-free (this row was added "
+              "after seed set 0's results were seen)", "; ".join(f"{n}: " + (", ".join(f"{k} {c}" for k, c in
+                                                                                  sorted(d.items())) or "none")
+                                                                for n, d in binds.items()), "", REPORT,
+              numbers={"binding": binds, "added_after_results": True}))
     infl: dict[str, list[float]] = {}
     for run in runs:
         for key, r in run.get("inflation", {}).items():
@@ -590,6 +602,31 @@ def ghostgen_ghosts(session: str, sessions_dir: Path | None, hit_ids: list[str])
         return {}, f"ghostgen could not make its ghost: {exc}"
 
 
+COURT_WHAT = ("court test (pre-registered, report only): the envelope from the first half of the session's usable "
+              "swings in time order calls the second half FEASIBLE")
+COURT_BAR = "at least 95% (the share F2a asks of held-out normal swings)"
+
+
+def court_check(session: str, sigs: list[Signals]) -> Check:
+    """The pre-registered court test on one session's usable swings, in the hit table's time order."""
+    half = len(sigs) // 2
+    env = envm.learn(sigs[:half])
+    vs = [verdict(s, env) for s in sigs[half:]]
+    k = sum(x.verdict == FEASIBLE for x in vs)
+    binds: dict[str, int] = {}
+    for x in vs:
+        if x.verdict != FEASIBLE:
+            key = f"{x.binding_joint} {x.binding_quantity}"
+            binds[key] = binds.get(key, 0) + 1
+    s = k / len(vs)
+    value = (f"{session}: {k} of {len(vs)} later swings FEASIBLE = {pct(s)} against the envelope from the first "
+             f"{half}; not FEASIBLE, by binding check: {binds or 'none'}")
+    return Check("C1", COURT_WHAT, value, COURT_BAR, PASS if s >= F2_SHARE else FAIL, PREDICTED,
+                 marginal=s >= F2_SHARE and near_min_share(s, F2_SHARE),
+                 numbers={"session": session, "k": k, "n": len(vs), "share": s, "learned_from": half,
+                          "binding": binds})
+
+
 def real_main(args: argparse.Namespace) -> int:
     t0 = time.perf_counter()
     json_path = io.check_json_path(args.json or io.default_report("real")) if args.json is not None else None
@@ -610,6 +647,7 @@ def real_main(args: argparse.Namespace) -> int:
     lines += notes
     names = args.session or io.data_sessions(sessions_dir)
     envelopes = []
+    court: Check | None = None
     for name in names:
         hits, rows = io.session_swings(name, sessions_dir)
         mass = io.session_mass(name)
@@ -623,6 +661,8 @@ def real_main(args: argparse.Namespace) -> int:
             except ValueError as exc:
                 lines.append(f"{name} {hid}: left out ({exc})")
         env = envm.learn(sigs) if len(sigs) >= MIN_SWINGS else pop
+        if court is None and len(sigs) >= 2 * MIN_SWINGS:
+            court = court_check(name, sigs)
         envelopes.append({"session": name, "rows": rows, "swing_files": len(hits), "used": len(sigs),
                           "source": env.source, "mass": mass_word})
         if env.source == envm.PLAYER:
@@ -688,7 +728,12 @@ def real_main(args: argparse.Namespace) -> int:
     for c in checks:
         for ln in wrap(c.text()):
             print(ln)
-    code = 0 if vs_player else 3
+    if court is None:
+        found = ", ".join(str(e["session"]) + " " + str(e["used"]) for e in envelopes) or "none"
+        court = Check("C1", COURT_WHAT, f"NOT RUN: no data session has {2 * MIN_SWINGS} usable swings (found: "
+                      f"{found}); nothing was compared", COURT_BAR, NOT_RUN, NO_NUMBERS)
+    checks.append(court)
+    code = 1 if court.status == FAIL else (3 if not vs_player or court.status == NOT_RUN else 0)
     seconds = time.perf_counter() - t0
     print(f"{summary(checks)}; {count} in {seconds:.0f} s; exit {code}")
     if json_path is not None:

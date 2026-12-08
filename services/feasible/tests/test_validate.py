@@ -40,12 +40,34 @@ def test_real_with_a_player_envelope_counts_only_what_was_checked(monkeypatch, c
     out_path = tmp_path / "real.json"
     code = v.main(["--real", "--json", str(out_path)])
     out = capsys.readouterr().out
-    assert code == 0
     rep = json.loads(out_path.read_text())
-    assert rep["report_only"] is True and rep["exit_code"] == 0
     checked = [g for g in rep["ghosts"] if g["envelope"] == "player" and g["verdict"]]
-    assert rep["count"].startswith(f"{len(checked)} of {len(rep['ghosts'])} ")
+    assert checked and rep["count"].startswith(f"{len(checked)} of {len(rep['ghosts'])} ")
     assert "player envelope built from 12 swings" in out
+    # 12 swings: ghosts are checked, but the court test needs 20, so nothing was decided: exit 3, never 0
+    court = [c for c in rep["checks"] if c["id"] == "C1"][0]
+    assert court["status"] == "NOT RUN" and code == 3 and rep["exit_code"] == 3 and rep["report_only"] is True
+
+
+def test_the_court_test_runs_on_20_swings_and_sets_the_exit_code(monkeypatch, capsys, tmp_path):
+    rng = np.random.default_rng(6)
+    player = sim.draw_player(rng)
+    hits = []
+    for i in range(22):
+        P, contact = sim.swing_array(sim.draw_swing(player, rng), player.body)
+        hits.append((f"h{i}", sim.to_swing(P, contact, f"h{i}")))
+    monkeypatch.setattr(io, "data_sessions", lambda sessions_dir=None: ["2026-12-05-data1"])
+    monkeypatch.setattr(io, "session_swings", lambda name, sessions_dir=None: (hits, 22))
+    monkeypatch.setattr(io, "session_mass", lambda name, raw_dir=None: None)
+    monkeypatch.setattr(v, "ghostgen_ghosts", lambda *a: ({}, "skipped in this test"))
+    monkeypatch.setattr(v, "proposed_sizes", lambda swing: [("bend_elbow", 5.0, "test")])
+    out_path = tmp_path / "real.json"
+    code = v.main(["--real", "--json", str(out_path)])
+    rep = json.loads(out_path.read_text())
+    court = [c for c in rep["checks"] if c["id"] == "C1"][0]
+    assert court["status"] in ("PASS", "FAIL") and court["numbers"]["n"] == 11 and court["label"] == "PREDICTED"
+    assert code == (1 if court["status"] == "FAIL" else 0) == rep["exit_code"]
+    assert f"exit {code}" in capsys.readouterr().out
 
 
 def test_a_damaged_committed_swing_exits_2(monkeypatch, tmp_path, capsys):
@@ -118,3 +140,10 @@ def test_a_left_handed_mirror_gives_the_same_verdicts(monkeypatch):
                                               (0.90, 0.90, True), (0.949, 0.90, True), (0.95, 0.90, False)])
 def test_marginal_band_for_a_percentage_bar(value, bar, expect):
     assert v.near_min_share(value, bar) is expect
+
+
+def test_real_refuses_a_trial_session_by_name_and_exits_2(tmp_path, capsys):
+    sessions = tmp_path / "sessions"
+    (sessions / "2026-12-09-trial").mkdir(parents=True)
+    code = v.main(["--real", "--session", "2026-12-09-trial", "--sessions-dir", str(sessions)])
+    assert code == 2 and "trial" in capsys.readouterr().err
