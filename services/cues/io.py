@@ -113,6 +113,27 @@ def plain(obj: Any) -> Any:
     return obj
 
 
+def _exists_any_case(full: Path) -> bool:
+    """Does `full` (resolved) exist, matching every name below DATA without regard to case? On a Mac disk
+    data/processed/frontier/CUES/v.json is the same file as .../cues/v.json, so it counts as existing here too."""
+    if full.exists():
+        return True
+    root = Path(DATA).resolve()
+    try:
+        parts = full.relative_to(root).parts
+    except ValueError:
+        return False
+    here = root
+    for name in parts:
+        if not here.is_dir():
+            return False
+        match = next((c for c in here.iterdir() if c.name.casefold() == name.casefold()), None)
+        if match is None:
+            return False
+        here = match
+    return True
+
+
 def write_json(path: Path, payload: dict[str, Any]) -> Path:
     """Write one report where the module docstring allows, never over an existing file under data/."""
     if payload.get("report_only") is not REPORT_ONLY:
@@ -125,7 +146,7 @@ def write_json(path: Path, payload: dict[str, Any]) -> Path:
         raise CuesError(f"{path} is inside data/raw, where this package never writes")
     if _inside(full, DATA / "processed") and not _inside(full, DEFAULT_OUT):
         raise CuesError(f"{path} is under data/processed but outside data/processed/frontier/cues: give another path")
-    if _inside(full, DATA) and full.exists():
+    if _inside(full, DATA) and _exists_any_case(full):
         raise CuesError(f"{path} already exists; this package never overwrites a file under data/: give a new name")
     full.parent.mkdir(parents=True, exist_ok=True)
     full.write_text(json.dumps(plain(payload), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

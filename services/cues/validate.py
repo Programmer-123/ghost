@@ -130,8 +130,8 @@ def settings_rows() -> list[Check]:
     means = ", ".join(f"{x:g}" for x in w.cue_means)
     return [Check("S0", f"world ({ASSUMED}): wording means; player sd (swing sds)", f"{means}; {w.player_sd:g}", "",
                   "REPORT", {"world": asdict(w)}),
-            Check("S0b", "  hits per window; warm-up hits; cues per block", f"{w.k}; {w.warmup}; {w.episodes_per_block}",
-                  "", "REPORT"),
+            Check("S0b", "  hits per window; warm-up hits; cues per block",
+                  f"{w.k}; {w.warmup}; {w.episodes_per_block}", "", "REPORT"),
             Check("S0c", "  block level sd; block response sd; drift over 360 hits", f"{w.block_level_sd:g}; "
                   f"{w.block_response_sd:g}; {w.drift_total:g}", "", "REPORT"),
             Check("S1", f"model ({ASSUMED}): noise pseudo-rows; prior sd of mu; tau grid", f"{m.noise_dof:g}; "
@@ -153,8 +153,8 @@ def run_c1(plan: Plan) -> tuple[list[Check], dict[str, sm.Run]]:
     return [Check("C1", f"regret at cue {plan.n_cues}, Thompson / fixed order, median of {plan.players}",
                   f"{med:.3f}", "<= 0.6", at_most(med, 0.6), {"ratios": ratio}),
             Check("C1e", "  epsilon-greedy / fixed order, median", f"{float(np.median(eps)):.3f}", "", "REPORT"),
-            Check("C1m", "  ratio of median regrets, Thompson / fixed", f"{np.median(ts.regret[:, -1]) / np.median(fixed):.3f}",
-                  "", "REPORT"),
+            Check("C1m", "  ratio of median regrets, Thompson / fixed",
+                  f"{np.median(ts.regret[:, -1]) / np.median(fixed):.3f}", "", "REPORT"),
             Check("C1a", "  median regret (swing sds): Thompson; epsilon; fixed", f"{np.median(ts.regret[:, -1]):.1f}; "
                   f"{np.median(runs['epsilon'].regret[:, -1]):.1f}; {np.median(fixed):.1f}", "", "REPORT"),
             Check("C1c", "  Thompson picks where the run cap gave a cue no chance", _pct(float(ts.capped.mean())), "",
@@ -267,7 +267,8 @@ def run_c5(plan: Plan, c1_runs: dict[str, sm.Run]) -> list[Check]:
     anyb = ts.thetas.min(axis=1) < 0
     w1 = ts.thetas.argmin(axis=1)
     d1 = ts.p_best[np.arange(len(w1)), plan.c5_by, w1] < plan.c5_drop
-    picks_late = (ts.picks[:, plan.c5_by:] == w1[:, None]).mean(axis=1)
+    late = ts.picks[:, plan.c5_by:]
+    picks_late = (late == w1[:, None]).mean(axis=1) if late.shape[1] else np.full(len(w1), np.nan)
     return [Check("C5", f"a cue backfiring by >= {plan.c5_backfire:g} sd dropped by cue {plan.c5_by}",
                   f"{_pct(rate)} of {len(dropped)}", ">= 80%", at_least(rate, 0.80)),
             Check("C5i", "  exact 95% interval of that rate", _ci(k, len(dropped)), "", "REPORT"),
@@ -454,7 +455,7 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
         rows += rs
         status += stt
         for col in {r.metric for r in rs}:
-            scales[(name, col)] = table_scale(table, col)
+            scales[(table.session, col)] = table_scale(table, col)
     m = len(deliveries)
     report: dict[str, Any] = {"sessions": names, "logged": m, "usable": len(rows), "status": status}
     fixes = [f for f in LIBRARY if any(r.fix == f for r in rows)]
@@ -498,7 +499,8 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
                     {"message": f"{rows_txt} entered ({len(rows)} usable) over {blocks_in} blocks, fix {fix}. "
                      + ("Wording mattered for this player." if result == "PASS" else
                         "Falsified: no evidence that wording mattered for this player.")}),
-              Check("R1n", "  cue rows entering; blocks; wordings", f"{rows_txt}; {blocks_in}; {cues_in}", "", "REPORT"),
+              Check("R1n", "  cue rows entering; blocks; wordings", f"{rows_txt}; {blocks_in}; {cues_in}", "",
+                    "REPORT"),
               Check("R1b", f"  most likely best wording and its chance [{lp}]", f"{ids[best]} {pb[best]:.2f}", "",
                     "REPORT")]
     return checks, 0 if result == "PASS" else 1, report
