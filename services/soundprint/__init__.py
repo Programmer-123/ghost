@@ -5,5 +5,5 @@ short window at the hit table's paired racket onset (never the wall sound), feat
 (normalised for loudness and for the phone's distance), synth.py is the MOCK racket sound model, model.py holds
 ridge regression, a k-nearest-neighbours baseline and the block-held-out scoring, io.py does all file reading and
 writing, and validate.py runs the checks. Nothing in the coach, the trials, the measuring code, the acoustic code
-or the model imports this package, and every output says "report_only": true.
+or the model imports this package, and every output says "report_only": true. Owner: aryan.
 """
