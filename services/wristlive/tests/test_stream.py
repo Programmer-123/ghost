@@ -87,3 +87,29 @@ def test_live_loop_sample_by_sample_equals_the_batch_path():
     assert fires and [f.contact_ms for f, _ in got] == [f.contact_ms for f in fires]
     assert np.array_equal(np.array([p for _, p in got]).view(np.uint32), np.array(want).view(np.uint32))
     assert live.dropped == []
+
+
+def test_live_loop_refuses_a_window_across_a_time_stamp_gap_and_drops_one_that_left_the_buffer():
+    """Added after the review: the gap rule (stream.Live) and the dropped path."""
+    from wristlive import finder
+    from wristlive.tests.helpers import small_stream
+
+    m32 = modelfile.load(doc())
+    s = small_stream(4102)
+    n = 3000
+    fires = [f for f in finder.find(s.gyro[:n], s.acc_g[:n]) if f.index + 22 <= n]
+    target = fires[1]
+    gap_at = target.index - 30  # inside the window (index - 50 .. index + 21), well before the finder's own look
+    t = np.arange(n) * 0.01
+    t[gap_at:] += 0.05  # five samples' worth of time missing before sample gap_at
+    live = stream.Live(m32)
+    got = [x for i in range(n) for x in live.push(s.gyro[i], s.acc_g[i], t_s=float(t[i]))]
+    assert [f.contact_ms for f in live.refused] == [target.contact_ms]
+    assert [f.contact_ms for f, _ in got] == [f.contact_ms for f in fires if f is not target]
+    even = stream.Live(m32)
+    got_even = [x for i in range(n) for x in even.push(s.gyro[i], s.acc_g[i], t_s=i * 0.01 + 1e-4 * (i % 3))]
+    assert even.refused == [] and len(got_even) == len(fires)  # jitter under GAP_S is taken as even spacing
+    old = finder.Fire(j=fires[0].j, shift_ms=fires[0].shift_ms, contact_ms=fires[0].contact_ms,
+                      sharp2=fires[0].sharp2, turn2=fires[0].turn2)
+    even.pending.append(old)  # a contact decided after its window left the buffer goes to dropped, never predicted
+    assert even.push(s.gyro[n], s.acc_g[n]) == [] and even.dropped == [old]

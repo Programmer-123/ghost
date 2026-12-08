@@ -67,3 +67,13 @@ def test_match_pairs_in_order_within_the_tolerance():
     m = fd.match(np.array([1.003, 2.5, 5.0]), np.array([1.0, 2.0, 5.02]), tolerance_ms=100.0)
     assert [h for h, _ in m.found] == [0, 2] and m.missed == [1] and m.spare == [1]
     assert np.allclose(m.errors_ms(), [3.0, -20.0])
+
+
+def test_devseeds_command_scores_the_development_seeds(capsys):
+    """Added after the review: the command that re-runs the finder's scoring on the development seeds."""
+    from wristlive import devseeds, plan
+
+    assert devseeds.main(["--first", "1"]) == 0
+    out = capsys.readouterr().out
+    assert f"seeds {plan.DEV_SEEDS[0]}-{plan.DEV_SEEDS[0]} (1)" in out and "MOCK" in out and "exit 0" in out
+    assert out.count("found ") == 2

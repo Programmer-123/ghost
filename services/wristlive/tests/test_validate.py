@@ -68,8 +68,24 @@ def _mock_session(tmp_path: Path, step: int = 1) -> tuple[Path, Path, worlds.Str
     return processed, raw, s
 
 
-def test_real_on_a_mock_session_finds_the_hits_and_says_n_of_m(tmp_path: Path, capsys):
-    processed, raw, s = _mock_session(tmp_path)
+@pytest.fixture(scope="module")
+def mock_template(tmp_path_factory) -> tuple[Path, worlds.Stream]:
+    """One MOCK session written once per module (files only; nothing global is patched), copied into each test's
+    own tmp_path, so the many --real tests stay inside L6's time."""
+    base = tmp_path_factory.mktemp("mock-session")
+    _, _, s = _mock_session(base)
+    return base, s
+
+
+def _session_copy(template: tuple[Path, worlds.Stream], tmp_path: Path) -> tuple[Path, Path, worlds.Stream]:
+    base, s = template
+    for part in ("processed", "raw"):
+        shutil.copytree(base / part, tmp_path / part, symlinks=True)
+    return tmp_path / "processed", tmp_path / "raw", s
+
+
+def test_real_on_a_mock_session_finds_the_hits_and_says_n_of_m(tmp_path: Path, mock_template, capsys):
+    processed, raw, s = _session_copy(mock_template, tmp_path)
     out = tmp_path / "real.json"
     code = validate.main(["--real", "--sessions-dir", str(processed), "--raw-dir", str(raw), "--json", str(out)])
     text = capsys.readouterr().out
@@ -90,8 +106,8 @@ def test_real_with_nothing_to_compare_exits_3_and_says_0_of_0(tmp_path: Path, ca
     assert "0 of 0 hits found" in text and "NOT RUN" in text and "exit 3" in text
 
 
-def test_real_with_hits_but_no_watch_fit_is_not_run(tmp_path: Path, capsys):
-    processed, raw, _ = _mock_session(tmp_path)
+def test_real_with_hits_but_no_watch_fit_is_not_run(tmp_path: Path, mock_template, capsys):
+    processed, raw, _ = _session_copy(mock_template, tmp_path)
     (processed / SESSION / "sync" / "clip1.json").unlink()
     assert validate.main(["--real", "--sessions-dir", str(processed), "--raw-dir", str(raw)]) == 3
     assert "0 of 0 hits found" in capsys.readouterr().out
@@ -99,8 +115,8 @@ def test_real_with_hits_but_no_watch_fit_is_not_run(tmp_path: Path, capsys):
 
 @pytest.mark.parametrize("damage", ["parquet", "sync", "trial", "source", "csv-link", "dir-link", "no-dir",
                                     "no-raw-dir", "session-link"])
-def test_real_input_errors_exit_2(tmp_path: Path, damage: str, capsys):
-    processed, raw, _ = _mock_session(tmp_path)
+def test_real_input_errors_exit_2(tmp_path: Path, mock_template, damage: str, capsys):
+    processed, raw, _ = _session_copy(mock_template, tmp_path)
     args = ["--real", "--sessions-dir", str(processed), "--raw-dir", str(raw)]
     sync_file = processed / SESSION / "sync" / "clip1.json"
     export = raw / SESSION / "watch" / "export1"
@@ -179,3 +195,18 @@ def test_nothing_outside_the_package_imports_it_and_it_imports_nothing_forbidden
         assert not forbidden.search(text), p
         assert chr(0x2014) not in text, p
         assert all(len(line) <= 120 for line in text.splitlines()), p
+
+
+@pytest.mark.parametrize("text", ["a: [1, 2\n  b: :", "- 1\n- 2\n", "phone: 5\n"])
+def test_real_session_yaml_through_load_table_exits_2(tmp_path: Path, mock_template, text: str, monkeypatch, capsys):
+    """Added after the review: load_table reads coach.hits.RAW_SESSIONS/<name>/session.yaml, so the test points
+    that (function-scoped) at its own folder."""
+    import coach.hits as ch
+    from wristlive import io as lio
+
+    processed, raw, _ = _session_copy(mock_template, tmp_path)
+    (raw / SESSION / "session.yaml").write_text(text)
+    monkeypatch.setattr(ch, "RAW_SESSIONS", raw)
+    monkeypatch.setattr(lio, "RAW_SESSIONS", raw)
+    assert validate.main(["--real", "--sessions-dir", str(processed), "--raw-dir", str(raw)]) == 2
+    assert "0 of 0 hits found or compared; exit 2" in capsys.readouterr().out

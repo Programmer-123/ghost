@@ -21,6 +21,19 @@ before any validate result existed. It reads the rotation rate (rad/s) and the u
     sample grid (sample j is at 10 j ms).
  The decision for sample j is made when sample j + 6 arrives: 60 ms after it.
 
+The float32 order of operations a port follows (written down after the review; the code has not changed). Every
+step is one float32 operation, with no fused multiply-add and no reordering of sums. Thresholds are compared with
+the float32 product F(2) * F(2) and F(8) * F(8). In step 4, for each shift s (index 0..60) and Q[s] of 13 x 4:
+
+    res[s] = 0
+    for axis a in x, y, z:
+        q[k] = 0 for k = 0..3; then for i = 0..12: q[k] = q[k] + Q[s][i][k] * y[i][a]   (k = 0..3)
+        for i = 0..12: fit = 0; then for k = 0..3: fit = fit + Q[s][i][k] * q[k]
+                       r = y[i][a] - fit; res[s] = res[s] + r * r
+
+ The winner is the s with the smallest res[s]; on an exact tie, the earliest s (np.argmin). A port that sums in
+ another order can flip the winner near a tie; the golden vectors' list of fires would show it.
+
 The template knows the simulator's own knock shape, so L2 is favoured by it. The registered mismatch world (SOFT:
 softer, slower knocks) shows what happens when the real knock is not that shape. All of this is MOCK until a
 court session exists.

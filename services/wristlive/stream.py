@@ -42,6 +42,7 @@ from wristnet.windows import CONTACT_INDEX, N_SAMPLES
 
 F32 = np.float32
 N_CHANNELS = 6
+GAP_S = 0.015  # a step between time stamps longer than 1.5 samples is a gap (Live, added after the review)
 BUFFER_SAMPLES = 128  # 1.28 s at 100 a second: the window (0.71 s) plus the finder's look-back and its latency
 
 
@@ -167,7 +168,13 @@ def predict(model: Model32, windows: np.ndarray) -> np.ndarray:
 class Live:
     """The whole on-watch loop, one sample at a time: the ring buffer, the finder (finder.Streaming), and a
     prediction as soon as a decided contact's window is complete in the buffer (about 0.23 s after contact).
-    push() returns the (Fire, float32 prediction) pairs completed by this sample."""
+    push() returns the (Fire, float32 prediction) pairs completed by this sample.
+
+    Gaps (added after the review): the buffer assumes one sample every 10 ms. When push() is given each sample's
+    time stamp, a step longer than GAP_S between two samples marks a gap, and a contact whose 72 window rows span a
+    gap gets no prediction: it goes to `refused`, never to a guess. (The other choice, resampling the watch's
+    jittered stamps to an even grid as wrist/load.py does offline, is left to the port; jitter within GAP_S is
+    taken as even spacing.) Without time stamps every step is taken as 10 ms."""
 
     def __init__(self, model: Model32, Q: np.ndarray | None = None, capacity: int = BUFFER_SAMPLES):
         from wristlive import finder
@@ -177,8 +184,16 @@ class Live:
         self.finder = finder.Streaming() if Q is None else finder.Streaming(Q=Q)
         self.pending: list = []
         self.dropped: list = []  # contacts whose window had already left the buffer (never with the default size)
+        self.refused: list = []  # contacts whose window spans a gap in the time stamps (added after the review)
+        self._gaps: list[int] = []  # sample n such that the step from sample n - 1 to n was longer than GAP_S
+        self._last_t: float | None = None
 
-    def push(self, gyro: np.ndarray, acc_g: np.ndarray) -> list[tuple[object, np.float32]]:
+    def push(self, gyro: np.ndarray, acc_g: np.ndarray, t_s: float | None = None) -> list[tuple[object, np.float32]]:
+        if t_s is not None:
+            if self._last_t is not None and float(t_s) - self._last_t > GAP_S:
+                self._gaps.append(self.buffer.count)
+            self._last_t = float(t_s)
+            self._gaps = [g for g in self._gaps if g > self.buffer.count - self.buffer.capacity]
         self.buffer.push(np.concatenate([np.asarray(gyro, dtype=np.float64), np.asarray(acc_g, dtype=np.float64)]))
         fire = self.finder.push(gyro, acc_g)
         if fire is not None:
@@ -191,6 +206,9 @@ class Live:
             self.pending.remove(f)
             if first < 0 or first < self.buffer.count - self.buffer.capacity:
                 self.dropped.append(f)
+                continue
+            if any(first < g < first + count for g in self._gaps):
+                self.refused.append(f)
                 continue
             win = window(self.buffer.rows(first, count), f.fraction)
             done.append((f, predict(self.model, win[None])[0]))
