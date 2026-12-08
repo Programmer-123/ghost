@@ -1,14 +1,22 @@
 """Every pass bar of autocal, measured and printed one line a check. Owner: aryan.
 
-    python -m autocal.validate --synthetic [--seed-set K] [--json [PATH]]   rendered court views (MOCK)
+    python -m autocal.validate --synthetic [--seed-set K] [--json [PATH]]   rendered court views (MOCK), about
+                                                                            ten minutes on one thread
+    python -m autocal.validate --synthetic --quick [--seed-set K]           a smoke run, about a minute: NOT THE
+                                                                            VERDICT, every row says SMOKE
+    python -m autocal.validate --pool SET0.json SET1.json                   pooled REPORT rows over two full runs
     python -m autocal.validate --real SESSION_FOLDER [--json [PATH]]        a tape-measured session (read only)
 
-A line reads: the check's id, PASS, FAIL, REPORT, NOT RUN or UNDECIDED, its label, what it checks, the value
-measured, and the bar. REPORT has no bar. A PASS within 10% of its bar says MARGINAL.
+A line reads: the check's id, PASS, FAIL, REPORT, NOT RUN, UNDECIDED or SMOKE, its label, what it checks, the value
+measured, and the bar. REPORT has no bar. A PASS within 10% of its bar says MARGINAL. One seed set is not the
+verdict on its own: run seed sets 0 and 1, and docs/frontier/AUTOCAL.md reports both.
 
-Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 1 when a check FAILs; else 3 when nothing or too
-little was compared (no session folder, no frames, no tape reference, fewer spots than the pre-registered
-minimum), because nothing was decided; else 0. --real never exits 0 after comparing nothing. 2: a bad path.
+Exit codes. --synthetic: 1 when any check FAILs, else 0. --synthetic --quick: 0 when it ran, 3 when no view was
+found; never 1, because a smoke run decides nothing. --real: 1 when a check FAILs; else 3 when the session was read
+but nothing or too little was compared (no session folder given, no session.yaml, no frames, no tape reference,
+fewer spots than the pre-registered minimum), because nothing was decided; else 0. --real never exits 0 after
+comparing nothing. 2: a bad input (a path autocal refuses, a missing session folder, a file given as the folder,
+YAML that will not parse, an output file that exists). --pool: 0, or 2 on a bad input.
 
 Every simulated frame is turned grey before it is solved, because the real path reads frames through
 measure/wall_point.py, which gives grey frames. The bars are the spec's (frontier-specs/12-autocal.md), read
@@ -25,7 +33,7 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,10 +44,15 @@ from autocal import io as aio
 from autocal import place as pl
 from autocal import solve as sv
 from autocal import synth
-from autocal.errors import AutocalError, UnsafePathError
+from autocal.errors import AutocalError, BadInputError, UnsafePathError
 from autocal.labels import MEASURED, MOCK, PREDICTED, fit_width, stamp
 
-PASS, FAIL, REPORT, NOT_RUN, UNDECIDED = "PASS", "FAIL", "REPORT", "NOT RUN", "UNDECIDED"
+PASS, FAIL, REPORT, NOT_RUN, UNDECIDED, SMOKE = "PASS", "FAIL", "REPORT", "NOT RUN", "UNDECIDED", "SMOKE"
+QUICK_HEAD = "QUICK RUN, NOT THE VERDICT"
+NOT_ALONE = ("one seed set is not the verdict on its own: run --seed-set 0 and --seed-set 1; on the committed code "
+             "seed set 1 failed A4 and A5, and docs/frontier/AUTOCAL.md reports both sets")
+EASY_A1N = ("easy by construction: every simulated normal view has the nominal 69.4 degree field of view, so with no "
+            "sidecar the prior's centre is still right and only its 15% width is tested")
 BASE_SEED = 20261208  # seed set 0, fixed before any check was run
 A1_SPOTS = 50
 A5_TRIALS = 200
@@ -186,16 +199,20 @@ def check_a4(runs: list[dict[str, Any]]) -> Check:
                      FAIL, lines=("too few found views to judge the uncertainty",))
     sd = float(np.std(z))
     per = np.std(z, axis=0)
+    rms = float(np.sqrt(np.mean(z ** 2)))
+    out_of = [f"{n} {v:.2f}" for n, v in zip(("across", "height", "from the front wall"), per) if not 0.7 <= v <= 1.4]
     wz = np.array([v for r in runs if r["found"] for v in r["wall_z"]])
     ok = 0.7 <= sd <= 1.4
     marg = ok and (sd < 0.77 or sd > 1.26)
     return Check("A4", "the stated position uncertainty is honest: sd of the z-scores (error / stated sd) of x, "
                  "height and distance from the front wall, pooled over the found views",
                  f"{sd:.2f} ({len(z)} views, {z.size} z-scores)", "0.7 <= sd <= 1.4", _verdict(ok),
-                 numbers={"sd": sd, "per_component": per.tolist(),
+                 numbers={"sd": sd, "per_component": per.tolist(), "rms_about_zero": rms, "z": z.tolist(),
                           "wall_px_z_sd": float(np.std(wz)) if len(wz) else None},
                  lines=(f"per component: across {per[0]:.2f}, height {per[1]:.2f}, from the front wall {per[2]:.2f}; "
                         f"largest |z| {np.abs(z).max():.1f}",
+                        f"REPORT (no bar): RMS of z about zero (no mean removed) {rms:.2f}; components outside "
+                        f"0.7..1.4: {', '.join(out_of) if out_of else 'none'}",
                         f"the stated sd includes a scale of {sv.DEFAULT.uncertainty_scale:.1f} set on 40 development "
                         f"views (seeds 992000..992039) before this run; without it the sd of z would be "
                         f"{sv.DEFAULT.uncertainty_scale * sd:.2f}",
@@ -207,6 +224,7 @@ def check_a4(runs: list[dict[str, Any]]) -> Check:
 def check_a5(runs: list[dict[str, Any]]) -> Check:
     wrong = [r for r in runs if r["found"] and r["err_m"] > 0.5]
     rows = []
+    found_bad_kinds = sorted({synth.HARD_KINDS.index(r["kind"]) + 1 for r in wrong})
     for k in synth.HARD_KINDS:
         rk = [r for r in runs if r["kind"] == k]
         fk = [r for r in rk if r["found"]]
@@ -223,7 +241,9 @@ def check_a5(runs: list[dict[str, Any]]) -> Check:
                  lines=tuple(rows) + (f"worst error among the found hard views: {100 * worst:.1f} cm",
                                       "kinds 3 and 4 aim mostly outside the search's range (yaw -48..48, pitch "
                                       "-36..12 deg), so many refusals there come from that range, not from the found "
-                                      "rule; kinds 1, 2, 5 and 6 are the real test"))
+                                      "rule; but a find in any kind counts, and a wrong find there matters as much"
+                                      + (f" (wrong answers here came from kind {', '.join(map(str, found_bad_kinds))})"
+                                         if found_bad_kinds else "")))
 
 
 def check_a6(timeout_s: float = 300.0) -> Check:
@@ -250,7 +270,8 @@ def report_no_sidecar(runs: list[dict[str, Any]]) -> Check:
     e = _errors_cm(runs, None)
     return Check("A1n", "REPORT: phone position error with no sidecar (nominal field of view, 15% prior)",
                  f"median {np.median(e):.1f} cm over {len(runs)} spots", "", REPORT,
-                 numbers={"median_cm": float(np.median(e)), "errors_cm": e.tolist()}, lines=(_found_line(runs),))
+                 numbers={"median_cm": float(np.median(e)), "errors_cm": e.tolist()},
+                 lines=(_found_line(runs), EASY_A1N))
 
 
 def report_time(runs: list[dict[str, Any]]) -> Check:
@@ -274,12 +295,19 @@ def seed_set(k: int, sizes: Sizes = Sizes()) -> Sizes:
     return Sizes(sizes.spots, sizes.hard, sizes.no_sidecar, BASE_SEED + 1009 * k, sizes.tests)
 
 
-def synthetic_checks(sizes: Sizes = Sizes(), say: Any = None, progress: Any = None) -> list[Check]:
+QUICK_SPOTS, QUICK_HARD = 8, 18
+
+
+def synthetic_checks(sizes: Sizes = Sizes(), say: Any = None, progress: Any = None, smoke: bool = False) -> list[Check]:
+    """Every synthetic check. smoke=True (the quick run): each row's status is SMOKE, never PASS or FAIL."""
     say = say or (lambda _c: None)
     checks: list[Check] = []
 
     def add(*new: Check) -> None:
         for c in new:
+            if smoke:
+                c = replace(c, status=SMOKE, marginal=False, lines=c.lines + (f"{QUICK_HEAD}: "
+                            f"{sizes.spots} normal and {sizes.hard} hard views, not the 50 and 200 the bars need",))
             checks.append(c)
             say(c)
 
@@ -350,7 +378,7 @@ def real_checks(folder: str | None, say: Any = None, solver: Any = None) -> tupl
         return not_run("no session folder was given: there is no court session in this container yet")
     try:
         sess = aio.read_session(folder)
-    except UnsafePathError:
+    except (UnsafePathError, BadInputError):
         raise
     except (AutocalError, OSError, ValueError) as exc:
         return not_run(f"the session could not be read: {exc}")
@@ -428,6 +456,10 @@ def real_checks(folder: str | None, say: Any = None, solver: Any = None) -> tupl
 
 
 def exit_code(checks: list[Check], real: bool) -> int:
+    if any(c.status == SMOKE for c in checks):  # a quick run decides nothing: 0 = it ran, 3 = nothing was found
+        a1 = next((c for c in checks if c.id == "A1"), None)
+        errs = (a1.numbers.get("errors_cm") or []) if a1 is not None else []
+        return 0 if any(np.isfinite(v) for v in errs) else 3
     if any(c.status == FAIL for c in checks):
         return 1
     if real and any(c.status in (NOT_RUN, UNDECIDED) for c in checks):
@@ -436,6 +468,8 @@ def exit_code(checks: list[Check], real: bool) -> int:
 
 
 def summary(checks: list[Check]) -> str:
+    if any(c.status == SMOKE for c in checks):
+        return f"{len(checks)} SMOKE ({QUICK_HEAD})"
     count = {k: sum(c.status == k for c in checks) for k in (PASS, FAIL, REPORT, NOT_RUN, UNDECIDED)}
     words = ", ".join(f"{n} {k}" for k, n in count.items() if n or k in (PASS, FAIL))
     failed = [c.id for c in checks if c.status == FAIL]
@@ -444,8 +478,53 @@ def summary(checks: list[Check]) -> str:
         f"; MARGINAL: {', '.join(marginal)}" if marginal else "")
 
 
+def pool_checks(paths: list[str]) -> list[Check]:
+    """Pooled A4 and A5 over two full synthetic runs of different seed sets, read from their JSON tables. REPORT
+    rows only: the verdict stays each seed set's own rows."""
+    import json
+
+    tables = []
+    for p in paths:
+        f = aio.check_read(p)
+        try:
+            t = json.loads(Path(f).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise BadInputError(f"{p} is not a readable validate table ({exc})") from exc
+        if not isinstance(t, dict) or t.get("mode") != "synthetic" or t.get("quick"):
+            raise BadInputError(f"{p} is not the JSON table of a full --synthetic run")
+        if any(c.get("status") == SMOKE for c in t.get("checks", [])):
+            raise BadInputError(f"{p} is a quick (smoke) run: only full runs are pooled")
+        tables.append(t)
+    sets = [t.get("seed_set") for t in tables]
+    if len(set(sets)) != len(sets):
+        raise BadInputError(f"both tables are seed set {sets[0]}: pool two different seed sets")
+    by = [{c["id"]: c for c in t["checks"]} for t in tables]
+    names = " and ".join(str(k) for k in sets)
+    a5 = [b["A5"]["numbers"] for b in by]
+    wrong, trials, found = (sum(int(n[k]) for n in a5) for k in ("wrong", "trials", "found"))
+    r5 = Check("A5p", f"REPORT, not a verdict: wrong answers (over 50 cm) reported as found, pooled over seed sets "
+               f"{names}", f"{wrong} of {trials} ({found} found)", "", REPORT,
+               numbers={"wrong": wrong, "trials": trials, "found": found, "seed_sets": sets},
+               lines=("each seed set's own A5 row is the verdict; this pools them only to show the rate",))
+    zs = [b["A4"]["numbers"].get("z") for b in by]
+    if all(isinstance(z, list) and z for z in zs):
+        z = np.array([v for zz in zs for v in zz], float)
+        sd, rms = float(np.std(z)), float(np.sqrt(np.mean(z ** 2)))
+        r4 = Check("A4p", f"REPORT, not a verdict: sd of the position z-scores pooled over seed sets {names}",
+                   f"{sd:.2f} ({len(z)} views, {z.size} z-scores); RMS about zero {rms:.2f}", "", REPORT,
+                   numbers={"sd": sd, "rms_about_zero": rms, "seed_sets": sets},
+                   lines=("each seed set's own A4 row is the verdict; this pools them only to show the size",))
+    else:
+        missing = [str(k) for k, z in zip(sets, zs) if not (isinstance(z, list) and z)]
+        r4 = Check("A4p", f"REPORT, not a verdict: sd of the position z-scores pooled over seed sets {names}",
+                   f"NOT RUN: the table of seed set {', '.join(missing)} holds no z-scores", "", NOT_RUN,
+                   lines=("tables written before the z-scores were stored cannot be pooled: rerun that seed set "
+                          "with --json",))
+    return [r4, r5]
+
+
 def as_report(checks: list[Check], mode: str, seconds: float, code: int, seed_set_k: int | None) -> dict[str, Any]:
-    label = MOCK if mode == "synthetic" else PREDICTED
+    label = MOCK if mode in ("synthetic", "pool") else PREDICTED
     return stamp({"what": f"autocal pass bars ({mode})", "mode": mode, "seconds": round(seconds, 1), "exit_code": code,
                   "seed_set": seed_set_k, "summary": summary(checks),
                   "checks": [{"id": c.id, "what": c.what, "value": c.value, "bar": c.bar, "status": c.status,
@@ -460,13 +539,20 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--synthetic", action="store_true", help="rendered court views with a known answer (MOCK)")
     mode.add_argument("--real", nargs="?", const="", metavar="SESSION_FOLDER",
                       help="compare with a tape-measured session folder (read only)")
+    mode.add_argument("--pool", nargs=2, metavar=("SET0_JSON", "SET1_JSON"),
+                      help="pooled A4 and A5 REPORT rows over the JSON tables of two full --synthetic runs")
     parser.add_argument("--seed-set", type=int, default=0, help="--synthetic: 0 pre-registered; 1 and up fresh seeds")
     parser.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                         help=f"also write the table as JSON (default folder {aio.DEFAULT_OUT_DIR})")
-    parser.add_argument("--quick", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--quick", action="store_true",
+                        help=f"--synthetic only: a smoke run of {QUICK_SPOTS} normal and {QUICK_HARD} hard views and "
+                        "the tests, about a minute; every row says SMOKE; NOT THE VERDICT; its JSON name ends in "
+                        "_quick")
     args = parser.parse_args(argv)
     if args.seed_set < 0:
         parser.error("--seed-set must be 0 or more")
+    if args.quick and not args.synthetic:
+        parser.error("--quick goes with --synthetic only")
     start = time.perf_counter()
 
     def say(check: Check) -> None:
@@ -475,39 +561,64 @@ def main(argv: list[str] | None = None) -> int:
         for text in fit_width(["       " + extra for extra in check.lines]):
             print(text, flush=True)
 
-    name = "synthetic" if args.synthetic else "real"
-    if args.json is not None and args.json:
+    name = "synthetic" if args.synthetic else "pool" if args.pool else "real"
+    stamp_utc = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    target = None
+    if args.json is not None:
+        target = args.json or str(aio.DEFAULT_OUT_DIR / (f"validate_{name}" + (
+            f"_seed{args.seed_set}" if args.synthetic else "") + f"_{stamp_utc}" + ("_quick" if args.quick else "")
+            + ".json"))
+        if args.quick and not Path(target).stem.endswith("_quick"):
+            print("autocal.validate: a quick run's JSON name must end in _quick.json, so it is never taken for the "
+                  "verdict", file=sys.stderr)
+            return 2
         try:
-            aio.check_out(args.json)
-        except UnsafePathError as exc:
+            aio.check_new_file(target)  # refused now, before a ten-minute run, if it exists or is unsafe
+        except AutocalError as exc:
             print(f"autocal.validate: {exc}", file=sys.stderr)
             return 2
-    head = (f"every number is MOCK (rendered court views); seed set {args.seed_set}"
-            + (" (pre-registered)" if args.seed_set == 0 else " (fresh seeds)") if args.synthetic
-            else f"autocal's numbers are PREDICTED; the tape and the hand clicks are the {MEASURED} reference")
+    if args.synthetic:
+        head = (f"{QUICK_HEAD}: a smoke run; every number is MOCK (rendered court views); seed set {args.seed_set}"
+                if args.quick else f"every number is MOCK (rendered court views); seed set {args.seed_set}"
+                + (" (pre-registered)" if args.seed_set == 0 else " (fresh seeds)"))
+    elif args.pool:
+        head = "pooled REPORT rows over two full synthetic runs (MOCK); not a verdict"
+    else:
+        head = f"autocal's numbers are PREDICTED; the tape and the hand clicks are the {MEASURED} reference"
     for text in fit_width([f"autocal.validate --{name}: {head}; report only"]):
         print(text)
     print("id   status    [label] what: value   bar")
     if args.synthetic:
         sizes = seed_set(args.seed_set)
         if args.quick:
-            sizes = Sizes(6, 12, 0, sizes.seed, False)
-        checks = synthetic_checks(sizes, say=say)
+            sizes = Sizes(QUICK_SPOTS, QUICK_HARD, 0, sizes.seed, True)
+        checks = synthetic_checks(sizes, say=say, smoke=args.quick)
         code = exit_code(checks, real=False)
+    elif args.pool:
+        try:
+            checks = pool_checks(args.pool)
+        except AutocalError as exc:
+            print(f"autocal.validate: {exc}", file=sys.stderr)
+            return 2
+        for c in checks:
+            say(c)
+        code = 0
     else:
         try:
             checks, code = real_checks(args.real or None, say=say)
-        except UnsafePathError as exc:
+        except (UnsafePathError, BadInputError) as exc:
             print(f"autocal.validate: {exc}", file=sys.stderr)
             return 2
     seconds = time.perf_counter() - start
     print(f"{summary(checks)} in {seconds:.0f} s; exit {code}")
-    if args.json is not None:
-        target = args.json or str(aio.DEFAULT_OUT_DIR / (f"validate_{name}" + (
-            f"_seed{args.seed_set}" if args.synthetic else "") + ".json"))
+    if args.synthetic and not args.quick:
+        for text in fit_width([NOT_ALONE]):
+            print(text)
+    if target is not None:
         try:
-            print(f"table written to {aio.write_json(target, as_report(checks, name, seconds, code,
-                                                                         args.seed_set if args.synthetic else None))}")
+            rep = as_report(checks, name, seconds, code, args.seed_set if args.synthetic else None)
+            rep["quick"] = bool(args.quick)
+            print(f"table written to {aio.write_json(target, rep)}")
         except AutocalError as exc:
             print(f"autocal.validate: {exc}", file=sys.stderr)
             return 2

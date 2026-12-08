@@ -13,3 +13,8 @@ class InputError(AutocalError):
 
 class UnsafePathError(AutocalError):
     """A path autocal must never read or write (data/raw for writing, data/processed/trials for anything)."""
+
+
+class BadInputError(InputError):
+    """An input that cannot be used at all: a missing folder, a file given as a folder, YAML that will not parse.
+    The command line exits 2 on it (not 3, which means "read fine, but too little to compare")."""

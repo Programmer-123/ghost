@@ -3,10 +3,14 @@
     python -m autocal.place --clip CLIP [--fov DEG] [--hand right] [--spot A] --out FOLDER
     python -m autocal.place --image FRAME.png [--fov DEG] [--hand right] [--spot A] --out FOLDER
 
-It writes suggested.json and suggested.yaml into FOLDER and nothing else, anywhere. The numbers are PREDICTED
-(autocal's output for a real recording; MOCK when the frame is simulated). The yaml is a suggestion to compare
-with, or copy into, session.yaml and pilot_eye.yaml by hand: autocal never edits those files.
-Exit codes: 0 found, 3 not found (nothing suggested), 2 a bad input or path.
+It writes new files suggested.json and suggested.yaml into FOLDER and nothing else, anywhere; it never overwrites
+a file. The numbers are PREDICTED (autocal's output for a real recording; MOCK when the frame is simulated). The
+yaml is for comparing with your tape and your hand clicks. Never paste it into a session.yaml or pilot_eye.yaml
+that the trials or results.json use: the measuring code would then take PREDICTED numbers for tape and clicks.
+Each printed block carries a `source:` key saying so, so the label survives a paste. autocal never edits those
+files. The wall points' sd_px is not calibrated (about 3.6 times too small in simulation, MOCK; validate's A4
+REPORT row prints the wall points' z sd).
+Exit codes: 0 found, 3 not found (nothing suggested), 2 a bad input or path (including an output that exists).
 """
 
 from __future__ import annotations
@@ -23,6 +27,14 @@ from autocal import solve as sv
 from autocal.camera import NOMINAL_FOV_DEG, focal_from_fov
 from autocal.errors import AutocalError
 from autocal.labels import ASSUMED, MOCK, PREDICTED, fit_width, stamp
+
+WALL_SD_NOTE = ("sd_px is not calibrated: about 3.6 times too small in simulation (MOCK; validate's A4 REPORT row "
+                "prints the wall points' z sd)")
+
+
+def source(label: str) -> str:
+    """The key that travels inside each suggested block, so a pasted block still says what it is."""
+    return f"autocal {label} (not tape, not hand clicks)"
 
 
 def place(frames: list[np.ndarray], fov_deg: float | None, st: sv.Settings = sv.DEFAULT) -> sv.Solution:
@@ -48,25 +60,29 @@ def suggestion(sol: sv.Solution, hand: str = "right", spot: str = "A", label: st
     C, sd = sol.cam.C, sol.position_sd_m
     block = ct.to_phone_block(C, hand)
     sd_block = {"from_front_wall_m": float(sd[2]), "from_forehand_wall_m": float(sd[0]), "height_m": float(sd[1])}
-    phone = {"label": label, "report_only": True, **{k: round(v, 3) for k, v in block.items()},
-             "sd_m": {k: round(v, 3) for k, v in sd_block.items()}}
+    phone = {"label": label, "report_only": True, "source": source(label),
+             **{k: round(v, 3) for k, v in block.items()}, "sd_m": {k: round(v, 3) for k, v in sd_block.items()}}
     wall = {n: {"px": [round(v, 1) for v in d["px"]], "sd_px": [round(v, 2) for v in d["sd_px"]],
                 "in_frame": d["in_frame"]} for n, d in sol.wall_px.items()}
-    report = stamp({**base, "phone": phone, "wall_px": {spot: wall},
+    report = stamp({**base, "phone": phone, "wall_px": {spot: {"source": source(label), **wall}},
+                    "wall_px_sd_note": WALL_SD_NOTE,
                     "camera": {"focal_px": sol.cam.f, "k1": sol.cam.k1, "cx": sol.cam.cx, "cy": sol.cam.cy,
                                **sol.details},
                     "fit": {"rms_px": sol.rms_px, "lines_matched": list(sol.lines_matched),
                             "directions": list(sol.groups), "match_share": sol.match_share,
                             "score": sol.score, "runner_up_score": sol.runner_up_score,
                             "paint_offsets_m": sol.band_offsets_m}}, label)
-    lines = [f"# autocal suggestion ({label}, report_only: true). Compare with the tape before trusting it.",
+    lines = [f"# autocal suggestion ({label}, report_only: true). Compare with your tape and hand clicks.",
+             "# Never paste these blocks into a session.yaml or pilot_eye.yaml that the trials or results.json use.",
              f"# Lens position sd (m): from front wall {sd_block['from_front_wall_m']:.3f}, from forehand wall "
              f"{sd_block['from_forehand_wall_m']:.3f}, height {sd_block['height_m']:.3f}.",
-             "# session.yaml", "phone:",
+             "# to compare with session.yaml's phone block", "phone:",
+             f"  source: {source(label)}",
              f"  from_front_wall_m: {block['from_front_wall_m']:.2f}",
              f"  from_forehand_wall_m: {block['from_forehand_wall_m']:.2f}",
-             f"  height_m: {block['height_m']:.2f}", "", "# pilot_eye.yaml (pixels as the video plays)", "wall_px:",
-             f"  {spot}:"]
+             f"  height_m: {block['height_m']:.2f}", "",
+             "# to compare with pilot_eye.yaml's wall_px clicks (pixels as the video plays)", f"# {WALL_SD_NOTE}",
+             "wall_px:", f"  {spot}:", f"    source: {source(label)}"]
     for n, d in wall.items():
         note = "" if d["in_frame"] else "   # outside the frame: not clickable"
         lines.append(f"    {n}: [{d['px'][0]:.1f}, {d['px'][1]:.1f}]   # sd {d['sd_px'][0]:.1f}, {d['sd_px'][1]:.1f} px"

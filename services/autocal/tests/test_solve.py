@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import yaml
 
 from autocal import court as ct
 from autocal import place as pl
@@ -76,8 +77,12 @@ def test_suggestion_is_labelled_and_report_only(view):
     assert report["report_only"] is True and report["label"] == PREDICTED
     assert report["phone"]["label"] == PREDICTED and report["phone"]["report_only"] is True
     assert set(report["phone"]) >= {"from_front_wall_m", "from_forehand_wall_m", "height_m", "sd_m"}
-    assert set(report["wall_px"]["A"]) == set(ct.FOUR_WALL_POINTS)
+    assert set(report["wall_px"]["A"]) == set(ct.FOUR_WALL_POINTS) | {"source"}
     assert "phone:" in text and "wall_px:" in text and "PREDICTED" in text
+    pasted = yaml.safe_load(text)  # a pasted block keeps its label inside it, not only in a comment
+    tag = "autocal PREDICTED (not tape, not hand clicks)"
+    assert pasted["phone"]["source"] == pasted["wall_px"]["A"]["source"] == tag
+    assert "copy into" not in text and "Never paste" in text and "not calibrated" in text
     back = ct.from_phone_block(report["phone"], "right")
     assert np.allclose(back, sol.cam.C, atol=0.001)
     mock, _ = pl.suggestion(sol, "left", "B", MOCK)
@@ -90,3 +95,15 @@ def test_not_found_suggests_no_numbers():
     report, text = pl.suggestion(sol)
     assert report["found"] is False and "phone" not in report and "wall_px" not in report
     assert "not found" in text and "phone:" not in text
+
+
+def test_the_left_right_twin_a_mirrored_frame_gives_the_mirrored_lens(view):
+    """The court is left/right symmetric: a frame flipped left/right must give the lens at x -> 6.40 - x, not the
+    same answer (that would be the twin chosen wrongly)."""
+    cam, _shift, sol = view
+    img = rd.render(cam, rd.Look(players=(rd.Player(x=5.0, z=6.0),), paint_shift=(("tin", 0.01),)), seed=4)
+    flipped = pl.place([np.ascontiguousarray(img[:, ::-1])], 69.4)
+    assert sol.found and flipped.found, flipped.why
+    want = np.array([ct.W - cam.C[0], cam.C[1], cam.C[2]])
+    assert np.linalg.norm(flipped.cam.C - want) < 0.10
+    assert abs(flipped.cam.C[0] - sol.cam.C[0]) > 1.0  # the two answers are on opposite sides

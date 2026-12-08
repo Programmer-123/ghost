@@ -6,19 +6,23 @@ view, a session's session.yaml (acoustic/geometry.py load_geometry) and pilot_ey
 load_eye). Writes: reports and suggestions only to a path given with --out or --json (default
 data/processed/frontier/autocal/, which git ignores). A path under data/raw, data/processed/trials or
 docs/showcase is refused for writing, and anything under data/processed/trials is refused for reading too
-(it holds the blind trials' order), after resolving symlinks and ignoring case.
+(it holds the blind trials' order), after resolving symlinks and ignoring case. The guard runs on every file
+actually opened, not only on its folder, so a file that is a symlink into a refused place is refused before it
+is opened. A file is never overwritten: each output is created new (O_EXCL), and an output path that exists or
+is a symlink is refused.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from autocal.errors import InputError, UnsafePathError
+from autocal.errors import BadInputError, InputError, UnsafePathError
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_OUT_DIR = REPO / "data" / "processed" / "frontier" / "autocal"
@@ -70,27 +74,63 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def write_json(path: str | Path, report: dict[str, Any]) -> Path:
-    """Write a labelled, report-only JSON report and return where it went."""
+def check_new_file(path: str | Path) -> Path:
+    """The resolved path of a file autocal is about to create: refused when the path is a symlink, already
+    exists, or (after resolving its folder) lies where autocal never writes."""
+    given = Path(path).expanduser()
+    if given.is_symlink():
+        raise UnsafePathError(f"{given} is a symlink: autocal writes only new, plain files; choose a new path")
+    p = check_out(given)
+    if given.exists() or p.exists():
+        raise InputError(f"{p} exists: autocal never overwrites a file; choose a new path")
+    return p
+
+
+def _create(p: Path, text: str) -> None:
+    """Write text to a file that must not exist yet (O_EXCL: no overwrite, no following a symlink)."""
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _json_text(report: dict[str, Any]) -> str:
     if report.get("report_only") is not True or not report.get("label"):
         raise InputError("an autocal report must carry \"report_only\": true and a label before it is written")
-    p = check_out(path)
+    return json.dumps(_plain(report), indent=2, allow_nan=False) + "\n"
+
+
+def write_json(path: str | Path, report: dict[str, Any]) -> Path:
+    """Write a labelled, report-only JSON report to a new file and return where it went."""
+    text = _json_text(report)
+    p = check_new_file(path)
     if p.suffix.lower() != ".json":
         raise InputError(f"reports are JSON: give a path that ends in .json, not {p.name}")
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(report), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    try:
+        _create(p, text)
+    except FileExistsError as exc:
+        raise InputError(f"{p} exists: autocal never overwrites a file; choose a new path") from exc
     return p
 
 
 def write_suggestion(out_dir: str | Path, report: dict[str, Any], yaml_text: str) -> tuple[Path, Path]:
-    """suggested.json and suggested.yaml in out_dir (a folder autocal may write to)."""
+    """New files suggested.json and suggested.yaml in out_dir (a folder autocal may write to). Both paths are
+    checked before either is written, so a refusal writes nothing."""
     d = check_out(out_dir)
     if d.suffix:
         raise InputError(f"--out is a folder for suggested.json and suggested.yaml, not a file ({d.name})")
+    text = _json_text(report)
+    j, y = check_new_file(d / "suggested.json"), check_new_file(d / "suggested.yaml")
     d.mkdir(parents=True, exist_ok=True)
-    j = write_json(d / "suggested.json", report)
-    y = d / "suggested.yaml"
-    y.write_text(yaml_text, encoding="utf-8")
+    try:
+        _create(j, text)
+    except FileExistsError as exc:
+        raise InputError(f"{j} exists: autocal never overwrites a file; choose a new path") from exc
+    try:
+        _create(y, yaml_text)
+    except FileExistsError as exc:
+        j.unlink()  # the json this call just created; nothing else is ever removed
+        raise InputError(f"{y} exists: autocal never overwrites a file; choose a new path") from exc
     return j, y
 
 
@@ -101,6 +141,7 @@ def sidecar_fov(clip: str | Path) -> tuple[float | None, str]:
     side = sidecar_for(check_read(clip))
     if side is None:
         return None, "no GhostCapture sidecar beside the clip"
+    check_read(side)  # the sidecar file itself, symlinks resolved, before it is opened
     try:
         fov = (load_sidecar(side).get("video") or {}).get("field_of_view_deg")
     except (OSError, ValueError) as exc:
@@ -163,11 +204,22 @@ def read_session(folder: str | Path) -> dict[str, Any]:
     from acoustic.geometry import load_geometry
     from measure.pilot import load_eye
 
+    import yaml
+
     d = check_read(folder)
+    if not d.exists():
+        raise BadInputError(f"the session folder {d} does not exist")
     if not d.is_dir():
-        raise InputError(f"the session folder {d} does not exist")
+        raise BadInputError(f"{d} is a file, not a session folder")
     yml = d / "session.yaml"
+    check_read(yml)  # every file is guarded itself: a session.yaml that links into the trials is never opened
+    check_read(d / "pilot_eye.yaml")
+    check_read(d / "phone")
     if not yml.is_file():
         raise InputError(f"{d} has no session.yaml, so there is no tape-measured phone position to compare with")
-    geo = load_geometry(yml)
-    return {"geometry": geo, "raw": geo.raw, "eye": load_eye(d), "phone_dir": d / "phone"}
+    try:
+        geo = load_geometry(yml)
+        eye = load_eye(d)
+    except yaml.YAMLError as exc:
+        raise BadInputError(f"a YAML file in {d} will not parse: {str(exc).splitlines()[0]}") from exc
+    return {"geometry": geo, "raw": geo.raw, "eye": eye, "phone_dir": d / "phone"}

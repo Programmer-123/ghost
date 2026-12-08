@@ -553,16 +553,20 @@ def solve(feat: Features, focal_px: float, from_sidecar: bool, st: Settings = DE
         if d_m > st.same_pose_m or d_deg > st.same_pose_deg:
             runner, gap = fn, d_m
     pos_sd = np.sqrt(np.clip(np.diag(position_cov(top)), 0, None)) if top.J_ok else np.full(3, np.inf)
-    big_sd = float(np.sqrt(np.max(np.linalg.eigvalsh(position_cov(top))))) if top.J_ok else float("inf")
+    big_var = float(np.max(np.linalg.eigvalsh(position_cov(top)))) if top.J_ok else float("inf")
+    degenerate = top.J_ok and not (np.isfinite(big_var) and big_var >= 0.0)  # same refusals as sqrt(NaN) gave
+    big_sd = float(np.sqrt(big_var)) if not degenerate else float("nan")
     C = top.cam.C
     why = []
     if not top.J_ok:
         why.append("the fit did not settle")
+    if degenerate:
+        why.append("the fit is degenerate (its position covariance is not positive)")
     if len(top.lines) < st.min_lines:
         why.append(f"{len(top.lines)} court lines matched, {st.min_lines} needed")
     if len(top.groups) < st.min_groups:
         why.append(f"lines in {len(top.groups)} of the court's directions, {st.min_groups} needed")
-    if not big_sd <= st.max_position_sd_m:
+    if not degenerate and not big_sd <= st.max_position_sd_m:
         why.append(f"the lens position's sd is {big_sd:.2f} m, over {st.max_position_sd_m:.2f} m")
     painted = [n for n in top.lines if ct.LINES[ct.LINE_NAMES.index(n)].kind == ct.RIDGE]
     if len(painted) < st.min_painted:
