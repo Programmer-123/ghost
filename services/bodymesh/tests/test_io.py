@@ -96,3 +96,29 @@ def test_outputs_folder_stays_in_its_place(tmp_path):
     with pytest.raises(BodymeshError):
         io.outputs_folder("2026-12-05-data1", io.REPO_ROOT / "data" / "raw")
 
+
+
+def test_a_symlinked_own_folder_is_refused_for_every_write(root, tmp_path):
+    # added after the review: the own folder as a symlink into a session folder let a write land there
+    target = root / "data" / "processed" / "sessions" / "2026-12-05-data9"
+    target.mkdir()
+    own = root / "data" / "processed" / "frontier" / "bodymesh"
+    own.parent.mkdir(parents=True)
+    own.symlink_to(target)
+    with pytest.raises(BodymeshError, match="symlink"):
+        io.write_json_new(own / "a.json", {"report_only": True}, root)
+    with pytest.raises(BodymeshError, match="symlink"):
+        io.check_out_path(tmp_path / "elsewhere.json", root)
+    with pytest.raises(BodymeshError, match="symlink"):
+        io.outputs_folder("2026-12-05-data1", None, root)
+    assert list(target.iterdir()) == []
+
+
+def test_the_own_folder_must_match_in_letter_case(root):
+    # added after the review: on a case-sensitive disk Frontier/Bodymesh is another folder under data/processed
+    for rel in ("data/processed/Frontier/Bodymesh/d.json", "data/processed/frontier/BODYMESH/e.json"):
+        with pytest.raises(BodymeshError, match="letter case"):
+            io.write_json_new(root / rel, {"report_only": True}, root)
+    assert sorted(p.name for p in (root / "data" / "processed").iterdir()) == ["sessions", "trials"]
+    with pytest.raises(BodymeshError):
+        io.outputs_folder("2026-12-05-data1", root / "data" / "processed" / "Frontier" / "bodymesh" / "outputs", root)

@@ -9,11 +9,14 @@
     read_swing(path)              a swing file through fusion.io.load_swing_json, plus its 2D pixels
 
 Writes go only to data/processed/frontier/bodymesh/ (git-ignored) or a path the caller gives outside data/raw and
-data/processed. The guard resolves symlinks (the final file too), compares without regard to letter case (a Mac
-disk ignores it), and the file is created with O_CREAT | O_EXCL, so nothing is ever overwritten.
+data/processed. The guard resolves symlinks (the final file too). Its refusals (data/raw, data/processed, trials,
+results.json) ignore letter case, as a Mac disk does; its one allowance, the package's own folder, must match
+exactly as written, in case too, and that folder must not be (or sit under) a symlink. The file is created with
+O_CREAT | O_EXCL, so nothing is ever overwritten.
 Never opened: .env files, and anything under data/processed/trials (the blind trials' secret order). A session
 folder is opened only when its resolved path sits directly in the resolved sessions folder and its resolved name
-has the role "data"; every file is resolved and must sit inside that folder.
+has the role "data"; every file is resolved and must sit inside that folder. fusion's watch reader opens the
+session's sync file and the raw session folder itself, so validate checks those paths here first (watch_paths).
 """
 
 from __future__ import annotations
@@ -59,6 +62,22 @@ def _trial_path(full: Path) -> bool:
     return any(part.casefold() == "trials" for part in full.parts)
 
 
+def _own_folder_plain(root: Path) -> Path:
+    """The package's own folder, refused (BodymeshError) when it is, or sits under, a symlink: then it is not the
+    folder it names, and this package writes nothing anywhere until it is a plain folder again."""
+    own = own_folder(root)
+    if own.resolve() != own:
+        raise BodymeshError(f"{own} resolves to {own.resolve()}: the package's own folder must be a plain folder, "
+                            "not a symlink; this package writes nothing until it is")
+    return own
+
+
+def _in_own_folder(full: Path, root: Path) -> bool:
+    """Is `full` (already resolved) in the package's own folder, matched exactly as written (letter case too)?"""
+    own = _own_folder_plain(root)
+    return full == own or full.is_relative_to(own)
+
+
 def check_out_path(path: str | Path, root: Path = REPO_ROOT) -> Path:
     """The resolved file a write would create. Refused (BodymeshError): an existing path (a dangling symlink
     included), docs/showcase/results.json, anything under data/raw, anything under data/processed outside
@@ -66,6 +85,7 @@ def check_out_path(path: str | Path, root: Path = REPO_ROOT) -> Path:
     given = Path(path)
     full = given.resolve()
     root = Path(root)
+    _own_folder_plain(root)
     if os.path.lexists(given) or full.exists():
         raise BodymeshError(f"{given} already exists: this package never overwrites a file; give a new path")
     if _inside(full, root / "docs" / "showcase" / "results.json"):
@@ -74,9 +94,9 @@ def check_out_path(path: str | Path, root: Path = REPO_ROOT) -> Path:
         raise BodymeshError(f"{given} goes through a folder named trials, which this package never touches")
     if _inside(full, root / "data" / "raw"):
         raise BodymeshError(f"{given} is under data/raw, where this package never writes")
-    if _inside(full, root / "data" / "processed") and not _inside(full, own_folder(root)):
-        raise BodymeshError(f"{given} is under data/processed but outside data/processed/frontier/bodymesh, the only "
-                            "folder there this package writes to")
+    if _inside(full, root / "data" / "processed") and not _in_own_folder(full, root):
+        raise BodymeshError(f"{given} is under data/processed but outside data/processed/frontier/bodymesh (exactly, "
+                            "in letter case too), the only folder there this package writes to")
     return full
 
 
@@ -176,10 +196,10 @@ def outputs_folder(session: str, outputs_dir: str | Path | None = None, root: Pa
     """Where the runner writes this session's model outputs: inside data/processed/frontier/bodymesh/outputs
     unless another folder (outside data/raw and the rest of data/processed) is given."""
     _check_name(session)
-    base = Path(outputs_dir) if outputs_dir is not None else own_folder(root) / "outputs"
+    base = Path(outputs_dir) if outputs_dir is not None else _own_folder_plain(root) / "outputs"
     full = (base / session).resolve()
     if _trial_path(full) or _inside(full, root / "data" / "raw") or (
-            _inside(full, root / "data" / "processed") and not _inside(full, own_folder(root))):
+            _inside(full, root / "data" / "processed") and not _in_own_folder(full, root)):
         raise BodymeshError(f"{full} is not a place this package keeps model outputs: refused")
     return full
 
