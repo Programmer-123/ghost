@@ -52,12 +52,24 @@ def test_identical_players_pool_far_more_than_players_sharing_nothing(identical,
     # player spread is noisy, so the test asks only for the order and a wide gap
     x, g = _xg(identical)
     pop = pr.fit(x, g)
-    pers = [pr.personal(pop, x[g == u], own=False) for u in dict.fromkeys(g.tolist())]
+    pers = [pr.personal(pop, x[g == u], own=False, join=False) for u in dict.fromkeys(g.tolist())]
     assert np.mean([p.mean_pooled for p in pers]) > 0.6
     x, g = _xg(nothing)
     pop = pr.fit(x, g)
-    pers = [pr.personal(pop, x[g == u], own=False) for u in dict.fromkeys(g.tolist())]
+    pers = [pr.personal(pop, x[g == u], own=False, join=False) for u in dict.fromkeys(g.tolist())]
     assert np.mean([p.mean_pooled for p in pers]) < 0.05
+
+
+def test_an_unusual_new_player_joins_the_between_player_fit_and_is_pooled_less(identical):
+    x, g = _xg(identical)
+    pop = pr.fit(x, g)
+    first = list(dict.fromkeys(g.tolist()))[0]
+    gap = 6.0 * np.sqrt(float(np.max(np.diag(pop.W)))) * pop.U[:, 0]
+    new = x[g == first] + gap  # a new player whose mean sits far out along the first direction
+    alone = pr.personal(pop, new, own=False, heavy=False, join=False)
+    joined = pr.personal(pop, new, own=False, heavy=False, join=True)
+    err = lambda p: abs(float(p.mean[0] - pop.coords(new).mean(axis=0)[0]))  # noqa: E731
+    assert err(joined) < err(alone)
 
 
 def test_a_player_with_no_swings_gets_the_population_and_rank_zero_personal_is_possible(identical):
@@ -201,3 +213,17 @@ def test_one_half_end_to_end_on_a_small_mock_population(planted):
     assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "Vd", "Vs", "Vc"]
     assert all(r.verdict in ("PASS", "FAIL") for r in rows[:4]) and all(r.verdict == "REPORT" for r in rows[4:])
     assert all(r.to_dict()["report_only"] for r in rows)
+    assert np.nanmax(res["bone_err_m"]) < 1e-6
+
+
+def test_a_v2_ghost_is_written_on_the_players_own_bones(planted):
+    from ghostgen import body
+
+    sw = v2synth.players("structured", 22, planted, v2synth.Settings(players=1, swings=6))
+    own = [s.item for s in sw[1:]]
+    w = np.mean([it.w for it in own], axis=0) + 0.05 * np.random.default_rng(3).normal(size=own[0].w.shape)
+    P, err = v2.ghost_frames(planted.basis, w, own)
+    bones = body.player_bones([body.to_joints(it.points, it.torso_m) for it in own], "R")
+    raw = v2.rig_for(planted.basis, own).raw(w)
+    assert P.shape == raw.shape and np.isfinite(P[:, list(body.MODEL_JOINTS)]).all()
+    assert err < 1e-6 and body.bone_error_m(raw, bones) > 1e-3

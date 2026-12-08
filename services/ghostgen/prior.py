@@ -29,6 +29,12 @@ does not model those 768 numbers directly. Inside each training fold it learns:
 
        W_i = (nu W + S_i) / (nu + n_i - 1)     (S_i: the scatter of their swings about their own mean)
 
+   A held-out player's own mean joins the training players' in the empirical Bayes fit of b and T (and in the
+   moment estimate of the between-player spread outside the basis, point 4), as one more player: a player who
+   is unusual along a direction where the training players happen not to differ then widens T there instead of
+   being pulled fully onto the population (found on TUNE: without it, one solo-clip player's pooled mean was
+   clearly worse than their raw mean).
+
    nu, the strength of the pooling of directions, is chosen by empirical Bayes: the marginal likelihood of every
    training player's scatter (closed form, below), each scored against the W of the OTHER players. nu runs up
    to infinity, which is no personal departure at all (rank 0 personal structure). T can shrink to nothing,
@@ -103,6 +109,9 @@ class Population:
     players: int
     lw_shrink: float = 0.0
     nu_table: list[tuple[float, float]] = field(default_factory=list)  # (nu, total log marginal likelihood)
+    stats: list[tuple[str, int, np.ndarray, np.ndarray]] = field(default_factory=list)  # training players' means
+    r_means: np.ndarray | None = None  # (P, d) training players' mean leftover outside the basis
+    r_ns: np.ndarray | None = None  # (P,) their swing counts
 
     @property
     def L(self) -> int:
@@ -330,7 +339,9 @@ def fit(x: np.ndarray, groups: np.ndarray, clips: np.ndarray | None = None, cap:
     W = 0.5 * (W + W.T) + FLOOR * float(np.trace(W)) / L * np.eye(L)
     b, T = fit_between(stats, W)
     nu, table = fit_nu(stats, shrink)
-    return Population(m, U, b, T, W, nu, resid, resid_between, pick, len(x), len(stats), shrink, table)
+    r_means, r_ns = resid_means(r, groups)
+    return Population(m, U, b, T, W, nu, resid, resid_between, pick, len(x), len(stats), shrink, table, stats,
+                      r_means, r_ns)
 
 
 def residual_spread(r: np.ndarray, groups: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -348,10 +359,21 @@ def residual_spread(r: np.ndarray, groups: np.ndarray) -> tuple[np.ndarray, np.n
         means.append(mu)
         ns.append(len(rg))
     within = ss / max(df, 1)
-    means_a, ns_a = np.stack(means), np.array(ns, dtype=float)
-    grand = (ns_a[:, None] * means_a).sum(axis=0) / ns_a.sum()
-    between = np.mean((means_a - grand) ** 2, axis=0) - within * np.mean(1.0 / ns_a)
-    return within, np.maximum(between, 0.0)
+    return within, between_of(np.stack(means), np.array(ns, dtype=float), within)
+
+
+def between_of(means: np.ndarray, ns: np.ndarray, within: np.ndarray) -> np.ndarray:
+    """The between-player variance of each weight by moments: the spread of the players' means (P, d) less
+    within / n, at least 0."""
+    grand = (ns[:, None] * means).sum(axis=0) / ns.sum()
+    return np.maximum(np.mean((means - grand) ** 2, axis=0) - within * np.mean(1.0 / ns), 0.0)
+
+
+def resid_means(r: np.ndarray, groups: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(players' mean leftover outside the basis (P, d), their swing counts (P,))."""
+    groups = np.asarray(groups)
+    keys = list(dict.fromkeys(groups.tolist()))
+    return np.stack([r[groups == g].mean(axis=0) for g in keys]), np.array([np.sum(groups == g) for g in keys], float)
 
 
 def spike(e: np.ndarray, gamma: float) -> np.ndarray:
@@ -407,10 +429,11 @@ def own_directions(pop: Population, r: np.ndarray, max_q: int = MAX_OWN, folds: 
     return Vd, lam[keep], held.tolist()
 
 
-def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool = True) -> Personal:
+def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool = True, join: bool = True) -> Personal:
     """A player's posterior from their own swings (weights, (n, d); n may be 0). own: also look for their own
     directions outside the population basis. heavy: the heavy-tailed scale on T (False: T as fitted, for the
-    VS4 diagnostic)."""
+    VS4 diagnostic). join: the player's own mean joins the training players' in the empirical Bayes fit of b
+    and T (fit_between), as one more player; False for a player who is already among the training players."""
     w_own = np.asarray(w_own, dtype=float).reshape(-1, len(pop.m))
     c_own = pop.coords(w_own)
     n = len(c_own)
@@ -419,13 +442,19 @@ def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool =
         return Personal(pop.b.copy(), pop.T.copy(), pop.W.copy(), 0, 1.0, 1.0, np.zeros(len(pop.m)),
                         pop.resid_between.copy(), np.zeros((len(pop.m), 0)), np.zeros(0))
     r_own = (w_own - pop.m) - c_own @ pop.U.T
-    kr = pop.resid_between / np.maximum(pop.resid_between + pop.resid / n, 1e-300)
+    between = pop.resid_between
+    if join and pop.r_means is not None:
+        between = between_of(np.vstack([pop.r_means, r_own.mean(axis=0)]), np.append(pop.r_ns, n), pop.resid)
+    kr = between / np.maximum(between + pop.resid / n, 1e-300)
     offset = kr * r_own.mean(axis=0)
     offset_var = kr * pop.resid / n
     cbar = c_own.mean(axis=0)
     dev = c_own - cbar
     S = dev.T @ dev
     k = n - 1
+    b_pop, T_pop = pop.b, pop.T
+    if join and pop.stats:
+        b_pop, T_pop = fit_between(pop.stats + [("", n, cbar, S)], pop.W)
     if np.isfinite(pop.nu) and k > 0:
         Wi = (pop.nu * pop.W + S) / (pop.nu + k)
         dir_pooled = float(pop.nu / (pop.nu + k))
@@ -435,14 +464,14 @@ def personal(pop: Population, w_own: np.ndarray, own: bool = True, heavy: bool =
     # a heavy-tailed (scale-mixture) prior on how far a player's mean sits from the population's: a player whose
     # own mean lies further out than T expects gets T scaled up by the moment estimate s = d2 / L (never below 1),
     # so an unusual player is pooled less
-    A = pop.T + Wi / n
-    gap = cbar - pop.b
+    A = T_pop + Wi / n
+    gap = cbar - b_pop
     d2 = float(gap @ np.linalg.solve(A, gap))
     scale = max(1.0, d2 / L) if heavy else 1.0
-    T = scale * pop.T
+    T = scale * T_pop
     A = T + Wi / n
     K = np.linalg.solve(A, T).T
-    mean = pop.b + K @ gap
+    mean = b_pop + K @ gap
     V = T - K @ T
     V = 0.5 * (V + V.T)
     Vd, lam, table = own_directions(pop, r_own - r_own.mean(axis=0)) if own else (np.zeros((len(pop.m), 0)),

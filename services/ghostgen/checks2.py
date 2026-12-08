@@ -41,6 +41,11 @@ def _p(a: np.ndarray, b: np.ndarray) -> float:
     return evaluate.paired_less(a, b)[0]
 
 
+def _bone_mm(res: dict[str, Any]) -> float:
+    b = res.get("bone_err_m")
+    return float("nan") if b is None or not np.isfinite(b).any() else 1000.0 * float(np.nanmax(b))
+
+
 def settings_row() -> Check:
     """S2: v2's settings, chosen by hand (ASSUMED), so the doc can quote them."""
     return Check("S2", "v2 settings (chosen by hand, fixed in the code)",
@@ -155,8 +160,10 @@ def half_rows(prefix: str, res: dict[str, Any], label: str, verdict: bool, what_
                      f"{100 * float(np.mean(q >= pr.MAX_OWN)):.0f}% of held-out swings; share of the mean pooled "
                      f"{_mean(res['mean_pooled']):.2f}, of the directions {_mean(res['dir_pooled']):.2f}; posterior "
                      f"settled {100 * _mean(res['converged']):.1f}%, features measurable "
-                     f"{100 * _mean(res['measured']):.1f}%", "none", REPORT, label,
+                     f"{100 * _mean(res['measured']):.1f}%; blended ghosts written on the player's own bones: "
+                     f"largest bone error {_bone_mm(res):.2g} mm", "none", REPORT, label,
                      nums | {"own_q_mean": _mean(q), "own_q_cap_share": float(np.mean(q >= pr.MAX_OWN)),
+                             "bone_err_mm": _bone_mm(res),
                              "mean_pooled": _mean(res["mean_pooled"]), "dir_pooled": _mean(res["dir_pooled"]),
                              "converged": _mean(res["converged"]), "levels": res["levels"]}))
     same = max(float(np.nanmax(np.abs(res["knn"] - res["v1_knn"]))), float(np.nanmax(np.abs(res["mean"] -
@@ -228,14 +235,16 @@ def synthetic(seed_set: int = 0, settings: v2synth.Settings = v2synth.Settings()
         x = np.stack([s.item.w for s in swx])
         g = np.array([s.unit for s in swx])
         pop = pr.fit(x, g, seed=int(seed_set))
-        pers = [pr.personal(pop, x[g == u]) for u in dict.fromkeys(g.tolist())]
-        light = [pr.personal(pop, x[g == u], own=False, heavy=False) for u in dict.fromkeys(g.tolist())]
+        pers = [pr.personal(pop, x[g == u], join=False) for u in dict.fromkeys(g.tolist())]
+        light = [pr.personal(pop, x[g == u], own=False, heavy=False, join=False) for u in dict.fromkeys(g.tolist())]
         best = max(pop.nu_table, key=lambda r: r[1]) if pop.nu_table else (float("inf"), 0.0)
         at_inf = pop.nu_table[-1][1] if pop.nu_table else 0.0
         pooled[sc] = {"mean": float(np.mean([p.mean_pooled for p in pers])),
                       "mean_light": float(np.mean([p.mean_pooled for p in light])),
                       "scaled_share": float(np.mean([p.scale > 1.0 for p in pers])),
                       "loglik_best_minus_inf": float(best[1] - at_inf),
+                      "between_dirs": int(np.sum(np.diag(pop.T) > 1e-6 * np.mean(np.diag(pop.W)))),
+                      "swings_per_player": int(np.median([p.n for p in pers])),
                       "dirs": float(np.mean([p.dir_pooled for p in pers])), "nu": pop.nu, "rank": pop.L,
                       "nu_table": pop.nu_table}
     a, b = pooled["nothing"], pooled["identical"]
@@ -259,11 +268,15 @@ def synthetic(seed_set: int = 0, settings: v2synth.Settings = v2synth.Settings()
                      PASS if ok4 else FAIL, MOCK, pooled, bool(ok4 and marg),
                      "" if ok4 else f"FAIL on: {', '.join(fails)}; causes in VS4d."))
     out.append(Check("VS4d", "behind VS4: the mean's pooled share with the heavy-tailed scale switched off, the share "
-                     "of players whose scale is above 1, and the marginal likelihood of nu at its best point minus at "
-                     "infinity (no personal departure)",
+                     "of players whose scale is above 1, the marginal likelihood of nu at its best point minus at "
+                     "infinity (no personal departure), the basis directions where empirical Bayes put the "
+                     "between-player spread above zero, and swings per player (the directions' pooled share is "
+                     "nu / (nu + swings - 1))",
                      f"nothing shared: {a['mean_light']:.3f}, {100 * a['scaled_share']:.0f}%, "
-                     f"{a['loglik_best_minus_inf']:+.1f}; identical: {b['mean_light']:.3f}, "
-                     f"{100 * b['scaled_share']:.0f}%, {b['loglik_best_minus_inf']:+.1f}", "none", REPORT, MOCK,
+                     f"{a['loglik_best_minus_inf']:+.1f}, {a['between_dirs']} of {a['rank']}, "
+                     f"{a['swings_per_player']}; identical: {b['mean_light']:.3f}, "
+                     f"{100 * b['scaled_share']:.0f}%, {b['loglik_best_minus_inf']:+.1f}, {b['between_dirs']} of "
+                     f"{b['rank']}, {b['swings_per_player']}", "none", REPORT, MOCK,
                      {"nothing": a, "identical": b}))
     return out
 

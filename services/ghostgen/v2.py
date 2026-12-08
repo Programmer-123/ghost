@@ -128,7 +128,7 @@ def feature_noise(pop: pr.Population, train: list[Swing], basis: Basis, seed: in
     for i in np.random.default_rng(seed + 7).permutation(len(train))[:NOISE_SWINGS]:
         s = train[i]
         others = [j for j in by_unit[s.unit] if j != i]
-        per = pr.personal(pop, x[others])
+        per = pr.personal(pop, x[others], join=False)
         drawn = project(pop, per, s.item.w)
         left.append((s.item.w - drawn) ** 2)
         try:
@@ -146,6 +146,17 @@ def feature_noise(pop: pr.Population, train: list[Swing], basis: Basis, seed: in
 def rig_for(basis: Basis, own: list[evaluate.Item], hand: str = "R", height_m: float | None = None) -> ft.Rig:
     """v1's rig: the model's own curve at the median torso of the player's training swings."""
     return ft.canonical(basis, float(np.median([it.torso_m for it in own])), hand, height_m)
+
+
+def ghost_frames(basis: Basis, w: np.ndarray, own: list[evaluate.Item], hand: str = "R",
+                 height_m: float | None = None) -> tuple[np.ndarray, float]:
+    """(frames, bone error in metres): a v2 ghost written as frames. The model's own curve at the player's median
+    torso, then every bone set to the player's own length (the median over their other swings, v1's
+    body.player_bones and body.project_bones), so the ghost's body never stretches."""
+    bones = body.player_bones([body.to_joints(it.points, it.torso_m) for it in own], hand)
+    rig = rig_for(basis, own, hand, height_m)
+    P = ft.Rig(basis, rig.tau, rig.torso_m, hand, height_m, bones=bones).frames(w)
+    return P, body.bone_error_m(P, bones)
 
 
 def rebuild(level: Level, own_w: np.ndarray, feats: np.ndarray, rig: ft.Rig, names: tuple[str, ...] = NAMES,
@@ -277,7 +288,8 @@ def choose_alpha(train: list[Swing], basis: Basis, seed: int = 0, hand: str = "R
 
 KEYS = ("v2", "blend", "hand", "knn", "mean", "prior", "edit", "base", "v2_at", "blend_at", "knn_at", "mean_at",
         "prior_at",
-        "cov_in", "cov_all", "converged", "edit_converged", "measured", "mean_pooled", "dir_pooled", "own_q")
+        "cov_in", "cov_all", "converged", "edit_converged", "measured", "mean_pooled", "dir_pooled", "own_q",
+        "bone_err_m")
 
 
 def score_unit(level: Level, items: list[evaluate.Item], feats_full: np.ndarray, basis: Basis, hand: str = "R",
@@ -313,6 +325,7 @@ def score_unit(level: Level, items: list[evaluate.Item], feats_full: np.ndarray,
         out["edit"][i], _ = evaluate.error(body.rebuild(basis, we, it.tau, phi), it, scale_cm)
         out["base"][i], _ = evaluate.error(body.rebuild(basis, items[b].w, it.tau, phi), it, scale_cm)
         out["edit_converged"][i] = float(pe.converged)
+        out["bone_err_m"][i] = ghost_frames(basis, wb, own, hand, height_m)[1]
     return out
 
 
