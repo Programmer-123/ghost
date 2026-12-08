@@ -214,7 +214,7 @@ Written before any court session exists. Nothing below has been run, and the liv
 - **Metric.** Discovery's stage-2 one-sided within-block shuffle p value, per stage-1 survivor.
 - **Pass bar.** Discovery's: an instrument is admitted when Holm at alpha 0.05 across all stage-1 survivors
   rejects for it, with at least discovery's minimum of usable hits a day (see `DISCOVERY.md`, section 4).
-- **Falsified by.** No Claude-proposed instrument admitted on Sunday. That is the likely result, and it will be
+- **Falsified by.** No instrument Claude proposed is admitted on Sunday. That is the likely result, and it will be
   reported as it is: even an instrument that measures exactly the planted fault is admitted in only 46.0%
   (set 0) and 45.0% (set 1) of studies when the planted effect is halved (P1), and Claude's proposals need not
   measure anything real.
