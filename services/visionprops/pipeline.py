@@ -13,6 +13,7 @@ on a real discovery day with the live client; it is opt-in (--live) and the buil
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from coach.analysis import code_hash
-from discovery.errors import NotLoggedError, ToolInputError
+from discovery.errors import DiscoveryError, NotLoggedError, ToolInputError
 from discovery.gate import Gate, GateParams, close_without_survivors, confirm
 from discovery.instrument import Instrument
 from discovery.registry import Registry, Ticket, verify_file
@@ -29,6 +30,7 @@ from discovery.sandbox import Limits, SandboxRunner, ScriptedRunner
 from discovery.tools import DiscoveryTools
 from visionprops import rationale, world
 from visionprops.client import ask
+from visionprops.errors import InputError, LiveError, LiveHold, ParseError
 from visionprops.frames import render_strip
 from visionprops.prompt import MAX_PROPOSALS, Parsed, parse_reply
 from visionprops.stub import StubClient
@@ -186,23 +188,70 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS,
-             sessions_dir: Path | None = None) -> dict[str, Any]:
-    """Stage 1 on a real discovery day with Claude proposing from strips. Never run by the builder.
+LIVE_HOLD = ("--live is refused: it is on hold since the review of 8 Dec 2026. discovery's sandbox can read files "
+             "outside the Python install (a probe read a file's contents through it), so code Claude writes must not "
+             "run in it. --live stays refused until that sandbox has an operating-system boundary. Nothing was "
+             "opened and no client was built.")
 
-    Every entry under the session folder is first checked by io.check_session_tree (nothing may lead into the
-    blind trials). The day is loaded with discovery.io.load_session (which refuses blind-trial tables and held-out
-    days), the registry is discovery.run.open_registry's (a new one fixes the gate's settings; an existing one
-    continues its stream), every instrument runs in discovery's SandboxRunner. Stage 2 is discovery.confirm's job."""
+
+def live_hold() -> None:
+    """The hold in front of the live path: always refuses (LiveHold, exit 2). Tests reach the path behind it with
+    run_live's _hold_off, the stub and a made-up day only."""
+    raise LiveHold(LIVE_HOLD)
+
+
+def load_day(session: str, sessions_dir: Path | None = None) -> tuple[Any, Any]:
+    """discovery's day for a real session, after io.check_session_tree. A hit table or session.yaml that cannot be
+    read (a corrupt parquet, bad YAML, a file that is not a mapping) is an InputError, so the command exits 2."""
     from discovery import io as dio
-    from discovery.run import open_registry
-    from visionprops.io import check_session_tree, check_write_target
+    from visionprops.io import check_session_tree
 
     check_session_tree(session, sessions_dir)
-    day, outcomes = dio.load_session(session, "discovery", sessions_dir)
+    try:
+        import yaml
+        bad: tuple[type[BaseException], ...] = (yaml.YAMLError,)
+    except ImportError:          # pragma: no cover - PyYAML ships with the repo's requirements
+        bad = ()
+    try:
+        return dio.load_session(session, "discovery", sessions_dir)
+    except DiscoveryError:
+        raise
+    except (ValueError, OSError, KeyError, TypeError, *bad) as exc:
+        raise InputError(f"the session {session} could not be loaded: {type(exc).__name__}: {exc}") from None
+
+
+def registry_target(out: Path) -> Path:
+    """The registry file under --out, checked: a new one where check_write_target allows a new file, an existing
+    one only inside this package's own folder (check_append_target). Its head file is checked the same way."""
+    from discovery.registry import head_path
+    from visionprops.io import check_append_target, check_write_target
+
     path = Path(out) / "registry.jsonl"
-    if not path.exists():
-        check_write_target(path)
+    for p in (path, head_path(path)):
+        if os.path.lexists(p):
+            check_append_target(p)
+        else:
+            check_write_target(p)
+    return path
+
+
+def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS, sessions_dir: Path | None = None,
+             _hold_off: bool = False) -> dict[str, Any]:
+    """Stage 1 on a real discovery day with Claude proposing from strips. ON HOLD: refused (live_hold) unless a
+    test passes _hold_off with the stub and a made-up day. Never run by the builder.
+
+    The session is loaded by load_day (every entry under the session folder checked first; discovery.io.load_session
+    refuses blind-trial tables and held-out days). The registry is discovery.run.open_registry's, at a path
+    registry_target allows (a new one fixes the gate's settings; an existing one continues its stream). Every
+    instrument runs in discovery's SandboxRunner. A reply that fails (ReplyError: refusal, no text, cut off at the
+    token limit, not JSON) is recorded and the next strip is asked; an API error (LiveError) is recorded and the
+    run stops there. Either way what was logged and tested is returned. Stage 2 is discovery.confirm's job."""
+    if not _hold_off:
+        live_hold()
+    from discovery.run import open_registry
+
+    day, outcomes = load_day(session, sessions_dir)
+    path = registry_target(out)
     registry = open_registry(path, day.session, rounds * MAX_PROPOSALS, day.label)
     runner = SandboxRunner()
     gate = Gate(registry, day, outcomes, runner, drift_check=True, describe=True)
@@ -214,7 +263,8 @@ def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS,
     seed = int(hashlib.sha256(day.session.encode("utf-8")).hexdigest()[:12], 16)
     rows: list[dict[str, Any]] = []
     dropped: list[str] = []
-    drawn = 0
+    errors: list[str] = []
+    drawn = answered = 0
     for hit in np.random.default_rng(seed).permutation(day.n):
         if drawn >= rounds:
             break
@@ -223,16 +273,25 @@ def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS,
         except ValueError:
             continue
         drawn += 1
-        parsed = parse_reply(ask(client, strip))
-        dropped += [f"item {k}: {why}" for k, why in parsed.dropped]
+        try:
+            parsed = parse_reply(ask(client, strip))
+        except ParseError as exc:
+            errors.append(f"strip {drawn}: {exc}")
+            continue
+        except LiveError as exc:
+            errors.append(f"strip {drawn}: {exc} (the run stopped here)")
+            break
+        answered += 1
+        dropped += [f"strip {drawn}, item {k}: {why}" for k, why in parsed.dropped]
         rows += submit(parsed, tools)
     check_rationales(rows, registry)
     return {"session": day.session, "label": day.label, "report_only": True, "rows": rows, "dropped": dropped,
-            "strips": drawn, "swings": day.n, "registry": str(registry.path), "last_hash": registry.verify(),
+            "errors": errors, "strips": drawn, "answered": answered, "rounds": rounds, "swings": day.n,
+            "registry": str(registry.path), "last_hash": registry.verify(),
             "tested": sum(1 for r in rows if r["status"] in ("screened_in", "screened_out")),
             "decided_by": "Claude only proposed. discovery's gate, fixed in the registry's first record, decided; "
                           "screened_in is a screen, and only python -m discovery.confirm can admit an instrument."}
 
 
-__all__ = ["ROUNDS", "StudyResult", "allowed_numbers", "check_rationales", "evaluate_first_refused",
-           "logged_before_evaluated", "run_live", "run_study", "submit"]
+__all__ = ["LIVE_HOLD", "ROUNDS", "StudyResult", "allowed_numbers", "check_rationales", "evaluate_first_refused",
+           "live_hold", "load_day", "logged_before_evaluated", "registry_target", "run_live", "run_study", "submit"]

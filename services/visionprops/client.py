@@ -16,7 +16,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from visionprops.errors import LiveError
+from visionprops.errors import LiveError, ReplyError
 from visionprops.frames import Strip
 from visionprops.prompt import SCHEMA, prompt_text
 
@@ -38,16 +38,31 @@ def image_blocks(strip: Strip) -> list[dict[str, Any]]:
 
 def ask(client: Any, strip: Strip) -> str:
     """One request: the strip and the prompt in, Claude's text out (JSON in the prompt's schema)."""
+    import anthropic
+
     content = image_blocks(strip) + [{"type": "text", "text": prompt_text()}]
-    response = client.messages.create(
-        model=model_name(), max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": content}],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}})
-    if getattr(response, "stop_reason", None) == "refusal":
-        raise LiveError("Claude declined to propose for this strip. Nothing was logged.")
+    try:
+        response = client.messages.create(
+            model=model_name(), max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": content}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}})
+    except anthropic.AuthenticationError as exc:                 # mapped as discovery/live.py maps them
+        raise LiveError("The API key was rejected. Check ANTHROPIC_API_KEY in .env.local.") from exc
+    except anthropic.RateLimitError as exc:
+        raise LiveError("The API is rate limiting us. Wait a minute and run the command again.") from exc
+    except anthropic.APIConnectionError as exc:
+        raise LiveError("Could not reach the Claude API. Check the internet connection.") from exc
+    except anthropic.APIStatusError as exc:
+        raise LiveError(f"The Claude API returned an error ({exc.status_code}).") from exc
+    stop = getattr(response, "stop_reason", None)
+    if stop == "refusal":
+        raise ReplyError("Claude declined to propose for this strip. Nothing was logged.")
+    if stop == "max_tokens":
+        raise ReplyError("Claude's reply was cut off at the token limit (stop_reason max_tokens): a failed "
+                         "proposal. Nothing was logged.")
     text = "".join(getattr(b, "text", "") for b in getattr(response, "content", [])
                    if getattr(b, "type", "") == "text")
     if not text.strip():
-        raise LiveError("Claude's reply had no text. Nothing was logged.")
+        raise ReplyError("Claude's reply had no text. Nothing was logged.")
     return text
 
 

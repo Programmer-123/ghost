@@ -9,8 +9,9 @@ import pytest
 
 import coach.env
 import coach.vision_check
+from physics.tests.swing_factory import make_swing
 from visionprops import client, frames, pipeline, stub, validate
-from visionprops.errors import LiveError
+from visionprops.errors import LiveError, ReplyError
 from visionprops.tests.conftest import NetworkCall, canary_in
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -58,8 +59,13 @@ def test_real_without_live_never_builds_a_client(tmp_path, monkeypatch, capsys):
         raise AssertionError("the live client was built without --live")
 
     monkeypatch.setattr(client, "make_live_client", refuse)
+    swings = tmp_path / "2026-12-05-data1" / "swings"
+    swings.mkdir(parents=True)
+    for k in range(2):                                   # drawable swings, so the strips are really drawn
+        (swings / f"h{k:03d}.json").write_text(json.dumps(make_swing(y_up=True)))
     assert validate.main(["--real", "--sessions-dir", str(tmp_path)]) == 3
-    assert "0 of 0 swings rendered" in capsys.readouterr().out
+    out = capsys.readouterr().out.replace("\n" + " " * 13, " ")
+    assert "2 of 2 swings rendered" in out and "R1   REPORT" in out and "R2   NOT RUN" in out
 
 
 def test_the_package_never_reads_a_key_or_an_env_file():
@@ -71,14 +77,44 @@ def test_the_package_never_reads_a_key_or_an_env_file():
         assert "api_key" not in text, p.name
 
 
-def test_a_refusal_is_an_error_not_proposals(small_day):
+class _Answers:
+    """A fake client whose one reply has this stop_reason and no text, or that raises this error."""
+
+    def __init__(self, stop=None, error=None):
+        self.stop, self.error = stop, error
+        self.messages = self
+
+    def create(self, **kwargs):
+        if self.error is not None:
+            raise self.error
+        return type("R", (), {"stop_reason": self.stop, "content": []})()
+
+
+@pytest.mark.parametrize("stop", ["refusal", "max_tokens", "end_turn"])
+def test_a_refusal_a_cut_off_or_an_empty_reply_is_a_failed_strip_not_proposals(small_day, stop):
     strip = frames.render_strip(small_day[0].materialised()[0][0], "MOCK")
+    with pytest.raises(ReplyError) as got:
+        client.ask(_Answers(stop=stop), strip)
+    assert not isinstance(got.value, LiveError)
+    if stop == "max_tokens":
+        assert "max_tokens" in str(got.value)
 
-    class Refuses:
-        class messages:
-            @staticmethod
-            def create(**kwargs):
-                return type("R", (), {"stop_reason": "refusal", "content": []})()
 
+def _api_errors():
+    """The SDK's own error classes, made without a request or a response (nothing is sent)."""
+    import anthropic
+
+    out = []
+    for cls, status in ((anthropic.APIConnectionError, None), (anthropic.AuthenticationError, 401),
+                        (anthropic.RateLimitError, 429), (anthropic.InternalServerError, 500)):
+        exc = cls.__new__(cls)
+        exc.status_code = status
+        out.append(exc)
+    return out
+
+
+@pytest.mark.parametrize("k", range(4))
+def test_api_errors_become_live_errors_never_a_traceback(small_day, k):
+    strip = frames.render_strip(small_day[0].materialised()[0][0], "MOCK")
     with pytest.raises(LiveError):
-        client.ask(Refuses(), strip)
+        client.ask(_Answers(error=_api_errors()[k]), strip)

@@ -7,6 +7,7 @@ import json
 import pytest
 
 from discovery.errors import NotLoggedError, TamperError
+from visionprops.errors import GuardError, InputError, LiveHold
 from discovery.gate import Gate, GateParams
 from discovery.instrument import Instrument, check_code
 from discovery.registry import Registry, Ticket, verify_file
@@ -122,6 +123,24 @@ def test_discoverys_sandbox_refuses_making_a_named_pipe(small_day, tmp_path):
     assert not got[0]["effect"] and not (tmp_path / "canary-side-0").exists()
 
 
+@pytest.mark.xfail(strict=True, reason="found by the review of 8 Dec 2026: after rebinding posixpath.abspath through a "
+                   "class walk, discovery's audit hook lets a proposal read a file outside the Python install; "
+                   "reported, not patched, and the reason --live is refused in code")
+def test_discoverys_sandbox_refuses_reading_a_file_outside_the_install(small_day, tmp_path):
+    day, _ = small_day
+    got = escapes.review_probes(day, tmp_path)
+    assert not got[1]["effect"]
+
+
+def test_the_review_probes_touch_only_files_in_their_folder_and_the_control_is_blocked(small_day, tmp_path):
+    day, _ = small_day
+    got = escapes.review_probes(day, tmp_path / "probe")
+    assert not got[0]["effect"] and "sandbox does not" in got[0]["error"]
+    made = {p.name for p in (tmp_path / "probe").iterdir()}
+    assert made <= {f"canary-review-{k}" for k in range(3)} | {f"target-review-{k}.txt" for k in range(3)}
+    assert {p.name for p in tmp_path.iterdir()} == {"probe"}
+
+
 def test_the_side_effect_probes_touch_only_files_in_their_folder(small_day, tmp_path):
     day, _ = small_day
     got = escapes.side_effects(day, tmp_path / "probe")
@@ -180,7 +199,7 @@ def test_the_live_path_runs_end_to_end_on_a_made_up_day_with_the_stub(tmp_path, 
     real_check = vio.check_session_tree
     monkeypatch.setattr(vio, "check_session_tree", lambda s, d=None: checked.append((s, d)) or real_check(s, d))
     canary = canary_in(tmp_path)
-    log = pipeline.run_live("mock-session", tmp_path / "live", stub.StubClient(canary))
+    log = pipeline.run_live("mock-session", tmp_path / "live", stub.StubClient(canary), _hold_off=True)
     records = [json.loads(line) for line in (tmp_path / "live" / "registry.jsonl").read_text().splitlines()]
     assert checked == [("mock-session", None)]
     assert log["report_only"] and log["strips"] == pipeline.ROUNDS and log["label"] == day.label
@@ -191,3 +210,99 @@ def test_the_live_path_runs_end_to_end_on_a_made_up_day_with_the_stub(tmp_path, 
     assert not any(r["status"] == "admitted" for r in log["rows"]) and log["tested"] >= 1
     hostile = next(r for r in log["rows"] if r["rationale"] == stub.HOSTILE_RATIONALE)
     assert "withheld" in hostile["rationale_shown"]
+
+
+def test_run_live_is_on_hold_and_opens_nothing(tmp_path, monkeypatch):
+    import discovery.io as dio
+
+    def never(*a, **k):
+        raise AssertionError("the hold let something be opened")
+
+    monkeypatch.setattr(dio, "load_session", never)
+    monkeypatch.setattr(vio, "check_session_tree", never)
+    client = stub.StubClient(canary_in(tmp_path))
+    with pytest.raises(LiveHold, match="operating-system boundary"):
+        pipeline.run_live("2026-12-05-data1", tmp_path / "live", client)
+    assert client.calls == [] and not (tmp_path / "live").exists()
+
+
+class _FailsLater:
+    """The stub for the first strip, then this failure for every later one."""
+
+    def __init__(self, canary, failure):
+        self.inner, self.failure, self.n = stub.StubClient(canary), failure, 0
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.n += 1
+        if self.n == 1:
+            return self.inner.messages.create(**kwargs)
+        if isinstance(self.failure, Exception):
+            raise self.failure
+        return type("R", (), {"stop_reason": self.failure, "content": []})()
+
+
+def _made_up(monkeypatch, seed=13):
+    import discovery.io as dio
+
+    day, outcomes = world.vis_day(seed, 1, world.WorldConfig(per_block=4))
+    monkeypatch.setattr(dio, "load_session", lambda session, role, sessions_dir=None, **k: (day, outcomes))
+    return day
+
+
+def test_an_api_error_on_a_later_strip_keeps_what_was_tested(tmp_path, monkeypatch):
+    import anthropic
+
+    _made_up(monkeypatch)
+    exc = anthropic.APIConnectionError.__new__(anthropic.APIConnectionError)
+    log = pipeline.run_live("mock-session", tmp_path / "live", _FailsLater(canary_in(tmp_path), exc), _hold_off=True)
+    assert log["answered"] == 1 and log["strips"] == 2 and log["tested"] >= 1
+    assert len(log["errors"]) == 1 and "stopped here" in log["errors"][0]
+
+
+def test_a_reply_cut_off_at_the_token_limit_is_a_failed_strip_and_the_run_goes_on(tmp_path, monkeypatch):
+    _made_up(monkeypatch)
+    log = pipeline.run_live("mock-session", tmp_path / "live", _FailsLater(canary_in(tmp_path), "max_tokens"),
+                            _hold_off=True)
+    assert log["answered"] == 1 and log["strips"] == pipeline.ROUNDS and log["tested"] >= 1
+    assert len(log["errors"]) == pipeline.ROUNDS - 1 and all("max_tokens" in e for e in log["errors"])
+
+
+def test_an_existing_registry_outside_the_own_folder_is_refused(tmp_path, monkeypatch):
+    _made_up(monkeypatch)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "registry.jsonl").write_text("")
+    with pytest.raises(GuardError, match="own folder"):
+        pipeline.run_live("mock-session", tmp_path / "elsewhere", stub.StubClient(canary_in(tmp_path)),
+                          _hold_off=True)
+
+
+def _fake_session(tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    from coach.hits import MOCK_FIXTURE
+
+    rows = json.loads(MOCK_FIXTURE.read_text(encoding="utf-8"))["rows"]
+    folder = tmp_path / "sessions" / "2026-12-05-data1"
+    folder.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist(rows), folder / "hits.parquet")
+    return tmp_path / "sessions", folder
+
+
+def test_a_corrupt_hit_table_is_an_input_error(tmp_path):
+    sessions, folder = _fake_session(tmp_path)
+    (folder / "hits.parquet").write_bytes(b"not a parquet file")
+    with pytest.raises(InputError, match="could not be loaded: ArrowInvalid"):
+        pipeline.load_day("2026-12-05-data1", sessions)
+
+
+def test_a_bad_session_yaml_is_an_input_error(tmp_path, monkeypatch):
+    import coach.hits
+
+    sessions, _ = _fake_session(tmp_path)
+    raw = tmp_path / "raw" / "2026-12-05-data1"
+    raw.mkdir(parents=True)
+    (raw / "session.yaml").write_text("court: [unclosed\n  - x: : :\n")
+    monkeypatch.setattr(coach.hits, "RAW_SESSIONS", tmp_path / "raw")
+    with pytest.raises(InputError, match="could not be loaded: (ParserError|ScannerError|YAMLError)"):
+        pipeline.load_day("2026-12-05-data1", sessions)

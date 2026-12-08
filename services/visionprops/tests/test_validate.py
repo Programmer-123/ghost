@@ -90,9 +90,31 @@ def test_the_smoke_sizes_are_development_seeds_only():
     assert validate.FULL.studies == 300 and validate.FULL.seed_base == validate.SEED_BASE
 
 
-def test_real_live_with_the_stub_runs_stage_1_on_the_named_sessions_folder(tmp_path, monkeypatch, capsys):
-    """--live with the stub in place of Claude and a made-up day in place of the hit table (MOCK): the gate gets
-    the same sessions folder the strips came from, and its rows carry the day's label."""
+@pytest.mark.parametrize("extra", [["--real"], ["--real", "--session", "2026-12-06-data2"], ["--synthetic"]])
+def test_live_is_refused_with_exit_2_and_opens_nothing(tmp_path, monkeypatch, capsys, extra):
+    import discovery.io as dio
+
+    def never(*a, **k):
+        raise AssertionError("--live opened something or built a client")
+
+    sessions = _session(tmp_path)
+    for target, name in ((dio, "load_session"), (client, "make_live_client"), (validate.vio, "list_swings"),
+                         (validate.vio, "check_session_tree"), (validate.pipeline, "run_study")):
+        monkeypatch.setattr(target, name, never)
+    code = validate.main(extra + ["--live", "--sessions-dir", str(sessions), "--out", str(tmp_path / "live"),
+                                  "--json", str(tmp_path / "out.json")])
+    text = _flat(capsys.readouterr().out)
+    assert code == 2 and "REFUSED, on hold" in text and "operating-system boundary" in text
+    assert "0 of 0 swings rendered" in text
+    assert not (tmp_path / "live").exists() and not (tmp_path / "out.json").exists()
+
+
+def test_the_live_rows_behind_the_hold_with_the_stub(tmp_path, monkeypatch):
+    """real_checks' live branch with the hold taken off for this test only, the stub in place of Claude and a
+    made-up day in place of the hit table (MOCK): the gate gets the strips' sessions folder; the rows say how many
+    strips were answered and carry the day's label."""
+    import functools
+
     import discovery.io as dio
 
     sessions = _session(tmp_path)
@@ -105,8 +127,27 @@ def test_real_live_with_the_stub_runs_stage_1_on_the_named_sessions_folder(tmp_p
 
     monkeypatch.setattr(dio, "load_session", load)
     monkeypatch.setattr(client, "make_live_client", lambda: stub.StubClient(tmp_path / "canary.txt"))
-    code = validate.main(["--real", "--sessions-dir", str(sessions), "--live", "--out", str(tmp_path / "live")])
-    text = _flat(capsys.readouterr().out)
+    monkeypatch.setattr(validate.pipeline, "run_live", functools.partial(validate.pipeline.run_live, _hold_off=True))
+    checks = validate.real_checks("2026-12-05-data1", sessions, True, tmp_path / "live")
     assert seen == [("2026-12-05-data1", "discovery", sessions)]
-    assert "R2   REPORT" in text and "R3   REPORT" in text and "[MOCK]" in text and code == 0
-    assert text.count("2 of 2 swings rendered") >= 3 and not (tmp_path / "canary.txt").exists()
+    by = {c.id: c for c in checks}
+    assert by["R2"].result == validate.REPORT and "3 of 3 strips answered" in by["R2"].measured
+    assert by["R3"].result == validate.REPORT and by["R3"].label == "MOCK" and validate.exit_code(checks, True) == 0
+    assert all("2 of 2 swings rendered" in c.measured for c in checks) and not (tmp_path / "canary.txt").exists()
+
+
+def test_a_swings_entry_that_is_a_file_exits_2(tmp_path, capsys):
+    folder = tmp_path / "sessions" / "2026-12-05-data1"
+    folder.mkdir(parents=True)
+    (folder / "swings").write_text("a file, not a folder")
+    assert validate.main(["--real", "--sessions-dir", str(tmp_path / "sessions")]) == 2
+    assert "input error" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", [{"frames": [1, 2, 3]}, {"frames": []}])
+def test_a_swing_file_discovery_cannot_read_exits_2_with_the_reason(tmp_path, capsys, body):
+    sessions = _session(tmp_path, n=1)
+    (sessions / "2026-12-05-data1" / "swings" / "h500.json").write_text(json.dumps(body))
+    assert validate.main(["--real", "--sessions-dir", str(sessions)]) == 2
+    text = _flat(capsys.readouterr().out)
+    assert "not a usable swing file" in text and "swings rendered" in text

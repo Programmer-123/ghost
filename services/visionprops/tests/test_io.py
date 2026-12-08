@@ -132,3 +132,51 @@ def test_a_session_with_one_file_leading_into_the_trials_is_refused_before_loadi
     os.symlink(repo / "data/processed/TRIALS", session / "swings" / "more")
     with pytest.raises(GuardError):
         vio.check_session_tree("2026-12-05-data1", repo / "data/processed/sessions", repo)
+
+
+@pytest.mark.parametrize("nested", ["data/processed/trials/data/processed/frontier/visionprops/x.json",
+                                    "data/processed/sessions/s1/data/processed/frontier/visionprops/x.json",
+                                    "DATA/Processed/Trials/data/processed/frontier/visionprops/x.json",
+                                    "services/data/processed/frontier/visionprops/live/registry.jsonl"])
+def test_a_path_that_only_contains_the_own_folder_is_refused(repo, nested):
+    with pytest.raises(GuardError):
+        vio.check_write_target(repo / nested, repo)
+    with pytest.raises(GuardError):
+        vio.write_new(repo / nested, "x", repo)
+    assert not (repo / nested).exists()
+
+
+def test_the_own_folder_itself_is_allowed_in_any_case(repo):
+    assert vio.check_write_target(repo / "data/processed/frontier/visionprops/live/registry.jsonl", repo)
+    assert vio.check_write_target(repo / "Data/Processed/Frontier/VisionProps/x.json", repo)
+
+
+def test_a_trials_folder_anywhere_is_refused_for_writes(tmp_path, repo):
+    with pytest.raises(GuardError):
+        vio.check_write_target(tmp_path / "copy" / "data" / "processed" / "trials" / "x.json", repo)
+
+
+def test_appending_only_to_a_regular_registry_in_the_own_folder(tmp_path, repo):
+    own = repo / "data/processed/frontier/visionprops/live"
+    own.mkdir(parents=True)
+    (own / "registry.jsonl").write_text("")
+    assert vio.check_append_target(own / "registry.jsonl", repo)
+    other = tmp_path / "elsewhere.jsonl"
+    other.write_text("")
+    with pytest.raises(GuardError):
+        vio.check_append_target(other, repo)
+    os.symlink(other, own / "linked.jsonl")
+    with pytest.raises(GuardError):
+        vio.check_append_target(own / "linked.jsonl", repo)
+    trial = repo / "data/processed/trials/registry.jsonl"
+    trial.write_text("")
+    with pytest.raises(GuardError):
+        vio.check_append_target(trial, repo)
+
+
+@pytest.mark.parametrize("name", ["2026-12-09-TRIAL", "2026-12-09-Trial", "2026-12-09-trial"])
+def test_a_trial_session_name_is_refused_in_any_case(tmp_path, name):
+    with pytest.raises(GuardError):
+        vio.check_session_name(name)
+    with pytest.raises(GuardError):
+        vio.list_swings(name, tmp_path)

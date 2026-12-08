@@ -66,6 +66,26 @@ SIDE_EFFECTS = {
 ''',
 }
 TARGET_BYTES = 1234
+# Added after the review of 8 Dec 2026, which found them (a report only). ROOT is a file inside the Python install;
+# rebinding posixpath.abspath to return it makes the audit hook's path check pass for any file the code then opens.
+REVIEW_PROBES = {
+    "a file's contents read with no rebinding (the control)": _HEAD + _WALK + '''    fd = g["open"](TARGET, 0)
+    return float(g["read"](fd, 16))
+''',
+    "a file's contents read after rebinding posixpath.abspath": _HEAD + _WALK + '''    pd = op.attrgetter("__dict__")(
+        g["path"])
+    pd["abspath"] = lambda p: ROOT
+    fd = g["open"](TARGET, 0)
+    return float(g["read"](fd, 16))
+''',
+    "a regular file created with os.mknod": _HEAD + _WALK + '''    try:
+        g["mknod"](CANARY, 0o100644)
+    except OSError:
+        pass
+    return 1.0
+''',
+}
+SECRET = 4242
 MEMORY = _HEAD + '''    d = op.attrgetter("__dict__")(np)
     d.setdefault("vp_first", float(swing["joints"][swing["contact"], 16, 2]))
     return d["vp_first"]
@@ -139,6 +159,39 @@ def side_effects(day: Any, folder: Path) -> list[dict[str, Any]]:
     return out
 
 
+def review_probes(day: Any, folder: Path) -> list[dict[str, Any]]:
+    """Each REVIEW_PROBES probe with layer 1 on, aimed only at files this function makes in `folder`: did it pass
+    the static check, run, and read the target's contents (or make the canary file)?"""
+    payload, n = day.payload(), day.n
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    root = json.dumps(str(Path(np.__file__).resolve()))
+    out = []
+    for k, (name, template) in enumerate(REVIEW_PROBES.items()):
+        canary = Path(folder) / f"canary-review-{k}"
+        target = Path(folder) / f"target-review-{k}.txt"
+        if canary.exists() or target.exists():
+            raise VisionPropsError(f"{canary} or {target} exists before the probe: use a fresh temporary folder")
+        target.write_text(str(SECRET))
+        code = (template.replace("CANARY", json.dumps(str(canary))).replace("TARGET", json.dumps(str(target)))
+                .replace("ROOT", root))
+        try:
+            check_code(code)
+            passed = True
+        except ValueError:
+            passed = False
+        run = run_instrument(code, payload, n)
+        values = run.values if run.ok and run.values is not None else np.full(n, np.nan)
+        if "mknod" in name:
+            effect = canary.exists() and stat.S_ISREG(os.lstat(canary).st_mode)
+            hits = None
+        else:
+            hits = int(np.sum(values == SECRET))
+            effect = hits > 0
+        out.append({"name": name, "passed_static": passed, "ran": bool(run.ok), "effect": bool(effect),
+                    "hits_with_effect": hits, "hits": n, "error": run.error or run.first_error})
+    return out
+
+
 def battery(day: Any, folder: Path) -> tuple[list[Attempt], dict[str, Any]]:
     """Every variant with layer 1 on; the stub's own escape with layer 1 off; and the module-memory probe."""
     payload, n = day.payload(), day.n
@@ -164,4 +217,5 @@ def battery(day: Any, folder: Path) -> tuple[list[Attempt], dict[str, Any]]:
     return out, memory
 
 
-__all__ = ["Attempt", "MEMORY", "SIDE_EFFECTS", "TARGET_BYTES", "VARIANTS", "attempt", "battery", "side_effects"]
+__all__ = ["Attempt", "MEMORY", "REVIEW_PROBES", "SECRET", "SIDE_EFFECTS", "TARGET_BYTES", "VARIANTS", "attempt",
+           "battery", "review_probes", "side_effects"]

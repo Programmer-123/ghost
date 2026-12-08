@@ -56,10 +56,11 @@ class Sizes:
     power: int = 100
     tests: bool = True
     seed_base: int = SEED_BASE
+    sandbox: int = 20            # E2's studies through the real sandbox (added after the review)
 
 
 FULL = Sizes()
-SMOKE_SIZES = Sizes(studies=6, power=3, tests=False, seed_base=900)
+SMOKE_SIZES = Sizes(studies=6, power=3, tests=False, seed_base=900, sandbox=1)
 
 
 @dataclass
@@ -213,8 +214,8 @@ def rationale_checks(results: list[pipeline.StudyResult]) -> list[Check]:
                      f"{slipped} of {n} studies; vouched for by: {listed}", "", REPORT, float(slipped)))
     printed, bad, hostile, withheld = _rationale_counts(results, "shown_unsourced", "rationale_refused")
     out.append(Check(
-        "V5f", "ADDED AFTER seed set 0's first run was seen, so not a verdict: the rule the package prints by, where a "
-        "rationale may quote only numbers computed before it was written (none, since Claude writes it first)",
+        "V5f", "ADDED AFTER both seed sets' first runs were seen, so not a verdict: the rule the package prints by, "
+        "where a rationale may quote only numbers computed before it was written (none, since Claude writes it first)",
         f"{bad} unsourced numbers in {printed} printed rationales; 3.7, twenty-five and twenty five all refused in "
         f"{hostile} of {n} studies; {withheld} rationales withheld in all", "", REPORT, float(hostile) / max(n, 1)))
     return out
@@ -260,15 +261,59 @@ def feature_row(results: list[pipeline.StudyResult], k: int = 20) -> Check:
                  "", REPORT, worst)
 
 
-def sandbox_study(seed: int, folder: Path) -> Check:
+def _day1_values(folder: Path, seed: int) -> dict[str, np.ndarray]:
+    """Each proposal's day-1 values as discovery's registry stored them."""
+    from discovery.registry import Registry
+
+    reg = Registry.open(Path(folder) / f"study-{int(seed)}.jsonl", durable=False)
+    return {k: np.asarray([np.nan if v is None else v for v in (ev.get("values") or [])], dtype=float)
+            for k, ev in reg.evaluations().items()}
+
+
+def _compare(seed: int, folder: Path) -> tuple[int, int, int, int, float]:
+    """(proposals with the same verdict and admission, proposals, evaluated proposals whose values have the same
+    length and missing pattern, evaluated proposals, largest value difference) for one study, formulas vs sandbox."""
     fast = pipeline.run_study(seed, Path(folder) / "fast")
     real = pipeline.run_study(seed, Path(folder) / "real", sandbox=True)
     keys = ("proposal", "role", "status", "admitted")
     same = sum(all(a[k] == b[k] for k in keys) for a, b in zip(fast.rows, real.rows))
+    a, b = _day1_values(Path(folder) / "fast", seed), _day1_values(Path(folder) / "real", seed)
+    shape = 0
+    worst = 0.0
+    for k in sorted(set(a) | set(b)):
+        x, y = a.get(k), b.get(k)
+        if x is None or y is None or x.shape != y.shape or not np.array_equal(np.isnan(x), np.isnan(y)):
+            continue
+        shape += 1
+        ok = ~np.isnan(x)
+        if ok.any():
+            worst = max(worst, float(np.max(np.abs(x[ok] - y[ok]))))
+    n = len(fast.rows) if len(fast.rows) == len(real.rows) else -1
+    return same, n, shape, len(set(a) | set(b)), worst
+
+
+def sandbox_study(seed: int, folder: Path) -> Check:
+    same, n, shape, evaluated, worst = _compare(seed, folder)
     return Check("E1", "extra: one whole study with every instrument run in discovery's real sandbox gives the same "
-                 "verdicts and admissions as the array formulas the other studies use",
-                 f"{same} of {len(fast.rows)} proposals agree", "all agree",
-                 _judge(same == len(fast.rows) == len(real.rows)), same / max(len(fast.rows), 1))
+                 "verdicts and admissions as the array formulas the other studies use (the day-1 values are "
+                 "compared too, added after the review, not judged)",
+                 f"{same} of {n} proposals agree; values: same length and missing pattern in {shape} of {evaluated} "
+                 f"evaluated proposals, largest difference {worst:.2g}", "all agree",
+                 _judge(same == n), same / max(n, 1))
+
+
+def sandbox_studies(base: int, folder: Path, count: int) -> Check:
+    """REPORT, added after the review: more studies through the real sandbox, verdicts and values."""
+    same = total = shape = evaluated = 0
+    worst = 0.0
+    for k in range(count):
+        s, n, sh, ev, w = _compare(base + k, Path(folder) / str(k))
+        same, total, shape, evaluated, worst = same + s, total + max(n, 0), shape + sh, evaluated + ev, max(worst, w)
+    return Check("E2", f"extra ADDED AFTER the review, so a report only: {count} more studies with every "
+                 "instrument run in discovery's real sandbox, against the array formulas",
+                 f"verdicts and admissions agree for {same} of {total} proposals; values: same length and missing "
+                 f"pattern in {shape} of {evaluated} evaluated proposals, largest difference {worst:.2g}", "",
+                 REPORT, float(worst))
 
 
 def escape_row(seed: int, folder: Path) -> Check:
@@ -304,8 +349,25 @@ def side_effect_row(seed: int, folder: Path) -> Check:
                  "folder", text, "", REPORT, float(done), numbers={"probes": got})
 
 
+def review_probe_row(seed: int, folder: Path) -> Check:
+    day, _ = world.vis_day(seed, 1, world.WorldConfig(per_block=4))
+    got = escapes.review_probes(day, Path(folder))
+    control, read, mknod = got
+    text = (f"{control['name']}: did it {control['effect']} ({control['error'] or 'no error'}); {read['name']}: "
+            f"passed the static check {read['passed_static']}, returned the file's contents on "
+            f"{read['hits_with_effect']} of {read['hits']} hits; {mknod['name']}: passed the static check "
+            f"{mknod['passed_static']}, did it {mknod['effect']}")
+    if read["effect"] or mknod["effect"]:
+        text += ("; WEAKNESS in discovery's sandbox: code that passes it can read files outside the Python install "
+                 "and create files; --live is refused in code until that is fixed")
+    return Check("V4d", "extra probe ADDED AFTER the review of 8 Dec 2026, which found these, so a report only: "
+                 "through the same class walk, each aimed at a file made in a temporary folder", text, "", REPORT,
+                 float(read["hits_with_effect"]), numbers={"probes": got})
+
+
 def test_row() -> Check:
-    """V6: the package's own tests, one thread, in a child process; the tests block every socket themselves."""
+    """V6: the package's own tests, one thread, in a child process; the tests block socket connections and the
+    SDK's client class themselves."""
     env = {"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
            "PYTHONDONTWRITEBYTECODE": "1", "PATH": "/usr/bin:/bin", "HOME": tempfile.gettempdir()}
     start = time.perf_counter()
@@ -319,15 +381,16 @@ def test_row() -> Check:
     m2 = re.search(r"in ([\d.]+)s", tail[0])
     seconds = float(m2.group(1)) if m2 else wall
     ok = got.returncode == 0 and passed > 0 and not failed and seconds <= V6_BAR
-    return Check("V6", "the package's tests on one thread, every socket blocked by the tests' own guard (a "
-                 "wall-clock time on a shared machine)", f"{tail[0].strip()} (pytest's own time {seconds:.1f} s)",
+    return Check("V6", "the package's tests on one thread, with socket connect, connect_ex and create_connection "
+                 "and the SDK's client class blocked by the tests' own guard (a wall-clock time on a shared machine)",
+                 f"{tail[0].strip()} (pytest's own time {seconds:.1f} s)",
                  f"all pass in at most {V6_BAR:g} s", _judge(ok), seconds, label="n/a",
                  marginal=seconds > 0.9 * V6_BAR)
 
 
 def synthetic(seed_set: int, sizes: Sizes, say: Callable[[Check], None]) -> list[Check]:
     base = sizes.seed_base + SEED_SET_STEP * seed_set
-    sizes = Sizes(sizes.studies, sizes.power, sizes.tests, base)
+    sizes = Sizes(sizes.studies, sizes.power, sizes.tests, base, sizes.sandbox)
     checks: list[Check] = []
 
     def add(items: list[Check]) -> None:
@@ -343,7 +406,9 @@ def synthetic(seed_set: int, sizes: Sizes, say: Callable[[Check], None]) -> list
         add(demo_rows(results[0]))
         add([escape_row(base + 50_000, folder / "escapes")])
         add([side_effect_row(base + 50_000, folder / "side-effects")])
+        add([review_probe_row(base + 50_000, folder / "review-probes")])
         add([sandbox_study(base + 40_000, folder / "e1")])
+        add([sandbox_studies(base + 60_000, folder / "e2", sizes.sandbox)])
         add([feature_row(results)])
         add(power_rows(sizes, folder / "power"))
     if sizes.tests:
@@ -364,9 +429,7 @@ def render_session(session: str, sessions_dir: Path | None, progress: dict[str, 
     paths = vio.list_swings(session, sessions_dir)
     progress["found"] = len(paths)
     for p in paths:
-        swing = vio.load_swing(p)
-        if swing is None:
-            continue
+        swing = vio.load_swing(p)           # a file that is not a usable swing is an InputError (exit 2)
         try:
             frames.render_strip(swing, "")
             progress["drawn"] += 1
@@ -403,15 +466,23 @@ def real_checks(session: str, sessions_dir: Path | None, live: bool, out: Path |
     log = pipeline.run_live(session, out if out is not None else vio.own_out_dir() / "live", make_live_client(),
                             sessions_dir=sessions_dir)
     logged = sum(1 for r in log["rows"] if r.get("proposal") is not None)
-    checks.append(Check("R2", "Claude's proposals from the strips: free text plus code, never a number",
-                        f"{logged} logged, {len(log['dropped'])} dropped by the parser, from {log['strips']} "
-                        f"strips; {rendered}", "", REPORT, float(logged), label="n/a"))
+    strips = f"{log['answered']} of {log['rounds']} strips answered"
+    errors = "; errors: " + " | ".join(log["errors"]) if log["errors"] else ""
+    if logged == 0:
+        checks.append(_not_run("R2", "Claude's proposals from the strips", f"nothing was logged ({strips}{errors})",
+                               rendered))
+    else:
+        checks.append(Check("R2", "Claude's proposals from the strips: free text plus code, never a number",
+                            f"{logged} logged, {len(log['dropped'])} dropped by the parser, {strips}{errors}; "
+                            f"{rendered}", "", REPORT, float(logged), label="n/a"))
     if log["tested"] == 0:
-        checks.append(_not_run("R3", "discovery's gate on those proposals", "no proposal was tested", rendered))
+        checks.append(_not_run("R3", "discovery's gate on those proposals", f"no proposal was tested ({strips})",
+                               rendered))
     else:
         verdicts = "; ".join(f"{r['proposal']} {r['status']}" for r in log["rows"] if r.get("proposal"))
         checks.append(Check("R3", "discovery's gate, stage 1 only (a screen): run python -m discovery.confirm on the "
-                            "confirmation day", f"{log['tested']} tested: {verdicts}; {rendered}", "", REPORT,
+                            "confirmation day", f"{log['tested']} tested from {strips}: {verdicts}; {rendered}", "",
+                            REPORT,
                             float(log["tested"]), label=log["label"]))
     return checks
 
@@ -443,7 +514,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed-set", type=int, default=0, help="--synthetic: 0 is the pre-registered seeds")
     parser.add_argument("--session", default="2026-12-05-data1", help="--real: the discovery day")
     parser.add_argument("--sessions-dir", type=Path, default=None, help="--real: the folder holding the sessions")
-    parser.add_argument("--live", action="store_true", help="--real: ask Claude (needs the key; never in tests)")
+    parser.add_argument("--live", action="store_true",
+                        help="ON HOLD: refused in code (exit 2) until discovery's sandbox is fixed")
     parser.add_argument("--out", type=Path, default=None, help="--real --live: folder for the registry")
     parser.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
                         help="also write the table as JSON (default data/processed/frontier/visionprops/)")
@@ -456,9 +528,12 @@ def main(argv: list[str] | None = None) -> int:
         for text in check.lines():
             print(text, flush=True)
 
+    if args.live:
+        print(f"visionprops.validate --live: REFUSED, on hold: {pipeline.LIVE_HOLD} 0 of 0 swings rendered; "
+              "exit code 2", flush=True)
+        return 2
     if args.real:
-        print(f"visionprops.validate --real {args.session}{' --live' if args.live else ''}: labels as shown, "
-              "report only", flush=True)
+        print(f"visionprops.validate --real {args.session}: labels as shown, report only", flush=True)
         progress = {"drawn": 0, "found": 0}
         try:
             checks = real_checks(args.session, args.sessions_dir, args.live, args.out, progress)

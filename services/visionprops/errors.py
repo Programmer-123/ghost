@@ -19,5 +19,14 @@ class ParseError(VisionPropsError):
     """Claude's reply could not be read as proposals at all."""
 
 
+class ReplyError(ParseError):
+    """One reply carried no usable proposals (a refusal, no text, or cut off at the token limit). The live run
+    records it as a failed strip and goes on to the next strip."""
+
+
 class LiveError(VisionPropsError):
     """The live mode could not start or finish. The message says what to do."""
+
+
+class LiveHold(InputError):
+    """--live is refused in code (on hold since the 8 Dec review). Commands exit 2 on it."""

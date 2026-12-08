@@ -75,8 +75,27 @@ def check_session_name(session: str) -> None:
 
     if not session or not str(session).strip() or "/" in session or "\\" in session or session in (".", ".."):
         raise InputError(f"{session!r} is not a session name such as 2026-12-05-data1")
-    if role_of(session) == "trial":
-        raise GuardError(f"{session} is a blind trial session: this package never reads those")
+    if role_of(session) == "trial" or role_of(session.lower()) == "trial":
+        raise GuardError(f"{session} is a blind trial session (in any letter case): this package never reads those")
+
+
+def _check_place(p: Path, full: str, repo: Path) -> None:
+    """GuardError when `full` (resolved) or `p` (as written) is a place this package never writes: the blind
+    trials (any copy, any case), data/raw, results.json, or data/processed anywhere but own_out_dir(repo)."""
+    data = repo / "data"
+    for where in (os.path.abspath(p), full):
+        if _inside(where, repo.joinpath(*TRIALS)) or _has_part(where, TRIALS):
+            raise GuardError(f"{p} is (or leads into) data/processed/trials, the blind trials' files: this package "
+                             "never writes there")
+    if _inside(full, repo / "docs" / "showcase" / "results.json"):
+        raise GuardError("this package never writes docs/showcase/results.json: give another path")
+    if _inside(full, data / "raw") or _has_part(full, ("data", "raw")):
+        raise GuardError(f"{p} is inside data/raw, where this package never writes")
+    own = own_out_dir(repo)
+    in_processed = _inside(full, data / "processed") or _has_part(full, ("data", "processed"))
+    if in_processed and not _inside(full, own):
+        raise GuardError(f"{p} is inside a data/processed folder but not in {own}, the only folder there this "
+                         "package writes")
 
 
 def check_write_target(path: Path, repo_root: Path = REPO_ROOT) -> Path:
@@ -85,19 +104,24 @@ def check_write_target(path: Path, repo_root: Path = REPO_ROOT) -> Path:
     if os.path.lexists(p):
         raise GuardError(f"{p} already exists: this package never overwrites a file. Choose a new path")
     full = os.path.join(os.path.realpath(p.parent), p.name)      # a symlinked folder is followed and checked
-    repo = Path(repo_root)
-    data = repo / "data"
-    if _inside(full, repo / "docs" / "showcase" / "results.json"):
-        raise GuardError("this package never writes docs/showcase/results.json: give another path")
-    if _inside(full, data / "raw") or _has_part(full, ("data", "raw")):
-        raise GuardError(f"{p} is inside data/raw, where this package never writes")
-    own = own_out_dir(repo)
-    in_processed = _inside(full, data / "processed") or _has_part(full, ("data", "processed"))
-    if in_processed and not (_inside(full, own) or _has_part(full, OWN)):
-        raise GuardError(f"{p} is inside data/processed but not in {own}, the only folder there this package "
-                         "writes")
+    _check_place(p, full, Path(repo_root))
     if os.path.lexists(full):
         raise GuardError(f"{full} already exists: this package never overwrites a file. Choose a new path")
+    return Path(full)
+
+
+def check_append_target(path: Path, repo_root: Path = REPO_ROOT) -> Path:
+    """An existing file discovery's registry may append to: a regular file (not a symlink) inside
+    own_out_dir(repo), and nowhere check_write_target refuses. Anything else is a GuardError."""
+    p = Path(path)
+    if os.path.islink(p) or not os.path.isfile(p):
+        raise GuardError(f"{p} is not a regular file: this package appends only to its own registry files")
+    full = os.path.realpath(p)
+    repo = Path(repo_root)
+    _check_place(p, full, repo)
+    if not _inside(full, own_out_dir(repo)):
+        raise GuardError(f"{p} is not inside {own_out_dir(repo)}: this package appends only to a registry in its "
+                         "own folder")
     return Path(full)
 
 
@@ -172,16 +196,18 @@ def list_swings(session: str, sessions_dir: Path | None = None) -> list[Path]:
     if sessions_dir is not None and not base.is_dir():
         raise InputError(f"{base} is not a folder: give the folder that holds the sessions")
     folder = check_read(base / session / "swings")
+    if (base / session).exists() and not (base / session).is_dir():
+        raise InputError(f"{base / session} is not a folder")
+    if os.path.lexists(base / session / "swings") and not folder.is_dir():
+        raise InputError(f"{base / session / 'swings'} is not a folder of swing files")
     if not folder.is_dir():
-        if (base / session).exists() and sessions_dir is not None and not (base / session).is_dir():
-            raise InputError(f"{base / session} is not a folder")
         return []
     return [check_read(p) for p in sorted(folder.glob("*.json"))]
 
 
-def load_swing(path: Path) -> dict[str, Any] | None:
-    """One swing file as the arrays the strip draws, or None when it is a swing that cannot be drawn. A file that
-    is not JSON, or JSON that is not a swing, is an InputError."""
+def load_swing(path: Path) -> dict[str, Any]:
+    """One swing file as the arrays the strip draws. A file that is not JSON, JSON that is not a swing, or a swing
+    discovery's read_swing cannot read (frames, times or contact unusable) is an InputError."""
     from discovery.io import read_swing
 
     full = check_read(path)
@@ -192,10 +218,15 @@ def load_swing(path: Path) -> dict[str, Any] | None:
     if not isinstance(data, dict) or not isinstance(data.get("frames"), list):
         raise InputError(f"{path} is not a swing file: it has no list of frames")
     try:
-        return read_swing(full, None, "right")
-    except (TypeError, ValueError, KeyError, IndexError):
-        return None
+        swing = read_swing(full, None, "right")
+    except (TypeError, ValueError, KeyError, IndexError) as exc:
+        raise InputError(f"{path} is not a usable swing file: {type(exc).__name__}: {exc}") from None
+    if swing is None:
+        raise InputError(f"{path} is not a usable swing file: discovery's read_swing found its frames, times or "
+                         "contact unusable")
+    return swing
 
 
-__all__ = ["check_read", "check_session_name", "check_session_tree", "check_write_target", "list_swings",
+__all__ = ["check_append_target", "check_read", "check_session_name", "check_session_tree", "check_write_target",
+           "list_swings",
            "load_swing", "next_free", "own_out_dir", "plain", "write_json", "write_new"]

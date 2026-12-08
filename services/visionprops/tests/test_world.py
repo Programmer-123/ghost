@@ -24,11 +24,19 @@ def test_every_canned_formula_matches_its_code(small_day, tmp_path):
         assert np.isnan(got[~ok]).all()
 
 
-def test_the_good_code_in_the_real_sandbox_matches_the_formula(small_day):
+def test_every_canned_code_in_the_real_sandbox_matches_its_formula(small_day, tmp_path):
     day, _ = small_day
-    run = run_instrument(stub.GOOD_CODE, day.payload(), day.n)
-    assert run.ok, run.error
-    assert np.allclose(run.values, world.lead_values(day), rtol=1e-6, atol=1e-6)
+    pairs = stub.StubClient(canary_in(tmp_path)).formulas()
+    assert len(pairs) == 6
+    for code, formula in pairs:
+        run = run_instrument(code, day.payload(), day.n)
+        assert run.ok, run.error
+        want = formula(day)
+        ok = np.isfinite(want)
+        assert ok.sum() >= 30 and np.array_equal(np.isfinite(run.values), ok)
+        assert np.allclose(run.values[ok], want[ok], rtol=1e-6, atol=1e-6)
+    good = run_instrument(stub.GOOD_CODE, day.payload(), day.n)
+    assert np.allclose(good.values, world.lead_values(day), rtol=1e-6, atol=1e-6)
 
 
 def test_the_good_instrument_reads_the_planted_lead():
