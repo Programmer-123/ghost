@@ -132,3 +132,23 @@ def _fake_real_features(root: Path, rows: list[dict]) -> None:
             shift = 1 if (model == "vjepa2" and i == 0) else 0
             sio.write_features(base / "court" / NAME, r["hit_id"], fs(list(range(start + shift, start + shift + 32))),
                                root)
+
+
+@pytest.mark.parametrize("link", ["features", "features/dinov2", "features/dinov2/court"])
+def test_c2_refuses_a_symlinked_feature_folder(tmp_path, link):
+    from synthview import io as sio
+
+    root = tmp_path / "repo"
+    target = tmp_path / "elsewhere" / "trials"
+    target.mkdir(parents=True)
+    own = sio.own_folder(root)
+    place = own / link
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.symlink_to(target, target_is_directory=True)
+    with pytest.raises(sio.SynthviewInputError, match="refusing feature folder"):
+        validate._c2_rows([], [], 0, root)
+
+
+def test_c2_without_features_is_one_not_run_row(tmp_path):
+    rows = validate._c2_rows([], [], 5, tmp_path / "repo")
+    assert [(c.id, c.result) for c in rows] == [("C2", "NOT RUN")] and "no real encoder features" in rows[0].value

@@ -476,14 +476,24 @@ def _court_score(gaps: list[tuple[int, float]]) -> tuple[float, float]:
     return float(np.mean(np.abs(g) <= 2)), float(np.median([abs(a) * b for a, b in gaps]))
 
 
+def _plain_dir(d: Path) -> None:
+    """Refuse a feature folder that is a symlink or resolves anywhere but its own written place."""
+    if os.path.lexists(d) and (d.is_symlink() or d.resolve() != d or "trials" in str(d).casefold()):
+        raise sio.SynthviewInputError(f"refusing feature folder {d}: a symlink, or it resolves elsewhere")
+
+
 def _c2_rows(windows: list[Window], train: list[Item], m: int, root: Path) -> list[Check]:
     """One C2 row per real encoder with features in the package's own folder, else one NOT RUN row."""
     from synthview.run_encoder import MODELS
 
     feats = sio.own_folder(root) / "features"
+    _plain_dir(sio.own_folder(root))
+    _plain_dir(feats)
     rows = []
     for model in sorted(MODELS):
         synth, court = feats / model / "synthetic", feats / model / "court"
+        for d in (feats / model, synth, court):
+            _plain_dir(d)
         if not (os.path.lexists(synth) or os.path.lexists(court)):
             continue
         what = C2_WHAT.format(model=model)
@@ -497,6 +507,7 @@ def _c2_rows(windows: list[Window], train: list[Item], m: int, root: Path) -> li
         gaps, off = [], 0
         for w in windows:
             folder = court / w.session
+            _plain_dir(folder)
             if not os.path.lexists(folder / f"{w.hit_id}.npy"):
                 continue
             fs = sio.read_features(folder, w.hit_id, root)
