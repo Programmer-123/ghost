@@ -1,18 +1,26 @@
 # balltrack: a small learned ball finder for the front wall
 
+**The learned finder works on its own renderer only, so far.** It passes B1 to B4 on the simulated world it was
+built in. On the mismatch world (a fainter ball, longer exposure, more noise; fixed before any validate-seed result,
+also scored on development seeds while building) it is within 3 px on 24.3% / 36.6% of visible frames (seed sets
+0 / 1) and finds an impact on 4 of 22 / 7 of 26 clips. On the same frames wall_point.py's darkest candidate keeps
+73.0% / 59.9%, and its turn fit finds 19 of 22 / 17 of 26.
+
 Report only. Nothing in Ghost's coach, trial runner, measuring code, model or web app imports this package, and
-nothing it prints changes a hit table. Every number below was printed by `python -m balltrack.validate`. Numbers
-from simulated clips are MOCK. Sizes planted in the simulation, which nobody measured, are marked ASSUMED. No data
-session with hand clicks exists on the machine this was built on, so the court test in section 4 has not been run:
-`--real` prints NOT RUN and exits 3.
+nothing it prints changes a hit table. Every number below was printed by `python -m balltrack.validate`, except
+pytest's own test time, which pytest prints. Numbers from simulated clips are MOCK. Sizes planted in the simulation,
+which nobody measured, are marked ASSUMED. No data session with hand clicks exists on the machine this was built
+on, so the court test in section 4 has not been run: `--real` prints NOT RUN and exits 3.
 
 ## 1. What it is
 
 measure/wall_point.py finds the ball at the front wall with a hand-written detector: a background, dark blobs of a
 ball's size, tracks, and a two-sided turn fit. This package builds a small learned detector instead (boosted trees
 on the features of candidate spots) and compares the two on the same frames, through wall_point.py's own link and
-turn fit. It sits in the measuring step of Ghost's loop, next to wall_point.py, but only as a report: on real
-frames it would learn from aryan's own hand clicks on /ghost/fix, and its outputs there are PREDICTED.
+turn fit. It sits in the measuring step of Ghost's loop, next to wall_point.py, but only as a report. On real
+frames, the court test adds aryan's own hand clicks on /ghost/fix to the MOCK training rows, but they are a small
+share of the rows, with no extra weight, and the calibration stays MOCK. So it mostly tests the MOCK-trained finder on
+real frames. Its outputs there are PREDICTED.
 
 ## 2. How it works
 
@@ -56,7 +64,8 @@ For one window of frames F_k:
 
 Training labels come from the truth: a spot within 2 px of a ball in view is the ball, a spot more than 4 px away
 (or on a ball-free frame) is not, and spots in between are left out. The model is scikit-learn's
-HistGradientBoostingClassifier (150 trees of at most 15 leaves, fixed settings, one thread).
+HistGradientBoostingClassifier (150 trees of at most 15 leaves, fixed settings). It has no n_jobs setting and runs
+on OpenMP threads, so since the review fitting and scoring run inside threadpoolctl's limit of one thread.
 
 Each frame's answer is its spot with the highest tree score s. On separate calibration clips an isotonic
 regression maps s to the share of frames whose best spot is right (a ball in view and the spot within 3 px). That
@@ -90,25 +99,43 @@ base 777 only, and the tests use base 4242, so no clip is shared between the thr
 How each bar is read is fixed in the code (the validate.py docstring) and was committed in da38079, before the
 first validate run (see "What git shows" in section 5).
 
-| Bar | Spec bar | Set 0 (MOCK) | Set 1 (MOCK) |
-|---|---|---|---|
-| B1 visible, within 3 px | at least 90% | 1369 of 1499 (91.3%) PASS MARGINAL | 1058 of 1170 (90.4%) PASS MARGINAL |
-| B2 ball-free frames, false find | below 2% | 17 of 861 (1.97%), PASS, MARGINAL | 15 of 1222 (1.23%), PASS |
-| B3 impact error, turn in view | at most 5 cm | 0.15 cm, 33 clips (29 found) PASS | 0.13 cm, 25 clips (23 found) PASS |
-| B4 finds at 90% or more, within 3 px | at least 85% | 1296 of 1299 (99.8%), PASS | 996 of 1001 (99.5%), PASS |
-| B5 tests' pipeline, one thread | under 25 s, no model file | 8.3 s, none, PASS | 8.2 s, none, PASS |
+| Bar | Spec bar | Set 0 (MOCK) | Set 1 (MOCK) | Mismatch world, set 0 / set 1 |
+|---|---|---|---|---|
+| B1 visible, within 3 px | at least 90% | 91.3%, PASS, MARGINAL | 90.4%, PASS, MARGINAL | M1: 24.3% / 36.6% |
+| B2 ball-free, false find | below 2% | 1.97%, PASS, MARGINAL | 1.23%, PASS | M2: 0.14% / 1.08% |
+| B3 impact error, turn in view | at most 5 cm | 0.15 cm, PASS | 0.13 cm, PASS | M3: infinite / infinite |
+| B4 finds at 90%+, within 3 px | at least 85% | 99.8%, PASS | 99.5%, PASS | M4: 100.0% / 100.0% |
+| B5 test time, one thread | under 25 s, no model file | proxy 7.9 s, PASS | proxy 8.0 s, PASS | pytest: 16.07 s |
 
-Summary lines: set 0 "5 PASS, 0 FAIL, 11 REPORT; MARGINAL: B1, B2 in 73 s; exit 0"; set 1 "5 PASS, 0 FAIL, 11
-REPORT; MARGINAL: B1 in 71 s; exit 0". `--synthetic` fits in COMMON.md's 4 minutes on one thread. The package
-tests' own time is printed by pytest, not by validate (see the builder's report); B5's row in validate times only
-the same small pipeline the tests run, as validate cannot time pytest.
+The counts behind the table:
+
+- B1: 1369 of 1499 and 1058 of 1170. M1: 206 of 849 and 382 of 1044.
+- B2: 17 of 861 and 15 of 1222. M2: 1 of 738 and 6 of 555.
+- B3: 0.15 cm over 33 clips (29 found) and 0.13 cm over 25 clips (23 found). M3: a point found on 4 of 22 and 7
+  of 26 clips, so more than half failed and the median is infinite.
+- B4: 1296 of 1299 and 996 of 1001. M4: 59 of 59 and 83 of 83.
+
+A PASS on B1 to B4 means that the pipeline works on the renderer it was built on. It does not mean that it finds
+squash balls. Since the review, each B1 to B4 row in validate's output quotes its M row.
+
+B5's time is validate's proxy: the tests' main pipeline (render, train, calibrate, score at the tests' sizes). It is
+a lower bound on the tests' own time, since pytest also runs the court-path tests and the rest. pytest's own time
+for the package tests, on one thread on this machine at load average about 2.0 (TIMING, printed by pytest), was
+16.07 s for 47 tests at commit b2d1980. The reviewer saw 35.8 s at load about 2.5, at commit cf00811, before the
+tests were sped up (the court-path tests now reuse the session's MOCK rows, and each frame is padded once). A busier
+machine may still bring it near the bar. The bar and its reading are as registered.
+
+Summary lines, at commit b2d1980: set 0 "5 PASS, 0 FAIL, 11 REPORT; MARGINAL: B1, B2 in 68 s; exit 0"; set 1 "5
+PASS, 0 FAIL, 11 REPORT; MARGINAL: B1 in 68 s; exit 0". `--synthetic` fits in COMMON.md's 4 minutes on one thread.
 
 How to read them:
 
-- **B1 and B2 pass narrowly.** B1 is within 10% of its bar on both seed sets, and B2 is 1.97% against a bar of
-  2% on set 0. They are not robust passes. The split row D1 shows where the misses are: on set 0, B1 is 87.1%
-  with the player and racket in the crop and 97.1% without; every false find of B2 (17 of 642 ball-free frames,
-  2.65%) is in a clip with the player. On set 1, B1 is 90.1% with the player and 90.8% without.
+- **B1 and B2 pass narrowly.** B1 is MARGINAL on both seed sets, and B2 is 1.97% against a bar of 2% on set 0. MARGINAL
+  means, as coded: a share that must reach its bar and is at or above it by less than the smaller of 10% of the bar and
+  half the room left to 100%; or a value that must stay below its bar and is within 10% of it. They are not robust
+  passes. The split row D1 shows where the misses are: on set 0, B1 is 87.1% with the player and racket in the crop and
+  97.1% without; every false find of B2 (17 of 642 ball-free frames, 2.65%) is in a clip with the player. On set 1, B1
+  is 90.1% with the player and 90.8% without.
 - **The ball itself is easy.** The planted ball contrast over noise sd is 9.0 / 14.9 / 21.4 (10th / 50th / 90th
   percentile, set 0, ASSUMED). A clean, fully visible ball is easy by construction. On set 0 most misses are in
   clips with the player and racket (row D1); on set 1 the split is even, so other parts of the scene (the red
@@ -133,19 +160,26 @@ How to read them:
 This is a REPORT, not a verdict on wall_point.py. wall_point.py was tuned on real footage, so MOCK frames may
 favour or disfavour either detector.
 
+**The like-for-like result is W2, and the two are level.** Through the same turn fit, on the same clips, the median
+impact error is 0.15 cm for both on set 0, with a point found on 29 (learned) and 28 (wall_point.py) of 33 clips.
+On set 1 it is 0.13 cm against 0.15 cm, with 23 and 22 of 25 found.
+
 | Row | What | Set 0 | Set 1 |
 |---|---|---|---|
-| W1 | darkest candidate within 3 px, visible frames | 1177 of 1499 (78.5%) | 990 of 1170 (84.6%) |
-| W1 | ball-free frames with any candidate (not its answer) | 274 of 861 (31.8%) | 423 of 1222 (34.6%) |
 | W2 | impact error, same turn fit, same clips | 0.15 cm, 28 of 33 found | 0.15 cm, 22 of 25 found |
 | W2 | both found: learned nearer; median difference | 15 of 27; -0.01 cm | 16 of 22; -0.02 cm |
+| W1 | darkest candidate (not wall_point's answer) within 3 px | 1177 of 1499 (78.5%) | 990 of 1170 (84.6%) |
+| W1 | ball-free frames with any of up to 8 candidates | 274 of 861 (31.8%) | 423 of 1222 (34.6%) |
 
-Per frame, the learned finder's single answer is right more often than wall_point.py's darkest candidate (91.3%
-against 78.5% on set 0). But wall_point.py's candidates are not its answer: its answer is a track's turn. Through
-the turn fit the two detectors give the same median error (0.15 cm on set 0) and find a point in almost the same
-clips (29 and 28 of 33).
+W1 is not like for like, so 91.3% against 78.5% is not a win for the learned finder:
 
-### The mismatch world (REPORT, registered in code before any result)
+- The learned finder's per-frame answer is one calibrated pick that also looks at frames 1, 2 and 4 before and
+  after.
+- wall_point.py's darkest candidate is a one-frame pick by darkness, and it is not wall_point.py's answer. Its
+  answer is the turn of a track.
+- The ball-free row compares one thresholded find (1.97% on set 0) with "any of up to 8 candidates" (31.8%).
+
+### The mismatch world (REPORT; fixed before any validate-seed result, also scored on development seeds)
 
 The mismatch world (render.MISMATCH) has a lighter ball (contrast 20 to 45 grey instead of 50 to 110), longer
 exposures (0.6 to 1 frame instead of 0.12 to 0.5, so more blur) and more noise (sd 6 to 12 grey instead of 3 to 8).
@@ -164,8 +198,13 @@ This is the most important result in the package. When the frames differ from th
 learned finder mostly says "not found" (it stays honest: M2 and M4 are fine), but it finds the ball on only a
 quarter to a third of visible frames, and the turn fit fails on most clips. wall_point.py's hand-written rules
 lose much less. The pass of B1 to B4 depends on the renderer matching the frames, which is exactly what real
-footage will not do. A learned finder for court use must be trained on real frames: that is what the court test
-in section 4 is for.
+footage will not do. A learned finder for court use would need training on real frames. The court test in section 4
+adds the hand clicks to training, but only as a small share of the rows, with no extra weight, and with MOCK-only
+calibration. So it mostly measures the MOCK-trained finder on real frames.
+
+The mismatch world was fixed in code before any validate-seed result. A development script also scored it on
+development seeds while building, before the first commit. Git shows only that render.MISMATCH is in da38079 and
+its values are unchanged since.
 
 ## 4. The pre-registered court test (report only)
 
@@ -183,6 +222,15 @@ with hand clicks exists.
   learned finder is trained on the MOCK training clips plus the hand clicks of the other fold's clips (spots
   within 2 px of the click are the ball, those more than 4 px away are not), and calibrated on the MOCK
   calibration clips. It is then run on the fold's own clicked frames. No clip is ever on both sides.
+- **How much it learns from the clicks.** Little. A click gives its frame's spots as rows (at most 30 spots a frame):
+  those within 2 px of the click are ball rows. That is against 47138 MOCK rows (2367 ball), the training rows
+  `--synthetic` set 0 prints, and the click rows carry no extra weight. The row prints each fold's share since the
+  review. So the court test mostly measures the MOCK-trained finder on real frames, not a finder trained on aryan's
+  clicks.
+- **Added after the review, before any court data.** The row also prints, for each fold, the MOCK rows and the
+  hand-click rows it trained on, and it says so when a fold trains on zero hand clicks (when only one clip has
+  clicks). It also prints a 95% Wilson interval on each share. No registered value moved. With only 20 compared
+  frames that interval is wide.
 - **Hypothesis.** On held-out clips, the learned finder reports a find within 3 px of the hand click on at least
   80% of the clicked frames, and on at least as many as wall_point.py's darkest candidate on the same frames.
 - **Metric.** The share of compared clicked frames with a find within 3 px of the hand click, for each detector.
@@ -194,12 +242,20 @@ with hand clicks exists.
   stay in the JSON, marked not a result). On the machine this was built on there is no data session, and the
   command prints "NOT RUN: no data session with a fixes.jsonl in data/processed/sessions; 0 of 0 clicked frames
   compared" and exits 3.
-- **Errors.** A malformed fixes.jsonl line, a YAML file that will not parse, a missing session folder, a trial
-  session's name, a name holding a path, or any symlink into a trials folder exits 2 with the reason.
+- **Errors.** These exit 2 with the reason:
+  - a malformed fixes.jsonl line;
+  - a wall click whose frame_size is not two positive whole numbers (until the review, a null exited 1);
+  - a YAML file that will not parse;
+  - a missing session folder;
+  - a trial session's name, or a name holding a path;
+  - any symlink into a trials folder;
+  - a refused `--json` path, now checked before the run starts.
 - **How the path is tested.** The tests run it on a fake data session in a temporary folder (MOCK). No test
   reads or writes a video file: the clips are empty placeholders, their frames are made in memory, and a stand-in
   replaces wall_point.py's frame reader. So these tests do not exercise decoding a clip; measure/tests/
-  test_wall_point.py does, through measure_clip, which reads with the same read_windows.
+  test_wall_point.py does, through measure_clip, which reads with the same read_windows. On the clean fake both
+  finders are right on every clicked frame, and a test asserts that. Other tests check that no held-out clip's
+  clicks are in its own fold's training, and that a fold with zero hand clicks says so.
 
 The exact command, from services/, once the data sessions have hand clicks:
 
@@ -220,7 +276,8 @@ frames are PREDICTED.
 
 1. **The learned finder does not survive a change of world.** M1 is 24.3% (set 0) and 36.6% (set 1) on the
    mismatch world, against 91.3% and 90.4% on the world it was trained on. Nothing here shows it would work on
-   real footage. Its court use waits for the court test, with real hand clicks in training.
+   real footage. Court use would need training on real frames; the court test only adds a small share of
+   hand-click rows to the MOCK ones.
 2. **No real frame was ever seen.** Every bar is MOCK. The renderer leaves out what makes real frames hard:
    video compression (HEVC blocks), the ball's shading and shadow on the wall, real rolling-shutter skew of a fast
    ball, glass and side walls, other balls and marks that move, and a player who is a person, not a capsule.
@@ -231,7 +288,7 @@ frames are PREDICTED.
    0.15 cm off. B3 checks that the finds feed the turn fit well, not that the turn fit is right on court.
 5. **The calibration is only valid in the world it was fitted on.** On real frames, the confidence comes from a
    calibration on MOCK clips. It is a PREDICTED number with no calibration on real data. In the court test the
-   real hand clicks are a few rows among thousands of MOCK ones, so the trees may still mostly reflect the MOCK
+   real hand clicks are a small share of the training rows, with no extra weight, so the trees mostly reflect the MOCK
    world.
 6. **B3's reading was chosen during development.** Counting only clips whose turn is in view was decided after
    DEV-seed runs, before any validate run. Row B3a, over every clip with a ball, passes the same bar on both seed
@@ -247,9 +304,12 @@ frames are PREDICTED.
    finder more distractors than it trained on.
 10. **The planted sizes are guesses.** Every number printed as ASSUMED (camera, speeds, contrast, noise, blur,
     distractors, the player's share of clips) was chosen, not measured.
-11. **One thread is asked for, not enforced everywhere.** validate sets OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and
-    MKL_NUM_THREADS to 1 when they are unset, before scikit-learn loads (importing validate does this too), and
-    sets OpenCV to one thread. The tests rely on the caller's environment, as the commands above show.
+11. **One thread.** Since the review, the trees fit and score inside threadpoolctl's limit of one thread
+    (threadpoolctl ships with scikit-learn), whatever OMP_NUM_THREADS says, and a test checks it. Before that, one
+    thread relied on OMP_NUM_THREADS. Elsewhere:
+    - validate sets OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and MKL_NUM_THREADS to 1 when they are unset;
+    - validate and the tests' session fixture set OpenCV to one thread;
+    - NumPy outside the trees follows the caller's environment, as the commands above show.
 
 ### What was not built
 
@@ -259,8 +319,8 @@ frames are PREDICTED.
 
 ### Choices made during development, on development seeds only
 
-All of these were made while building, on seed base 777, before the first validate run, and none changed a bar,
-the verdict world or the mismatch world. The renderer's World settings were never changed after any result.
+All of these were made while building, on seed base 777, before the first validate run, and none changed a bar.
+The mismatch world was also scored on development seeds while building (section 3).
 
 - spots per frame raised to 30, after the player's and racket's edges pushed the ball out of a smaller cap;
 - the background changed from the median to the 90th percentile, after the ball sat on the same pixels for half
@@ -277,12 +337,29 @@ What git shows: commit da38079 holds the package with the bar readings in valida
 its message says no validate run had been made at that commit. Commit ab8e4b3 changes only how B2 and M2 are
 printed (two decimals, since 17 of 861 printed as 2.0%) and makes the read guard stricter; no bar, world, seed or
 reading changed. Commits 12a394d, 6316d76 and f57b884 only add printed lines to the header (the seed bases, the
-fixed settings, and every planted size). This document was committed after the validate runs whose output it
-quotes. The commit after it changes only files under services/balltrack/tests/ (the fake session's frames are
-made in memory, and no test may open a video file) and this document; no module that validate runs changed.
+fixed settings, and every planted size). render.MISMATCH and render.VERDICT are in da38079, and their values are
+unchanged since; b2d1980 rewords only the comment above MISMATCH. 5babe79 is this document's first version. cf00811
+changes only files under services/balltrack/tests/: the fake session's frames are made in memory, and no test may
+open a video file. b2d1980 holds the fixes after the review:
 
-What is claimed and git cannot show: that no validate run was made before da38079, and that the development
-choices above were made on development seeds only. The numbers above are from the final runs of
-`python -m balltrack.validate --synthetic`, `--synthetic --seed-set 1` and `--real` at commit f57b884; the
-earlier runs printed the same results (the seeds are fixed), except that B2 printed 2.0% at da38079 and the
-timings differ by a second or so.
+- the frame_size input error;
+- the wording of the mismatch world and of B4, B5, W1 and MARGINAL;
+- the court test's fold rows and intervals;
+- the one-thread limit;
+- a features change that pads each frame once instead of once a spot;
+- tests.
+
+It moves no bar, threshold, seed, world or reading constant.
+
+What is claimed and git cannot show:
+
+- that no validate run was made before da38079;
+- that the development choices above were made on development seeds only;
+- that the renderer's World settings were not changed after the development script scored the mismatch world;
+- that the features change gives the same values: a hash of the spot features of 12 clips on the tests' seeds (6
+  of each world) was the same before and after, and the validate numbers above match the runs at f57b884 except
+  the timings.
+
+The numbers above are from the runs of `python -m balltrack.validate --synthetic`, `--synthetic --seed-set 1` and
+`--real` at commit b2d1980. The earlier runs printed the same results, since the seeds are fixed. B2 printed 2.0%
+at da38079, and the timings differ.
