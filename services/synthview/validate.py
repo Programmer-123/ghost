@@ -416,24 +416,32 @@ def court_rows(name: str, sessions_dir: Path, raw_dir: Path) -> tuple[list[dict[
     return keep, {"player": player, "hand": hand}
 
 
-def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Callable[[str], None],
-         counts: dict[str, int], n_train: int = PLAN.n_train) -> list[Check]:
-    names = sessions if sessions else sio.data_sessions(sessions_dir)
+@dataclass
+class Window:
+    """One clean drive's 32-frame window: the sound's contact frame (MEASURED) sits at `place`."""
+    session: str
+    hit_id: str
+    clip: Path
+    start: int
+    place: int
+    fps: float
+    left: bool
+
+    @property
+    def frames(self) -> list[int]:
+        return list(range(self.start, self.start + RenderSettings().n_frames))
+
+
+def court_windows(names: list[str], sessions_dir: Path, raw_dir: Path) -> tuple[list[Window], list[str], int]:
+    """Every usable window of the named data sessions, the reasons the others were skipped, and how many rows."""
     for n in names:
         sio.check_session_name(n)
-    if not names:
-        return [Check("C1", COURT_WHAT, "0 of 0 hits compared: no data session with a hit table in "
-                      f"{sessions_dir}", COURT_BAR, "NOT RUN")]
+    render = RenderSettings()
     todo: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     for n in names:
         rows, info = court_rows(n, sessions_dir, raw_dir)
         todo += [(n, r, info) for r in rows]
-    counts["of"] = len(todo)
-    if not todo:
-        return [Check("C1", COURT_WHAT, f"0 of 0 hits compared: no clean forehand drive in {', '.join(names)}",
-                      COURT_BAR, "NOT RUN")]
-    render = RenderSettings()
-    ready, skipped = [], []
+    windows, skipped = [], []
     for n, row, info in todo:
         hid = str(row.get("hit_id"))
         cf, fps = _int(row.get("contact_frame")), _fps(row.get("fps_real"))
@@ -448,36 +456,102 @@ def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Cal
         if path is None:
             skipped.append(f"{hid}: no clip {row.get('clip')!r} on this machine")
             continue
-        frames = sio.read_window(path, start, render.n_frames, (render.width, render.height))
-        if info["hand"] == "left":
-            frames = frames[:, :, ::-1].copy()  # the heads learned right-handers; a mirror keeps the frame
-        ready.append((standin_encode(frames, list(range(start, start + render.n_frames))), place, fps))
-    gaps: list[tuple[int, float]] = []
-    mids: list[int] = []
-    if ready:  # every window is read and encoded before any training, so a damaged clip stops the run early
-        log(f"  training the {STAND_IN} T1 head on seed set 0's first {n_train} MOCK training clips")
-        train = group(seeds(0).groups["train"][:n_train], TRAIN, render, log, "training")
-        t1, _ = fit_heads(train)
-        for fs, place, fps in ready:
-            gaps.append((t1.predict(fs) - place, 1000.0 / fps))
-            mids.append((render.contact_lo + render.contact_hi) // 2 - place)
-            counts["compared"] = len(gaps)
-    n_cmp, m = len(gaps), len(todo)
-    if n_cmp < MIN_COURT_HITS:
-        return [Check("C1", COURT_WHAT, f"{n_cmp} of {m} hits compared (fewer than {MIN_COURT_HITS}); skipped: "
-                      f"{'; '.join(skipped[:3]) or 'none'}", COURT_BAR, "NOT RUN")]
+        windows.append(Window(n, hid, path, start, place, fps, info["hand"] == "left"))
+    return windows, skipped, len(todo)
+
+
+def read_court_window(w: Window) -> np.ndarray:
+    """The window's frames shrunk to 640x360, mirrored for a left-hander (the heads learned right-handers)."""
+    render = RenderSettings()
+    frames = sio.read_window(w.clip, w.start, render.n_frames, (render.width, render.height))
+    return frames[:, :, ::-1].copy() if w.left else frames
+
+
+C2_WHAT = ("C2 court test with a real encoder ({model}, NOT CHECKED model calls): its head's contact frame "
+           f"({PREDICTED}) against the sound's contact_frame ({MEASURED}), the same hits and windows as C1")
+
+
+def _court_score(gaps: list[tuple[int, float]]) -> tuple[float, float]:
     g = np.array([a for a, _ in gaps])
-    ms = np.array([abs(a) * b for a, b in gaps])
-    share = float(np.mean(np.abs(g) <= 2))
-    out = [Check("C1", COURT_WHAT, f"{n_cmp} of {m} hits compared: {100 * share:.1f}% within 2 frames; median "
-                 f"absolute gap {np.median(ms):.1f} ms", COURT_BAR, "PASS" if share >= 0.90 else "FAIL",
-                 details={"share": share, "median_abs_gap_ms": float(np.median(ms)), "compared": n_cmp, "of": m})]
+    return float(np.mean(np.abs(g) <= 2)), float(np.median([abs(a) * b for a, b in gaps]))
+
+
+def _c2_rows(windows: list[Window], train: list[Item], m: int, root: Path) -> list[Check]:
+    """One C2 row per real encoder with features in the package's own folder, else one NOT RUN row."""
+    from synthview.run_encoder import MODELS
+
+    feats = sio.own_folder(root) / "features"
+    rows = []
+    for model in sorted(MODELS):
+        synth, court = feats / model / "synthetic", feats / model / "court"
+        if not (os.path.lexists(synth) or os.path.lexists(court)):
+            continue
+        what = C2_WHAT.format(model=model)
+        have = [it for it in train if os.path.lexists(synth / f"{it.seed}.npy")]
+        if len(have) < len(train):
+            rows.append(Check("C2", what, f"0 of {m} hits compared: {len(have)} of {len(train)} MOCK training clips "
+                              f"have {model} features in {synth}", COURT_BAR, "NOT RUN"))
+            continue
+        t1 = ContactHead(HEADS).fit([sio.read_features(synth, str(it.seed), root) for it in train],
+                                    [it.contact for it in train])
+        gaps, off = [], 0
+        for w in windows:
+            folder = court / w.session
+            if not os.path.lexists(folder / f"{w.hit_id}.npy"):
+                continue
+            fs = sio.read_features(folder, w.hit_id, root)
+            if list(fs.meta.get("frames", [])) != w.frames:
+                off += 1  # written for another window: never compared
+                continue
+            gaps.append((t1.predict(fs) - w.place, 1000.0 / w.fps))
+        if len(gaps) < MIN_COURT_HITS:
+            rows.append(Check("C2", what, f"{len(gaps)} of {m} hits compared (fewer than {MIN_COURT_HITS}); "
+                              f"{off} feature files for another window", COURT_BAR, "NOT RUN"))
+            continue
+        share, med = _court_score(gaps)
+        rows.append(Check("C2", what, f"{len(gaps)} of {m} hits compared: {100 * share:.1f}% within 2 frames; median "
+                          f"absolute gap {med:.1f} ms", COURT_BAR, "PASS" if share >= 0.90 else "FAIL",
+                          details={"model": model, "share": share, "median_abs_gap_ms": med, "compared": len(gaps),
+                                   "of": m}))
+    if not rows:
+        rows.append(Check("C2", "C2 court test with a real encoder's features", f"no real encoder features in {feats}",
+                          COURT_BAR, "NOT RUN"))
+    return rows
+
+
+def real(sessions: list[str] | None, sessions_dir: Path, raw_dir: Path, log: Callable[[str], None],
+         counts: dict[str, int], n_train: int = PLAN.n_train, root: Path = sio.REPO_ROOT) -> list[Check]:
+    names = sessions if sessions else sio.data_sessions(sessions_dir)
+    for n in names:
+        sio.check_session_name(n)
+    if not names:
+        return [Check("C1", COURT_WHAT, "0 of 0 hits compared: no data session with a hit table in "
+                      f"{sessions_dir}", COURT_BAR, "NOT RUN")]
+    windows, skipped, m = court_windows(names, sessions_dir, raw_dir)
+    counts["of"] = m
+    if not m:
+        return [Check("C1", COURT_WHAT, f"0 of 0 hits compared: no clean forehand drive in {', '.join(names)}",
+                      COURT_BAR, "NOT RUN")]
+    render = RenderSettings()
+    # every window is read and encoded before any training, so a damaged clip stops the run early
+    ready = [(w, standin_encode(read_court_window(w), w.frames)) for w in windows]
+    if len(ready) < MIN_COURT_HITS:
+        return [Check("C1", COURT_WHAT, f"{len(ready)} of {m} hits compared (fewer than {MIN_COURT_HITS}); skipped: "
+                      f"{'; '.join(skipped[:3]) or 'none'}", COURT_BAR, "NOT RUN")]
+    log(f"  training the {STAND_IN} T1 head on seed set 0's first {n_train} MOCK training clips")
+    train = group(seeds(0).groups["train"][:n_train], TRAIN, render, log, "training")
+    t1, _ = fit_heads(train)
+    gaps = [(t1.predict(fs) - w.place, 1000.0 / w.fps) for w, fs in ready]
+    mids = [(render.contact_lo + render.contact_hi) // 2 - w.place for w, _ in ready]
+    counts["compared"] = len(gaps)
+    share, med = _court_score(gaps)
+    out = [Check("C1", COURT_WHAT, f"{len(gaps)} of {m} hits compared: {100 * share:.1f}% within 2 frames; median "
+                 f"absolute gap {med:.1f} ms", COURT_BAR, "PASS" if share >= 0.90 else "FAIL",
+                 details={"share": share, "median_abs_gap_ms": med, "compared": len(gaps), "of": m})]
     out.append(Check("C1r", "the same hits, always guessing the window's middle frame (what C1 must beat to mean "
                      "anything)", f"{100 * np.mean(np.abs(np.array(mids)) <= 2):.1f}% within 2 frames", "none",
                      "REPORT"))
-    out.append(Check("C2", "the same comparison with a real encoder's features", "no real encoder features in "
-                     f"{sio.OWN / 'features'} (the Mac runner has not run)", "none", "NOT RUN"))
-    return out
+    return out + _c2_rows(windows, train, m, root)
 
 
 # ---- the command ---------------------------------------------------------------------------------------------
@@ -544,8 +618,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"input error: {type(exc).__name__}: {exc}")
             print(f"{counts['compared']} of {counts['of']} hits compared; exit 2 (input error)")
             return 2
-        c1 = checks[0]
-        code = {"PASS": 0, "FAIL": 1}.get(c1.result, 3)
+        code = 3 if checks[0].result == "NOT RUN" else (1 if any(c.result == "FAIL" for c in checks) else 0)
     for c in checks:
         print(c.line())
     n = {r: sum(c.result == r for c in checks) for r in ("PASS", "FAIL", "REPORT", "NOT RUN", "SMOKE")}

@@ -2,6 +2,7 @@
 
     python -m synthview.run_encoder --clip PATH --model NAME [--start N] [--frames 32] [--stem NAME]
     python -m synthview.run_encoder --synthetic-train N --model NAME
+    python -m synthview.run_encoder --court SESSION [--court SESSION ...] --model NAME
 
 Written here, never run here: PyTorch and model weights are allowed only on aryan's Mac after the Thu 10 Dec
 submission. torch and the model are imported inside run(), so importing synthview never imports torch. With no
@@ -9,7 +10,9 @@ torch it exits 2 with a plain message. It writes only to data/processed/frontier
 through the package's write guard, and checks every output path before any work starts.
 
 --synthetic-train N renders the first N registered training clips of seed set 0 in memory and encodes them, so
-validate --real can train the heads on that encoder's own features of MOCK renders (the C2 row).
+validate --real can train the heads on that encoder's own features of MOCK renders (the C2 row). --court encodes
+the same 32-frame windows of the same clean drives that validate --real's C1 row reads (validate.court_windows),
+so C2 compares like with like; validate refuses a feature file whose frames are not its window's.
 
 NOT CHECKED: every model call below (the hub names, the input sizes, the token layouts) was written from memory
 and has not been checked against the released code or weights. Expect to fix them on the Mac.
@@ -74,7 +77,8 @@ def check_clip(path: Path | str) -> Path:
     return rp
 
 
-def _encode(torch: Any, model: str, frames: np.ndarray) -> FeatureSet:  # pragma: no cover - needs torch
+def _encode(torch: Any, model: str, frames: np.ndarray,
+            frame_ids: list[int] | None = None) -> FeatureSet:  # pragma: no cover - needs torch
     """NOT CHECKED: one clip's frames (n, H, W, 3) uint8 BGR to the contract, patch tokens on a grid per frame."""
     import cv2
 
@@ -97,7 +101,8 @@ def _encode(torch: Any, model: str, frames: np.ndarray) -> FeatureSet:  # pragma
             t = out.reshape(1, len(frames) // 2, gh, gw, -1)[0]
             tokens = t.repeat_interleave(2, dim=0)
     feats = tokens.reshape(len(frames), -1).cpu().numpy().astype(np.float16)
-    meta = make_meta(model, "NOT CHECKED", "REAL ENCODER (NOT CHECKED)", list(range(len(frames))), (gh, gw),
+    ids = frame_ids if frame_ids is not None else list(range(len(frames)))
+    meta = make_meta(model, "NOT CHECKED", "REAL ENCODER (NOT CHECKED)", ids, (gh, gw),
                      int(tokens.shape[-1]), (frames.shape[2], frames.shape[1]))
     return check_contract(FeatureSet(features=feats, meta=meta))
 
@@ -108,6 +113,9 @@ def run(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--clip", help="a clip to encode")
     src.add_argument("--synthetic-train", type=int, metavar="N", help="encode the first N registered MOCK clips")
+    src.add_argument("--court", action="append", metavar="SESSION", help="encode C1's windows of a data session")
+    ap.add_argument("--sessions-dir", default=None, help="--court: the processed sessions folder")
+    ap.add_argument("--raw-dir", default=None, help="--court: the raw sessions folder")
     ap.add_argument("--start", type=int, default=0, help="--clip: first frame")
     ap.add_argument("--frames", type=int, default=32, help="--clip: number of frames")
     ap.add_argument("--stem", default=None, help="--clip: output file name (default: the clip's name)")
@@ -118,6 +126,20 @@ def run(argv: list[str] | None = None) -> int:
             stem = args.stem or clip.stem
             folder = features_folder(args.model, "clips")
             jobs = [(stem, None)]
+        elif args.court:
+            from synthview import io as sio
+            from synthview.validate import court_windows
+
+            sdir = Path(args.sessions_dir) if args.sessions_dir else sio.PROCESSED_SESSIONS
+            rdir = Path(args.raw_dir) if args.raw_dir else sio.RAW_SESSIONS
+            windows, skipped, m = court_windows(list(args.court), sdir, rdir)
+            if not windows:
+                raise RunnerError(f"0 of {m} hits have a window to encode; skipped: {'; '.join(skipped[:3]) or 'none'}")
+            bad = [w.hit_id for w in windows if not w.hit_id or any(c in w.hit_id for c in "/\\") or ".." in w.hit_id]
+            if bad:
+                raise RunnerError(f"hit ids that can't be file names: {bad[:3]}")
+            folder = features_folder(args.model, "court")
+            jobs = [(f"{w.session}/{w.hit_id}", w) for w in windows]
         else:
             from synthview.settings import seeds
 
@@ -125,22 +147,29 @@ def run(argv: list[str] | None = None) -> int:
             if not 1 <= n <= 1000:
                 raise RunnerError("--synthetic-train takes 1 to 1000")
             folder = features_folder(args.model, "synthetic")
-            jobs = [(str(s), s) for s in seeds(0).groups["train"][:n]]
+            jobs = [(str(s), int(s)) for s in seeds(0).groups["train"][:n]]
         for stem, _ in jobs:  # every output path is checked before any work
             check_out_path(folder / f"{stem}.npy")
             check_out_path(folder / f"{stem}.json")
         torch = _require_torch()
-        for stem, seed in jobs:  # pragma: no cover - needs torch
-            if seed is None:
+        for stem, job in jobs:  # pragma: no cover - needs torch
+            out, name, frame_ids = folder, stem, None
+            if job is None:
                 from synthview.io import read_window
 
                 frames = read_window(clip, args.start, args.frames)
-            else:
+                frame_ids = list(range(args.start, args.start + len(frames)))
+            elif isinstance(job, int):
                 from synthview.render import render_clip
                 from synthview.settings import TRAIN
 
-                frames = render_clip(seed, TRAIN).frames
-            write_features(folder, stem, _encode(torch, args.model, frames))
+                frames = render_clip(job, TRAIN).frames
+            else:
+                from synthview.validate import read_court_window
+
+                frames, frame_ids = read_court_window(job), job.frames
+                out, name = folder / job.session, job.hit_id
+            write_features(out, name, _encode(torch, args.model, frames, frame_ids))
             print(f"wrote {folder / stem}.npy and .json (not {STAND_IN}; NOT CHECKED model calls)")
     except (RunnerError, SynthviewInputError) as exc:
         print(f"run_encoder: {exc}", file=sys.stderr)

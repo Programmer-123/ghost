@@ -91,8 +91,9 @@ def test_court_test_runs_end_to_end_on_a_small_video(tmp_path, capsys, monkeypat
     for f in frames:
         writer.write(f)
     writer.release()
+    _fake_real_features(tmp_path, rows)
     real = validate.real
-    monkeypatch.setattr(validate, "real", lambda *a, **k: real(*a, **{**k, "n_train": 6}))
+    monkeypatch.setattr(validate, "real", lambda *a, **k: real(*a, **{**k, "n_train": 6, "root": tmp_path}))
     out_json = tmp_path / "c1.json"
     code, out = _run(["--real", "--sessions-dir", str(sdir), "--raw-dir", str(rdir), "--json", str(out_json)], capsys)
     assert code in (0, 1)
@@ -100,3 +101,34 @@ def test_court_test_runs_end_to_end_on_a_small_video(tmp_path, capsys, monkeypat
     table = json.loads(out_json.read_text())
     c1 = table["checks"][0]
     assert c1["id"] == "C1" and c1["details"]["compared"] == 20 and table["label"].startswith("PREDICTED")
+    c2 = [c for c in table["checks"] if c["id"] == "C2"]
+    assert len(c2) == 2  # dinov2 and vjepa2 have features; videomae2 has none and gets no row
+    assert c2[0]["result"] in ("PASS", "FAIL") and c2[0]["details"]["model"] == "dinov2"
+    assert c2[0]["value"].startswith("20 of 20 hits compared")
+    assert c2[1]["result"] == "NOT RUN" and c2[1]["value"].startswith("19 of 20 hits compared")
+    assert "1 feature files for another window" in c2[1]["value"] and c2[1]["details"] == {}
+    assert code == (1 if any(c["result"] == "FAIL" for c in table["checks"]) else 0)
+
+
+def _fake_real_features(root: Path, rows: list[dict]) -> None:
+    """Random fixed 'real encoder' features for the first 6 MOCK training clips and for every hit's window; one
+    vjepa2 hit is written for the wrong window, so C2 must refuse it and fall under 20 hits."""
+    from synthview import io as sio
+    from synthview.encoder import FeatureSet, make_meta
+    from synthview.settings import seeds
+
+    rng = np.random.default_rng(7)
+
+    def fs(frames: list[int]) -> FeatureSet:
+        meta = make_meta("fake", "0", "FAKE", frames, (3, 4), 5, (640, 360))
+        return FeatureSet(features=rng.normal(size=(32, 60)).astype(np.float16), meta=meta)
+
+    for model in ("dinov2", "vjepa2"):
+        base = sio.own_folder(root) / "features" / model
+        for seed in seeds(0).groups["train"][:6]:
+            sio.write_features(base / "synthetic", str(seed), fs(list(range(32))), root)
+        for i, r in enumerate(rows):
+            start, _ = sio.window_start(r["hit_id"], r["contact_frame"], 8, 24)
+            shift = 1 if (model == "vjepa2" and i == 0) else 0
+            sio.write_features(base / "court" / NAME, r["hit_id"], fs(list(range(start + shift, start + shift + 32))),
+                               root)

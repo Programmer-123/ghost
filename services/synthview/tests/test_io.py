@@ -72,14 +72,15 @@ def test_write_guard_refuses_a_symlinked_own_folder(tmp_path, target):
     assert not (root / target / "a.json").exists()
 
 
-def test_features_round_trip_through_the_guards(tmp_path, small_clips, monkeypatch):
+def test_features_round_trip_through_the_guards(tmp_path, small_clips):
     root = _root(tmp_path)
-    monkeypatch.setattr(sio, "own_folder", lambda r=root: r / "data" / "processed" / "frontier" / "synthview")
     fs = standin_encode(small_clips[0].frames[:4])
-    folder = sio.own_folder() / "features" / "standin"
+    folder = sio.own_folder(root) / "features" / "standin"
     sio.write_features(folder, "clip1", fs, root=root)
-    back = sio.read_features(folder, "clip1")
+    back = sio.read_features(folder, "clip1", root)
     assert np.array_equal(back.features, fs.features) and back.meta == fs.meta
+    with pytest.raises(sio.SynthviewInputError, match="read only from inside"):
+        sio.read_features(folder, "clip1")  # the repo's own folder is not this one
     with pytest.raises(sio.SynthviewInputError):
         sio.write_features(folder, "clip1", fs, root=root)
 

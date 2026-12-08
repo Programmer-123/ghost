@@ -313,10 +313,10 @@ def window_start(hit_id: str, contact_frame: int, lo: int, hi: int) -> tuple[int
     return int(contact_frame) - place, place
 
 
-def read_features(folder: Path | str, stem: str) -> FeatureSet:
+def read_features(folder: Path | str, stem: str, root: Path = REPO_ROOT) -> FeatureSet:
     """A contract pair <stem>.npy / <stem>.json from inside the package's own folder, through the read guard."""
     folder = Path(folder)
-    own = own_folder()
+    own = own_folder(root)
     if not _under_exact(folder.resolve(), own) or own.resolve() != own:
         raise SynthviewInputError(f"features are read only from inside {own}")
     npy, js = safe_file(folder, f"{stem}.npy"), safe_file(folder, f"{stem}.json")
