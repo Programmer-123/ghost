@@ -66,6 +66,16 @@ def default_log(session: str, sessions_dir: Path | None = None) -> Path:
     return root / refuse_trial_session(session) / LOG_NAME
 
 
+def sessions_with_logs(sessions_dir: Path | None = None) -> list[str]:
+    """Every data session (role "data" in its name) whose folder has a cue log: names only, nothing is opened.
+    A trial session's name has the role "trial" and is never listed."""
+    root = PROCESSED_SESSIONS if sessions_dir is None else Path(sessions_dir)
+    refuse_trials(root)
+    if not root.is_dir():
+        return []
+    return sorted(q.name for q in root.iterdir() if role_of(q.name) == "data" and (q / LOG_NAME).is_file())
+
+
 def read_deliveries(path: Path) -> tuple[list[Delivery], int]:
     """(deliveries, lines in the file). A missing file gives ([], 0): no cue was logged."""
     full = refuse_trials(path)
@@ -154,4 +164,4 @@ def write_json(path: Path, payload: dict[str, Any]) -> Path:
 
 
 __all__ = ["DEFAULT_OUT", "LOG_NAME", "TRIALS", "default_log", "load_session", "plain", "read_deliveries",
-           "refuse_trial_session", "refuse_trials", "write_json"]
+           "refuse_trial_session", "refuse_trials", "sessions_with_logs", "write_json"]

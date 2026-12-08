@@ -93,3 +93,13 @@ def test_main_writes_json_only_where_allowed(tmp_path, capsys):
     assert v.main(["--real", "--sessions-dir", str(tmp_path), "--json",
                    str(cio.DATA / "raw" / "cues-test.json")]) == 2
     assert not (cio.DATA / "raw" / "cues-test.json").exists()
+
+
+def test_the_default_real_run_lists_only_data_sessions_with_a_log(tmp_path, capsys):
+    for name in ("2026-12-08-data1", "2026-12-09-trial1", "2026-12-08-pilot1"):
+        (tmp_path / name).mkdir()
+        _write_log(tmp_path / name / "cues.jsonl", [("normal", (8, 14))])
+    assert cio.sessions_with_logs(tmp_path) == ["2026-12-08-data1"]
+    assert v.main(["--real", "--sessions-dir", str(tmp_path)]) == 2  # a log but no hit table: an input error
+    err = capsys.readouterr().err
+    assert "0 of 2 cue rows in 2026-12-08-data1" in err

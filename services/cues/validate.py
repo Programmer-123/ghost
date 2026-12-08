@@ -132,12 +132,21 @@ def settings_rows() -> list[Check]:
                   "REPORT", {"world": asdict(w)}),
             Check("S0b", "  hits per window; warm-up hits; cues per block",
                   f"{w.k}; {w.warmup}; {w.episodes_per_block}", "", "REPORT"),
-            Check("S0c", "  block level sd; block response sd; drift over 360 hits", f"{w.block_level_sd:g}; "
-                  f"{w.block_response_sd:g}; {w.drift_total:g}", "", "REPORT"),
+            Check("S0c", "  block level sd; block response sd; drift over 360 hits; carry-over",
+                  f"{w.block_level_sd:g}; {w.block_response_sd:g}; {w.drift_total:g}; {w.carryover:g}", "", "REPORT"),
             Check("S1", f"model ({ASSUMED}): noise pseudo-rows; prior sd of mu; tau grid", f"{m.noise_dof:g}; "
                   f"{m.mu_sd:g}; {m.tau_min:g} to {m.tau_max:g}", "", "REPORT", {"model": asdict(m)}),
             Check("S2", f"chooser ({ASSUMED}): floor; max run; epsilon; draws", f"{c.floor:g}; {c.max_run}; "
-                  f"{c.epsilon:g}; {c.draws}", "", "REPORT", {"chooser": asdict(c)})]
+                  f"{c.epsilon:g}; {c.draws}", "", "REPORT", {"chooser": asdict(c)}),
+            Check("S4", f"plan: C4 logs; players per log; cues each; folds {AFTER}",
+                  f"{PLAN.c4_runs}; {PLAN.c4_players}; {PLAN.n_cues}; {off.FOLDS}", "", "REPORT",
+                  {"added_after_results": True, "note": "printed later; the values are the plan's from 74d36b3"}),
+            Check("S5", f"plan: C5 backfire (sd); dropped below; by cue {AFTER}",
+                  f"{PLAN.c5_backfire:g}; {PLAN.c5_drop:g}; {PLAN.c5_by}", "", "REPORT", {"added_after_results": True}),
+            Check("S6", f"court test: blocks; rows per wording; alpha {AFTER}",
+                  f"{MIN_BLOCKS}; {MIN_CUE_ROWS}; {ALPHA:g}", "", "REPORT", {"added_after_results": True}),
+            Check("S6b", f"  deals per p value: --real; validate's C7 {AFTER}", f"{REAL_DEALS}; {PLAN.court_deals}",
+                  "", "REPORT", {"added_after_results": True})]
 
 
 # ---- C1 and C5's "any backfire" row: regret against the fixed order ---------------------------------------------
@@ -231,7 +240,7 @@ def c3_diagnosis(plan: Plan, null: sm.World, thetas: np.ndarray, r: sm.Run, top:
                   "", "REPORT", {"added_after_results": True}),
             Check("C3a", f"  tau above the grid floor at the first claim {AFTER}", f"{above} of {len(claimed)}", "",
                   "REPORT", {"added_after_results": True, "share": above / n}),
-            Check("C3o", f"  same model, cues in fixed order: claimed by cue 60 {AFTER}", _pct(f_rate), "", "REPORT",
+            Check("C3o", f"  fixed order, same model: claimed by cue 60 {AFTER}", _pct(f_rate), "", "REPORT",
                   {"added_after_results": True})]
 
 
@@ -467,20 +476,24 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
     """(checks, exit code, report). Exit 0 PASS, 1 FAIL (falsified), 3 NOT RUN. Input errors raise CuesError."""
     what = "court test: does this player's response differ by wording (one fix)"
     bar = "p < 0.05"
-    command = "python -m cues.validate --real --session NAME --json"
-    names = list(sessions or [])
-    deliveries, lines, tables = [], 0, []
-    if log_path is not None and len(names) != 1:
+    command = "python -m cues.validate --real --json"
+    if log_path is not None and len(sessions or []) != 1:
         raise CuesError("--log goes with exactly one --session")
+    names = list(sessions) if sessions else cio.sessions_with_logs(sessions_dir)
+    deliveries, lines, tables = [], 0, []
     for name in names:
         path = log_path if log_path is not None else cio.default_log(name, sessions_dir)
         dl, n_lines = cio.read_deliveries(path)
         lines += n_lines
         if dl:
-            tables.append((name, cio.load_session(name, sessions_dir), dl))
+            try:
+                tables.append((name, cio.load_session(name, sessions_dir), dl))
+            except CuesError as exc:
+                raise CuesError(f"0 of {len(dl)} cue rows in {name} could be measured: {exc}") from exc
             deliveries += dl
     if not deliveries:
-        msg = (f"NOT RUN: no cue log exists yet ({'no --session given' if not names else ', '.join(names)}), so 0 "
+        where = ", ".join(names) if names else "no data session has a cue log"
+        msg = (f"NOT RUN: no cue log exists yet ({where}), so 0 "
                f"of 0 cue rows were compared and nothing passed. Once a session has a cue log, run: {command}")
         return [Check("R1", what, "0 of 0 cue rows", bar, "NOT RUN", {"message": msg, "command": command})], 3, \
             {"sessions": names, "logged": lines, "usable": 0, "entering": 0}
@@ -495,8 +508,11 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
             scales[(table.session, col)] = table_scale(table, col)
     m = len(deliveries)
     report: dict[str, Any] = {"sessions": names, "logged": m, "usable": len(rows), "status": status}
+    players = sorted({r.player for r in rows})
+    player = max(players, key=lambda q: sum(r.player == q for r in rows)) if players else None
+    rows = [r for r in rows if r.player == player]  # one player: the one with the most usable rows
     fixes = [f for f in LIBRARY if any(r.fix == f for r in rows)]
-    fix = max(fixes, key=lambda f: sum(r.fix == f for r in rows)) if fixes else None
+    fix = max(fixes, key=lambda f: sum(r.fix == f for r in rows)) if fixes else None  # ties: library order
     use = [r for r in rows if r.fix == fix]
     ids = [c.id for c in cues_for(fix)] if fix else []
     cue = np.array([ids.index(r.cue_id) for r in use], int)
@@ -507,7 +523,8 @@ def real_checks(sessions: list[str] | None = None, sessions_dir: Path | None = N
     blocks_in = len(set(block[keep].tolist()))
     cues_in = len(set(cue[keep].tolist()))
     label = rows[0].label if rows else MEASURED
-    report.update({"fix": fix, "entering": n_in, "blocks": blocks_in, "cues": cues_in, "label": label})
+    report.update({"player": player, "fix": fix, "entering": n_in, "blocks": blocks_in, "cues": cues_in,
+                   "label": label})
     rows_txt = f"{n_in} of {m} cue rows"
     if blocks_in < MIN_BLOCKS or cues_in < 2:
         not_a_result: dict[str, Any] = {"note": "not a result: too few rows for a verdict"}
