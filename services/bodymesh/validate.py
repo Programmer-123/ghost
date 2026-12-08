@@ -165,9 +165,14 @@ def _swaps(runs: list[dict[str, Any]]) -> dict[str, int]:
 # ---- the synthetic checks ------------------------------------------------------------------------------------------
 
 def planted_rows(world: World = WORLD, settings: Settings = SETTINGS) -> list[Check]:
+    from fusion.synth import SynthConfig  # the watch defaults fusion.synth plants (sim.make_clip uses them)
     w = world
     a = "(ASSUMED)"
+    g = SynthConfig()
     return [
+        Check("S0", f"clip and camera {a}: frames kept around contact; rate; hips off the lens axis; lens above hips",
+              f"{w.window_s[0] * 1000:+.0f} to {w.window_s[1] * 1000:+.0f} ms; {w.rate_hz:g} fps; "
+              f"<= {w.side_m:g} m; {w.camera_above_hips_m:g} m", "", "REPORT", ASSUMED),
         Check("S1", f"mesh stand-in {a}: every Nth frame; noise per axis; depth squeeze; root too far",
               f"{w.mesh_every}; {w.mesh_sd * 100:.1f} cm; x{w.mesh_depth_scale:g}; +{w.mesh_root_bias:.0%}", "",
               "REPORT", ASSUMED, {"world": asdict(w)}),
@@ -180,8 +185,9 @@ def planted_rows(world: World = WORLD, settings: Settings = SETTINGS) -> list[Ch
         Check("S3", f"MediaPipe-style 3D {a}: across; depth (Markov per 1/240 s); whole-body swaps; missing",
               f"{w.mp_sd_plane * 100:.2f} cm; {w.mp_sd_depth * 100:.2f} cm ({w.mp_rho:g}); {w.mp_swap_rate:.0%}; "
               f"{w.mp_missing:.0%}", "", "REPORT", ASSUMED),
-        Check("S4", f"watch {a}: fusion.synth defaults (gyro noise, rate, mounting error, clock offset)",
-              "2 deg/s; 100 Hz; <= 25 deg; <= 3 ms", "", "REPORT", ASSUMED),
+        Check("S4", f"watch {a}: fusion.synth defaults (gyro noise, rate, bias, mounting error, clock offset)",
+              f"{g.gyro_noise_dps:g} deg/s; {g.gyro_hz:g} Hz; <= {g.gyro_bias_dps:g} deg/s; "
+              f"<= {g.mount_max_deg:g} deg; <= {g.offset_max_s * 1000:g} ms", "", "REPORT", ASSUMED),
         Check("S5", "smoother settings (dev seeds, tune.py): sd 2D; mesh sd across/depth; acc arm/body; bone sd",
               f"{settings.sd_2d_px:g} px; {settings.mesh_sd_plane:g}/{settings.mesh_sd_depth:g} m; "
               f"{settings.acc_sd_arm:g}/{settings.acc_sd_body:g}; {settings.bone_sd * 1000:g} mm", "", "REPORT", "",
@@ -252,7 +258,8 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
     ok2 = float(np.max(worst)) <= 0.01
     checks += [
         Check("M2", "each bone's length sd / mean across the swing, worst bone of any clip (bone term 2 mm: by "
-                    "construction for long bones only)", f"{np.max(worst):.3%} (median clip {np.median(worst):.3%})", "<= 1%",
+                    "construction for long bones only)",
+              f"{np.max(worst):.3%} (median clip {np.median(worst):.3%})", "<= 1%",
               _verdict(ok2, ok2 and np.max(worst) > 0.009, sm)),
         Check("M2c", "  (added after the results were seen) clips over 1%; the worst clip's seed and bone",
               f"{int(np.sum(worst > 0.01))} of {len(worst)}; seed {runs[int(np.argmax(worst))]['seed']}, "
