@@ -21,9 +21,10 @@ Across blocks (and sessions, each with its own intercept):
                IS REFITTED each time (every left-out fit and
                every predicted shift), as the repo's own shuffle test does. p is the share of deals whose
                correlation between predicted and observed shifts is at least the real one, counting the real
-               one. Shuffling the observed shifts against FIXED predictions (p_naive) is not valid here: the
-               plan pairs its instructions (slow/hard, open/closed), each block's prediction is learned
-               largely from its partner's outcome, and that test then rejects about twice too often.
+               one. Shuffling the observed shifts against FIXED predictions (p_naive) is not justified here:
+               the plan pairs its instructions (slow/hard, open/closed) and each block's prediction is learned
+               largely from its partner's outcome, so the fixed predictions are not exchangeable with a deal.
+               How far its size is off is not measured by validate.
     signs      in how many blocks the predicted and observed shifts point the same way.
     ranges     how many observed shifts fall inside the model's stated 80% range for the shift (the GP's joint
                uncertainty about the smooth relation), and inside that range widened by the noise of the balls
