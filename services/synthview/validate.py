@@ -22,7 +22,7 @@ import os
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -34,7 +34,8 @@ from synthview import io as sio
 from synthview.baseline import blob_baseline
 from synthview.encoder import ContractError, FeatureSet, fake_real_encode, standin_encode
 from synthview.heads import HEADS, ContactHead, HeadError, WristHead
-from synthview.render import Clip, render_clip
+from synthview.encoder import CHANNELS, GRID, WORK
+from synthview.render import SUB_PER_EXPOSURE, Clip, render_clip
 from synthview.scene import WRIST_SLOT
 from synthview.settings import (FIXED, HELD_OUT, MISMATCH, PLAN, TRAIN, LookRanges, Plan, RenderSettings, describe,
                                 seeds)
@@ -254,8 +255,8 @@ def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> li
     # V4: domain gap.
     drop = 100 * (rate - SH.rate)
     r, m = _verdict(drop <= 10.0, drop > 9.0)
-    checks.append(Check("V4", f"{TAG} domain gap: the head trained on randomized looks, on the held-out look (blue-grey "
-                              "floor, dim cool light, camera 1.9 to 2.1 m high, none seen in training) "
+    checks.append(Check("V4", f"{TAG} domain gap: the head trained on randomized looks, on the held-out look "
+                              "(blue-grey floor, dim cool light, camera 1.9 to 2.1 m high, none seen in training) "
                               f"{ASSUMED_TAG}",
                         f"V2 rate {100 * rate:.1f}% -> {100 * SH.rate:.1f}% on {len(held)} held-out-look clips: "
                         f"drop {drop:.1f} points", "drop at most 10 points", r, m,
@@ -268,13 +269,16 @@ def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> li
                         f"{100 * SFi.rate:.1f}% on its own look ({len(fixed_test)} clips) -> {100 * SFh.rate:.1f}% on "
                         f"the held-out look: drop {fdrop:.1f} points; T2 median {np.median(SFi.t2_err):.2f} -> "
                         f"{np.median(SFh.t2_err):.2f} px", "none", "REPORT",
-                        {"own_rate": SFi.rate, "heldout_rate": SFh.rate, "drop_points": fdrop}))
+                        details={"own_rate": SFi.rate, "heldout_rate": SFh.rate, "drop_points": fdrop}))
     # The mismatch world, registered before results.
     checks.append(Check("M1", f"{TAG} mismatch world registered before results: exposure 1/240 s, twice the top of "
                               "the ASSUMED range (randomized-look head)",
                         f"V2 rate {100 * SM.rate:.1f}% (vs {100 * rate:.1f}%); T2 median {np.median(SM.t2_err):.2f} px "
                         f"(vs {med:.2f} px)", "none", "REPORT",
-                        {"rate": SM.rate, "t2_median_px": float(np.median(SM.t2_err))}))
+                        details={"rate": SM.rate, "t2_median_px": float(np.median(SM.t2_err))}))
+    # Added after the results were seen (set 0's first run): rows that show why V2 and V4 fail. No verdict uses them.
+    if not smoke:
+        checks += _posthoc(train, test, t1, t2, rate, k, render, log)
     # Calibration: split-conformal radii from the calibration clips, coverage on the test clips.
     r1 = float(np.quantile(np.abs(SC.t1_err), min(1.0, np.ceil(0.9 * (len(calib) + 1)) / len(calib)),
                            method="higher"))
@@ -308,18 +312,54 @@ def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> li
     return checks
 
 
+POSTHOC_BASE = 800000  # seeds for the rows added after the results were seen; apart from every other group
+POSTHOC_N = 40
+POSTHOC_LOOKS = (
+    replace(TRAIN, name="held-out floor only", floor_hue=HELD_OUT.floor_hue, floor_sat=HELD_OUT.floor_sat),
+    replace(TRAIN, name="held-out light only", light_gain=HELD_OUT.light_gain, light_warmth=HELD_OUT.light_warmth),
+    replace(TRAIN, name="held-out camera height only", cam_height_m=HELD_OUT.cam_height_m),
+)
+
+
+def _posthoc(train: list[Item], test: list[Item], t1: ContactHead, t2: WristHead, rate: float, k: int,
+             render: RenderSettings, log: Callable[[str], None]) -> list[Check]:
+    """REPORT rows added after set 0's first run was seen. They change no verdict."""
+    tag = f"{TAG} ADDED AFTER THE RESULTS WERE SEEN:"
+    out = []
+    inside = float(np.mean([abs(t1.predict(it.fs) - it.contact) <= 2 for it in train]))
+    first = train[:len(train) // 2]
+    half = ContactHead(HEADS).fit([it.fs for it in first], [it.contact for it in first])
+    half_rate = float(np.mean([abs(half.predict(it.fs) - it.contact) <= 2 for it in test]))
+    out.append(Check("P1", f"{tag} why V2 fails: T1 on its own training clips, and T1 fitted on half of them",
+                     f"{100 * inside:.1f}% within 2 frames on its {len(train)} training clips; fitted on "
+                     f"{len(first)}, {100 * half_rate:.1f}% on the test clips (fitted on all: {100 * rate:.1f}%)",
+                     "none", "REPORT", details={"train_rate": inside, "half_data_rate": half_rate}))
+    for j, look in enumerate(POSTHOC_LOOKS):
+        seeds_j = tuple(POSTHOC_BASE + 10000 * k + 1000 * j + i for i in range(POSTHOC_N))
+        items = group(seeds_j, look, render, log, look.name)
+        sc = score(items, t1, t2)
+        out.append(Check(f"P{2 + j}", f"{tag} why V4 fails: one held-out factor at a time ({look.name}), "
+                         "randomized-look head",
+                         f"V2 rate {100 * sc.rate:.1f}% on {len(items)} clips (drop {100 * (rate - sc.rate):.1f} "
+                         f"points); T2 median {np.median(sc.t2_err):.2f} px", "none", "REPORT",
+                         details={"rate": sc.rate, "t2_median_px": float(np.median(sc.t2_err))}))
+    return out
+
+
 def _v5_contract(fakes: list[Item], train: list[Item]) -> tuple[bool, str]:
     if len(fakes) < 12:
         return False, f"only {len(fakes)} clips with fake features"
     fit, test = fakes[:-6], fakes[-6:]
     try:
         h1 = ContactHead(HEADS).fit([it.fake for it in fit], [it.contact for it in fit])  # type: ignore[misc]
-        h2 = WristHead(HEADS).fit([it.fake for it in fit], [it.contact for it in fit], [it.wrist for it in fit])  # type: ignore
+        h2 = WristHead(HEADS).fit([it.fake for it in fit], [it.contact for it in fit],  # type: ignore[misc]
+                                  [it.wrist for it in fit])
         frames = [h1.predict(it.fake) for it in test]  # type: ignore[arg-type]
         pts = [h2.predict(it.fake, it.contact) for it in test]  # type: ignore[arg-type]
     except (HeadError, ContractError, ValueError) as exc:
         return False, f"the fake encoder's features failed in the head code: {exc}"
-    shapes_ok = all(0 <= f < len(test[0].fake.features) for f in frames) and all(p.shape == (2,) for p in pts)  # type: ignore
+    n_frames = len(test[0].fake.features)  # type: ignore[union-attr]
+    shapes_ok = all(0 <= f < n_frames for f in frames) and all(p.shape == (2,) for p in pts)
     refused = 0
     for head, call in ((h1, lambda: h1.predict(train[0].fs)), (h2, lambda: h2.predict(train[0].fs, 5))):
         try:
@@ -478,6 +518,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Render settings and look ranges (each with its source; ASSUMED where nothing in the repo measures it):")
         for line in describe():
             print("  S  " + line)
+        print(f"Motion blur: {SUB_PER_EXPOSURE:.0f} moments drawn per second of exposure (at least 2), averaged")
+        print(f"{STAND_IN} encoder: frames shrunk to {WORK[0]}x{WORK[1]}, {GRID[1]} x {GRID[0]} cells, {CHANNELS} "
+              "channels per cell")
         print(f"Head settings (chosen on development seeds 900000 to 900199 by devtune.py): {asdict(HEADS)}")
         print(f"Clip counts: {asdict(plan)}")
         print(MARGINAL_RULE)

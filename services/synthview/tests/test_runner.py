@@ -1,4 +1,4 @@
-"""The Mac runner refuses cleanly here, and importing synthview never imports torch (V5's fast version). Owner: aryan."""
+"""The Mac runner refuses cleanly here; importing synthview never imports torch (V5, fast version). Owner: aryan."""
 
 from __future__ import annotations
 

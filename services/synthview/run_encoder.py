@@ -48,8 +48,8 @@ def _require_torch() -> Any:
     try:
         return importlib.import_module("torch")
     except ImportError as exc:
-        raise RunnerError("torch is not installed. The real encoder runs only on aryan's Mac after Thu 10 Dec; "
-                          "the cloud build uses the STAND-IN encoder (python -m synthview.validate --synthetic)") from exc
+        raise RunnerError("torch is not installed. The real encoder runs only on aryan's Mac after Thu 10 Dec; the "
+                          "cloud build uses the STAND-IN encoder (python -m synthview.validate --synthetic)") from exc
 
 
 def check_clip(path: Path | str) -> Path:
