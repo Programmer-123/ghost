@@ -112,8 +112,8 @@ straight path's comb made the speed and distance moves worse on a development se
 prediction less the fold's intercept, after the null AUC's spread came out wider than expected (validate still
 prints the raw pooled AUC, rows S2p and S5p); (3) widened the ridge grid's top from 1e3 to 1e5, after the null
 fits chose 1e3 in most folds; (4) made the MOCK wall sound louder twice, ending at 3 to 9 dB above the racket,
-because the repo's `acoustic.events` did not pair some loud hits' wall sounds, which dropped those hits. None of these changed a bar, a world's racket
-physics or a seed set.
+because the repo's `acoustic.events` did not pair some loud hits' wall sounds, which dropped those hits. None of
+these changed a bar, a world's racket physics or a seed set.
 
 ## 3. The checks
 
