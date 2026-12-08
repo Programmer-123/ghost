@@ -22,23 +22,41 @@ you don't control (audit H7), for example a commit pushed to a private GitHub re
     python -m coach.trial_log anchor        # print the line to put outside this computer
 
 Add --mock for the MOCK practice log, or --log PATH for another file.
+
+Two writers at once (the trial runner and the web coach, or two of the service's threads) would both chain a
+line to the same last line, and the chain would be broken for good: every later append refuses a broken chain,
+so no later trial could be logged. So append() holds the log's lock while it reads the last line and writes the
+next: a lock file beside the log (predictions.jsonl.lock), locked by the operating system where it can (fcntl,
+on the Mac), and a lock for the threads of one process everywhere.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import sys
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
+
+try:
+    import fcntl
+except ImportError:  # Windows: no fcntl; the thread lock still covers the threads of one process
+    fcntl = None  # type: ignore[assignment]
 
 GENESIS = "0" * 64
 DECISIONS = ("prediction", "decline")  # the kinds of line that answer a trial
 ORDER = "order_commitment"  # the secret order's commitment (coach/trial_run.py)
 STEP = "trial_step"  # one step of a trial, written as it finishes
 REPLAY = "replay"  # Claude's turn on an offline trial, run later: REPLAYED, never the trial's answer
+LOCK_SUFFIX = ".lock"  # the log's lock file: predictions.jsonl.lock beside predictions.jsonl
+LOCK_WAIT_S = 15.0  # how long an append waits for another writer before it gives up (writing a line takes ms)
+_THREAD_LOCK = threading.Lock()
 
 
 class TrialLogError(ValueError):
@@ -81,17 +99,51 @@ def verify_chain(path: Path) -> int:
     return len(entries)
 
 
-def append(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    """Append one entry, chained to the last one. Refuses to write onto a broken chain."""
-    verify_chain(path)
-    entries = read_log(path)
-    entry = {**entry, "prev_hash": entries[-1]["hash"] if entries else GENESIS}
-    entry["hash"] = entry_hash(entry)
+def flock(handle: IO[bytes], wait_s: float) -> bool:
+    """Lock an open file for this process alone, waiting up to wait_s (0: don't wait). True once locked, False
+    when another process still holds it. The lock goes when the file is closed, or when the process ends, even
+    by a crash, so it is never left behind. Always True where the system has no fcntl (Windows)."""
+    if fcntl is None:
+        return True
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+
+
+@contextlib.contextmanager
+def log_lock(path: Path, wait_s: float | None = None) -> Iterator[None]:
+    """Hold the log's lock (see the module doc). Raises TrialLogError when another writer holds it too long."""
+    wait = LOCK_WAIT_S if wait_s is None else wait_s
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
-        f.flush()
-        os.fsync(f.fileno())  # on disk before the trial moves on: a flat battery mid-trial loses nothing logged
+    if not _THREAD_LOCK.acquire(timeout=wait):
+        raise TrialLogError(f"another writer held {path.name} for {wait:.0f} s, so nothing was written")
+    try:
+        with open(path.with_name(path.name + LOCK_SUFFIX), "a+b") as handle:
+            if not flock(handle, wait):
+                raise TrialLogError(f"{path.name}{LOCK_SUFFIX} stayed locked for {wait:.0f} s (another program is "
+                                    "writing the trial log), so nothing was written")
+            yield  # closing the file lets the lock go
+    finally:
+        _THREAD_LOCK.release()
+
+
+def append(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    """Append one entry, chained to the last one, under the log's lock. Refuses to write onto a broken chain."""
+    with log_lock(path):
+        verify_chain(path)
+        entries = read_log(path)
+        entry = {**entry, "prev_hash": entries[-1]["hash"] if entries else GENESIS}
+        entry["hash"] = entry_hash(entry)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())  # on disk before the trial moves on: a flat battery mid-trial loses nothing logged
     return entry
 
 
@@ -146,8 +198,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["DECISIONS", "GENESIS", "ORDER", "REPLAY", "STEP", "TrialLogError", "anchor_line", "append", "decided",
-           "entry_hash", "find", "main", "read_log", "verify_chain"]
+__all__ = ["DECISIONS", "GENESIS", "LOCK_SUFFIX", "LOCK_WAIT_S", "ORDER", "REPLAY", "STEP", "TrialLogError",
+           "anchor_line", "append", "decided", "entry_hash", "find", "flock", "log_lock", "main", "read_log",
+           "verify_chain"]
 
 
 if __name__ == "__main__":

@@ -635,6 +635,12 @@ export function AgentPanel() {
   useEffect(() => {
     if (replayStarts > 0) backToLiveRef.current?.focus();
   }, [replayStarts]);
+  // "Back to live" swaps the notice back for the message form, so focus goes to the Replay button of the run just
+  // left (or the panel's heading if that run is gone), not the page. A replay still stopping keeps the Replay
+  // buttons disabled for a moment, so this waits until it has stopped.
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const leftRunRef = useRef<string | null>(null);
   // PRO SHAPE's group for the coach's tools: the same remembered "Compare me with" as the 3D view.
   const [compareWith] = useStoredChoice<CompareWith>(STORED.compareWith, COMPARE_WITH, "all");
 
@@ -726,6 +732,15 @@ export function AgentPanel() {
     }
   };
 
+  useEffect(() => {
+    const left = leftRunRef.current;
+    if (left === null || replaying !== null || busy !== null) return;
+    leftRunRef.current = null;
+    const button = sectionRef.current?.querySelector<HTMLButtonElement>(`button[data-run-id="${CSS.escape(left)}"]`);
+    if (button && !button.disabled) button.focus();
+    else headingRef.current?.focus();
+  }, [replaying, busy]);
+
   const replay = async (entry: RunIndexEntry) => {
     if (busy) return;
     setReplaying(entry);
@@ -771,7 +786,7 @@ export function AgentPanel() {
   usePublishFixChoice(choice && { choice, session: shown.session?.session ?? replaying?.session ?? ready?.session ?? null, recorded: replaying !== null });
 
   return (
-    <section aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-6">
+    <section ref={sectionRef} aria-labelledby="agent-heading" className="ghost-swing flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <p className={cn(look.label, "text-muted-foreground")}>Coach agent</p>
@@ -783,7 +798,12 @@ export function AgentPanel() {
             <Tag>Fix finder: RULES, not learned</Tag>
           </div>
         </div>
-        <h2 id="agent-heading" className="ghost-swing-display text-[28px] leading-[1.08] text-balance sm:text-[36px]">
+        <h2
+          ref={headingRef}
+          id="agent-heading"
+          tabIndex={-1}
+          className="ghost-swing-display text-[28px] leading-[1.08] text-balance outline-none sm:text-[36px]"
+        >
           Your session, coached and checked
         </h2>
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
@@ -831,7 +851,11 @@ export function AgentPanel() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => { abortRef.current?.abort(); setReplaying(null); }}
+                    onClick={() => {
+                      leftRunRef.current = replaying.run_id;
+                      abortRef.current?.abort();
+                      setReplaying(null);
+                    }}
                   >
                     Back to live
                   </Button>
@@ -1019,6 +1043,7 @@ function RecordedRuns({
                 disabled={busy}
                 aria-label={`Replay the run from ${new Date(run.recorded_at).toLocaleString("en-GB")}`}
                 aria-pressed={current?.run_id === run.run_id}
+                data-run-id={run.run_id}
                 onClick={() => onReplay(run)}
               >
                 <Play data-icon="inline-start" aria-hidden /> Replay

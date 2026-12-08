@@ -87,6 +87,7 @@ export function GhostStage({
   call,
   layers = null,
   layerControls,
+  sideBySideByDefault = false,
   children,
 }: {
   you: LoadedSwing | null;
@@ -116,6 +117,11 @@ export function GhostStage({
   layers?: StageLayers | null;
   /** The layer switches, under the playback controls. */
   layerControls?: ReactNode;
+  /**
+   * How this step opens: the ghost beside the player (true) or overlaid on them (false). Once the viewer presses
+   * the toggle, their choice holds instead, across steps, for as long as the stage stays mounted.
+   */
+  sideBySideByDefault?: boolean;
   /** Other overlays drawn over the view (the court note). */
   children?: ReactNode;
 }) {
@@ -124,7 +130,9 @@ export function GhostStage({
   const [tau, setTau] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
-  const [sideBySide, setSideBySide] = useState(false);
+  // Null until the viewer presses the toggle: until then the step's own default.
+  const [sideBySideChoice, setSideBySideChoice] = useState<boolean | null>(null);
+  const sideBySide = sideBySideChoice ?? sideBySideByDefault;
 
   // The animation loop reads these refs so it never restarts on a state change.
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -134,7 +142,7 @@ export function GhostStage({
   const tauRef = useRef(0);
   const playingRef = useRef(false);
   const speedRef = useRef(1);
-  const sideBySideRef = useRef(false);
+  const sideBySideRef = useRef(sideBySide);
   const viewRef = useRef<CameraView>(view);
 
   const layout = useMemo<StageLayout | null>(() => {
@@ -160,6 +168,11 @@ export function GhostStage({
     viewRef.current = view;
     sceneRef.current?.setView(view);
   }, [view]);
+
+  useEffect(() => {
+    sideBySideRef.current = sideBySide;
+    sceneRef.current?.setSideBySide(sideBySide);
+  }, [sideBySide]);
 
   // One scene for the stage. New swings and ball paths are swapped in by the loop, so
   // changing the fix or the step keeps the camera where the viewer left it.
@@ -294,10 +307,7 @@ export function GhostStage({
   }
 
   function toggleSideBySide() {
-    const next = !sideBySide;
-    sideBySideRef.current = next;
-    sceneRef.current?.setSideBySide(next);
-    setSideBySide(next);
+    setSideBySideChoice(!sideBySide);
   }
 
   function retryScene() {

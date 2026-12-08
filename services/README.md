@@ -53,6 +53,14 @@ C5 is the first-draft catch rate (how often the checker sent Claude's first draf
 
 ### Blind trials (claim C1)
 
+Right after the data day is measured, and again on the trial morning, check that the data can carry the trials. It only reads: it never writes into `data/`, logs a prediction or opens the secret order.
+
+```
+python ../scripts/trial_ready.py 2026-12-08-data1 2026-12-08-data2 --trial 2026-12-09-trial
+```
+
+It lists each block's clean drives and why the rest aren't clean, with one line on what to change for each missing sensor (the feet out of frame, the watch, `wall_points: auto`, the ball's sound). It builds the baseline in memory and says whether the Normal blocks give the usual swing for the two columns the faults move. It runs the offline court's own decision on every five drives of each block named for a condition, labelled IN-SAMPLE (not a trial result). With `--trial` it adds the trial runner's preflight. With two data sessions it also checks the second is held out from Claude's own statistics tool. Exit code 1 means something blocks the trials.
+
 On trial day, build the frozen baseline from the training sessions first (`python -m coach.baseline <session> <session>`), name the session `<date>-trial` and its blocks `T01` to `T20` (a `warmup` block is allowed). The coach then refuses any hit table whose text could name a condition, sees one trial per conversation, and picks the 5 retest drives after each prediction itself. Reload the page for each trial, which starts a new conversation, and name the trial in the first message, for example "Trial T05: coach these hits". After every trial:
 
 ```
