@@ -268,6 +268,7 @@ was tuned by hand (its rates, its shoulder raise, the elbow world's peak rate) o
 any check ran; before the first full run I looked at a few made-up swings' derivative errors, mirror differences
 and four delta-against-Monte-Carlo pairs while writing the code, and changed no setting after that; the worked
 example's two numbers in G4 were typed from a smoke run. Git also shows that after the first full runs I added
-A1's ranking redraws and R1's far-tail warning (both REPORT lines, marked so when printed) and made A1's redraws
-follow the seed set. The tests use their own small seeds (7 to 53), never the
-validate seeds.
+A1's ranking redraws and R1's far-tail warning (both REPORT lines, marked so when printed), made A1's redraws
+follow the seed set, and fixed a bug in the planted face world's aim (6ff1b12: calibration did not undo the face
+angles for the gimbal face; G3a read 100.0% before and after), and added a Monte Carlo fallback for a zero sd that no
+G2 swing reaches. The tests use their own small seeds (7 to 53), never the validate seeds.
