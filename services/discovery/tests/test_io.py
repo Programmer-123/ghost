@@ -70,10 +70,16 @@ def test_a_swing_file_is_read_on_a_clock_that_starts_at_contact(tmp_path: Path) 
     assert dio.read_swing(path, None, "right")["contact"] == 95      # falls back to the file's contact frame
 
 
+# visionprops (frontier build 17, report only) proposes instruments through this package's sandbox and registry by
+# design; its own test keeps counted code from importing it. Nothing else may import discovery.
+BUILT_ON_DISCOVERY = {"visionprops"}
+
+
 def test_nothing_outside_this_package_imports_it() -> None:
     importer = re.compile(r"^\s*(?:from|import)\s+discovery\b", re.M)
     users = [p.relative_to(SERVICES) for p in SERVICES.rglob("*.py")
              if PACKAGE not in p.parents and ".venv" not in p.parts
+             and p.relative_to(SERVICES).parts[0] not in BUILT_ON_DISCOVERY
              and importer.search(p.read_text(encoding="utf-8", errors="replace"))]
     assert users == []
 
