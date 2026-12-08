@@ -73,3 +73,12 @@ def test_grid_edge_words():
     from model.learners import GP
     assert calib.grid_edge(GP.LENGTHS[2] * 3.0, GP.NOISES[2], 9) == ""
     assert calib.grid_edge(GP.LENGTHS[-1] * 3.0, GP.NOISES[0], 9) == "length at its ceiling, noise share at its floor"
+
+
+def test_ranges_do_not_change_the_prediction(default_hits):
+    hits, _ = default_hits
+    a = calib.model_shifts(hits, "wall_x_m", ranges=True, deals=5, seed=1)
+    b = calib.model_shifts(hits, "wall_x_m", ranges=False, deals=5, seed=1)
+    np.testing.assert_allclose(a.predicted, b.predicted, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(a.predicted_deals, b.predicted_deals, rtol=1e-12)
+    assert np.all(np.isnan(b.low)) and np.all(np.isfinite(a.low))

@@ -107,17 +107,21 @@ def model_shifts(hits: Hits, outcome: str, drift: bool = True, ranges: bool = Tr
         rows = np.concatenate([test, normal_rows])
         a = np.concatenate([np.full(len(test), 1.0 / len(test)),
                             -W[b, hits.block[normal_rows]] / counts[hits.block[normal_rows]]])
-        Ytr = np.column_stack([y[train], y[train][:, None] + move[:, hits.block[train]].T])
-        both = a @ GP().predict_batch(hits.X[train], Ytr, hits.X[rows])
-        pred[i], pred_deals[:, i] = both[0], both[1:]
         var = ball = float("nan")
-        if ranges:
+        if ranges:  # the fitted GP's latent mean is predict_batch's first column (same settings and algebra)
             fit = GP().fit(hits.X[train], y[train])
             where = grid_edge(fit.length, fit.noise, hits.X.shape[1])
             if where:
                 edge.append(f"{hits.names[b]} ({where})")
-            _, cov = fit.latent(hits.X[rows])
+            mean, cov = fit.latent(hits.X[rows])
+            pred[i] = float(a @ mean)
             var, ball = max(float(a @ cov @ a), 0.0), fit.s2 * fit.noise * float(a @ a)
+        if len(order) or not ranges:
+            Ytr = np.column_stack([y[train], y[train][:, None] + move[:, hits.block[train]].T])
+            both = a @ GP().predict_batch(hits.X[train], Ytr, hits.X[rows])
+            pred_deals[:, i] = both[1:]
+            if not ranges:
+                pred[i] = both[0]
         lo[i], hi[i] = pred[i] - Z80 * np.sqrt(var), pred[i] + Z80 * np.sqrt(var)
         lo_b[i], hi_b[i] = pred[i] - Z80 * np.sqrt(var + ball), pred[i] + Z80 * np.sqrt(var + ball)
     return ModelShifts(outcome, tuple(scored), pred, lo, hi, lo_b, hi_b, s.copy(), tuple(skipped), pred_deals,
