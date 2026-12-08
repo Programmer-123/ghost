@@ -59,6 +59,7 @@ class Plan:
     c6_noise: float = 0.5  # feature noise sd in the feature's true spreads (reliability 0.8)
     c6_noise_big: float = 1.0  # a REPORT row at reliability 0.5
     c8_runs: int = 200
+    fix_runs: int = 20  # sessions per world for the per-fix verdicts (one full analysis each)
     c8_draws: int = 1000  # bootstrap draws per interval
     c7_deals: int = 199
 
@@ -434,6 +435,36 @@ def run_c7(plan: Plan) -> list[Check]:
                   "PASS" if ok else "FAIL", {"rules_hits_flown": s["calibration"]["rules"].get("hits_flown")})]
 
 
+# ---- F: per-fix verdicts against the planted truth ----------------------------------------------------------
+
+def run_fixes(plan: Plan) -> list[Check]:
+    """No spec bar: how often each per-fix verdict is given, and how often a firm one points the wrong way."""
+    out = []
+    for i, (name, w) in enumerate((("causal", sim.world(**CAUSAL)), ("confounded", sim.world()))):
+        counts = {"supported": 0, "contradicted": 0, "not testable": 0}
+        wrong = firm = 0
+        for seed in _seeds(plan, 90_000 + 100_000 * i, plan.fix_runs):
+            hits, tr = sim.simulate(w, seed)
+            r = an.analyse(hits, deals=0, draws=200, seed=seed)
+            for f in r["fixes"]:
+                v = f["verdicts"]["model"]
+                kind = next(k for k in counts if v.startswith(k))
+                counts[kind] += 1
+                ev = f.get("evidence", {}).get("model")
+                if kind != "not testable" and ev is not None:
+                    firm += 1
+                    true = np.sign(tr.outcome_shift[hits.names.index(ev["block"]), OUTCOMES.index(ev["outcome"])])
+                    agrees = np.sign(ev["predicted"]) == true
+                    wrong += bool(agrees) != (kind == "supported")
+        n = sum(counts.values())
+        out.append(Check("F1" if name == "causal" else "F1c", f"per fix, {name}, {plan.fix_runs} sessions: supported / "
+                         "contradicted / not testable", f"{counts['supported']} / {counts['contradicted']} / "
+                         f"{counts['not testable']} of {n}", "", "REPORT", counts))
+        out.append(Check("F2" if name == "causal" else "F2c", f"  {name}: firm verdicts against the planted direction",
+                         f"{wrong} wrong of {firm}", "", "REPORT"))
+    return out
+
+
 # ---- C8: bootstrap interval coverage --------------------------------------------------------------------------
 
 def run_c8(plan: Plan) -> list[Check]:
@@ -496,7 +527,7 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     checks: list[Check] = planted_settings()
     steps = (("C1", lambda: run_c1(plan)), ("C2", lambda: run_c2(plan)), ("C3", lambda: run_c3(plan, log)),
              ("C4", lambda: run_c4(plan)), ("C5", lambda: run_c5(plan)), ("C6", lambda: run_c6(plan)),
-             ("C7", lambda: run_c7(plan)), ("C8", lambda: run_c8(plan)))
+             ("C7", lambda: run_c7(plan)), ("C8", lambda: run_c8(plan)), ("F", lambda: run_fixes(plan)))
     for name, step in steps:
         t0 = time.perf_counter()
         checks += step()
