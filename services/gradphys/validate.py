@@ -24,6 +24,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -69,7 +70,8 @@ class Check:
         bar = f"   bar: {self.bar}" if self.bar else ""
         mark = "   MARGINAL: within 10% of the bar" if self.marginal and self.status == PASS else ""
         note = f"   ({self.note})" if self.note else ""
-        out = fit_width([f"{self.id:<4} {self.status:<7} [{self.label}] {self.what}: {self.value}{bar}{mark}{note}"],
+        label = f"[{self.label}] " if self.label else ""
+        out = fit_width([f"{self.id:<4} {self.status:<7} {label}{self.what}: {self.value}{bar}{mark}{note}"],
                         indent=13)
         return out + fit_width([f"     {x}" for x in self.lines], indent=8)
 
@@ -412,7 +414,9 @@ def check_a2(seed_set: int, n: int, smoke: bool) -> list[Check]:
     return [Check("A2", "agreement check on a made-up session flown by the main world: physics' change against the "
                   "repo's GP fitted on the same hits (MOCK; neither is called right)",
                   f"{compared} of {len(s['X'])} swings compared", "", SMOKE if smoke else REPORT,
-                  lines=tuple(agreement_lines(result)), numbers={"compared": compared, "result": result})]
+                  lines=tuple(agreement_lines(result) + [court_reading({"mock": result})
+                                                         + " (MOCK; this line was added after the first full run)"]),
+                  numbers={"compared": compared, "result": result})]
 
 
 def synthetic(seed_set: int, smoke: bool) -> list[Check]:
@@ -433,7 +437,8 @@ def synthetic(seed_set: int, smoke: bool) -> list[Check]:
 
 def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[str, Any]]:
     """One committed swing file: its PREDICTED top sensitivities, or REPORT with why it could not run."""
-    swing = io.read_swing(io.REPO / path if not path.startswith("/") else path)
+    given = Path(path)
+    swing = io.read_swing(given if given.is_absolute() or given.exists() else io.REPO / path)
     from mechanics.chain import chain_input
     from mechanics.errors import MechanicsError
 

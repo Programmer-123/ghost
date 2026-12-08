@@ -213,7 +213,7 @@ def fusion_sd(swing: dict[str, Any], t_contact: float, hand: str) -> tuple[dict[
         result = fuse(arrays.times, arrays.joints, arrays.visibility, hand=hand, label="MEASURED")
         ro = result.read_off(float(t_contact))
         return {k: float(v[1]) for k, v in ro.items() if np.ndim(v[0]) == 0}, "fusion ran on the camera alone"
-    except (FusionError, ValueError, np.linalg.LinAlgError) as exc:
+    except (FusionError, ValueError, ArithmeticError, IndexError, KeyError, np.linalg.LinAlgError) as exc:
         return None, f"fusion could not run ({exc}); the ASSUMED camera-only sd is used"
 
 

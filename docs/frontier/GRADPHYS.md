@@ -106,8 +106,84 @@ PLACEHOLDER_CHECKS
 
 ## 4. The pre-registered court test (report only)
 
-PLACEHOLDER_COURT
+- **Status.** Report only, by the spec's design: the agreement check never says which answer is right and never
+  changes validate's exit code. No data session is built yet, so today R4 prints NOT RUN with "0 of 0 swings
+  compared" and `--real` exits 3.
+- **Hypothesis.** On the data days' clean forehand drives, physics and the learned model move the wall height the
+  same way for the face fix: forearm_roll_deg + 5 deg (the face closing at the repo's ASSUMED 0.3 deg of face per
+  deg of roll) lowers the wall point in both, or raises it in both.
+- **Data.** Every built data session (data/processed/sessions, role "data"; a trial session is refused by its
+  name before anything is opened, and data/processed/trials is never opened). A hit enters the comparison only
+  when it has a swing file, a usable chain (contact, the racket arm in view) and the learned model reads the fix's
+  column. The face is set per hit so the ball leaves along that hit's MEASURED launch.
+- **Metric.** The share of compared swings where the two changes in wall height have the same sign, pooled over
+  the sessions ("N of M"), and beside it the median ratio physics / learned.
+- **Minimum.** 30 swings compared on that fix. Below that the reading prints NOT RUN with "N of 30".
+- **Bar.** 70%, fixed in this package (validate.py COURT_SHARE) before any court data existed. At or above it the
+  line reads AGREE, below it DISAGREE.
+- **What would falsify it.** A share under 70% with at least 30 swings compared. That says the repo's physics
+  chain and the learned model disagree about which way the face moves the ball for this player. It does not say
+  which one is wrong: the chain's face, wrist and racket are ASSUMED, and the learned model may have learned a
+  confounded slope.
+- **Command**, from `services/`, once a data session is built:
+
+      python -m gradphys.validate --real --json
+
+  (every built data session by default; `--session NAME ...` to name them). The fitted model is the stored one
+  when the player has one, else the repo's GP fitted on the session's clean drives, labelled FITTED from
+  MEASURED hits. Physics' numbers are PREDICTED.
 
 ## 5. Limits and assumptions, most serious first
 
-PLACEHOLDER_LIMITS
+1. **On a real swing most of the state is ASSUMED.** A camera skeleton gives six hinge angles at contact, their
+   rates and their peaks. The forearm's roll, both wrist angles, the racket, the face and the bells' widths come
+   from the hand-set nominal swing, and the body is turned so the ball leaves along an ASSUMED straight drive (or
+   the hit's MEASURED launch in a session). So a real swing's sensitivities are the repo's physics evaluated at a
+   part-assumed state, labelled PREDICTED, with no ball to check them against.
+2. **The input error bars are mostly ASSUMED and independent.** Fusion gives an sd at contact for only two inputs
+   (the elbow angle and the trunk turn: about 0.7 to 1.4 deg on the committed swings, R1). Its full joint
+   covariance is not carried into the hinge angles; every other input has the ASSUMED camera-only sd, with no
+   correlation between inputs. Real errors are correlated (one depth error moves several angles at once).
+3. **The made-up world was set by hand** (MOCK): the hinge layout, the bones, the nominal swing (racket about 21
+   m/s, ball 25.8 m/s, wall point 1.19 m), the spread of the made-up swings (5 deg on each of nine hinges) and the
+   ASSUMED sd. With nine independent hinges at 3 to 6 deg the delta-method sd of the wall point is about 73 cm in
+   height and 120 cm sideways (G2), and some made-up balls cross where the side walls would be: the repo's flight
+   to the front wall does not stop at a side wall, the floor or the tin, and has no spin.
+4. **G3 passes by construction**, and says so in its row: in each planted world every other input reaches the
+   wall height only by second-order paths. It checks the bookkeeping (the right input, units and rank), not that
+   physics finds a subtle effect. G3r shows the ranking splitting about evenly when two hinges tilt the lever the
+   same way, and in the main world no single input dominates the wall height (A1: face.open +7.28, shoulder twist
+   -6.95, elbow -6.31 cm per deg on the nominal swing).
+5. **The pelvis and trunk angles cannot be told apart at contact.** Both turn about the same vertical axis through
+   the hip centre, so their angle columns are equal (A1's side row: -11.99 and -11.99 cm per deg); their rates and
+   peaks differ. A tie is ranked in the hinges' order.
+6. **G1 checks derivatives, not physics.** Both sides of G1 run the same code. G1's bar is on each row's error
+   against its largest one-sd effect; entry by entry the worst gap is larger than 1e-6 (G1e), and the central
+   difference disagrees with itself by the same amount at a 10 times larger step (G1n), so that gap is the check's
+   own noise. G1n was added after the first full run.
+7. **G2's bar is the median over near-linear swings** (a one-sd step's curvature under 10% of the sd), as the
+   spec allows; G2a gives the median over every swing. G2f's first half passes by construction (the flag is the
+   rule); its second half (the flag fires when the map is far from linear) can fail.
+8. **Everything is relative to the hips.** How the whole body travels at contact is not modelled (ASSUMED still).
+9. **The committed swings are two old hackathon recordings,** a forehand (IMG_2115, an acted over-rotation) and a
+   backhand (IMG_2116, twice: public/swings and data/samples). The backhand is outside Ghost's scope and is aimed
+   here as if it were a forehand drive. On the backhand files the delta method and Monte Carlo differ by 29% and
+   12% (R5 flags one), and their delta-method sd is 113 cm and 233 cm in height. No claim is made from them.
+10. **The agreement's mapping is ASSUMED:** the 5 deg fix size, shoulder_turn_deg as the trunk turning on held
+   hips, and forearm_roll_deg as -0.3 deg of face.open per deg. On the made-up session (A2) the signs agree on
+   189 or 190 of 190 swings where physics' change is large, and about half the time where physics says the change
+   is near zero (shoulder turn on wall height, face on wall side). A sign count means little where physics'
+   change is near zero; the registered reading uses the face fix's wall height, where it is not.
+11. **G6 is wall-clock time** on a machine shared with other jobs.
+
+Not built: forward-mode dual numbers (complex step was enough), fusion's full covariance carried into the hinge
+angles, the forearm roll from the watch, the face from the racket package, whole-body travel, and spin.
+
+What git shows and what is only said. Git shows that validate.py's first commit (098865e) already held every bar,
+the seeds (BASE_SEED 20261208), the three planted worlds, the ranking rule and the near-linear rule, and that G1n,
+R5 and the registered court reading came in a later commit. What I say, which git cannot show: the nominal swing
+was tuned by hand (its rates, its shoulder raise, the elbow world's peak rate) only to give plausible speeds, before
+any check ran; before the first full run I looked at a few made-up swings' derivative errors, mirror differences
+and four delta-against-Monte-Carlo pairs while writing the code, and changed no setting after that; the worked
+example's two numbers in G4 were typed from a smoke run. The tests use their own small seeds (7 to 43), never the
+validate seeds.
