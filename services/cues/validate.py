@@ -600,7 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     lines += [c.line() for c in checks]
     if args.real:
         lines += [c.details["message"] for c in checks if c.details.get("message")]
-    n = {r: sum(c.result.startswith(r) for c in checks) for r in ("PASS", "FAIL", "REPORT", "NOT RUN")}
+    else:
+        lines.append("MARGINAL: a pass within 10% of its bar (for a range, within 10% of the range's width of an end)")
+    n = {r:sum(c.result.startswith(r) for c in checks) for r in ("PASS", "FAIL", "REPORT", "NOT RUN")}
     marg = sum(c.result == "PASS (MARGINAL)" for c in checks)
     lines.append(f"{n['PASS']} PASS ({marg} marginal), {n['FAIL']} FAIL, {n['REPORT']} REPORT"
                  + (f", {n['NOT RUN']} NOT RUN" if n["NOT RUN"] else "") + f" in {runtime:.0f} s; exit {code}")
