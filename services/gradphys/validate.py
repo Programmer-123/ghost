@@ -649,7 +649,8 @@ def tail_check(states: list[dict[str, Any]], ran: int) -> Check:
     return Check("R6", "swings whose contact sits on a far rate-bell tail: the delta-method height sd and the "
                  "ranking with the ASSUMED peak and width sds set to zero, against the full input sd",
                  f"{len(lines)} of {ran} swings on a far tail", "", REPORT, label=PREDICTED, lines=tuple(lines),
-                 numbers=numbers, note="added after the review: on these swings the sd and ranking are width-dominated")
+                 numbers=numbers, note="added after the review: where the two differ a lot, that swing's sd and "
+                 "ranking are dominated by the ASSUMED bell width")
 
 
 def agreement_check(sessions: list[str]) -> Check:
