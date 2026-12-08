@@ -28,9 +28,10 @@ import numpy as np
 from scipy import stats as st
 
 from bodymesh import io as bio
-from bodymesh.compare import (NUMBERS, angle_table, bone_spread, interp_mesh, jitter, joint_errors, numbers)
-from bodymesh.core import (ASSUMED, JOINTS, MEASURED, MOCK, PREDICTED, REPORT_ONLY, REPORT_ONLY_LINE, BodymeshError,
-                           to_swing_frame)
+from bodymesh.compare import (NUMBERS, angle_table, bone_spread, hip_centred, interp_mesh, jitter, joint_errors,
+                               numbers)
+from bodymesh.core import (ASSUMED, BONE_NAMES, JOINTS, MEASURED, MOCK, PREDICTED, REPORT_ONLY, REPORT_ONLY_LINE,
+                           BodymeshError, to_swing_frame)
 from bodymesh.refine import SETTINGS, Clip, Settings, fix_swaps, forearm_rates, refine
 from bodymesh.sim import BRIEF_MP, MISMATCH_CORRELATED, MISMATCH_HIDDEN_DEPTH, WORLD, World, make_clip
 from physics.skeleton import R_WR
@@ -110,6 +111,10 @@ def run_clip(seed: int, world: World, settings: Settings = SETTINGS, full: bool 
         "bones_ref": bone_spread(r.X), "bones_mp": bone_spread(s.mp), "bones_mesh": bone_spread(s.clip.mesh),
         "steps": r.info["pass2"]["steps"], "converged": r.info["pass2"]["converged"],
     }
+    d_ref = hip_centred(r.X) - hip_centred(s.truth)
+    d_mp = s.mp - truth_sw
+    out["axes_ref"] = (np.linalg.norm(d_ref[..., :2], axis=-1).ravel(), np.abs(d_ref[..., 2]).ravel())
+    out["axes_mp"] = (np.linalg.norm(d_mp[..., :2], axis=-1).ravel(), np.abs(d_mp[..., 2]).ravel())
     mi = interp_mesh(s.clip.mesh, tm, s.clip.times)
     out["err_mesh_interp"] = joint_errors(mi, s.truth).ravel()
     c = s.contact
@@ -221,6 +226,11 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
         Check("M1f", "  MediaPipe-style median bone wobble here (repo: 5.06%, FUSION.md R1a, MEASURED there)",
               f"{wob:.2%}", "", "REPORT"),
     ]
+    ax = {k: [np.nanmedian(np.concatenate([r[k][i] for r in runs])) for i in (0, 1)] for k in ("axes_ref", "axes_mp")}
+    checks.append(Check("M1h", "  (added after the results were seen) M1b split: median error across the image; along "
+                               "the lens: refined | MP-style",
+                        f"{mm(ax['axes_ref'][0])}; {mm(ax['axes_ref'][1])} | {mm(ax['axes_mp'][0])}; "
+                        f"{mm(ax['axes_mp'][1])}", "", "REPORT"))
     # REPORT worlds, registered before any validate result: no watch, X1, X2 (first report_clips seeds)
     rseeds = range(plan.seed0, plan.seed0 + plan.report_clips)
     sub = _m1(runs[: plan.report_clips])
@@ -241,9 +251,13 @@ def synthetic_checks(plan: Plan = PLAN, settings: Settings = SETTINGS, log: Any 
     worst = np.array([np.nanmax(r["bones_ref"]) for r in runs])
     ok2 = float(np.max(worst)) <= 0.01
     checks += [
-        Check("M2", "each bone's length sd / mean across the swing, worst bone of any clip (favoured by construction: "
-                    "bone term 2 mm)", f"{np.max(worst):.3%} (median clip {np.median(worst):.3%})", "<= 1%",
+        Check("M2", "each bone's length sd / mean across the swing, worst bone of any clip (bone term 2 mm: by "
+                    "construction for long bones only)", f"{np.max(worst):.3%} (median clip {np.median(worst):.3%})", "<= 1%",
               _verdict(ok2, ok2 and np.max(worst) > 0.009, sm)),
+        Check("M2c", "  (added after the results were seen) clips over 1%; the worst clip's seed and bone",
+              f"{int(np.sum(worst > 0.01))} of {len(worst)}; seed {runs[int(np.argmax(worst))]['seed']}, "
+              f"{BONE_NAMES[int(np.nanargmax(runs[int(np.argmax(worst))]['bones_ref']))]}", "", "REPORT", MOCK,
+              {"worst_by_clip": worst.tolist()}),
         Check("M2b", "  the same for the raw mesh frames; MediaPipe-style (medians of the worst bone)",
               f"{np.median([np.nanmax(r['bones_mesh']) for r in runs]):.2%}; "
               f"{np.median([np.nanmax(r['bones_mp']) for r in runs]):.2%}", "", "REPORT"),
