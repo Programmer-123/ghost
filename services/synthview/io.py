@@ -267,6 +267,23 @@ def clip_path(name: str, clip: Any, raw_dir: Path | str = RAW_SESSIONS) -> Path:
     return safe_file(session_folder(raw_dir, name), f"phone/{clip}")
 
 
+def clip_if_here(name: str, clip: Any, raw_dir: Path | str = RAW_SESSIONS) -> Path | None:
+    """The checked clip path, or None when this machine has no raw folder for the session or no such clip.
+    A refused path (a symlink, a link into trials, a bad name) raises SynthviewInputError instead."""
+    name = check_session_name(name)
+    if not isinstance(clip, str) or not clip or any(c in clip for c in "/\\\0") or clip.startswith("."):
+        raise SynthviewInputError(f"bad clip name {clip!r} in the hit table")
+    if not os.path.lexists(Path(raw_dir) / name):
+        return None
+    folder = session_folder(raw_dir, name)
+    phone = folder / "phone"
+    if phone.is_symlink():
+        raise SynthviewInputError(f"refusing {phone}: the phone folder is a symlink")
+    if not os.path.lexists(phone / clip):
+        return None
+    return safe_file(folder, f"phone/{clip}")
+
+
 def read_window(path: Path, start: int, n: int, size: tuple[int, int] = (640, 360)) -> np.ndarray:
     """n frames from frame `start` of a checked clip, shrunk to `size`: (n, h, w, 3) uint8 BGR."""
     import cv2
@@ -313,6 +330,6 @@ def read_features(folder: Path | str, stem: str) -> FeatureSet:
         raise SynthviewInputError(f"features {npy.name} could not be read: {exc}") from exc
 
 
-__all__ = ["DATA", "OWN", "SynthviewInputError", "check_out_path", "check_session_name", "clip_path",
+__all__ = ["DATA", "OWN", "SynthviewInputError", "check_out_path", "check_session_name", "clip_if_here", "clip_path",
            "data_sessions", "own_folder", "read_features", "read_hits", "read_session_yaml", "read_window",
            "safe_file", "session_folder", "window_start", "write_features", "write_json_new", "write_new"]

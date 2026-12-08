@@ -17,7 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields, replace
 
 from physics.ball import BALL_DIAMETER_M
-from racket.model import HEAD_WIDTH_M, RACKET_LENGTH_M, THROAT_M
+
+# racket/model.py's ASSUMED racket sizes, written here as numbers (racket is a frontier package; not imported).
+RACKET_LENGTH_M, HEAD_WIDTH_M, THROAT_M = 0.686, 0.200, 0.345
 
 NO_SOURCE = "ASSUMED, no source"
 
@@ -98,9 +100,9 @@ SOURCES: dict[str, str] = {
     "contact_lo": "a design choice", "contact_hi": "a design choice",
     "focal_ref_px": "pipeline/process.py: 1400 px at 1920 wide, the repo's own guess (ASSUMED there)",
     "focal_ref_width": "pipeline/process.py",
-    "racket_length_m": "racket/model.py (ASSUMED there: the 686 mm limit)",
-    "head_width_m": "racket/model.py (ASSUMED there)",
-    "throat_m": "racket/model.py (ASSUMED there)",
+    "racket_length_m": "racket/model.py's value (ASSUMED there: the 686 mm limit)",
+    "head_width_m": "racket/model.py's value (ASSUMED there)",
+    "throat_m": "racket/model.py's value (ASSUMED there)",
     "ball_radius_m": "physics/ball.py (40 mm ball)",
     "ball_speed_ratio": "physics/ball.py (an estimate there)",
     "cam_height_m": "acoustic/geometry.py ASSUMED geometry: 1.3 m; the range is ASSUMED, no source",
