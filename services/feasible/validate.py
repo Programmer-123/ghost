@@ -773,17 +773,17 @@ def real_main(args: argparse.Namespace) -> int:
                             REPORT, PREDICTED, numbers={"added_after_results": True, "bones": {
                                 b: {"ghosts": n, "max_change_pct": c, "max_base_spread_pct": sp, "fixes": fx}
                                 for b, (n, c, sp, fx) in per.items()}}))
+    if court is None:
+        found = ", ".join(str(e["session"]) + " " + str(e["used"]) for e in envelopes) or "none"
+        court = Check("C1", COURT_WHAT, f"NOT RUN: no data session has {2 * MIN_SWINGS} usable swings (found: "
+                      f"{found}); nothing was compared", COURT_BAR, NOT_RUN, NO_NUMBERS)
+    checks.append(court)  # before the rows are printed, so C1 is printed with them
     for ln in lines:
         for w in wrap(ln, indent=6):
             print(w)
     for c in checks:
         for ln in wrap(c.text()):
             print(ln)
-    if court is None:
-        found = ", ".join(str(e["session"]) + " " + str(e["used"]) for e in envelopes) or "none"
-        court = Check("C1", COURT_WHAT, f"NOT RUN: no data session has {2 * MIN_SWINGS} usable swings (found: "
-                      f"{found}); nothing was compared", COURT_BAR, NOT_RUN, NO_NUMBERS)
-    checks.append(court)
     code = 1 if court.status == FAIL else (3 if not vs_player or court.status == NOT_RUN else 0)
     seconds = time.perf_counter() - t0
     print(f"{summary(checks)}; {count} in {seconds:.0f} s; exit {code}")

@@ -22,6 +22,7 @@ def test_real_on_the_committed_swings_is_not_run_and_exits_3(capsys):
     assert "NOT RUN" in out and "0 of " in out and "ghosts checked against a player envelope" in out
     assert "exit 3" in out and "PREDICTED" in out and "ASSUMED" in out
     assert not re.search(r"^\S+\s+(PASS|FAIL)\s", out, re.M)
+    assert re.search(r"^C1\s+NOT RUN\s", out, re.M)  # the court test's row is printed, not only counted
 
 
 def test_real_with_a_player_envelope_counts_only_what_was_checked(monkeypatch, capsys, tmp_path):
@@ -69,7 +70,8 @@ def test_the_court_test_runs_on_20_swings_and_sets_the_exit_code(monkeypatch, ca
     court = [c for c in rep["checks"] if c["id"] == "C1"][0]
     assert court["status"] in ("PASS", "FAIL") and court["numbers"]["n"] == 11 and court["label"] == "PREDICTED"
     assert code == (1 if court["status"] == "FAIL" else 0) == rep["exit_code"]
-    assert f"exit {code}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"exit {code}" in out and re.search(rf"^C1\s+{court['status']}\s", out, re.M)
 
 
 def test_a_damaged_committed_swing_exits_2(monkeypatch, tmp_path, capsys):
