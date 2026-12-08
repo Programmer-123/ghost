@@ -1,4 +1,4 @@
-// Wrist sensor panel (step 2): what the phone strapped to the forearm measured around contact,
+// Wrist sensor panel (step 2): what the wrist sensor (services/wrist) measured around contact,
 // and the coach's rolled_wrist call. Shown only when the swing has sensor data (wrist.ts).
 // Every number is read from the files; the browser measures nothing. Orange = what the
 // player did. Charts read as an instrument trace: one series per chart (two small multiples, never
@@ -159,7 +159,7 @@ function Panel({ series, caption }: { series: WristSeries; caption: CaptionState
           </div>
         </div>
         <p className="text-[13px] text-pretty text-(--soft)">
-          A phone strapped to the forearm measured these. The camera can&apos;t see the wrist roll.
+          The wrist sensor measured these. The camera can&apos;t see the wrist roll.
         </p>
       </div>
 
@@ -473,9 +473,13 @@ function Plot({
           {mark && (
             <>
               <Dot left={mark.left} top={mark.top} />
+              {/* The value's label sits right of its mark, or left of it near the right edge so it isn't cut off. */}
               <span
                 aria-hidden
-                className="absolute ml-2.5 -translate-y-1/2 bg-black/85 px-1 font-mono text-[11.5px] whitespace-nowrap text-foreground tabular-nums"
+                className={cn(
+                  "absolute -translate-y-1/2 bg-black/85 px-1 font-mono text-[11.5px] whitespace-nowrap text-foreground tabular-nums",
+                  mark.left > 85 ? "-ml-2.5 -translate-x-full" : "ml-2.5",
+                )}
                 style={{ left: `${mark.left}%`, top: `${mark.top}%` }}
               >
                 {marker.label}

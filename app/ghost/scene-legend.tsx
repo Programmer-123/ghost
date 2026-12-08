@@ -1,4 +1,4 @@
-// Legend over the 3D view: orange = what you did, cyan = the ghost / the fix, violet = the
+// Legend for the 3D view (over it from 1400 px up, under it below): orange = what you did, cyan = the ghost / the fix, violet = the
 // reference layers when switched on. The PREDICTED ball paths' read-outs (BallPathsKey) sit beside
 // the view. When the fix doesn't change the ball, one shared path is drawn and the read-out says so
 // instead of showing two overlapping lines.
@@ -34,7 +34,7 @@ export function SceneLegend({
   proShape?: { pros: string; status: string | null; groupNote: string } | null;
 }) {
   return (
-    <div className="flex max-w-full flex-col gap-2 text-[12.5px] leading-snug sm:border sm:bg-black/85 sm:px-3.5 sm:py-3">
+    <div className="flex max-w-full flex-col gap-2 text-[12.5px] leading-snug min-[87.5rem]:border min-[87.5rem]:bg-black/85 min-[87.5rem]:px-3.5 min-[87.5rem]:py-3">
       <Key colour={YOU_COLOUR} name="You" detail={monoDepth ? "what you did · one-camera depth" : "what you did"} />
       {ghost && (
         <Key colour={GHOST_COLOUR} name="Ghost" detail={ghost.label}>

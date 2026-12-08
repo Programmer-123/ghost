@@ -43,7 +43,7 @@ const TIPS = [
   "Normal video at 60 fps works best",
   "Whole body in frame",
   "One clear swing per clip",
-  "Slow motion? Set Slowdown below",
+  "Slow motion? Set Slowdown in Settings",
 ];
 
 /**

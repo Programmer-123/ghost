@@ -5,6 +5,7 @@
 // "There is no real ball" lines stay true beside it.
 
 import { Info } from "lucide-react";
+import { HonestyTag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import type { BallValidation } from "./compare";
 import { look } from "./look";
@@ -25,16 +26,30 @@ function evenly(a: number, b: number): [string, string] {
 
 export function ValidationBadge({ validation }: { validation: BallValidation }) {
   const [predicted, tracked] = evenly(validation.predicted, validation.tracked);
+  // Two short rows, each number with its own label: the model's number is PREDICTED, the real ball's carries the
+  // method that found it ("tracked" or "hand-labelled"), in the file's own words.
   return (
     <div className="flex max-w-full flex-col gap-1.5 text-[13px] leading-snug text-(--soft)">
       <p className="flex items-start gap-2">
         <Info aria-hidden className="mt-px size-4 shrink-0 text-muted-foreground" />
-        <span>
-          Reference check against a real ball: <span className={look.value}>{predicted} m</span> predicted,{" "}
-          <span className={look.value}>{tracked} m</span> tracked
-        </span>
+        <span>Reference check against a real ball</span>
       </p>
-      <p className={cn(look.label, "pl-6 text-muted-foreground")}>Method: {validation.method}</p>
+      <dl className="flex flex-col gap-1 pl-6">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <dt className="sr-only">Predicted</dt>
+          <dd className="flex items-baseline gap-2.5 whitespace-nowrap">
+            <span className={cn(look.value, "text-foreground")}>{predicted} m</span>
+            <HonestyTag label="PREDICTED" />
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <dt className="sr-only">Real ball, {validation.method}</dt>
+          <dd className="flex items-baseline gap-2.5 whitespace-nowrap">
+            <span className={cn(look.value, "text-foreground")}>{tracked} m</span>
+            <HonestyTag label={validation.method} />
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }

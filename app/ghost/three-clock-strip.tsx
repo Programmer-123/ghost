@@ -511,7 +511,7 @@ function StripKey({ data, contactMs }: { data: ThreeClocks; contactMs: number | 
   return (
     <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] leading-snug text-(--soft)">
       <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke="var(--foreground)" opacity={0.6} />)}>
-        0 = racket sound heard (t_contact_s)
+        0 = racket sound heard
       </KeyItem>
       {contactMs !== null && (
         <KeyItem icon={icon(<line x1={8.5} x2={8.5} y1={0} y2={14} stroke="var(--foreground)" strokeDasharray="3 3" />)}>
@@ -634,7 +634,7 @@ function NumbersTable({
   contactMs: number | null;
 }) {
   type Row = { ms: number; clock: string; what: string };
-  const rows: Row[] = [{ ms: 0, clock: "sound", what: "racket sound heard (t_contact_s)" }];
+  const rows: Row[] = [{ ms: 0, clock: "sound", what: "racket sound heard" }];
   if (contactMs !== null) rows.push({ ms: contactMs, clock: "—", what: "contact: sound heard minus its travel time" });
   if (data.t_wall_s !== null && Math.abs((data.t_wall_s - data.t_contact_s) * 1000) <= CLOSE_MS) {
     rows.push({ ms: (data.t_wall_s - data.t_contact_s) * 1000, clock: "sound", what: "wall sound heard" });

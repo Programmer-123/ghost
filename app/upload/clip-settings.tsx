@@ -2,6 +2,7 @@
 // (services/pipeline/README.md, "Film one clip live"); anything picked here overrides it.
 
 import { useId } from "react";
+import { Segments } from "@/components/ghost/blocks";
 import type { ClipSettings, Hand, Slowdown, Stroke } from "./process-clip";
 
 type Option<T extends string> = { value: T; label: string };
@@ -82,8 +83,8 @@ export function ClipSettingsPanel({
 }
 
 /**
- * One setting as a ruled row: its name, then native radios drawn as a square segmented control (arrow
- * keys move between them; the chosen cell has a white border and white text).
+ * One setting as a ruled row: its name, then native radios drawn as the shared square segmented control
+ * (`Segments`, as a radiogroup; arrow keys move between them; the chosen cell has a white border and white text).
  */
 function Segmented<T extends string>({
   label,
@@ -106,11 +107,11 @@ function Segmented<T extends string>({
       <span id={`${id}-label`} className="upload-setting-label">
         {label}
       </span>
-      <div
+      <Segments
         role="radiogroup"
+        aria-label={label}
         aria-labelledby={`${id}-label`}
         aria-describedby={hint ? `${id}-hint` : undefined}
-        className="upload-segments"
       >
         {options.map((option) => (
           <label key={option.value}>
@@ -122,10 +123,10 @@ function Segmented<T extends string>({
               onChange={() => onChange(option.value)}
               className="sr-only"
             />
-            <span>{option.label}</span>
+            <span className="ghost-segment">{option.label}</span>
           </label>
         ))}
-      </div>
+      </Segments>
       {hint && (
         <p id={`${id}-hint`} className="upload-hint">
           {hint}

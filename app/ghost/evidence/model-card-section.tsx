@@ -120,6 +120,8 @@ export function ModelCardSection({ slot, mock, linked }: { slot: Slot<Entry> | u
         <WrittenBy paths={[MODEL_CARD_SCRIPT]} linked={inRepo}>
           <span className={cn(look.label, "text-muted-foreground")}>The whole card</span>
           <ScriptLink path={card?.card ?? MODEL_CARD_DOC} linked={inRepo(card?.card ?? MODEL_CARD_DOC)} />
+          {/* Linked like the other sources once the file is in the repo; until then a link would only find a 404. */}
+          {!inRepo(card?.card ?? MODEL_CARD_DOC) && <span className="text-xs text-muted-foreground">not in the repo yet</span>}
         </WrittenBy>
         {card && <Raw path={MODEL_CARD_KEY} value={card.entry.raw} className="border-t-0" />}
       </footer>

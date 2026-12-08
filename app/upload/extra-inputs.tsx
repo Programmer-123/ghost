@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Summary } from "@/components/ghost/blocks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,7 +63,7 @@ export function ExtraInputsPanel({
           onHover={onHover}
         >
           <details className="upload-advanced">
-            <summary>Advanced</summary>
+            <Summary>Advanced</Summary>
             <div className="upload-advanced-body">
               <label htmlFor={offsetId} className="upload-field-label">
                 Second clip offset (s)

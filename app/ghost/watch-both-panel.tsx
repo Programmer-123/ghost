@@ -28,6 +28,7 @@ import {
 } from "./agent-events";
 import { CueCard } from "./agent-values";
 import { REFERENCE_COLOUR, YOU_COLOUR } from "./colours";
+import { DevCommand, ForDevelopers } from "./for-developers";
 import { look } from "./look";
 import { COMPARE_WITH, type CompareWith } from "./reference";
 import { DifferenceRow, SheetCard } from "./reference-items";
@@ -458,24 +459,31 @@ function StatusLine({ status, onRetry }: { status: Status; onRetry: () => void }
   }
   if (!status.watchBoth) {
     return (
-      <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
-        <Dot on={false} />
-        <span className="min-w-0">
-          Watch both needs a reference: no reference template is on file for this session yet (python -m reference.template
-          &lt;session&gt; makes it). Recorded looks still replay.
-        </span>
-      </p>
+      <div className="flex flex-col gap-1">
+        <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
+          <Dot on={false} />
+          <span className="min-w-0">
+            Watch both needs a reference, and no reference template is on file for this session yet. Recorded looks still replay.
+          </span>
+        </p>
+        <ForDevelopers>
+          <p>This makes the reference template for a session:</p>
+          <DevCommand>python -m reference.template &lt;session&gt;</DevCommand>
+        </ForDevelopers>
+      </div>
     );
   }
   if (!status.available) {
     return (
-      <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
-        <Dot on={false} />
-        <span className="min-w-0">
-          {status.reason ?? "Live looks need ANTHROPIC_API_KEY in .env.local at the repo root; restart the service after adding it."}{" "}
-          Recorded looks still replay.
-        </span>
-      </p>
+      <div className="flex flex-col gap-1">
+        <p className="flex gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
+          <Dot on={false} />
+          <span className="min-w-0">Live looks aren&apos;t available right now. Recorded looks still replay.</span>
+        </p>
+        <ForDevelopers>
+          <p>{status.reason ?? "Live looks need ANTHROPIC_API_KEY in .env.local at the repo root; restart the service after adding it."}</p>
+        </ForDevelopers>
+      </div>
     );
   }
   return (
