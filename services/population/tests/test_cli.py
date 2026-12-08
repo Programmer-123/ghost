@@ -48,7 +48,7 @@ def test_two_players_say_no_claim_and_print_no_effect_size(three):
     res = fit.run(three[:2], grid=SMALL_GRID)
     assert res.claim == "two players: no claim" and fit.exit_code(res.status) == 3
     text = "\n".join(fit.summary_lines(res))
-    assert "2 of 6" in text and "NOT RUN" in text
+    assert "usable of 2 loaded" in text and "NOT RUN" in text
     assert "worth" not in text and "80%" not in text and "R " not in text.replace("NOT RUN", "")
 
 
@@ -65,7 +65,7 @@ def test_validate_real_with_no_players_is_not_run_and_exits_3(monkeypatch, capsy
     monkeypatch.setattr(pio, "discover", lambda sessions_dir=None: {})
     code = validate.main(["--real", "--json", str(tmp_path / "r.json")])
     out = capsys.readouterr().out
-    assert code == 3 and "NOT RUN" in out and "0 of 6 players" in out
+    assert code == 3 and "NOT RUN" in out and "0 usable of 0 loaded" in out and "0 of 6 usable" in out
     data = json.loads((tmp_path / "r.json").read_text())
     assert data["exit_code"] == 3 and data["report_only"] is True and data["checks"][0]["result"] == "NOT RUN"
 
@@ -73,7 +73,7 @@ def test_validate_real_with_no_players_is_not_run_and_exits_3(monkeypatch, capsy
 def test_validate_real_with_one_player_is_not_run(monkeypatch, three):
     monkeypatch.setattr(fit, "load", lambda spec: three[:1])
     checks, code, _ = validate.real_checks({"m0": ["s"]})
-    assert code == 3 and checks[0].result == "NOT RUN" and "1 of 6 players" in checks[0].value
+    assert code == 3 and checks[0].result == "NOT RUN" and "of 1 loaded" in checks[0].value
     assert "one player, no claim" in checks[0].details["message"]
 
 
@@ -81,7 +81,7 @@ def test_validate_real_with_two_players_runs_the_pipeline_but_claims_nothing(mon
     monkeypatch.setattr(fit, "load", lambda spec: three[:2])
     monkeypatch.setattr(fit, "GRID", SMALL_GRID)
     checks, code, payload = validate.real_checks({"m0": ["s"], "m1": ["s"]}, log=lambda m: None)
-    assert code == 3 and checks[0].result == "NOT RUN" and "2 of 6 players" in checks[0].value
+    assert code == 3 and checks[0].result == "NOT RUN" and "of 2 loaded" in checks[0].value
     assert "R " not in checks[0].value and "not_a_result" in payload
 
 
@@ -138,3 +138,26 @@ def test_real_hit_tables_are_read_end_to_end_from_parquet(tmp_path):
     assert len(players[0].Y) == len(players[0].blocks) and "REF-1" in players[0].blocks
     res = fit.run(players, grid=SMALL_GRID)
     assert res.claim == "two players: no claim" and fit.exit_code(res.status) == 3
+
+
+def test_the_claim_gate_counts_usable_players_not_loaded_ones(monkeypatch):
+    """6 players loaded, only 3 with every fault block: R runs on 3, so there is no claim (the old gate counted
+    the 6 loaded players and said GO with exit 0). The NOT RUN JSON carries no decision word."""
+    ps = _players(6)
+    for p in ps[3:]:  # these three recorded no fault blocks
+        p.blocks = [b if b.startswith("normal") else "big-turn" for b in p.blocks]
+    res = fit.run(ps, grid=SMALL_GRID)
+    assert res.study["usable_players"] == 3 and res.study["of"] == 6
+    assert res.status == "NOT RUN" and fit.exit_code(res.status) == 3
+    assert res.claim == "3 of 6 loaded players usable (every fault block): no claim"
+    text = "\n".join(fit.summary_lines(res))
+    assert "3 usable of 6 loaded" in text and f"hits in R: {res.study['hits_used']}" in text
+    assert "80%" not in text and "worth" not in text
+    payload = fit.to_json(res)
+    assert "decision" not in payload["not_a_result"]["study"] and payload["usable_players"] == 3
+    assert "rule_output_not_a_decision" in payload["not_a_result"]["study"]
+    monkeypatch.setattr(fit, "load", lambda spec: ps)
+    monkeypatch.setattr(fit, "GRID", SMALL_GRID)
+    checks, code, payload = validate.real_checks({p.name: ["s"] for p in ps}, log=lambda m: None)
+    assert code == 3 and checks[0].result == "NOT RUN" and checks[0].value.startswith("3 usable of 6 loaded")
+    assert checks[1].id == "F2" and checks[1].result == "REPORT" and "fix_chooser" in payload

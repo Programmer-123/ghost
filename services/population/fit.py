@@ -35,6 +35,7 @@ GRID: tuple[int, ...] = (0, 3, 5, 10, 20, 40, 80, 120)
 TEST_SHARE = 0.25
 SEED = 20261207
 FAULT_KINDS = ("normal", "late", "early", "open", "closed")
+FIX_CHOOSER = "fixdir.choose, the feature-space stand-in for model.fix.search (pre-registered: the power table used it)"
 
 
 class FitError(ValueError):
@@ -51,6 +52,7 @@ class Input:
     blocks: list[str]
     metrics: body.BodyMetrics
     mock: bool
+    tables: list[Any] = field(default_factory=list)  # the player's hit tables (empty for made-up inputs)
 
 
 @dataclass
@@ -78,12 +80,19 @@ def kind_of(block: Any) -> str | None:
     return None
 
 
+def usable_of(players: list[Input]) -> list[Input]:
+    """The players who can enter R: every fault block (normal, late, early, open, closed), five hits in each
+    fault and at least one normal hit."""
+    return [p for p in players if all(sum(kind_of(b) == k for b in p.blocks) >= (5 if k != "normal" else 1)
+                                      for k in FAULT_KINDS)]
+
+
 def study_estimate(players: list[Input], rng: np.random.Generator) -> dict[str, Any]:
     """The study's R on real players, every player held out in turn (study.py, steps 1 to 5)."""
-    usable = [p for p in players if all(sum(kind_of(b) == k for b in p.blocks) >= (5 if k != "normal" else 1)
-                                        for k in FAULT_KINDS)]
+    usable = usable_of(players)
     if len(usable) < 3:
-        return {"usable_players": len(usable), "of": len(players), "why": "fewer than three players have every "
+        return {"usable_players": len(usable), "of": len(players), "usable": [p.name for p in usable],
+                "hits_used": int(sum(len(p.Y) for p in usable)), "why": "fewer than three players have every "
                 "fault block (normal, late, early, open, closed) with five hits each"}
     sums = study.sums_of([(p.X, p.Y) for p in usable])
     prior = study.fold_priors(sums)
@@ -127,15 +136,25 @@ def run(players: list[Input], seed: int = SEED, grid: tuple[int, ...] = GRID) ->
         cvs[outcome], folds[outcome] = cv, fo
         worths[outcome] = curves.worth(cv, rng)
         notes.extend(n for n in cv.notes if n not in notes)
-    est = study_estimate(players, rng) if len(players) >= 3 else {"usable_players": 0, "of": len(players),
-                                                                     "why": "R needs at least three players"}
     P = len(players)
-    if P < MIN_PLAYERS_FOR_CLAIM:
-        claim = "two players: no claim" if P == 2 else f"{P} players: no claim"
-        status = "NOT RUN"
+    use = usable_of(players)
+    est = study_estimate(players, rng) if P >= 3 else {
+        "usable_players": len(use), "of": P, "usable": [p.name for p in use],
+        "hits_used": int(sum(len(p.Y) for p in use)), "why": "R needs at least three players"}
+    usable = int(est.get("usable_players", 0))
+    # the claim gate counts the players who entered R, not the players loaded
+    if P >= MIN_PLAYERS_FOR_CLAIM and usable >= MIN_PLAYERS_FOR_CLAIM and "decision" in est:
+        claim = status = est["decision"]
     else:
-        claim = est.get("decision", "no claim")
-        status = claim if "decision" in est else "NOT RUN"
+        status = "NOT RUN"
+        if P == 2:
+            claim = "two players: no claim"
+        elif P < MIN_PLAYERS_FOR_CLAIM:
+            claim = f"{P} players: no claim"
+        else:
+            claim = f"{usable} of {P} loaded players usable (every fault block): no claim"
+        if "decision" in est:  # nothing may quote a decision from a NOT RUN
+            est = {**{k: v for k, v in est.items() if k != "decision"}, "rule_output_not_a_decision": est["decision"]}
     return Result(players=names, hits={p.name: int(len(p.Y)) for p in players},
                   label="MOCK" if mock else "PREDICTED", inputs_label="MOCK" if mock else "MEASURED",
                   curves=cvs, worth=worths, folds=folds, study=est, claim=claim, status=status, notes=notes)
@@ -155,14 +174,17 @@ def load(spec: dict[str, list[str]], sessions_dir: Path | None = None, raw_dir: 
             swings.extend(pio.swing_files(t.session, clean, sessions_dir=sessions_dir))
             info = {**(pio.session_yaml(t.session, raw_dir=raw_dir) or {}), **info}
         bm = body.body_metrics(player, swings, info)
-        out.append(Input(player, data.X, data.Y, [str(r.get("block")) for r in data.rows], bm, data.mock))
+        out.append(Input(player, data.X, data.Y, [str(r.get("block")) for r in data.rows], bm, data.mock,
+                         list(data.tables)))
     return out
 
 
 def summary_lines(res: Result) -> list[str]:
     """What a person reads. Below the claim minimum no effect size or interval is printed."""
     P = len(res.players)
-    lines = [f"players: {P} of {MIN_PLAYERS_FOR_CLAIM} needed for a claim; hits used: "
+    s = res.study or {}
+    lines = [f"players: {s.get('usable_players', 0)} usable of {P} loaded ({MIN_PLAYERS_FOR_CLAIM} usable needed for a "
+             f"claim); hits in R: {s.get('hits_used', 0)}; hits loaded: "
              + ", ".join(f"{k} {v}" for k, v in res.hits.items()) + f"; inputs {res.inputs_label}"]
     for outcome, cv in res.curves.items():
         finite = {a: int(np.isfinite(cv.err[a]).sum()) for a in curves.ARMS}
@@ -172,10 +194,9 @@ def summary_lines(res: Result) -> list[str]:
         lines.append(f"NOT RUN: {res.claim}. The pipeline ran end to end; its numbers are in the JSON under "
                      "not_a_result and are not printed here.")
     else:
-        s = res.study or {}
-        lines.append(f"study R {s['r']:.2f} (80% {s['lo']:.2f} to {s['hi']:.2f}) on {s['usable_players']} of "
-                     f"{s['of']} players, {res.label}, fix chooser: the feature-space stand-in (fixdir.choose): "
-                     f"{res.claim} ({study.rule_text()})")
+        lines.append(f"study R {s['r']:.2f} (80% {s['lo']:.2f} to {s['hi']:.2f}) on {s['usable_players']} usable of "
+                     f"{s['of']} loaded players, {res.label}, fix chooser: {FIX_CHOOSER}: {res.claim} "
+                     f"({study.rule_text()})")
         for outcome, w in res.worth.items():
             lines.append(f"{outcome}: the prior is worth {w.text()} ({w.how}), {res.label}")
     lines.extend(f"note: {n}" for n in res.notes)
@@ -196,6 +217,7 @@ def to_json(res: Result) -> dict[str, Any]:
     key = "not_a_result" if res.status == "NOT RUN" else "result"
     return {"label": res.label, "inputs_label": res.inputs_label, "report_only": True, "players": res.players,
             "hits": res.hits, "min_players_for_claim": MIN_PLAYERS_FOR_CLAIM, "status": res.status,
+            "usable_players": (res.study or {}).get("usable_players", 0), "fix_chooser": FIX_CHOOSER,
             "claim": res.claim, "folds": res.folds, key: numbers, "notes": res.notes}
 
 

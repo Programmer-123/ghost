@@ -81,7 +81,10 @@ class Check:
     details: dict[str, Any] = field(default_factory=dict)
 
     def line(self) -> str:
-        return f"{self.id:<4} {self.what:<58} {self.value:>32}  {self.bar:>12}  {self.result}"
+        """One row, at most 120 characters: a long value or result takes room from the padding after `what`."""
+        over = max(0, len(self.value) - 32) + max(0, len(self.result) - 7)
+        width = max(len(self.what), 58 - over)
+        return f"{self.id:<4} {self.what:<{width}} {self.value:>32}  {self.bar:>12}  {self.result}"
 
 
 class Tracker:
@@ -332,40 +335,79 @@ def check_u7(plan: Plan, tr: Tracker) -> list[Check]:
                   {"measured": sizes, "planted": planted})]
 
 
+def _choosers_on_table(table: Any, rng: np.random.Generator, draws: int,
+                       kind: Callable[[Any], str | None] = lambda b: str(b)) -> dict[str, int]:
+    """Both choosers on one hit table, with linear models (the repo's Ridge) on its hits: for each fault block
+    with five hits, `draws` random baselines. Counts: choices made, agreements, and how often each names the
+    fault (picks one of that fault's fixes)."""
+    cands = fixdir.candidates(FEATURES)
+    ds = dataset(table, FEATURES, FIX_OUTCOMES)
+    lo, hi = np.percentile(ds.X, OWN_RANGE_PCT, axis=0)
+    normal = [i for i, r in enumerate(ds.rows) if fixdir.is_normal_block(r.get("block"))]
+    target = ds.Y[normal].mean(axis=0) if normal else ds.Y.mean(axis=0)  # (wall_y, wall_x): the usual ball
+    models, slopes, vars_ = {}, [], []
+    for o, name in enumerate(FIX_OUTCOMES):
+        fr = own.repo_ridge(ds.X, ds.Y[:, o])
+        cov = own.bayes_cov(fr, ds.X)
+        lin = fixdir.LinearLatent(fr.mu, fr.sd, 0.0, 1.0, np.concatenate([[fr.intercept], fr.coef]), cov)
+        models[name] = lin
+        s, v = lin.slopes()
+        slopes.append(s)
+        vars_.append(v)
+    stored = fixdir.as_stored(models, FEATURES, {c: (float(a), float(b)) for c, a, b in zip(FEATURES, lo, hi)})
+    out = {"choices": 0, "agree": 0, "search_named": 0, "standin_named": 0}
+    for fault in fixdir.FAULT_CONDITIONS:
+        idx = [i for i, r in enumerate(ds.rows) if kind(r.get("block")) == fault]
+        if len(idx) < fixdir.BASELINE_BALLS:
+            continue
+        for _ in range(draws):
+            pick = rng.choice(idx, size=fixdir.BASELINE_BALLS, replace=False)
+            repo = fixdir.choose_on_table(stored, table, [ds.rows[i] for i in pick],
+                                          target=(float(target[1]), float(target[0])))
+            prep = fixdir.prepare(cands, ds.X[pick], ds.Y[pick] - target, lo, hi)
+            k, _ = fixdir.choose(prep, np.array(slopes), np.array(vars_))
+            mine = None if int(k) < 0 else cands.names[int(k)]
+            out["choices"] += 1
+            out["agree"] += int(mine == repo)
+            out["search_named"] += int(repo is not None and repo in fixdir.FAULT_FIXES[fault])
+            out["standin_named"] += int(mine is not None and mine in fixdir.FAULT_FIXES[fault])
+    return out
+
+
 def chooser_agreement(plan: Plan) -> Check:
     """F1: the stand-in chooser against the repo's own model.fix.search on mock tables and linear models."""
-    cands = fixdir.candidates(FEATURES)
-    agree, total, rng = 0, 0, np.random.default_rng([plan.seed, 6])
+    rng = np.random.default_rng([plan.seed, 6])
+    agree, total = 0, 0
     for t in range(plan.chooser_tables):
-        table = sim.mock_table(plan.seed + 50 + t, f"mock-f{t}")
-        ds = dataset(table, FEATURES, FIX_OUTCOMES)
-        lo, hi = np.percentile(ds.X, OWN_RANGE_PCT, axis=0)
-        normal = [i for i, r in enumerate(ds.rows) if fixdir.is_normal_block(r.get("block"))]
-        target = ds.Y[normal].mean(axis=0)  # (wall_y, wall_x): the player's usual ball
-        models, slopes, vars_ = {}, [], []
-        for o, name in enumerate(FIX_OUTCOMES):
-            fr = own.repo_ridge(ds.X, ds.Y[:, o])
-            cov = own.bayes_cov(fr, ds.X)
-            lin = fixdir.LinearLatent(fr.mu, fr.sd, 0.0, 1.0, np.concatenate([[fr.intercept], fr.coef]), cov)
-            models[name] = lin
-            s, v = lin.slopes()
-            slopes.append(s)
-            vars_.append(v)
-        stored = fixdir.as_stored(models, FEATURES, {c: (float(a), float(b)) for c, a, b in zip(FEATURES, lo, hi)})
-        for fault in fixdir.FAULT_CONDITIONS:
-            idx = [i for i, r in enumerate(ds.rows) if str(r.get("block")) == fault]
-            for _ in range(plan.chooser_draws):
-                pick = rng.choice(idx, size=fixdir.BASELINE_BALLS, replace=False)
-                repo = fixdir.choose_on_table(stored, table, [ds.rows[i] for i in pick],
-                                              target=(float(target[1]), float(target[0])))
-                prep = fixdir.prepare(cands, ds.X[pick], ds.Y[pick] - target, lo, hi)
-                k, _ = fixdir.choose(prep, np.array(slopes), np.array(vars_))
-                mine = None if int(k) < 0 else cands.names[int(k)]
-                agree += int(mine == repo)
-                total += 1
+        got = _choosers_on_table(sim.mock_table(plan.seed + 50 + t, f"mock-f{t}"), rng, plan.chooser_draws)
+        agree, total = agree + got["agree"], total + got["choices"]
     return Check("F1", "fix chooser: stand-in agrees with model.fix.search",
                  f"{agree} of {total}", "", "REPORT",
                  {"note": "the power simulation uses the stand-in; validate --real and fit use the stand-in too"})
+
+
+REAL_CHOOSER_DRAWS = 3  # baselines per fault block per table in the real-path chooser row
+
+
+def search_agreement(players: list[fit.Input], log: Callable[[str], None] = print) -> Check:
+    """F2 (real path, REPORT): on the players' own hit tables, how often model.fix.search and the stand-in name
+    the fault, and how often they agree. The study's R keeps the stand-in (pre-registered: the power table used
+    it); this row shows what the repo's own chooser would have said on the same hits."""
+    rng = np.random.default_rng(fit.SEED)
+    tot = {"choices": 0, "agree": 0, "search_named": 0, "standin_named": 0}
+    tables = [t for p in players for t in p.tables]
+    for t in tables:
+        try:
+            got = _choosers_on_table(t, rng, REAL_CHOOSER_DRAWS, kind=fit.kind_of)
+        except Exception as exc:  # a table the repo's own code can't model: say so, never stop the run
+            log(f"F2: a table was skipped: {exc}")
+            continue
+        tot = {k: tot[k] + got[k] for k in tot}
+    what = "chooser: search / stand-in name the fault; agree"
+    if not tot["choices"]:
+        return Check("F2", what, "no fault blocks in hit tables", "", "REPORT", {**tot, "tables": len(tables)})
+    return Check("F2", what, f"{tot['search_named']} / {tot['standin_named']} of {tot['choices']}; agree "
+                 f"{tot['agree']}", "", "REPORT", {**tot, "tables": len(tables), "draws": REAL_CHOOSER_DRAWS})
 
 
 def check_u9(plan: Plan, tr: Tracker, un_cv: curves.Curves) -> list[Check]:
@@ -443,36 +485,48 @@ def real_checks(spec: dict[str, list[str]] | None, log: Callable[[str], None] = 
     what = "claim: does the prior make a new player cheaper (R)"
     bar = "rule 7 Dec"
     command = "python -m population.validate --real --players p1:SESSION p2:SESSION ... --json"
+
+    def counted(u: int, P: int, h: int) -> str:  # every R1 row: usable of loaded players, and the hits in R
+        return f"{u} usable of {P} loaded, {h} hits"
+
     try:
         spec = spec if spec is not None else pio.discover()
         players = fit.load(spec) if spec else []
     except (pio.PopulationIOError, body.BodyError) as exc:
-        msg = f"NOT RUN: {exc}. 0 of {m} players compared, so nothing passed."
-        return [Check("R1", what, f"0 of {m} players, 0 hits", bar, "NOT RUN", {"message": msg})], 3, {}
-    hits = sum(len(p.Y) for p in players)
+        msg = f"NOT RUN: {exc}. 0 of {m} usable players needed for a claim were compared, so nothing passed."
+        return [Check("R1", what, counted(0, 0, 0), bar, "NOT RUN", {"message": msg})], 3, {}
+    use = fit.usable_of(players)
+    u, hits_r, hits = len(use), sum(len(p.Y) for p in use), sum(len(p.Y) for p in players)
     if len(players) < 2:
-        msg = (f"NOT RUN: {len(players)} of {m} players needed for a claim ({hits} hits): "
+        msg = (f"NOT RUN: {u} of {m} usable players needed for a claim ({len(players)} loaded, {hits} hits): "
                + ("one player, no claim" if players else "no session with a hit table exists yet")
                + f". The pipeline needs two players to run at all. Once more players exist, run: {command}")
-        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
+        return [Check("R1", what, counted(u, len(players), hits_r), bar, "NOT RUN",
                       {"message": msg, "players": [p.name for p in players]})], 3, {}
     try:
         res = fit.run(players)
     except (fit.FitError, curves.CurvesError, study.StudyError, ValueError) as exc:
         msg = f"NOT RUN: the pipeline stopped: {exc}. Nothing was compared."
-        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
-                      {"message": msg})], 3, {}
+        return [Check("R1", what, counted(u, len(players), hits_r), bar, "NOT RUN", {"message": msg})], 3, {}
     for line in fit.summary_lines(res):
         log(line)
     payload = fit.to_json(res)
+    rows = [Check("R1", what, counted(u, len(players), hits_r), bar, "NOT RUN")]
     if res.status == "NOT RUN":
-        msg = f"NOT RUN: {res.claim}: the pipeline ran end to end on {len(players)} of {m} players ({hits} hits)."
-        return [Check("R1", what, f"{len(players)} of {m} players, {hits} hits", bar, "NOT RUN",
-                      {"message": msg})], 3, payload
-    s = res.study or {}
-    return [Check("R1", what, f"R {s['r']:.2f} (80% {s['lo']:.2f}-{s['hi']:.2f}); {len(players)} of {m}", bar,
-                  res.status, {"message": f"{res.claim} ({res.label}; fix chooser: the feature-space stand-in, "
-                                          "fixdir.choose)"})], fit.exit_code(res.status), payload
+        rows[0].details["message"] = (f"NOT RUN: {res.claim}: the pipeline ran end to end on {len(players)} loaded "
+                                      f"players ({hits} hits); {u} of {m} usable players needed for a claim.")
+        code = 3
+    else:
+        s = res.study or {}
+        rows[0] = Check("R1", what, f"R {s['r']:.2f} ({s['lo']:.2f}-{s['hi']:.2f}), {u} of {len(players)} usable",
+                        bar, res.status, {"message": f"{res.claim} ({res.label}; {u} usable of {len(players)} "
+                                                     f"loaded players, {hits_r} hits in R; fix chooser: "
+                                                     f"{fit.FIX_CHOOSER})"})
+        code = fit.exit_code(res.status)
+    rows.append(search_agreement(players, log))
+    payload["fix_chooser"] = fit.FIX_CHOOSER
+    payload["search_agreement"] = rows[-1].details
+    return rows, code, payload
 
 
 def _progress(message: str) -> None:
