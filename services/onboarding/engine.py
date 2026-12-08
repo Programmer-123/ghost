@@ -19,6 +19,7 @@ here re-implements the gate or the chooser: both are imported and called.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -153,6 +154,14 @@ class Engine:
         self._steps: dict[frozenset[str], Step] = {}
         self._gates: dict[tuple[frozenset[str], int], bool] = {}
         self.fits = 0  # how many training sets were fitted (for the runtime notes)
+        # where the scoring time goes (for O6): the point fits with the gate's shuffle test, M1's gate reruns on
+        # resampled held-out days, and the fix chooser (store.build plus model.fix.search per trial)
+        self.seconds = {"fit_and_gate": 0.0, "m1_reruns": 0.0, "chooser": 0.0}
+        self.calls = {"fit_and_gate": 0, "m1_reruns": 0, "chooser": 0}
+
+    def _spent(self, part: str, t0: float) -> None:
+        self.seconds[part] += time.perf_counter() - t0
+        self.calls[part] += 1
 
     def rows_for(self, blocks: Any) -> np.ndarray:
         wanted = set(blocks)
@@ -162,10 +171,13 @@ class Engine:
         return np.flatnonzero(np.isin(self.train.groups, list(wanted)))
 
     def _fit(self, blocks: frozenset[str], shuffles: int) -> tuple[Dataset, dict[str, Any]]:
+        t0 = time.perf_counter()
         tr = self.train.take(self.rows_for(blocks))
         both, split = combine(tr, self.test)
         self.fits += 1
-        return tr, evaluate(both, split, shuffles=shuffles, models=MODELS, do_ablation=False)
+        ev = evaluate(both, split, shuffles=shuffles, models=MODELS, do_ablation=False)
+        self._spent("fit_and_gate", t0)
+        return tr, ev
 
     def step(self, blocks: Any, gate: bool = True, trials: str = "all") -> Step:
         """The step for these blocks. gate: run the shuffle test and the gate. trials: "all" asks the chooser on
@@ -201,11 +213,13 @@ class Engine:
                 continue
             if mode == "decide" and st.direction(len(trials)) is not None:
                 return
+            t0 = time.perf_counter()
             if st.model is None:
                 tr = self.train.take(self.rows_for(st.blocks))
                 st.model = store.build(tr, st.evaluation, self.setup.player, clock=lambda: _BUILT)
                 st.evaluation = None
             res = search(st.model, self.setup.test_table, trials[i].rows, sessions_dir=self.setup.sessions_dir)
+            self._spent("chooser", t0)
             best = res.get("best")
             pick = None if best is None else str(best["fix"])
             st.picks[i], st.right[i], st.asked[i] = pick, trials[i].right(pick), True
@@ -216,11 +230,13 @@ class Engine:
         """The gate on these blocks against a resampled held-out day (rows of self.test), for M1's interval."""
         key = (frozenset(blocks), int(draw))
         if key not in self._gates:
+            t0 = time.perf_counter()
             tr = self.train.take(self.rows_for(blocks))
             both, split = combine(tr, self.test.take(test_rows))
             self.fits += 1
             ev = evaluate(both, split, shuffles=self.setup.shuffles, models=MODELS, do_ablation=False)
             self._gates[key] = gate_from(ev, tr).passes
+            self._spent("m1_reruns", t0)
         return self._gates[key]
 
 

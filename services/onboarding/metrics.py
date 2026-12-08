@@ -195,12 +195,17 @@ def measure_orders(setup: Setup, sensors: tuple[str, ...], orders: dict[str, lis
     rs = resamples_for(setup, boot)
     curves_out: dict[str, dict[str, Any]] = {}
     fits = 0
+    parts: dict[str, dict[str, float]] = {}
     for sensor in sensors:
         engine = Engine(setup, FEATURE_SETS[sensor])
         curves = [run_curve(engine, policy, order, gate=gate) for policy, order in orders.items()]
         m1d = m1_bootstrap(engine, curves, boot) if gate and boot.gate > 0 else {}
         curves_out[sensor] = {c.policy: summarise(engine, c, boot, m1d.get(c.policy), rs) for c in curves}
         fits += engine.fits
+        for part, sec in engine.seconds.items():
+            got = parts.setdefault(part, {"seconds": 0.0, "calls": 0})
+            got["seconds"] += sec
+            got["calls"] += engine.calls[part]
     methods = sorted({m for s in curves_out.values() for c in s.values() for st in c["steps"]
                       for m in st["chooser_methods"]})
     notes = {
@@ -214,6 +219,7 @@ def measure_orders(setup: Setup, sensors: tuple[str, ...], orders: dict[str, lis
         "stand_in": "none: model.fix.search ran on the table itself",
         "bootstrap": {"trials": boot.trials, "blocks": boot.blocks, "gate": boot.gate, "seed": boot.seed},
         "interval_level": INTERVAL, "fits": fits, "seconds": round(time.perf_counter() - t0, 1),
+        "parts": {k: {"seconds": round(v["seconds"], 1), "calls": int(v["calls"])} for k, v in parts.items()},
     }
     return {"curves": curves_out, "notes": notes}
 

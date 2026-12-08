@@ -48,3 +48,6 @@ def test_steps_are_cached_and_decide_stops_early(setup):
     b = eng.step(list(reversed(setup.blocks[:2])), gate=False, trials="none")
     assert a is b and eng.fits == 1
     assert a.direction(len(setup.trials)) is not None
+    # the time split O6 prints: one point fit, no M1 rerun, one chooser search per trial asked
+    assert eng.calls == {"fit_and_gate": 1, "m1_reruns": 0, "chooser": int(a.asked.sum())}
+    assert all(v >= 0.0 for v in eng.seconds.values()) and eng.seconds["chooser"] > 0.0

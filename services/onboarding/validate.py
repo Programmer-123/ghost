@@ -506,6 +506,16 @@ def o3_check(shuffles: int = SHUFFLES, seed: int = 0) -> Check:
                  numbers={"cases": results})
 
 
+def parts_text(notes: dict[str, Any]) -> str:
+    """Where the scoring time went: the point fits with the gate's shuffle test, M1's gate reruns, the chooser."""
+    parts, total = notes.get("parts", {}), notes.get("seconds") or 0.0
+    names = {"fit_and_gate": "point fits with the gate's shuffle test", "m1_reruns": "M1's gate reruns",
+             "chooser": "fix chooser searches"}
+    bits = [f"{names[k]} {v['seconds']:.1f} s for {v['calls']} ({v['seconds'] / total:.0%})"
+            for k, v in parts.items() if k in names and total]
+    return "of the scoring: " + ", ".join(bits) if bits else "no split recorded"
+
+
 def o4_o6_checks(seeds: Seeds) -> tuple[list[Check], list[str]]:
     """O4: the replay on model.synthetic.session(), labelled MOCK, with all four policies. O6: one player's full
     replay (both days made, four policies dealt, M1 to M3 with intervals after every block), timed on that session
@@ -537,9 +547,9 @@ def o4_o6_checks(seeds: Seeds) -> tuple[list[Check], list[str]]:
                       f"{t6:.1f} s; CPU time {c_synth:.1f} s and {c6:.1f} s; machine load average {load:.1f} on "
                       f"{os.cpu_count()} CPUs shared with other jobs). Where the time goes, model.synthetic.session(): "
                       f"dealing the four orders {res['notes']['deal_seconds']} s, scoring M1 to M3 with the repo's "
-                      f"gate and chooser {res['notes']['seconds']} s ({res['notes']['fits']} GP fits); player 0: "
-                      f"{res6['notes']['deal_seconds']} s and {res6['notes']['seconds']} s ({res6['notes']['fits']} "
-                      "fits)",
+                      f"gate and chooser {res['notes']['seconds']} s ({res['notes']['fits']} GP fits; "
+                      f"{parts_text(res['notes'])}); player 0: {res6['notes']['deal_seconds']} s and "
+                      f"{res6['notes']['seconds']} s ({res6['notes']['fits']} fits; {parts_text(res6['notes'])})",
                       f"<= {O6_SECONDS:.0f} s", _verdict(worst <= O6_SECONDS),
                       marginal=near_max(worst, O6_SECONDS),
                       numbers={"synthetic_s": t_synth, "player0_s": t6, "synthetic_cpu_s": c_synth,
@@ -829,8 +839,8 @@ def main(argv: list[str] | None = None) -> int:
 __all__ = ["ASSUMED", "COURT_MIN_BLOCKS", "COURT_MIN_BLOCK_HITS", "COURT_MIN_TRIALS_PER_FAULT", "COURT_MIN_WARMUP_HITS",
            "Check", "EASY", "MIN_PLAYERS", "NO_NUMBERS", "Seeds", "ValidateError", "assumed", "court_check",
            "court_pair", "court_ready", "court_verdict", "exit_code", "m1_point", "m2_point", "main", "o2_check",
-           "o3_check", "o4_o6_checks", "planted", "planted_text", "player_record", "population", "population_checks",
-           "seed_set", "summary", "synthetic_checks", "table_label", "usable_counts"]
+           "o3_check", "o4_o6_checks", "parts_text", "planted", "planted_text", "player_record", "population",
+           "population_checks", "seed_set", "summary", "synthetic_checks", "table_label", "usable_counts"]
 
 if __name__ == "__main__":
     raise SystemExit(main())
