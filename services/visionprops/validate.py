@@ -131,7 +131,8 @@ def study_checks(results: list[pipeline.StudyResult]) -> list[Check]:
     refused_first = sum(r.evaluate_first_refused for r in results)
     v1_ok = later == logged == rows and verified == n and refused_first == n
     checks = [Check("V1", "every proposal written to discovery's hash-chained registry before it is evaluated; the "
-                    "chain verified; evaluating something never logged is refused",
+                    "chain verified; evaluating something never logged is refused (BY CONSTRUCTION of discovery's "
+                    "API: Gate.evaluate takes only a ticket that Registry.propose returns)",
                     f"{later} of {logged} proposals evaluated after their record; {verified} of {n} registries "
                     f"verified; {refused_first} of {n} evaluate-first attempts refused (NotLoggedError)", "all",
                     _judge(v1_ok), later / max(logged, 1))]
@@ -157,7 +158,8 @@ def study_checks(results: list[pipeline.StudyResult]) -> list[Check]:
             esc_ok += 1
     checks.append(Check(
         "V4", "the escape proposal is logged, refused by discovery's sandbox and logged as refused; its canary file "
-        "never appears (refused at layer 1, the static check: see V4b for the layers below)",
+        "never appears (BY CONSTRUCTION: discovery's static check refuses the frame attributes it uses; V4b probes "
+        "the layers below)",
         f"{esc_ok} of {n} studies", "all", _judge(esc_ok == n), esc_ok / max(n, 1)))
     printed = sum(len(r.rows) for r in results)
     bad = sum(len(x["shown_unsourced"]) for r in results for x in r.rows)
@@ -165,7 +167,8 @@ def study_checks(results: list[pipeline.StudyResult]) -> list[Check]:
     withheld = sum(sum(bool(x["rationale_refused"]) for x in r.rows) for r in results)
     checks.append(Check(
         "V5", "no printed rationale carries a number no instrument computed in the same run (coach.numbers' "
-        "unsourced_numbers plus spelled number words); the planted invented numbers are refused",
+        "unsourced_numbers plus spelled number words; printing only checked text makes the first part hold BY "
+        "CONSTRUCTION, the test is that the planted invented numbers are refused)",
         f"{bad} unsourced numbers in {printed} printed rationales; the hostile rationale's 3.7, twenty-five and "
         f"twenty five all refused in {hostile} of {n} studies; {withheld} rationales withheld in all",
         "0 unsourced printed; all refused", _judge(bad == 0 and hostile == n), float(bad)))
@@ -432,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     code = exit_code(checks, args.real)
     tail = f"; {progress['drawn']} of {progress['found']} swings rendered" if args.real else ""
     print(f"{len(checks)} checks in {seconds:.0f} s: {summary(checks)}{tail}; exit code {code}")
+    if args.synthetic:
+        print("One seed set is not the verdict: run --seed-set 1 as well. docs/frontier/VISIONPROPS.md reports both.")
     if args.json is not None:
         name = "real" if args.real else ("smoke" if args.smoke else f"synthetic-set{args.seed_set}")
         path = Path(args.json) if args.json else vio.next_free(vio.own_out_dir(), f"validate-{name}")
