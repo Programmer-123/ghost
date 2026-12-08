@@ -43,6 +43,7 @@ class Plan:
     u1_players: int = 200
     u1_hits: int = 60
     u1_reps: int = 3
+    u1_spread_reps: int = 12  # U1s: more seeds, to show how often a run at u1_hits passes at all
     u2_players: int = 10
     u2_reps: int = 30
     u3_players: int = 40
@@ -150,12 +151,35 @@ def check_u1(plan: Plan, tr: Tracker) -> list[Check]:
         Wo = np.linalg.lstsq(pop.Z, pop.theta, rcond=None)[0].T
         ow.append(_rel(Wo, world.W))
         os_.append(_rel(np.diag(((pop.theta - pop.Z @ Wo.T) ** 2).mean(axis=0)), Sig))
+    # U1s: how U1's Sigma_u error spreads over more seeds (the 60 hits per player are this build's choice; the
+    # spec names no hit count), and U1c: the floor for an estimator that sees the true coefficients, by simulation
+    # (each of the d variances ~ tau2 chi2(P - q) / P, all equal)
+    sp_em, sp_or = [], []
+    for r in range(plan.u1_spread_reps):
+        rng = np.random.default_rng([plan.seed, 1, 100 + r])
+        pop = sim.draw(world, plan.u1_players, plan.u1_hits, rng)
+        f = model.fit(sim.stats_of(pop), pop.Z, shrink=False, accelerate=True, tol=1e-10, max_steps=4000)
+        tr.add(f.max_decrease)
+        Sig = np.diag(world.tau ** 2)
+        sp_em.append(_rel(f.Sigma_u, Sig))
+        Wo = np.linalg.lstsq(pop.Z, pop.theta, rcond=None)[0].T
+        sp_or.append(_rel(np.diag(((pop.theta - pop.Z @ Wo.T) ** 2).mean(axis=0)), Sig))
+    d, q = world.W.shape
+    draws = np.random.default_rng([plan.seed, 1, 999]).chisquare(plan.u1_players - q, size=(20000, d))
+    floor = np.sqrt(((draws / plan.u1_players - 1.0) ** 2).mean(axis=1))
+    sp_em_a, sp_or_a = np.array(sp_em), np.array(sp_or)
     mw, ms = float(np.median(ew)), float(np.median(es))
     ok = mw <= 0.10 and ms <= 0.10
     margin = " (marginal)" if ok and max(mw, ms) > 0.09 else ""
     return [Check("U1", f"EM recovers W, Sigma_u at P = {plan.u1_players} (median, {plan.u1_reps} runs)",
                   f"W {mw:.3f}, Sigma_u {ms:.3f}{margin}", "<= 0.10 both", "PASS" if ok else "FAIL",
                   {"W_rel": ew, "Sigma_rel": es, "hits": plan.u1_hits, "world": "body_world(0.5), 6 metrics"}),
+            Check("U1s", f"  Sigma_u over {plan.u1_spread_reps} seeds, {plan.u1_hits} hits: EM / oracle, median "
+                  "(pass)", f"{np.median(sp_em_a):.3f} ({np.mean(sp_em_a <= 0.10):.0%}) / {np.median(sp_or_a):.3f} "
+                  f"({np.mean(sp_or_a <= 0.10):.0%})", "", "REPORT", {"em": sp_em, "oracle": sp_or}),
+            Check("U1c", f"  floor by simulation, chi2 with P - q = {plan.u1_players - q}: median (pass)",
+                  f"{np.median(floor):.3f} ({np.mean(floor <= 0.10):.0%})", "", "REPORT",
+                  {"median": float(np.median(floor)), "share_at_or_below_0.10": float(np.mean(floor <= 0.10))}),
             Check("U1f", f"  floor: oracle saw true coefficients; sqrt(2/P) = {math.sqrt(2 / plan.u1_players):.3f}",
                   f"W {np.median(ow):.3f}, Sigma_u {np.median(os_):.3f}", "",
                   "REPORT", {"W_rel": ow, "Sigma_rel": os_})]
@@ -480,7 +504,7 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
     checks.append(Check("U8", f"EM log-likelihood never drops ({tr.fits} fits this run)",
                         f"largest drop {tr.worst:.1e}", "<= 1e-9", "PASS" if tr.worst <= 1e-9 else "FAIL",
                         {"fits": tr.fits}))
-    order = {c: i for i, c in enumerate(["U1", "U1f", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "B1",
+    order = {c: i for i, c in enumerate(["U1", "U1f", "U1s", "U1c", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "B1",
                                          "U8", "U9a", "U9r", "U9b", "A1", "C0", "C1", "C2", "F1", "S1"])}
     return sorted(checks, key=lambda c: order.get(c.id, 99))
 
