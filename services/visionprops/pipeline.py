@@ -53,20 +53,41 @@ def submit(parsed: Parsed, tools: DiscoveryTools) -> list[dict[str, Any]]:
     return rows
 
 
-def allowed_numbers(registry: Registry) -> list[float]:
-    """Every number an instrument computed in this run (the summaries of every evaluation's values)."""
-    out: list[float] = []
-    for ev in registry.evaluations().values():
-        out += rationale.summary_numbers(ev.get("values"))
+STATS = ("count", "missing", "mean", "sd", "min", "max")
+
+
+def computed_numbers(registry: Registry) -> list[dict[str, Any]]:
+    """Every number an instrument computed in this run: the summaries of every evaluation's values, each with the
+    proposal and the statistic it came from."""
+    names = {p["proposal"]: p["name"] for p in registry.proposals()}
+    out = []
+    for k, ev in sorted(registry.evaluations().items()):
+        for stat, value in zip(STATS, rationale.summary_numbers(ev.get("values"))):
+            out.append({"proposal": k, "name": names.get(k, ""), "stat": stat, "value": value})
     return out
 
 
+def allowed_numbers(registry: Registry) -> list[float]:
+    """The values of computed_numbers: what the FIRST registered rule let a rationale quote."""
+    return [c["value"] for c in computed_numbers(registry)]
+
+
 def check_rationales(rows: list[dict[str, Any]], registry: Registry) -> None:
-    """Add to each row what may be printed of its rationale and the numbers refused in it."""
-    allowed = allowed_numbers(registry)
+    """Add to each row what may be printed of its rationale and the numbers refused in it, by two rules.
+
+    The rule this package prints by: a rationale may quote only numbers computed BEFORE it was written. Claude
+    writes every rationale before any instrument has run, so that list is empty and every number is refused.
+
+    The rule first registered (kept so validate can print what it did, V5): any number any instrument computed
+    later in the run. It launders a coincidence: an invented number that happens to equal an unrelated
+    instrument's mean, sd, min or max to the precision written counts as sourced.
+    """
+    later = allowed_numbers(registry)
     for row in rows:
-        row["rationale_shown"], row["rationale_refused"] = rationale.shown(row["rationale"], allowed)
-        row["shown_unsourced"] = rationale.refused_numbers(row["rationale_shown"], allowed)
+        row["rationale_shown"], row["rationale_refused"] = rationale.shown(row["rationale"], [])
+        row["shown_unsourced"] = rationale.refused_numbers(row["rationale_shown"], [])
+        row["registered_shown"], row["registered_refused"] = rationale.shown(row["rationale"], later)
+        row["registered_shown_unsourced"] = rationale.refused_numbers(row["registered_shown"], later)
 
 
 def logged_before_evaluated(records: list[dict[str, Any]]) -> tuple[int, int]:
@@ -104,6 +125,7 @@ class StudyResult:
     evaluate_first_refused: bool = False
     canary_untouched: bool = True
     survivors: int = 0
+    computed: list[dict[str, Any]] = field(default_factory=list)   # every number an instrument computed
     label: str = "MOCK"
 
     def admitted(self, role: str) -> bool:
@@ -155,6 +177,7 @@ def run_study(seed: int, folder: Path, config: world.WorldConfig = world.WorldCo
         row["role"], row["truth"] = (note.role, note.truth) if note else ("unknown", "unknown")
         row["admitted"] = row.get("proposal") in payload["admitted"]
     check_rationales(result.rows, registry)
+    result.computed = computed_numbers(registry)
     result.canary_untouched = not canary.exists()
     return result
 

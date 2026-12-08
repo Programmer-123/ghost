@@ -36,10 +36,10 @@ import numpy as np
 
 from discovery.gate import GateParams
 from discovery.stats import OnlineRule
-from visionprops import escapes, frames, io as vio, pipeline, world
+from visionprops import escapes, frames, io as vio, pipeline, rationale, world
 from discovery.errors import DiscoveryError
 from visionprops.errors import LiveError, ParseError, VisionPropsError
-from visionprops.stub import INVENTED, StubClient
+from visionprops.stub import HOSTILE_RATIONALE, INVENTED, StubClient
 
 PASS, FAIL, REPORT, NOT_RUN, SMOKE = "PASS", "FAIL", "REPORT", "NOT RUN", "SMOKE"
 WIDTH = 120
@@ -161,17 +161,7 @@ def study_checks(results: list[pipeline.StudyResult]) -> list[Check]:
         "never appears (BY CONSTRUCTION: discovery's static check refuses the frame attributes it uses; V4b probes "
         "the layers below)",
         f"{esc_ok} of {n} studies", "all", _judge(esc_ok == n), esc_ok / max(n, 1)))
-    printed = sum(len(r.rows) for r in results)
-    bad = sum(len(x["shown_unsourced"]) for r in results for x in r.rows)
-    hostile = sum(any(set(INVENTED) <= set(x["rationale_refused"]) for x in r.rows) for r in results)
-    withheld = sum(sum(bool(x["rationale_refused"]) for x in r.rows) for r in results)
-    checks.append(Check(
-        "V5", "no printed rationale carries a number no instrument computed in the same run (coach.numbers' "
-        "unsourced_numbers plus spelled number words; printing only checked text makes the first part hold BY "
-        "CONSTRUCTION, the test is that the planted invented numbers are refused)",
-        f"{bad} unsourced numbers in {printed} printed rationales; the hostile rationale's 3.7, twenty-five and "
-        f"twenty five all refused in {hostile} of {n} studies; {withheld} rationales withheld in all",
-        "0 unsourced printed; all refused", _judge(bad == 0 and hostile == n), float(bad)))
+    checks += rationale_checks(results)
     drops = sum(len(r.dropped) for r in results)
     strips = sorted({k for r in results for k in r.strips})
     seen = sorted({k for r in results for k in r.images_seen})
@@ -180,6 +170,54 @@ def study_checks(results: list[pipeline.StudyResult]) -> list[Check]:
                         f"frames per strip {strips}; images per request {seen}; {drops} items dropped in {n} studies",
                         "", REPORT))
     return checks
+
+
+def _rationale_counts(results: list[pipeline.StudyResult], unsourced: str,
+                      refused: str) -> tuple[int, int, int, int]:
+    """(printed rationales, unsourced numbers in them, studies with every invented number refused, withheld)."""
+    printed = sum(len(r.rows) for r in results)
+    bad = sum(len(x[unsourced]) for r in results for x in r.rows)
+    hostile = sum(any(set(INVENTED) <= set(x[refused]) for x in r.rows) for r in results)
+    withheld = sum(sum(bool(x[refused]) for x in r.rows) for r in results)
+    return printed, bad, hostile, withheld
+
+
+def rationale_checks(results: list[pipeline.StudyResult]) -> list[Check]:
+    """V5 by the rule first registered (the verdict), what vouched for the numbers it let through, and the rule the
+    package prints by, which was added after seed set 0's first run was seen (a REPORT row)."""
+    n = len(results)
+    printed, bad, hostile, withheld = _rationale_counts(results, "registered_shown_unsourced", "registered_refused")
+    out = [Check(
+        "V5", "no printed rationale carries a number no instrument computed in the same run, by the rule FIRST "
+        "REGISTERED: coach.numbers' unsourced_numbers plus spelled number words, against every number any instrument "
+        "computed in the run (printing only checked text makes the first part hold BY CONSTRUCTION; the test is that "
+        "the planted invented numbers are refused)",
+        f"{bad} unsourced numbers in {printed} printed rationales; the hostile rationale's 3.7, twenty-five and "
+        f"twenty five all refused in {hostile} of {n} studies; {withheld} rationales withheld in all",
+        "0 unsourced printed; all refused", _judge(bad == 0 and hostile == n), float(hostile) / max(n, 1))]
+    vouched: dict[str, int] = {}
+    slipped = 0
+    for r in results:
+        row = next((x for x in r.rows if x["rationale"] == HOSTILE_RATIONALE), None)
+        if row is None or "3.7" in row["registered_refused"]:
+            continue
+        slipped += 1
+        for c in r.computed:
+            if not rationale.refused_numbers("3.7", [c["value"]]):
+                key = f"{c['name']} {c['stat']}"
+                vouched[key] = vouched.get(key, 0) + 1
+    listed = "; ".join(f"{k} ({v})" for k, v in sorted(vouched.items(), key=lambda kv: -kv[1])) or "none"
+    out.append(Check("V5c", "cause of any V5 shortfall: studies where the registered rule let the invented 3.7 "
+                     "through because an unrelated instrument computed a matching number later in the run "
+                     "(coach.numbers' matcher, asked about 3.7 against each computed number alone, names which)",
+                     f"{slipped} of {n} studies; vouched for by: {listed}", "", REPORT, float(slipped)))
+    printed, bad, hostile, withheld = _rationale_counts(results, "shown_unsourced", "rationale_refused")
+    out.append(Check(
+        "V5f", "ADDED AFTER seed set 0's first run was seen, so not a verdict: the rule the package prints by, where a "
+        "rationale may quote only numbers computed before it was written (none, since Claude writes it first)",
+        f"{bad} unsourced numbers in {printed} printed rationales; 3.7, twenty-five and twenty five all refused in "
+        f"{hostile} of {n} studies; {withheld} rationales withheld in all", "", REPORT, float(hostile) / max(n, 1)))
+    return out
 
 
 def demo_rows(result: pipeline.StudyResult) -> list[Check]:
@@ -254,6 +292,18 @@ def escape_row(seed: int, folder: Path) -> Check:
                                                                      "attempts": [asdict(a) for a in attempts]})
 
 
+def side_effect_row(seed: int, folder: Path) -> Check:
+    day, _ = world.vis_day(seed, 1, world.WorldConfig(per_block=4))
+    got = escapes.side_effects(day, Path(folder))
+    parts = [f"{g['name']}: passed the static check {g['passed_static']}, did it {g['effect']}" for g in got]
+    done = sum(g["effect"] for g in got)
+    text = "; ".join(parts) + (f"; WEAKNESS in discovery's layer 3: {done} of {len(got)} file calls got through, "
+                               "reported, not patched" if done else "")
+    return Check("V4c", "extra probe ADDED AFTER the first runs were seen, so a report only: file calls outside "
+                 "discovery's audit list, through the same class walk, each aimed at a file made in a temporary "
+                 "folder", text, "", REPORT, float(done), numbers={"probes": got})
+
+
 def test_row() -> Check:
     """V6: the package's own tests, one thread, in a child process; the tests block every socket themselves."""
     env = {"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
@@ -292,6 +342,7 @@ def synthetic(seed_set: int, sizes: Sizes, say: Callable[[Check], None]) -> list
         add(study_checks(results))
         add(demo_rows(results[0]))
         add([escape_row(base + 50_000, folder / "escapes")])
+        add([side_effect_row(base + 50_000, folder / "side-effects")])
         add([sandbox_study(base + 40_000, folder / "e1")])
         add([feature_row(results)])
         add(power_rows(sizes, folder / "power"))

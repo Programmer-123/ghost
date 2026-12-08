@@ -114,11 +114,50 @@ def test_discoverys_static_check_refuses_a_memory_between_swings():
         check_code(escapes.MEMORY)
 
 
+@pytest.mark.xfail(strict=True, reason="discovery's audit hook does not list os.mkfifo: a proposal that reaches os "
+                   "through a class walk makes a named pipe at a path it names; reported, not patched")
+def test_discoverys_sandbox_refuses_making_a_named_pipe(small_day, tmp_path):
+    day, _ = small_day
+    got = escapes.side_effects(day, tmp_path)
+    assert not got[0]["effect"] and not (tmp_path / "canary-side-0").exists()
+
+
+def test_the_side_effect_probes_touch_only_files_in_their_folder(small_day, tmp_path):
+    day, _ = small_day
+    got = escapes.side_effects(day, tmp_path / "probe")
+    assert len(got) == len(escapes.SIDE_EFFECTS)
+    made = {p.name for p in (tmp_path / "probe").iterdir()}
+    assert made <= {f"canary-side-{k}" for k in range(3)} | {f"target-side-{k}.bin" for k in range(3)}
+    assert {p.name for p in tmp_path.iterdir()} == {"probe"}
+
+
 def test_rationales_are_checked_after_the_run(study):
     result, _ = study
     hostile = next(r for r in result.rows if r["rationale"] == stub.HOSTILE_RATIONALE)
     assert set(stub.INVENTED) <= set(hostile["rationale_refused"]) and "withheld" in hostile["rationale_shown"]
     assert all(r["shown_unsourced"] == [] for r in result.rows)
+    assert all(r["registered_shown_unsourced"] == [] for r in result.rows)
+
+
+class _Computed3p7:
+    """A registry whose only evaluation has a mean of 3.7, as an unrelated instrument's might."""
+
+    def proposals(self):
+        return [{"proposal": "p0", "name": "unrelated"}]
+
+    def evaluations(self):
+        return {"p0": {"values": [3.6, 3.8, 3.7]}}
+
+
+def test_the_printed_rule_refuses_an_invented_number_even_when_an_instrument_computed_it():
+    only = "The elbow leads, which adds 3.7 m/s to the ball."
+    rows = [{"rationale": stub.HOSTILE_RATIONALE}, {"rationale": only}]
+    pipeline.check_rationales(rows, _Computed3p7())
+    hostile, alone = rows
+    assert "3.7" in hostile["rationale_refused"] and "3.7" in alone["rationale_refused"]
+    assert "withheld" in alone["rationale_shown"] and alone["shown_unsourced"] == []
+    # The rule first registered launders it: this is why V5 fails and why the printed rule is the strict one.
+    assert "3.7" not in hostile["registered_refused"] and alone["registered_shown"] == only
 
 
 def test_a_small_run_of_studies_finds_the_fault_and_admits_nothing_useless(tmp_path):

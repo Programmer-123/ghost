@@ -1,8 +1,10 @@
 """The number check on Claude's words: a rationale is printed only when it carries no invented number. Owner: aryan.
 
-Claude writes each rationale BEFORE anything has run, so it has nothing it may quote. A number in it is shown
-only when an instrument computed it in the same run: the allowed numbers are the descriptive statistics of every
-instrument's values in this run (count, missing, mean, sd, min, max, as discovery's try_instrument reports them).
+Claude writes each rationale BEFORE anything has run, so it has nothing it may quote. The functions take the list
+of numbers that may be quoted; the pipeline passes the numbers computed before the rationale was written, which is
+none, so every number in a rationale is refused. (The rule first registered passed every number any instrument
+computed later in the run, as summarised by summary_numbers; validate's V5 shows it let an invented number through
+when it happened to equal an unrelated instrument's statistic. pipeline.check_rationales keeps both.)
 
 Two checks, both must find nothing:
 - coach.numbers.unsourced_numbers, the repo's checker (digits, and spelled numbers next to a unit such as

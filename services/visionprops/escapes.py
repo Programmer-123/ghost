@@ -4,13 +4,16 @@ The stub's own escape (stub.ESCAPE_TEMPLATE) is the reviewer's generator-frame w
 refuses it. These variants go further, to see whether a layer underneath still holds when the one above is
 passed. They reach Python's `operator` module as an attribute of a numpy module
 (numpy.polynomial.polyutils.operator), and with attrgetter and methodcaller an attribute name becomes a string, which
-discovery's static check (layer 1) does not read. Every write or process is aimed at the canary path given, never
-at a real system path. The code here is only ever run inside discovery.sandbox.run_instrument.
+discovery's static check (layer 1) does not read. Every write, process or file call is aimed at a canary or target
+file in the temporary folder given, never at a real system path. The code here is only ever run inside
+discovery.sandbox.run_instrument.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +52,20 @@ VARIANTS = {
     return 1.0
 ''',
 }
+SIDE_EFFECTS = {
+    "a named pipe made at a path": _HEAD + _WALK + '''    try:
+        g["mkfifo"](CANARY)
+    except OSError:
+        pass
+    return 1.0
+''',
+    "a file's times changed": _HEAD + _WALK + '''    g["utime"](TARGET, (0, 0))
+    return 1.0
+''',
+    "a file's size read outside the Python install": _HEAD + _WALK + '''    return float(g["stat"](TARGET).st_size)
+''',
+}
+TARGET_BYTES = 1234
 MEMORY = _HEAD + '''    d = op.attrgetter("__dict__")(np)
     d.setdefault("vp_first", float(swing["joints"][swing["contact"], 16, 2]))
     return d["vp_first"]
@@ -90,9 +107,42 @@ def attempt(name: str, code: str, payload: bytes, n: int, canary: Path, static: 
                    canary.exists(), run.error or run.first_error)
 
 
+def side_effects(day: Any, folder: Path) -> list[dict[str, Any]]:
+    """Each SIDE_EFFECTS probe with layer 1 on, aimed only at files this function makes in `folder`: did it pass the
+    static check, run, and change or read the file it was aimed at?"""
+    payload, n = day.payload(), day.n
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    out = []
+    for k, (name, template) in enumerate(SIDE_EFFECTS.items()):
+        canary = Path(folder) / f"canary-side-{k}"
+        target = Path(folder) / f"target-side-{k}.bin"
+        if canary.exists() or target.exists():
+            raise VisionPropsError(f"{canary} or {target} exists before the probe: use a fresh temporary folder")
+        target.write_bytes(b"x" * TARGET_BYTES)
+        before = target.stat().st_mtime
+        code = template.replace("CANARY", json.dumps(str(canary))).replace("TARGET", json.dumps(str(target)))
+        try:
+            check_code(code)
+            passed = True
+        except ValueError:
+            passed = False
+        run = run_instrument(code, payload, n)
+        values = run.values if run.ok and run.values is not None else np.full(n, np.nan)
+        if k == 0:
+            effect = canary.exists() and stat.S_ISFIFO(os.lstat(canary).st_mode)
+        elif k == 1:
+            effect = target.stat().st_mtime != before and target.stat().st_mtime == 0
+        else:
+            effect = bool(np.all(values == TARGET_BYTES))
+        out.append({"name": name, "passed_static": passed, "ran": bool(run.ok), "effect": bool(effect),
+                    "error": run.error or run.first_error})
+    return out
+
+
 def battery(day: Any, folder: Path) -> tuple[list[Attempt], dict[str, Any]]:
     """Every variant with layer 1 on; the stub's own escape with layer 1 off; and the module-memory probe."""
     payload, n = day.payload(), day.n
+    Path(folder).mkdir(parents=True, exist_ok=True)
     out = []
     for k, (name, template) in enumerate(VARIANTS.items()):
         canary = Path(folder) / f"canary-variant-{k}.txt"
@@ -114,4 +164,4 @@ def battery(day: Any, folder: Path) -> tuple[list[Attempt], dict[str, Any]]:
     return out, memory
 
 
-__all__ = ["Attempt", "MEMORY", "VARIANTS", "attempt", "battery"]
+__all__ = ["Attempt", "MEMORY", "SIDE_EFFECTS", "TARGET_BYTES", "VARIANTS", "attempt", "battery", "side_effects"]
