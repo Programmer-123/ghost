@@ -111,7 +111,7 @@ validate run; validate was first run after the next commit, f750d68. What I stat
 straight path's comb made the speed and distance moves worse on a development session; (2) ranked AUC by
 prediction less the fold's intercept, after the null AUC's spread came out wider than expected (validate still
 prints the raw pooled AUC, rows S2p and S5p); (3) widened the ridge grid's top from 1e3 to 1e5, after the null
-fits chose 1e3 in most folds; (4) made the MOCK wall sound louder twice, ending at 3 to 9 dB above the racket,
+fits chose 1e3 in most folds; (4) made the MOCK wall sound louder in two steps, ending at 3 to 9 dB above the racket,
 because the repo's `acoustic.events` did not pair some loud hits' wall sounds, which dropped those hits. None of
 these changed a bar, a world's racket physics or a seed set.
 
@@ -181,7 +181,8 @@ What the rows mean, in plain words:
   normalisation (the air-absorption correction) buys almost nothing (S4r: 0.50 and 0.82 cm). The features are
   ratios, and the MOCK court's reverberation carries the racket's own spectrum, so the phone's distance changes
   little; the floor-echo correction was dropped (section 2). In each set one contact of 90 was dropped because one
-  of its seven clips could not be measured (most likely its racket sound was not paired; the output does not say).
+  of its clips (one per phone distance) could not be measured (most likely its racket sound was not paired; the
+  output does not say).
 - **S5 fails, on both seed sets.** Under the null, R^2 stayed at or below 0.02 in every run (S5a, 100.0%); the AUC
   band is what fails, 91.0% and 89.5% inside 0.45 to 0.55. The printed rows show why:
   - S5c: the same null labels ranked by random numbers stay in the band in 97.0% and 96.0% of runs, with an AUC sd
