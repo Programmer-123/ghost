@@ -25,8 +25,6 @@ rank), not that physics finds a subtle effect.
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import numpy as np
 
 from gradphys.chain import Joint, World, calibrate
@@ -156,11 +154,6 @@ def assumed_sd(world: World, x: np.ndarray) -> np.ndarray:
     sd[3 * J:4 * J] = ASSUMED_SD["width_share"] * np.abs(x[3 * J:4 * J])
     sd[-2:] = ASSUMED_SD["face"]
     return sd
-
-
-def with_contact(world: World, contact: tuple[float, float, float]) -> World:
-    """The same world met at another fixed contact point (only used by a world whose contact is fixed)."""
-    return replace(world, fixed_contact=contact)
 
 
 __all__ = ["ASSUMED_SD", "ELBOW_TABLE", "FACE_NOMINAL", "HIDDEN", "MAIN_JOINTS", "NOMINAL", "SPREAD", "assumed_sd",

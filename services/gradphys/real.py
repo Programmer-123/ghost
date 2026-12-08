@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 
 from gradphys import chain, sens, sim
-from gradphys.chain import Joint, World
+from gradphys.chain import World
 from gradphys.errors import SwingStateError
 from physics.ball import DEFAULT_CONTACT
 

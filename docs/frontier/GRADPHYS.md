@@ -111,16 +111,23 @@ Commands, from `services/`:
 Both seed sets print 8 PASS, 0 FAIL and 6 REPORT, exit 0, in RUNTIME0 s (set 0) and RUNTIME1 s (set 1) on one
 thread. A PASS within 10% of its bar is printed MARGINAL; none was. Every value is MOCK.
 
-| Bar | What | Bar value | Set 0 (MOCK) | Set 1 (MOCK) | Result |
+| Bar | What it checks (MOCK) | Bar | Set 0 | Set 1 | Result |
 |---|---|---|---|---|---|
-| G1 | complex step against central differences, 100 swings x 3 outputs x 38 inputs (worst error against the row's largest one-sd effect) | <= 1e-6 | 1.2e-07 | 1.2e-07 | PASS |
-| G2 | delta-method sd against Monte Carlo (2,000 draws), median over the near-linear swings of the worse of height and side | <= 10% | 4.4% (98 of 100 near linear) | 4.4% (98 of 100) | PASS |
-| G2f | swings differing by more than 25% are flagged and only those; the flag fires with the input sd x 3 | rule holds, >= 1 flag | 0 of 100 flagged; 30 of 30 | 1 of 100; 30 of 30 | PASS |
-| G3a | planted face world: face.open ranks first for wall height, 200 swings (by construction) | >= 95% | 100.0% | 100.0% | PASS |
-| G3b | planted elbow world: angle.elbow ranks first, 200 swings (by construction) | >= 95% | 100.0% | 100.0% | PASS |
-| G4 | units round trip and the worked example below, against the code | <= 1e-9 | 1.5e-15 | 1.5e-15 | PASS |
-| G5 | mirrored left-hander's world, same sensitivities with side flipped, 21 swings (worst) | <= 1e-9 | 3.3e-14 | 6.8e-14 | PASS |
-| G6 | one swing's sensitivities and delta-method sd, one thread, 30 swings (worst) | < 0.2 s | G6_0 | G6_1 | PASS |
+| G1 | complex step against central differences (worst) | <= 1e-6 | 1.2e-07 | 1.2e-07 | PASS |
+| G2 | delta method against Monte Carlo (median, near linear) | <= 10% | 4.4% | 4.4% | PASS |
+| G2f | the 25% flag: rule held, fires when sd x 3 | both | 0/100; 30/30 | 1/100; 30/30 | PASS |
+| G3a | face world: face.open first (by construction) | >= 95% | 100.0% | 100.0% | PASS |
+| G3b | elbow world: angle.elbow first (by construction) | >= 95% | 100.0% | 100.0% | PASS |
+| G4 | units round trip and the worked example | <= 1e-9 | 1.5e-15 | 1.5e-15 | PASS |
+| G5 | mirrored left-hander, side flipped (worst) | <= 1e-9 | 3.3e-14 | 6.8e-14 | PASS |
+| G6 | one swing on one thread (worst of 30) | < 0.2 s | G6_0 | G6_1 | PASS |
+
+- G1: 100 made-up swings x 3 outputs x 38 inputs; the error is each row's worst gap against its largest one-sd
+  effect (each input's ASSUMED sd times its sensitivity).
+- G2: 2,000 draws per swing, ASSUMED camera-only input sd, the worse of wall height and side; 98 of 100 swings
+  were near linear (a one-sd step's curvature under 10% of the sd) in both sets.
+- G2f: flagged 0 of 100 (set 0) and 1 of 100 (set 1) swings at the ASSUMED sd, and 30 of 30 with the sd x 3.
+- G3a, G3b: 200 swings each. G5: 21 swings (the nominal one and 20 made-up ones).
 
 G1 needed no smaller step: all 3,800 difference pairs stayed on one flight step in both sets. G2's median
 delta-method sd over the swings is 72.9 cm in height and 119.5 cm sideways (set 0; 74.0 and 118.8 cm in set 1),

@@ -335,13 +335,26 @@ def sens_lines(world: chain.World, out: np.ndarray, J: np.ndarray, sd_d: np.ndar
     ]
 
 
+SPREAD_DRAWS = 100  # redraws of one swing for the ranking's error bar (added after the first full run)
+
+
+def spread_line(r: dict[str, Any]) -> str:
+    """The ranking's error bar for wall height as one printed line."""
+    top = sorted(r["first_share"].items(), key=lambda kv: -kv[1])[:3]
+    bits = [f"{k} first in {100 * v:.0f}% ({r['median'][k]:+.2f} +- {r['sd'][k]:.2f} cm per deg)" for k, v in top]
+    return (f"wall height ranking under the input sd, {r['used']} of {r['draws']} redraws (added after the first "
+            "full run): " + "; ".join(bits))
+
+
 def check_a1(smoke: bool) -> list[Check]:
     world, x = sim.main_world()
     cov = _cov(sim.assumed_sd(world, x))
     s = sens.swing_sens(world, x, cov)
+    spread = sens.rank_spread(world, x, cov, SPREAD_DRAWS, seed(0, 200))
     return [Check("A1", "the nominal made-up swing's top sensitivities, in physical units", "see below", "",
-                  SMOKE if smoke else REPORT, lines=tuple(sens_lines(world, s.outputs, s.J, s.sd_delta)),
-                  numbers={"outputs": s.outputs, "sd_delta": s.sd_delta,
+                  SMOKE if smoke else REPORT,
+                  lines=tuple(sens_lines(world, s.outputs, s.J, s.sd_delta) + [spread_line(spread)]),
+                  numbers={"outputs": s.outputs, "sd_delta": s.sd_delta, "ranking_spread": spread,
                            "per_unit": dict(zip(world.names(), sens.in_units(s.J).T.tolist()))})]
 
 
@@ -451,6 +464,8 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
     s = sens.swing_sens(st.world, st.x, _cov(st.sd))
     side_sign = -1.0 if st.hand == "L" else 1.0
     lines = sens_lines(st.world, s.outputs, s.J, s.sd_delta, side_sign)
+    spread = sens.rank_spread(st.world, st.x, _cov(st.sd), SPREAD_DRAWS, seed(0, 300))
+    lines.append(spread_line(spread))
     lines += [f"input sd: {why}; " + ", ".join(f"{k} {st.sd[st.world.index(k)]:.2f} deg ({v})"
                                                for k, v in st.sd_source.items() if k in ("angle.elbow", "angle.trunk")),
               f"ASSUMED sd elsewhere: {sim.ASSUMED_SD['angle']:g} deg on a seen hinge, "
@@ -466,7 +481,8 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
                            "per_unit": dict(zip(st.world.names(), (sens.in_units(s.J) * np.array(
                                [[1.0], [side_sign], [1.0]])).T.tolist())),
                            "units": "cm (wall height, wall side as court x) or m/s (ball speed) per each input's unit",
-                           "sd": dict(zip(st.world.names(), st.sd.tolist())), "sd_source": st.sd_source}),
+                           "sd": dict(zip(st.world.names(), st.sd.tolist())), "sd_source": st.sd_source,
+                           "ranking_spread": spread}),
             {"state": st, "J": s.J})
 
 

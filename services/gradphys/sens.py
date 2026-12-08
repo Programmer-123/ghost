@@ -11,6 +11,8 @@
                     fixed before any check was run.
     delta_sd        the delta method: Cov(out) = J Cov(x) J^T.
     monte_carlo_sd  the check of it: the swing redrawn from Cov(x) and flown, the sd of what comes out.
+    rank_spread     the ranking's error bar: the swing redrawn from Cov(x), each input's sensitivity's median and
+                    sd, and how often each input ranks first.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from gradphys import chain
-from gradphys.chain import OUTPUTS, World
+from gradphys.chain import World
 
 H_CS = 1e-30  # the complex step: far below rounding, so the derivative is exact to the last digit
 FD_REL = 1e-6  # the central difference's step, as a share of max(1, |input|)
@@ -37,6 +39,38 @@ def jacobian(world: World, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     Xc[1:] += 1j * H_CS * np.eye(n)
     out = chain.outputs(world, Xc)
     return out[0].real, (out[1:].imag / H_CS).T
+
+
+def jacobian_many(world: World, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(outputs (m, 3), J (m, 3, inputs)) for m swings at once, by complex step."""
+    X = np.atleast_2d(np.asarray(X, float))
+    m, n = X.shape
+    Xc = np.repeat(X[:, None, :].astype(complex), n + 1, axis=1)
+    Xc[:, 1:, :] += 1j * H_CS * np.eye(n)[None]
+    out = chain.outputs(world, Xc.reshape(m * (n + 1), n)).reshape(m, n + 1, 3)
+    return out[:, 0].real, np.swapaxes(out[:, 1:].imag / H_CS, 1, 2)
+
+
+def rank_spread(world: World, x: np.ndarray, cov_x: np.ndarray, draws: int, seed: int, output: int = 0
+                ) -> dict[str, object]:
+    """The ranking's error bar: the swing redrawn `draws` times from N(x, cov_x) (seeded), and for each input in
+    degrees its sensitivity's median and sd (cm per deg) and the share of redraws in which it ranks first."""
+    rng = np.random.default_rng(seed)
+    try:
+        X = rng.multivariate_normal(np.asarray(x, float), cov_x, size=draws, method="cholesky")
+    except np.linalg.LinAlgError:
+        rng = np.random.default_rng(seed)
+        X = rng.multivariate_normal(np.asarray(x, float), cov_x, size=draws, method="eigh")
+    out, J = jacobian_many(world, X)
+    ok = np.all(np.isfinite(out), axis=1) & np.all(np.isfinite(J[:, output]), axis=1)
+    idx = degree_inputs(world)
+    U = M_TO_CM * J[ok][:, output][:, idx] if output < 2 else J[ok][:, output][:, idx]
+    first = np.argmax(np.abs(U), axis=1)
+    names = [world.names()[i] for i in idx]
+    return {"used": int(ok.sum()), "draws": int(draws),
+            "median": dict(zip(names, np.median(U, axis=0).tolist())),
+            "sd": dict(zip(names, np.std(U, axis=0, ddof=1).tolist())),
+            "first_share": {nm: float(np.mean(first == k)) for k, nm in enumerate(names)}}
 
 
 def jacobian_fd(world: World, x: np.ndarray, rel: float = FD_REL) -> tuple[np.ndarray, dict[str, object]]:
@@ -118,7 +152,11 @@ def monte_carlo_sd(world: World, x: np.ndarray, cov_x: np.ndarray, draws: int, s
     """(sd of each output over `draws` redraws of the swing from N(x, cov_x), redraws whose ball missed the
     wall). Seeded."""
     rng = np.random.default_rng(seed)
-    X = rng.multivariate_normal(np.asarray(x, float), cov_x, size=draws, method="cholesky")
+    try:
+        X = rng.multivariate_normal(np.asarray(x, float), cov_x, size=draws, method="cholesky")
+    except np.linalg.LinAlgError:  # an input with zero sd (a hinge that does not turn): a square root that allows it
+        rng = np.random.default_rng(seed)
+        X = rng.multivariate_normal(np.asarray(x, float), cov_x, size=draws, method="eigh")
     out = chain.outputs(world, X)
     ok = np.all(np.isfinite(out), axis=1)
     return np.std(out[ok], axis=0, ddof=1), int((~ok).sum())
@@ -153,5 +191,5 @@ def mirror_difference(J_right: np.ndarray, J_left: np.ndarray, scale: np.ndarray
 
 
 __all__ = ["DISAGREE", "FD_REL", "H_CS", "SwingSens", "degree_inputs", "delta_cov", "delta_sd", "in_units",
-           "jacobian", "jacobian_fd", "mirror_difference", "monte_carlo_sd", "peak_inputs", "ranked",
-           "relative_error", "swing_sens"]
+           "jacobian", "jacobian_fd", "jacobian_many", "mirror_difference", "monte_carlo_sd", "peak_inputs",
+           "rank_spread", "ranked", "relative_error", "swing_sens"]

@@ -244,15 +244,15 @@ def calibrate(world: World, x: np.ndarray, elev_deg: float = 8.0, az_deg: float 
     out = replace(world, base=tuple(map(tuple, base)), anchor=tuple(float(a) for a in anchor))
     if n is None:
         return out
-    if world.face == "gimbal":
-        return replace(out, gimbal_normal=tuple(float(a) for a in n))
-    R_last = _last_frame(out, x)[0]
-    # face.open and face.side add to the normal's own elevation and azimuth, so the grip must give n at x's
-    # face angles: undo them first.
+    # face.open and face.side add to the normal's own elevation and azimuth, so the grip (or the gimbal) must give
+    # n at x's face angles: undo them first.
     el = np.degrees(np.arcsin(n[1])) - float(x[0, -2])
     az = np.degrees(np.arctan2(n[0], -n[2])) - world.side_sign * float(x[0, -1])
-    n_grip = cx.launch_direction(np.array(el), np.array(az))
-    return replace(out, normal=tuple(float(a) for a in R_last.T @ n_grip))
+    n_base = cx.launch_direction(np.array(el), np.array(az))
+    if world.face == "gimbal":
+        return replace(out, gimbal_normal=tuple(float(a) for a in n_base))
+    R_last = _last_frame(out, x)[0]
+    return replace(out, normal=tuple(float(a) for a in R_last.T @ n_base))
 
 
 def _last_frame(world: World, X: np.ndarray) -> np.ndarray:

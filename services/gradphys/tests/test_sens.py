@@ -91,3 +91,20 @@ def test_in_the_main_world_more_than_one_input_matters():
     _, J = sens.jacobian(world, x0)
     top = sens.ranked(world, J, 0)
     assert abs(top[1][1]) > 0.5 * abs(top[0][1])  # no single hinge dominates: G3's worlds are planted on purpose
+
+
+def test_monte_carlo_accepts_an_input_with_zero_sd():
+    world, x = sim.main_world()
+    sd = sim.assumed_sd(world, x)
+    sd[world.J] = 0.0  # the pelvis's rate held fixed
+    mc, missed = sens.monte_carlo_sd(world, x, np.diag(sd ** 2), 200, seed=47)
+    assert np.all(np.isfinite(mc)) and missed == 0
+
+
+def test_rank_spread_counts_every_redraw_once():
+    world, x = sim.main_world()
+    r = sens.rank_spread(world, x, np.diag(sim.assumed_sd(world, x) ** 2), 20, seed=53)
+    assert r["used"] == 20 and abs(sum(r["first_share"].values()) - 1.0) < 1e-12
+    _, J = sens.jacobian_many(world, x[None])
+    _, J1 = sens.jacobian(world, x)
+    assert np.array_equal(J[0], J1)
