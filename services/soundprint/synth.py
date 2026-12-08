@@ -8,9 +8,13 @@ radius a: u along the shaft (towards the tip), v across. The sound is a sum of d
 - string bed (0,1), (1,1), (2,1) modes at f_s x 1, 1.593, 2.136 (a round membrane's ratios), with amplitudes
   J0(2.405 rho), |J1(3.832 rho)|, 0.6 |J2(5.136 rho)|, rho = r / a, and a ring that is shorter near the rim
   (decay time x (1 - 0.4 rho));
-- the frame's first bending mode, excited in proportion to |u| / a (its node sits at the sweet spot), and its
-  first torsion mode, in proportion to |v| / a;
-- the pop: noise low-passed at 6 kHz x (1 - 0.4 rho) and high-passed at 1 kHz, quieter and duller near the rim.
+- the frame's first bending mode, amplitude 0.6 (0.08 + |u| / a) (its node sits at the sweet spot), and its
+  first torsion mode, 0.5 (0.05 + |v| / a); the (1,1) and (2,1) string modes have 0.75 and 0.6 times the
+  (0,1) mode's decay time; rho is capped at 0.95;
+- the pop: noise low-passed at 6 kHz x (1 - 0.4 rho) and high-passed at 1 kHz, amplitude 3 (1 - 0.5 rho^2) and
+  decay time 1.2 ms x (1 - 0.3 rho): quieter, duller and shorter near the rim.
+These contact-effect sizes are World fields (frame_gain, frame_floor, torsion_gain, torsion_floor,
+mode_decay_ratios, j2_gain, pop_gain, pop_rim_drop, pop_decay_rim, rho_cap), printed by validate as ASSUMED.
 Mode frequencies are of the order of tennis values in Brody, Cross and Lindsey (2002), "The Physics and Technology
 of Tennis": a string bed near 500 to 650 Hz and a frame's first bending mode near 100 to 200 Hz. A squash
 racket's smaller head is put a little higher (600 Hz, 180 Hz, torsion 400 Hz). None is a squash measurement.
@@ -102,6 +106,23 @@ class World:
     block_distance_sd_m: float = 0.3
     hit_distance_sd_m: float = 0.15
     tape_unc_m: float = 0.10  # the stated phone distance is off by this much (sd), once per block
+    # The contact-effect sizes (dry_sound): what the features read. Frame bending amplitude
+    # frame_gain x (frame_floor + |u| / a), or frame_gain x (frame_floor + frame_square_gain x (u / a)^2) for the
+    # square law; torsion torsion_gain x (torsion_floor + |v| / a); the (1,1) and (2,1) string modes decay
+    # mode_decay_ratios x the (0,1) mode's time, and the (2,1) mode's amplitude is j2_gain x |J2|; the pop's
+    # amplitude is pop_gain x (1 - pop_rim_drop x rho^2) and its decay time pop_tau_s x (1 - pop_decay_rim x rho);
+    # rho = r / a is capped at rho_cap.
+    frame_gain: float = 0.6
+    frame_floor: float = 0.08
+    frame_square_gain: float = 2.5
+    torsion_gain: float = 0.5
+    torsion_floor: float = 0.05
+    mode_decay_ratios: tuple[float, float] = (0.75, 0.6)
+    j2_gain: float = 0.6
+    pop_gain: float = 3.0
+    pop_rim_drop: float = 0.5
+    pop_decay_rim: float = 0.3
+    rho_cap: float = 0.95
     null: bool = False
 
     def planted(self) -> dict[str, Any]:
@@ -110,9 +131,12 @@ class World:
 
 MAIN = World()
 NULL = replace(MAIN, name="null", null=True)
-# Added before any result was seen, to show the estimator when the sound model is wrong: other mode frequencies,
-# a square-law frame, no torsion mode, a pop that is not duller near the rim, a string ring that does not shorten,
-# more jitter, more noise and a livelier court.
+# Added before any result was seen, to show the estimator when the sound model is partly wrong: other mode
+# frequencies, a square-law frame, no torsion mode, a pop that is not duller near the rim, a string ring that does
+# not shorten, more jitter, more noise and a livelier court. It keeps what the features read: the round
+# membrane's mode ratios and Bessel amplitude laws, the pop growing quieter near the rim, and a string mode
+# (720 Hz) and frame mode (150 Hz) inside the features' search bands. So M2 is a weak test of a racket that
+# sounds structurally different.
 MISMATCH = replace(MAIN, name="mismatch", string_hz=720.0, frame_bend_hz=150.0, torsion=False, frame_law="square",
                    pop_dull=0.0, string_rim_drop=0.0, amp_jitter=0.40, snr_db=20.0, rt60_s=(2.0, 1.6, 1.0))
 
@@ -211,16 +235,19 @@ def dry_sound(world: World, u: float, v: float, speed: float, string_factor: flo
     """The racket's own sound (1 m, no room), SEGMENT samples from the moment of contact."""
     t = np.arange(SEGMENT) / RATE
     a = world.head_radius_m
-    rho = min(math.hypot(u, v) / a, 0.95)
+    rho = min(math.hypot(u, v) / a, world.rho_cap)
     s_hz = world.string_hz * string_factor
-    frame_amp = abs(u) / a if world.frame_law == "linear" else 2.5 * (u / a) ** 2
+    frame_amp = abs(u) / a if world.frame_law == "linear" else world.frame_square_gain * (u / a) ** 2
     s_tau = world.string_tau_s * (1.0 - world.string_rim_drop * rho)
     modes = [  # (frequency, amplitude, decay time)
         (s_hz, abs(jv(0, BESSEL_ZEROS[0] * rho)), s_tau),
-        (s_hz * BESSEL_ZEROS[1] / BESSEL_ZEROS[0], abs(jv(1, BESSEL_ZEROS[1] * rho)), 0.75 * s_tau),
-        (s_hz * BESSEL_ZEROS[2] / BESSEL_ZEROS[0], 0.6 * abs(jv(2, BESSEL_ZEROS[2] * rho)), 0.6 * s_tau),
-        (world.frame_bend_hz, 0.6 * (0.08 + frame_amp), world.frame_tau_s),
-        (world.frame_torsion_hz, 0.5 * (0.05 + abs(v) / a) if world.torsion else 0.0, world.torsion_tau_s),
+        (s_hz * BESSEL_ZEROS[1] / BESSEL_ZEROS[0], abs(jv(1, BESSEL_ZEROS[1] * rho)),
+         world.mode_decay_ratios[0] * s_tau),
+        (s_hz * BESSEL_ZEROS[2] / BESSEL_ZEROS[0], world.j2_gain * abs(jv(2, BESSEL_ZEROS[2] * rho)),
+         world.mode_decay_ratios[1] * s_tau),
+        (world.frame_bend_hz, world.frame_gain * (world.frame_floor + frame_amp), world.frame_tau_s),
+        (world.frame_torsion_hz, world.torsion_gain * (world.torsion_floor + abs(v) / a) if world.torsion else 0.0,
+         world.torsion_tau_s),
     ]
     contact_t = world.contact_time_s * (speed / SPEED_REF_MPS) ** world.contact_time_exp
     attack = np.clip(t / 0.0002, 0.0, 1.0)
@@ -232,8 +259,9 @@ def dry_sound(world: World, u: float, v: float, speed: float, string_factor: flo
         x += loud_modes * amp * d.amp[i] * weight * np.exp(-t / tau) * np.sin(2 * np.pi * f * t + d.phase[i])
     corner = world.pop_corner_hz * (1.0 - world.pop_dull * rho)
     pop = sosfilt(_sos("high", 1000.0), sosfilt(_sos("low", corner, 4), d.pop))
-    pop *= np.exp(-t / (world.pop_tau_s * (1.0 - 0.3 * rho)))
-    pop_amp = 3.0 * (1.0 - 0.5 * rho**2) * d.amp[5] * (speed / SPEED_REF_MPS) ** world.speed_exp_pop
+    pop *= np.exp(-t / (world.pop_tau_s * (1.0 - world.pop_decay_rim * rho)))
+    pop_amp = (world.pop_gain * (1.0 - world.pop_rim_drop * rho**2) * d.amp[5]
+               * (speed / SPEED_REF_MPS) ** world.speed_exp_pop)
     x += pop_amp * pop
     return x * attack
 

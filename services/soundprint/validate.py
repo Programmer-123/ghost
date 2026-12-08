@@ -49,6 +49,12 @@ COURT_MIN_BLOCKS = 3
 COURT_AUC_BAR = 0.70  # pre-registered here (spec gives none), before any court data exist
 COURT_P_BAR = 0.05
 COURT_SHUFFLES = 199
+# Added after the review of 8 Dec (no bar moved): a label set with fewer than this many hits on either side of 4 cm
+# has no verdict (NOT RUN, exit 3), and neither has a non-finite AUC.
+COURT_MIN_PER_SIDE = 5
+R0_REAL_DB = (-17.1, -10.8)  # acoustic/slowed.py: the 14 Nov clips filmed and written at once (MEASURED)
+AFTER = "added after the results (review of 8 Dec)"
+NOT_COMPARED = "NONE: nothing was compared"  # the label of a NOT RUN report that read no hits
 TESTS_DIR = Path(__file__).resolve().parent / "tests"
 
 
@@ -114,6 +120,13 @@ def _notes(*parts: str) -> str:
     return "; ".join(p for p in parts if p)
 
 
+def _effects(w: synth.World) -> str:
+    """Row A11: the contact-effect sizes the features read (synth.dry_sound; the laws are in synth's docstring)."""
+    return (f"{w.frame_gain:g}, {w.frame_floor:g}, {w.frame_square_gain:g}; {w.torsion_gain:g}, {w.torsion_floor:g}; "
+            f"{w.mode_decay_ratios[0]:g}, {w.mode_decay_ratios[1]:g}; {w.j2_gain:g}; {w.pop_gain:g}, "
+            f"{w.pop_rim_drop:g}, {w.pop_decay_rim:g}; {w.rho_cap:g}")
+
+
 def _hanley_sd(n_pos: float, n_neg: float) -> float:
     """The sd of AUC under the null for these class sizes (Hanley and McNeil 1982, AUC = 0.5)."""
     return float(np.sqrt((n_pos + n_neg + 1) / (12.0 * n_pos * n_neg)))
@@ -139,12 +152,15 @@ def run_main(plan: Plan, log: Any) -> dict[str, Any]:
         out["ridge"].append(ridge)
         out["knn"].append(knn)
         rng = np.random.default_rng([plan.null_seed, seed])
+        rng_after = np.random.default_rng([plan.null_seed, seed, 2])  # S5q only: its own stream, so S5 is unchanged
         for _ in range(plan.null_draws):
             y0 = null_labels(s.n_used, rng)
             sc = mdl.cross_validate(s.X, s.L, y0, s.groups, "ridge")
             control = mdl.auc(y0 > OFF_CENTRE_M, rng.normal(size=len(y0)))
+            y_perm = mdl.shuffle_within_blocks(y0, s.groups, rng_after)
+            refit_free = mdl.auc(y_perm > OFF_CENTRE_M, sc.pred - sc.offset)
             out["null"].append((sc.r2, sc.auc, int((y0 > OFF_CENTRE_M).sum()), len(y0), control, sc.at_edge,
-                                len(sc.settings), sc.auc_pooled))
+                                len(sc.settings), sc.auc_pooled, refit_free))
         if i < len(plan.grid_seeds):
             out["models"].append({
                 "ridge": mdl.fit(s.X, s.L, s.y, s.groups, "ridge"),
@@ -251,6 +267,8 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     real0 = run_realism(plan)
     checks: list[Check] = []
     by_c = "favoured by construction: the MOCK model plants the features the estimator reads"
+    if np.isfinite(real0["ratio_db"]) and real0["ratio_db"] > R0_REAL_DB[1]:
+        by_c += "; MOCK impacts are brighter than every real clip (row R0)"
     checks.append(Check("U", "MOCK hits whose racket sound acoustic.events found and paired", f"{main['used']} of "
                         f"{main['total']}", "", "REPORT", details={"used": main["used"], "total": main["total"]}))
     r2 = np.array([s.r2 for s in main["ridge"]])
@@ -322,6 +340,13 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
     checks.append(Check("S5p", "null ranked by raw pooled predictions: AUC in band; mean AUC; sd",
                         f"{np.mean((pooled >= S5_AUC_BAND[0]) & (pooled <= S5_AUC_BAND[1])):.1%}; "
                         f"{pooled.mean():.3f}; {pooled.std():.3f}", "", "REPORT"))
+    after = null[:, 8]
+    checks.append(Check("S5q", "null: the same fitted scores, labels re-permuted within blocks after fitting: in "
+                        "band; sd", f"{np.mean((after >= S5_AUC_BAND[0]) & (after <= S5_AUC_BAND[1])):.1%}; "
+                        f"{after.std():.3f}", "", "REPORT", AFTER))
+    low, high = int(np.sum(null[:, 1] < S5_AUC_BAND[0])), int(np.sum(null[:, 1] > S5_AUC_BAND[1]))
+    checks.append(Check("S5s", f"null: runs with AUC below {S5_AUC_BAND[0]}; above {S5_AUC_BAND[1]}",
+                        f"{low}; {high} (of {len(null)})", "", "REPORT", AFTER))
     pairs = np.array(main.get("null_pairs", []), dtype=float).reshape(-1, 2)
     if len(pairs):
         okp = (pairs[:, 0] <= S5_R2_MAX) & (pairs[:, 1] >= S5_AUC_BAND[0]) & (pairs[:, 1] <= S5_AUC_BAND[1])
@@ -344,12 +369,13 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
         checks.append(Check("S7", "package tests, one thread", "not timed in this run", f"<= {S7_BAR_S:g} s",
                             "NOT RUN"))
     if mism["r2"]:
-        checks.append(Check("M1", "mismatch world (sound model wrong), retrained there: R2; AUC",
+        checks.append(Check("M1", "mismatch world (sound model partly wrong), retrained there: R2; AUC",
                             f"{np.mean(mism['r2']):+.3f}; {np.mean(mism['auc']):.3f}", "", "REPORT", details=mism))
         checks.append(Check("M2", "main-world model applied to the mismatch world: R2; AUC",
                             f"{np.mean(mism['transfer_r2']):+.3f}; {np.mean(mism['transfer_auc']):.3f}", "",
                             "REPORT"))
-    checks.append(Check("R0", "MOCK clips: 5-7.5 kHz vs 1-3 kHz in 8 ms after impacts (real: -10.8 to -17.1 dB)",
+    checks.append(Check("R0", f"MOCK clips: 5-7.5 kHz vs 1-3 kHz in 8 ms after impacts (real: {R0_REAL_DB[1]:g} to "
+                        f"{R0_REAL_DB[0]:g} dB)",
                         f"{real0['ratio_db']:.1f} dB ({real0['impacts']} impacts)", "", "REPORT",
                         "real range: the 14 Nov clips filmed and written at once, from acoustic/slowed.py (MEASURED)",
                         real0))
@@ -378,7 +404,10 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
              f"3 to 9; 100 to 160; {w.block_tilt_db_per_oct:g}; {w.block_freq_jitter:.0%}"),
             ("A10", "ASSUMED mismatch: string, frame Hz; law; torsion; jitter; SNR dB; RT60 s",
              f"{mw.string_hz:g}, {mw.frame_bend_hz:g}; {mw.frame_law}; {'on' if mw.torsion else 'none'}; "
-             f"{mw.amp_jitter:.0%}; {mw.snr_db:g}; {mw.rt60_s[0]:g}, {mw.rt60_s[1]:g}, {mw.rt60_s[2]:g}")):
+             f"{mw.amp_jitter:.0%}; {mw.snr_db:g}; {mw.rt60_s[0]:g}, {mw.rt60_s[1]:g}, {mw.rt60_s[2]:g}"),
+            ("A11", "ASSUMED contact effects: frame g, floor, sq; torsion g, floor; decay x; J2 x; pop g, rim, "
+             "decay rim; rho cap" + ("" if _effects(w) == _effects(mw) else f" (mismatch: {_effects(mw)})"),
+             _effects(w))):
         checks.append(Check(cid, what, value, "", "REPORT", details={"label": ASSUMED}))
     n_grid = len(plan.grid_seeds)
     for cid, what, value in (
@@ -405,12 +434,18 @@ def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
 
 # ---- the court check ------------------------------------------------------------------------------------------
 
-def _not_run(what: str, value: str, message: str, **details: Any) -> tuple[list[Check], int]:
+def _not_run(what: str, value: str, message: str, label: str = NOT_COMPARED,
+             details: dict[str, Any] | None = None) -> tuple[list[Check], int]:
     rule = (f"\nVerdict rule, fixed before any court data: AUC >= {COURT_AUC_BAR:.2f} and p < {COURT_P_BAR} from "
             f"{COURT_SHUFFLES} shuffles within blocks, with at least {COURT_MIN_HITS} hits in {COURT_MIN_BLOCKS} "
-            "blocks.")
+            f"blocks; added after the review of 8 Dec: at least {COURT_MIN_PER_SIDE} hits on each side of "
+            f"{100 * OFF_CENTRE_M:g} cm and a finite AUC.")
     return [Check("C1", what, value, f">= {COURT_AUC_BAR:.2f}, p < {COURT_P_BAR}", "NOT RUN",
-                  details={"message": message + rule, **details})], 3
+                  details={**(details or {}), "message": message + rule, "label": label})], 3
+
+
+def _first(reasons: list[str], n: int = 3) -> str:
+    return "; ".join(reasons[:n]) + (f"; and {len(reasons) - n} more" if len(reasons) > n else "")
 
 
 def real_checks(session: str | None, labels: str = "racket", sessions_dir: Path | None = None,
@@ -422,20 +457,29 @@ def real_checks(session: str | None, labels: str = "racket", sessions_dir: Path 
     if session is None:
         checks, code = _not_run(what, "0 of 0 hits with a label", "NOT RUN: no session named. 0 hits were "
                                 f"compared, so nothing passed. Once a session exists, run: {command}")
-        return checks, code, {}
+        return checks, code, {"label": NOT_COMPARED}
     session = sio.check_session_name(session)
     if not sio.session_exists(session, sessions_dir):
         checks, code = _not_run(what, "0 of 0 hits with a label", f"NOT RUN: no hit table for {session} in "
                                 f"data/processed/sessions. 0 hits were compared, so nothing passed. Once it is built "
                                 f"and has {labels} contact labels, run: {command}")
-        return checks, code, {}
+        return checks, code, {"label": NOT_COMPARED}
     data = sio.real_hits(session, labels, sessions_dir, raw_dir, frontier_dir)
+    if data.n_labelled and not data.n_used:
+        raise SoundprintError(f"none of the {data.n_labelled} labelled hits of {session} could be read: "
+                              f"{_first(data.left_out)}")
     counts = (f"{data.n_used} of {data.n_rows} hits with a label and a usable racket window "
               f"({data.n_labelled} labelled)")
+    if data.left_out:
+        counts += f"; left out: {_first(data.left_out)}"
+    label = MOCK if MOCK in (data.inputs_label, data.labels_label) else PREDICTED
     info = {"inputs_label": data.inputs_label, "labels_label": data.labels_label,
             "distance_label": data.distance_label, "n_rows": data.n_rows, "n_labelled": data.n_labelled,
-            "n_used": data.n_used, "left_out": data.left_out[:50], "blocks": data.block_names}
+            "n_used": data.n_used, "left_out": data.left_out[:50], "blocks": data.block_names, "label": label}
     n_blocks = len(set(data.groups.tolist()))
+    n_off = int(np.sum(data.y > OFF_CENTRE_M))
+    n_clean = data.n_used - n_off
+    sides = f"{n_off} over {100 * OFF_CENTRE_M:g} cm, {n_clean} within"
     if data.n_used < COURT_MIN_HITS or n_blocks < COURT_MIN_BLOCKS:
         why = (f"need {COURT_MIN_HITS}" if data.n_used < COURT_MIN_HITS
                else f"{n_blocks} block(s), need {COURT_MIN_BLOCKS} to hold blocks out")
@@ -444,23 +488,32 @@ def real_checks(session: str | None, labels: str = "racket", sessions_dir: Path 
             sc = mdl.cross_validate(data.X, data.L, data.y, data.groups, "ridge")
             scores = {"auc": sc.auc, "r2": sc.r2, "note": "not a result: too few hits for a verdict"}
         checks, code = _not_run(what, f"no verdict: {data.n_used} of {data.n_rows} hits ({why})",
-                                f"NOT RUN: {counts}; {why}. Nothing was judged, so nothing passed.",
-                                scores_not_a_result=scores, **info)
+                                f"NOT RUN: {counts}; {why}. Nothing was judged, so nothing passed.", label,
+                                {**info, "scores_not_a_result": scores})
+        return checks, code, info
+    if min(n_off, n_clean) < COURT_MIN_PER_SIDE:
+        checks, code = _not_run(what, f"no verdict: {sides} (need {COURT_MIN_PER_SIDE} each)",
+                                f"NOT RUN: {counts}; {sides}, so clean and off-centre hits can't be ranked. Check "
+                                "that the label file gives u_m and v_m in metres. Nothing was judged.", label, info)
         return checks, code, info
     sc = mdl.cross_validate(data.X, data.L, data.y, data.groups, "ridge")
+    if not np.isfinite(sc.auc):
+        checks, code = _not_run(what, f"no verdict: AUC not finite ({data.n_used} of {data.n_rows} hits)",
+                                f"NOT RUN: {counts}; the held-out AUC is not a number. Nothing was judged.", label,
+                                info)
+        return checks, code, info
     rng = np.random.default_rng(20261208)
     null = []
     for _ in range(shuffles):
         ys = mdl.shuffle_within_blocks(data.y, data.groups, rng)
         null.append(mdl.cross_validate(data.X, data.L, ys, data.groups, "ridge").auc)
     p = (1 + int(np.sum(np.array(null) >= sc.auc))) / (shuffles + 1)
-    label = MOCK if MOCK in (data.inputs_label, data.labels_label) else PREDICTED
     ok = sc.auc >= COURT_AUC_BAR and p < COURT_P_BAR
     checks = [Check("C1", what, f"{sc.auc:.3f}, p {p:.3f} ({data.n_used} of {data.n_rows} hits)",
                     f">= {COURT_AUC_BAR:.2f}, p < {COURT_P_BAR}", "PASS" if ok else "FAIL", label,
-                    {"auc": sc.auc, "p": p, "label": label, **info}),
+                    {"auc": sc.auc, "p": p, "sides": sides, **info}),
               Check("C2", "court: held-out R2 of contact distance (REPORT)", f"{sc.r2:+.3f}", "", "REPORT", label)]
-    return checks, (0 if ok else 1), {**info, "label": label}
+    return checks, (0 if ok else 1), info
 
 
 def _progress(message: str) -> None:
@@ -514,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{counts['PASS']} PASS ({marginal} MARGINAL), {counts['FAIL']} FAIL, {counts['REPORT']} REPORT, "
           f"{counts['NOT RUN']} NOT RUN in {runtime:.0f} s; exit {code}")
     if args.json is not None:
-        label = MOCK if args.synthetic else info.get("label")
+        label = MOCK if args.synthetic else info.get("label", NOT_COMPARED)
         report = {"label": label, "report_only": REPORT_ONLY, "mode": "synthetic" if args.synthetic else "real",
                   "exit_code": code, "runtime_s": round(runtime, 1), "plan": None if plan is None else asdict(plan),
                   "worlds": {w.name: w.planted() for w in (synth.MAIN, synth.MISMATCH)} if args.synthetic else None,

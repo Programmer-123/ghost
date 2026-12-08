@@ -78,3 +78,67 @@ def test_the_label_file_is_read_and_a_broken_one_is_an_input_error(tmp_path: Pat
         sio.read_labels(p)
     with pytest.raises(SoundprintError, match="--labels"):
         sio.label_file("s", "camera")
+
+
+def _fake_repo(tmp_path: Path) -> Path:
+    root = _repo(tmp_path)
+    for sub in ("data/processed/sessions/s1", "data/processed/trials/T1", "data/processed/frontier", "services/x"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    (root / "services" / "x" / "code.py").write_text("ORIGINAL = 1\n")
+    (root / "docs" / "showcase" / "SHOWCASE.md").write_text("original doc\n")
+    return root
+
+
+@pytest.mark.parametrize("target", ["data/processed/sessions/s1", "data/processed/trials/T1", "outside"])
+def test_a_symlinked_own_folder_is_refused(tmp_path: Path, target: str):
+    root = _fake_repo(tmp_path)
+    dest = root / target
+    dest.mkdir(parents=True, exist_ok=True)
+    own = root / "data" / "processed" / "frontier" / "soundprint"
+    own.symlink_to(dest, target_is_directory=True)
+    with pytest.raises(SoundprintError):
+        sio.write_json(own / "new.json", PAYLOAD, repo_root=root)
+    assert list(dest.iterdir()) == []
+
+
+def test_a_symlinked_frontier_folder_is_refused(tmp_path: Path):
+    root = _fake_repo(tmp_path)
+    (root / "data" / "processed" / "frontier").rmdir()
+    (root / "data" / "processed" / "frontier").symlink_to(root / "data" / "processed" / "sessions",
+                                                          target_is_directory=True)
+    with pytest.raises(SoundprintError):
+        sio.write_json(root / "data" / "processed" / "frontier" / "soundprint" / "n.json", PAYLOAD, repo_root=root)
+    assert not (root / "data" / "processed" / "sessions" / "soundprint").exists()
+
+
+@pytest.mark.parametrize("rel", ["services/x/code.py", "docs/showcase/SHOWCASE.md"])
+def test_no_existing_file_is_overwritten_anywhere(tmp_path: Path, rel: str):
+    root = _fake_repo(tmp_path)
+    before = (root / rel).read_text()
+    with pytest.raises(SoundprintError, match="never overwrites"):
+        sio.write_json(root / rel, PAYLOAD, repo_root=root)
+    assert (root / rel).read_text() == before
+
+
+def test_a_final_file_that_is_a_symlink_is_refused_anywhere(tmp_path: Path):
+    root = _fake_repo(tmp_path)
+    (root / "link.json").symlink_to(root / "elsewhere.json")  # dangling: would create elsewhere.json
+    with pytest.raises(SoundprintError, match="symlink"):
+        sio.write_json(root / "link.json", PAYLOAD, repo_root=root)
+    assert not (root / "elsewhere.json").exists()
+
+
+def test_the_read_guard_refuses_trials_by_path_or_name_in_any_case(tmp_path: Path):
+    (tmp_path / "data" / "Processed" / "TRIALS").mkdir(parents=True)
+    (tmp_path / "d").symlink_to(tmp_path / "data" / "Processed" / "TRIALS", target_is_directory=True)
+    for p in (tmp_path / "d" / "x.json", tmp_path / "data" / "processed" / "trials" / "y.json",
+              tmp_path / "raw" / "2026-12-09-Trial2" / "phone" / "a.wav"):
+        with pytest.raises(SoundprintError, match="trial"):
+            sio.guard_read(p, "a file")
+    with pytest.raises(SoundprintError, match="trial"):
+        sio.guard_read(tmp_path / "raw" / "dryrun-trial", "the raw session folder", session_folder=True)
+    assert sio.guard_read(tmp_path / "raw" / "2026-12-08-data1", "the raw session folder", session_folder=True)
+    for clip in ("../a.wav", "phone/a.wav", "a\\b.wav", ".."):
+        with pytest.raises(SoundprintError, match="path separator"):
+            sio.check_clip_name(clip)
+    assert sio.check_clip_name("clipB00.wav") == "clipB00.wav"

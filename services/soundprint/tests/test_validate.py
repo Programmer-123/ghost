@@ -11,11 +11,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import acoustic.audio
+import coach.hits
 from acoustic.audio import Audio
 from acoustic.events import hits_from_events, label_events
 from acoustic.onsets import onsets
 from coach.hit_table import HIT_TABLE_COLUMNS
+from soundprint import io as sio
 from soundprint import synth, validate
+from soundprint.core import SoundprintError
 
 SMALL = validate.Plan(main_seeds=(900500, 900501), blocks=4, per_block=12, null_draws=3, null_pair_draws=1,
                       mismatch_seeds=(900502,), grid_seeds=(900503,), grid_contacts=2, speeds_mps=(20.0, 60.0),
@@ -41,8 +45,18 @@ def test_the_small_run_finds_the_planted_contact_signal(small_checks):
     r2 = small_checks["S1"].details["per_session"]
     auc = small_checks["S2"].details["per_session"]
     assert np.mean(auc) > 0.75 and np.mean(r2) > 0.2  # 48 hits a session: far from S1's 640, but clearly there
-    null_auc = small_checks["S5"].details["auc"]
-    assert np.all(np.abs(null_auc - 0.5) < 0.35)
+    null_auc, null_r2 = small_checks["S5"].details["auc"], small_checks["S5"].details["r2"]
+    # 6 null runs of 48 hits: AUC sd about 0.1 each, so the mean sits within 0.15 of 0.5 unless labels leak
+    assert abs(float(np.mean(null_auc)) - 0.5) < 0.15 and np.all(null_r2 < 0.05)
+
+
+def test_speed_and_distance_barely_move_the_prediction_in_the_small_run(small_checks):
+    for cid in ("S3", "S4"):
+        moves = small_checks[cid].details["moves_m"]
+        assert len(moves) == 2 and np.all(np.isfinite(moves))
+        assert 0.0 < float(np.median(moves)) <= validate.S3_BAR_M and small_checks[cid].result == "PASS"
+    assert "row R0" in small_checks["S1"].note and "row R0" in small_checks["S2"].note
+    assert small_checks["A11"].value.startswith("0.6, 0.08, 2.5; 0.5, 0.05; 0.75, 0.6; 0.6; 3, 0.5, 0.3; 0.95")
 
 
 def test_seed_sets_change_every_simulation_seed():
@@ -59,6 +73,7 @@ def test_real_with_no_session_says_not_run_and_exits_3(capsys, tmp_path: Path):
     assert "NOT RUN" in out and "0 of 0 hits with a label" in out
     report = json.loads((tmp_path / "r.json").read_text())
     assert report["report_only"] is True and report["exit_code"] == 3
+    assert report["label"] == validate.NOT_COMPARED and report["checks"][0]["label"] == validate.NOT_COMPARED
 
 
 def test_real_on_a_trial_session_is_an_input_error(capsys):
@@ -117,11 +132,123 @@ def test_real_with_too_few_labels_shows_n_of_m_and_no_effect_size(tmp_path: Path
     assert info["n_used"] == 10
 
 
-def test_real_with_enough_labels_gives_a_verdict_labelled_mock(tmp_path: Path):
-    _session(tmp_path, "2026-12-08-data9", blocks=3, per=15, labelled=45)
-    checks, code, info = validate.real_checks("2026-12-08-data9", sessions_dir=tmp_path / "processed",
-                                              raw_dir=tmp_path / "raw", frontier_dir=tmp_path / "frontier",
-                                              shuffles=19)
-    assert code in (0, 1) and checks[0].result in ("PASS", "FAIL")
+NAME = "2026-12-08-data9"
+
+
+@pytest.fixture(scope="module")
+def court(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("court")
+    _session(root, NAME, blocks=3, per=15, labelled=45)
+    return root
+
+
+def _copy(court: Path, tmp_path: Path) -> Path:
+    import shutil
+
+    shutil.copytree(court, tmp_path / "r", symlinks=True)
+    return tmp_path / "r"
+
+
+def _court(root: Path, **kw):
+    return validate.real_checks(NAME, sessions_dir=root / "processed", raw_dir=root / "raw",
+                                frontier_dir=root / "frontier", **kw)
+
+
+def _relabel(root: Path, scale: float) -> None:
+    p = root / "frontier" / "racket" / "contact" / f"{NAME}.json"
+    d = json.loads(p.read_text())
+    for h in d["hits"]:
+        h["u_m"] *= scale
+        h["v_m"] *= scale
+    p.write_text(json.dumps(d))
+
+
+def test_real_with_enough_labels_gives_a_pass_labelled_mock(court: Path):
+    checks, code, info = _court(court)
+    assert code == 0 and checks[0].result == "PASS"
     assert checks[0].details["label"] == "MOCK" and info["n_used"] == info["n_labelled"] >= 40
-    assert 0.0 <= checks[0].details["auc"] <= 1.0
+    assert checks[0].details["auc"] >= validate.COURT_AUC_BAR and checks[0].details["p"] < validate.COURT_P_BAR
+
+
+def test_real_with_labels_that_do_not_follow_the_sound_fails(court: Path, tmp_path: Path):
+    root = _copy(court, tmp_path)
+    p = root / "frontier" / "racket" / "contact" / f"{NAME}.json"
+    d = json.loads(p.read_text())
+    marks = [(h["u_m"], h["v_m"]) for h in d["hits"]]
+    for h, (u, v) in zip(d["hits"], marks[::-1]):
+        h["u_m"], h["v_m"] = u, v
+    p.write_text(json.dumps(d))
+    checks, code, _ = _court(root)
+    assert code == 1 and checks[0].result == "FAIL"
+
+
+@pytest.mark.parametrize("scale", [100.0, 0.01])  # centimetres written as metres; every hit within 4 cm
+def test_real_with_labels_on_one_side_of_4_cm_is_not_run(court: Path, tmp_path: Path, scale: float):
+    root = _copy(court, tmp_path)
+    _relabel(root, scale)
+    checks, code, _ = _court(root)
+    assert code == 3 and checks[0].result == "NOT RUN" and "need 5 each" in checks[0].value
+    assert "p " not in checks[0].value and "nan" not in checks[0].value
+
+
+def test_real_when_no_labelled_hit_can_be_read_is_an_input_error(court: Path, tmp_path: Path, monkeypatch, capsys):
+    import shutil
+
+    root = _copy(court, tmp_path)
+    shutil.rmtree(root / "raw" / NAME)
+    with pytest.raises(SoundprintError, match=r"none of the \d+ labelled hits .* FileNotFoundError"):
+        _court(root)
+    monkeypatch.setattr(sio, "PROCESSED_SESSIONS", root / "processed")
+    monkeypatch.setattr(sio, "RAW_SESSIONS", root / "raw")
+    monkeypatch.setattr(sio, "FRONTIER_DIR", root / "frontier")
+    assert validate.main(["--real", "--session", NAME]) == 2
+    assert "labelled hits of 2026-12-08-data9 could be read" in capsys.readouterr().err
+
+
+def test_a_malformed_session_yaml_is_an_input_error(court: Path, tmp_path: Path, monkeypatch, capsys):
+    root = _copy(court, tmp_path)
+    (root / "raw" / NAME / "session.yaml").write_text("phone: [unclosed\n  : bad: : yaml\n")
+    monkeypatch.setattr(coach.hits, "RAW_SESSIONS", root / "raw")
+    monkeypatch.setattr(sio, "PROCESSED_SESSIONS", root / "processed")
+    monkeypatch.setattr(sio, "RAW_SESSIONS", root / "raw")
+    monkeypatch.setattr(sio, "FRONTIER_DIR", root / "frontier")
+    assert validate.main(["--real", "--session", NAME]) == 2
+    assert "input error" in capsys.readouterr().err
+
+
+def _move_and_link(src: Path, dst: Path) -> None:
+    import shutil
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    src.symlink_to(dst, target_is_directory=dst.is_dir())
+
+
+@pytest.mark.parametrize("case", ["R1 session folder", "R2 label file", "R3 raw folder", "clip with ..",
+                                  "phone folder"])
+def test_a_trial_reached_through_a_symlink_is_refused_before_any_file_is_opened(court: Path, tmp_path: Path,
+                                                                                 monkeypatch, case: str):
+    root = _copy(court, tmp_path)
+    if case.startswith("R1"):
+        _move_and_link(root / "processed" / NAME, root / "processed" / "trials" / "2026-12-09-trial1")
+    elif case.startswith("R2"):
+        lab = root / "frontier" / "racket" / "contact" / f"{NAME}.json"
+        _move_and_link(lab, root / "processed" / "trials" / "secret_order.json")
+    elif case.startswith("R3"):
+        _move_and_link(root / "raw" / NAME, root / "raw" / "2026-12-09-Trial1")
+    elif case.startswith("phone"):
+        _move_and_link(root / "raw" / NAME / "phone", root / "raw" / "2026-12-09-trial1" / "phone")
+    else:
+        table = pq.read_table(root / "processed" / NAME / "hits.parquet").to_pylist()
+        for r in table:
+            r["clip"] = "../../2026-12-09-trial1/phone/" + r["clip"]
+        pq.write_table(pa.Table.from_pylist(table), root / "processed" / NAME / "hits.parquet")
+    opened: list[str] = []
+    monkeypatch.setattr(coach.hits, "RAW_SESSIONS", root / "raw")
+    monkeypatch.setattr(acoustic.audio, "load_audio", lambda p, *a, **k: opened.append(str(p)))
+    if not case.startswith("clip"):
+        monkeypatch.setattr(sio, "load_table", lambda *a, **k: opened.append("hit table"))
+        monkeypatch.setattr(sio.json, "loads", lambda *a, **k: opened.append("label file"))
+    with pytest.raises(SoundprintError, match="trial|path separator"):
+        _court(root, shuffles=19)
+    assert opened == []
