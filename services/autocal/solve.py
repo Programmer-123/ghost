@@ -21,7 +21,10 @@ Three stages, each started from the one before:
 The uncertainty. Points along one line are not independent errors (the blur, the paint's edge and any lens
 error the model leaves out move neighbours together). So the covariance is the cluster-robust "sandwich"
 H^-1 (sum_c g_c g_c' + P) H^-1, with H = J'WJ + P, P the priors' information, and g_c = sum over the points of
-one 50 px stretch of line of w J' r. It grows with the actual misfit, unlike the textbook s^2 (J'WJ)^-1.
+one 50 px stretch of line of w J' r. It grows with the actual misfit, unlike the textbook s^2 (J'WJ)^-1. Each
+painted band also has its own unknown offset across itself (prior sd 1 cm), so paint off its plan widens the
+error instead of hiding in it. The sandwich alone still came out too small on simulated views, so the stated
+sd is multiplied by 1.5 (Settings.uncertainty_scale: how it was set is written there).
 
 When it says "not found". All of: three or more lines matched (a line counts when 6 or more of its points, and
 30% of those in view, land within 2 px), lines in two or more of the court's three directions, the lens
@@ -60,7 +63,11 @@ class Settings:
     k1_sd: float = 0.02  # twoview/calibrate.py CalibPrior
     centre_sd_px: float = 25.0  # twoview/calibrate.py CalibPrior
     paint_sd_m: float = 0.01  # how far a painted band may sit from where the plan says
-    uncertainty_scale: float = 1.0  # the covariance is multiplied by this squared (see UNCERTAINTY_SCALE below)
+    # The cluster-robust covariance alone was too small on simulated views: on 40 development views (seeds
+    # 992000..992039, never used by validate) the found views' position z-scores had sd 1.50. So the stated sd is
+    # multiplied by 1.5, fixed before seed sets 0 and 1 were run. Calibrated on simulation only: ASSUMED for a real
+    # court. validate's A4 prints the sd with and without it.
+    uncertainty_scale: float = 1.5
     grid_x: tuple[float, ...] = (0.4, 1.33, 2.27, 3.2, 4.13, 5.07, 6.0)
     grid_z: tuple[float, ...] = (6.0, 7.2, 8.4, 9.6, 10.8)
     grid_h: tuple[float, ...] = (0.8, 1.3, 1.8)

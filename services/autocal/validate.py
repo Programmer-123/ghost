@@ -32,6 +32,7 @@ import numpy as np
 from autocal import court as ct
 from autocal import io as aio
 from autocal import place as pl
+from autocal import solve as sv
 from autocal import synth
 from autocal.errors import AutocalError, UnsafePathError
 from autocal.labels import MEASURED, MOCK, PREDICTED, fit_width, stamp
@@ -190,6 +191,9 @@ def check_a4(runs: list[dict[str, Any]]) -> Check:
                           "wall_px_z_sd": float(np.std(wz)) if len(wz) else None},
                  lines=(f"per component: across {per[0]:.2f}, height {per[1]:.2f}, from the front wall {per[2]:.2f}; "
                         f"largest |z| {np.abs(z).max():.1f}",
+                        f"the stated sd includes a scale of {sv.DEFAULT.uncertainty_scale:.1f} set on 40 development "
+                        f"views (seeds 992000..992039) before this run; without it the sd of z would be "
+                        f"{sv.DEFAULT.uncertainty_scale * sd:.2f}",
                         f"REPORT (no bar): the wall points' z-scores have sd {np.std(wz):.2f} over {len(wz)} "
                         "coordinates" if len(wz) else "no wall points"),
                  marginal=marg)
@@ -212,8 +216,9 @@ def check_a5(runs: list[dict[str, Any]]) -> Check:
                  numbers={"wrong": len(wrong), "trials": len(runs), "found": sum(r["found"] for r in runs),
                           "worst_found_error_m": worst},
                  lines=tuple(rows) + (f"worst error among the found hard views: {100 * worst:.1f} cm",
-                                      "kinds 3 and 4 aim outside the search's range (yaw -48..48, pitch -36..12 deg), "
-                                      "so refusing them is by construction; kinds 1, 2, 5 and 6 are the real test"))
+                                      "kinds 3 and 4 aim mostly outside the search's range (yaw -48..48, pitch "
+                                      "-36..12 deg), so many refusals there come from that range, not from the found "
+                                      "rule; kinds 1, 2, 5 and 6 are the real test"))
 
 
 def check_a6(timeout_s: float = 300.0) -> Check:

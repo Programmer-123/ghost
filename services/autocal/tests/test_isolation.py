@@ -46,7 +46,7 @@ def test_text_rules():
         if not p.exists():
             continue
         text = p.read_text(encoding="utf-8")
-        assert "—" not in text, p.name  # no em-dashes
+        assert chr(0x2014) not in text, p.name  # no em-dashes
         assert all(len(line) <= 120 for line in text.splitlines()), p.name
         if p.suffix == ".py" and p.name != "__init__.py":
             doc = ast.get_docstring(ast.parse(text)) or ""
