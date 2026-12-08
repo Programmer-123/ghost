@@ -16,6 +16,7 @@ never used here. docs/frontier/BODYMESH.md copies the numbers this prints.
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -439,7 +440,8 @@ def m5_checks(plan: Plan) -> list[Check]:
         last = (res.stdout.strip().splitlines() or ["no output"])[-1]
         ok_c = res.returncode == 0 and took <= 25.0
         checks.append(Check("M5c", "package tests on one thread, in a fresh interpreter: result and wall time",
-                            f"{last[:24]}; {took:.1f} s", "pass, <= 25 s", _verdict(ok_c, ok_c and took > 22.5, False),
+                            f"{re.sub(r' in [0-9.]+s.*$', '', last)[:40]}; {took:.1f} s", "pass, <= 25 s",
+                            _verdict(ok_c, ok_c and took > 22.5, False),
                             "", {"pytest_last_line": last}))
     return checks
 
