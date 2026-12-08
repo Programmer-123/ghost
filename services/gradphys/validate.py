@@ -650,6 +650,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             paths = list(args.swing) if args.swing else list(io.COMMITTED_SWINGS)
             sessions = list(args.session) if args.session is not None else io.session_names()
+            io.check_session_names(sessions)  # a trial or misspelt session stops the run before any work
             head = (f"gradphys validate --real: {len(paths)} swing files, {len(sessions)} data sessions. Physics on a "
                     "real swing is PREDICTED. report_only: true")
             checks = real_checks(paths, sessions, use_fusion=not args.no_fusion)

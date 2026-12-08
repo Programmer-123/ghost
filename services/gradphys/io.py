@@ -60,6 +60,16 @@ def session_names(sessions_dir: Path | None = None) -> list[str]:
     return sorted(p.name for p in root.iterdir() if role_of(p.name) == "data" and (p / "hits.parquet").is_file())
 
 
+def check_session_names(names: list[str]) -> None:
+    """InputFileError unless every name is a data session's name (role "data"). Nothing is opened."""
+    from measure.session_name import role_of
+
+    bad = [n for n in names if not n or role_of(str(n)) != "data"]
+    if bad:
+        raise InputFileError(f"{', '.join(map(repr, bad))} is not a data session's name (YYYY-MM-DD-data...): this "
+                             "report only reads the data days' sessions, never a trial")
+
+
 def load_session(name: str, sessions_dir: Path | None = None):
     """(hit table, usable rows) of one data session. Refuses a trial session by its name, before opening it."""
     from coach.hits import HitTableError, load_table
@@ -174,5 +184,6 @@ def default_json(mode: str, stamp: str) -> Path:
     return DEFAULT_OUT / f"{mode}-{stamp}.json"
 
 
-__all__ = ["COMMITTED_SWINGS", "DEFAULT_OUT", "REPO", "REPORT_ONLY", "SESSIONS", "check_path", "default_json",
+__all__ = ["COMMITTED_SWINGS", "DEFAULT_OUT", "REPO", "REPORT_ONLY", "SESSIONS", "check_path", "check_session_names",
+           "default_json",
            "hit_swing", "load_session", "plain", "read_swing", "session_names", "stored_model", "write_json"]

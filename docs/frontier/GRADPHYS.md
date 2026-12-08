@@ -102,7 +102,58 @@ printed. Neither is called right.
 
 ## 3. The checks
 
-PLACEHOLDER_CHECKS
+Commands, from `services/`:
+
+    python -m gradphys.validate --synthetic                 # seed set 0, the registered run
+    python -m gradphys.validate --synthetic --seed-set 1    # every made-up swing drawn again
+    python -m gradphys.validate --real                      # the committed swings and any built data session
+
+Both seed sets print 8 PASS, 0 FAIL and 6 REPORT, exit 0, in RUNTIME0 s (set 0) and RUNTIME1 s (set 1) on one
+thread. A PASS within 10% of its bar is printed MARGINAL; none was. Every value is MOCK.
+
+| Bar | What | Bar value | Set 0 (MOCK) | Set 1 (MOCK) | Result |
+|---|---|---|---|---|---|
+| G1 | complex step against central differences, 100 swings x 3 outputs x 38 inputs (worst error against the row's largest one-sd effect) | <= 1e-6 | 1.2e-07 | 1.2e-07 | PASS |
+| G2 | delta-method sd against Monte Carlo (2,000 draws), median over the near-linear swings of the worse of height and side | <= 10% | 4.4% (98 of 100 near linear) | 4.4% (98 of 100) | PASS |
+| G2f | swings differing by more than 25% are flagged and only those; the flag fires with the input sd x 3 | rule holds, >= 1 flag | 0 of 100 flagged; 30 of 30 | 1 of 100; 30 of 30 | PASS |
+| G3a | planted face world: face.open ranks first for wall height, 200 swings (by construction) | >= 95% | 100.0% | 100.0% | PASS |
+| G3b | planted elbow world: angle.elbow ranks first, 200 swings (by construction) | >= 95% | 100.0% | 100.0% | PASS |
+| G4 | units round trip and the worked example below, against the code | <= 1e-9 | 1.5e-15 | 1.5e-15 | PASS |
+| G5 | mirrored left-hander's world, same sensitivities with side flipped, 21 swings (worst) | <= 1e-9 | 3.3e-14 | 6.8e-14 | PASS |
+| G6 | one swing's sensitivities and delta-method sd, one thread, 30 swings (worst) | < 0.2 s | G6_0 | G6_1 | PASS |
+
+G1 needed no smaller step: all 3,800 difference pairs stayed on one flight step in both sets. G2's median
+delta-method sd over the swings is 72.9 cm in height and 119.5 cm sideways (set 0; 74.0 and 118.8 cm in set 1),
+and 0 (set 0) and 3 (set 1) of 200,000 draws never reached the wall.
+
+**Worked example (G4).** The nominal made-up swing (MOCK) puts the ball 118.7 cm up the front wall at 25.82 m/s.
+Its wall height moves 4.1729333129 m per radian of face.open. One degree is pi / 180 radian and one metre is 100
+cm, so that is 4.1729333129 x 100 x pi / 180 = 7.2831425777 cm per degree, which is what the code gives per
+degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, against the code to 1e-9.
+
+**Reports with no bar** (set 0, then set 1, all MOCK):
+
+- G1e, the same comparison entry by entry (every entry at least 1% of its row's largest one-sd effect): 1.8e-06 /
+  5.3e-06. G1n, added after the first full run: the central difference against itself at a 10 times larger step on
+  the same entries, G1N. So the entry-level gap is the size of the check's own noise.
+- G2a, G2's median over every swing, near linear or not: 4.4% / 4.5%; worst 19.7% / 40.1%. With the input sd x 3
+  the median disagreement is 35.6% / 34.7%.
+- G3r, two hinges that tilt the lever the same way (an elbow and a shoulder raise on one axis): the elbow ranks
+  first in 51.5% / 53.5% of 200 swings, and the shoulder raise's cm per deg over the elbow's has a median of 1.000 /
+  0.999 (10th to 90th percentile 0.994 to 1.006 / 0.994 to 1.005). The ranking splits as it should when two inputs
+  matter equally.
+- A1, the nominal swing: wall height per degree face.open +7.28, shoulder twist -6.95, elbow -6.31 cm; wall side
+  per degree shoulder swing -12.02, pelvis -11.99, trunk -11.99 cm; wall height per ms of peak time wrist cock
+  +1.664, forearm roll +1.540 cm; ball speed per degree wrist bend +0.295, forearm roll +0.202 m/s; delta-method sd
+  71.5 cm in height, 115.8 cm sideways, 3.72 m/s.
+- A2, the agreement path on a made-up session of 190 swings flown by the main world, with the repo's GP fitted on
+  three columns (190 of 190 swings compared both sets). Signs agree on wall height for elbow_deg in 189 / 190 of
+  190, forearm_roll_deg 190 / 182 of 190 (ratio physics / learned median 0.91 / 1.70) and shoulder_turn_deg 101 /
+  99 of 190 (physics' change is near zero there: median ratio 0.01 / 0.02). On wall side: elbow 190 / 190,
+  shoulder turn 190 / 190, forearm roll 91 / 92 (near zero again). The registered reading's line on this MOCK
+  session reads A2READ.
+
+**`--real`** today: REAL_SUMMARY
 
 ## 4. The pre-registered court test (report only)
 

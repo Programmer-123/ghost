@@ -36,13 +36,14 @@ def test_a_not_run_row_keeps_its_numbers_out_of_the_result():
 
 def test_real_without_a_session_exits_3_and_writes_json(tmp_path, capsys):
     out = tmp_path / "r.json"
-    code = validate.main(["--real", "--session", "--no-fusion", "--json", str(out)])
+    one = "data/samples/swing_sample.json"
+    code = validate.main(["--real", "--swing", one, "--session", "--no-fusion", "--json", str(out)])
     text = " ".join(capsys.readouterr().out.split())
     assert code == 3
     assert "R4 NOT RUN" in text and "0 of 0 swings compared" in text
     payload = json.loads(out.read_text())
     assert payload["report_only"] is True and payload["exit"] == 3
-    assert validate.main(["--real", "--session", "--no-fusion", "--json", str(out)]) == 2  # never replaces a file
+    assert validate.main(["--real", "--swing", one, "--session", "--no-fusion", "--json", str(out)]) == 2  # no replace
 
 
 def test_real_input_errors_exit_2(tmp_path):
