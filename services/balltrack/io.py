@@ -185,7 +185,20 @@ def read_clicks(path: Path) -> list[dict[str, Any]]:
         raise InputError(f"can't read {path}: {exc}") from exc
     if bad:
         raise InputError(f"{path}: {bad} line(s) are not readable fixes; mend or remove them, then run again")
-    return [f for f in in_force(records) if f.get("wall")]
+    walls = [f for f in in_force(records) if f.get("wall")]
+    for f in walls:
+        size = f["wall"].get("frame_size")
+        if size is not None and not _frame_size_ok(size):
+            raise InputError(f"{path}: wall click {f.get('id')!r} has frame_size {size!r}, not [width, height] in "
+                             "pixels; mend or remove it, then run again")
+    return walls
+
+
+def _frame_size_ok(size: Any) -> bool:
+    """A wall click's frame_size: two positive whole pixel counts (checked after the review: a null exited 1)."""
+    return (isinstance(size, (list, tuple)) and len(size) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+                    and float(v).is_integer() for v in size))
 
 
 def gather(names: list[str], raw_root: Path | None = None, processed_root: Path | None = None,
@@ -320,11 +333,10 @@ def plain(obj: Any) -> Any:
     return obj
 
 
-def write_json(path: Path | str, payload: dict[str, Any], root: Path | None = None) -> Path:
-    """Write one report, never over an existing file. Refused: anything under data/raw, docs/showcase, or
-    data/processed other than data/processed/frontier/balltrack, through symlinks and in any letter case."""
-    if payload.get("report_only") is not REPORT_ONLY:
-        raise InputError('every output of this package carries "report_only": true; this one does not')
+def check_json_path(path: Path | str, root: Path | None = None) -> Path:
+    """The write guard alone, without writing: validate calls it before a run, write_json again before writing.
+    Refused: anything under data/raw, docs/showcase, or data/processed other than data/processed/frontier/balltrack,
+    through symlinks and in any letter case, and any path that already exists."""
     root = REPO_ROOT if root is None else Path(root)
     given = Path(path)
     full = given.resolve()  # follows every symlink, the final file itself included
@@ -339,6 +351,15 @@ def write_json(path: Path | str, payload: dict[str, Any], root: Path | None = No
                          "--json path")
     if os.path.lexists(given) or full.exists():
         raise InputError(f"{given} already exists and is never overwritten; give a new --json path")
+    return given
+
+
+def write_json(path: Path | str, payload: dict[str, Any], root: Path | None = None) -> Path:
+    """Write one report, never over an existing file, after the write guard (check_json_path)."""
+    if payload.get("report_only") is not REPORT_ONLY:
+        raise InputError('every output of this package carries "report_only": true; this one does not')
+    given = check_json_path(path, root)
+    full = given.resolve()
     full.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -351,6 +372,7 @@ def write_json(path: Path | str, payload: dict[str, Any], root: Path | None = No
     return given
 
 
-__all__ = ["COURT_ROLE", "Gathered", "READABLE_ROLES", "REPORT_DIR", "RealWindow", "check_name", "check_tree",
+__all__ = ["COURT_ROLE", "Gathered", "READABLE_ROLES", "REPORT_DIR", "RealWindow", "check_json_path", "check_name",
+           "check_tree",
            "data_sessions",
            "folded", "gather", "is_under", "plain", "read_clicks", "safe_path", "write_json"]

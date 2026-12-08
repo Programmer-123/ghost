@@ -27,7 +27,10 @@ B5_SECONDS = 25.0  # the package tests, one thread, model re-trained in them
 
 FIND_MIN = 0.5  # a frame's best spot below this calibrated confidence is "not found"
 RIGHT_PX = B1_PX  # a find is right when it is within this many pixels of the true ball centre
-MARGIN = 0.10  # a PASS within 10% of its bar is MARGINAL
+MARGIN = 0.10  # a PASS near its bar is MARGINAL: see near_min and near_max for the exact rule
+# The rule each MARGINAL flag uses, printed beside the flag (worded after the review; no flag changed).
+MARGIN_MIN_TEXT = "at or above the bar by less than the smaller of 10% of the bar and half the room left to 100%"
+MARGIN_MAX_TEXT = "at or below the bar and within 10% of it"
 
 # Seeds. Development used DEV_BASE only (scratch runs while building); the tests use TEST_BASE; validate's seed
 # set k uses VALIDATE_BASE with k. No seed is shared between the three.
@@ -68,16 +71,18 @@ TEST_SIZES = Sizes(train=14, calibrate=8, test=10, mismatch=6)
 
 
 def near_min(value: float, bar: float) -> bool:
-    """A share that must reach `bar` and sits within 10% of it (or within half the room left to 1)."""
+    """A share that must reach `bar` and sits above it by less than the smaller of 10% of the bar and half the
+    room left to 1 (MARGIN_MIN_TEXT)."""
     return bar <= value < bar + min(MARGIN * bar, 0.5 * (1.0 - bar))
 
 
 def near_max(value: float, bar: float) -> bool:
-    """A value that must stay below or at `bar` and sits within 10% of it."""
+    """A value that must stay below or at `bar` and sits within 10% of it (MARGIN_MAX_TEXT)."""
     return (1.0 - MARGIN) * bar <= value <= bar
 
 
 __all__ = ["ASSUMED", "B1_PX", "B1_SHARE", "B2_SHARE", "B3_CM", "B4_CONF", "B4_SHARE", "B5_SECONDS", "BALL_M",
-           "BALL_R_M", "BalltrackError", "DEV_BASE", "FIND_MIN", "FPS", "HAND_CLICKS", "InputError", "MEASURED",
+           "BALL_R_M", "BalltrackError", "DEV_BASE", "FIND_MIN", "FPS", "HAND_CLICKS", "InputError", "MARGIN_MAX_TEXT",
+           "MARGIN_MIN_TEXT", "MEASURED",
            "MOCK", "PREDICTED", "REPORT_ONLY", "RIGHT_PX", "Sizes", "TEST_BASE", "TEST_SIZES", "VALIDATE_BASE",
            "VALIDATE_SIZES", "clip_seed", "near_max", "near_min"]

@@ -79,8 +79,9 @@ class World:
 
 
 VERDICT = World("verdict")
-# The mismatch world, registered in code before any result was seen: a lighter (less dark) ball, longer exposures
-# so more blur, and more noise. A REPORT only: it shows how much the pass depends on the renderer.
+# The mismatch world: a lighter (less dark) ball, longer exposures so more blur, and more noise. Fixed in code
+# before any validate-seed result; also scored on development seeds while building. A REPORT only: it shows how
+# much the pass depends on the renderer.
 MISMATCH = replace(VERDICT, name="mismatch", ball_contrast=(20.0, 45.0), exposure_frames=(0.6, 1.0),
                    noise_sd=(6.0, 12.0))
 WORLDS = {"verdict": VERDICT, "mismatch": MISMATCH}

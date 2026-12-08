@@ -168,17 +168,21 @@ def refine(m: np.ndarray, i: int, j: int, ball_px: float) -> tuple[float, float,
     return cx, cy, float((w > 0).sum()), float(math.sqrt(l1 / l2))
 
 
-def spot_features(win: Window, k: int, i: int, j: int) -> tuple[np.ndarray, tuple[float, float]]:
-    """One spot's feature row and refined (x, y)."""
+_ANGLES = np.linspace(0, 2 * np.pi, 12, endpoint=False)  # the ring's 12 sample directions
+
+
+def spot_features(win: Window, k: int, i: int, j: int,
+                  pad: np.ndarray | None = None) -> tuple[np.ndarray, tuple[float, float]]:
+    """One spot's feature row and refined (x, y). pad: frame k of the smoothed map, edge-padded by PATCH // 2
+    (find_spots pads each frame once instead of once a spot; the values are the same)."""
     n, h, w = win.frames.shape
     b = win.ball_px
     sm, dg = win.smooth[k], win.dog[k]
     peak_s, peak_d = float(sm[i, j]), float(dg[i, j])
     x, y, area, elong = refine(dg, i, j, b)
     ring_r = 1.5 * b
-    ang = np.linspace(0, 2 * np.pi, 12, endpoint=False)
-    ri = np.clip(np.round(i + ring_r * np.sin(ang)).astype(int), 0, h - 1)
-    rj = np.clip(np.round(j + ring_r * np.cos(ang)).astype(int), 0, w - 1)
+    ri = np.clip(np.round(i + ring_r * np.sin(_ANGLES)).astype(int), 0, h - 1)
+    rj = np.clip(np.round(j + ring_r * np.cos(_ANGLES)).astype(int), 0, w - 1)
     ring = float(sm[ri, rj].mean())
     big = _box(sm, i, j, int(math.ceil(2 * b)))
     extent = float((big > 0.5 * peak_s).mean()) if peak_s > 0 else 0.0
@@ -202,8 +206,8 @@ def spot_features(win: Window, k: int, i: int, j: int) -> tuple[np.ndarray, tupl
             feats.append(float(_box(win.dog[kk], i, j, int(math.ceil(3 + 0.8 * b * abs(o)))).max()) / peak_d)
         else:
             feats.append(np.nan)
-    half = PATCH // 2
-    pad = np.pad(sm, half, mode="edge")
+    if pad is None:
+        pad = np.pad(sm, PATCH // 2, mode="edge")
     patch = pad[i:i + PATCH, j:j + PATCH] / (peak_s if peak_s > 0 else 1.0)
     row = np.concatenate([np.asarray(feats, np.float32), patch.ravel().astype(np.float32)])
     if row.size != N_FEATURES:  # pragma: no cover - a coding error, not an input error
@@ -215,8 +219,10 @@ def find_spots(win: Window) -> Spots:
     """Every spot of every frame of the window, with its features."""
     ks, ijs, xys, rows = [], [], [], []
     for k in range(win.frames.shape[0]):
-        for i, j in _peaks(win.dog[k], float(win.sd_dog[k]), win.ball_px):
-            row, xy = spot_features(win, k, int(i), int(j))
+        peaks = _peaks(win.dog[k], float(win.sd_dog[k]), win.ball_px)
+        pad = np.pad(win.smooth[k], PATCH // 2, mode="edge") if len(peaks) else None
+        for i, j in peaks:
+            row, xy = spot_features(win, k, int(i), int(j), pad)
             ks.append(k)
             ijs.append((int(i), int(j)))
             xys.append(xy)

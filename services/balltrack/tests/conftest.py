@@ -1,18 +1,35 @@
 """Shared fixtures: one small model trained once for the whole test run, on the tests' own seeds. Owner: aryan.
 
-Everything here is MOCK. The seeds are core.TEST_BASE, apart from development's and validate's. In every test,
-OpenCV's video reader and writer refuse, so no test reads or writes a video file (frames are made in memory).
+Everything here is MOCK. The seeds are core.TEST_BASE, apart from development's and validate's. For the whole test
+run, the session fixtures included, OpenCV's video reader and writer refuse (no_video_file, session-scoped since
+the review), so no test or fixture reads or writes a video file: frames are made in memory.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
+import numpy as np
 import pytest
 
 from balltrack import detector, validate
 from balltrack.core import TEST_BASE, TEST_SIZES
 from balltrack.render import MISMATCH, VERDICT, Clip
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_video_file() -> Iterator[None]:
+    import cv2
+
+    def refuse(*a: object, **k: object) -> None:
+        raise AssertionError("a balltrack test must not read or write a video file")
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cv2, "VideoCapture", refuse)
+        mp.setattr(cv2, "VideoWriter", refuse)
+        yield
 
 
 @dataclass
@@ -23,32 +40,40 @@ class Trained:
     test: list[Clip]
     model: detector.Model
     scored: validate.Scored
+    rows: list[tuple[np.ndarray, np.ndarray]]  # each training clip's labelled spot rows
+    cal_spots: list[Any]  # the calibration clips' spots, worked out once
 
-
-@pytest.fixture(autouse=True)
-def no_video_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    import cv2
-
-    def refuse(*a: object, **k: object) -> None:
-        raise AssertionError("a balltrack test must not read or write a video file")
-
-    monkeypatch.setattr(cv2, "VideoCapture", refuse)
-    monkeypatch.setattr(cv2, "VideoWriter", refuse)
+    def base(self, n_train: int, n_cal: int) -> tuple[np.ndarray, np.ndarray, list[Any]]:
+        """MOCK rows of the first training clips and spots of the first calibration clips, for real_check."""
+        X = np.concatenate([r[0] for r in self.rows[:n_train]])
+        y = np.concatenate([r[1] for r in self.rows[:n_train]])
+        return X, y, self.cal_spots[:n_cal]
 
 
 @pytest.fixture(scope="session")
-def trained() -> Trained:
+def trained(no_video_file: None) -> Trained:
+    """detector.train's own steps (training_rows, fit_rows, calibrate), with each clip's rows kept for reuse."""
     import cv2
 
     cv2.setNumThreads(1)
     seeds = validate.seed_set(0, base=TEST_BASE)
     train = validate.clips(VERDICT, seeds, "train", TEST_SIZES.train)
     cal = validate.clips(VERDICT, seeds, "calibrate", TEST_SIZES.calibrate)
-    model = detector.train(train, cal, seeds.model)
+    rows = [detector.training_rows([c]) for c in train]
+    cal_spots = detector.calibration_spots(cal)
+    X = np.concatenate([r[0] for r in rows])
+    y = np.concatenate([r[1] for r in rows])
+    model = detector.calibrate(detector.fit_rows(X, y, seeds.model), cal_spots)
     test = validate.clips(VERDICT, seeds, "test", TEST_SIZES.test)
-    return Trained(seeds, train, cal, test, model, validate.score(model, test))
+    return Trained(seeds, train, cal, test, model, validate.score(model, test), rows, cal_spots)
 
 
 @pytest.fixture(scope="session")
-def mismatch_clips() -> list[Clip]:
+def mismatch_clips(no_video_file: None) -> list[Clip]:
     return validate.clips(MISMATCH, validate.seed_set(0, base=TEST_BASE), "mismatch", 2)
+
+
+@pytest.fixture(scope="session")
+def mismatch_scored(trained: Trained, mismatch_clips: list[Clip]) -> validate.Scored:
+    """The session model scored on the mismatch clips (no wall_point beside it), worked out once."""
+    return validate.score(trained.model, mismatch_clips, with_wall_point=False)

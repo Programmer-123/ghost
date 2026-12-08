@@ -114,5 +114,16 @@ def test_click_rows_label_the_clicked_frame_only(trained):
     k = int(np.nonzero(c.state == 2)[0][0])
     _, sp = detector.clip_spots(c)
     X, y = detector.click_rows(sp, k, c.truth[k])
-    assert np.all(y[:1] >= 0) and X.shape[0] <= int((sp.k == k).sum())
-    assert X.shape[0] == y.size and y.sum() >= 1 and (y == 0).sum() >= 0
+    on = sp.k == k
+    d = np.hypot(*(sp.xy[on] - c.truth[k]).T)
+    assert X.shape[0] == y.size == int(((d <= detector.POS_PX) | (d > detector.NEG_PX)).sum()) < int(sp.k.size)
+    assert int(y.sum()) == int((d <= detector.POS_PX).sum()) >= 1  # only frame k's spots, labelled by distance
+
+
+def test_the_trees_fit_and_score_on_one_thread():
+    from threadpoolctl import threadpool_info
+
+    with detector.one_thread():
+        pools = threadpool_info()
+    assert pools and all(p["num_threads"] == 1 for p in pools)
+    assert any(p["user_api"] == "openmp" for p in pools)

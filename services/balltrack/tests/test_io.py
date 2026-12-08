@@ -93,6 +93,23 @@ def test_a_malformed_line_is_an_input_error(tmp_path):
     assert io.read_clicks(tmp_path / "missing.jsonl") == []
 
 
+def test_a_wall_click_with_a_bad_frame_size_is_an_input_error(tmp_path):
+    line = {"v": 1, "id": "fix-1", "at": "2026-12-05T10:00:00Z", "action": "fix", "session": fake.NAME,
+            "hit_id": "h1", "clip": "a.mov", "sound_t_contact_s": 0.1, "contact": None,
+            "wall": {"frame": 3, "ball_px": [10.0, 20.0], "frame_size": [320, 240], "time": "hand", "spot": "A"}}
+    p = tmp_path / "fixes.jsonl"
+    p.write_text(json.dumps(line) + "\n")
+    assert len(io.read_clicks(p)) == 1
+    for bad in ([None, 240], [320.5, 240], [False, 240], [0, 240], [320, float("inf")], "320x240", [320], {}):
+        line["wall"]["frame_size"] = bad
+        p.write_text(json.dumps(line) + "\n")
+        with pytest.raises(InputError, match="frame_size"):
+            io.read_clicks(p)
+    del line["wall"]["frame_size"]
+    p.write_text(json.dumps(line) + "\n")
+    assert len(io.read_clicks(p)) == 1  # no frame_size at all is fine: the size check is then skipped
+
+
 def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path, monkeypatch):
     raw, proc, n = fake.make_session(tmp_path, monkeypatch)
     assert all(p.stat().st_size == 0 for p in (raw / fake.NAME / "phone").glob("*.mov"))  # placeholders, no video

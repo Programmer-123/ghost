@@ -4,7 +4,9 @@
     python -m balltrack.validate --real [--session NAME] [--json [PATH]]
 
 A line reads: the check's id, PASS, FAIL, REPORT or NOT RUN, its label, what it checks, the value and the bar.
-REPORT means no bar: the number is printed for the reader. A PASS within 10% of its bar says MARGINAL.
+REPORT means no bar: the number is printed for the reader. A PASS near its bar says MARGINAL, with the exact rule
+beside it (core.near_min: at or above the bar by less than the smaller of 10% of the bar and half the room left to
+100%; core.near_max: at or below the bar and within 10% of it).
 Everything --synthetic prints is MOCK (render.py's simulated clips); the planted sizes are printed first, ASSUMED.
 
 How each bar is read, fixed in this code before the first full validate run (held-out test clips only; a clip's
@@ -22,7 +24,13 @@ side, train, calibrate or test, comes from its seed's place and is fixed before 
   ball (a find on a frame with no ball in view is wrong). Bar: at least 85%. A reliability table is a REPORT.
 - B5: the package tests must take under 25 s on one thread with the model re-trained in them. validate cannot
   time pytest itself; it times the same small pipeline the tests run (TEST_SIZES clips, render, train,
-  calibrate, detect) and checks that no model file (.pkl, .joblib, .npz) sits in the package folder.
+  calibrate, detect) and checks that no model file (.pkl, .joblib, .npz) sits in the package folder. That time is
+  a lower bound on the tests' time (said after the review): pytest also runs the court-path tests and prints its
+  own time.
+
+Added after the review, as REPORT text only (no bar, threshold, seed, world or reading moved): each B1 to B4 row
+quotes the same reading on the mismatch world (rows M1 to M4); W1 says why it is not like for like and quotes W2;
+the court test prints the rows each fold trained on and a 95% interval on each share.
 
 Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 3 when it was NOT RUN (too few hand-clicked frames
 compared), so it never exits 0 after comparing nothing; 1 when the court test is falsified; 0 only when the
@@ -49,10 +57,10 @@ import numpy as np  # noqa: E402
 
 from balltrack import compare, detector, features  # noqa: E402
 from balltrack.core import (ASSUMED, B1_PX, B1_SHARE, B2_SHARE, B3_CM, B4_CONF, B4_SHARE, B5_SECONDS,  # noqa: E402
-                            DEV_BASE, FIND_MIN, HAND_CLICKS, MOCK, PREDICTED, REPORT_ONLY, RIGHT_PX, TEST_BASE,
-                            TEST_SIZES, VALIDATE_BASE, VALIDATE_SIZES, BalltrackError, Sizes, clip_seed, near_max,
-                            near_min)
-from balltrack.io import REPORT_DIR, data_sessions, gather, write_json  # noqa: E402
+                            DEV_BASE, FIND_MIN, HAND_CLICKS, MARGIN_MAX_TEXT, MARGIN_MIN_TEXT, MOCK, PREDICTED,
+                            REPORT_ONLY, RIGHT_PX, TEST_BASE, TEST_SIZES, VALIDATE_BASE, VALIDATE_SIZES,
+                            BalltrackError, Sizes, clip_seed, near_max, near_min)
+from balltrack.io import REPORT_DIR, check_json_path, data_sessions, gather, write_json  # noqa: E402
 from balltrack.render import (ABSENT, ABSENT_SHARE, CROP_H, CROP_W, MISMATCH, VERDICT, VISIBLE,  # noqa: E402
                               VISIBLE_SHARE, Clip, World, render_clip)
 
@@ -83,10 +91,11 @@ class Check:
     marginal: bool = False
     numbers: dict[str, Any] = field(default_factory=dict)
     lines: tuple[str, ...] = ()
+    margin_rule: str = ""  # the exact MARGINAL rule this row's flag uses (core.MARGIN_MIN_TEXT or MARGIN_MAX_TEXT)
 
     def text(self) -> list[str]:
         bar = f"   bar: {self.bar}" if self.bar else ""
-        mark = "   MARGINAL: within 10% of the bar" if self.marginal and self.status == PASS else ""
+        mark = f"   MARGINAL: {self.margin_rule}" if self.marginal and self.status == PASS else ""
         out = wrap(f"{self.id:<4} {self.status:<7} [{self.label}] {self.what}: {self.value}{bar}{mark}")
         for ln in self.lines:
             out += wrap(ln, indent=8)
@@ -112,6 +121,17 @@ def cm(x: float) -> str:
 
 def share(a: int, b: int) -> float:
     return a / b if b else math.nan
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The 95% Wilson interval on a share k of n (NaN when n is 0)."""
+    if not n:
+        return math.nan, math.nan
+    p = k / n
+    d = 1.0 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
 
 
 # ---- the seeds and the clips -------------------------------------------------------------------------------------
@@ -287,7 +307,23 @@ def easy_note(s: Scored) -> str:
             "construction (row D1 splits the misses by the player)")
 
 
-def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -> list[Check]:
+def mismatch_notes(mm: Scored | None) -> dict[str, str]:
+    """For each of B1 to B4, the same reading on the mismatch world (rows M1 to M4), quoted in the B row."""
+    if mm is None:
+        return {k: f"; the same reading on the mismatch world is row M{k[1]} (REPORT)"
+                for k in ("B1", "B2", "B3", "B4")}
+    m3 = compare.median_with_failures(mm.ours_cm)
+    head = "; on the mismatch world (fainter ball, longer exposure, more noise) the same reading is row M"
+    return {"B1": f"{head}1: {mm.b1_ok} of {mm.visible} ({pct(share(mm.b1_ok, mm.visible))})",
+            "B2": f"{head}2: {mm.b2_false} of {mm.absent} ({pct(share(mm.b2_false, mm.absent), 2)})",
+            "B3": f"{head}3: {cm(m3)}, a point found on {sum(math.isfinite(v) for v in mm.ours_cm)} of "
+                  f"{mm.in_view} clips",
+            "B4": f"{head}4: {mm.hi_right} of {mm.hi} ({pct(share(mm.hi_right, mm.hi))})"}
+
+
+def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict",
+                     mm: Scored | None = None) -> list[Check]:
+    note = mismatch_notes(mm)
     b1 = share(s.b1_ok, s.visible)
     b2 = share(s.b2_false, s.absent)
     b3 = compare.median_with_failures(s.ours_cm)
@@ -299,23 +335,24 @@ def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -
     rel = reliability(s)
     checks = [
         Check("B1", f"held-out visible frames with a find within {B1_PX:g} px of the ball",
-              f"{s.b1_ok} of {s.visible} ({pct(b1)}); {easy_note(s)}",
+              f"{s.b1_ok} of {s.visible} ({pct(b1)}); {easy_note(s)}{note['B1']}",
               f"at least {100 * B1_SHARE:g}%", PASS if b1 >= B1_SHARE else FAIL,
-              marginal=near_min(b1, B1_SHARE) if b1 >= B1_SHARE else False,
+              marginal=near_min(b1, B1_SHARE) if b1 >= B1_SHARE else False, margin_rule=MARGIN_MIN_TEXT,
               numbers={"ok": s.b1_ok, "visible": s.visible, "share": b1, "partial_frames_left_out": s.partial}),
         Check("B2", "held-out ball-free frames with a false find",
-              f"{s.b2_false} of {s.absent} ({pct(b2, 2)}); {s.partial} PARTIAL frames are in neither B1 nor B2",
+              f"{s.b2_false} of {s.absent} ({pct(b2, 2)}); {s.partial} PARTIAL frames are in neither B1 nor B2"
+              f"{note['B2']}",
               f"below {100 * B2_SHARE:g}%", PASS if b2 < B2_SHARE else FAIL,
-              marginal=near_max(b2, B2_SHARE) if b2 < B2_SHARE else False,
+              marginal=near_max(b2, B2_SHARE) if b2 < B2_SHARE else False, margin_rule=MARGIN_MAX_TEXT,
               numbers={"false": s.b2_false, "absent": s.absent, "share": b2}),
         Check("B3", "median wall-impact error through wall_point.py's own link and turn fit, held-out clips whose turn "
               "is in view (a clip with no point found counts as infinite)",
               f"{cm(b3)} over {s.in_view} clips ({found} found; why not: {why_text(s.why_ours)}); scale "
               f"{scale:.3f} cm per px at the wall (ASSUMED, the synthetic camera), ball {bpx:.2f} px across; easy "
               "by construction where the turn is seen: the renderer's flight is the turn fit's own model "
-              "(a straight path at a steady speed, but for gravity)",
+              f"(a straight path at a steady speed, but for gravity){note['B3']}",
               f"at most {B3_CM:g} cm", PASS if b3 <= B3_CM else FAIL,
-              marginal=near_max(b3, B3_CM) if b3 <= B3_CM else False,
+              marginal=near_max(b3, B3_CM) if b3 <= B3_CM else False, margin_rule=MARGIN_MAX_TEXT,
               numbers={"median_cm": b3, "clips": s.in_view, "found": found, "cm_per_px": scale, "ball_px": bpx,
                        "errors_cm": s.ours_cm}),
         Check("B3a", "the same over every held-out clip with a ball, the turn in view or not",
@@ -323,9 +360,10 @@ def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -
               "view on 3 frames each side of the impact (the player or racket hides it, or it leaves the crop)",
               "", REPORT, numbers={"median_cm": b3_all, "clips": s.ball_clips, "turn_in_view": s.in_view}),
         Check("B4", f"of finds reported at {100 * B4_CONF:g}% confidence or more, the share within {RIGHT_PX:g} px",
-              f"{s.hi_right} of {s.hi} ({pct(b4)}); confidence is isotonic, fitted on separate calibration clips",
+              f"{s.hi_right} of {s.hi} ({pct(b4)}); confidence is isotonic, fitted on separate calibration clips, "
+              f"calibrated and tested in the same MOCK world{note['B4']}",
               f"at least {100 * B4_SHARE:g}%", PASS if b4 >= B4_SHARE else FAIL,
-              marginal=near_min(b4, B4_SHARE) if b4 >= B4_SHARE else False,
+              marginal=near_min(b4, B4_SHARE) if b4 >= B4_SHARE else False, margin_rule=MARGIN_MIN_TEXT,
               numbers={"right": s.hi_right, "finds": s.hi, "share": b4}),
         Check("D1", "B1 and B2 split by whether the player and racket cross the crop in the clip",
               "; ".join(f"{k} the player: B1 {v[0]} of {v[1]} ({pct(share(v[0], v[1]))}), B2 {v[2]} of {v[3]} "
@@ -340,20 +378,29 @@ def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -
 
 
 def wall_point_checks(s: Scored, tag: str = "W", world: str = "verdict") -> list[Check]:
+    from measure.wall_point import MAX_PER_FRAME
+
     w1 = share(s.wp_visible_ok, s.visible)
     w1b = share(s.wp_absent_any, s.absent)
     w2 = compare.median_with_failures(s.wp_cm)
     both = [(a, b) for a, b in zip(s.ours_cm, s.wp_cm) if math.isfinite(a) and math.isfinite(b)]
     better = sum(a < b for a, b in both)
     diff = float(np.median([a - b for a, b in both])) if both else math.nan
+    ours = compare.median_with_failures(s.ours_cm)
+    n_ours, n_wp = sum(math.isfinite(v) for v in s.ours_cm), sum(math.isfinite(v) for v in s.wp_cm)
+    unlike = (f"not like for like (said after the review): the like-for-like result is row {tag}2, through the same "
+              f"turn fit: wall_point.py {cm(w2)} with a point found on {n_wp} of {len(s.wp_cm)} clips, the learned "
+              f"finder {cm(ours)} with {n_ours} of {len(s.ours_cm)}; per frame, the learned finder's answer is one "
+              "calibrated pick that also looks at frames +-1, +-2 and +-4, while the darkest candidate is a "
+              "one-frame pick by darkness and is not wall_point.py's answer (its answer is the turn of a track); "
+              f"the ball-free share counts any of up to {MAX_PER_FRAME} candidates against one thresholded find")
     note = ("a REPORT, not a verdict on wall_point.py: it was tuned on real footage, so MOCK frames may favour or "
             "disfavour either detector")
     return [
         Check(f"{tag}1", f"wall_point.py's detector on the same {world} frames: its darkest candidate within "
               f"{RIGHT_PX:g} px on visible frames, and ball-free frames with any candidate",
               f"{s.wp_visible_ok} of {s.visible} ({pct(w1)}); {s.wp_absent_any} of {s.absent} ({pct(w1b)}) "
-              "ball-free frames have a candidate, but its candidates are not its answer (its answer is the "
-              f"turn of a track); {note}", "", REPORT,
+              f"ball-free frames have a candidate; {unlike}; {note}", "", REPORT,
               numbers={"darkest_within": w1, "absent_with_candidate": w1b}),
         Check(f"{tag}2", f"wall_point.py's impact error through the same turn fit, the same {world} clips whose "
               "turn is in view", f"{cm(w2)} over {len(s.wp_cm)} clips "
@@ -368,8 +415,8 @@ def wall_point_checks(s: Scored, tag: str = "W", world: str = "verdict") -> list
 def mismatch_checks(s: Scored) -> list[Check]:
     m1, m2 = share(s.b1_ok, s.visible), share(s.b2_false, s.absent)
     m3, m4 = compare.median_with_failures(s.ours_cm), share(s.hi_right, s.hi)
-    pre = ("the mismatch world, registered in code before any result (render.MISMATCH), the model trained on "
-           "the verdict world: ")
+    pre = ("the mismatch world (render.MISMATCH: fixed in code before any validate-seed result; also scored on "
+           "development seeds while building), the model trained on the verdict world: ")
     return [
         Check("M1", pre + "B1's reading", f"{s.b1_ok} of {s.visible} ({pct(m1)})", "", REPORT,
               numbers={"share": m1}),
@@ -397,11 +444,14 @@ def b5_check(sizes: Sizes = TEST_SIZES) -> Check:
     seconds = time.perf_counter() - t0
     files = package_model_files()
     ok = seconds < B5_SECONDS and not files
-    return Check("B5", "the tests' pipeline (render, train, calibrate, score with wall_point.py beside it, at the "
-                 f"tests' sizes {sizes.train}/{sizes.calibrate}/{sizes.test} clips) on one thread, and no model file "
-                 "in the package folder", f"{seconds:.1f} s; model files: {', '.join(files) or 'none'}; the full "
-                 "pytest time is printed by pytest, not here", f"under {B5_SECONDS:g} s and no model file",
+    return Check("B5", "the tests' main pipeline (render, train, calibrate, score with wall_point.py beside it, at "
+                 f"the tests' sizes {sizes.train}/{sizes.calibrate}/{sizes.test} clips) on one thread, and no model "
+                 "file in the package folder", f"{seconds:.1f} s; model files: {', '.join(files) or 'none'}; a lower "
+                 "bound on the tests' own time (said after the review): pytest also runs the court-path tests and "
+                 "the rest, and prints its own time, which docs/frontier/BALLTRACK.md quotes; validate does not run "
+                 "pytest", f"under {B5_SECONDS:g} s and no model file",
                  PASS if ok else FAIL, label=TIMING, marginal=near_max(seconds, B5_SECONDS) if ok else False,
+                 margin_rule=MARGIN_MAX_TEXT,
                  numbers={"seconds": seconds, "model_files": files})
 
 
@@ -435,10 +485,19 @@ def as_report(checks: list[Check], mode: str, label: str | None, seconds: float,
                        for c in checks], **extra}
 
 
-def _write(args: argparse.Namespace, default_name: str, report: dict[str, Any]) -> None:
+def json_path(args: argparse.Namespace) -> Path | None:
+    """The --json path, checked by the write guard before the run, so a long run never ends in a refused path."""
     if args.json is None:
+        return None
+    name = (f"validate_synthetic_seed{args.seed_set}" if args.synthetic else "validate_real")
+    path = Path(args.json) if args.json else REPORT_DIR / f"{name}-{time.strftime('%Y%m%dT%H%M%S')}.json"
+    return check_json_path(path)
+
+
+def _write(args: argparse.Namespace, report: dict[str, Any]) -> None:
+    path = getattr(args, "json_path", None)
+    if path is None:
         return
-    path = Path(args.json) if args.json else REPORT_DIR / f"{default_name}-{time.strftime('%Y%m%dT%H%M%S')}.json"
     print(f"table written to {write_json(path, report)}")
 
 
@@ -457,9 +516,9 @@ def run_synthetic(seeds: Seeds, sizes: Sizes = VALIDATE_SIZES, b5: bool = True,
     model = detector.train(train, cal, seeds.model)
     test = clips(VERDICT, seeds, "test", sizes.test)
     s = score(model, test)
-    add(*synthetic_checks(model, s))
-    add(*wall_point_checks(s, "W", "verdict"))
     mm = score(model, clips(MISMATCH, seeds, "mismatch", sizes.mismatch))
+    add(*synthetic_checks(model, s, mm=mm))
+    add(*wall_point_checks(s, "W", "verdict"))
     add(*mismatch_checks(mm))
     add(*wall_point_checks(mm, "V", "mismatch"))
     if b5:
@@ -501,8 +560,7 @@ def synthetic_main(args: argparse.Namespace) -> int:
     say(f"model: {info['train_spots']} training spots ({info['train_ball_spots']} ball), "
         f"{info['calibration_frames']} calibration frames; trained again on every run, never saved")
     print(f"{summary(checks)} in {seconds:.0f} s; exit {code}")
-    _write(args, f"validate_synthetic_seed{seeds.k}",
-           as_report(checks, "synthetic", MOCK, seconds, code,
+    _write(args, as_report(checks, "synthetic", MOCK, seconds, code,
                      {"seed_set": seeds.k, "seed_base": seeds.base, "sizes": sz.__dict__, "info": info,
                       "assumed": {"label": ASSUMED, "verdict": VERDICT.numbers(), "mismatch": MISMATCH.numbers()}}))
     return code
@@ -519,8 +577,13 @@ def folds(windows: list[Any]) -> list[int]:
 
 def real_check(names: list[str], raw_root: Path | None = None, processed_root: Path | None = None,
                media: Any = None, sizes: Sizes = VALIDATE_SIZES, min_frames: int = REAL_MIN_FRAMES,
-               seeds: Seeds | None = None) -> tuple[Check, dict[str, Any]]:
-    """The pre-registered court test on the sessions' hand clicks, or NOT RUN with why."""
+               seeds: Seeds | None = None,
+               base: tuple[np.ndarray, np.ndarray, list[Any]] | None = None) -> tuple[Check, dict[str, Any]]:
+    """The pre-registered court test on the sessions' hand clicks, or NOT RUN with why.
+
+    base: the MOCK training rows (X, y) and calibration spots, already worked out (the tests pass the rows of
+    their own session-trained clips to save time); validate never passes it, so it renders and works them out from
+    `sizes` and `seeds`."""
     from measure.wall_point import candidates
 
     what = (f"court test: the learned finder (PREDICTED on real frames) within {RIGHT_PX:g} px of the hand click "
@@ -540,21 +603,36 @@ def real_check(names: list[str], raw_root: Path | None = None, processed_root: P
                      f"{min_frames} needed; not read: {skipped}). Nothing was compared", bar, NOT_RUN,
                      label=HAND_CLICKS), extra
     seeds = seeds or seed_set(0)
-    X0, y0 = detector.training_rows(clips(VERDICT, seeds, "train", sizes.train))
-    cal = detector.calibration_spots(clips(VERDICT, seeds, "calibrate", sizes.calibrate))
+    if base is None:
+        X0, y0 = detector.training_rows(clips(VERDICT, seeds, "train", sizes.train))
+        cal = detector.calibration_spots(clips(VERDICT, seeds, "calibrate", sizes.calibrate))
+    else:
+        X0, y0, cal = base
     fold = folds(g.windows)
     wins = [features.prepare(w.frames, w.ball_px) for w in g.windows]
     spots = [features.find_spots(win) for win in wins]
     ours_ok = wp_ok = compared = 0
     per: list[dict[str, Any]] = []
+    fold_info: list[dict[str, Any]] = []
     for f in range(REAL_FOLDS):
         test = [i for i, fw in enumerate(fold) if fw == f]
         if not test:
+            fold_info.append({"fold": f, "held_out_frames": 0, "held_out_clips": [], "trained_on_clips": [],
+                              "trained_on_hit_ids": [], "real_rows": 0, "real_ball_rows": 0,
+                              "mock_rows": int(y0.size), "mock_ball_rows": int(y0.sum())})
             continue
-        rows = [detector.click_rows(spots[i], g.windows[i].k, g.windows[i].click)
-                for i, fw in enumerate(fold) if fw != f]
+        train_idx = [i for i, fw in enumerate(fold) if fw != f]
+        rows = [detector.click_rows(spots[i], g.windows[i].k, g.windows[i].click) for i in train_idx]
         X = np.concatenate([X0] + [r[0] for r in rows])
         y = np.concatenate([y0] + [r[1] for r in rows])
+        real_y = np.concatenate([np.zeros(0, int)] + [r[1] for r in rows])
+        fold_info.append({"fold": f, "held_out_frames": len(test),
+                          "held_out_clips": sorted({f"{g.windows[i].session}/{g.windows[i].clip}" for i in test}),
+                          "trained_on_clips": sorted({f"{g.windows[i].session}/{g.windows[i].clip}"
+                                                      for i in train_idx}),
+                          "trained_on_hit_ids": [g.windows[i].hit_id for i in train_idx],
+                          "real_rows": int(real_y.size), "real_ball_rows": int(real_y.sum()),
+                          "mock_rows": int(y0.size), "mock_ball_rows": int(y0.sum())})
         model = detector.calibrate(detector.fit_rows(X, y, seeds.model), cal)
         for i in test:
             w = g.windows[i]
@@ -569,17 +647,40 @@ def real_check(names: list[str], raw_root: Path | None = None, processed_root: P
             per.append({"session": w.session, "clip": w.clip, "hit_id": w.hit_id, "fold": f, "learned_within": a,
                         "wall_point_within": b, "confidence": float(fr.conf[w.k])})
     so, sw = share(ours_ok, compared), share(wp_ok, compared)
+    io_, iw = wilson(ours_ok, compared), wilson(wp_ok, compared)
     numbers = {"compared": compared, "clicks_in_force": m, "learned_within": ours_ok, "wall_point_within": wp_ok,
-               "learned_share": so, "wall_point_share": sw, "per_frame": per}
+               "learned_share": so, "wall_point_share": sw, "learned_interval_95": list(io_),
+               "wall_point_interval_95": list(iw), "folds": fold_info, "per_frame": per}
+    lines = tuple(fold_line(fi) for fi in fold_info)
     if compared < min_frames:
         return Check("C1", what, f"NOT RUN: {compared} of {m} clicked frames compared, {min_frames} needed; "
                      "nothing is concluded", bar, NOT_RUN, label=HAND_CLICKS,
-                     numbers={"not_a_result": numbers}), extra
+                     numbers={"not_a_result": numbers}, lines=lines), extra
     ok = so >= REAL_SHARE and so >= sw
     value = (f"{compared} of {m} clicked frames compared (not read: {skipped}); learned finder within "
              f"{RIGHT_PX:g} px of the hand click on {ours_ok} ({pct(so)}), wall_point.py's darkest candidate on "
-             f"{wp_ok} ({pct(sw)}); hand clicks are labels, not MEASURED ball positions; one player, report only")
-    return Check("C1", what, value, bar, PASS if ok else FAIL, label=PREDICTED, numbers=numbers), extra
+             f"{wp_ok} ({pct(sw)}); 95% intervals (Wilson, added after the review): learned {pct(io_[0])} to "
+             f"{pct(io_[1])}, wall_point.py {pct(iw[0])} to {pct(iw[1])}; hand clicks are labels, not MEASURED ball "
+             "positions; one player, report only")
+    return Check("C1", what, value, bar, PASS if ok else FAIL, label=PREDICTED, numbers=numbers,
+                 lines=lines), extra
+
+
+def fold_line(fi: dict[str, Any]) -> str:
+    """One fold's training, printed under C1 (added after the review)."""
+    head = f"    fold {fi['fold']} (added after the review): "
+    if not fi["held_out_frames"]:
+        return head + "holds no clip with hand clicks, so it is not scored"
+    tot = fi["mock_rows"] + fi["real_rows"]
+    held = (f"{fi['held_out_frames']} clicked frames of {len(fi['held_out_clips'])} clips held out; trained on "
+            f"{fi['mock_rows']} MOCK rows ({fi['mock_ball_rows']} ball)")
+    if not fi["real_rows"]:
+        return (head + held + " and zero hand-click rows: no other clip has hand clicks, so this fold tests the "
+                "MOCK-trained finder only; calibrated on MOCK clips only")
+    return (head + held + f" and {fi['real_rows']} rows ({fi['real_ball_rows']} ball) from the hand clicks of "
+            f"{len(fi['trained_on_clips'])} other clips ({len(fi['trained_on_hit_ids'])} clicked frames), "
+            f"{pct(share(fi['real_rows'], tot), 2)} of the training rows, with no extra weight; calibrated on MOCK "
+            "clips only")
 
 
 def real_main(args: argparse.Namespace) -> int:
@@ -598,8 +699,8 @@ def real_main(args: argparse.Namespace) -> int:
     seconds = time.perf_counter() - t0
     print(f"{summary([check])} in {seconds:.0f} s; exit {code}")
     top = None if check.label == NO_NUMBERS else check.label
-    _write(args, "validate_real", as_report([check], "real", top, seconds, code,
-                                            {"minimum_frames": REAL_MIN_FRAMES, "share_bar": REAL_SHARE, **extra}))
+    _write(args, as_report([check], "real", top, seconds, code,
+                           {"minimum_frames": REAL_MIN_FRAMES, "share_bar": REAL_SHARE, **extra}))
     return code
 
 
@@ -621,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValidateError("--session is for --real only")
         if args.synthetic and args.seed_set is None:
             args.seed_set = 0
+        args.json_path = json_path(args)
         return real_main(args) if args.real else synthetic_main(args)
     except (ValueError, OSError) as exc:  # InputError, ValidateError, SessionError, FrameError and the rest
         print(f"balltrack.validate: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -628,8 +730,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["Check", "NOT_RUN", "REAL_FOLDS", "REAL_MIN_FRAMES", "REAL_SHARE", "Scored", "Seeds", "ValidateError",
-           "b5_check", "exit_code", "folds", "main", "mismatch_checks", "package_model_files", "real_check",
-           "run_synthetic", "score", "seed_set", "summary", "synthetic_checks", "wall_point_checks"]
+           "b5_check", "exit_code", "fold_line", "folds", "json_path", "main", "mismatch_checks", "mismatch_notes",
+           "package_model_files", "real_check", "run_synthetic", "score", "seed_set", "summary", "synthetic_checks",
+           "wall_point_checks", "wilson"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

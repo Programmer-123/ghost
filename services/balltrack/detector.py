@@ -3,7 +3,9 @@
 Training (fit): every spot of every training clip is labelled from the truth: a ball when its refined position is
 within POS_PX of the ball's centre (the ball in view, wholly or partly), not a ball when the frame has no ball in
 view or the spot is more than NEG_PX away. Spots in between are left out of training, so a label is never a
-guess. The model is scikit-learn's HistGradientBoostingClassifier with fixed settings (TREES), one thread.
+guess. The model is scikit-learn's HistGradientBoostingClassifier with fixed settings (TREES). It has no n_jobs: it
+runs on OpenMP threads, so fitting and scoring run inside threadpoolctl.threadpool_limits(1) (threadpoolctl ships
+with scikit-learn), one thread whatever OMP_NUM_THREADS says (added after the review).
 
 Calibration (calibrate): on separate calibration clips, each frame's best spot (highest tree score) is right
 when the frame has a ball in view and the spot is within RIGHT_PX (3 px) of its centre. An isotonic regression
@@ -49,6 +51,20 @@ class Model:
     info: dict[str, Any] = field(default_factory=dict)
 
 
+_CONTROLLER: list[Any] = []
+
+
+def one_thread() -> Any:
+    """Every OpenMP and BLAS pool held to one thread while the trees fit or score. The controller is made once,
+    after scikit-learn has loaded its OpenMP library, so each use does not scan the loaded libraries again."""
+    import sklearn.ensemble  # noqa: F401  (loads the OpenMP library the controller must see)
+    from threadpoolctl import ThreadpoolController
+
+    if not _CONTROLLER:
+        _CONTROLLER.append(ThreadpoolController())
+    return _CONTROLLER[0].limit(limits=1)
+
+
 def clip_spots(clip: Clip) -> tuple[Window, Spots]:
     win = prepare(clip.frames, clip.ball_px)
     return win, find_spots(win)
@@ -85,7 +101,8 @@ def fit_rows(X: np.ndarray, y: np.ndarray, seed: int) -> Model:
         raise BalltrackError(f"too few training spots to learn from ({int(y.sum())} ball, {int((y == 0).sum())} "
                              "not ball): give more training clips")
     trees = HistGradientBoostingClassifier(random_state=int(seed), **TREES)
-    trees.fit(X, y)
+    with one_thread():
+        trees.fit(X, y)
     return Model(trees=trees, n_train_spots=int(y.size), n_pos=int(y.sum()))
 
 
@@ -104,7 +121,8 @@ def best_per_frame(model: Model, win: Window, spots: Spots) -> tuple[np.ndarray,
     xy = np.full((n, 2), np.nan)
     score = np.zeros(n)
     if spots.k.size:
-        s = model.trees.predict_proba(spots.X)[:, 1]
+        with one_thread():
+            s = model.trees.predict_proba(spots.X)[:, 1]
         for m in np.argsort(s):  # ascending, so the best spot of each frame is written last
             xy[spots.k[m]] = spots.xy[m]
             score[spots.k[m]] = s[m]
@@ -183,5 +201,5 @@ def click_rows(sp: Spots, k: int, click: np.ndarray) -> tuple[np.ndarray, np.nda
 
 
 __all__ = ["Frames", "Model", "NEG_PX", "POS_PX", "TREES", "best_per_frame", "calibrate", "calibration_spots",
-           "click_rows", "clip_spots", "detect", "detect_spots", "fit", "fit_rows", "labels", "right", "train",
-           "training_rows"]
+           "click_rows", "clip_spots", "detect", "detect_spots", "fit", "fit_rows", "labels", "one_thread", "right",
+           "train", "training_rows"]
