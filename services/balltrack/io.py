@@ -10,7 +10,8 @@ What is never opened, even read-only: data/processed/trials/ and anything a blin
 refused before anything inside its folder is touched when its name is not a data or pilot session's
 (measure/session_name.py; a trial's name has the role trial), or holds a path separator or "..". Every path is
 resolved (symlinks followed, the last part included) before it is opened, and refused when it lands in a trials
-folder or in a folder whose name is a trial session's, in any letter case (aryan's Mac disk ignores case).
+folder (data/processed/trials or trials-dryrun) or in a folder whose name is a trial session's, in any letter case
+(aryan's Mac disk ignores case). A session folder holding any symlink into such a place is refused whole.
 
 Writes: one JSON report, only where --json points; by default a new file under data/processed/frontier/balltrack/
 (git-ignored). The write guard resolves the path (symlinks, the final file itself included), refuses anything
@@ -62,13 +63,26 @@ def _trial_part(path: Path, inside: Path) -> str | None:
         parts = full.parts
     for part in parts:
         low = part.casefold()
-        if low == "trials" or role_of(part) == "trial" or role_of(low) == "trial":
+        if low == "trials" or low.startswith("trials-") or role_of(part) == "trial" or role_of(low) == "trial":
             return part
     return None
 
 
 def forbidden_reads(processed_root: Path) -> tuple[Path, ...]:
-    return (REPO_ROOT / "data" / "processed" / "trials", Path(processed_root) / ".." / "trials")
+    """The blind trials' folders: the real log and the dry runs' (scripts/blind_trial.py)."""
+    return tuple(base / name for base in (REPO_ROOT / "data" / "processed", Path(processed_root) / "..")
+                 for name in ("trials", "trials-dryrun"))
+
+
+def check_tree(folder: Path, processed_root: Path) -> None:
+    """Refuse a session folder holding anything (a file or a folder, symlinked or not, at any depth) that leads into
+    a blind trial's folder. Symlinked folders are not walked into; their targets are checked instead."""
+    for here, dirs, files in os.walk(folder, followlinks=False):
+        for n in dirs + files:
+            p = Path(here) / n
+            full = p.resolve()
+            if any(is_under(full, bad) for bad in forbidden_reads(processed_root)) or _trial_part(full, folder):
+                raise InputError(f"{p} leads into a blind trial's folder, which this package never opens")
 
 
 def check_name(name: str) -> str:
@@ -205,8 +219,9 @@ def gather(names: list[str], raw_root: Path | None = None, processed_root: Path 
         raw = safe_path(raw_root / name, raw_root, processed_root)
         if not raw.is_dir():
             raise InputError(f"no folder {raw_root / name}: the session's recordings are needed for its frames")
-        for p in [raw / "session.yaml", raw / "pilot_eye.yaml", raw / "phone", raw / "watch"]:
+        for p in [raw / "session.yaml", raw / "pilot_eye.yaml", raw / "phone"]:
             safe_path(p, raw, processed_root)
+        check_tree(raw, processed_root)
         phone = raw / "phone"
         if phone.is_dir():
             for p in phone.iterdir():
@@ -336,5 +351,6 @@ def write_json(path: Path | str, payload: dict[str, Any], root: Path | None = No
     return given
 
 
-__all__ = ["COURT_ROLE", "Gathered", "READABLE_ROLES", "REPORT_DIR", "RealWindow", "check_name", "data_sessions",
+__all__ = ["COURT_ROLE", "Gathered", "READABLE_ROLES", "REPORT_DIR", "RealWindow", "check_name", "check_tree",
+           "data_sessions",
            "folded", "gather", "is_under", "plain", "read_clicks", "safe_path", "write_json"]

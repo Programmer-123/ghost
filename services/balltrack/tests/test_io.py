@@ -101,3 +101,16 @@ def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path):
     assert w.frames.ndim == 3 and 0 <= w.k < w.frames.shape[0] and w.ball_px == fake.BALL_PX
     x, y = int(round(w.click[0])), int(round(w.click[1]))
     assert w.frames[w.k, y, x] < 120  # the hand click sits on the dark ball in the cropped frame
+
+
+def test_a_session_holding_a_symlink_into_trials_is_refused_whole(tmp_path):
+    raw, proc, _ = fake.make_session(tmp_path)
+    dry = tmp_path / "data" / "processed" / "trials-dryrun"
+    dry.mkdir(parents=True)
+    (dry / "order.jsonl").write_text("secret\n")
+    (raw / fake.NAME / "watch").mkdir()
+    os.symlink(dry, raw / fake.NAME / "watch" / "export")
+    with pytest.raises(InputError):
+        io.gather([fake.NAME], raw, proc, fake.media)
+    with pytest.raises(InputError):
+        io.safe_path(dry / "order.jsonl", tmp_path, proc)

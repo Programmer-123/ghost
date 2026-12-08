@@ -101,8 +101,8 @@ def say(text: str) -> None:
         print(ln, flush=True)
 
 
-def pct(x: float) -> str:
-    return "undefined" if x is None or not math.isfinite(x) else f"{100 * x:.1f}%"
+def pct(x: float, digits: int = 1) -> str:
+    return "undefined" if x is None or not math.isfinite(x) else f"{100 * x:.{digits}f}%"
 
 
 def cm(x: float) -> str:
@@ -282,7 +282,7 @@ def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -
               marginal=near_min(b1, B1_SHARE) if b1 >= B1_SHARE else False,
               numbers={"ok": s.b1_ok, "visible": s.visible, "share": b1, "partial_frames_left_out": s.partial}),
         Check("B2", "held-out ball-free frames with a false find",
-              f"{s.b2_false} of {s.absent} ({pct(b2)}); {s.partial} PARTIAL frames are in neither B1 nor B2",
+              f"{s.b2_false} of {s.absent} ({pct(b2, 2)}); {s.partial} PARTIAL frames are in neither B1 nor B2",
               f"below {100 * B2_SHARE:g}%", PASS if b2 < B2_SHARE else FAIL,
               marginal=near_max(b2, B2_SHARE) if b2 < B2_SHARE else False,
               numbers={"false": s.b2_false, "absent": s.absent, "share": b2}),
@@ -307,7 +307,7 @@ def synthetic_checks(model: detector.Model, s: Scored, world: str = "verdict") -
               numbers={"right": s.hi_right, "finds": s.hi, "share": b4}),
         Check("D1", "B1 and B2 split by whether the player and racket cross the crop in the clip",
               "; ".join(f"{k} the player: B1 {v[0]} of {v[1]} ({pct(share(v[0], v[1]))}), B2 {v[2]} of {v[3]} "
-                        f"({pct(share(v[2], v[3]))})" for k, v in s.by_player.items()), "", REPORT,
+                        f"({pct(share(v[2], v[3]), 2)})" for k, v in s.by_player.items()), "", REPORT,
               numbers={k: {"b1_ok": v[0], "visible": v[1], "b2_false": v[2], "absent": v[3]}
                        for k, v in s.by_player.items()}),
         Check("R1", "reliability of reported confidence on held-out frames (finds only, confidence at least "
@@ -351,7 +351,7 @@ def mismatch_checks(s: Scored) -> list[Check]:
     return [
         Check("M1", pre + "B1's reading", f"{s.b1_ok} of {s.visible} ({pct(m1)})", "", REPORT,
               numbers={"share": m1}),
-        Check("M2", pre + "B2's reading", f"{s.b2_false} of {s.absent} ({pct(m2)})", "", REPORT,
+        Check("M2", pre + "B2's reading", f"{s.b2_false} of {s.absent} ({pct(m2, 2)})", "", REPORT,
               numbers={"share": m2}),
         Check("M3", pre + "B3's reading", f"{cm(m3)} over {s.in_view} clips "
               f"({sum(math.isfinite(v) for v in s.ours_cm)} found)", "", REPORT, numbers={"median_cm": m3}),
