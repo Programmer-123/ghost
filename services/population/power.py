@@ -9,13 +9,12 @@ path of worlds. On the first stretch (h from 0 to 0.5) the share of players whos
 opposite sign grows from 0 to one half (flip = h); on the second (h above 0.5) every player gets a further own
 slope of sd (h - 0.5) times the anchor's typical slope (extra). Larger h, less that other players teach.
 
-The spec's targets are true R = 0.3, 0.5, 0.7 and 1.0; 0.8 (the NO-GO line) is an extra row. True R for a
-world is read with the oracle prior (the prior infinitely many other players would give) on
+True R for a world is read with the oracle prior (the prior infinitely many other players would give) on
 CAL_PLAYERS simulated new players with CAL_HITS hits each: study.accuracy_curves, then study.first_reach on
 each arm's curve. The world for each target R is found by straight-line interpolation of true R along h, and
 its true R is then read again on fresh draws (with its Monte Carlo sd from resampling the simulated
-players), interpolating again up to REFINE_STEPS times while it misses the target by more than REFINE_TOL,
-and the last reading is printed. When no world on the path reaches a target (true R
+players), interpolating again up to REFINE_STEPS times while it misses the target by more than REFINE_TOL;
+the reading closest to the target is kept and printed. When no world on the path reaches a target (true R
 = 1.0: as players differ more, both arms' accuracy flattens below 7 in 10 before the prior stops helping), the
 target's row is the exchangeable null instead: both arms are the own-data learner on independent shuffles of
 the same hits, so R = 1 holds exactly and the row gives the rule's false GO rate.
@@ -42,7 +41,7 @@ from population import study
 
 PLAYERS: tuple[int, ...] = (6, 10, 15, 20)
 HITS: tuple[int, ...] = (60, 100, 150)
-TRUE_R: tuple[float, ...] = (0.3, 0.5, 0.7, 0.8, 1.0)  # 0.8 (the NO-GO line) is an extra row
+TRUE_R: tuple[float, ...] = (0.3, 0.5, 0.7, 1.0)
 REPS = 60
 SEED = 20261207
 PATH_H: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
@@ -55,6 +54,7 @@ REFINE_STEPS = 2
 REFINE_BOOTSTRAPS = 200
 LABEL = "MOCK"
 WIDTH = 118  # printed lines stay within 120 characters
+NOISE_DEFAULT_LABEL = "MOCK, and ASSUMED for real players (no session anchors it)"
 
 
 class PowerError(ValueError):
@@ -132,14 +132,17 @@ def h_for(target: float, cal: list[TrueR]) -> float | None:
 def refine(target: float, h: float, cal: list[TrueR], a: sim.Anchor, seed: int, players: int,
            log: Callable[[str], None] | None = None) -> tuple[float, float, float]:
     """(h, true R read there, its sd): read true R at h on fresh draws; while it misses the target by more than
-    REFINE_TOL, add the reading to the path and interpolate again (at most REFINE_STEPS times)."""
+    REFINE_TOL, add the reading to the path and interpolate again (at most REFINE_STEPS times). The reading
+    closest to the target is returned."""
     points = list(cal)
-    r = sd = math.nan
+    best = (h, math.nan, math.nan)
     for step in range(REFINE_STEPS + 1):
         w = world_at(h, a)
         r, nw, no, cap, sd = true_r(w, seed + 31 * step, players=players, bootstraps=REFINE_BOOTSTRAPS)
         if log:
             log(f"  target R {target:g}: h={h:.3f} reads true R {r:.3f} (sd {sd:.3f})")
+        if math.isfinite(r) and not (math.isfinite(best[1]) and abs(best[1] - target) <= abs(r - target)):
+            best = (h, r, sd)
         if not math.isfinite(r) or abs(r - target) <= REFINE_TOL or step == REFINE_STEPS:
             break
         points = sorted(points + [TrueR(h, w.flip, w.extra, r, nw, no, cap)], key=lambda c: c.h)
@@ -147,7 +150,7 @@ def refine(target: float, h: float, cal: list[TrueR], a: sim.Anchor, seed: int, 
         if nxt is None:
             break
         h = nxt
-    return h, r, sd
+    return best
 
 
 @dataclass
@@ -176,6 +179,7 @@ class Table:
     noise_label: str
     label: str = LABEL
     notes: list[str] = field(default_factory=list)
+    cal_players: int = CAL_PLAYERS
 
 
 def _studies(world: sim.StudyWorld, P: int, n: int, reps: int, rng: np.random.Generator,
@@ -193,7 +197,7 @@ def _studies(world: sim.StudyWorld, P: int, n: int, reps: int, rng: np.random.Ge
 def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, players: tuple[int, ...] = PLAYERS,
           hits: tuple[int, ...] = HITS, targets: tuple[float, ...] = TRUE_R, path: tuple[float, ...] = PATH_H,
           cal_players: int = CAL_PLAYERS, noise_source: str = "model.synthetic defaults",
-          noise_label: str = LABEL, log: Callable[[str], None] | None = None) -> Table:
+          noise_label: str = NOISE_DEFAULT_LABEL, log: Callable[[str], None] | None = None) -> Table:
     """The power table. Deterministic in seed."""
     a = a if a is not None else sim.anchor()
     if reps < 2:
@@ -227,13 +231,13 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
                 if log:
                     log(f"  R {t:g} P {P} n {n}: GO {p['GO']:.2f} NO-GO {p['NO-GO']:.2f} "
                         f"inconclusive {p['INCONCLUSIVE']:.2f} ({time.perf_counter() - t0:.1f} s)")
-    return Table(cells, cal, seed, reps, noise_source, noise_label, notes=notes)
+    return Table(cells, cal, seed, reps, noise_source, noise_label, notes=notes, cal_players=cal_players)
 
 
 def table_lines(tb: Table) -> list[str]:
     lines = [*textwrap.wrap(f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
-                            f"{tb.noise_label}; between-player spread ASSUMED; seed {tb.seed}, {tb.reps} studies "
-                            "per cell)", WIDTH),
+                            f"{tb.noise_label}; between-player spread ASSUMED; fix chooser: the feature-space "
+                            f"stand-in, fixdir.choose; seed {tb.seed}, {tb.reps} studies per cell)", WIDTH),
              f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
              f"{'P(inconcl.)':>12}  {'median R est':>12} {'no value':>8}"]
     for c in tb.cells:
@@ -243,8 +247,9 @@ def table_lines(tb: Table) -> list[str]:
         read = f"{c.true_r:.3f} ({c.true_r_sd:.3f})"
         lines.append(f"{c.target_r:>6.2f} {c.kind:>5} {read:>13} {c.players:>3} {c.hits:>4}  {f('GO'):>12} "
                      f"{f('NO-GO'):>12} {f('INCONCLUSIVE'):>12}  {med:>12} {c.no_value:>8.2f}")
-    lines.extend(textwrap.wrap("calibration path (oracle prior, MOCK): h, flip, extra, true R, N with / N without, "
-                               "the oracle arm's share right at the largest n", WIDTH))
+    lines.extend(textwrap.wrap(f"calibration path (oracle prior on {tb.cal_players} simulated new players with "
+                               f"{CAL_HITS} hits each, MOCK): h, flip, extra, true R, N with / N without, the "
+                               "oracle arm's share right at the largest n", WIDTH))
     for c in tb.calibration:
         lines.append(f"  h {c.h:.2f}  flip {c.flip:.2f}  extra {c.extra:.2f}  true R {c.r:.3f}  N {c.n_with:.1f} / "
                      f"{c.n_without:.1f}  share {c.cap:.2f}")
@@ -255,6 +260,7 @@ def table_lines(tb: Table) -> list[str]:
 
 def to_json(tb: Table) -> dict[str, Any]:
     return {"label": tb.label, "report_only": True, "seed": tb.seed, "reps": tb.reps,
+            "calibration_players": tb.cal_players, "calibration_hits": CAL_HITS,
             "noise_source": tb.noise_source, "noise_label": tb.noise_label,
             "between_player_spread": "ASSUMED", "rule": study.rule_text(),
             "cells": [c.__dict__ for c in tb.cells], "calibration": [c.__dict__ for c in tb.calibration],
@@ -273,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"write the table here (default folder {pio.DEFAULT_OUT})")
     args = ap.parse_args(argv)
     started = time.perf_counter()
-    a, source, nlabel = None, "model.synthetic defaults", LABEL
+    a, source, nlabel = None, "model.synthetic defaults", NOISE_DEFAULT_LABEL
     if args.from_session:
         try:
             table = pio.session_table(args.from_session)

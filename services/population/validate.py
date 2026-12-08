@@ -102,10 +102,14 @@ def _rel(a: np.ndarray, b: np.ndarray) -> float:
 
 def _pooled_curves(runs: list[curves.Curves]) -> curves.Curves:
     """Several replicate populations' curves as one set of held-out players."""
+    fits = sum(r.alpha_edge.get("fits", 0) for r in runs)
+    edge = {k: sum(r.alpha_edge.get(k, 0.0) * r.alpha_edge.get("fits", 0) for r in runs) / max(fits, 1)
+            for k in ("low", "high")}
     return curves.Curves(grid=runs[0].grid, err={a: np.concatenate([r.err[a] for r in runs]) for a in curves.ARMS},
                          coverage=np.concatenate([r.coverage for r in runs]),
                          tau2=np.concatenate([r.tau2 for r in runs]), W=np.concatenate([r.W for r in runs]),
-                         max_decrease=max(r.max_decrease for r in runs), steps=sum(r.steps for r in runs))
+                         max_decrease=max(r.max_decrease for r in runs), steps=sum(r.steps for r in runs),
+                         alpha_edge={**edge, "fits": fits})
 
 
 def _run(world: sim.World, P: int, plan: Plan, rng: np.random.Generator, tr: Tracker, metrics: bool,
@@ -203,6 +207,11 @@ def check_u4(plan: Plan, tr: Tracker) -> tuple[list[Check], curves.Curves]:
             Check("U4s", "  safety: fitted trace Sigma_u, unrelated / related",
                   f"{t_un:.3f} / {t_rel:.3f}", "", "REPORT", {"true": [float((sim.unrelated_world().tau ** 2).sum()),
                                                                      float((sim.related_world().tau ** 2).sum())]}),
+            Check("A1", "  own ridge penalty at the grid's low / high end (C1, C2)",
+                  f"{rel.alpha_edge['low']:.0%} / {rel.alpha_edge['high']:.0%}; "
+                  f"{un.alpha_edge['low']:.0%} / {un.alpha_edge['high']:.0%}", "", "REPORT",
+                  {"related": rel.alpha_edge, "unrelated": un.alpha_edge,
+                   "note": "the repo's Ridge picks its penalty from model.learners.Ridge.ALPHAS times n"}),
             Check("C0", "learning curves below: n (own hits) =", " ".join(str(g) for g in rel.grid), "", "REPORT"),
             *curve_rows("C1", "related", rel), *curve_rows("C2", "unrelated", un)], un
 
@@ -236,7 +245,7 @@ def check_u5(plan: Plan, tr: Tracker) -> list[Check]:
         if name == "interior":
             worst = max(diff.values())
     b = cases["boundary"]["diff"]
-    return [Check("U5", "balanced scalar case: EM vs closed-form ML, largest gap", f"{worst:.1e}",
+    return [Check("U5", "balanced scalar: EM vs closed-form ML (w exact by ECME)", f"{worst:.1e}",
                   "<= 1e-6", "PASS" if worst <= 1e-6 else "FAIL", cases),
             Check("U5b", "  boundary (no true spread): tau2 / loglik gaps",
                   f"{b['tau2']:.1e} / {b['loglik']:.1e}", "", "REPORT")]
@@ -249,7 +258,7 @@ def check_u6(plan: Plan) -> list[Check]:
     t2 = power.to_json(power.build(a, seed=plan.seed, **kw))
     t3 = power.to_json(power.build(a, seed=plan.seed + 1, **kw))
     same, differs = t1 == t2, t1["calibration"] != t3["calibration"]
-    return [Check("U6", "power table rebuilt from its seed (reduced table)", f"{same}",
+    return [Check("U6", "power table rebuilt from its seed (by construction)", f"{same}",
                   "True", "PASS" if same and differs else "FAIL",
                   {"another_seed_differs": differs, "note": "seeded code: passes by construction unless some "
                    "hidden state leaks in; a reduced table (one cell, 4 studies) to keep validate short"})]
@@ -407,7 +416,7 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
                         f"largest drop {tr.worst:.1e}", "<= 1e-9", "PASS" if tr.worst <= 1e-9 else "FAIL",
                         {"fits": tr.fits}))
     order = {c: i for i, c in enumerate(["U1", "U1f", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "B1",
-                                         "U8", "U9a", "U9r", "U9b", "C0", "C1", "C2", "F1", "S1"])}
+                                         "U8", "U9a", "U9r", "U9b", "A1", "C0", "C1", "C2", "F1", "S1"])}
     return sorted(checks, key=lambda c: order.get(c.id, 99))
 
 
@@ -416,7 +425,7 @@ def real_checks(spec: dict[str, list[str]] | None, log: Callable[[str], None] = 
     """The real-data run. Exit 0 GO, 1 NO-GO, 3 NOT RUN, 4 inconclusive."""
     m = fit.MIN_PLAYERS_FOR_CLAIM
     what = "claim: does the prior make a new player cheaper (R)"
-    bar = "rule 2026-12-07"
+    bar = "rule 7 Dec"
     command = "python -m population.validate --real --players p1:SESSION p2:SESSION ... --json"
     try:
         spec = spec if spec is not None else pio.discover()
@@ -446,7 +455,8 @@ def real_checks(spec: dict[str, list[str]] | None, log: Callable[[str], None] = 
                       {"message": msg})], 3, payload
     s = res.study or {}
     return [Check("R1", what, f"R {s['r']:.2f} (80% {s['lo']:.2f}-{s['hi']:.2f}); {len(players)} of {m}", bar,
-                  res.status, {"message": f"{res.claim} ({res.label})"})], fit.exit_code(res.status), payload
+                  res.status, {"message": f"{res.claim} ({res.label}; fix chooser: the feature-space stand-in, "
+                                          "fixdir.choose)"})], fit.exit_code(res.status), payload
 
 
 def _progress(message: str) -> None:
@@ -485,6 +495,15 @@ def main(argv: list[str] | None = None) -> int:
         head = "no claim was possible: nothing is a result" if code == 3 else f"outputs {label}"
     runtime = time.perf_counter() - started
     print(f"population validate --{'synthetic' if args.synthetic else 'real'}: {head}; report only")
+    if args.synthetic:
+        pl = seed_set(args.seed_set)
+        print("\n".join(textwrap.wrap(
+            f"plan: seed {pl.seed}; {pl.hits} hits per simulated player, the last {pl.test} are test hits; n = "
+            f"{' '.join(str(g) for g in pl.grid)}; {pl.bootstraps} bootstraps; U1 {pl.u1_reps} x P {pl.u1_players} "
+            f"with {pl.u1_hits} hits; U2 {pl.u2_reps} x P {pl.u2_players}; U3 {pl.u3_reps} x P {pl.u3_players}; "
+            f"U4 {pl.u4_reps} x P {pl.u4_players}; U5 P {pl.u5_players} with {pl.u5_hits} hits; "
+            f"U9 {pl.u9_reps} x P {pl.u9_players}; F1 {pl.chooser_tables} tables x 4 faults x {pl.chooser_draws} "
+            f"baselines", 118)))
     print(f"{'id':<4} {'what':<58} {'value':>32}  {'bar':>12}  result")
     for c in checks:
         print(c.line())

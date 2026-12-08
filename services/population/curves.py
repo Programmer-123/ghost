@@ -61,6 +61,7 @@ class Curves:
     max_decrease: float  # the largest drop in any fold's EM log-likelihood trace
     steps: int
     label: str = "MOCK"
+    alpha_edge: dict[str, float] = field(default_factory=dict)  # own ridge fits whose penalty hit the grid's ends
     notes: list[str] = field(default_factory=list)
 
     def median(self, arm: str) -> np.ndarray:
@@ -199,6 +200,8 @@ def lopo_arrays(X: np.ndarray, y: np.ndarray, M: np.ndarray | None, grid: tuple[
     err = {a: np.full((P, len(grid)), math.nan) for a in ARMS}
     cover = np.full((P, len(grid)), math.nan)
     A_rest, b_rest = A_all[keep].sum(1), b_all[keep].sum(1)
+    low: list[np.ndarray] = []
+    high: list[np.ndarray] = []
     for g, k in enumerate(grid):
         Xk, yk = X[:, :k], y[:, :k]
         A, b, c = np.swapaxes(Xk, -1, -2) @ Xk, np.einsum("pnd,pn->pd", Xk, yk), (yk ** 2).sum(-1)
@@ -211,8 +214,11 @@ def lopo_arrays(X: np.ndarray, y: np.ndarray, M: np.ndarray | None, grid: tuple[
         if k >= own.MIN_OWN_HITS:
             r = own.ridge(Xk[..., 1:], yk[..., None])
             err["own"][:, g] = _rmse(r.predict(Xt[..., 1:])[..., 0], yt)
+            low.append(r.alpha[..., 0] <= own.ALPHAS[0] * k * (1 + 1e-9))
+            high.append(r.alpha[..., 0] >= own.ALPHAS[-1] * k * (1 - 1e-9))
+    edge = {"low": float(np.mean(low)), "high": float(np.mean(high)), "fits": int(np.size(low))} if low else {}
     return Curves(grid=grid, err=err, coverage=cover, tau2=f.tau2, W=f.W, max_decrease=f.max_decrease,
-                  steps=f.steps, label=label, notes=notes)
+                  steps=f.steps, label=label, notes=notes, alpha_edge=edge)
 
 
 @dataclass

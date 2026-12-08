@@ -20,6 +20,7 @@ import textwrap
 import time
 import warnings
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -136,18 +137,19 @@ def run(players: list[Input], seed: int = SEED, grid: tuple[int, ...] = GRID) ->
                   curves=cvs, worth=worths, folds=folds, study=est, claim=claim, status=status, notes=notes)
 
 
-def load(spec: dict[str, list[str]]) -> list[Input]:
-    """Read each named player's sessions (io.py) into the pipeline's inputs."""
+def load(spec: dict[str, list[str]], sessions_dir: Path | None = None, raw_dir: Path | None = None) -> list[Input]:
+    """Read each named player's sessions (io.py) into the pipeline's inputs. The folders default to the repo's
+    data/processed/sessions and data/raw/sessions (tests point them at tmp_path)."""
     out = []
     for player, names in spec.items():
-        tables = [pio.session_table(s, player=player) for s in names]
+        tables = [pio.session_table(s, player=player, sessions_dir=sessions_dir) for s in names]
         data = pio.player_data(player, tables)
         swings: list[dict[str, Any]] = []
         info: dict[str, Any] = {}
         for t in tables:
             clean = [str(r["hit_id"]) for r in t.rows if r.get("clean")]
-            swings.extend(pio.swing_files(t.session, clean))
-            info = {**(pio.session_yaml(t.session) or {}), **info}
+            swings.extend(pio.swing_files(t.session, clean, sessions_dir=sessions_dir))
+            info = {**(pio.session_yaml(t.session, raw_dir=raw_dir) or {}), **info}
         bm = body.body_metrics(player, swings, info)
         out.append(Input(player, data.X, data.Y, [str(r.get("block")) for r in data.rows], bm, data.mock))
     return out
@@ -168,7 +170,8 @@ def summary_lines(res: Result) -> list[str]:
     else:
         s = res.study or {}
         lines.append(f"study R {s['r']:.2f} (80% {s['lo']:.2f} to {s['hi']:.2f}) on {s['usable_players']} of "
-                     f"{s['of']} players, {res.label}: {res.claim} ({study.rule_text()})")
+                     f"{s['of']} players, {res.label}, fix chooser: the feature-space stand-in (fixdir.choose): "
+                     f"{res.claim} ({study.rule_text()})")
         for outcome, w in res.worth.items():
             lines.append(f"{outcome}: the prior is worth {w.text()} ({w.how}), {res.label}")
     lines.extend(f"note: {n}" for n in res.notes)

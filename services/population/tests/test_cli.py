@@ -108,3 +108,33 @@ def test_validate_small_synthetic_plan_runs_and_labels_mock(monkeypatch, three):
     u8 = next(c for c in checks if c.id == "U8")
     assert u8.result == "PASS"
     assert validate.seed_set(1).seed != validate.seed_set(0).seed
+
+
+def test_real_hit_tables_are_read_end_to_end_from_parquet(tmp_path):
+    """The real path: hits.parquet, swing files and session.yaml on disk, read through coach.hits.load_table."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    import pyarrow as pa
+
+    sessions, raw = tmp_path / "sessions", tmp_path / "raw"
+    spec = {}
+    for i in range(2):
+        name = f"2026-12-0{5 + i}-mock"
+        table = sim.mock_table(60 + i, f"m{i}", per_block=6, name=name)
+        rows = table.rows
+        if i == 0:  # a reference block labelled with player m0 by mistake is still m0's here (not player1)
+            rows = [dict(r, block="REF-1") if j < 3 else r for j, r in enumerate(rows)]
+        (sessions / name / "swings").mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist(rows), sessions / name / "hits.parquet")
+        for h, sw in sim.mock_swings(table, size=1.0 + 0.05 * i, count=4, seed=i).items():
+            (sessions / name / "swings" / f"{h}.json").write_text(json.dumps(sw), encoding="utf-8")
+        (raw / name).mkdir(parents=True)
+        (raw / name / "session.yaml").write_text("hand: right\nplayer_height_m: 1.8\n", encoding="utf-8")
+        spec[f"m{i}"] = [name]
+    assert pio.sessions(sessions) == sorted(n[0] for n in spec.values())
+    assert pio.discover(sessions) == spec
+    players = fit.load(spec, sessions_dir=sessions, raw_dir=raw)
+    assert [p.name for p in players] == ["m0", "m1"]
+    assert players[0].metrics.value["height_m"] == 1.8 and players[0].metrics.hits == 4
+    assert len(players[0].Y) == len(players[0].blocks) and "REF-1" in players[0].blocks
+    res = fit.run(players, grid=SMALL_GRID)
+    assert res.claim == "two players: no claim" and fit.exit_code(res.status) == 3
