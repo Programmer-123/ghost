@@ -41,7 +41,7 @@ from onboarding.boot import NEVER, Boot, count_interval
 from onboarding.engine import CHOOSER, GATE_DECIDE, GATE_VERDICTS, OUTCOMES, Engine, make_setup
 from onboarding.io import COURT_ROLE, REPORT_DIR, check_readable, load_session, real_sessions
 from onboarding.io import write_json
-from onboarding.metrics import run_curve, session_setup, synthetic_setup
+from onboarding.metrics import ZERO_WIDTH, ZERO_WIDTH_NOTE, fmt_interval, run_curve, session_setup, synthetic_setup
 from onboarding.plan import CONFOUND, FAULTS, TRIAL_BALLS, trials_from, wall_target
 from onboarding.policies import POLICIES, Planner, cards_from, deal_all
 from onboarding.replay import render as render_replay
@@ -343,7 +343,8 @@ def population(records: list[dict[str, Any]], seed: int) -> dict[str, Any]:
 
 def _m(pop: dict[str, Any], key: str, digits: int = 1) -> str:
     med, iv = pop["median"][key], pop["interval"][key]
-    return f"{_fmt(med, digits)} (90% interval {_fmt(iv[0], digits)} to {_fmt(iv[1], digits)})"
+    lo, hi = _fmt(iv[0], digits), _fmt(iv[1], digits)
+    return f"{_fmt(med, digits)} (90% interval {lo} to {hi}{', ' + ZERO_WIDTH if lo == hi else ''})"
 
 
 def population_checks(pop: dict[str, Any]) -> list[Check]:
@@ -724,10 +725,10 @@ def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot,
     ns_d = [s["n"] for s in both["decision-focused"]["steps"]]
     numbers = {"counts": counts, "m2_decision_focused": df, "m2_as_played": fixed, "trials": G,
                "ns_as_played": ns_f, "ns_decision_focused": ns_d}
-    value = (f"decision-focused M2 {_fmt(df['value'])} (90% interval {_fmt(df['interval'][0])} to "
-             f"{_fmt(df['interval'][1])}), as played {_fmt(fixed['value'])} (90% interval {_fmt(fixed['interval'][0])}"
-             f" to {_fmt(fixed['interval'][1])}) clean hits. {counts_text(tc, 'training day')}; "
-             f"{counts_text(hc, 'held-out day')}. {label} for one player and nothing more. {CONFOUND}")
+    value = (f"decision-focused M2 {_fmt(df['value'])} (90% interval {fmt_interval(df['interval'])}), as played "
+             f"{_fmt(fixed['value'])} (90% interval {fmt_interval(fixed['interval'])}) clean hits; {ZERO_WIDTH_NOTE}. "
+             f"{counts_text(tc, 'training day')}; {counts_text(hc, 'held-out day')}. {label} for one player and "
+             f"nothing more. {CONFOUND}")
     if status == UNDECIDED:
         value = (f"UNDECIDED: M2 is never for both orders, so nothing was compared. {counts_text(tc, 'training day')}; "
                  f"{counts_text(hc, 'held-out day')}. {CONFOUND}")

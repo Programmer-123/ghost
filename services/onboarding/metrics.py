@@ -230,8 +230,18 @@ def fmt_count(v: Any) -> str:
     return "never" if v in ("never", None) else str(v)
 
 
-def fmt_interval(iv: list[Any]) -> str:
-    return f"{fmt_count(iv[0])} to {fmt_count(iv[1])}"
+ZERO_WIDTH = "zero width"  # every resample gave the same count: a statement about the resamples, not certainty
+ZERO_WIDTH_NOTE = ("an interval marked zero width (* in the tables) means every resample gave the same value; it "
+                   "resamples only what was played (the held-out day's trials or blocks, never the training day), so "
+                   "for one player it is not certainty")
+
+
+def fmt_interval(iv: list[Any], short: bool = False) -> str:
+    """lo to hi; a zero-width interval says so (short: a trailing * for the tables, explained in the notes)."""
+    lo, hi = fmt_count(iv[0]), fmt_count(iv[1])
+    if lo != hi:
+        return f"{lo} to {hi}"
+    return f"{lo} to {hi}*" if short else f"{lo} to {hi}, {ZERO_WIDTH}"
 
 
 def render_curve(s: dict[str, Any]) -> list[str]:
@@ -248,7 +258,8 @@ def render_curve(s: dict[str, Any]) -> list[str]:
             gate = "pass" if g["passes"] else "fail"
             ph, px = (f"{g['p'][c]:.3f}" if g["p"][c] is not None else "none" for c in OUTCOMES)
         sh = st["share"]
-        right = (f"{st['right']:2d}/{st['trials']} [{sh['interval'][0]:.2f}-{sh['interval'][1]:.2f}]"
+        lo, hi = f"{sh['interval'][0]:.2f}", f"{sh['interval'][1]:.2f}"
+        right = (f"{st['right']:2d}/{st['trials']} [{lo}-{hi}]{'*' if lo == hi else ''}"
                  if st["trials"] else "no trials")
         h, x = (st["mae_m"][c] for c in OUTCOMES)
         lines.append(f"   {k:3d}  {st['block']:<10s} {st['n']:4d}  {gate}  {ph:>8s}  {px:>10s}   {right:<19s}  "
@@ -280,6 +291,7 @@ def render_notes(notes: dict[str, Any]) -> list[str]:
         f"  intervals: 90%, from {notes['bootstrap']['trials']} trial resamples (M2), {notes['bootstrap']['blocks']} "
         f"block resamples (M3) and {notes['bootstrap']['gate']} gate reruns on resampled held-out days (M1); the hits "
         f"played are held fixed. {notes['fits']} fits in {notes['seconds']} s.",
+        f"  {ZERO_WIDTH_NOTE}.",
     ]
 
 

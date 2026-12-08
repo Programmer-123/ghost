@@ -55,3 +55,11 @@ def test_the_replay_on_the_repo_synthetic_session_is_mock_and_prints_four_polici
 def test_metrics_needs_a_held_out_day(capsys):
     assert metrics_main(["--session", "2026-12-05-data1"]) == 2
     assert "held-out day" in capsys.readouterr().err
+
+
+def test_a_zero_width_interval_is_marked_as_such():
+    from onboarding.metrics import ZERO_WIDTH, fmt_interval
+
+    assert fmt_interval([36, 36]) == f"36 to 36, {ZERO_WIDTH}" and fmt_interval(["never", "never"]).endswith(ZERO_WIDTH)
+    assert fmt_interval([36, 55]) == "36 to 55" and ZERO_WIDTH not in fmt_interval([36, "never"])
+    assert fmt_interval([36, 36], short=True) == "36 to 36*" and fmt_interval([18, 36], short=True) == "18 to 36"

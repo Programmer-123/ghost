@@ -62,15 +62,15 @@ def replay(setup: Setup, sensors: tuple[str, ...] = ("both",), boot: Boot = Boot
 def render_summary(by_policy: dict[str, dict[str, Any]], sensor: str) -> list[str]:
     """The four policies side by side for one sensor set."""
     lines = [f"  FOUR POLICIES, sensors: {sensor}. M1 and M2 in clean hits, M3 at the full session in metres; "
-             "90% intervals in brackets.",
+             "90% intervals in brackets, * when zero width (not certainty).",
              f"   {'policy':<17s} {'M1 hits to gate':<22s} {'M2 hits to direction':<24s} {'M3 wall height':<22s} "
              f"{'M3 wall sideways':<22s}"]
     for policy, s in by_policy.items():
         m1, m2, m3 = s["m1"], s["m2"], s["m3_final"]
         h, x = m3["mae_m"]["wall_y_m"], m3["mae_m"]["wall_x_m"]
         lines.append(
-            f"   {policy:<17s} {fmt_count(m1['value']) + ' (' + fmt_interval(m1['interval']) + ')':<22s} "
-            f"{fmt_count(m2['value']) + ' (' + fmt_interval(m2['interval']) + ')':<24s} "
+            f"   {policy:<17s} {fmt_count(m1['value']) + ' (' + fmt_interval(m1['interval'], True) + ')':<22s} "
+            f"{fmt_count(m2['value']) + ' (' + fmt_interval(m2['interval'], True) + ')':<24s} "
             f"{h['value']:.3f} ({h['interval'][0]:.3f}-{h['interval'][1]:.3f}){'':<3s}"
             f"{x['value']:.3f} ({x['interval'][0]:.3f}-{x['interval'][1]:.3f})")
         lines.append(f"   {'':<17s} order: {' '.join(s['order'])}")
