@@ -107,8 +107,8 @@ Commands, from `services/`:
 Seed set 0 is the pre-registered run; seed set 1 re-runs every check on new simulated sessions. The bars' worlds, run
 counts and seeds were set before the first full run. REPORT rows were added after it (C1m, C2i, C2s, C3e, C3h, C3k,
 C3y, C4e, C4x, C5i, the F rows and the S rows); no bar, no bar's world and no seed changed after a result was seen.
-Both runs print MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 42 REPORT in 147 s. Set 1: 7 PASS, 3 FAIL,
-43 REPORT in 144 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world
+Both runs print MOCK numbers only and both exit 1. Set 0: 8 PASS, 2 FAIL, 42 REPORT in 128 s. Set 1: 7 PASS, 3 FAIL,
+43 REPORT in 122 s. Rows S1 to S1c print the report's settings quoted in sections 2 and 4. The default MOCK world
 (rows S0 to S0c, ASSUMED) plants a +100% within bias through a mishit that pushes measured forearm roll by 0.5
 spreads, feature noise of 0.3 spreads, a spill-over of 0.5 spreads, 19 hits per block, and on wall height a block
 noise sd of 0.04 m, a drift of 0.04 m and a causal slope of -0.0224 m per degree of roll. The causal world has no
