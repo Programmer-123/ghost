@@ -119,7 +119,7 @@ def swing_signals(P: np.ndarray, fps: float, contact: int, hand: str, mass_kg: f
         pw = dynamics.joint_powers(seg, {j: angle[j] for j in CHAIN}, {j: speed[j] for j in CHAIN},
                                    {j: accel[j] for j in CHAIN})
     return Signals(angle=angle, speed=speed, accel=accel, power=pw, fps=float(fps), hand=hand,
-                   bones=bone_lengths(P[win], hand), peak_time=peak_time)
+                   bones=bone_lengths(P, hand), peak_time=peak_time, win=(win.start, win.stop))
 
 
 __all__ = ["FRONT", "fill_gaps", "hand_sign", "joint_angles", "smooth", "swing_signals", "window", "window_frames"]

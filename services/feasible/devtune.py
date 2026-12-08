@@ -31,7 +31,7 @@ def sweep(sizes: v.Sizes = DEV_SIZES, filters=FILTERS_MS, margins=MARGINS, say=p
             runs = [v.run_player(DEV_BASE + 10 * i, sizes, tune=tune) for i in range(sizes.players)]
             gaps, cells = [], []
             for key in ("clean", "noisy"):
-                for c in v.bar_checks(v.gather(runs, key), key, "", smoke=True):
+                for c in v.bar_checks(v.gather([v.registered_view(r) for r in runs], key), key, "", smoke=True):
                     tag = c.id[-2:]
                     s = c.numbers.get("share", float("nan"))
                     gaps.append(s - BARS[tag] if s == s else -1.0)

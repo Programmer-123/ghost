@@ -13,7 +13,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from feasible.core import (CHAIN, JOINTS, MARGIN, MIN_SWINGS, POP_ROM, QUANTILE, FeasibleError, Limit, Signals)
+from feasible.core import (CHAIN, JOINTS, MARGIN, MIN_SWINGS, POP_ROM, POP_ROM_REGISTERED, QUANTILE, FeasibleError,
+                           Limit, Signals)
 
 PLAYER = "player"
 POPULATION = "population (ASSUMED)"
@@ -71,9 +72,11 @@ def learn(signals: list[Signals], quantile: float = QUANTILE, margin: float = MA
     return Envelope(limits=limits, n_swings=len(signals), source=PLAYER)
 
 
-def population() -> Envelope:
-    """The ASSUMED population ranges of motion only (core.POP_ROM): no speed, acceleration or power limit."""
-    return Envelope(limits={(j, "rom"): Limit(j, "rom", lo, hi, POPULATION, 0) for j, (lo, hi) in POP_ROM.items()},
+def population(registered: bool = False) -> Envelope:
+    """The ASSUMED population ranges of motion only (core.POP_ROM, without the wrist; registered=True gives the
+    table as first registered, with it): no speed, acceleration or power limit."""
+    table = POP_ROM_REGISTERED if registered else POP_ROM
+    return Envelope(limits={(j, "rom"): Limit(j, "rom", lo, hi, POPULATION, 0) for j, (lo, hi) in table.items()},
                     n_swings=0, source=POPULATION)
 
 

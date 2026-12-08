@@ -38,10 +38,10 @@ from feasible import io, sim
 from feasible.check import joint_excess, verdict
 from feasible.core import (ANTHRO, ANTHRO_SOURCE, BODY_MASS_KG, BONE_TOL, CHAIN, DEV_BASE, DEV_FILTERS_MS,
                            DEV_MARGINS, FEASIBLE, FILTER_MS, FILTER_ORDER, INFEASIBLE, JOINTS, MARGIN, MIN_SWINGS,
-                           MOCK, NOISE_DEPTH_FACTOR, NOISE_M, NOISE_SOURCE, POP_ROM, POP_ROM_SOURCE, PREDICTED,
-                           QUANTILE, RACKET, REPORT_ONLY_LINE, STRETCH_SHARE, WINDOW_MS, FeasibleError, Signals,
-                           Verdict)
-from feasible.signals import swing_signals
+                           MOCK, NOISE_DEPTH_FACTOR, NOISE_M, NOISE_SOURCE, POP_ROM, POP_ROM_LEFT_OUT,
+                           POP_ROM_REGISTERED, POP_ROM_SOURCE, PREDICTED, QUANTILE, RACKET, REPORT_ONLY_LINE,
+                           STRETCH_SHARE, UNUSABLE, WINDOW_MS, FeasibleError, Signals, Verdict)
+from feasible.signals import swing_signals, window_frames
 from model.fix import SIZE_STEPS
 from physics.ghost import EDITS, FIXES, apply_fix
 from physics import skeleton as sk
@@ -86,11 +86,14 @@ class Check:
     label: str = MOCK
     marginal: bool = False
     numbers: dict[str, Any] = field(default_factory=dict)
+    after_fix: bool = False  # PASS only because of the review's bone fix: FAIL under the registered rule
 
     def text(self) -> str:
         bar = f"   bar: {self.bar}" if self.bar else ""
         mark = "   MARGINAL: within 10% of the bar" if self.marginal and self.status == PASS else ""
-        return f"{self.id:<5} {self.status:<7} [{self.label}] {self.what}: {self.value}{bar}{mark}"
+        fix = ("   PASSES ONLY AFTER THE REVIEW'S BONE FIX (FAIL under the registered rule): not a clean pass"
+               if self.after_fix and self.status == PASS else "")
+        return f"{self.id:<5} {self.status:<7} [{self.label}] {self.what}: {self.value}{bar}{mark}{fix}"
 
 
 def wrap(line: str, width: int = 118, indent: int = 14) -> list[str]:
@@ -199,26 +202,30 @@ def run_player(seed: int, sizes: Sizes, world: str = "planted", mirror: bool = F
     learn_N = [sim.add_noise(P, rng_noise) for P in learn_P] if noise else []
     env_c = learn(learn_P)
     env_n = learn(learn_N) if noise else None
-    out: dict[str, Any] = {"held": [], "f1": [], "f1_rejected": {}, "fixes": [], "mirror": [], "ms": []}
+    out: dict[str, Any] = {"held": [], "f1": [], "f1_rejected": {}, "fixes": [], "mirror": [], "mirror_reg": [],
+                           "ms": []}
     if noise:  # how much the ASSUMED noise inflates each learned limit (R5): noisy limit / clean limit
         out["inflation"] = {f"{j} {q}": (env_n.limits[(j, q)].high / env_c.limits[(j, q)].high if q != "rom" else
                                          (env_n.limits[(j, q)].high - env_n.limits[(j, q)].low)
                                          / (env_c.limits[(j, q)].high - env_c.limits[(j, q)].low))
                             for (j, q) in env_c.limits if (j, q) in env_n.limits}
 
-    def timed(P: np.ndarray, env: envm.Envelope, base: Signals | None = None, hand: str = "R") -> Verdict:
+    def timed(P: np.ndarray, env: envm.Envelope, base: Signals | None = None,
+              hand: str = "R") -> tuple[Verdict, Verdict]:
+        """(verdict under the review's bone rule, verdict under the registered bone rule); only the first is timed."""
         t0 = time.perf_counter()
-        v = verdict(sg(P, hand), env, base, tune.stretch)
+        sig = sg(P, hand)
+        v = verdict(sig, env, base, tune.stretch)
         out["ms"].append(1000.0 * (time.perf_counter() - t0))
-        return v
+        return v, (verdict(sig, env, base, tune.stretch, bone_rule="registered") if base is not None else v)
 
     held_P = []
     for _ in range(sizes.held):
         P = sim.swing_array(sim.draw_swing(player, rng), player.body)[0]
         held_P.append(P)
-        rec = {"clean": timed(P, env_c)}
+        rec = dict(zip(("clean", "clean_reg"), timed(P, env_c)))
         if noise:
-            rec["noisy"] = timed(sim.add_noise(P, rng_noise), env_n)
+            rec.update(zip(("noisy", "noisy_reg"), timed(sim.add_noise(P, rng_noise), env_n)))
         out["held"].append(rec)
     f1_P = []
     tries = 0
@@ -233,9 +240,9 @@ def run_player(seed: int, sizes: Sizes, world: str = "planted", mirror: bool = F
             out["f1_rejected"][why] = out["f1_rejected"].get(why, 0) + 1
             continue
         f1_P.append((P, joint))
-        rec = {"joint": joint, "mode": mode, "target": target, "clean": timed(P, env_c)}
+        rec = {"joint": joint, "mode": mode, "target": target, **dict(zip(("clean", "clean_reg"), timed(P, env_c)))}
         if noise:
-            rec["noisy"] = timed(sim.add_noise(P, rng_noise), env_n)
+            rec.update(zip(("noisy", "noisy_reg"), timed(sim.add_noise(P, rng_noise), env_n)))
         out["f1"].append(rec)
     out["f1_tries"] = tries
     fix_rows = []
@@ -257,27 +264,43 @@ def run_player(seed: int, sizes: Sizes, world: str = "planted", mirror: bool = F
         rec["made"] = True
         base = sg(P)
         rec["inside"] = max(joint_excess(sg(G), planted).values()) <= 0
-        rec["clean"] = timed(G, env_c, base)
+        rec.update(zip(("clean", "clean_reg"), timed(G, env_c, base)))
         if noise:
-            rec["noisy"] = timed(GN, env_n, sg(PN))
+            rec.update(zip(("noisy", "noisy_reg"), timed(GN, env_n, sg(PN))))
         out["fixes"].append(rec)
         fix_rows.append((P, G, fix, size))
     if mirror:
         env_m = learn([sim.mirror_array(P) for P in learn_P], "L")
+        def pair(rec: dict[str, Any], vs: tuple[Verdict, Verdict] | None, why: str) -> None:
+            out["mirror"].append((rec["clean"], vs[0] if vs else None, why))
+            out["mirror_reg"].append((rec["clean_reg"], vs[1] if vs else None, why))
         for P, rec in zip(held_P, out["held"]):
-            out["mirror"].append((rec["clean"], timed(sim.mirror_array(P), env_m, hand="L"), "held-out"))
+            pair(rec, timed(sim.mirror_array(P), env_m, hand="L"), "held-out")
         for (P, _), rec in zip(f1_P, out["f1"]):
-            out["mirror"].append((rec["clean"], timed(sim.mirror_array(P), env_m, hand="L"), "F1 ghost"))
+            pair(rec, timed(sim.mirror_array(P), env_m, hand="L"), "F1 ghost")
         made = [r for r in out["fixes"] if r["made"]]
         for (P, _, fix, size), rec in zip(fix_rows, made):
             M = sim.mirror_array(P)
             try:
                 GM = to_array(apply_fix(sim.to_swing(M, contact, "mock", hand="L"), fix, size))
             except ValueError as exc:
-                out["mirror"].append((rec["clean"], None, f"apply_fix {fix}: {exc}"))
+                pair(rec, None, f"apply_fix {fix}: {exc}")
                 continue
-            out["mirror"].append((rec["clean"], timed(GM, env_m, sg(M, "L"), "L"), f"apply_fix {fix}"))
+            pair(rec, timed(GM, env_m, sg(M, "L"), "L"), f"apply_fix {fix}")
     return out
+
+
+def registered_view(run: dict[str, Any]) -> dict[str, Any]:
+    """The same MOCK player's records with every verdict taken under the registered bone rule (before the review's
+    fix). Records with no base swing have the same verdict under both rules."""
+    def sw(r: dict[str, Any]) -> dict[str, Any]:
+        r2 = dict(r)
+        for key in ("clean", "noisy"):
+            if key in r:
+                r2[key] = r.get(key + "_reg", r[key])
+        return r2
+    return {**run, "held": [sw(r) for r in run["held"]], "f1": [sw(r) for r in run["f1"]],
+            "fixes": [sw(r) for r in run["fixes"]], "mirror": run.get("mirror_reg", run["mirror"])}
 
 
 # ---- the checks ------------------------------------------------------------------------------------------------
@@ -376,26 +399,43 @@ def f4_check(seeds: list[int], smoke: bool) -> tuple[Check, list[str]]:
                  marginal=ok and near_max(med, F4_ERROR), numbers=nums), lines
 
 
+def f4_wrist_row(f4: Check) -> Check:
+    """REPORT, added after the review: F4's pooled median hides the joints; each joint's own median against 10%."""
+    per = (f4.numbers.get("per_joint") or {}) if isinstance(f4.numbers, dict) else {}
+    meds = {j: float(np.median(v)) for j, v in per.items() if len(v)}
+    parts = [f"{j} {100 * m:.1f}% ({'meets' if m <= F4_ERROR else 'misses'} the bar alone)" for j, m in meds.items()]
+    return Check("R8", "F4 joint by joint: each joint's own median error against F4's 10% bar (this row was added "
+                 "after the review)", "; ".join(parts) or "none", "", REPORT,
+                 numbers={"median_per_joint": meds, "added_after_review": True})
+
+
 def assumed_lines(sizes: Sizes) -> list[str]:
     a = ANTHRO
     return [
         f"ASSUMED segment table ({ANTHRO_SOURCE}): " + "; ".join(
             f"{k} mass {v['mass']:.4f} of body mass" + (f", centre {v['com']:.4f}" if v['com'] else "")
-            + f", radius of gyration {v['r']:.3f} of length" for k, v in a.items()),
+            + f", radius of gyration {v['r']:.3f} of length"
+            + (" (ASSUMED, not checked against de Leva's table)" if k == "trunk" else "") for k, v in a.items()),
         f"ASSUMED body mass {BODY_MASS_KG:g} kg (unless a session's session.yaml gives body_mass_kg); ASSUMED racket "
         f"{RACKET['mass_kg']:g} kg, {RACKET['length_m']:g} m, centre {RACKET['com_m']:g} m from the wrist, "
         "a uniform rod",
         f"ASSUMED population ranges of motion ({POP_ROM_SOURCE}), inside angles in deg: "
-        + ", ".join(f"{j} {lo:g} to {hi:g}" for j, (lo, hi) in POP_ROM.items()) + "; shoulder turn has none",
+        + ", ".join(f"{j} {lo:g} to {hi:g}" for j, (lo, hi) in POP_ROM.items()) + "; shoulder turn has none; "
+        f"{POP_ROM_LEFT_OUT[0]} left out ({POP_ROM_LEFT_OUT[1]}; registered table: wrist "
+        f"{POP_ROM_REGISTERED['wrist'][0]:g} to {POP_ROM_REGISTERED['wrist'][1]:g})",
         f"ASSUMED joint noise for F3: {NOISE_M * 1000:g} mm a coordinate a frame, x{NOISE_DEPTH_FACTOR:g} along the "
         f"depth axis z ({NOISE_SOURCE})",
         f"settings fixed before results: filter and margin chosen by devtune.py on development seeds (from "
         f"{DEV_BASE}) from filters {', '.join(f'{x:g}' for x in DEV_FILTERS_MS)} ms and margins "
         f"{', '.join(f'{100 * x:g}' for x in DEV_MARGINS)}%; quantile, stretch share and minimum swings fixed before "
-        f"the sweep. Filter Savitzky-Golay {FILTER_MS:g} ms, order "
-        f"{FILTER_ORDER}; window {WINDOW_MS[0]:g} ms before to {WINDOW_MS[1]:g} ms after contact; limit = "
-        f"{QUANTILE:g} quantile of the player's swings plus {100 * MARGIN:g}%; STRETCH up to {100 * STRETCH_SHARE:g}% "
-        f"past a limit; player envelope from at least {MIN_SWINGS} swings; bones within {100 * BONE_TOL:g}%",
+        f"the sweep. Filter Savitzky-Golay {FILTER_MS:g} ms asked, which is {window_frames(240.0)} frames "
+        f"({1000 * window_frames(240.0) / 240:.1f} ms) at 240 fps and {window_frames(120.0)} frames "
+        f"({1000 * window_frames(120.0) / 120:.1f} ms) at 120 fps, order {FILTER_ORDER}; window {WINDOW_MS[0]:g} "
+        f"ms before to {WINDOW_MS[1]:g} ms after contact; limit = {QUANTILE:g} quantile of the player's swings plus "
+        f"{100 * MARGIN:g}%; STRETCH up to {100 * STRETCH_SHARE:g}% past a limit; player envelope from at least "
+        f"{MIN_SWINGS} swings; bones: no frame longer than the base swing's own longest plus {100 * BONE_TOL:g}% "
+        f"of the bone (the review's one-sided rule; registered rule: within {100 * BONE_TOL:g}% frame by frame, "
+        "printed beside any row it changes)",
         f"ASSUMED planted sizes (MOCK): {sizes.players} players x {sizes.learn} learning swings, {sizes.held} held-out "
         f"swings, up to {sizes.f1} planted ghosts ({sizes.f1_tries} tries), {sizes.fixes} apply_fix ghosts each; "
         f"planted excess {100 * F1_EXCESS[0]:g} to {100 * F1_EXCESS[1]:g}% on one joint by a larger amount or a "
@@ -407,15 +447,12 @@ def assumed_lines(sizes: Sizes) -> list[str]:
     ]
 
 
-def synthetic_checks(k: int, sizes: Sizes, smoke: bool, say=print) -> tuple[list[Check], dict[str, Any]]:
-    base = SEED_STEP * (k + 1)
-    runs = [run_player(base + 10 * i, sizes, mirror=i < sizes.mirror) for i in range(sizes.players)]
+def build_checks(runs: list[dict[str, Any]], mm: list[dict[str, Any]], f4: Check, smoke: bool) -> list[Check]:
+    """Every synthetic row from the players' records (one bone rule's view of them), in print order."""
     checks: list[Check] = []
 
     def add(c: Check) -> None:
         checks.append(c)
-        for ln in wrap(c.text()):
-            say(ln)
 
     clean, noisy = gather(runs, "clean"), gather(runs, "noisy")
     for c in bar_checks(clean, "clean", "F", smoke):
@@ -425,10 +462,7 @@ def synthetic_checks(k: int, sizes: Sizes, smoke: bool, say=print) -> tuple[list
         moved = c.numbers.get("share", float("nan")) - c0.numbers.get("share", float("nan"))
         add(Check(c.id, c.what, f"{c.value}; moved {100 * moved:+.1f} points from {c0.id}", c.bar, c.status,
                   c.label, c.marginal, {**c.numbers, "moved_points": 100 * moved}))
-    f4, f4_lines = f4_check([base + 50_000 + i for i in range(sizes.f4)], smoke)
     add(f4)
-    for ln in f4_lines:
-        say(ln)
     pairs = [p for run in runs for p in run["mirror"]]
     same = sum(b is not None and a.verdict == b.verdict and a.binding_joint == b.binding_joint for a, b, _ in pairs)
     diffs = [f"{why}: {a.verdict} {a.binding_joint} vs {b.verdict if b else 'not made'} {b.binding_joint if b else ''}"
@@ -484,20 +518,67 @@ def synthetic_checks(k: int, sizes: Sizes, smoke: bool, say=print) -> tuple[list
     add(Check("R5", "how much the ASSUMED joint noise inflates each learned limit (noisy over noise-free; for a range, "
               "its width), median over players; a planted 25% excess hides inside an inflation above 1.25 / 1.15",
               ", ".join(f"{k} x{r:.2f}" for k, r in med.items()) or "none", "", REPORT, numbers={"median": med}))
-    mm = [run_player(base + 70_000 + 10 * i, sizes, world="mismatch", noise=False) for i in range(sizes.mismatch)]
     gm = gather(mm, "clean")
     for c in bar_checks(gm, "clean", "R4.", smoke=True):
         add(Check(c.id, "mismatch world: " + c.what, c.value, c.bar, REPORT, c.label, numbers=c.numbers))
+    return checks
+
+
+def short(c: Check) -> str:
+    n = c.numbers
+    if "k" in n and "n" in n:
+        return f"{n['k']} of {n['n']} = {pct(share(n['k'], n['n']))} ({c.status})"
+    return f"{c.value} ({c.status})"
+
+
+def merge_registered(new: list[Check], reg: list[Check]) -> list[Check]:
+    """Each row as computed with the review's bone rule; where the registered rule gives another value, that value is
+    printed beside it, and a row that passes only because of the fix is marked so (never a clean pass)."""
+    out = []
+    for c, c0 in zip(new, reg):
+        if c.id != c0.id:
+            raise RuntimeError(f"rows out of step: {c.id} vs {c0.id}")
+        if c.value == c0.value and c.status == c0.status:
+            out.append(c)
+            continue
+        flipped = c0.status == FAIL and c.status == PASS
+        out.append(Check(c.id, c.what, f"{c.value}; registered bone rule, before the review's fix: {short(c0)}", c.bar,
+                         c.status, c.label, c.marginal, {**c.numbers, "registered_bone_rule": c0.numbers,
+                                                          "registered_status": c0.status}, after_fix=flipped))
+    return out
+
+
+def synthetic_checks(k: int, sizes: Sizes, smoke: bool, say=print) -> tuple[list[Check], dict[str, Any]]:
+    base = SEED_STEP * (k + 1)
+    runs = []
+    for i in range(sizes.players):
+        runs.append(run_player(base + 10 * i, sizes, mirror=i < sizes.mirror))
+    f4, f4_lines = f4_check([base + 50_000 + i for i in range(sizes.f4)], smoke)
+    mm = [run_player(base + 70_000 + 10 * i, sizes, world="mismatch", noise=False) for i in range(sizes.mismatch)]
+    new = build_checks(runs, mm, f4, smoke)
+    reg = build_checks([registered_view(r) for r in runs], [registered_view(r) for r in mm], f4, smoke)
+    checks = merge_registered(new, reg)
+    checks.insert([c.id for c in checks].index("F4") + 1, f4_wrist_row(f4))
+    for c in checks:
+        for ln in wrap(c.text()):
+            say(ln)
+        if c.id == "F4":
+            for ln in f4_lines:
+                say(ln)
     return checks, {"seed_base": base, "players": sizes.players}
+
+
 
 
 def summary(checks: list[Check]) -> str:
     kinds = (PASS, FAIL, REPORT, NOT_RUN, SMOKE)
-    count = {k: sum(c.status == k for c in checks) for k in kinds}
+    count = {k: sum(c.status == k and not (k == PASS and c.after_fix) for c in checks) for k in kinds}
     words = ", ".join(f"{n} {k}" for k, n in count.items() if n or k in (PASS, FAIL))
     failed = [c.id for c in checks if c.status == FAIL]
+    fixed = [c.id for c in checks if c.status == PASS and c.after_fix]
     marginal = [c.id for c in checks if c.marginal and c.status == PASS]
     return words + (f"; FAILED: {', '.join(failed)}" if failed else "") + (
+        f"; PASS ONLY AFTER THE REVIEW'S BONE FIX (not counted as PASS): {', '.join(fixed)}" if fixed else "") + (
         f"; MARGINAL: {', '.join(marginal)}" if marginal else "")
 
 
@@ -526,7 +607,7 @@ def synthetic_main(args: argparse.Namespace) -> int:
             print(ln)
     print("id    status  [label] what: value   bar")
     checks, extra = synthetic_checks(args.seed_set, sizes, args.smoke, say=lambda s: print(s, flush=True))
-    code = 0 if args.smoke else (1 if any(c.status == FAIL for c in checks) else 0)
+    code = 0 if args.smoke else (1 if any(c.status == FAIL or c.after_fix for c in checks) else 0)
     seconds = time.perf_counter() - t0
     print(f"{summary(checks)} in {seconds:.0f} s; exit {code}")
     if json_path is not None:

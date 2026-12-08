@@ -13,6 +13,7 @@ REPORT_ONLY_LINE = ("Report only: nothing in the coach, the trials, the measurin
                     "reads this, and it never changes a ghost or a fix.")
 MOCK, PREDICTED, MEASURED, ASSUMED = "MOCK", "PREDICTED", "MEASURED", "ASSUMED"
 FEASIBLE, STRETCH, INFEASIBLE = "FEASIBLE", "STRETCH", "INFEASIBLE"
+UNUSABLE = "UNUSABLE"  # every check that could decide was dropped (real data only): no verdict
 
 # ---- settings fixed before any results (devtune.py, development seeds only) --------------------------------
 FILTER_MS = 25.0  # Savitzky-Golay window, ms (an odd number of frames covering at least this long)
@@ -64,7 +65,7 @@ RACKET = {"mass_kg": 0.150, "length_m": 0.686, "com_m": 0.36}  # ASSUMED: a squa
 # values (Greene WB, Heckman JD, eds. The Clinical Measurement of Joint Motion. AAOS 1994) and rounded:
 # knee flexion 140, hip flexion 120, thoracolumbar flexion 90, elbow flexion 145, wrist flexion 80 and
 # extension 70 (so the hand can sit 100 deg from the forearm line at most). Shoulder turn has no population range.
-POP_ROM = {
+POP_ROM_REGISTERED = {
     "knee": (40.0, 180.0),
     "hip": (60.0, 180.0),
     "trunk": (0.0, 90.0),
@@ -72,6 +73,11 @@ POP_ROM = {
     "elbow": (35.0, 180.0),
     "wrist": (100.0, 180.0),
 }
+# The wrist was taken out after the review saw the real output: the repo's wrist angle (physics.metrics wrist_angle,
+# elbow-wrist-index from MediaPipe) is not the anatomical wrist angle, so a population range says nothing about it.
+POP_ROM = {j: r for j, r in POP_ROM_REGISTERED.items() if j != "wrist"}
+POP_ROM_LEFT_OUT = ("wrist", "the MediaPipe elbow-wrist-index angle is not anatomical; taken out after the review saw "
+                    "the real output")
 POP_ROM_SOURCE = "AAOS normal ranges (Greene and Heckman 1994), turned into inside angles and rounded"
 
 # ASSUMED joint noise for F3: mechanics/chain.py ChainSettings, noise_m 0.005 m a coordinate a frame, three times
@@ -99,8 +105,9 @@ class Signals:
     power: dict[str, object]  # chain joint -> np.ndarray (W), or None
     fps: float
     hand: str
-    bones: object  # (frames, bones) bone lengths of the window (physics.skeleton.bone_lengths)
+    bones: object  # (frames, bones) bone lengths of the whole even run (physics.skeleton.bone_lengths)
     peak_time: dict[str, float] = field(default_factory=dict)  # joint -> time of its peak speed (s from contact)
+    win: tuple[int, int] | None = None  # (first, stop) frames of the analysis window inside `bones`
 
     def measurable(self) -> list[str]:
         return [j for j in JOINTS if self.angle.get(j) is not None]
@@ -142,12 +149,17 @@ class Verdict:
     bone_change: float | None  # the largest bone change, share of the base median
     order_kept: bool | None  # REPORT only: the proximal-to-distal order of peak speeds
     population_only: bool  # True when only the ASSUMED population ranges of motion were checked
+    n_checks: int = 0  # limit checks that decided the verdict (bones not counted)
+    dropped: tuple[Excess, ...] = ()  # checks left out because the base swing itself breaks them (real data)
+    report_checks: tuple[Excess, ...] = ()  # checks printed beside the verdict as REPORT, not deciding it
+    bone_rule: str = "fixed"  # "fixed" (the review's one-sided rule) or "registered" (frame by frame, window)
 
 
 __all__ = ["ANTHRO", "ANTHRO_SOURCE", "ASSUMED", "BODY_MASS_KG", "BONE_TOL", "CHAIN", "DEV_BASE", "DEV_FILTERS_MS",
            "DEV_MARGINS", "Excess", "FEASIBLE",
            "FILTER_MS", "FILTER_ORDER", "FeasibleError", "GAP_FRAMES", "INFEASIBLE", "JOINTS", "JOINT_WORDS",
            "Limit", "MARGIN", "MEASURED", "MIN_SWINGS", "MOCK", "NOISE_DEPTH_FACTOR", "NOISE_M", "NOISE_SOURCE",
-           "POP_ROM", "POP_ROM_SOURCE", "PREDICTED", "QUANTILE", "QUANTITIES", "RACKET", "REPORT_ONLY",
+           "POP_ROM", "POP_ROM_LEFT_OUT", "POP_ROM_REGISTERED", "POP_ROM_SOURCE", "PREDICTED", "QUANTILE",
+           "QUANTITIES", "RACKET", "REPORT_ONLY",
            "REPORT_ONLY_LINE", "STRETCH", "STRETCH_SHARE", "Signals", "SwingInputError", "TRUNK_LENGTH_SHARE",
-           "UNITS", "Verdict", "WINDOW_MS"]
+           "UNITS", "UNUSABLE", "Verdict", "WINDOW_MS"]
