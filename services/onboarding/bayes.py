@@ -303,15 +303,23 @@ def decision_entropy(posts: list[Posterior], decide: Decide, n_labels: int, rng:
 def decision_information(posts: list[Posterior], designs: np.ndarray, decide: Decide, n_labels: int,
                          rng: np.random.Generator, outer: int, inner: int, now_draws: int = MC.now,
                          chunk: int = MC.chunk, h_now: float | None = None) -> float:
+    """Expected information gain in bits; see decision_information_se for the arguments."""
+    return decision_information_se(posts, designs, decide, n_labels, rng, outer, inner, now_draws, chunk, h_now)[0]
+
+
+def decision_information_se(posts: list[Posterior], designs: np.ndarray, decide: Decide, n_labels: int,
+                            rng: np.random.Generator, outer: int, inner: int, now_draws: int = MC.now,
+                            chunk: int = MC.chunk, h_now: float | None = None) -> tuple[float, float]:
     """Expected information gain (bits) about decide's labels from one block with these design draws, summed over
     the label columns (faults): the entropy now minus the mean entropy after the block's simulated balls. posts
     are independent outcomes sharing the rows (their V is the same). h_now: the entropy now, when the caller has
-    it already (it is the same for every candidate block)."""
+    it already (it is the same for every candidate block). Returns (gain, standard error of the mean entropy after
+    the block over its outer draws; the entropy now, from its own larger sample, is left out of the error)."""
     d = posts[0].m.shape[0]
     if h_now is None:
         h_now = float(decision_entropy(posts, decide, n_labels, rng, max(now_draws, inner)).sum())
     V = posts[0].V
-    total, count = 0.0, 0
+    afters: list[np.ndarray] = []
     for D in designs:
         V_new = updated_V(V, D)
         P_old = np.linalg.inv(V)
@@ -329,9 +337,10 @@ def decision_information(posts: list[Posterior], designs: np.ndarray, decide: De
             draws = [m[start:stop, None, :] + rng.standard_normal((stop - start, inner, d)) @ L.T
                      for m, L in zip(means, roots)]
             h = entropy_bits(decide(*draws), n_labels).sum(axis=-1)  # (outer chunk,)
-            total += float(h.sum())
-            count += stop - start
-    return h_now - total / count
+            afters.append(h)
+    after = np.concatenate(afters)
+    se = float(after.std(ddof=1) / math.sqrt(len(after))) if len(after) > 1 else math.nan
+    return h_now - float(after.mean()), se
 
 
 def binary_entropy_bits(p: np.ndarray) -> np.ndarray:
@@ -357,6 +366,7 @@ def two_option_gain(m: np.ndarray, S: np.ndarray, c: np.ndarray, D: np.ndarray, 
 
 __all__ = [
     "BayesError", "BlockModel", "DecisionModel", "MC", "Posterior", "Scale", "block_model", "block_rows",
-    "binary_entropy_bits", "d_optimal_gain", "decision_entropy", "decision_information", "decision_model", "entropy_bits",
+    "binary_entropy_bits", "d_optimal_gain", "decision_entropy", "decision_information",
+    "decision_information_se", "decision_model", "entropy_bits",
     "execution_ratio", "fit", "intent_vector", "two_option_gain", "updated_V", "warmup_scale",
 ]

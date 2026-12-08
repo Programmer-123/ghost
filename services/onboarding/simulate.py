@@ -19,10 +19,9 @@ for almost every fault and coach/trial_design.py FAULT_FIXES could never be the 
 contact or an open face (docs/frontier/ONBOARDING.md shows the numbers).
 
 Worlds: "standard" (as model/synthetic.py: forearm roll moves the wall height, so the watch carries part of
-the signal), "null" (each ball given to another drive of the same day, as synthetic's null=True) and
-"watch-noise" (forearm roll moves nothing, so every watch number is pure noise). The flight is physics/ball.py's
-gravity and drag (coach/rules_fix.fly_to_front_wall), stepped for many balls at once; a test checks the two
-land within a millimetre of each other.
+the signal) and "null" (each ball given to another drive of the same day, as synthetic's null=True: O5).
+The flight is physics/ball.py's gravity and drag (coach/rules_fix.fly_to_front_wall), stepped for many balls
+at once; a test checks the two land within a millimetre of each other.
 """
 
 from __future__ import annotations
@@ -53,7 +52,7 @@ POPULATION: dict[str, float] = {
     "noise_log_sd": 0.25,
     "aim_sd_m": 0.05,
 }
-WORLDS = ("standard", "null", "watch-noise")
+WORLDS = ("standard", "null")
 PER_BLOCK = 19  # as model/synthetic.py and the data day
 UNCLEAN = 6  # a few unclean hits spread over the blocks, as model/synthetic.py
 TRAINING_DAY, HELD_OUT_DAY = 1, 2
@@ -132,8 +131,8 @@ class Player:
         return f"mock-sim-{self.world}-p{self.index:03d}"
 
     def launch(self, f: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """The noiseless launch (speed m/s, angle deg, direction deg) for swings with these features: model/synthetic.py's
-        rule with this player's slopes and intercepts."""
+        """The noiseless launch (speed m/s, angle deg, direction deg) for swings with these features:
+        model/synthetic.py's rule with this player's slopes and intercepts."""
         s = self.slopes
         speed = s["speed_per_hand"] * f["hand_speed_mps"]
         elev = (self.elev0 - s["elev_per_roll"] * (f["forearm_roll_deg"] - 130.0)
@@ -193,8 +192,6 @@ def draw_player(index: int, seed: int = 0, world: str = "standard") -> Player:
     slopes = {k: float(v * math.exp(pop["slope_log_sd"] * rng.standard_normal())) for k, v in base.items()}
     noise = {k: float(v * math.exp(pop["noise_log_sd"] * rng.standard_normal())) for k, v in NOISE.items()}
     aim = (float(pop["aim_sd_m"] * rng.standard_normal()), float(pop["aim_sd_m"] * rng.standard_normal()))
-    if world == "watch-noise":
-        slopes["elev_per_roll"] = 0.0
     player = Player(index=int(index), seed=int(seed), world=world, means=means, spreads=spreads, shifts=shifts,
                     slopes=slopes, noise=noise, aim=aim)
     _solve_aim(player)

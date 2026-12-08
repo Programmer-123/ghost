@@ -1,4 +1,4 @@
-"""suggest_next_block: a coach tool, declared here and wired in nowhere, that names the block to play next. Owner: aryan.
+"""suggest_next_block: a coach tool, declared here and wired in nowhere, naming the block to play next. Owner: aryan.
 
 The declaration follows the repo's tool style (proshape/tools.py TOOL_SPECS: name, description, input_schema).
 It is NOT imported by the coach, the trial runner or anything else outside services/onboarding/ (a test checks

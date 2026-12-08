@@ -1,4 +1,4 @@
-"""Offline replay: deal a recorded session's blocks in each policy's order and score M1 to M3 after every block. Owner: aryan.
+"""Offline replay: deal a session's blocks in each policy's order, score M1 to M3 after every block. Owner: aryan.
 
 The training day's blocks are cards. Each of the four policies (onboarding/policies.py: fixed, random, D-optimal,
 decision-focused) deals them in its own order, the warm-up first and every other card once and whole, seeing
@@ -11,7 +11,7 @@ dealt second still holds hits played wherever they fell in the real session, wit
 fatigue and learning attached. A replay compares orders on the same hits; only a session played in the
 policy's order can show what the order itself would change.
 
-    python -m onboarding.replay --session NAME --test-session NAME [--features camera|watch|both|all] [--json [PATH]]
+    python -m onboarding.replay --session NAME --test-session NAME [--features camera|watch|both] [--json [PATH]]
     python -m onboarding.replay --synthetic [--seed N | --sim-player K --world standard] [--json [PATH]]
 """
 
@@ -30,8 +30,8 @@ from onboarding.metrics import (
     add_input_args, fmt_count, fmt_interval, measure_orders, render_curve, render_notes, save, sensors_for,
     setup_from_args,
 )
-from onboarding import ladder as sensor_ladder
 from onboarding.plan import CONFOUND, PlanError
+from onboarding.text import fit
 from onboarding.policies import POLICIES, Deal, Planner, cards_from, deal_all
 
 
@@ -63,16 +63,17 @@ def render_summary(by_policy: dict[str, dict[str, Any]], sensor: str) -> list[st
     """The four policies side by side for one sensor set."""
     lines = [f"  FOUR POLICIES, sensors: {sensor}. M1 and M2 in clean hits, M3 at the full session in metres; "
              "90% intervals in brackets.",
-             f"   {'policy':<17s} {'M1 hits to gate':<22s} {'M2 hits to direction':<24s} {'M3 wall height':<24s} "
-             f"{'M3 wall sideways':<24s} order"]
+             f"   {'policy':<17s} {'M1 hits to gate':<22s} {'M2 hits to direction':<24s} {'M3 wall height':<22s} "
+             f"{'M3 wall sideways':<22s}"]
     for policy, s in by_policy.items():
         m1, m2, m3 = s["m1"], s["m2"], s["m3_final"]
         h, x = m3["mae_m"]["wall_y_m"], m3["mae_m"]["wall_x_m"]
         lines.append(
             f"   {policy:<17s} {fmt_count(m1['value']) + ' (' + fmt_interval(m1['interval']) + ')':<22s} "
             f"{fmt_count(m2['value']) + ' (' + fmt_interval(m2['interval']) + ')':<24s} "
-            f"{h['value']:.3f} ({h['interval'][0]:.3f}-{h['interval'][1]:.3f}){'':<5s}"
-            f"{x['value']:.3f} ({x['interval'][0]:.3f}-{x['interval'][1]:.3f}){'':<5s}{' '.join(s['order'])}")
+            f"{h['value']:.3f} ({h['interval'][0]:.3f}-{h['interval'][1]:.3f}){'':<3s}"
+            f"{x['value']:.3f} ({x['interval'][0]:.3f}-{x['interval'][1]:.3f})")
+        lines.append(f"   {'':<17s} order: {' '.join(s['order'])}")
     return lines
 
 
@@ -106,13 +107,10 @@ def render(result: dict[str, Any], label: str) -> str:
             lines.extend(render_curve(s))
     lines.append("")
     lines.extend(render_deals(result["deals"]))
-    for policy, lad in result["ladders"].items():
-        lines.append("")
-        lines.extend(sensor_ladder.render(lad, policy))
     lines.append("")
     lines.append(f"  {CONFOUND}")
     lines.append(f"  replay took {result['notes']['seconds_total']} s (dealing {result['notes']['deal_seconds']} s).")
-    return "\n".join(lines)
+    return "\n".join(fit(lines))
 
 
 def main(argv: list[str] | None = None) -> int:

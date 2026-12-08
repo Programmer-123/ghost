@@ -20,8 +20,8 @@ def test_the_posterior_is_the_conjugate_update():
 
 
 def test_the_closed_form_agrees_with_monte_carlo():  # O2, small
-    row = o2_check(configs=3, seed=1, outer=20000, inner=256, now=100_000)
-    assert row["status"] == "PASS", row["value"]
+    row = o2_check(configs=3, seed=1, outer=20000, inner=256, now=100_000)[0]
+    assert row.status == "PASS", row.value
 
 
 def test_entropy_bits_with_the_miller_madow_correction():

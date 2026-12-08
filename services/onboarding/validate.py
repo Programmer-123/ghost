@@ -1,77 +1,184 @@
-"""Every onboarding check with a known answer (MOCK simulation), and the report on real sessions. Owner: aryan.
+"""Every onboarding pass bar, measured and printed one line a check, and the pre-registered court test. Owner: aryan.
 
-    python -m onboarding.validate --synthetic [--players 100] [--json PATH]
-    python -m onboarding.validate --synthetic --part 1/3 --json PART1.json    (players 0, 3, 6, ...)
-    python -m onboarding.validate --synthetic --merge PART1.json PART2.json PART3.json [--json PATH]
-    python -m onboarding.validate --real [--session NAME --test-session NAME]
+    python -m onboarding.validate --synthetic [--seed-set K] [--players 100] [--json [PATH]]
+    python -m onboarding.validate --real [--session NAME --test-session NAME] [--json [PATH]]
 
---synthetic prints one line per check (id, status, what it checks, the value measured, the bar) and exits 1 when
-any check FAILs. The population checks (O1, O5, O7, O8) run on 100 simulated players by default and take about
-ten minutes on one thread, so they can also run in parts (--part K/N, any order, any machine) that --merge
-joins after checking every part ran the same code and settings on its own players. The other checks (O2, O3,
-O4, O6 and the details) run in the merge, or in the one-process run.
+A line reads: the check's id, PASS, FAIL, REPORT, NOT RUN or UNDECIDED, its label, what it checks, the value
+measured and the bar. REPORT means there is no bar: the number is printed for the reader. A PASS within 10% of its
+bar says MARGINAL. Everything --synthetic prints is MOCK (simulated players and made-up tables); the settings
+nobody measured are printed first, marked ASSUMED.
 
---real reports the pre-registered court test when two real sessions exist (report only, labelled MEASURED for
-one player); until then it says so and exits 0.
+Exit codes. --synthetic: 1 when any check FAILs, else 0. --real: 1 when the court test is falsified; 3 when it
+gave no verdict (no pair of data sessions, too few usable hits, or both orders never reach M2), because nothing
+was decided; 0 only when the prediction was supported. --real never exits 0 after comparing nothing. 2: bad
+arguments or an input that can't be read.
+
+Seed set 0 is the pre-registered run: the seeds of the snapshot 19d6735, kept as they were. --seed-set 1 and up
+re-run every check on fresh seeds, to show which results hold.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import math
+import os
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from coach.hits import HitTable
 from model import synthetic
-from model.data import FEATURE_SETS
+from model.data import FEATURE_SETS, FEATURES, ModelDataError, dataset
 from model.evaluate import SHUFFLES
-from onboarding import known, simulate
-from onboarding.bayes import MC, Posterior, decision_information, prior_precision, two_option_gain
-from onboarding.boot import NEVER, Boot, count_interval, difference_interval, m2_draws, trial_draws
-from onboarding.engine import Engine, Setup, make_setup
-from onboarding.io import OnboardingIOError, default_report, real_sessions, write_json
-from onboarding.metrics import (
-    SENSORS, measure_orders, render as render_metrics, run_curve, session_setup, synthetic_setup,
-)
-from onboarding.plan import CONFOUND, DIRECTION_BAR, FAULTS, PlanError, trial_cap, wall_target
+from onboarding import bayes, known, simulate
+from onboarding.bayes import MC, Posterior, decision_information_se, prior_precision, two_option_gain
+from onboarding.boot import NEVER, Boot, count_interval
+from onboarding.engine import CHOOSER, GATE_DECIDE, GATE_VERDICTS, OUTCOMES, Engine, make_setup
+from onboarding.io import COURT_ROLE, OnboardingIOError, REPORT_DIR, check_readable, load_session, real_sessions
+from onboarding.io import write_json
+from onboarding.metrics import run_curve, session_setup, synthetic_setup
+from onboarding.plan import CONFOUND, FAULTS, PlanError, TRIAL_BALLS, trials_from, wall_target
 from onboarding.policies import POLICIES, Planner, cards_from, deal_all
 from onboarding.replay import render as render_replay
 from onboarding.replay import replay
+from onboarding.text import wrap
 
-PACKAGE = Path(__file__).resolve().parent
+PASS, FAIL, REPORT, NOT_RUN, UNDECIDED = "PASS", "FAIL", "REPORT", "NOT RUN", "UNDECIDED"
+MOCK, MEASURED, ASSUMED = "MOCK", "MEASURED", "ASSUMED"
+BASE_BOOT_SEED = Boot.seed  # seed set 0: the snapshot's bootstrap seed
 MIN_PLAYERS = 100
 O1_RATIO, O1_NOT_WORSE = 0.75, 0.80
 O2_TOLERANCE, O2_MIN_BITS, O2_CONFIGS = 0.05, 0.05, 20
+O2_OUTER, O2_INNER, O2_NOW = 8000, 512, 400_000  # the snapshot's Monte Carlo sizes for O2 (the verdict)
+O2_LOOK_OUTER = 32000  # REPORT only: 4 x the outer draws, chosen after seeing set 0's O2 fail; never the verdict
 O5_NEVER = 0.95
 O6_SECONDS = 20.0
-O8_POSITIVE, O8_INCLUDES_ZERO = 0.80, 0.90
-FAULTS_FIRST = "faults first"  # a hand-written order for the REPORT only: warm-up, the four fault blocks, the rest
-O8_WORLDS = {"standard": "watch-informative", "watch-noise": "watch pure noise"}
-CONFIRM_PLAYERS = 2  # players whose camera-alone and watch-alone M2 the real chooser confirms (O8 detail)
 PLAYER_BOOT = 2000  # resamples of the players for the population intervals
+# The court test's minimum for a verdict, fixed on Tue 8 Dec 2026 before any court session with this plan exists.
+COURT_MIN_BLOCKS = 4  # training day: the warm-up plus at least three cards, so the orders can differ
+COURT_MIN_BLOCK_HITS = 5  # a block counts as played only with at least this many usable hits
+COURT_MIN_TRIALS_PER_FAULT = 2  # held-out day: at least two 5-ball trials of each of late, early, open, closed
 
 
 class ValidateError(ValueError):
-    """The parts given to --merge don't belong together, or the arguments don't fit."""
+    """The arguments don't fit together, or a check can't be run as asked."""
 
 
-# ---- one simulated player ----------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Check:
+    """One line of the table."""
 
-def m2_point(engine: Engine, order: list[str]) -> float:
-    """M2 along an order, asking the chooser only until each block's verdict is certain. NEVER if not reached."""
+    id: str
+    what: str
+    value: str
+    bar: str  # "" for a REPORT
+    status: str
+    label: str = MOCK
+    marginal: bool = False  # a PASS within 10% of its bar
+    numbers: dict[str, Any] = field(default_factory=dict)
+    lines: tuple[str, ...] = ()
+
+    def text(self) -> list[str]:
+        bar = f"   bar: {self.bar}" if self.bar else ""
+        mark = "   MARGINAL: within 10% of the bar" if self.marginal and self.status == PASS else ""
+        return wrap(f"{self.id:<4} {self.status:<6} [{self.label}] {self.what}: {self.value}{bar}{mark}", indent=12)
+
+
+def _verdict(ok: bool) -> str:
+    return PASS if ok else FAIL
+
+
+def near_max(value: float, bar: float) -> bool:
+    """A value that must stay at most `bar` and sits within 10% of it."""
+    return 0.9 * bar < value <= bar
+
+
+def near_min_share(value: float, bar: float) -> bool:
+    """A share that must reach `bar` and sits within 10% of it, or within half the room left to 100%, whichever is
+    nearer the bar."""
+    return bar <= value < bar + min(0.1 * bar, 0.5 * (1.0 - bar))
+
+
+def _fmt(v: Any, digits: int = 0) -> str:
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "undefined"
+    if isinstance(v, str):
+        return v
+    if math.isinf(v):
+        return "never"
+    return f"{v:.{digits}f}"
+
+
+# ---- seeds ---------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Seeds:
+    """Every seed one validate run uses. Set 0 is the snapshot's; set k moves every one of them."""
+
+    k: int
+    sim: int  # simulate.draw_player and play_day
+    policy_offset: int  # the random policy and the Monte Carlo of player i use seed i + policy_offset
+    o2: int
+    o3: int
+    synthetic: int  # model.synthetic.session(seed) and its held-out twin (seed + 1)
+    boot: int  # bootstrap draws of the replays
+    players: int  # resamples of the players
+
+    @property
+    def boot_sizes(self) -> Boot:
+        return Boot(seed=self.boot)
+
+
+def seed_set(k: int) -> Seeds:
+    if k < 0:
+        raise ValidateError("--seed-set must be 0 or more")
+    return Seeds(k=k, sim=k, policy_offset=1000 * k, o2=k, o3=k, synthetic=2 * k, boot=BASE_BOOT_SEED + 101 * k,
+                 players=k)
+
+
+def assumed() -> dict[str, Any]:
+    """The settings nobody measured, every one ASSUMED, printed before the checks and saved with them."""
+    return {
+        "label": ASSUMED,
+        "population_spread": dict(simulate.POPULATION),
+        "planted_relations": "model/synthetic.py's launch slopes, block shifts and ball noise, each scaled per player",
+        "aim": "each simulated player's usual swing lands on the target give or take aim_sd_m (simulate.py)",
+        "prior": {"slope_variance_in_noise_units": bayes.SLOPE_PRIOR, "intercept_variance": bayes.INTERCEPT_PRIOR,
+                  "noise_prior_sd_m": bayes.NOISE_PRIOR_SD, "noise_prior_a": bayes.NOISE_PRIOR_A},
+        "block_model": {"unplayed_shift_sd_share": bayes.SHIFT_SD_SHARE,
+                        "unknown_block_shift_sd": bayes.UNKNOWN_SHIFT_SD,
+                        "execution_ratio_clip": list(bayes.EXECUTION_CLIP), "min_scale_share": bayes.MIN_SCALE_SHARE},
+        "hits_per_block": simulate.PER_BLOCK, "unclean_per_day": simulate.UNCLEAN,
+    }
+
+
+def assumed_lines(a: dict[str, Any]) -> list[str]:
+    pop = ", ".join(f"{k} {v:g}" for k, v in a["population_spread"].items())
+    pr = a["prior"]
+    bm = a["block_model"]
+    return wrap(f"ASSUMED: population spreads {pop}; planted relations: {a['planted_relations']}; {a['aim']}; "
+                f"prior: slope variance {pr['slope_variance_in_noise_units']:g} x noise, intercept variance "
+                f"{pr['intercept_variance']:g} x noise, noise sd {pr['noise_prior_sd_m']:g} m (a = "
+                f"{pr['noise_prior_a']:g}); an unplayed block's shift is unsure by "
+                f"{bm['unplayed_shift_sd_share']:g} of its size; {a['hits_per_block']} hits per block, "
+                f"{a['unclean_per_day']} unclean per day")
+
+
+# ---- one simulated player ------------------------------------------------------------------------------------
+
+def m2_point(engine: Engine, order: list[str]) -> tuple[float, int | None]:
+    """(M2, blocks played) along an order, asking the chooser only until each block's verdict is certain.
+    (NEVER, None) when the bar is not reached."""
     G = len(engine.setup.trials)
     for k in range(1, len(order) + 1):
         st = engine.step(order[:k], gate=False, trials="decide")
         if st.direction(G):
-            return float(st.n)
-    return NEVER
+            return float(st.n), k
+    return NEVER, None
 
 
 def m1_point(engine: Engine, order: list[str]) -> float:
@@ -83,96 +190,54 @@ def m1_point(engine: Engine, order: list[str]) -> float:
     return NEVER
 
 
-def faults_first(order: list[str]) -> list[str]:
-    faults = [b for b in FAULTS if b in order[1:]]
-    return [order[0], *faults, *(b for b in order[1:] if b not in faults)]
-
-
-def watch_saving(setup: Setup, boot: Boot) -> dict[str, Any]:
-    """O8 for one player and world: M2(camera) - M2(both) with its paired interval, or why none is computed.
-    When the camera alone can't name the right fix on enough trials (plan.trial_cap), its M2 is never by
-    construction and the chooser isn't run."""
-    caps = {s: trial_cap(FEATURE_SETS[s], setup.trials) for s in SENSORS}
-    out: dict[str, Any] = {"caps": caps, "trials": len(setup.trials)}
-    if caps["camera"] < DIRECTION_BAR - 1e-12:
-        out.update(computed=False, m2_camera="never by construction",
-                   why=f"the camera alone can name the right fix on at most {caps['camera']:.0%} of the trials")
-        return out
-    G = len(setup.trials)
-    curves = {s: run_curve(Engine(setup, FEATURE_SETS[s]), "as played", setup.blocks, gate=False)
-              for s in ("camera", "both")}
-    a, b = curves["camera"].m2(G), curves["both"].m2(G)
-    out.update(m2_camera=a, m2_both=b)
-    if math.isinf(a) or math.isinf(b):
-        out.update(computed=False, why="M2 is never for " + " and ".join(
-            s for s, v in (("camera", a), ("both", b)) if math.isinf(v)))
-        return out
-    idx = trial_draws(setup.trials, boot.trials, boot.seed)
-    ns = curves["both"].ns
-    lo, hi, _ = difference_interval(m2_draws(curves["camera"].right(), ns, idx),
-                                    m2_draws(curves["both"].right(), ns, idx))
-    out.update(computed=True, saving=a - b, interval=[lo, hi])
-    return out
-
-
-def player_record(index: int, seed: int, per_block: int, mc: MC, boot: Boot) -> dict[str, Any]:
+def player_record(index: int, seeds: Seeds, per_block: int, mc: MC) -> dict[str, Any]:
     """Everything the population checks need from one simulated player (MOCK)."""
     t0 = time.perf_counter()
-    _, d1, d2 = simulate.player_days(index, seed, "standard", per_block)
+    _, d1, d2 = simulate.player_days(index, seeds.sim, "standard", per_block)
     setup = make_setup(d1, d2)
     engine = Engine(setup, FEATURE_SETS["both"])
-    deals = deal_all(cards_from(setup.train), Planner(target=setup.target, mc=mc), seed=index)
+    deals = deal_all(cards_from(setup.train), Planner(target=setup.target, mc=mc), seed=index + seeds.policy_offset)
     orders = {p: d.order for p, d in deals.items()}
-    orders[FAULTS_FIRST] = faults_first(setup.blocks)
-    m2 = {p: m2_point(engine, o) for p, o in orders.items()}
+    m2, blocks = {}, {}
+    for p, o in orders.items():
+        m2[p], blocks[p] = m2_point(engine, o)
+    n_after = [int(len(engine.rows_for(setup.blocks[:k]))) for k in range(1, len(setup.blocks) + 1)]
     m1 = m1_point(engine, setup.blocks)
     full = engine.step(setup.blocks, gate=False, trials="none")
     df = deals["decision-focused"].choices
-    standard = {"m2": m2, "m1_fixed": m1, "orders": orders, "trials": len(setup.trials), "n_full": full.n,
+    standard = {"m2": m2, "m2_blocks": blocks, "m1_fixed": m1, "orders": orders, "trials": len(setup.trials),
+                "n_after_blocks_fixed": n_after, "n_full": full.n,
                 "mae_full": full.err.mean(axis=0).tolist(), "average_mae_full": full.avg_err.mean(axis=0).tolist(),
-                "df_certain_after_warmup": bool(df and df[0].detail.get("certain")),
-                "df_entropy_after_warmup": float(sum(df[0].detail["entropy_now_bits"].values())) if df else None,
-                "o8": watch_saving(setup, boot)}
-    _, n1, n2 = simulate.player_days(index, seed, "null", per_block)
+                "gate_route": full.gate.route if full.gate else (GATE_DECIDE if setup.label == MEASURED
+                                                                 else GATE_VERDICTS),
+                "df_certain_after_warmup": bool(df and df[0].detail.get("certain"))}
+    _, n1, n2 = simulate.player_days(index, seeds.sim, "null", per_block)
     null = make_setup(n1, n2)
-    _, w1, w2 = simulate.player_days(index, seed, "watch-noise", per_block)
-    noise = make_setup(w1, w2)
     return {"index": int(index), "standard": standard,
             "null": {"m1_fixed": m1_point(Engine(null, FEATURE_SETS["both"]), null.blocks)},
-            "watch-noise": {"o8": watch_saving(noise, boot)},
             "fits": engine.fits, "seconds": round(time.perf_counter() - t0, 2)}
 
 
-# ---- the population ----------------------------------------------------------------------------------------
-
-def config(players: int, seed: int, per_block: int, mc: MC, boot: Boot) -> dict[str, Any]:
-    """What a part must share with the others to be merged: settings and a fingerprint of this package's code."""
-    code = hashlib.sha256()
-    for f in sorted(PACKAGE.glob("*.py")):
-        code.update(f.name.encode() + b"\0" + f.read_bytes())
-    return {"players": int(players), "seed": int(seed), "per_block": int(per_block), "mc": asdict(mc),
-            "boot": asdict(boot), "shuffles": SHUFFLES, "population": dict(simulate.POPULATION),
-            "code": code.hexdigest()[:16]}
-
-
-def run_players(indices: list[int], seed: int, per_block: int, mc: MC, boot: Boot,
-                progress: bool = True) -> list[dict[str, Any]]:
+def run_players(players: int, seeds: Seeds, per_block: int, mc: MC, progress: bool = True) -> list[dict[str, Any]]:
     records = []
     t0 = time.perf_counter()
-    for k, i in enumerate(indices, start=1):
-        records.append(player_record(i, seed, per_block, mc, boot))
-        if progress and (k % 10 == 0 or k == len(indices)):
-            print(f"  ... {k} of {len(indices)} players done ({time.perf_counter() - t0:.0f} s)", file=sys.stderr,
+    for i in range(players):
+        records.append(player_record(i, seeds, per_block, mc))
+        if progress and ((i + 1) % 20 == 0 or i + 1 == players):
+            print(f"  ... {i + 1} of {players} players done ({time.perf_counter() - t0:.0f} s)", file=sys.stderr,
                   flush=True)
     return records
 
+
+# ---- the population ------------------------------------------------------------------------------------------
 
 def _arr(records: list[dict[str, Any]], get) -> np.ndarray:
     return np.array([float(get(r)) for r in records], dtype=float)
 
 
 def median_draws(values: dict[str, np.ndarray], draws: int, seed: int) -> dict[str, np.ndarray]:
-    """Medians on resamples of the players, the same resamples for every array (paired)."""
+    """Medians on resamples of the players, the same resamples for every array (paired). A "never" is counted as
+    infinitely many hits: medians and intervals are order statistics, so it is never averaged with a count."""
     n = len(next(iter(values.values())))
     pick = np.random.default_rng([int(seed), 41]).integers(0, n, size=(draws, n))
     return {k: np.median(v[pick], axis=1) for k, v in values.items()}
@@ -182,152 +247,140 @@ def _ratio(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """a / b for hit counts that may be NEVER: never / count = inf, count / never = 0, never / never = nan."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     with np.errstate(divide="ignore", invalid="ignore"):
-        r = np.where(np.isinf(b), np.where(np.isinf(a), np.nan, 0.0), a / b)
-    return r
+        return np.where(np.isinf(b), np.where(np.isinf(a), np.nan, 0.0), a / b)
 
 
-def _fmt(v: float, digits: int = 0) -> str:
-    if v is None or (isinstance(v, float) and math.isnan(v)):
-        return "undefined"
-    if math.isinf(v):
-        return "never"
-    return f"{v:.{digits}f}"
+def _blocks_histogram(records: list[dict[str, Any]], policy: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for r in records:
+        k = r["standard"]["m2_blocks"][policy]
+        key = "never" if k is None or (isinstance(k, float) and math.isinf(k)) else str(int(k))
+        out[key] = out.get(key, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: (kv[0] == "never", int(kv[0]) if kv[0] != "never" else 0)))
 
 
 def population(records: list[dict[str, Any]], seed: int) -> dict[str, Any]:
-    """The population numbers behind O1, O5, O7, O8 and the headline."""
-    names = (*POLICIES, FAULTS_FIRST)
-    m2 = {p: _arr(records, lambda r, p=p: r["standard"]["m2"][p]) for p in names}
+    """The population numbers behind O1, O5, O7 and the reports."""
+    m2 = {p: _arr(records, lambda r, p=p: r["standard"]["m2"][p]) for p in POLICIES}
     extra = {"m1_fixed": _arr(records, lambda r: r["standard"]["m1_fixed"]),
              "mae_height": _arr(records, lambda r: r["standard"]["mae_full"][0]),
-             "mae_sideways": _arr(records, lambda r: r["standard"]["mae_full"][1])}
+             "mae_sideways": _arr(records, lambda r: r["standard"]["mae_full"][1]),
+             "average_mae_height": _arr(records, lambda r: r["standard"]["average_mae_full"][0]),
+             "average_mae_sideways": _arr(records, lambda r: r["standard"]["average_mae_full"][1]),
+             "n_warmup": _arr(records, lambda r: r["standard"]["n_after_blocks_fixed"][0]),
+             "n_two_blocks": _arr(records, lambda r: r["standard"]["n_after_blocks_fixed"][1])}
     draws = median_draws({**m2, **extra}, PLAYER_BOOT, seed)
     med = {k: float(np.median(v)) for k, v in {**m2, **extra}.items()}
     iv = {k: count_interval(d) for k, d in draws.items()}
     ratio = float(_ratio(np.array([med["decision-focused"]]), np.array([med["fixed"]]))[0])
     ratio_d = _ratio(draws["decision-focused"], draws["fixed"])
-    ratio_iv = count_interval(ratio_d[~np.isnan(ratio_d)]) if np.any(~np.isnan(ratio_d)) else (math.nan, math.nan)
+    ok_d = ~np.isnan(ratio_d)
+    ratio_iv = count_interval(ratio_d[ok_d]) if ok_d.any() else (math.nan, math.nan)
     df, rnd, dopt, fixed = m2["decision-focused"], m2["random"], m2["d-optimal"], m2["fixed"]
-    o8 = {}
-    for world in O8_WORLDS:
-        rows = [r[world]["o8"] for r in records]
-        computed = [w for w in rows if w["computed"]]
-        o8[world] = {
-            "players": len(rows), "computed": len(computed),
-            "positive_excluding_zero": sum(1 for w in computed if w["interval"][0] > 0),
-            "includes_zero": sum(1 for w in computed if w["interval"][0] <= 0 <= w["interval"][1]),
-            "never_by_construction": sum(1 for w in rows if w.get("m2_camera") == "never by construction"),
-            "camera_caps": sorted({round(w["caps"]["camera"], 3) for w in rows}),
-            "watch_caps": sorted({round(w["caps"]["watch"], 3) for w in rows}),
-            "both_caps": sorted({round(w["caps"]["both"], 3) for w in rows}),
-        }
+    not_worse = df <= rnd
+    nw_draws = np.random.default_rng([int(seed), 42]).integers(0, len(df), size=(PLAYER_BOOT, len(df)))
+    nw_iv = tuple(float(x) for x in np.percentile(not_worse[nw_draws].mean(axis=1), [5, 95]))
+    null_never = np.array([math.isinf(r["null"]["m1_fixed"]) for r in records])
+    nn_iv = tuple(float(x) for x in np.percentile(null_never[nw_draws].mean(axis=1), [5, 95]))
     return {
         "players": len(records), "median": med, "interval": iv, "ratio": ratio, "ratio_interval": ratio_iv,
-        "df_not_worse_than_random": float(np.mean(df <= rnd)),
+        "ratio_draws_undefined": int((~ok_d).sum()),
+        "df_not_worse_than_random": float(np.mean(not_worse)), "df_not_worse_interval": nw_iv,
         "df_and_random_both_never": int(np.sum(np.isinf(df) & np.isinf(rnd))),
-        "df_same_as_fixed": int(np.sum(df == fixed)),
         "df_order_same_as_fixed": sum(r["standard"]["orders"]["decision-focused"] == r["standard"]["orders"]["fixed"]
                                       for r in records),
         "df_certain_after_warmup": sum(r["standard"]["df_certain_after_warmup"] for r in records),
         "df_vs_dopt": {"better": int(np.sum(df < dopt)), "same": int(np.sum(df == dopt)),
                        "worse": int(np.sum(df > dopt))},
+        "df_vs_fixed": {"better": int(np.sum(df < fixed)), "same": int(np.sum(df == fixed)),
+                        "worse": int(np.sum(df > fixed))},
         "never": {p: int(np.sum(np.isinf(v))) for p, v in m2.items()},
-        "null_m1_never": float(np.mean([math.isinf(r["null"]["m1_fixed"]) for r in records])),
-        "null_m1_never_count": sum(math.isinf(r["null"]["m1_fixed"]) for r in records),
-        "o8": o8,
+        "blocks_to_m2": {p: _blocks_histogram(records, p) for p in POLICIES},
+        "null_m1_never": float(np.mean(null_never)), "null_m1_never_count": int(null_never.sum()),
+        "null_m1_never_interval": nn_iv,
+        "gate_routes": sorted({r["standard"]["gate_route"] for r in records}),
         "seconds_per_player": float(np.mean([r["seconds"] for r in records])),
     }
 
 
-# ---- checks ------------------------------------------------------------------------------------------------
-
-def check(cid: str, what: str, value: str, bar: str, status: str, **data: Any) -> dict[str, Any]:
-    return {"id": cid, "what": what, "value": value, "bar": bar, "status": status, "label": "MOCK",
-            "report_only": True, **data}
+def _m(pop: dict[str, Any], key: str, digits: int = 1) -> str:
+    med, iv = pop["median"][key], pop["interval"][key]
+    return f"{_fmt(med, digits)} (90% interval {_fmt(iv[0], digits)} to {_fmt(iv[1], digits)})"
 
 
-def population_checks(pop: dict[str, Any]) -> list[dict[str, Any]]:
+def population_checks(pop: dict[str, Any]) -> list[Check]:
+    """O1, O5, O7 and the reports that explain them, from the population numbers."""
     P = pop["players"]
-    med, iv = pop["median"], pop["interval"]
     enough = P >= MIN_PLAYERS
     short = "" if enough else f"; only {P} players, the bar needs at least {MIN_PLAYERS}"
-
-    def m(p: str) -> str:
-        return f"{_fmt(med[p], 1)} ({_fmt(iv[p][0], 1)} to {_fmt(iv[p][1], 1)})"
-
     r_ok = (not math.isnan(pop["ratio"])) and pop["ratio"] <= O1_RATIO
-    o1 = r_ok and pop["df_not_worse_than_random"] >= O1_NOT_WORSE and enough
-    rows = [check(
-        "O1", "Decision-focused order reaches M2 in at most 0.75 x the fixed plan's hits (median over players) and "
-              "is not worse than random in at least 80% of players",
-        f"median M2 decision-focused {m('decision-focused')} vs fixed {m('fixed')} clean hits, ratio "
+    nw = pop["df_not_worse_than_random"]
+    o1 = r_ok and nw >= O1_NOT_WORSE and enough
+    o1_marginal = o1 and (near_max(pop["ratio"], O1_RATIO) or near_min_share(nw, O1_NOT_WORSE))
+    rows = [Check(
+        "O1", "decision-focused reaches M2 in at most 0.75 x the fixed plan order's hits (median over players) and is "
+              "not worse than random in at least 80% of players",
+        f"median M2 decision-focused {_m(pop, 'decision-focused')} vs fixed {_m(pop, 'fixed')} clean hits, ratio "
         f"{_fmt(pop['ratio'], 2)} (90% interval {_fmt(pop['ratio_interval'][0], 2)} to "
-        f"{_fmt(pop['ratio_interval'][1], 2)}); not worse than random in {pop['df_not_worse_than_random']:.0%} of {P} "
-        f"players{short}",
+        f"{_fmt(pop['ratio_interval'][1], 2)}); not worse than random in {nw:.0%} (90% interval "
+        f"{pop['df_not_worse_interval'][0]:.0%} to {pop['df_not_worse_interval'][1]:.0%}) of {P} players, both never "
+        f"for {pop['df_and_random_both_never']} (counted as not worse){short}",
         f"ratio <= {O1_RATIO} and not worse than random in >= {O1_NOT_WORSE:.0%} of >= {MIN_PLAYERS} players",
-        "PASS" if o1 else "FAIL")]
-    o5 = pop["null_m1_never"] >= O5_NEVER and enough
-    rows.append(check(
-        "O5", "In a null world (balls shuffled between swings) M1 is never for nearly every player",
-        f"M1 never for {pop['null_m1_never_count']} of {P} players ({pop['null_m1_never']:.0%}){short}",
-        f">= {O5_NEVER:.0%} of >= {MIN_PLAYERS} players", "PASS" if o5 else "FAIL"))
+        _verdict(o1), marginal=o1_marginal,
+        numbers={"ratio": pop["ratio"], "ratio_interval": list(pop["ratio_interval"]), "not_worse": nw})]
+    hist = pop["blocks_to_m2"]
+    need = O1_RATIO * pop["median"]["fixed"]
+    rows.append(Check(
+        "R1", "why O1 comes out as it does: blocks played before M2 is reached (warm-up = block 1, the same block for "
+              "every policy)",
+        "fixed: " + ", ".join(f"{k} {'block' if k == '1' else 'blocks'}: {v}" for k, v in hist["fixed"].items()) +
+        "; decision-focused: " + ", ".join(f"{k}: {v}" for k, v in hist["decision-focused"].items()) +
+        f". Clean hits after the warm-up alone {_m(pop, 'n_warmup')}, after two blocks {_m(pop, 'n_two_blocks')}; "
+        f"0.75 x the fixed median is {_fmt(need, 1)} hits. Decision-focused fewer hits than fixed for "
+        f"{pop['df_vs_fixed']['better']}, the same for {pop['df_vs_fixed']['same']}, more for "
+        f"{pop['df_vs_fixed']['worse']} of {P} players. Every block is played whole and the warm-up comes first, so "
+        "when the fixed order already reaches M2 at block 2 no order can reach it sooner except at the warm-up, "
+        "where every order reaches it too", "", REPORT))
+    o5v = pop["null_m1_never"]
+    o5 = o5v >= O5_NEVER and enough
+    rows.append(Check(
+        "O5", "in a null world (each ball given to another drive of the same day) M1 is never for at least 95% of "
+              "players",
+        f"M1 never for {pop['null_m1_never_count']} of {P} players ({o5v:.0%}; 90% interval "
+        f"{pop['null_m1_never_interval'][0]:.0%} to {pop['null_m1_never_interval'][1]:.0%}){short}",
+        f">= {O5_NEVER:.0%} of >= {MIN_PLAYERS} players", _verdict(o5), marginal=o5 and near_min_share(o5v, O5_NEVER),
+        numbers={"share": o5v}))
     vs = pop["df_vs_dopt"]
-    rows.append(check(
+    better = pop["median"]["decision-focused"] < pop["median"]["d-optimal"]
+    rows.append(Check(
         "O7", "D-optimal against decision-focused (report)",
-        f"median M2 d-optimal {m('d-optimal')} vs decision-focused {m('decision-focused')} clean hits; "
+        f"median M2 d-optimal {_m(pop, 'd-optimal')} vs decision-focused {_m(pop, 'decision-focused')} clean hits; "
         f"decision-focused fewer hits for {vs['better']}, the same for {vs['same']}, more for {vs['worse']} of {P} "
-        f"players; decision-focused is {'better' if med['decision-focused'] < med['d-optimal'] else 'not better'} "
-        "on the median", "none (report)", "REPORT"))
-    for world, words in O8_WORLDS.items():
-        w = pop["o8"][world]
-        if world == "standard":
-            share = w["positive_excluding_zero"] / max(P, 1)
-            ok = share >= O8_POSITIVE and enough
-            value = (f"{w['positive_excluding_zero']} of {P} players have a saving above 0 with its interval "
-                     f"excluding 0; a saving was computed for {w['computed']} of {P}")
-            bar = f"positive saving, interval excluding 0, in >= {O8_POSITIVE:.0%} of players"
-        else:
-            share = w["includes_zero"] / max(P, 1)
-            ok = share >= O8_INCLUDES_ZERO and enough
-            value = (f"{w['includes_zero']} of {P} players have a saving interval that includes 0; a saving was "
-                     f"computed for {w['computed']} of {P}")
-            bar = f"interval includes 0 in >= {O8_INCLUDES_ZERO:.0%} of players"
-        if w["never_by_construction"]:
-            value += (f"; M2 for the camera alone is never by construction for {w['never_by_construction']} "
-                      f"(it can name the fix on at most {max(w['camera_caps']):.0%} of the trials, the bar needs "
-                      f"{DIRECTION_BAR:.0%}), so no difference is computed")
-        rows.append(check(f"O8{'a' if world == 'standard' else 'b'}",
-                          f"Hits saved by adding the watch, M2(camera) - M2(both), in the {words} world",
-                          value, bar, "PASS" if ok else "FAIL"))
+        f"players. Decision-focused is {'better' if better else 'NOT better'} on the median", "", REPORT,
+        numbers=vs))
+    rows.append(Check(
+        "R2", "headline: hits a simulated new player needs (report; medians over players, a never counted as "
+              "infinitely many hits, never averaged)",
+        f"M1 (fixed order, the repo's gate route {', '.join(pop['gate_routes'])}) {_m(pop, 'm1_fixed')}; M2 fixed "
+        f"{_m(pop, 'fixed')}, random {_m(pop, 'random')}, d-optimal {_m(pop, 'd-optimal')}, decision-focused "
+        f"{_m(pop, 'decision-focused')} clean hits (chooser {CHOOSER} on the table alone); never reached M2: " +
+        ", ".join(f"{p} {n}" for p, n in pop["never"].items()) +
+        f". M3 at the full session, held-out MAE: wall height {_m(pop, 'mae_height', 3)} m, wall sideways "
+        f"{_m(pop, 'mae_sideways', 3)} m; predict-the-average {_m(pop, 'average_mae_height', 3)} m and "
+        f"{_m(pop, 'average_mae_sideways', 3)} m. Decision-focused already certain after the warm-up for "
+        f"{pop['df_certain_after_warmup']} players; its order equals the fixed plan for "
+        f"{pop['df_order_same_as_fixed']}", "", REPORT))
     return rows
 
 
-def headline(pop: dict[str, Any]) -> dict[str, Any]:
-    med, iv = pop["median"], pop["interval"]
-    best = min(POLICIES, key=lambda p: (med[p], POLICIES.index(p)))
+# ---- the other checks ----------------------------------------------------------------------------------------
 
-    def m(p: str) -> str:
-        return f"{_fmt(med[p], 1)} (90% interval {_fmt(iv[p][0], 1)} to {_fmt(iv[p][1], 1)})"
-
-    value = (f"median M2 over {pop['players']} players: fixed {m('fixed')}, random {m('random')}, d-optimal "
-             f"{m('d-optimal')}, decision-focused {m('decision-focused')} clean hits; best policy {best}. "
-             f"Hand-written '{FAULTS_FIRST}' order (not a policy): {m(FAULTS_FIRST)}. Median M1 (fixed order) "
-             f"{m('m1_fixed')}. Median held-out MAE at the full session: wall height {med['mae_height']:.3f} m, wall "
-             f"sideways {med['mae_sideways']:.3f} m. Never reached M2: " +
-             ", ".join(f"{p} {n}" for p, n in pop["never"].items()) +
-             f". Decision-focused already certain after the warm-up for {pop['df_certain_after_warmup']} players; "
-             f"its order equals the fixed plan for {pop['df_order_same_as_fixed']}")
-    return check("R1", "Headline: hits a new player needs before the advice can be trusted (report)", value,
-                 "none (report)", "REPORT", best=best)
-
-
-def o2_check(configs: int = O2_CONFIGS, seed: int = 0, outer: int = 8000, inner: int = 512,
-             now: int = 400_000) -> dict[str, Any]:
-    """The Monte Carlo decision information against the two-option closed form, on random linear-Gaussian
-    configurations whose closed-form gain is at least O2_MIN_BITS."""
+def o2_configs(configs: int, seed: int) -> list[dict[str, Any]]:
+    """Random linear-Gaussian set-ups with two options decided by the sign of c . b, each with a closed-form gain
+    of at least O2_MIN_BITS."""
     rng = np.random.default_rng([int(seed), 31])
-    rows, tries = [], 0
-    while len(rows) < configs and tries < 50 * configs:
+    out, tries = [], 0
+    while len(out) < configs and tries < 50 * configs:
         tries += 1
         d, hits = 4, 19
         D0 = np.column_stack([np.ones(hits), rng.normal(0.0, 1.0, (hits, d - 1))])
@@ -340,27 +393,61 @@ def o2_check(configs: int = O2_CONFIGS, seed: int = 0, outer: int = 8000, inner:
         shift = rng.normal(0.0, 1.5, d - 1)
         D = np.column_stack([np.ones(hits), shift + rng.normal(0.0, 0.5, (hits, d - 1))])
         cf = two_option_gain(m, s2 * V, c, D, s2)
-        if cf < O2_MIN_BITS:
-            continue
-        post = Posterior(m=m, V=V, a=10.0, b=9.0 * s2)
+        if cf >= O2_MIN_BITS:
+            out.append({"m": m, "V": V, "s2": s2, "c": c, "D": D, "closed_form_bits": cf})
+    return out
 
-        def decide(beta: np.ndarray, c: np.ndarray = c) -> np.ndarray:
+
+def o2_runs(configs: list[dict[str, Any]], seed: int, outer: int, inner: int, now: int) -> list[dict[str, Any]]:
+    rows = []
+    for i, cfg in enumerate(configs):
+        post = Posterior(m=cfg["m"], V=cfg["V"], a=10.0, b=9.0 * cfg["s2"])
+
+        def decide(beta: np.ndarray, c: np.ndarray = cfg["c"]) -> np.ndarray:
             return (beta @ c > 0).astype(int)[..., None]
 
-        mc = decision_information([post], D[None], decide, 2, np.random.default_rng([int(seed), 32, len(rows)]),
-                                  outer=outer, inner=inner, now_draws=now)
-        rows.append({"closed_form_bits": cf, "monte_carlo_bits": mc, "relative_error": abs(mc - cf) / cf})
-    worst = max(r["relative_error"] for r in rows)
-    ok = worst <= O2_TOLERANCE and len(rows) == configs
-    return check("O2", "The closed-form information gain for two options agrees with the Monte Carlo estimate",
-                 f"largest relative difference {worst:.1%} over {len(rows)} configurations (closed form "
-                 f"{min(r['closed_form_bits'] for r in rows):.2f} to {max(r['closed_form_bits'] for r in rows):.2f} "
-                 f"bits; Monte Carlo {outer} x {inner} draws)",
-                 f"<= {O2_TOLERANCE:.0%} on {configs} configurations of at least {O2_MIN_BITS} bits",
-                 "PASS" if ok else "FAIL", configs=rows)
+        mc, se = decision_information_se([post], cfg["D"][None], decide, 2, np.random.default_rng([int(seed), 32, i]),
+                                         outer=outer, inner=inner, now_draws=now)
+        cf = cfg["closed_form_bits"]
+        rows.append({"closed_form_bits": cf, "monte_carlo_bits": mc, "relative_error": abs(mc - cf) / cf,
+                     "monte_carlo_se_bits": se, "error_in_se": abs(mc - cf) / se if se > 0 else math.inf})
+    return rows
 
 
-def o3_check(shuffles: int = SHUFFLES, seed: int = 0) -> dict[str, Any]:
+def o2_check(configs: int = O2_CONFIGS, seed: int = 0, outer: int = O2_OUTER, inner: int = O2_INNER,
+             now: int = O2_NOW, look_outer: int | None = None) -> list[Check]:
+    """O2: the Monte Carlo decision information against the two-option closed form. With look_outer, also a REPORT
+    row on the same set-ups with more outer draws (a look, never the verdict)."""
+    cfgs = o2_configs(configs, seed)
+    rows = o2_runs(cfgs, seed, outer, inner, now)
+    worst = max(rows, key=lambda r: r["relative_error"])
+    ok = worst["relative_error"] <= O2_TOLERANCE and len(rows) == configs
+    over = sum(r["relative_error"] > O2_TOLERANCE for r in rows)
+    out = [Check(
+        "O2", "the closed-form information gain for two options agrees with the Monte Carlo estimate",
+        f"largest relative difference {worst['relative_error']:.1%} over {len(rows)} set-ups ({over} above 5%; "
+        f"closed form {min(r['closed_form_bits'] for r in rows):.2f} to {max(r['closed_form_bits'] for r in rows):.2f} "
+        f"bits; Monte Carlo {outer} outer x {inner} inner draws). The worst set-up: closed form "
+        f"{worst['closed_form_bits']:.4f} bits, Monte Carlo {worst['monte_carlo_bits']:.4f} bits, its Monte Carlo "
+        f"standard error {worst['monte_carlo_se_bits']:.4f} bits, so the difference is "
+        f"{worst['error_in_se']:.1f} standard errors; largest difference in standard errors over all set-ups "
+        f"{max(r['error_in_se'] for r in rows):.1f}",
+        f"<= {O2_TOLERANCE:.0%} on each of {configs} set-ups of at least {O2_MIN_BITS} bits", _verdict(ok),
+        marginal=ok and near_max(worst["relative_error"], O2_TOLERANCE), numbers={"setups": rows})]
+    if look_outer:
+        look = o2_runs(cfgs, seed + 7919, look_outer, inner, now)
+        lw = max(look, key=lambda r: r["relative_error"])
+        n_over = sum(r["relative_error"] > O2_TOLERANCE for r in look)
+        out.append(Check(
+            "O2b", "LOOK, not the verdict: O2's set-ups again with 4 x the outer draws (chosen after seeing seed set "
+                   "0's O2 fail, to test whether the gap is Monte Carlo noise)",
+            f"largest relative difference {lw['relative_error']:.1%} ({n_over} above 5%; worst "
+            f"{lw['error_in_se']:.1f} standard errors; Monte Carlo {look_outer} x {inner})", "",
+            REPORT, numbers={"setups": look}))
+    return out
+
+
+def o3_check(shuffles: int = SHUFFLES, seed: int = 0) -> Check:
     """Known-answer tables through the real gate and chooser give exactly the answers they were built to give."""
     results, ok = [], True
     for case in known.CASES:
@@ -373,250 +460,301 @@ def o3_check(shuffles: int = SHUFFLES, seed: int = 0) -> dict[str, Any]:
         results.append({"case": case.name, "expected": [case.m1, case.m2], "got": list(got), "exact": good})
     value = "; ".join(f"{r['case']}: M1 {_fmt(r['got'][0])} (built {_fmt(r['expected'][0])}), M2 "
                       f"{_fmt(r['got'][1])} (built {_fmt(r['expected'][1])})" for r in results)
-    return check("O3", "Tables built so that M1 and M2 are known give exactly those answers", value,
-                 f"exact on all {len(known.CASES)} tables", "PASS" if ok else "FAIL", cases=results)
+    return Check("O3", "tables built so that M1 and M2 are known give exactly those answers (the answers are known BY "
+                       "CONSTRUCTION; the check is that the repo's gate, its fix chooser and the counting reproduce "
+                       "them)", value, f"exact on all {len(known.CASES)} tables", _verdict(ok),
+                 numbers={"cases": results})
 
 
-def o4_o6_checks(boot: Boot) -> tuple[list[dict[str, Any]], list[str]]:
-    """O4: the replay on model.synthetic.session(), labelled MOCK, with all four policies. O6: one simulated
-    player's full replay (both days made, four policies dealt, M1 to M3 with intervals after every block)."""
+def o4_o6_checks(seeds: Seeds) -> tuple[list[Check], list[str]]:
+    """O4: the replay on model.synthetic.session(), labelled MOCK, with all four policies. O6: one player's full
+    replay (both days made, four policies dealt, M1 to M3 with intervals after every block), timed on that session
+    and on simulated player 0; the value is the slower of the two."""
+    boot = seeds.boot_sizes
     t0 = time.perf_counter()
-    setup = synthetic_setup()
-    res = replay(setup, ("both",), boot)
+    setup = synthetic_setup(seeds.synthetic)
+    res = replay(setup, ("both",), boot, seed=seeds.policy_offset)
     text = render_replay(res, setup.label)
     t_synth = time.perf_counter() - t0
     summaries = res["curves"]["both"]
     labels = {setup.label, res["notes"]["label"], *(s["label"] for s in summaries.values())}
     missing = [p for p in POLICIES if p not in summaries or f"   {p} " not in text]
-    o4 = labels == {"MOCK"} and not missing and text.count(CONFOUND) >= 2
-    rows = [check("O4", "The replay runs on model.synthetic.session(), labelled MOCK, and prints all four policies",
-                  f"labels {sorted(labels)}; policies printed {len(POLICIES) - len(missing)} of {len(POLICIES)}; "
-                  f"confound printed {text.count(CONFOUND)} times; took {t_synth:.1f} s",
-                  "MOCK only, four policies, confound stated", "PASS" if o4 else "FAIL")]
+    n_confound = " ".join(text.split()).count(" ".join(CONFOUND.split()))
+    o4 = labels == {MOCK} and not missing and n_confound >= 2
+    rows = [Check("O4", "the replay runs on model.synthetic.session(), labelled MOCK, and prints all four policies",
+                  f"session seed {seeds.synthetic} (held-out twin seed {seeds.synthetic + 1}); labels "
+                  f"{sorted(labels)}; policies printed {len(POLICIES) - len(missing)} of {len(POLICIES)}; confound "
+                  f"printed {n_confound} times", "MOCK only, four policies, confound stated", _verdict(o4))]
     t0 = time.perf_counter()
-    setup6 = synthetic_setup(sim_player=0)
-    replay(setup6, ("both",), boot)
+    setup6 = synthetic_setup(seeds.sim, sim_player=0)
+    replay(setup6, ("both",), boot, seed=seeds.policy_offset)
     t6 = time.perf_counter() - t0
-    rows.append(check("O6", "One player's full replay (four policies, M1 to M3 with intervals after every block)",
-                      f"{t6:.1f} s for simulated player 0 (standard world, {boot.gate} gate reruns for M1's "
-                      f"interval); {t_synth:.1f} s for model.synthetic.session()", f"<= {O6_SECONDS:.0f} s",
-                      "PASS" if t6 <= O6_SECONDS else "FAIL", seconds=t6))
+    worst = max(t6, t_synth)
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else math.nan
+    rows.append(Check("O6", "one player's full replay (four policies, M1 to M3 with intervals after every block, "
+                            f"{boot.gate} gate reruns for M1's interval)",
+                      f"{worst:.1f} s (the slower of model.synthetic.session() {t_synth:.1f} s and simulated player 0 "
+                      f"{t6:.1f} s; machine load average {load:.1f} on {os.cpu_count()} CPUs shared with other jobs)",
+                      f"<= {O6_SECONDS:.0f} s", _verdict(worst <= O6_SECONDS),
+                      marginal=near_max(worst, O6_SECONDS), numbers={"synthetic_s": t_synth, "player0_s": t6}))
     return rows, text.splitlines()
 
 
-def synthetic_offset() -> dict[str, Any]:
+def synthetic_offset(seed: int = 0) -> Check:
     """Where model/synthetic.py's usual swing lands against its own target (why M2 there is never)."""
-    table = synthetic.session()
+    table = synthetic.session(seed=seed)
     tx, ty = wall_target(table.geometry)
     normal = [r for r in table.rows if r["block"] == "normal" and r.get("clean")]
     wy = float(np.mean([r["wall_y_m"] for r in normal]))
     wx = float(np.mean([r["wall_x_m"] for r in normal]))
-    return check("R2", "model/synthetic.py's usual swing against its own target (report)",
-                 f"the normal block lands at {wx:.2f} m from the forehand wall and {wy:.2f} m high; the target is "
+    return Check("R3", "model/synthetic.py's usual swing against its own target (report: why the simulator aims each "
+                       "player at the target)",
+                 f"the normal block lands {wx:.2f} m from the forehand wall and {wy:.2f} m high; the target is "
                  f"{tx:.2f} m and {ty:.2f} m, so the usual ball is {ty - wy:.2f} m low and a fix that raises the ball "
-                 "wins for most faults: the repo's own synthetic session can't reach M2 (see the replay), which is "
-                 "why the simulator aims each player at the target", "none (report)", "REPORT")
+                 "wins for most faults (the O4 replay shows M2 there)", "", REPORT)
 
 
-def o8_confirm(seed: int, boot: Boot, players: int = CONFIRM_PLAYERS) -> tuple[dict[str, Any], list[str]]:
-    """The real chooser on the camera alone, the watch alone and both, along the plan, for a few players in each
-    O8 world: the camera alone and the watch alone never reach M2, as plan.trial_cap says they can't."""
-    lines, seen = [], []
-    for world in O8_WORLDS:
-        for i in range(players):
-            setup = synthetic_setup(seed, sim_player=i, world=world)
-            res = measure_orders(setup, SENSORS, {"as played": setup.blocks}, Boot(trials=boot.trials,
-                                                                                   blocks=boot.blocks, gate=0))
-            for s in SENSORS:
-                c = res["curves"][s]["as played"]
-                best = max(st["right"] for st in c["steps"])
-                seen.append({"world": world, "player": i, "sensors": s, "m2": c["m2"]["value"],
-                             "best_right": best, "trials": c["steps"][0]["trials"], "cap": c["m2"]["cap"]})
-            if i == 0:
-                lines.append(f"  O8 detail, simulated player 0, {O8_WORLDS[world]} world ({world}):")
-                lines.extend("  " + ln for ln in render_metrics(res, "").splitlines()[1:] if "LADDER" in ln or
-                             ln.startswith("   ") and not ln.startswith("     "))
-    capped = [r for r in seen if r["cap"] < DIRECTION_BAR]
-    ok = all(r["m2"] == "never" and r["best_right"] <= r["cap"] * r["trials"] for r in capped)
-    value = "; ".join(f"{r['world']} p{r['player']} {r['sensors']}: best {r['best_right']}/{r['trials']} right, M2 "
-                      f"{r['m2']}" for r in seen)
-    return check("R3", "The real chooser confirms that the camera alone and the watch alone can't reach M2 "
-                       "(report)", value + ("" if ok else "; NOT as plan.trial_cap says"), "none (report)",
-                 "REPORT", confirmed=ok, runs=seen), lines
+# ---- the run -------------------------------------------------------------------------------------------------
+
+def synthetic_checks(seeds: Seeds, players: int = MIN_PLAYERS, per_block: int = simulate.PER_BLOCK,
+                     mc: MC = MC(), say: Any = None) -> tuple[list[Check], dict[str, Any], list[str]]:
+    """(checks in order, population numbers, replay lines) for one seed set."""
+    say = say or (lambda _c: None)
+    checks: list[Check] = []
+
+    def add(*new: Check) -> None:
+        for c in new:
+            checks.append(c)
+            say(c)
+
+    records = run_players(players, seeds, per_block, mc)
+    pop = population(records, seeds.players)
+    pop_rows = {c.id: c for c in population_checks(pop)}
+    add(pop_rows["O1"], pop_rows["R1"])
+    add(*o2_check(seed=seeds.o2, look_outer=O2_LOOK_OUTER))
+    add(o3_check(seed=seeds.o3))
+    o46, lines = o4_o6_checks(seeds)
+    add(o46[0], pop_rows["O5"], o46[1], pop_rows["O7"], pop_rows["R2"], synthetic_offset(seeds.synthetic))
+    pop["records"] = records
+    return checks, pop, lines
 
 
-# ---- output ------------------------------------------------------------------------------------------------
-
-def line(c: dict[str, Any]) -> str:
-    return f"{c['id']:<4s} {c['status']:<6s} {c['what']}. Measured: {c['value']}. Bar: {c['bar']}."
-
-
-def report(rows: list[dict[str, Any]], details: list[str], cfg: dict[str, Any], seconds: float) -> str:
-    out = ["ONBOARDING VALIDATE --synthetic (MOCK: simulated players and made-up tables; report only)",
-           f"  players {cfg['players']}, seed {cfg['seed']}, {cfg['per_block']} hits per block, gate shuffles "
-           f"{cfg['shuffles']}, Monte Carlo {cfg['mc']['designs']} x {cfg['mc']['outer']} x {cfg['mc']['inner']}, "
-           f"code {cfg['code']}", ""]
-    out.extend(line(c) for c in rows)
-    fails = [c["id"] for c in rows if c["status"] == "FAIL"]
-    out.append("")
-    out.append(f"  {len(fails)} FAILED: {', '.join(fails)}" if fails else "  every check passed")
-    out.append(f"  took {seconds:.0f} s on one thread{'' if seconds <= 240 else ' (more than the 4-minute target)'}")
-    if details:
-        out.append("")
-        out.append("DETAILS")
-        out.extend(details)
-    return "\n".join(out)
+def summary(checks: list[Check]) -> str:
+    """One line: how many checks of each kind, and which failed or were marginal."""
+    count = {k: sum(c.status == k for c in checks) for k in (PASS, FAIL, REPORT, NOT_RUN, UNDECIDED)}
+    words = ", ".join(f"{n} {k}" for k, n in count.items() if n or k in (PASS, FAIL))
+    failed = [c.id for c in checks if c.status == FAIL]
+    marginal = [c.id for c in checks if c.marginal and c.status == PASS]
+    return words + (f"; FAILED: {', '.join(failed)}" if failed else "") + (
+        f"; MARGINAL: {', '.join(marginal)}" if marginal else "")
 
 
-def parse_part(text: str) -> tuple[int, int]:
+def exit_code(checks: list[Check], real: bool) -> int:
+    """1 if anything FAILed; for --real, 3 if the court test gave no verdict; else 0."""
+    if any(c.status == FAIL for c in checks):
+        return 1
+    if real and any(c.status in (NOT_RUN, UNDECIDED) for c in checks):
+        return 3
+    return 0
+
+
+def as_report(checks: list[Check], mode: str, label: str, seconds: float, code: int, extra: dict[str, Any]) -> dict:
+    return {"command": f"validate --{mode}", "mode": mode, "label": label, "report_only": True,
+            "seconds": round(seconds, 1), "exit_code": code, "summary": summary(checks),
+            "failed": [c.id for c in checks if c.status == FAIL],
+            "marginal": [c.id for c in checks if c.marginal and c.status == PASS],
+            "checks": [{"id": c.id, "what": c.what, "value": c.value, "bar": c.bar, "status": c.status,
+                        "label": c.label, "marginal": c.marginal, "numbers": c.numbers, "lines": list(c.lines)}
+                       for c in checks], **extra}
+
+
+# ---- the court test ------------------------------------------------------------------------------------------
+
+def usable_counts(table: HitTable) -> dict[str, Any]:
+    """How much of a day the metrics can use: usable hits (clean drives with every feature and both wall points,
+    model.data.dataset) of all rows, and blocks with at least COURT_MIN_BLOCK_HITS usable hits of all blocks."""
+    rows = list(table.rows)
+    blocks_all = list(dict.fromkeys(str(r.get("block")) for r in rows))
     try:
-        k, n = (int(x) for x in text.split("/"))
-    except ValueError as exc:
-        raise ValidateError(f"--part takes K/N, for example 1/3, not {text!r}") from exc
-    if not 1 <= k <= n:
-        raise ValidateError(f"--part {text}: K must be between 1 and N")
-    return k, n
+        usable = dataset(table, features=FEATURES, outcomes=OUTCOMES).rows
+    except ModelDataError:
+        usable = []
+    per_block = {b: sum(str(r.get("block")) == b for r in usable) for b in blocks_all}
+    trials = trials_from(usable)
+    per_fault = {f: sum(t.condition == f for t in trials) for f in FAULTS}
+    return {"session": table.session, "hits": len(rows), "usable_hits": len(usable), "blocks": len(blocks_all),
+            "usable_blocks": sum(n >= COURT_MIN_BLOCK_HITS for n in per_block.values()),
+            "usable_per_block": per_block, "trials_per_fault": per_fault}
 
 
-def load_parts(paths: list[str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    cfg, records = None, []
-    for p in paths:
-        try:
-            data = json.loads(Path(p).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValidateError(f"can't read part {p}: {exc}") from exc
-        if cfg is None:
-            cfg = data["config"]
-        elif data["config"] != cfg:
-            raise ValidateError(f"part {p} ran other code or settings than the first part; run every part again "
-                                "with the same version")
-        records.extend(data["records"])
-    if cfg is None:
-        raise ValidateError("--merge needs at least one part")
-    if cfg != config(cfg["players"], cfg["seed"], cfg["per_block"], MC(**cfg["mc"]), Boot(**cfg["boot"])):
-        raise ValidateError("the parts ran other code or settings than this version; run them again")
-    got = sorted(r["index"] for r in records)
-    if got != list(range(cfg["players"])):
-        raise ValidateError(f"the parts hold {len(got)} players, expected each of 0 to {cfg['players'] - 1} once")
-    for r in records:  # JSON wrote infinite counts as "never"
-        _never_back(r)
-    return cfg, sorted(records, key=lambda r: r["index"])
+def court_ready(train: dict[str, Any], test: dict[str, Any]) -> tuple[bool, list[str]]:
+    """(enough for a verdict?, what is missing), against the minimum fixed on 8 Dec."""
+    missing = []
+    if train["usable_blocks"] < COURT_MIN_BLOCKS:
+        missing.append(f"the training day has {train['usable_blocks']} of {train['blocks']} blocks with at least "
+                       f"{COURT_MIN_BLOCK_HITS} usable hits; the minimum is {COURT_MIN_BLOCKS}")
+    short = [f for f, n in test["trials_per_fault"].items() if n < COURT_MIN_TRIALS_PER_FAULT]
+    if short:
+        missing.append(f"the held-out day has fewer than {COURT_MIN_TRIALS_PER_FAULT} {TRIAL_BALLS}-ball trials of "
+                       f"{', '.join(short)} (has {', '.join(f'{f} {n}' for f, n in test['trials_per_fault'].items())})")
+    return not missing, missing
 
 
-def _never_back(x: Any) -> Any:
-    if isinstance(x, dict):
-        for k, v in x.items():
-            x[k] = NEVER if v == "never" else _never_back(v)
-    elif isinstance(x, list):
-        for i, v in enumerate(x):
-            x[i] = NEVER if v == "never" else _never_back(v)
-    return x
+def counts_text(c: dict[str, Any] | None, role: str) -> str:
+    if c is None:
+        return f"{role}: none, so 0 of 0 usable hits and 0 of 0 blocks"
+    return (f"{role} {c['session']}: {c['usable_hits']} of {c['hits']} hits usable, {c['usable_blocks']} of "
+            f"{c['blocks']} blocks with at least {COURT_MIN_BLOCK_HITS} usable hits")
+
+
+def court_verdict(m2_df: Any, m2_fixed: Any) -> str:
+    """The pre-registered prediction: decision-focused reaches M2 in fewer hits than the order as played. A never
+    counts as infinitely many hits; both never means nothing was compared."""
+    a = math.inf if m2_df == "never" else float(m2_df)
+    b = math.inf if m2_fixed == "never" else float(m2_fixed)
+    if math.isinf(a) and math.isinf(b):
+        return UNDECIDED
+    return PASS if a < b else FAIL
+
+
+def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot) -> tuple[Check, dict[str, Any]]:
+    """The court test on a training day and a held-out day, or NOT RUN with what is missing."""
+    what = ("court test: decision-focused ordering reaches M2 in fewer hits than the order as played (one real player, "
+            "report only)")
+    bar = "decision-focused M2 < as-played M2 (a never counts as infinitely many hits)"
+    if pair is None:
+        value = (f"NOT RUN: no pair of {COURT_ROLE} sessions with a hit table (found: {', '.join(found) or 'none'}); "
+                 f"{counts_text(None, 'training day')}; {counts_text(None, 'held-out day')}. Nothing was compared")
+        return Check("C1", what, value, bar, NOT_RUN, label=MEASURED), {}
+    train_t, test_t = load_session(pair[0]), load_session(pair[1])
+    tc, hc = usable_counts(train_t), usable_counts(test_t)
+    ready, missing = court_ready(tc, hc)
+    counts = {"training_day": tc, "held_out_day": hc}
+    if not ready:
+        value = (f"NOT RUN: {'; '.join(missing)}. {counts_text(tc, 'training day')}; "
+                 f"{counts_text(hc, 'held-out day')}. Nothing was compared")
+        return Check("C1", what, value, bar, NOT_RUN, label=MEASURED, numbers=counts), {"counts": counts}
+    setup = session_setup(*pair)
+    res = replay(setup, ("both",), boot)
+    both = res["curves"]["both"]
+    df, fixed = both["decision-focused"]["m2"], both["fixed"]["m2"]
+    status = court_verdict(df["value"], fixed["value"])
+    G = len(setup.trials)
+    ns_f = [s["n"] for s in both["fixed"]["steps"]]
+    ns_d = [s["n"] for s in both["decision-focused"]["steps"]]
+    numbers = {"counts": counts, "m2_decision_focused": df, "m2_as_played": fixed, "trials": G,
+               "ns_as_played": ns_f, "ns_decision_focused": ns_d}
+    value = (f"decision-focused M2 {_fmt(df['value'])} (90% interval {_fmt(df['interval'][0])} to "
+             f"{_fmt(df['interval'][1])}), as played {_fmt(fixed['value'])} (90% interval {_fmt(fixed['interval'][0])}"
+             f" to {_fmt(fixed['interval'][1])}) clean hits. {counts_text(tc, 'training day')}; "
+             f"{counts_text(hc, 'held-out day')}. MEASURED for one player and nothing more. {CONFOUND}")
+    if status == UNDECIDED:
+        value = (f"UNDECIDED: M2 is never for both orders, so nothing was compared. {counts_text(tc, 'training day')}; "
+                 f"{counts_text(hc, 'held-out day')}. {CONFOUND}")
+        numbers = {"counts": counts, "not_a_result": numbers}
+    return Check("C1", what, value, bar, status, label=MEASURED, numbers=numbers), {"replay": res}
+
+
+def court_pair(args: argparse.Namespace) -> tuple[tuple[str, str] | None, list[str]]:
+    """The pair to test: the two named sessions, or by default the first two data sessions, oldest first."""
+    if bool(args.session) != bool(args.test_session):
+        raise ValidateError("give both --session and --test-session, or neither (then the first two data sessions)")
+    if args.session:
+        check_readable(args.session)
+        check_readable(args.test_session)
+        if args.session == args.test_session:
+            raise ValidateError("the held-out day must be another session")
+        return (args.session, args.test_session), [args.session, args.test_session]
+    found = real_sessions()
+    return (tuple(found[:2]) if len(found) >= 2 else None), found  # type: ignore[return-value]
+
+
+def real_main(args: argparse.Namespace) -> int:
+    t0 = time.perf_counter()
+    pair, found = court_pair(args)
+    for text in wrap("onboarding.validate --real: the pre-registered court test (docs/frontier/ONBOARDING.md, "
+                     "section 4); MEASURED for one player and nothing more; report only. " + CONFOUND):
+        print(text)
+    check, extra = court_check(pair, found, Boot())
+    for text in check.text():
+        print(text)
+    if "replay" in extra:
+        print(render_replay(extra["replay"], MEASURED))
+    code = exit_code([check], real=True)
+    seconds = time.perf_counter() - t0
+    print(f"{summary([check])} in {seconds:.0f} s; exit {code}")
+    if args.json is not None:
+        path = Path(args.json) if args.json else REPORT_DIR / f"validate_real-{time.strftime('%Y%m%dT%H%M%S')}.json"
+        extra_out = {"confound": CONFOUND, "minimum": {"blocks": COURT_MIN_BLOCKS, "block_hits": COURT_MIN_BLOCK_HITS,
+                                                       "trials_per_fault": COURT_MIN_TRIALS_PER_FAULT},
+                     "sessions_found": found, "pair": list(pair) if pair else None, **extra}
+        print(f"table written to {write_json(path, as_report([check], 'real', MEASURED, seconds, code, extra_out))}")
+    return code
 
 
 def synthetic_main(args: argparse.Namespace) -> int:
     t0 = time.perf_counter()
-    mc, boot = MC(), Boot(gate=args.boot_gate)
-    if args.merge:
-        cfg, records = load_parts(args.merge)
-    else:
-        cfg = config(args.players, args.seed, args.per_block, mc, boot)
-        indices = list(range(args.players))
-        if args.part:
-            k, n = parse_part(args.part)
-            if not args.json:
-                raise ValidateError("--part needs --json PATH to write its players to")
-            indices = [i for i in indices if i % n == k - 1]
-            records = run_players(indices, args.seed, args.per_block, mc, boot)
-            write_json(Path(args.json), {"config": cfg, "part": args.part, "records": records, "label": "MOCK",
-                                         "report_only": True})
-            print(f"PART {args.part}: {len(records)} players ({indices[0]} to {indices[-1]}, every {n}th) in "
-                  f"{time.perf_counter() - t0:.0f} s, written to {args.json}. Join the parts with --merge; a part "
-                  "alone is no verdict (MOCK, report only).")
-            return 0
-        records = run_players(indices, args.seed, args.per_block, mc, boot)
-    pop = population(records, cfg["seed"])
-    rows = population_checks(pop)
-    rows.insert(1, o2_check())
-    rows.insert(2, o3_check())
-    o46, replay_lines = o4_o6_checks(boot)
-    rows[3:3] = o46
-    rows.append(headline(pop))
-    rows.append(synthetic_offset())
-    r3, o8_lines = o8_confirm(cfg["seed"], boot)
-    rows.append(r3)
-    rows.sort(key=lambda c: (c["id"][0] != "O", c["id"]))
-    details = [f"  population: {pop['players']} players, {pop['seconds_per_player']:.1f} s each on average; "
-               f"decision-focused and random both never for {pop['df_and_random_both_never']} players (counted as "
-               "not worse)",
-               *o8_lines, "", "  O4 replay on model.synthetic.session():", *("  " + ln for ln in replay_lines)]
+    seeds = seed_set(args.seed_set)
+    if args.players < 1:
+        raise ValidateError("--players must be at least 1")
+    a = assumed()
+    tag = " (pre-registered)" if seeds.k == 0 else " (fresh seeds)"
+    for text in wrap(f"onboarding.validate --synthetic: every number is MOCK (simulated players and made-up tables); "
+                     f"seed set {seeds.k}{tag}; {args.players} players; gate {SHUFFLES} shuffles; Monte Carlo "
+                     f"{MC().designs} x {MC().outer} x {MC().inner}; report only"):
+        print(text)
+    for text in assumed_lines(a):
+        print(text)
+    print("id   status [label] what: value   bar")
+
+    def say(c: Check) -> None:
+        for text in c.text():
+            print(text, flush=True)
+
+    checks, pop, lines = synthetic_checks(seeds, args.players, args.per_block, say=say)
+    code = exit_code(checks, real=False)
     seconds = time.perf_counter() - t0
-    print(report(rows, details, cfg, seconds))
-    if args.json:
-        path = default_report("validate") if args.json == "" else Path(args.json)
-        write_json(path, {"command": "validate --synthetic", "label": "MOCK", "report_only": True, "config": cfg,
-                          "checks": rows, "population": pop, "seconds": seconds})
-        print(f"\nJSON report: {path}")
-    return 1 if any(c["status"] == "FAIL" for c in rows) else 0
-
-
-def real_main(args: argparse.Namespace) -> int:
-    sessions = real_sessions()
-    if args.session and args.test_session:
-        pair = (args.session, args.test_session)
-    elif len(sessions) >= 2:
-        pair = (sessions[0], sessions[1])
-    else:
-        found = ", ".join(sessions) if sessions else "none"
-        print("ONBOARDING VALIDATE --real (report only): no court session with a hit table exists yet "
-              f"(processed sessions with a hits.parquet: {found}). The court test needs two: Saturday's data day to "
-              "train on and Sunday's session to score on. Nothing to check yet; see docs/frontier/ONBOARDING.md, "
-              "section 4, for the command to run once they exist.")
-        return 0
-    setup = session_setup(*pair)
-    res = replay(setup, SENSORS, Boot(gate=args.boot_gate))
-    print(f"ONBOARDING VALIDATE --real (report only, {setup.label} for one player): the pre-registered court test "
-          f"on {pair[0]} (training day) and {pair[1]} (held-out day).")
-    print(render_replay(res, setup.label))
-    both = res["curves"]["both"]
-    df, fixed = both["decision-focused"]["m2"]["value"], both["fixed"]["m2"]["value"]
-    verdict = ("not testable: M2 is never for both orders" if df == fixed == "never" else
-               "supported" if (fixed == "never" and df != "never") or (df != "never" and fixed != "never" and
-                                                                      df < fixed) else "not supported")
-    print(f"\nPREDICTION (written down before the session): decision-focused ordering reaches M2 in fewer hits than "
-          f"the order as played. Decision-focused {df}, as played {fixed}: {verdict}. {setup.label} for one player "
-          f"and nothing more. {CONFOUND}")
+    print("")
+    print("DETAILS: the O4 replay on model.synthetic.session() (MOCK)")
+    for ln in lines:
+        print(ln)
+    print("")
+    print(f"population: {pop['players']} players, {pop['seconds_per_player']:.1f} s each on average")
+    print(f"{summary(checks)} in {seconds:.0f} s; exit {code}")
     if args.json is not None:
-        path = default_report("validate-real") if args.json == "" else Path(args.json)
-        write_json(path, {"command": "validate --real", "label": setup.label, "report_only": True, **res})
-        print(f"\nJSON report: {path}")
-    return 0
+        path = (Path(args.json) if args.json else
+                REPORT_DIR / f"validate_synthetic_seed{seeds.k}-{time.strftime('%Y%m%dT%H%M%S')}.json")
+        extra = {"seed_set": seeds.k, "seeds": asdict(seeds), "assumed": a, "players": args.players,
+                 "population": pop}
+        print(f"table written to {write_json(path, as_report(checks, 'synthetic', MOCK, seconds, code, extra))}")
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m onboarding.validate", description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--synthetic", action="store_true", help="every check with a known answer (MOCK)")
-    mode.add_argument("--real", action="store_true", help="the court test, once two real sessions exist")
-    ap.add_argument("--players", type=int, default=MIN_PLAYERS, help="simulated players (default 100)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--per-block", type=int, default=simulate.PER_BLOCK)
-    ap.add_argument("--boot-gate", type=int, default=Boot.gate, help="gate reruns for M1's interval in replays")
-    ap.add_argument("--part", help="K/N: run only every Nth player starting at K - 1, and write them to --json")
-    ap.add_argument("--merge", nargs="+", metavar="PART", help="join parts written by --part")
-    ap.add_argument("--session", help="with --real: the training day")
-    ap.add_argument("--test-session", help="with --real: the held-out day")
-    ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH", help="also write the table as JSON")
+    mode.add_argument("--real", action="store_true", help="the pre-registered court test (report only)")
+    ap.add_argument("--seed-set", type=int, default=0,
+                    help="--synthetic: 0 is the pre-registered seeds; 1 and up re-run every check on fresh seeds")
+    ap.add_argument("--players", type=int, default=MIN_PLAYERS, help="--synthetic: simulated players (default 100)")
+    ap.add_argument("--per-block", type=int, default=simulate.PER_BLOCK, help=argparse.SUPPRESS)
+    ap.add_argument("--session", help="--real: the training day (a data or pilot session)")
+    ap.add_argument("--test-session", help="--real: the held-out day (another data or pilot session)")
+    ap.add_argument("--json", nargs="?", const="", default=None, metavar="PATH",
+                    help=f"also write the table as JSON (default folder {REPORT_DIR})")
     args = ap.parse_args(argv)
     try:
-        if args.real:
-            return real_main(args)
-        if args.part and args.merge:
-            raise ValidateError("give --part or --merge, not both")
-        return synthetic_main(args)
+        return real_main(args) if args.real else synthetic_main(args)
     except (ValidateError, PlanError, OnboardingIOError) as exc:
         print(f"onboarding.validate: {exc}", file=sys.stderr)
         return 2
 
+
+__all__ = ["ASSUMED", "COURT_MIN_BLOCKS", "COURT_MIN_BLOCK_HITS", "COURT_MIN_TRIALS_PER_FAULT", "Check", "MIN_PLAYERS",
+           "Seeds", "ValidateError", "assumed", "court_check", "court_pair", "court_ready", "court_verdict",
+           "exit_code", "m1_point", "m2_point", "main", "o2_check", "o3_check", "o4_o6_checks", "player_record",
+           "population", "population_checks", "seed_set", "summary", "synthetic_checks", "usable_counts"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

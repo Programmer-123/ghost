@@ -1,4 +1,4 @@
-"""Bootstrap intervals, the sensor ladder and a small replay on the repo's synthetic session (O4). Owner: aryan."""
+"""Bootstrap intervals, M3's block band and a small replay on the repo's synthetic session (O4). Owner: aryan."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ import math
 
 import numpy as np
 
-from onboarding import ladder
 from onboarding.bayes import MC
-from onboarding.boot import NEVER, Boot, count_interval, difference_interval, first_n, m2_draws
+from onboarding.boot import NEVER, Boot, count_interval, first_n, m2_draws, mae_draws
 from onboarding.metrics import main as metrics_main
 from onboarding.metrics import synthetic_setup
 from onboarding.plan import CONFOUND
@@ -33,30 +32,13 @@ def test_m2_draws_follow_each_resampled_share():
     assert list(d[:2]) == [20.0, 20.0] and math.isinf(d[2])
 
 
-def test_differences_of_counts_with_never():
-    lo, hi, both = difference_interval(np.array([50.0, NEVER, NEVER, 40.0]), np.array([30.0, 30.0, NEVER, 40.0]))
-    assert (lo, both) == (0.0, 1) and math.isinf(hi)
-
-
-def _summary(m2: object, label: str = "MOCK") -> dict:
-    mae = {c: {"value": 0.1, "interval": [0.09, 0.11], "unit": "m", "label": label} for c in ("wall_y_m", "wall_x_m")}
-    return {"label": label, "order": ["a", "b"], "features": ["x"], "m1": {"value": 20, "interval": [20, 20]},
-            "m2": {"value": m2, "interval": [m2, m2], "cap": 1.0}, "m3_final": {"n": 40, "mae_m": mae}}
-
-
-def test_the_ladder_computes_no_difference_from_never():
-    idx = np.zeros((50, 4), dtype=int) + np.arange(4)
-    member, counts = np.eye(2).repeat(2, axis=1), np.ones((30, 2))
-    err = {s: np.full((4, 2), 0.1) for s in ("camera", "both")}
-    rights = {"camera": np.zeros((2, 4), bool), "both": np.ones((2, 4), bool)}
-    lad = ladder.build({"camera": _summary("never"), "both": _summary(20)}, rights, [20, 40], idx, err, member,
-                       counts, ("wall_y_m", "wall_x_m"))
-    assert lad["saving"]["value"] == "never" and not lad["saving"]["computed"]
-    assert any("never: M2 is never for camera" in ln for ln in ladder.render(lad, "as played"))
-    rights["camera"] = np.array([[False] * 4, [True] * 4])
-    lad = ladder.build({"camera": _summary(40), "both": _summary(20)}, rights, [20, 40], idx, err, member, counts,
-                       ("wall_y_m", "wall_x_m"))
-    assert lad["saving"]["computed"] and lad["saving"]["value"] == 20 and lad["saving"]["interval"] == [20, 20]
+def test_m3_band_resamples_whole_blocks():
+    err = np.array([[0.1, 0.2], [0.1, 0.2], [0.3, 0.4]])
+    member = np.array([[1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    counts = np.array([[2.0, 0.0], [0.0, 2.0], [1.0, 1.0]])
+    got = mae_draws(err, member, counts)
+    assert np.allclose(got[0], [0.1, 0.2]) and np.allclose(got[1], [0.3, 0.4])
+    assert np.allclose(got[2], err.mean(axis=0))
 
 
 def test_the_replay_on_the_repo_synthetic_session_is_mock_and_prints_four_policies():  # O4, small
@@ -66,7 +48,8 @@ def test_the_replay_on_the_repo_synthetic_session_is_mock_and_prints_four_polici
     assert setup.label == res["notes"]["label"] == "MOCK"
     assert all(s["label"] == "MOCK" and s["report_only"] for s in res["curves"]["both"].values())
     assert all(f"   {p} " in text for p in POLICIES)
-    assert text.count(CONFOUND) >= 3
+    assert " ".join(text.split()).count(" ".join(CONFOUND.split())) >= 3
+    assert all(len(ln) <= 120 for ln in text.splitlines())
 
 
 def test_metrics_needs_a_held_out_day(capsys):

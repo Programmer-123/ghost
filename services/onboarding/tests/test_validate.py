@@ -1,67 +1,63 @@
-"""The validate checks: population logic (O1, O5, O7, O8), O5 and O8 on real runs, parts, and --real. Owner: aryan."""
+"""The validate checks: population logic (O1, O5, O7), small O5 and O2 runs, seed sets and --real. Owner: aryan."""
 
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pytest
 
-from onboarding import validate
-from onboarding.bayes import MC
-from onboarding.boot import NEVER, Boot
+from onboarding import simulate, validate
+from onboarding.boot import NEVER
 from onboarding.engine import Engine, make_setup
-from onboarding import simulate
-from onboarding.io import write_json
-
-CAPS = {"camera": 0.5, "watch": 0.5, "both": 1.0}
+from onboarding.io import OnboardingIOError, real_sessions
 
 
-def _record(i: int, m2: dict, null_m1: float = NEVER, o8: dict | None = None, o8_noise: dict | None = None) -> dict:
-    none = {"computed": False, "m2_camera": "never by construction", "caps": CAPS, "trials": 12}
+def _record(i: int, m2: dict, null_m1: float = NEVER, blocks: dict | None = None) -> dict:
     orders = {p: ["normal", "slow"] for p in m2}
-    return {"index": i, "standard": {"m2": m2, "m1_fixed": 36.0, "orders": orders, "mae_full": [0.05, 0.1],
-                                     "df_certain_after_warmup": False, "o8": o8 or none},
-            "null": {"m1_fixed": null_m1}, "watch-noise": {"o8": o8_noise or none}, "seconds": 1.0}
+    blocks = blocks or {p: (None if math.isinf(v) else 2) for p, v in m2.items()}
+    return {"index": i, "standard": {"m2": m2, "m2_blocks": blocks, "m1_fixed": 36.0, "orders": orders,
+                                     "mae_full": [0.05, 0.1], "average_mae_full": [0.2, 0.3],
+                                     "n_after_blocks_fixed": [18, 36, 55], "gate_route": "verdicts",
+                                     "df_certain_after_warmup": False},
+            "null": {"m1_fixed": null_m1}, "seconds": 1.0}
 
 
 def _m2(fixed: float, df: float, rnd: float, dopt: float = 55.0) -> dict:
-    return {"fixed": fixed, "random": rnd, "d-optimal": dopt, "decision-focused": df, validate.FAULTS_FIRST: fixed}
+    return {"fixed": fixed, "random": rnd, "d-optimal": dopt, "decision-focused": df}
 
 
-def _rows(records: list[dict]) -> dict[str, dict]:
-    return {c["id"]: c for c in validate.population_checks(validate.population(records, 0))}
+def _rows(records: list[dict]) -> dict[str, validate.Check]:
+    return {c.id: c for c in validate.population_checks(validate.population(records, 0))}
 
 
 def test_o1_passes_only_on_the_stated_margin():
     good = [_record(i, _m2(100.0, 70.0, 90.0)) for i in range(100)]
-    assert _rows(good)["O1"]["status"] == "PASS"
+    assert _rows(good)["O1"].status == "PASS"
+    edge = [_record(i, _m2(100.0, 75.0, 90.0)) for i in range(100)]
+    assert _rows(edge)["O1"].status == "PASS" and _rows(edge)["O1"].marginal
     same = [_record(i, _m2(100.0, 100.0, 90.0)) for i in range(100)]
-    assert _rows(same)["O1"]["status"] == "FAIL"
+    assert _rows(same)["O1"].status == "FAIL"
     few = [_record(i, _m2(100.0, 70.0, 90.0)) for i in range(20)]
-    assert _rows(few)["O1"]["status"] == "FAIL"
+    assert _rows(few)["O1"].status == "FAIL"
+    worse = [_record(i, _m2(100.0, 70.0, 60.0 if i < 25 else 90.0)) for i in range(100)]
+    assert _rows(worse)["O1"].status == "FAIL"  # not worse than random in only 75%
+
+
+def test_r1_prints_blocks_to_m2_and_never_is_never_averaged():
+    recs = [_record(i, _m2(36.0, 36.0 if i else NEVER, 55.0)) for i in range(100)]
+    rows = _rows(recs)
+    assert "fixed: 2 blocks: 100" in rows["R1"].value and "never: 1" in rows["R1"].value
+    assert rows["R1"].status == "REPORT"
 
 
 def test_o5_and_o7():
     recs = [_record(i, _m2(55.0, 36.0, 55.0, 36.0), null_m1=NEVER if i else 36.0) for i in range(100)]
     rows = _rows(recs)
-    assert rows["O5"]["status"] == "PASS" and "99 of 100" in rows["O5"]["value"]
-    assert rows["O7"]["status"] == "REPORT" and "the same for 100" in rows["O7"]["value"]
-
-
-def test_o8_fails_when_no_saving_can_be_computed_and_passes_when_clear():
-    rows = _rows([_record(i, _m2(55.0, 36.0, 55.0)) for i in range(100)])
-    assert rows["O8a"]["status"] == rows["O8b"]["status"] == "FAIL"
-    assert "never by construction for 100" in rows["O8a"]["value"]
-    clear = {"computed": True, "saving": 18.0, "interval": [5.0, 30.0], "caps": CAPS, "trials": 12}
-    flat = {"computed": True, "saving": 0.0, "interval": [-10.0, 12.0], "caps": CAPS, "trials": 12}
-    rows = _rows([_record(i, _m2(55.0, 36.0, 55.0), o8=clear, o8_noise=flat) for i in range(100)])
-    assert rows["O8a"]["status"] == rows["O8b"]["status"] == "PASS"
-
-
-def test_the_camera_alone_is_never_by_construction():
-    _, d1, d2 = simulate.player_days(1, per_block=12)
-    out = validate.watch_saving(make_setup(d1, d2, shuffles=10), Boot(trials=100))
-    assert not out["computed"] and out["m2_camera"] == "never by construction" and out["caps"] == CAPS
+    assert rows["O5"].status == "PASS" and "99 of 100" in rows["O5"].value
+    assert rows["O7"].status == "REPORT" and "the same for 100" in rows["O7"].value
+    recs = [_record(i, _m2(55.0, 36.0, 55.0), null_m1=NEVER if i > 5 else 36.0) for i in range(100)]
+    assert _rows(recs)["O5"].status == "FAIL"  # 94 of 100
 
 
 def test_m1_is_never_in_the_null_world():  # O5, small
@@ -71,21 +67,65 @@ def test_m1_is_never_in_the_null_world():  # O5, small
         assert math.isinf(validate.m1_point(Engine(setup), setup.blocks))
 
 
-def test_parts_must_share_code_and_settings_and_cover_every_player(tmp_path):
-    cfg = validate.config(2, 0, 19, MC(), Boot())
-    write_json(tmp_path / "a.json", {"config": cfg, "records": [_record(0, _m2(55.0, 36.0, 55.0))]})
-    write_json(tmp_path / "b.json", {"config": cfg, "records": [_record(1, _m2(55.0, 36.0, 55.0))]})
-    got_cfg, records = validate.load_parts([str(tmp_path / "a.json"), str(tmp_path / "b.json")])
-    assert got_cfg == cfg and [r["index"] for r in records] == [0, 1]
-    assert math.isinf(records[0]["null"]["m1_fixed"])
-    with pytest.raises(validate.ValidateError):
-        validate.load_parts([str(tmp_path / "a.json")])
-    write_json(tmp_path / "c.json", {"config": {**cfg, "seed": 9}, "records": []})
-    with pytest.raises(validate.ValidateError):
-        validate.load_parts([str(tmp_path / "a.json"), str(tmp_path / "c.json")])
+def test_o2_small_and_its_standard_error():
+    rows = validate.o2_check(configs=2, seed=3, outer=4000, inner=256, now=50_000)
+    o2 = rows[0]
+    assert o2.id == "O2" and o2.status in ("PASS", "FAIL") and len(o2.numbers["setups"]) == 2
+    assert all(r["monte_carlo_se_bits"] > 0 for r in o2.numbers["setups"])
 
 
-def test_real_says_no_session_exists_and_exits_0(monkeypatch, capsys):
+def test_seed_sets_move_every_seed_and_set_0_is_the_snapshot():
+    s0, s1 = validate.seed_set(0), validate.seed_set(1)
+    assert (s0.sim, s0.policy_offset, s0.o2, s0.o3, s0.synthetic, s0.players) == (0, 0, 0, 0, 0, 0)
+    assert s0.boot == 20261205
+    assert all(getattr(s0, f) != getattr(s1, f) for f in ("sim", "policy_offset", "o2", "o3", "synthetic", "boot"))
+    with pytest.raises(validate.ValidateError):
+        validate.seed_set(-1)
+
+
+def test_exit_codes_and_marginal_marks():
+    ok = validate.Check("X", "x", "1", "<= 2", "PASS")
+    nr = validate.Check("C1", "x", "NOT RUN", "b", "NOT RUN")
+    bad = validate.Check("Y", "y", "3", "<= 2", "FAIL")
+    assert validate.exit_code([ok], real=False) == 0 and validate.exit_code([ok, bad], real=False) == 1
+    assert validate.exit_code([nr], real=True) == 3 and validate.exit_code([ok], real=True) == 0
+    assert validate.near_max(19.0, 20.0) and not validate.near_max(17.0, 20.0)
+    assert validate.near_min_share(0.96, 0.95) and not validate.near_min_share(0.98, 0.95)
+    assert all(len(t) <= 120 for t in validate.Check("Z", "w " * 200, "v " * 200, "b", "PASS").text())
+
+
+def test_court_verdict_never_counts_as_infinitely_many_hits():
+    assert validate.court_verdict(36, 55) == "PASS"
+    assert validate.court_verdict(36, "never") == "PASS"
+    assert validate.court_verdict(55, 55) == "FAIL" and validate.court_verdict("never", 36) == "FAIL"
+    assert validate.court_verdict("never", "never") == "UNDECIDED"
+
+
+def test_court_minimum_counts_usable_hits_and_blocks():
+    _, d1, d2 = simulate.player_days(0, per_block=12)
+    tc, hc = validate.usable_counts(d1), validate.usable_counts(d2)
+    assert tc["hits"] == 120 and tc["usable_hits"] < tc["hits"] and tc["blocks"] == 10
+    assert validate.court_ready(tc, hc)[0]
+    short = simulate.play_day(simulate.draw_player(0), blocks=("normal", "slow", "hard"), per_block=12)
+    ready, missing = validate.court_ready(validate.usable_counts(short), hc)
+    assert not ready and "3 of 3 blocks" in missing[0]
+
+
+def test_real_with_no_session_is_not_run_and_exits_3(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(validate, "real_sessions", lambda: [])
-    assert validate.main(["--real"]) == 0
-    assert "no court session with a hit table exists yet" in capsys.readouterr().out
+    assert validate.main(["--real", "--json", str(tmp_path / "r.json")]) == 3
+    out = capsys.readouterr().out
+    assert "NOT RUN" in out and "0 of 0 usable hits" in out and "exit 3" in out
+    assert (tmp_path / "r.json").is_file()
+
+
+def test_real_never_reads_a_trial_session(tmp_path):
+    for name in ("2026-12-09-trial", "2026-12-05-data1", "2026-12-06-data2", "dryrun-trial"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "hits.parquet").write_bytes(b"")
+    assert real_sessions(tmp_path) == ["2026-12-05-data1", "2026-12-06-data2"]
+    args = SimpleNamespace(session="2026-12-09-trial", test_session="2026-12-05-data1")
+    with pytest.raises(OnboardingIOError):
+        validate.court_pair(args)
+    with pytest.raises(OnboardingIOError):
+        real_sessions(tmp_path, role="trial")

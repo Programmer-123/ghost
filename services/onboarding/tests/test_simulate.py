@@ -37,9 +37,8 @@ def test_the_usual_swing_lands_on_the_target_plus_the_aim_bias():
 
 
 def test_worlds_change_only_their_own_thing():
-    std, noise = simulate.draw_player(1, world="standard"), simulate.draw_player(1, world="watch-noise")
-    assert noise.slopes["elev_per_roll"] == 0.0 < std.slopes["elev_per_roll"]
-    assert std.means == noise.means
+    std, nul = simulate.draw_player(1, world="standard"), simulate.draw_player(1, world="null")
+    assert std.means == nul.means and std.slopes == nul.slopes
     null, day = simulate.play_day(simulate.draw_player(1, world="null")), simulate.play_day(std)
     assert sorted(r["wall_y_m"] for r in null.rows) == sorted(r["wall_y_m"] for r in day.rows)
     assert [r["wall_y_m"] for r in null.rows] != [r["wall_y_m"] for r in day.rows]

@@ -103,16 +103,13 @@ def band(draws: np.ndarray, level: float = INTERVAL, axis: int = 0) -> tuple[np.
     return np.percentile(draws, lo_q, axis=axis), np.percentile(draws, hi_q, axis=axis)
 
 
-def difference_interval(a: np.ndarray, b: np.ndarray, level: float = INTERVAL) -> tuple[float, float, int]:
-    """Interval of a - b over paired draws, NEVER minus a count being +infinity and a count minus NEVER being
-    -infinity; draws where both are NEVER have no difference and are left out (their number is returned)."""
-    both_never = np.isinf(a) & np.isinf(b)
-    d = a[~both_never] - b[~both_never]
-    if len(d) == 0:
-        return math.nan, math.nan, int(both_never.sum())
-    lo, hi = count_interval(d, level)
-    return lo, hi, int(both_never.sum())
+def mae_draws(err: np.ndarray, member: np.ndarray, counts: np.ndarray) -> np.ndarray:
+    """(draws, outcomes) mean absolute error on each whole-block resample of the held-out day (M3's band). err is
+    (rows, outcomes), member (blocks, rows) says which block each row is in, counts (draws, blocks) how often each
+    block is drawn."""
+    sizes = member.sum(axis=1)
+    return (counts @ (member @ err)) / (counts @ sizes)[:, None]
 
 
-__all__ = ["Boot", "NEVER", "band", "block_counts", "count_interval", "difference_interval", "first_n", "m2_draws",
-           "resampled_rows", "trial_draws"]
+__all__ = ["Boot", "NEVER", "band", "block_counts", "count_interval", "first_n", "m2_draws",
+           "mae_draws", "resampled_rows", "trial_draws"]

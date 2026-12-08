@@ -36,7 +36,7 @@ def test_a_suggestion_from_the_session_so_far(partial):
     assert out["block"] in ("early", "late", "open", "closed", "big-turn", "arm-only", "normal-2")
     assert out["runner_up"]["block"] != out["block"]
     assert out["expected_information_gain"]["unit"] == "bits" and out["label"] == "MOCK"
-    assert out["report_only"] is True and out["block"] in out["reason"] and "—" not in out["reason"]
+    assert out["report_only"] is True and out["block"] in out["reason"] and "\u2014" not in out["reason"]
 
 
 def test_blocks_already_played_or_unknown_are_refused(partial):

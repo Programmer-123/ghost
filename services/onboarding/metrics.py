@@ -18,8 +18,11 @@ held-out day's blocks; M1 from resampling the held-out day's blocks and running 
 resample (Boot.gate times). The hits played stay fixed: an interval says how much the answer depends on which
 held-out swings scored it, not how a different session would have gone.
 
-    python -m onboarding.metrics --session NAME --test-session NAME [--features camera|watch|both|all] [--json [PATH]]
-    python -m onboarding.metrics --synthetic [--seed N | --sim-player K --world standard] [--features ...] [--json [PATH]]
+    python -m onboarding.metrics --session NAME --test-session NAME [--features camera|watch|both] [--json [PATH]]
+    python -m onboarding.metrics --synthetic [--seed N | --sim-player K --world standard|null] [--json [PATH]]
+
+Labels: on two real sessions M1 to M3 are MEASURED for one player (code scores the model against measured balls);
+on made-up days everything is MOCK. Exit 0 when the metrics were computed, 2 when the input can't be used.
 """
 
 from __future__ import annotations
@@ -33,27 +36,25 @@ from typing import Any
 import numpy as np
 
 from model.data import FEATURE_SETS, OUTCOME_NAMES
-from onboarding import ladder as sensor_ladder
 from onboarding import simulate
 from onboarding.boot import (
-    NEVER, Boot, band, block_counts, count_interval, first_n, m2_draws, resampled_rows, trial_draws,
+    NEVER, Boot, band, block_counts, count_interval, first_n, m2_draws, mae_draws, resampled_rows, trial_draws,
 )
 from onboarding.engine import CHOOSER, OUTCOMES, Engine, Setup, Step, make_setup
 from onboarding.io import OnboardingIOError, default_report, load_session, skeleton_folder, write_json
 from onboarding.plan import CHANCE, DIRECTION_BAR, INTERVAL, NO_SKELETON, PlanError, needed_right, trial_cap
+from onboarding.text import fit
 
 SENSORS: tuple[str, ...] = ("camera", "watch", "both")
-SENSOR_CHOICES = (*SENSORS, "all")
+SENSOR_CHOICES = SENSORS
 AS_PLAYED = "as played"
 NO_TRIALS = "not measurable: the held-out day has no late, early, open or closed block"
 
 
 def sensors_for(choice: str) -> tuple[str, ...]:
-    """The sensor sets a --features choice stands for."""
-    if choice == "all":
-        return SENSORS
+    """The sensor set a --features choice stands for."""
     if choice not in FEATURE_SETS:
-        raise PlanError(f"unknown sensor set {choice!r}; choose camera, watch, both or all")
+        raise PlanError(f"unknown sensor set {choice!r}; choose camera, watch or both")
     return (choice,)
 
 
@@ -146,7 +147,7 @@ def summarise(engine: Engine, curve: Curve, boot: Boot, m1_draws: np.ndarray | N
     sizes = rs.member.sum(axis=1)
     steps_out = []
     for k, st in enumerate(curve.steps):
-        lo, hi = band(sensor_ladder.mae_draws(st.err, rs.member, rs.counts), axis=0)
+        lo, hi = band(mae_draws(st.err, rs.member, rs.counts), axis=0)
         avg = (rs.member @ st.avg_err).sum(axis=0) / sizes.sum()
         gate = st.gate
         steps_out.append({
@@ -189,29 +190,17 @@ def summarise(engine: Engine, curve: Curve, boot: Boot, m1_draws: np.ndarray | N
 def measure_orders(setup: Setup, sensors: tuple[str, ...], orders: dict[str, list[str]], boot: Boot,
                    gate: bool = True) -> dict[str, Any]:
     """M1 to M3 after every block of every order, for every sensor set, on the same held-out day and trials.
-    Returns {"curves": {sensor: {policy: summary}}, "ladders": {policy: ladder} (with several sensor sets),
-    "notes": {...}}."""
+    Returns {"curves": {sensor: {policy: summary}}, "notes": {...}}."""
     t0 = time.perf_counter()
     rs = resamples_for(setup, boot)
     curves_out: dict[str, dict[str, Any]] = {}
-    raw: dict[str, dict[str, Curve]] = {}
     fits = 0
     for sensor in sensors:
         engine = Engine(setup, FEATURE_SETS[sensor])
         curves = [run_curve(engine, policy, order, gate=gate) for policy, order in orders.items()]
         m1d = m1_bootstrap(engine, curves, boot) if gate and boot.gate > 0 else {}
         curves_out[sensor] = {c.policy: summarise(engine, c, boot, m1d.get(c.policy), rs) for c in curves}
-        raw[sensor] = {c.policy: c for c in curves}
         fits += engine.fits
-    ladders = {}
-    if len(sensors) > 1:
-        for policy in orders:
-            ns = raw[sensors[0]][policy].ns
-            if any(raw[s][policy].ns != ns for s in sensors):
-                raise PlanError("the sensor sets trained on different hits; the ladder needs the same hits for all")
-            ladders[policy] = sensor_ladder.build(
-                {s: curves_out[s][policy] for s in sensors}, {s: raw[s][policy].right() for s in sensors}, ns,
-                rs.idx, {s: raw[s][policy].steps[-1].err for s in sensors}, rs.member, rs.counts, OUTCOMES)
     methods = sorted({m for s in curves_out.values() for c in s.values() for st in c["steps"]
                       for m in st["chooser_methods"]})
     notes = {
@@ -226,7 +215,7 @@ def measure_orders(setup: Setup, sensors: tuple[str, ...], orders: dict[str, lis
         "bootstrap": {"trials": boot.trials, "blocks": boot.blocks, "gate": boot.gate, "seed": boot.seed},
         "interval_level": INTERVAL, "fits": fits, "seconds": round(time.perf_counter() - t0, 1),
     }
-    return {"curves": curves_out, "ladders": ladders, "notes": notes}
+    return {"curves": curves_out, "notes": notes}
 
 
 # ---- text ---------------------------------------------------------------------------------------------------
@@ -244,7 +233,7 @@ def render_curve(s: dict[str, Any]) -> list[str]:
     lines = [f"  policy: {s['policy']}   sensors: {s['sensor']} ({len(s['features'])} features)   "
              f"order: {' '.join(s['order'])}"]
     lines.append("   blk  block          n  gate  p height  p sideways   right [90%]          "
-                 "MAE wall height m [90%]   MAE wall sideways m [90%]")
+                 "MAE height m [90%]   MAE sideways m [90%]")
     for k, st in enumerate(s["steps"], start=1):
         g = st["gate"]
         if g is None:
@@ -257,7 +246,7 @@ def render_curve(s: dict[str, Any]) -> list[str]:
                  if st["trials"] else "no trials")
         h, x = (st["mae_m"][c] for c in OUTCOMES)
         lines.append(f"   {k:3d}  {st['block']:<10s} {st['n']:4d}  {gate}  {ph:>8s}  {px:>10s}   {right:<19s}  "
-                     f"{h['value']:.3f} [{h['interval'][0]:.3f}-{h['interval'][1]:.3f}]     "
+                     f"{h['value']:.3f} [{h['interval'][0]:.3f}-{h['interval'][1]:.3f}]  "
                      f"{x['value']:.3f} [{x['interval'][0]:.3f}-{x['interval'][1]:.3f}]")
     m1, m2, m3 = s["m1"], s["m2"], s["m3_final"]
     lines.append(f"   M1 hits to gate:      {fmt_count(m1['value'])} (90% interval {fmt_interval(m1['interval'])}) "
@@ -294,10 +283,7 @@ def render(result: dict[str, Any], title: str) -> str:
         for s in by_policy.values():
             lines.append("")
             lines.extend(render_curve(s))
-    for policy, lad in result["ladders"].items():
-        lines.append("")
-        lines.extend(sensor_ladder.render(lad, policy))
-    return "\n".join(lines)
+    return "\n".join(fit(lines))
 
 
 # ---- inputs -------------------------------------------------------------------------------------------------
