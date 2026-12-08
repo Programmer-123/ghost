@@ -98,8 +98,9 @@ Each probability carries its Monte Carlo standard error, sqrt(p (1 - p) / studie
 ## 3. The checks
 
 `python -m population.validate --synthetic` (seed set 0, the plan fixed in validate.py's PLAN) and
-`--seed-set 1` (the same checks on fresh seeds). Every number is MOCK. Each runs in about 70 s on one thread.
-"Marginal" is printed when a pass is close to its bar (for U4 and U9b: the ratio is above 1 at some n).
+`--seed-set 1` (the same checks on fresh seeds). Every number is MOCK. On one thread here, set 0 ran in 62 s and
+set 1 in 75 s. "Marginal" is printed when a pass is close to its bar (for U4 and U9b: the ratio is above 1 at
+some n).
 
 | Bar | The spec's bar (short) | Set 0 | Set 1 | Result |
 |---|---|---|---|---|
@@ -177,8 +178,9 @@ Learning curves (set 0, median test error over 80 held-out players, P = 20, 4 po
 The simulated players (simulate.World): 9 standard-normal features plus an intercept, the usual player's
 coefficients planted in simulate.BASE_MEAN, a between-player sd of 0.15 on every coefficient (unrelated
 players: no shared mean and the same total size spread evenly), one hit's noise sd 0.3 with a 0.25 spread of log
-noise between players, 120 hits each (the last 40 are test hits). These sizes were set in the previous builder's
-snapshot and kept; they are MOCK and not anchored on a real squash session.
+noise between players, 120 hits each (the last 40 are test hits); validate prints them in its plan line. These
+sizes were set in the previous builder's snapshot and kept; they are MOCK and not anchored on a real squash
+session.
 
 ## 4. The pre-registered test (report only)
 
@@ -201,8 +203,8 @@ read off the two accuracy curves as in section 2, with an 80% interval from resa
 **What would settle an inconclusive result.** An estimate between 0.5 and 0.8, or at most 0.5 with an interval
 that reaches 1, means the benefit is modest or not pinned down. More players narrow the interval (it resamples
 players); more hits per player only move the curves' far end. The power table shows that at a true R of 0.5 the
-rule says GO about half the time at every size tried, because 0.5 is the GO line itself: no study size turns a
-true R of 0.5 into a sure GO. If the January study is inconclusive, the next step is more players under the same
+rule says GO in only 20% to 63% of studies at every size tried, because 0.5 is the GO line itself: no study size
+turns a true R of 0.5 into a sure GO. If the January study is inconclusive, the next step is more players under the same
 rule, and the estimate and its interval are reported as they are.
 
 **The command,** once the players' sessions exist (each player's sessions after the colon):
@@ -240,23 +242,98 @@ feature-space stand-in). "true R (sd)" is the true R read at the chosen world on
 sd; the +- after each probability is its Monte Carlo standard error. The R = 1.0 rows are the exchangeable null
 (section 5, item 3).
 
-PLACEHOLDER_POWER
+```
+population power: report only; the rule (written 2026-12-07: GO if R <= 0.5 and the 80% interval's upper end < 1; NO-
+GO if R >= 0.8; otherwise inconclusive)
+power table (every number MOCK: simulated studies; noise from model.synthetic defaults, MOCK, and ASSUMED for real
+players (no session anchors it); between-player spread ASSUMED: the dial h, a usual-ball sd of 0.50 outcome spreads
+and a log-noise sd of 0.25; fix chooser: the feature-space stand-in, fixdir.choose; seed 20261207, 60 studies per
+cell)
+target  kind   true R (sd)   P    n         P(GO)     P(NO-GO)  P(inconcl.)  median R est no value
+  0.30 world 0.299 (0.008)   6   60  0.95 +- 0.03 0.00 +- 0.00 0.05 +- 0.03          0.33     0.00
+  0.30 world 0.299 (0.008)   6  100  0.95 +- 0.03 0.00 +- 0.00 0.05 +- 0.03          0.33     0.00
+  0.30 world 0.299 (0.008)   6  150  0.97 +- 0.02 0.00 +- 0.00 0.03 +- 0.02          0.30     0.00
+  0.30 world 0.299 (0.008)  10   60  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.30     0.00
+  0.30 world 0.299 (0.008)  10  100  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.30     0.00
+  0.30 world 0.299 (0.008)  10  150  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.31     0.00
+  0.30 world 0.299 (0.008)  15   60  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.30     0.00
+  0.30 world 0.299 (0.008)  15  100  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.31     0.00
+  0.30 world 0.299 (0.008)  15  150  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.29     0.00
+  0.30 world 0.299 (0.008)  20   60  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.31     0.00
+  0.30 world 0.299 (0.008)  20  100  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.30     0.00
+  0.30 world 0.299 (0.008)  20  150  1.00 +- 0.00 0.00 +- 0.00 0.00 +- 0.00          0.29     0.00
+  0.50 world 0.499 (0.013)   6   60  0.20 +- 0.05 0.07 +- 0.03 0.73 +- 0.06          0.59     0.00
+  0.50 world 0.499 (0.013)   6  100  0.43 +- 0.06 0.08 +- 0.04 0.48 +- 0.06          0.54     0.00
+  0.50 world 0.499 (0.013)   6  150  0.40 +- 0.06 0.02 +- 0.02 0.58 +- 0.06          0.52     0.00
+  0.50 world 0.499 (0.013)  10   60  0.40 +- 0.06 0.00 +- 0.00 0.60 +- 0.06          0.53     0.00
+  0.50 world 0.499 (0.013)  10  100  0.53 +- 0.06 0.00 +- 0.00 0.47 +- 0.06          0.48     0.00
+  0.50 world 0.499 (0.013)  10  150  0.53 +- 0.06 0.00 +- 0.00 0.47 +- 0.06          0.50     0.00
+  0.50 world 0.499 (0.013)  15   60  0.45 +- 0.06 0.00 +- 0.00 0.55 +- 0.06          0.52     0.00
+  0.50 world 0.499 (0.013)  15  100  0.45 +- 0.06 0.00 +- 0.00 0.55 +- 0.06          0.51     0.00
+  0.50 world 0.499 (0.013)  15  150  0.63 +- 0.06 0.00 +- 0.00 0.37 +- 0.06          0.48     0.00
+  0.50 world 0.499 (0.013)  20   60  0.38 +- 0.06 0.00 +- 0.00 0.62 +- 0.06          0.53     0.00
+  0.50 world 0.499 (0.013)  20  100  0.50 +- 0.06 0.00 +- 0.00 0.50 +- 0.06          0.50     0.00
+  0.50 world 0.499 (0.013)  20  150  0.37 +- 0.06 0.00 +- 0.00 0.63 +- 0.06          0.51     0.00
+  0.70 world 0.708 (0.035)   6   60  0.03 +- 0.02 0.18 +- 0.05 0.78 +- 0.05          0.76     0.27
+  0.70 world 0.708 (0.035)   6  100  0.02 +- 0.02 0.43 +- 0.06 0.55 +- 0.06          0.83     0.10
+  0.70 world 0.708 (0.035)   6  150  0.02 +- 0.02 0.40 +- 0.06 0.58 +- 0.06          0.82     0.13
+  0.70 world 0.708 (0.035)  10   60  0.00 +- 0.00 0.22 +- 0.05 0.78 +- 0.05          0.72     0.12
+  0.70 world 0.708 (0.035)  10  100  0.02 +- 0.02 0.35 +- 0.06 0.63 +- 0.06          0.79     0.13
+  0.70 world 0.708 (0.035)  10  150  0.00 +- 0.00 0.27 +- 0.06 0.73 +- 0.06          0.74     0.03
+  0.70 world 0.708 (0.035)  15   60  0.00 +- 0.00 0.32 +- 0.06 0.68 +- 0.06          0.78     0.12
+  0.70 world 0.708 (0.035)  15  100  0.00 +- 0.00 0.28 +- 0.06 0.72 +- 0.06          0.77     0.07
+  0.70 world 0.708 (0.035)  15  150  0.02 +- 0.02 0.25 +- 0.06 0.73 +- 0.06          0.74     0.03
+  0.70 world 0.708 (0.035)  20   60  0.00 +- 0.00 0.32 +- 0.06 0.68 +- 0.06          0.78     0.07
+  0.70 world 0.708 (0.035)  20  100  0.00 +- 0.00 0.22 +- 0.05 0.78 +- 0.05          0.73     0.00
+  0.70 world 0.708 (0.035)  20  150  0.00 +- 0.00 0.30 +- 0.06 0.70 +- 0.06          0.73     0.05
+  1.00  null 1.000 (0.000)   6   60  0.00 +- 0.00 0.68 +- 0.06 0.32 +- 0.06          1.02     0.15
+  1.00  null 1.000 (0.000)   6  100  0.02 +- 0.02 0.77 +- 0.05 0.22 +- 0.05          1.02     0.05
+  1.00  null 1.000 (0.000)   6  150  0.02 +- 0.02 0.85 +- 0.05 0.13 +- 0.04          1.04     0.02
+  1.00  null 1.000 (0.000)  10   60  0.00 +- 0.00 0.77 +- 0.05 0.23 +- 0.05          1.07     0.10
+  1.00  null 1.000 (0.000)  10  100  0.00 +- 0.00 0.87 +- 0.04 0.13 +- 0.04          1.00     0.03
+  1.00  null 1.000 (0.000)  10  150  0.00 +- 0.00 0.83 +- 0.05 0.17 +- 0.05          1.00     0.02
+  1.00  null 1.000 (0.000)  15   60  0.00 +- 0.00 0.73 +- 0.06 0.27 +- 0.06          1.00     0.03
+  1.00  null 1.000 (0.000)  15  100  0.00 +- 0.00 0.83 +- 0.05 0.17 +- 0.05          0.98     0.03
+  1.00  null 1.000 (0.000)  15  150  0.00 +- 0.00 0.87 +- 0.04 0.13 +- 0.04          0.98     0.00
+  1.00  null 1.000 (0.000)  20   60  0.00 +- 0.00 0.83 +- 0.05 0.17 +- 0.05          1.02     0.02
+  1.00  null 1.000 (0.000)  20  100  0.00 +- 0.00 0.82 +- 0.05 0.18 +- 0.05          0.99     0.00
+  1.00  null 1.000 (0.000)  20  150  0.00 +- 0.00 0.82 +- 0.05 0.18 +- 0.05          0.99     0.00
+calibration path (oracle prior on 600 simulated new players with 200 hits each, MOCK): h, flip, extra, true R, N with
+/ N without, the oracle arm's share right at the largest n
+  h 0.00  flip 0.00  extra 0.00  true R 0.000  N 0.0 / 11.7  share 0.99
+  h 0.10  flip 0.10  extra 0.00  true R 0.000  N 0.0 / 11.8  share 0.99
+  h 0.20  flip 0.20  extra 0.00  true R 0.250  N 2.9 / 11.8  share 0.99
+  h 0.30  flip 0.30  extra 0.00  true R 0.286  N 3.4 / 11.8  share 0.99
+  h 0.40  flip 0.40  extra 0.00  true R 0.304  N 3.6 / 11.8  share 0.99
+  h 0.50  flip 0.50  extra 0.00  true R 0.309  N 3.6 / 11.8  share 0.99
+  h 0.75  flip 0.50  extra 0.25  true R 0.367  N 4.4 / 11.9  share 0.99
+  h 1.00  flip 0.50  extra 0.50  true R 0.449  N 5.6 / 12.4  share 0.96
+  h 1.25  flip 0.50  extra 0.75  true R 0.571  N 8.1 / 14.2  share 0.90
+  h 1.50  flip 0.50  extra 1.00  true R 0.669  N 11.5 / 17.1  share 0.84
+  h 1.75  flip 0.50  extra 1.25  true R 0.753  N 15.0 / 19.9  share 0.80
+  h 2.00  flip 0.50  extra 1.50  true R 0.814  N 25.0 / 30.7  share 0.75
+note: true R 1 is not reached on the path (true R runs from 0.000 to 0.814); its rows are the exchangeable null (R = 1
+  exactly), hits drawn from the world at h = 1.592
+population power: 48 cells in 350 s; exit 0
+```
 
 How to read it: at a true R of 0.3 the rule says GO in 95% to 100% of studies at every size, P = 6 included.
-At a true R of 0.5 it says GO in roughly 40% to 60% of studies and NO-GO in at most 8%. At 0.7 it almost never
-says GO (at most 3%) and says NO-GO in 18% to 43%. Under the null (R = 1 exactly) it says GO in at most 2% of
-studies (at most 1 of 60 in a cell) and NO-GO in 77% to 95%. "no value" is the share of studies where an arm never
-reached 7 in 10 within the hits the study had, so R had no value.
+At a true R of 0.5 it says GO in 20% to 63% of studies (37% to 63% with 10 or more players) and NO-GO in at most
+8%. At 0.7 it almost never says GO (at most 3%) and says NO-GO in 18% to 43%. Under the null (R = 1 exactly) it
+says GO in at most 2% of studies (at most 1 of 60 in a cell) and NO-GO in 68% to 87%. "no value" is the share of
+studies where an arm never reached 7 in 10 within the hits the study had, so R had no value (up to 27% at a true
+R of 0.7 with 6 players and 60 hits). The table took 350 s here on one thread.
 
 
 ## 5. Limits and assumptions, most serious first
 
-1. **No population data exists.** One player has recorded. Every number in this file is MOCK. The model, the
-   rule and the power table are ready for January; nothing here shows that other players help a real new one.
-2. **How much players differ is ASSUMED.** The power table's worlds (sign flips, own slopes, a 0.5 spread of
-   each player's usual ball and a 0.25 spread of log noise) are guesses, and the dial is one path through a much
-   larger space of ways players could differ. P(GO) depends on them. The table answers "if players differ like
-   this, how often would the rule say GO", not "how often will it".
+1. **No population data exists.** One player exists, and no session with a hit table was present where these
+   runs were made. Every result in this file is MOCK. The model, the rule and the power table are ready for
+   January; nothing here shows that other players help a real new one.
+2. **How much players differ is ASSUMED.** The power table's worlds (sign flips, own slopes, a 0.5 sd of each
+   player's usual ball and a 0.25 sd of log noise, printed in its header) are guesses, and the dial is one path
+   through a much larger space of ways players could differ. P(GO) depends on them. The table answers "if
+   players differ like this, how often would the rule say GO", not "how often will it".
 3. **True R = 1.0 is not reached by any world on the path.** As players differ more, both arms' accuracy
    flattens below 7 in 10 before the prior stops helping (the calibration rows show it). The R = 1.0 rows are an
    exchangeable null instead (both arms are the own-data learner on independent shuffles). They give the rule's

@@ -236,8 +236,10 @@ def build(a: sim.Anchor | None = None, *, seed: int = SEED, reps: int = REPS, pl
 
 def table_lines(tb: Table) -> list[str]:
     lines = [*textwrap.wrap(f"power table (every number MOCK: simulated studies; noise from {tb.noise_source}, "
-                            f"{tb.noise_label}; between-player spread ASSUMED; fix chooser: the feature-space "
-                            f"stand-in, fixdir.choose; seed {tb.seed}, {tb.reps} studies per cell)", WIDTH),
+                            f"{tb.noise_label}; between-player spread ASSUMED: the dial h, a usual-ball sd of "
+                            f"{sim.INTERCEPT_SD:.2f} outcome spreads and a log-noise sd of {sim.NOISE_LOG_SD:.2f}; "
+                            f"fix chooser: the feature-space stand-in, fixdir.choose; seed {tb.seed}, {tb.reps} "
+                            "studies per cell)", WIDTH),
              f"{'target':>6} {'kind':>5} {'true R (sd)':>13} {'P':>3} {'n':>4}  {'P(GO)':>12} {'P(NO-GO)':>12} "
              f"{'P(inconcl.)':>12}  {'median R est':>12} {'no value':>8}"]
     for c in tb.cells:
