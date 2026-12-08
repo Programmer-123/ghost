@@ -239,7 +239,7 @@ def read_session(name: str, base: Path | None = None, raw_base: Path | None = No
         _refuse_trials(Path(yaml_path).resolve(), "session.yaml")
     try:
         table = load_table(name, sessions_dir=folder.parent)
-    except (HitTableError, OSError, ValueError, yaml.YAMLError) as exc:
+    except (HitTableError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
         raise InputError(f"can't read the hit table of {name}: {exc}") from exc
     label = "MOCK" if table.mock else "MEASURED"
     syncs: dict[str, tuple[Path, dict[str, Any]]] = {}

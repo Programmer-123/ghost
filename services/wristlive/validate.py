@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import textwrap
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -502,8 +503,10 @@ def real_checks(sessions: list[str], base: Path | None, raw_base: Path | None, j
     label = "MOCK" if "MOCK" in labels else "PREDICTED"
     hits_txt = f"{found_total} of {m_total} hits found"
     if m_total == 0:
+        why = sorted({d["why"] for s in sessions_out for d in s["left_out"]})[:3]
         msg = ("NOT RUN: no hit had a watch recording around its contact, so nothing was compared. "
-               + "; ".join(f"{s['session']}: {len(s['left_out'])} hits left out" for s in sessions_out))
+               + "; ".join(f"{s['session']}: {len(s['left_out'])} of {s['rows']} hits left out" for s in sessions_out)
+               + (f". Reasons: {'; '.join(why)}" if why else ""))
         return [Check("R1", what, hits_txt, "", "NOT RUN", {"message": msg})], 3
     e = np.array(errs)
     checks = [Check("R1", what + f" [{label}]", hits_txt, "", "REPORT"),
@@ -576,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
         print(c.line())
     for c in checks:
         if c.details.get("message"):
-            print(c.details["message"])
+            print(textwrap.fill(c.details["message"], 120))
     n = {r: sum(c.result == r for c in checks) for r in ("PASS", "MARGINAL", "FAIL", "REPORT", "NOT RUN", "SMOKE")}
     print(f"{n['PASS'] + n['MARGINAL']} PASS ({n['MARGINAL']} MARGINAL), {n['FAIL']} FAIL, {n['REPORT']} REPORT, "
           f"{n['NOT RUN']} NOT RUN" + (f", {n['SMOKE']} SMOKE" if n["SMOKE"] else "")
