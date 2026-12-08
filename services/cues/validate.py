@@ -199,7 +199,40 @@ def run_c3(plan: Plan) -> list[Check]:
             Check("C3e", "  claimed within 40 cues; claimed at the 60th only",
                   f"{_pct(float((top[:, :40] > plan.claim).any(axis=1).mean()))}; "
                   f"{_pct(float((top[:, -1] > plan.claim).mean()))}", "", "REPORT"),
-            Check("C3t", "  tau at the grid floor after the last cue", _pct(float(r.tau_floor.mean())), "", "REPORT")]
+            Check("C3t", "  tau at the grid floor after the last cue", _pct(float(r.tau_floor.mean())), "", "REPORT")] \
+        + c3_diagnosis(plan, null, thetas, r, top)
+
+
+AFTER = "[added after results]"
+
+
+def c3_diagnosis(plan: Plan, null: sm.World, thetas: np.ndarray, r: sm.Run, top: np.ndarray) -> list[Check]:
+    """REPORT rows added after the first full run showed C3 failing: when the false claims come, whether they
+    survive more Monte Carlo draws, what tau was then, and the claim rate when the cues are said in fixed order.
+    They explain the FAIL and change no bar."""
+    hit = top[:, :plan.c3_within] > plan.claim
+    claimed = np.flatnonzero(hit.any(axis=1))
+    first = hit[claimed].argmax(axis=1) + 1  # rows seen at the first claim
+    survive, above = 0, 0
+    rng = _rng(plan, 350)
+    for i, t in zip(claimed, first):
+        stats = md.stats_from_rows(r.picks[i, :t], r.z[i, :t], null.cues)
+        post = md.posterior(stats)
+        survive += int(md.best_probability(post, rng, 20_000)[0].max() > plan.claim)
+        above += int(not post.tau_at_floor[0])
+    n = max(len(claimed), 1)
+    fixed = sm.run(null, "fixed", thetas, _rng(plan, 301), plan.n_cues)
+    f_top = fixed.p_best[:, 1:].max(axis=2)
+    f_rate = float((f_top[:, :plan.c3_within] > plan.claim).any(axis=1).mean())
+    bins = [int(((first >= lo) & (first <= hi)).sum()) for lo, hi in ((1, 10), (11, 30), (31, 60))]
+    return [Check("C3f", f"  first false claim at rows 1-10; 11-30; 31-60 {AFTER}", "; ".join(map(str, bins)), "",
+                  "REPORT", {"added_after_results": True}),
+            Check("C3d", f"  those claims still above 0.8 with 20,000 draws {AFTER}", f"{survive} of {len(claimed)}",
+                  "", "REPORT", {"added_after_results": True}),
+            Check("C3a", f"  tau above the grid floor at the first claim {AFTER}", f"{above} of {len(claimed)}", "",
+                  "REPORT", {"added_after_results": True, "share": above / n}),
+            Check("C3o", f"  same model, cues in fixed order: claimed by cue 60 {AFTER}", _pct(f_rate), "", "REPORT",
+                  {"added_after_results": True})]
 
 
 # ---- C4: offline doubly robust value -----------------------------------------------------------------------------
@@ -395,7 +428,7 @@ def run_c8(plan: Plan) -> list[Check]:
         resp = r.responses.copy()
         resp[i] += 100.0
         moved += int(not np.array_equal(off.cross_fit_q(r.picks, resp, sm.WORLD.cues)[i], q0[i]))
-    return [Check("C8", "held-out player's reward model moved by its own rows",
+    return [Check("C8", "held-out player's reward model moved by its own rows (by design)",
                   f"{moved} of {plan.c4_players}", "0", "PASS" if moved == 0 else "FAIL")]
 
 
@@ -409,7 +442,11 @@ def run_c9(plan: Plan) -> list[Check]:
 
 
 def synthetic_checks(plan: Plan = PLAN, log: Any = print) -> list[Check]:
-    checks = settings_rows()
+    checks = settings_rows() + [Check(
+        "S3", f"sim plants Gaussian rows, the model's family {AFTER}", "favoured", "", "REPORT",
+        {"added_after_results": True, "note": "C1, C2, C3 and C5 are favoured by construction: the simulator draws "
+         "each row from a normal around the player's planted effect, as the response model assumes; it adds block "
+         "response shifts and drift, which the model does not have"})]
     t0 = time.perf_counter()
     c1, runs = run_c1(plan)
     checks += c1
