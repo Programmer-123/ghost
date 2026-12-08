@@ -15,21 +15,29 @@ export function JointLegend({
   marked: boolean;
 }) {
   const unrecorded = summary ? summary.totalFrames - summary.recordedFrames : 0;
+  // Nothing is marked and nothing is faded: the keys would describe lines that aren't drawn, so the sentence says it.
+  if (summary && summary.recordedFrames === 0 && summary.fadedFrames === 0) {
+    return (
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        This swing&apos;s file doesn&apos;t mark guessed joints frame by frame, so nothing is faded.
+      </p>
+    );
+  }
   const solid = !marked
     ? "not marked in this file"
     : summary?.fields.includes("visibility")
       ? "measured from video"
       : "not flagged as guessed";
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-2 text-xs leading-relaxed text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs leading-relaxed text-muted-foreground">
       <span className="flex items-center gap-2">
-        <span aria-hidden className="h-[3px] w-6 shrink-0 rounded-full bg-foreground/85" />
+        <span aria-hidden className="w-6 shrink-0 border-t-2 border-foreground/85" />
         <span>
           <span className="text-foreground">Solid</span>: {solid}
         </span>
       </span>
       <span className="flex items-center gap-2">
-        <span aria-hidden className="w-6 shrink-0 border-t-[3px] border-dashed border-foreground/35" />
+        <span aria-hidden className="w-6 shrink-0 border-t-2 border-dashed border-foreground/35" />
         <span>
           <span className="text-foreground">Faded</span>: estimated (the camera couldn&apos;t see it)
         </span>

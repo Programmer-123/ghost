@@ -7,10 +7,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, CircleAlert, Hourglass, ListVideo } from "lucide-react";
+import { ArrowRight, Check, ListVideo } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { GHOST_COLOUR } from "../ghost/colours";
 import { ClipDrop } from "./clip-drop";
 import { ClipSettingsPanel } from "./clip-settings";
 import { ExtraInputsPanel } from "./extra-inputs";
@@ -43,7 +43,7 @@ const TIPS = [
   "Normal video at 60 fps works best",
   "Whole body in frame",
   "One clear swing per clip",
-  "Slow motion? Set Slowdown below",
+  "Slow motion? Set Slowdown in Settings",
 ];
 
 /**
@@ -222,110 +222,100 @@ function UploadFlow() {
           onPick={pick}
           onClear={clear}
         />
-        <ul aria-label="Filming tips" className="upload-tips grid gap-x-6 gap-y-1.5 text-sm text-muted-foreground sm:grid-cols-2">
-          {TIPS.map((tip) => (
-            <li key={tip} className="flex items-center gap-2">
-              <span aria-hidden className="size-1 shrink-0 rounded-full bg-muted-foreground" />
+        <ol aria-label="Filming tips" className="upload-tips">
+          {TIPS.map((tip, index) => (
+            <li key={tip}>
+              <span aria-hidden>{String(index + 1).padStart(2, "0")}</span>
               {tip}
             </li>
           ))}
-        </ul>
+        </ol>
         <ExtraInputsPanel value={extras} onChange={changeExtras} disabled={busy} onHover={setOverExtra} />
       </div>
 
-      <ClipSettingsPanel value={settings} onChange={setSettings} disabled={busy} />
+      <div className="upload-side">
+        <ClipSettingsPanel value={settings} onChange={setSettings} disabled={busy} />
 
-      {phase.kind === "working" ? (
-        <ProgressPanel
-          startedAt={phase.startedAt}
-          uploadedAt={phase.uploadedAt}
-          progress={phase.progress}
-          onCancel={() => job.current?.cancel()}
-          headingRef={progressRef}
-        />
-      ) : phase.kind === "done" ? (
-        <Ready href={phase.href} warnings={phase.warnings} />
-      ) : (
-        <div className="upload-actions flex flex-col gap-4">
-          {phase.kind === "failed" && <Failure failure={phase.failure} slowdown={phase.slowdown} />}
-          {totalProblem && (
-            <p id="send-problem" role="alert" className="flex items-start gap-2 text-sm text-pretty text-destructive">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {totalProblem}
-            </p>
-          )}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-            <Button
-              ref={submitRef}
-              type="submit"
-              size="lg"
-              className="upload-submit"
-              disabled={!file || offsetProblem !== null || totalProblem !== null}
-              aria-describedby={totalProblem ? "send-hint send-problem" : "send-hint"}
-            >
-              {phase.kind === "failed" ? "Try again" : "Build my ghost"}
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-            <p id="send-hint" className="text-sm text-muted-foreground">
-              {!file
-                ? "Choose a video to start."
-                : offsetProblem
-                  ? "Fix the second clip offset to start."
-                  : totalProblem
-                    ? "Remove or trim a file to start."
-                    : "Processing can take a minute."}
-            </p>
+        {phase.kind === "working" ? (
+          <ProgressPanel
+            startedAt={phase.startedAt}
+            uploadedAt={phase.uploadedAt}
+            progress={phase.progress}
+            onCancel={() => job.current?.cancel()}
+            headingRef={progressRef}
+          />
+        ) : phase.kind === "done" ? (
+          <Ready href={phase.href} warnings={phase.warnings} />
+        ) : (
+          <div className="upload-actions">
+            {phase.kind === "failed" && <Failure failure={phase.failure} slowdown={phase.slowdown} />}
+            {totalProblem && (
+              <p id="send-problem" role="alert" className="upload-problem">
+                {totalProblem}
+              </p>
+            )}
+            <div className="upload-send">
+              <Button
+                ref={submitRef}
+                type="submit"
+                className="upload-submit"
+                disabled={!file || offsetProblem !== null || totalProblem !== null}
+                aria-describedby={totalProblem ? "send-hint send-problem" : "send-hint"}
+              >
+                {phase.kind === "failed" ? "Try again" : "Build my ghost"}
+                <ArrowRight data-icon="inline-end" strokeWidth={1.5} />
+              </Button>
+              <p id="send-hint" className="upload-send-hint">
+                {!file
+                  ? "Choose a video to start."
+                  : offsetProblem
+                    ? "Fix the second clip offset to start."
+                    : totalProblem
+                      ? "Remove or trim a file to start."
+                      : "Processing can take a minute."}
+              </p>
+            </div>
+            {phase.kind === "idle" && phase.notice && (
+              <p role="status" className="upload-note">
+                {phase.notice}
+              </p>
+            )}
           </div>
-          {phase.kind === "idle" && phase.notice && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {phase.notice}
-            </p>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </form>
   );
 }
 
 function Ready({ href, warnings }: { href: string; warnings: string[] }) {
-  const row = (
-    <>
-      <p className="flex items-center gap-2 text-base font-medium">
-        <Check aria-hidden className="size-5" style={{ color: GHOST_COLOUR }} />
-        Your ghost is ready.
-      </p>
-      <Link href={href} className={buttonVariants()}>
-        Open it in Ghost
-        <ArrowRight data-icon="inline-end" aria-hidden />
-      </Link>
-    </>
-  );
-  const border = { borderColor: `color-mix(in oklch, ${GHOST_COLOUR} 45%, transparent)` };
-  if (warnings.length === 0) {
-    return (
-      <div
-        role="status"
-        className="upload-ready flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 sm:p-5"
-        style={border}
-      >
-        {row}
-      </div>
-    );
-  }
   return (
-    <div role="status" className="upload-ready flex flex-col gap-4 rounded-2xl border bg-card p-4 sm:p-5" style={border}>
-      <div className="flex flex-wrap items-center justify-between gap-3">{row}</div>
-      <div className="upload-warnings flex flex-col gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-medium">
-          <CircleAlert aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          {warnings.length === 1 ? "The service returned a warning" : `The service returned ${warnings.length} warnings`}
-        </h2>
-        <ul className="flex list-disc flex-col gap-1 pl-10 text-sm text-pretty text-muted-foreground">
-          {warnings.map((warning, index) => (
-            <li key={index}>{warning}</li>
-          ))}
-        </ul>
+    <div role="status" className="upload-ready">
+      <Badge aria-hidden variant="outline" style={{ color: "var(--ghost)" }}>
+        Ready
+      </Badge>
+      <div className="upload-ready-row">
+        <p className="upload-ready-title">
+          <Check aria-hidden className="size-5" strokeWidth={1.5} />
+          Your ghost is ready.
+        </p>
+        <Link href={href} data-slot="button" data-variant="default" className={buttonVariants()}>
+          Open it in Ghost
+          <ArrowRight data-icon="inline-end" aria-hidden strokeWidth={1.5} />
+        </Link>
       </div>
+      {warnings.length > 0 && (
+        <div className="upload-warnings">
+          <h2>{warnings.length === 1 ? "The service returned a warning" : `The service returned ${warnings.length} warnings`}</h2>
+          <ol>
+            {warnings.map((warning, index) => (
+              <li key={index}>
+                <span aria-hidden>{String(index + 1).padStart(2, "0")}</span>
+                {warning}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
     </div>
   );
 }
@@ -399,29 +389,23 @@ function slowdownHint(slowdown: Slowdown): string {
 
 function Failure({ failure, slowdown }: { failure: ProcessFailure; slowdown: Slowdown }) {
   const copy = describe(failure, slowdown);
-  const Icon = copy.waiting ? Hourglass : CircleAlert;
   return (
-    <div
-      role={copy.waiting ? "status" : "alert"}
-      className={cn("upload-feedback flex gap-3 rounded-2xl border bg-card p-4 sm:p-5", copy.waiting ? "upload-waiting" : "upload-error border-destructive/40")}
-    >
-      <Icon aria-hidden className={cn("mt-0.5 size-5 shrink-0", copy.waiting ? "text-muted-foreground" : "text-destructive")} />
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <h2 className="text-base font-medium">{copy.title}</h2>
-        {copy.message && <p className="text-sm break-words">{copy.message}</p>}
-        {copy.hint && <p className="text-sm text-pretty text-muted-foreground">{copy.hint}</p>}
-        {copy.command && (
-          <code className="w-fit max-w-full rounded-md bg-muted px-2 py-1 font-mono text-xs break-all text-foreground">
-            {copy.command}
-          </code>
-        )}
-        {copy.swingList && (
-          <Link href="/ghost" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-1 w-fit")}>
-            <ListVideo data-icon="inline-start" aria-hidden />
+    <div role={copy.waiting ? "status" : "alert"} className={cn("upload-feedback", copy.waiting ? "upload-waiting" : "upload-error")}>
+      <Badge aria-hidden variant={copy.waiting ? "secondary" : "destructive"}>
+        {copy.waiting ? "Proxy timeout" : "Error"}
+      </Badge>
+      <h2>{copy.title}</h2>
+      {copy.message && <p>{copy.message}</p>}
+      {copy.hint && <p className="upload-hint-line">{copy.hint}</p>}
+      {copy.command && <code className="upload-command">{copy.command}</code>}
+      {copy.swingList && (
+        <div className="upload-feedback-actions">
+          <Link href="/ghost" data-slot="button" data-variant="outline" className={buttonVariants({ variant: "outline" })}>
+            <ListVideo data-icon="inline-start" aria-hidden strokeWidth={1.5} />
             Open the swing list
           </Link>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

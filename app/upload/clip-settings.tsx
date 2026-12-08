@@ -2,7 +2,7 @@
 // (services/pipeline/README.md, "Film one clip live"); anything picked here overrides it.
 
 import { useId } from "react";
-import { cn } from "@/lib/utils";
+import { Segments } from "@/components/ghost/blocks";
 import type { ClipSettings, Hand, Slowdown, Stroke } from "./process-clip";
 
 type Option<T extends string> = { value: T; label: string };
@@ -43,14 +43,17 @@ export function ClipSettingsPanel({
   disabled: boolean;
 }) {
   return (
-    <section aria-labelledby="settings-heading" className="upload-settings flex flex-col gap-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="settings-heading" className="text-base font-medium">
+    <section aria-labelledby="settings-heading" className="upload-settings flex flex-col">
+      <div className="upload-head">
+        <h2 id="settings-heading">
+          <span aria-hidden className="upload-index">
+            03
+          </span>
           Settings
         </h2>
-        <p className="text-sm text-muted-foreground">Optional · Auto works for most clips</p>
+        <p className="upload-head-note">Optional · Auto works for most clips</p>
       </div>
-      <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-4">
+      <fieldset disabled={disabled} className="flex flex-col">
         <legend className="sr-only">Settings for this clip</legend>
         <Segmented
           label="Hitting hand"
@@ -79,7 +82,10 @@ export function ClipSettingsPanel({
   );
 }
 
-/** One setting as a row of native radios styled as a segmented control (arrow keys move between them). */
+/**
+ * One setting as a ruled row: its name, then native radios drawn as the shared square segmented control
+ * (`Segments`, as a radiogroup; arrow keys move between them; the chosen cell has a white border and white text).
+ */
 function Segmented<T extends string>({
   label,
   name,
@@ -97,46 +103,35 @@ function Segmented<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className="upload-setting grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-start">
-      <span id={`${id}-label`} className="text-sm font-medium sm:pt-1.5">
+    <div className="upload-setting">
+      <span id={`${id}-label`} className="upload-setting-label">
         {label}
       </span>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div
-          role="radiogroup"
-          aria-labelledby={`${id}-label`}
-          aria-describedby={hint ? `${id}-hint` : undefined}
-          className="upload-segments flex w-full rounded-lg border bg-background/60 p-0.5 sm:w-fit"
-        >
-          {options.map((option) => (
-            <label key={option.value} className="relative flex-1 sm:flex-none">
-              <input
-                type="radio"
-                name={name}
-                value={option.value}
-                checked={value === option.value}
-                onChange={() => onChange(option.value)}
-                className="peer sr-only"
-              />
-              <span
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-center justify-center rounded-md px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors select-none peer-enabled:hover:text-foreground",
-                  "peer-checked:bg-secondary peer-checked:text-foreground peer-checked:shadow-sm",
-                  "peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
-                  "peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-                )}
-              >
-                {option.label}
-              </span>
-            </label>
-          ))}
-        </div>
-        {hint && (
-          <p id={`${id}-hint`} className="text-xs text-pretty text-muted-foreground">
-            {hint}
-          </p>
-        )}
-      </div>
+      <Segments
+        role="radiogroup"
+        aria-label={label}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+      >
+        {options.map((option) => (
+          <label key={option.value}>
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              className="sr-only"
+            />
+            <span className="ghost-segment">{option.label}</span>
+          </label>
+        ))}
+      </Segments>
+      {hint && (
+        <p id={`${id}-hint`} className="upload-hint">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

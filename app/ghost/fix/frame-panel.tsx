@@ -4,9 +4,12 @@
 // orange (it records what the player's ball did). On hover a loupe magnifies the pixels around the
 // pointer, so a ball a few pixels wide can be clicked on its centre. A click is taken only once the frame
 // on screen is the frame asked for, never on the previous one still showing while the next loads.
+// The frame sits in a viewfinder (.ghost-hud corner marks and a hairline drawn as an outline, so the box
+// the click is measured against stays exactly the picture).
 
 import { useRef, useState, type ReactNode } from "react";
-import { CircleAlert, LoaderCircle, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
+import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../colours";
@@ -72,9 +75,8 @@ export function FramePanel({
     <div
       ref={box}
       className={cn(
-        "relative w-full overflow-hidden rounded-xl bg-(--media)",
+        "ghost-hud relative w-full overflow-hidden bg-(--media) outline outline-(--line)",
         clickable && "cursor-crosshair",
-        compact && "rounded-lg",
       )}
       style={{ aspectRatio: `${w} / ${h}` }}
       onPointerMove={loupe ? (e) => setPointer(toFrame(e.clientX, e.clientY)) : undefined}
@@ -102,33 +104,18 @@ export function FramePanel({
         />
       )}
       {!frame.fresh && !frame.error && (
-        <span
-          role="status"
-          className="absolute top-2 right-2 inline-flex items-center gap-1.5 rounded-full bg-background/85 px-2.5 py-1 text-[11px] text-muted-foreground"
-        >
-          <LoaderCircle aria-hidden className="size-3.5 motion-safe:animate-spin" />
-          Loading frame
+        <span role="status" className="absolute top-3 right-4 bg-black/85 px-2 py-1">
+          <Tag className="motion-safe:animate-pulse">Loading frame</Tag>
         </span>
-      )}
-      {frame.error && (
-        <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/80 p-4 text-center text-sm">
-          <CircleAlert aria-hidden className="size-5 text-destructive" />
-          <p className="max-w-sm text-pretty">This frame couldn&apos;t be read: {frame.error}</p>
-          <Button variant="outline" size="sm" className={look.pill} onClick={() => setAttempt((a) => a + 1)}>
-            <RotateCcw data-icon="inline-start" aria-hidden />
-            Try again
-          </Button>
-        </div>
       )}
       {marker && size && frame.fresh && (
         <span
           aria-hidden
-          className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2"
+          className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] outline outline-black/70"
           style={{
             left: `${(marker[0] / size.w) * 100}%`,
             top: `${(marker[1] / size.h) * 100}%`,
             borderColor: YOU_COLOUR,
-            boxShadow: "0 0 0 1px rgb(0 0 0 / 0.7), inset 0 0 0 1px rgb(0 0 0 / 0.5)",
           }}
         />
       )}
@@ -138,25 +125,46 @@ export function FramePanel({
     </div>
   );
 
+  // Over the picture, not inside it: in the small preview the picture is a button, and a button can't hold one.
+  const failed = frame.error && (
+    <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-[13.5px]">
+      <Tag aria-hidden tone="error">
+        Error
+      </Tag>
+      <p className="max-w-sm text-pretty">This frame couldn&apos;t be read: {frame.error}</p>
+      <Button variant="outline" onClick={() => setAttempt((a) => a + 1)}>
+        <RotateCcw data-icon="inline-start" aria-hidden strokeWidth={1.5} />
+        Try again
+      </Button>
+    </div>
+  );
+
   return (
-    <figure className={cn(look.card, compact ? "flex flex-col gap-2 p-3" : "flex flex-col gap-3 p-3 sm:p-4")}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className={look.label}>{title}</p>
-        <div className="text-xs text-muted-foreground tabular-nums">{heading}</div>
+    <figure className={cn("flex flex-col", compact ? "gap-2.5" : "gap-3")}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className={cn(look.label, "text-foreground")}>{title}</p>
+        <div className="font-mono text-[11.5px] tracking-[0.04em] text-muted-foreground tabular-nums">{heading}</div>
       </div>
-      {onActivate ? (
-        <button
-          type="button"
-          onClick={onActivate}
-          aria-label={activateLabel}
-          className="block w-full rounded-lg text-left"
+      <div className="relative">
+        {onActivate ? (
+          <button type="button" onClick={onActivate} aria-label={activateLabel} className="block w-full text-left">
+            {picture}
+          </button>
+        ) : (
+          picture
+        )}
+        {failed}
+      </div>
+      {children && (
+        <figcaption
+          className={cn(
+            "flex flex-col text-[13px] leading-relaxed",
+            compact ? "" : "mt-1 border-b [&>*]:border-t [&>*]:py-2.5",
+          )}
         >
-          {picture}
-        </button>
-      ) : (
-        picture
+          {children}
+        </figcaption>
       )}
-      {children && <figcaption className="flex flex-col gap-1.5 text-[13px] leading-relaxed">{children}</figcaption>}
     </figure>
   );
 }
@@ -182,8 +190,8 @@ function Loupe({
     <div
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-2 hidden overflow-hidden rounded-lg border-2 border-foreground/70 shadow-[0_8px_30px_rgb(0_0_0/0.5)] sm:block",
-        right ? "right-2" : "left-2",
+        "pointer-events-none absolute top-3 hidden overflow-hidden border border-foreground/70 outline outline-black/70 sm:block",
+        right ? "right-3" : "left-3",
       )}
       style={{
         width: LOUPE_PX,
@@ -200,7 +208,7 @@ function Loupe({
       <span className="absolute top-0 left-1/2 h-full w-px bg-foreground/40" />
       {showMarker && (
         <span
-          className="absolute size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2"
+          className="absolute size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px]"
           style={{ left: mx, top: my, borderColor: YOU_COLOUR }}
         />
       )}

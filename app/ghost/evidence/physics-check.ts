@@ -1,7 +1,11 @@
 // "Assumed against measured" on /ghost/evidence: the `physics_check` entry of results.json, read safely.
 // scripts/physics_check.py writes it (the shape is services/coach/physics_check.py check()): two numbers the
 // hackathon assumed, a forehand's launch angle and the launch lost per degree of forearm roll, each beside
-// what the hit table measured, then the switch rule's verdict and the lock.
+// what the hit table measured, then where the fitted slope's 80% interval lies against the assumed slope.
+//
+// Reported only: the coach keeps the assumed slope whatever the fit says, so nothing here reads or shows a
+// lock. An entry an older run of the script wrote, under the switch rule dropped on 3 Dec 2026, still reads:
+// its numbers are kept, and its rule, verdict and lock are left out (`older`).
 //
 // Like results.ts this never makes a number: it checks the shape and keeps every value as the file holds it.
 // A missing key reads "not measured yet"; an entry in another shape reads "can't be read", with the reason,
@@ -10,12 +14,57 @@
 import { isObject, type Entry, type Json, type JsonObject, type Slot } from "./results";
 
 export const PHYSICS_KEY = "physics_check";
-/** The files behind the numbers and the lock, for the "Written by" line. */
-export const PHYSICS_FILES = ["scripts/physics_check.py", "services/coach/physics_check.py", "services/coach/height_lock.py"];
+/** The files behind the numbers, for the "Written by" line. */
+export const PHYSICS_FILES = ["scripts/physics_check.py", "services/coach/physics_check.py"];
 /** What to run, from inside services/, after a data day. */
 export const PHYSICS_COMMAND = "python ../scripts/physics_check.py 2026-12-05-data1";
-/** The same at Sunday's lock. */
-export const PHYSICS_LOCK_COMMAND = "python ../scripts/physics_check.py 2026-12-05-data1 2026-12-06-data2 --lock";
+/** The same after the second data day. Each run only reports. */
+export const PHYSICS_COMMAND_BOTH = "python ../scripts/physics_check.py 2026-12-05-data1 2026-12-06-data2";
+
+/** What the coach does with the fit, as the section's rule card says it. */
+export const REPORTED_ONLY = "Reported only: the coach keeps the assumed slope";
+/** What the rule card says in place of an older entry's rule, verdict and lock. */
+export const OLDER_ENTRY =
+  "An older run of the script wrote this entry, under a rule that let the fitted slope replace the assumed one. " +
+  "That rule was dropped on 3 Dec 2026, before any counted data. The entry's rule, verdict and lock are not shown, " +
+  "because none of them holds any more. The numbers above are as that run wrote them. Run the script again to replace the entry.";
+
+/** Where the fitted slope's 80% interval lies against the assumed slope, as services/coach/physics_check.py names it (CASES). */
+export const PHYSICS_CASES = ["steeper", "includes", "shallower", "reaches_zero", "other_sign", "no_slope"] as const;
+export type PhysicsCase = (typeof PHYSICS_CASES)[number];
+
+/**
+ * The page's own words for each case: a headline, what it means in plain words, and a sentence to go under the
+ * interval. They hold no number from the data, and each is true for every interval its case covers.
+ */
+export const CASE_WORDS: Record<PhysicsCase, { headline: string; means: string | null; interval: string | null }> = {
+  steeper: {
+    headline: "The whole 80% interval is steeper than the assumed slope",
+    means: "Each degree of forearm roll went with a bigger drop in launch than the assumed slope says.",
+    interval: "All of it is steeper than the assumed slope.",
+  },
+  includes: {
+    headline: "The 80% interval includes the assumed slope",
+    means: "These drives can't tell the fitted slope from the assumed one.",
+    interval: "It includes the assumed slope.",
+  },
+  shallower: {
+    headline: "The whole 80% interval is shallower than the assumed slope",
+    means: "Each degree of forearm roll went with a smaller drop in launch than the assumed slope says.",
+    interval: "All of it is shallower than the assumed slope, and below zero.",
+  },
+  reaches_zero: {
+    headline: "The 80% interval reaches zero",
+    means: "These drives can't rule out that forearm roll does nothing to the launch.",
+    interval: "It lies above the assumed slope and reaches zero.",
+  },
+  other_sign: {
+    headline: "The whole 80% interval has the other sign",
+    means: "More forearm roll went with a higher launch, not a lower one.",
+    interval: "All of it is above zero, the other sign to the assumed slope.",
+  },
+  no_slope: { headline: "No fitted slope yet", means: null, interval: null },
+};
 
 export type Interval = [number, number];
 
@@ -66,22 +115,13 @@ export type PhysicsSlope = {
   points: Array<[number, number]>;
 };
 
-export type PhysicsVerdict = { switch: boolean; words: string; applies: string | null };
-
-export type PhysicsLock = {
-  locked: boolean;
-  locked_at: string | null;
-  deadline: string | null;
-  switched: boolean | null;
-  why: string | null;
-  sessions: string[];
-  slope: number | null;
-  interval80: Interval | null;
-  n_hits: number | null;
-  n_blocks: number | null;
-  /** What the coach's RULES height model uses now, in the script's words. */
-  in_use: string | null;
-  file: string | null;
+export type PhysicsVerdict = {
+  /** False in every entry today's script writes: nothing can switch. True only in an older entry. */
+  switch: boolean;
+  /** Null in an older entry, and when the entry names a case this page does not know. */
+  case: PhysicsCase | null;
+  /** The script's own words. Not shown for an older entry. */
+  words: string;
 };
 
 export type PhysicsCheck = {
@@ -96,7 +136,11 @@ export type PhysicsCheck = {
   launch: PhysicsLaunch;
   slope: PhysicsSlope;
   verdict: PhysicsVerdict;
-  lock: PhysicsLock;
+  /**
+   * An older run of the script wrote this entry, under the switch rule dropped on 3 Dec 2026: it carries a lock,
+   * a verdict that says switch or when it applies, or no case. Its numbers stand; its rule and verdict do not.
+   */
+  older: boolean;
 };
 
 class Shape extends Error {}
@@ -229,30 +273,35 @@ function parseSlope(o: JsonObject, where: string): PhysicsSlope {
   };
 }
 
-function parseLock(v: Json | undefined, where: string): PhysicsLock {
-  const none: PhysicsLock = { locked: false, locked_at: null, deadline: null, switched: null, why: null, sessions: [], slope: null, interval80: null, n_hits: null, n_blocks: null, in_use: null, file: null };
-  if (v === null || v === undefined) return none;
-  const o = need(isObject(v), v as JsonObject, where, "an object");
-  const locked = bool(o, "locked", where);
-  if (!locked) return { ...none, deadline: text(o, "deadline"), in_use: text(o, "in_use") };
-  const switched = bool(o, "switched", where);
-  const slope = numOrNull(o, "slope", where);
-  const iv = interval(o, "interval80", where);
-  if (switched) need(slope !== null && iv !== null, slope, `${where}.slope`, "the fitted slope with its interval80, because the lock switched");
-  return {
-    locked,
-    locked_at: text(o, "locked_at"),
-    deadline: text(o, "deadline"),
-    switched,
-    why: text(o, "why"),
-    sessions: strings(o.sessions, `${where}.sessions`),
-    slope,
-    interval80: iv,
-    n_hits: numOrNull(o, "n_hits", where),
-    n_blocks: numOrNull(o, "n_blocks", where),
-    in_use: text(o, "in_use"),
-    file: text(o, "file"),
-  };
+/**
+ * Where [low, high] lies against an assumed slope below zero: the same five cases, by the same tests, as
+ * interval_case() in services/coach/physics_check.py. Null when the assumed slope is not below zero, which
+ * the case names take for granted. This checks the entry's own case; it is never shown in its place.
+ */
+export function intervalCase([low, high]: Interval, assumed: number): PhysicsCase | null {
+  if (!(assumed < 0)) return null;
+  if (low <= assumed && assumed <= high) return "includes";
+  if (high < assumed) return "steeper";
+  if (high < 0) return "shallower";
+  return low > 0 ? "other_sign" : "reaches_zero";
+}
+
+/**
+ * The entry's verdict. An older entry (see PhysicsCheck.older) keeps no case. A case the page knows must be the
+ * one the entry's own interval gives, so the page never words a case its numbers contradict.
+ */
+function parseVerdict(o: JsonObject, slope: PhysicsSlope, older: boolean, where: string): PhysicsVerdict {
+  const words = need(text(o, "words") !== null, text(o, "words") as string, `${where}.words`, "the verdict in words");
+  const named = text(o, "case");
+  let found = older ? null : (PHYSICS_CASES.find((c) => c === named) ?? null);
+  if (found !== null && slope.reported && slope.interval80) {
+    const lies = intervalCase(slope.interval80, slope.assumed);
+    if (lies === null) found = null;
+    else need(found === lies, found, `${where}.case`, `"${lies}", which is where slope.interval80 lies against slope.assumed`);
+  } else if (found !== null) {
+    need(found === "no_slope", found, `${where}.case`, '"no_slope", because no slope is reported');
+  }
+  return { switch: bool(o, "switch", where), case: found, words };
 }
 
 /** The entry from results.entries.get("physics_check"), checked. Never throws. */
@@ -266,6 +315,9 @@ export function parsePhysicsCheck(slot: Slot<Entry> | undefined): Slot<PhysicsCh
     const inputs = isObject(o.inputs) ? o.inputs : {};
     const method = isObject(o.method) ? o.method : {};
     const verdict = obj(o, "verdict", where);
+    const slope = parseSlope(obj(o, "slope", where), `${where}.slope`);
+    // What only an entry written under the dropped switch rule has. Today's script writes none of it.
+    const older = o.lock !== undefined || verdict.switch === true || text(verdict, "applies") !== null || text(verdict, "case") === null;
     return {
       state: "ok",
       value: {
@@ -278,13 +330,9 @@ export function parsePhysicsCheck(slot: Slot<Entry> | undefined): Slot<PhysicsCh
         draws: numOrNull(method, "draws", `${where}.method`),
         seed: numOrNull(method, "seed", `${where}.method`),
         launch: parseLaunch(obj(o, "launch", where), `${where}.launch`),
-        slope: parseSlope(obj(o, "slope", where), `${where}.slope`),
-        verdict: {
-          switch: bool(verdict, "switch", `${where}.verdict`),
-          words: need(text(verdict, "words") !== null, text(verdict, "words") as string, `${where}.verdict.words`, "the verdict in words"),
-          applies: text(verdict, "applies"),
-        },
-        lock: parseLock(o.lock, `${where}.lock`),
+        slope,
+        verdict: parseVerdict(verdict, slope, older, `${where}.verdict`),
+        older,
       },
     };
   } catch (e) {
@@ -296,6 +344,13 @@ export function parsePhysicsCheck(slot: Slot<Entry> | undefined): Slot<PhysicsCh
 /** True when the measured numbers are made up: the file says MOCK, or the entry does. */
 export function physicsMock(check: PhysicsCheck | null, fileMock: boolean): boolean {
   return fileMock || Boolean(check?.entry.mock) || check?.launch.label === "MOCK" || check?.slope.label === "MOCK";
+}
+
+/** One sentence on where the slope's interval lies against the assumed slope, or null when the entry does not say. */
+export function intervalSentence(check: PhysicsCheck): string | null {
+  if (check.verdict.case !== null) return CASE_WORDS[check.verdict.case].interval;
+  const excludes = check.slope.excludes_assumed;
+  return excludes === null ? null : excludes ? "It excludes the assumed slope." : "It includes the assumed slope.";
 }
 
 /** A number as the file holds it, with a real minus sign: -0.259 -> "−0.259". */

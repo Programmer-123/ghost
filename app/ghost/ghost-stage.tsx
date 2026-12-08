@@ -31,21 +31,30 @@ import {
   buildTimeline,
   frameIndexAt,
   samplePose,
+  type Hand,
   type LoadedSwing,
   type SwingCoordinates,
   type Timeline,
 } from "./swing";
+import { motionAt } from "./swing-motion";
 
 const SLOW_MO = 0.25;
 const LOOP_HOLD_S = 0.3; // real seconds the last frame stays up before the replay loops
-const THUMB_PX = 16; // native range thumb width, used to line the contact tick up with it
+const THUMB_PX = 16; // the range thumb's hit width (swing-view.css), used to line the contact mark up with it
 
 export type StageStatus =
   | { kind: "loading"; message: string }
   | { kind: "error"; message: string; onRetry: () => void }
   | null;
 
-type StageLayout = { you: LoadedSwing; ghost: LoadedSwing | null; timeline: Timeline; scene: ReplayLayout };
+type StageLayout = {
+  you: LoadedSwing;
+  ghost: LoadedSwing | null;
+  /** The hitting hand, for the wrist path drawn behind each figure. Null: not recorded, so no path. */
+  hand: Hand | null;
+  timeline: Timeline;
+  scene: ReplayLayout;
+};
 
 /** The reference layers to draw, both already in the coordinates `you` is drawn in. Null hides one. */
 export type StageLayers = {
@@ -70,6 +79,7 @@ export function GhostStage({
   ghost,
   balls,
   coordinates,
+  hand = null,
   view,
   onViewChange,
   status,
@@ -86,6 +96,11 @@ export function GhostStage({
   balls: { you: BallPathView; ghost: BallPathView | null } | null;
   /** How the swings sit on the court: hip-centred (turned and placed) or court (drawn as given). */
   coordinates: SwingCoordinates;
+  /**
+   * The hitting hand when the swing file doesn't record it (physics' compare result does). Only
+   * picks which wrist's path is drawn behind each figure; with neither, no path is drawn.
+   */
+  hand?: Hand | null;
   view: CameraView;
   onViewChange: (view: CameraView) => void;
   /** Covers the view while the swing loads or fails. */
@@ -127,10 +142,11 @@ export function GhostStage({
     return {
       you,
       ghost,
+      hand: you.hand ?? hand,
       timeline: buildTimeline(ghost ? [you, ghost] : [you]),
       scene: { floor: { you: you.floorY, ghost: ghost?.floorY ?? you.floorY }, coordinates, ballPaths: balls },
     };
-  }, [you, ghost, balls, coordinates]);
+  }, [you, ghost, hand, balls, coordinates]);
 
   useEffect(() => {
     layoutRef.current = layout;
@@ -164,7 +180,7 @@ export function GhostStage({
         s.setView(viewRef.current);
         // The PREDICTED tags keep clear of whatever is laid over the view (marked data-tag-avoid).
         s.setTagOverlays(() =>
-          Array.from(container.parentElement?.querySelectorAll<HTMLElement>("[data-tag-avoid]") ?? [], (el) =>
+          Array.from(container.closest("[data-stage-view]")?.querySelectorAll<HTMLElement>("[data-tag-avoid]") ?? [], (el) =>
             el.getBoundingClientRect(),
           ),
         );
@@ -226,7 +242,13 @@ export function GhostStage({
             }
             if (tauRef.current !== drawnTau) {
               drawnTau = tauRef.current;
-              s.setPoses(samplePose(l.you, drawnTau), l.ghost ? samplePose(l.ghost, drawnTau) : null);
+              const youNow = samplePose(l.you, drawnTau);
+              const ghostNow = l.ghost ? samplePose(l.ghost, drawnTau) : null;
+              s.setPoses(youNow, ghostNow);
+              s.setMotion(
+                l.hand ? motionAt(l.you, l.hand, drawnTau, youNow) : null,
+                l.hand && l.ghost && ghostNow ? motionAt(l.ghost, l.hand, drawnTau, ghostNow) : null,
+              );
               s.setLayerPoses(
                 layersNow?.reference ? samplePose(layersNow.reference, drawnTau).joints : null,
                 layersNow?.proShape ? (proPoseAt(layersNow.proShape, drawnTau)?.joints ?? null) : null,
@@ -307,17 +329,18 @@ export function GhostStage({
       ? { message: status.message, onRetry: status.onRetry }
       : null;
 
-  // The scrubber's mint fill ends under the thumb's centre (the thumb travels inside the track).
+  // The film strip's played wash ends under the playhead (the thumb travels inside the track).
   const played = timeline && span > 0 ? Math.min(Math.max((tau - timeline.start) / span, 0), 1) : 0;
   const scrubStyle = { "--fill": `calc(${played} * (100% - ${THUMB_PX}px) + ${THUMB_PX / 2}px)` } as CSSProperties;
-  const toggle = "aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary";
 
   return (
     <section aria-label="Swing replay" className="flex flex-col gap-3">
-      <div className="overflow-hidden rounded-[24px] border bg-(--media)">
+      <div className="border bg-(--media)">
         {/* Below lg the call sits under the view; from lg up it's a column beside it, at the stage's height. */}
         <div className={cn("flex flex-col lg:flex-row", look.stageWide)}>
-          <div className={cn("relative lg:h-auto lg:min-w-0 lg:flex-1", look.stageView)}>
+          {/* From lg up the view fills its column; below 1400 px the key takes a row under it. */}
+          <div data-stage-view className="relative flex flex-col lg:min-w-0 lg:flex-1">
+            <div className={cn("ghost-hud relative lg:h-auto lg:min-h-64 lg:flex-1", look.stageView)}>
             <div
               ref={viewportRef}
               role="img"
@@ -325,11 +348,8 @@ export function GhostStage({
               className="absolute inset-0 cursor-grab active:cursor-grabbing"
             />
             {status?.kind === "loading" && !error && (
-              <div
-                role="status"
-                className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
-              >
-                <LoaderCircle aria-hidden className="size-6 text-primary motion-safe:animate-spin" />
+              <div role="status" className={cn(look.label, "absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground")}>
+                <LoaderCircle aria-hidden className="size-5 text-foreground motion-safe:animate-spin" />
                 {status.message}
               </div>
             )}
@@ -340,120 +360,136 @@ export function GhostStage({
               >
                 <CircleAlert aria-hidden className="size-6 text-destructive" />
                 <p className="max-w-md text-sm text-foreground">{error.message}</p>
-                <Button variant="outline" className={look.pill} onClick={error.onRetry}>
+                <Button variant="outline" onClick={error.onRetry}>
                   <RotateCcw data-icon="inline-start" />
                   Try again
                 </Button>
               </div>
             )}
             {ready && !error && (
+              <p
+                data-tag-avoid
+                className={cn(look.label, "pointer-events-none absolute top-4 left-4 flex flex-wrap gap-x-2.5 text-muted-foreground sm:top-5 sm:left-5")}
+              >
+                <span className="text-foreground">{view === "player" ? "Player view" : "Court view"}</span>
+                <span>3D replay</span>
+              </p>
+            )}
+            {ready && !error && children}
+            </div>
+            {/* The key: over the view's top left from 1400 px up, where the view is wide enough to keep it clear of
+                the player and the ball paths; a row of its own under the view below that, as on phones. */}
+            {ready && !error && legend && (
               <div
                 data-tag-avoid
-                className="pointer-events-none absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2.5 sm:top-5 sm:left-5 sm:max-w-xs"
+                className="flex flex-col items-start gap-3 border-t p-4 sm:px-5 min-[87.5rem]:pointer-events-none min-[87.5rem]:absolute min-[87.5rem]:top-12 min-[87.5rem]:left-5 min-[87.5rem]:max-w-xs min-[87.5rem]:border-t-0 min-[87.5rem]:p-0"
               >
-                <p className={cn(look.label, "flex flex-wrap gap-x-2.5 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]")}>
-                  <span className="text-primary">{view === "player" ? "Player view" : "Court view"}</span>
-                  <span className="text-muted-foreground">3D replay</span>
-                </p>
                 {legend}
               </div>
             )}
-            {ready && !error && children}
           </div>
           {ready && !error && call && (
-            // From lg up: centred in its column while it fits, scrolling from the top when it doesn't.
-            <div className="px-3 pb-3 sm:px-5 sm:pb-5 lg:flex lg:w-[26rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:py-5 lg:pr-5 lg:pl-0">
+            // From lg up: centred in its column while it fits; a longer call makes the stage taller instead of
+            // being cut off (the view grows with it).
+            <div className="border-t p-4 sm:p-6 lg:flex lg:w-[26rem] lg:shrink-0 lg:flex-col lg:border-t-0 lg:border-l lg:p-7">
               <div className="lg:my-auto">{call}</div>
             </div>
           )}
         </div>
 
-        <div className="flex flex-col gap-3 border-t bg-(--panel) px-3 py-3 sm:px-5 sm:py-4">
-          <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex flex-col gap-3.5 border-t px-4 pt-3 pb-4 sm:px-5">
+          <div className="flex items-end gap-3 sm:gap-4">
             <Button
               size="icon"
+              variant="outline"
               aria-label={playing ? "Pause" : "Play"}
               onClick={() => setPlayback(!playing)}
               disabled={!ready}
-              className="size-11 shrink-0 rounded-full"
+              className="ghost-round size-11 shrink-0"
             >
-              {playing ? <Pause className="size-5" /> : <Play className="size-5 translate-x-px" />}
+              {playing ? <Pause className="size-4" /> : <Play className="size-4 translate-x-px" />}
             </Button>
-            <div className="relative min-w-0 flex-1 pt-4">
+            {/* The swing as a strip of film: the played part washed orange, a white playhead, contact marked. */}
+            <div className="relative min-w-0 flex-1 pt-[18px]">
               {timeline && (
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute top-0 flex h-[30px] -translate-x-1/2 flex-col items-center text-[11px] leading-none text-muted-foreground"
+                  className={cn(
+                    look.label,
+                    "pointer-events-none absolute top-0 bottom-0 flex -translate-x-1/2 flex-col items-center text-[9.5px] text-muted-foreground",
+                  )}
                   style={{ left: `calc(${contactPct}% + ${(0.5 - contactPct / 100) * THUMB_PX}px)` }}
                 >
                   contact
-                  <span className="mt-0.5 w-px flex-1 bg-muted-foreground/70" />
+                  <span className="mt-0.5 w-px flex-1 bg-(--ghost)/70" />
                 </span>
               )}
               <label htmlFor="ghost-scrub" className="sr-only">
                 Swing time
               </label>
-              <input
-                id="ghost-scrub"
-                type="range"
-                className="ghost-swing-range"
-                style={scrubStyle}
-                min={timeline?.start ?? 0}
-                max={timeline?.end ?? 1}
-                step={timeline?.step ?? 0.01}
-                value={tau}
-                onChange={onScrub}
-                disabled={!ready}
-                aria-valuetext={`${timeLabel}, your frame ${youFrame}${ghost ? `, ghost frame ${ghostFrame}` : ""}${
-                  proPhase ? `, pro shape ${proPhase} pose` : ""
-                }${fadedNow.length > 0 ? `, estimated: ${fadedNow.join(", ")}` : ""}`}
-              />
+              <div className="ghost-swing-film" style={scrubStyle}>
+                <input
+                  id="ghost-scrub"
+                  type="range"
+                  className="ghost-swing-range"
+                  min={timeline?.start ?? 0}
+                  max={timeline?.end ?? 1}
+                  step={timeline?.step ?? 0.01}
+                  value={tau}
+                  onChange={onScrub}
+                  disabled={!ready}
+                  aria-valuetext={`${timeLabel}, your frame ${youFrame}${ghost ? `, ghost frame ${ghostFrame}` : ""}${
+                    proPhase ? `, pro shape ${proPhase} pose` : ""
+                  }${fadedNow.length > 0 ? `, estimated: ${fadedNow.join(", ")}` : ""}`}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <p className="font-mono text-xs text-muted-foreground tabular-nums sm:mr-auto">
-              <span className="text-foreground">{timeLabel || "–"}</span>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <p className={cn(look.label, "tabular-nums text-muted-foreground sm:mr-auto")}>
+              {/* Each item stays on one line; a narrow screen breaks the read-out only between items. */}
+              <span className="whitespace-nowrap text-foreground">{timeLabel || "–"}</span>
               {ready && (
                 <>
                   {" · "}
-                  <span style={{ color: YOU_COLOUR }}>you f{youFrame}</span>
-                  {fadedLabel && <span className="opacity-60"> (est. {fadedLabel})</span>}
+                  <span className="whitespace-nowrap" style={{ color: YOU_COLOUR }}>
+                    you f{youFrame}
+                  </span>
+                  {fadedLabel && <span className="whitespace-nowrap opacity-60"> (est. {fadedLabel})</span>}
                   {ghost && (
                     <>
                       {" · "}
-                      <span style={{ color: GHOST_COLOUR }}>ghost f{ghostFrame}</span>
+                      <span className="whitespace-nowrap" style={{ color: GHOST_COLOUR }}>
+                        ghost f{ghostFrame}
+                      </span>
                     </>
                   )}
                   {proPhase && (
                     <>
                       {" · "}
-                      <span style={{ color: REFERENCE_COLOUR }}>pro shape: {proPhase}</span>
+                      <span className="whitespace-nowrap" style={{ color: REFERENCE_COLOUR }}>
+                        pro shape: {proPhase}
+                      </span>
                     </>
                   )}
                   {" · "}
-                  {slowMo ? `${SLOW_MO}×` : "1×"}
+                  <span className="whitespace-nowrap">{slowMo ? `${SLOW_MO}×` : "1×"}</span>
                 </>
               )}
             </p>
             <div className={look.phoneRow}>
-              <Button
-                variant="outline"
-                className={cn(look.pill, look.phoneRowItem, toggle)}
-                onClick={toggleSlowMo}
-                aria-pressed={slowMo}
-                disabled={!ready}
-              >
+              <Button variant="outline" className={look.phoneRowItem} onClick={toggleSlowMo} aria-pressed={slowMo} disabled={!ready}>
                 <Turtle data-icon="inline-start" />
                 0.25× slow-mo
               </Button>
-              <Button variant="outline" className={cn(look.pill, look.phoneRowItem)} onClick={() => seek(0)} disabled={!ready}>
+              <Button variant="outline" className={look.phoneRowItem} onClick={() => seek(0)} disabled={!ready}>
                 <Crosshair data-icon="inline-start" />
                 Contact
               </Button>
               <Button
                 variant="outline"
-                className={cn(look.pill, look.phoneRowItem)}
+                className={look.phoneRowItem}
                 onClick={() => onViewChange(view === "player" ? "court" : "player")}
                 disabled={!ready}
               >
@@ -462,7 +498,7 @@ export function GhostStage({
               </Button>
               <Button
                 variant="outline"
-                className={cn(look.pill, look.phoneRowItem, toggle)}
+                className={look.phoneRowItem}
                 onClick={toggleSideBySide}
                 aria-pressed={sideBySide}
                 disabled={!ready || !ghost}
@@ -470,12 +506,7 @@ export function GhostStage({
                 {sideBySide ? <Layers data-icon="inline-start" /> : <Columns2 data-icon="inline-start" />}
                 {sideBySide ? "Overlay" : "Side by side"}
               </Button>
-              <Button
-                variant="ghost"
-                className={cn(look.pill, look.phoneRowItem)}
-                onClick={() => sceneRef.current?.resetView()}
-                disabled={!ready}
-              >
+              <Button variant="ghost" className={look.phoneRowItem} onClick={() => sceneRef.current?.resetView()} disabled={!ready}>
                 <RotateCcw data-icon="inline-start" />
                 Reset view
               </Button>

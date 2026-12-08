@@ -1,75 +1,148 @@
-.upload-container { width: 100%; max-width: 1440px; padding: 42px 64px 64px; margin: 0 auto; }
-.upload-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; }
-.upload-flow { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 28px 24px; }
-.upload-input-column { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.upload-clip-card, .upload-settings { border: 1px solid var(--border); background: var(--panel); border-radius: 22px; padding: 24px; }
-.upload-clip-card { display: flex; flex-direction: column; gap: 18px; }
-.upload-clip-card .upload-card-title { font-family: var(--ghost-body), sans-serif; font-size: 15px; font-weight: 500; }
-.upload-dropzone { min-height: 260px; justify-content: center; padding: 24px; border: 1px dashed var(--border); border-radius: 12px; background: var(--background); gap: 14px; }
-.upload-symbol { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; }
-.upload-page .upload-browse { min-height: 44px; border-radius: 999px; color: var(--primary); padding: 10px 20px; }
-.upload-selected { flex-direction: column; align-items: stretch; padding: 0; border: 0; background: transparent; }
-.upload-selected > div:first-child { width: 100%; max-height: 260px; }
-.upload-selected [data-slot=button] { border-radius: 999px; min-height: 44px; padding: 10px 18px; }
-.upload-tips { line-height: 1.6; padding: 0 4px; }
-.upload-extras { gap: 20px; }
-.upload-extra-zone { display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); transition: background-color .2s, border-color .2s; }
-.upload-extra-empty { border-style: dashed; }
-.upload-extra-zone [data-slot=button] { flex-shrink: 0; min-height: 44px; border-radius: 999px; padding: 10px 18px; }
-.upload-advanced summary { width: fit-content; padding: 12px 0; cursor: pointer; font-size: 13px; color: var(--muted-foreground); }
-.upload-advanced summary:hover { color: var(--foreground); }
-.upload-advanced summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
+/*
+ * /upload in the Afterimage look (components/ghost/DESIGN.md): an instrument's intake form. Hairline rules
+ * instead of cards, square controls, DM Mono capitals for labels, thin Sora for words. Tokens only; no
+ * radii, no shadows. White marks what you can press; orange is the player's own clip, cyan the ghost,
+ * red an error. Class names are prefixed because the installed CSS loader treats all CSS as global.
+ */
+
+/* ---- The page: the site header's gutters ---- */
+.upload-container { width: 100%; max-width: 1600px; margin: 0 auto; padding: 0 var(--ghost-gutter) 72px; }
+.upload-page .site-page-heading { gap: 10px; margin-bottom: 40px; }
+.upload-page .site-page-heading > p:last-child { max-width: 72rem; }
+.upload-back { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; width: fit-content; transition: color .15s ease; }
+.upload-back:hover { color: var(--foreground); }
+
+/* ---- The two columns: what you send, then how it's read and the one action ---- */
+.upload-flow { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; gap: 48px 56px; }
+.upload-input-column, .upload-side { display: flex; flex-direction: column; gap: 48px; min-width: 0; }
+/* The settings and the one action stay in view while the left column scrolls. */
+.upload-side { position: sticky; top: 24px; }
+
+/* A region's head: a mono label with its index, a quiet note at the right. */
+.upload-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; padding-bottom: 14px; }
+.upload-head :is(h2, p:first-child) { display: flex; gap: 14px; font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--foreground); }
+.upload-index { color: var(--faint); font-variant-numeric: tabular-nums; }
+.upload-head-note { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted-foreground); }
+
+/* ---- 01 The clip: a viewfinder (.ghost-hud gives the corner marks) ---- */
+.upload-clip-frame { position: relative; display: flex; flex-direction: column; min-height: 340px; border: 1px solid var(--line); transition: border-color .15s ease, background-color .15s ease; }
+.upload-clip-frame[data-lit=true] { border-color: var(--foreground); background-color: rgb(237 239 245 / .04); }
+.upload-clip-frame > .upload-head { padding: 20px 24px 0; }
+.upload-dropzone { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 28px 24px 44px; text-align: center; }
+.upload-glyph { color: var(--foreground); }
+.upload-prompt { font-family: var(--ghost-body), sans-serif; font-size: 22px; font-weight: 200; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
+.upload-formats { font: 400 10.5px/1.5 var(--ghost-mono), monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted-foreground); }
+.upload-selected { display: grid; flex: 1; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: center; gap: 28px; padding: 20px 24px 28px; }
+.upload-preview { position: relative; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border: 1px solid var(--line); background: #000; }
+.upload-preview-none { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; color: var(--muted-foreground); font-size: 12.5px; line-height: 1.5; text-wrap: pretty; }
+.upload-selected-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; font-weight: 300; letter-spacing: -.01em; }
+.upload-mark { display: flex; align-items: center; gap: 10px; font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--you); }
+.upload-mark::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--you); }
+.upload-size { font: 400 12px/1.5 var(--ghost-mono), monospace; letter-spacing: .04em; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+/* A message about a file or the upload: a red hairline at its left. */
+.upload-problem { padding: 2px 0 2px 14px; border-left: 1px solid var(--destructive); color: var(--destructive); font-size: 13.5px; line-height: 1.55; text-wrap: pretty; overflow-wrap: anywhere; }
+.upload-note { padding: 2px 0 2px 14px; border-left: 1px solid var(--line-strong); color: var(--soft); font-size: 13.5px; line-height: 1.55; text-wrap: pretty; }
+
+/* Filming tips: a ruled list with mono index numbers. */
+.upload-tips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; margin-top: -24px; border-bottom: 1px solid var(--line); }
+.upload-tips li { display: flex; align-items: baseline; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line); color: var(--soft); font-size: 13.5px; line-height: 1.45; }
+.upload-tips li span { flex-shrink: 0; font: 400 10.5px/1 var(--ghost-mono), monospace; letter-spacing: .12em; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---- 02 Optional inputs: ruled rows, each its own drop target ---- */
+.upload-extras-list { border-bottom: 1px solid var(--line); }
+.upload-extra { display: flex; flex-direction: column; gap: 12px; padding: 20px 0; border-top: 1px solid var(--line); }
+.upload-extra-zone { display: flex; align-items: center; gap: 20px 24px; margin: -8px -12px; padding: 8px 12px; outline: 1px solid transparent; outline-offset: -1px; transition: outline-color .15s ease, background-color .15s ease; }
+.upload-extra-zone[data-lit=true] { outline-color: var(--foreground); background-color: rgb(237 239 245 / .04); }
+.upload-extra .upload-extra-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--foreground); }
+.upload-extra-detail { font: 300 13px/1.4 var(--ghost-body), sans-serif; letter-spacing: 0; text-transform: none; color: var(--muted-foreground); }
+.upload-extra-zone > div:first-child { flex: 1 1 280px; }
+.upload-extra .upload-formats { letter-spacing: .12em; }
+.upload-extra-prompt { font-size: 14.5px; font-weight: 300; line-height: 1.45; text-wrap: pretty; }
+.upload-extra-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 300; }
+/* The Advanced disclosure opens with the shared Summary (components/ghost/blocks.tsx: "+" closed, "−" open). */
+.upload-advanced-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 6px 15px; border-left: 1px solid var(--line); }
+.upload-field-label { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
 .upload-page .upload-offset { max-width: 10rem; min-height: 44px; }
-.upload-warnings { border-top: 1px solid var(--border); padding-top: 14px; }
-.upload-settings { gap: 24px; min-height: 340px; }
-.upload-settings h2 { font-size: 20px; }
-.upload-settings > div:first-child { gap: 10px; }
-.upload-settings > div:first-child p { font-size: 12px; }
-.upload-settings fieldset { gap: 22px; }
-.upload-setting { grid-template-columns: 1fr; gap: 10px; }
-.upload-setting > span { padding-top: 0; }
-.upload-segments { width: 100%; padding: 4px; border-radius: 12px; background: var(--background); }
-.upload-segments label { flex: 1; }
-.upload-segments span { min-height: 44px; border-radius: 8px; }
-.upload-segments input:checked + span { background: var(--accent); color: var(--primary); box-shadow: inset 0 0 0 1px var(--border); }
-.upload-setting p { margin-top: 6px; line-height: 1.6; font-size: 12px; }
-.upload-actions, .upload-progress, .upload-ready { grid-column: 1 / -1; }
-.upload-page .upload-submit { min-height: 52px; min-width: 210px; padding: 14px 28px; border-radius: 999px; font-size: 15px; }
-.upload-page .upload-submit:disabled { opacity: 1; background: var(--secondary); color: var(--muted-foreground); }
-.upload-progress, .upload-ready, .upload-feedback { padding: 28px; border-radius: 22px; background: var(--card); }
-.upload-progress h2, .upload-feedback h2 { font-size: 24px; line-height: 1.35; letter-spacing: -.4px; }
-.upload-progress ol { margin: 8px 0; gap: 20px; }
-.upload-progress li { min-height: 28px; }
-.upload-progress [data-slot=button], .upload-feedback a, .upload-ready a { min-height: 48px; padding: 12px 24px; border-radius: 999px; }
-.upload-progress > div:last-child p { max-width: 680px; font-size: 13px; line-height: 1.6; }
-.upload-feedback { gap: 16px; }
-.upload-feedback p { font-size: 15px; line-height: 1.6; }
-.upload-error { background: #2a1d21; }
-.upload-waiting { border-color: var(--border); }
-.upload-waiting > svg { color: var(--primary); }
+.upload-page .upload-offset[aria-invalid=true] { border-color: var(--destructive); box-shadow: none; }
+.upload-hint { color: var(--muted-foreground); font-size: 12.5px; line-height: 1.55; text-wrap: pretty; }
+.upload-hint[data-problem=true] { color: var(--destructive); }
+
+/* ---- 03 Settings: ruled rows, a square segmented control of native radios ---- */
+.upload-settings fieldset { min-width: 0; border-bottom: 1px solid var(--line); }
+.upload-setting { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: 12px 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+.upload-setting-label { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
+.upload-setting .upload-hint { grid-column: 1 / -1; }
+/* The choices are the shared segmented control (.ghost-segments, native radios); here it keeps to its own width. */
+.upload-setting .ghost-segments { justify-self: start; }
+
+/* ---- The one action ---- */
+.upload-actions { display: flex; flex-direction: column; gap: 20px; }
+.upload-send { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+.upload-page .upload-submit { min-height: 52px; min-width: 232px; padding-inline: 26px; font-size: 11.5px; letter-spacing: .22em; }
+.upload-send-hint { color: var(--muted-foreground); font-size: 13.5px; }
+/* Not armed until a clip is chosen: a dim outline, not a grey fill. */
+.upload-page .upload-send .upload-submit:disabled { opacity: 1; background: transparent; border-color: var(--line-strong); color: var(--faint); }
+
+/* A ruled region for progress, failures and the ready state. */
+.upload-feedback, .upload-ready, .upload-progress { display: flex; flex-direction: column; gap: 14px; }
+.upload-feedback { padding: 4px 0 4px 20px; border-left: 1px solid var(--destructive); }
+.upload-feedback.upload-waiting { border-left-color: var(--line-strong); }
+.upload-page :is(.upload-feedback h2, .upload-ready-title, .upload-progress h2) { font-size: 22px; font-weight: 300; line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
+.upload-feedback p { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; text-wrap: pretty; }
+.upload-feedback .upload-hint-line { color: var(--soft); }
+.upload-command { display: block; width: fit-content; max-width: 100%; padding: 10px 14px; border: 1px solid var(--line); font: 400 12px/1.6 var(--ghost-mono), monospace; letter-spacing: .02em; color: var(--foreground); overflow-wrap: anywhere; }
+.upload-feedback-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+
+.upload-ready { padding: 4px 0 4px 20px; border-left: 1px solid var(--ghost); }
+.upload-ready-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
+.upload-ready-title { display: flex; align-items: center; gap: 12px; }
+.upload-ready-title svg { color: var(--ghost); }
+.upload-warnings { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.upload-page .upload-warnings h2 { font: 400 10.5px/1.4 var(--ghost-mono), monospace; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
+.upload-warnings ol { border-bottom: 1px solid var(--line); }
+.upload-warnings li { display: flex; align-items: baseline; gap: 16px; padding: 11px 0; border-top: 1px solid var(--line); color: var(--soft); font-size: 13.5px; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
+.upload-warnings li > span { flex-shrink: 0; font: 400 10.5px/1 var(--ghost-mono), monospace; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* Progress: a mono step list, a white hairline bar, the time so far as a thin numeral. */
+.upload-progress-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.upload-progress-head > div { display: flex; flex-direction: column; gap: 8px; }
+.upload-elapsed { font-weight: 200; font-size: 40px; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.upload-steps { border-bottom: 1px solid var(--line); }
+.upload-steps li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; min-height: 46px; padding: 13px 0; border-top: 1px solid var(--line); font: 400 11px/1.45 var(--ghost-mono), monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); transition: color .15s ease; }
+.upload-steps li[data-state=done] { color: var(--muted-foreground); }
+.upload-steps li[data-state=active] { color: var(--foreground); }
+.upload-steps .upload-index { color: inherit; opacity: .7; }
+.upload-step-pct { font-variant-numeric: tabular-nums; }
+.upload-bar { position: relative; height: 2px; background: var(--line); overflow: hidden; }
+.upload-bar > div { height: 100%; background: var(--foreground); transition: width .3s ease; }
+.upload-progress-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding-top: 4px; }
+.upload-progress-foot p { flex: 1 1 260px; color: var(--muted-foreground); font-size: 13px; line-height: 1.6; text-wrap: pretty; }
+
 @media (max-width: 1000px) {
-  .upload-container { padding: 40px 32px 48px; }
-  .upload-flow { grid-template-columns: 1fr; }
-  .upload-settings { min-height: auto; }
-  .upload-setting { grid-template-columns: 8rem minmax(0, 1fr); align-items: start; }
-  .upload-setting > span { padding-top: 16px; }
-  .upload-selected { flex-direction: row; align-items: center; }
-  .upload-selected > div:first-child { width: 45%; }
+  .upload-flow { grid-template-columns: minmax(0, 1fr); }
+  .upload-side { position: static; }
+}
+@media (max-width: 720px) {
+  .upload-selected { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }
 @media (max-width: 600px) {
-  .upload-container { padding: 24px 24px 48px; }
-  .upload-flow { gap: 24px; }
-  .upload-clip-card, .upload-settings { padding: 20px; border-radius: 20px; }
-  .upload-dropzone { padding: 20px 12px; min-height: 246px; }
+  .upload-page .site-page-heading { margin-bottom: 28px; }
+  .upload-flow, .upload-input-column, .upload-side { gap: 40px; }
+  .upload-clip-frame { min-height: 300px; }
+  .upload-clip-frame > .upload-head { padding: 16px 18px 0; }
+  .upload-dropzone { padding: 24px 18px 34px; gap: 18px; }
+  .upload-selected { padding: 16px 18px 22px; }
+  .upload-prompt { font-size: 20px; }
+  .upload-tips { grid-template-columns: minmax(0, 1fr); margin-top: -16px; }
   .upload-extra-zone { flex-wrap: wrap; }
-  .upload-selected { flex-direction: column; align-items: stretch; }
-  .upload-selected > div:first-child { width: 100%; }
-  .upload-setting { grid-template-columns: 1fr; }
-  .upload-setting > span { padding-top: 0; }
+  .upload-extra-zone [data-slot=button] { width: 100%; }
+  .upload-setting { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .upload-setting .ghost-segments { justify-self: stretch; }
+  .upload-setting .ghost-segments > label { flex: 1; }
+  .upload-setting .ghost-segment { flex: 1; min-width: 0; padding: 0 8px; }
   .upload-page .upload-submit { width: 100%; }
-  .upload-progress, .upload-ready, .upload-feedback { padding: 20px; }
-  .upload-progress > div:first-child { flex-wrap: wrap; gap: 12px; }
-  .upload-progress h2, .upload-feedback h2 { font-size: 22px; }
-  .upload-feedback { gap: 12px; }
-  .upload-feedback p { font-size: 14px; }
+  .upload-progress-head { align-items: flex-start; flex-direction: column; }
+  .upload-elapsed { font-size: 34px; }
+  .upload-feedback, .upload-ready { padding-left: 16px; }
 }

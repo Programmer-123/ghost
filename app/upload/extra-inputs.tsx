@@ -1,14 +1,15 @@
 // Optional inputs under the clip: a second camera angle of the same swing (for measured depth),
 // with its time offset, and a wrist sensor export (.zip or .csv). Either file switches the upload to
 // POST /api/process/multi (process-clip.ts); with neither, the upload is the usual /process.
-// Each zone takes its own drops, so a file dropped here never replaces the main video.
+// Each row takes its own drops, so a file dropped here never replaces the main video. A file over a row
+// lights it with a white hairline and a faint white wash.
 
-import { useEffect, useId, useRef, useState, type DragEvent, type ElementType } from "react";
-import { FileUp, FileVideo, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { Summary } from "@/components/ghost/blocks";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-import { YOU_COLOUR } from "../ghost/colours";
 import {
   CLIP_ACCEPT,
   MAX_CLIP_BYTES,
@@ -37,61 +38,69 @@ export function ExtraInputsPanel({
   const offsetId = useId();
   const offsetProblem = checkOffset(value.offset);
   return (
-    <section aria-label="Optional inputs" className="upload-clip-card upload-extras">
-      <ExtraDrop
-        title="Second camera angle (optional, for measured depth)"
-        icon={FileVideo}
-        file={value.secondClip}
-        accept={CLIP_ACCEPT}
-        check={checkClip}
-        prompt="Drop a second video of the same swing"
-        formats={`MOV, MP4, M4V or AVI · up to ${formatBytes(MAX_CLIP_BYTES)} · uses the same Slowdown setting`}
-        chooseLabel="Choose a second angle"
-        disabled={disabled}
-        onPick={(secondClip) => onChange({ ...value, secondClip })}
-        onClear={() => onChange({ ...value, secondClip: null })}
-        onHover={onHover}
-      />
-      <details className="upload-advanced">
-        <summary>Advanced</summary>
-        <div className="flex flex-col gap-1.5 pt-3">
-          <label htmlFor={offsetId} className="text-sm font-medium">
-            Second clip offset (s)
-          </label>
-          <Input
-            id={offsetId}
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-            value={value.offset}
-            disabled={disabled}
-            onChange={(event) => onChange({ ...value, offset: event.target.value })}
-            aria-invalid={offsetProblem ? true : undefined}
-            aria-describedby={`${offsetId}-hint`}
-            className="upload-offset tabular-nums"
-          />
-          <p
-            id={`${offsetId}-hint`}
-            className={cn("text-xs text-pretty", offsetProblem ? "text-destructive" : "text-muted-foreground")}
-          >
-            {offsetProblem ?? "Leave empty unless the two clips need a manual time offset. Only used with a second camera angle."}
-          </p>
-        </div>
-      </details>
-      <ExtraDrop
-        title="Wrist sensor export (.zip or .csv, optional)"
-        icon={FileUp}
-        file={value.sensorFile}
-        accept={SENSOR_ACCEPT}
-        check={checkSensorFile}
-        prompt="Drop the Sensor Logger .zip or a .csv"
-        formats={`ZIP or CSV · up to ${wholeMegabytes(MAX_SENSOR_BYTES)}`}
-        chooseLabel="Choose a ZIP or CSV"
-        disabled={disabled}
-        onPick={(sensorFile) => onChange({ ...value, sensorFile })}
-        onClear={() => onChange({ ...value, sensorFile: null })}
-        onHover={onHover}
-      />
+    <section aria-label="Optional inputs" className="flex flex-col">
+      <div className="upload-head">
+        <p>
+          <span aria-hidden className="upload-index">
+            02
+          </span>
+          Optional inputs
+        </p>
+      </div>
+      <div className="upload-extras-list">
+        <ExtraDrop
+          title="Second camera angle"
+          detail="for measured depth"
+          file={value.secondClip}
+          accept={CLIP_ACCEPT}
+          check={checkClip}
+          prompt="Drop a second video of the same swing"
+          formats={`MOV, MP4, M4V or AVI · up to ${formatBytes(MAX_CLIP_BYTES)} · uses the same Slowdown setting`}
+          chooseLabel="Choose a second angle"
+          disabled={disabled}
+          onPick={(secondClip) => onChange({ ...value, secondClip })}
+          onClear={() => onChange({ ...value, secondClip: null })}
+          onHover={onHover}
+        >
+          <details className="upload-advanced">
+            <Summary>Advanced</Summary>
+            <div className="upload-advanced-body">
+              <label htmlFor={offsetId} className="upload-field-label">
+                Second clip offset (s)
+              </label>
+              <Input
+                id={offsetId}
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                value={value.offset}
+                disabled={disabled}
+                onChange={(event) => onChange({ ...value, offset: event.target.value })}
+                aria-invalid={offsetProblem ? true : undefined}
+                aria-describedby={`${offsetId}-hint`}
+                className="upload-offset tabular-nums"
+              />
+              <p id={`${offsetId}-hint`} className="upload-hint" data-problem={offsetProblem !== null}>
+                {offsetProblem ?? "Leave empty unless the two clips need a manual time offset. Only used with a second camera angle."}
+              </p>
+            </div>
+          </details>
+        </ExtraDrop>
+        <ExtraDrop
+          title="Wrist sensor export"
+          detail=".zip or .csv"
+          file={value.sensorFile}
+          accept={SENSOR_ACCEPT}
+          check={checkSensorFile}
+          prompt="Drop the Sensor Logger .zip or a .csv"
+          formats={`ZIP or CSV · up to ${wholeMegabytes(MAX_SENSOR_BYTES)}`}
+          chooseLabel="Choose a ZIP or CSV"
+          disabled={disabled}
+          onPick={(sensorFile) => onChange({ ...value, sensorFile })}
+          onClear={() => onChange({ ...value, sensorFile: null })}
+          onHover={onHover}
+        />
+      </div>
     </section>
   );
 }
@@ -100,7 +109,7 @@ const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files"
 
 function ExtraDrop({
   title,
-  icon: Icon,
+  detail,
   file,
   accept,
   check,
@@ -111,9 +120,11 @@ function ExtraDrop({
   onPick,
   onClear,
   onHover,
+  children,
 }: {
   title: string;
-  icon: ElementType<{ className?: string; "aria-hidden"?: boolean }>;
+  /** What it's for or what it takes, after the [ OPTIONAL ] tag. */
+  detail: string;
   file: File | null;
   accept: string;
   check: (file: File) => string | null;
@@ -124,15 +135,14 @@ function ExtraDrop({
   onPick: (file: File) => void;
   onClear: () => void;
   onHover: (over: boolean) => void;
+  /** More fields for this input, under its row. */
+  children?: ReactNode;
 }) {
   const headingId = useId();
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const depth = useRef(0);
   const lit = over && !disabled;
-  const litStyle = lit
-    ? { borderColor: YOU_COLOUR, backgroundColor: `color-mix(in oklch, ${YOU_COLOUR} 8%, transparent)` }
-    : undefined;
 
   // Choosing or removing swaps the button that had focus for another, so focus follows to it.
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -200,26 +210,33 @@ function ExtraDrop({
   };
 
   return (
-    <div role="group" aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h2 id={headingId} className="upload-card-title">
-        {title}
-      </h2>
-      {file ? (
-        <div {...dropTarget} className={cn("upload-extra-zone", lit && "border-dashed")} style={litStyle}>
-          <Icon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="truncate text-sm font-medium" title={file.name}>
-              {file.name}
-            </p>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {lit ? "Drop to use the new file instead" : formatBytes(file.size)}
-            </p>
-          </div>
+    <div role="group" aria-labelledby={headingId} className="upload-extra">
+      <div {...dropTarget} className="upload-extra-zone" data-lit={lit}>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <h2 id={headingId} className="upload-extra-name">
+            {title}
+            <Badge variant="secondary">Optional</Badge>
+            <span className="upload-extra-detail">{detail}</span>
+          </h2>
+          {file ? (
+            <>
+              <p className="upload-extra-file" title={file.name}>
+                {file.name}
+              </p>
+              <p className="upload-size">{lit ? "Drop to use the new file instead" : formatBytes(file.size)}</p>
+            </>
+          ) : (
+            <>
+              <p className="upload-extra-prompt">{lit ? "Drop to use this file" : prompt}</p>
+              <p className="upload-formats">{formats}</p>
+            </>
+          )}
+        </div>
+        {file ? (
           <Button
             ref={removeRef}
             type="button"
-            variant="ghost"
-            size="sm"
+            variant="outline"
             disabled={disabled}
             onClick={() => {
               setError(null);
@@ -228,35 +245,21 @@ function ExtraDrop({
             }}
             aria-label={`Remove ${file.name}`}
           >
-            <X data-icon="inline-start" />
+            <X data-icon="inline-start" strokeWidth={1.5} />
             Remove
           </Button>
-        </div>
-      ) : (
-        <div {...dropTarget} className="upload-extra-zone upload-extra-empty" style={litStyle}>
-          <Icon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm font-medium text-pretty">{lit ? "Drop to use this file" : prompt}</p>
-            <p className="text-xs text-muted-foreground">{formats}</p>
-          </div>
-          <Button
-            ref={chooseRef}
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="upload-browse"
-            disabled={disabled}
-            onClick={choose}
-          >
+        ) : (
+          <Button ref={chooseRef} type="button" variant="outline" disabled={disabled} onClick={choose}>
             {chooseLabel}
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="upload-problem">
           {error}
         </p>
       )}
+      {children}
     </div>
   );
 }
