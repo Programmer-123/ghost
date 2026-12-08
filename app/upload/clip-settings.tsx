@@ -47,7 +47,7 @@ export function ClipSettingsPanel({
       <div className="upload-head">
         <h2 id="settings-heading">
           <span aria-hidden className="upload-index">
-            03
+            02
           </span>
           Settings
         </h2>

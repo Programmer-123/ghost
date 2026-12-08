@@ -516,6 +516,16 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
                       : null
                   }
                 />
+                {onCourt && (
+                  // Phones: the court note (over the view from md up, below) as a line in the key's row under the
+                  // view, so its caveat is never lost and no court line runs through it.
+                  <p className={cn(look.label, "text-balance text-muted-foreground md:hidden")}>
+                    Court <span className="whitespace-nowrap">6.40 × 9.75 m</span>
+                    {coordinates.system === "court"
+                      ? " · player where physics placed them"
+                      : " · player placed with the hitting hand over the ball's assumed start (display only)"}
+                  </p>
+                )}
               </>
             }
             call={
@@ -539,6 +549,9 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
               </div>
             }
             layers={stageLayers}
+            // The ghost step opens with the ghost beside the player, where it's easiest to see; the court step stays
+            // overlaid. The toggle still switches, and the viewer's own choice then holds across steps.
+            sideBySideByDefault={step === "ghost"}
             layerControls={
               entry.origin === "api" ? (
                 <LayerControls
@@ -557,7 +570,8 @@ export function GhostDemo({ requestedSwing }: { requestedSwing: string | null })
           >
             {onCourt && (
               // On the view's black (like the wall's tags), so a court line never runs through the words. The size
-              // stays on one line; where physics placed the player is said from xl up, where there's room.
+              // stays on one line; where physics placed the player is said from xl up, where there's room. Below md
+              // the same words are a line under the view instead (in the key's row, above).
               <p
                 data-tag-avoid
                 className={cn(
