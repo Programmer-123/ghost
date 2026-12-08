@@ -59,15 +59,15 @@ def test_real_with_no_session_is_not_run_and_exits_3(monkeypatch, capsys):
     assert "NOT RUN" in out and "0 of 0 clicked frames compared" in out
 
 
-def test_real_on_too_few_clicks_is_not_run_shows_n_of_m_and_prints_no_effect(tmp_path):
-    raw, proc, n = fake.make_session(tmp_path)
+def test_real_on_too_few_clicks_is_not_run_shows_n_of_m_and_prints_no_effect(tmp_path, monkeypatch):
+    raw, proc, n = fake.make_session(tmp_path, monkeypatch)
     check, extra = validate.real_check([fake.NAME], raw, proc, fake.media, sizes=SMALL)
     assert check.status == "NOT RUN" and f"0 of {n} clicked frames compared" in check.value
     assert "%" not in check.value and validate.exit_code([check], real=True) == 3
 
 
-def test_real_compares_held_out_clips_and_counts_what_entered(tmp_path):
-    raw, proc, n = fake.make_session(tmp_path)
+def test_real_compares_held_out_clips_and_counts_what_entered(tmp_path, monkeypatch):
+    raw, proc, n = fake.make_session(tmp_path, monkeypatch)
     check, extra = validate.real_check([fake.NAME], raw, proc, fake.media, sizes=SMALL, min_frames=4)
     assert check.status in ("PASS", "FAIL") and check.label == "PREDICTED"
     assert f"{n} of {n} clicked frames compared" in check.value and "hand clicks are labels" in check.value
@@ -80,7 +80,7 @@ def test_real_compares_held_out_clips_and_counts_what_entered(tmp_path):
 
 
 def test_real_input_errors_exit_2(tmp_path, monkeypatch, capsys):
-    raw, proc, _ = fake.make_session(tmp_path)
+    raw, proc, _ = fake.make_session(tmp_path, monkeypatch)
     monkeypatch.setattr(io, "RAW_SESSIONS", raw)
     monkeypatch.setattr(io, "PROCESSED_SESSIONS", proc)
     monkeypatch.setattr(io, "_default_media", fake.media)

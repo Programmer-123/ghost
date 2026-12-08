@@ -196,6 +196,10 @@ with hand clicks exists.
   compared" and exits 3.
 - **Errors.** A malformed fixes.jsonl line, a YAML file that will not parse, a missing session folder, a trial
   session's name, a name holding a path, or any symlink into a trials folder exits 2 with the reason.
+- **How the path is tested.** The tests run it on a fake data session in a temporary folder (MOCK). No test
+  reads or writes a video file: the clips are empty placeholders, their frames are made in memory, and a stand-in
+  replaces wall_point.py's frame reader. So these tests do not exercise decoding a clip; measure/tests/
+  test_wall_point.py does, through measure_clip, which reads with the same read_windows.
 
 The exact command, from services/, once the data sessions have hand clicks:
 
@@ -274,7 +278,8 @@ its message says no validate run had been made at that commit. Commit ab8e4b3 ch
 printed (two decimals, since 17 of 861 printed as 2.0%) and makes the read guard stricter; no bar, world, seed or
 reading changed. Commits 12a394d, 6316d76 and f57b884 only add printed lines to the header (the seed bases, the
 fixed settings, and every planted size). This document was committed after the validate runs whose output it
-quotes.
+quotes. The commit after it changes only files under services/balltrack/tests/ (the fake session's frames are
+made in memory, and no test may open a video file) and this document; no module that validate runs changed.
 
 What is claimed and git cannot show: that no validate run was made before da38079, and that the development
 choices above were made on development seeds only. The numbers above are from the final runs of

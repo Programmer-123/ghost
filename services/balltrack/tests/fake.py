@@ -1,17 +1,21 @@
-"""A fake data session under a test's tmp_path: two tiny clips, their sidecars and hand clicks. Owner: aryan.
+"""A fake data session under a test's tmp_path: two clips' sidecars, hand clicks and frames. Owner: aryan.
 
-Everything here is MOCK and lives only inside tmp_path; the tiny clips are written there (lossless FFV1) and
-nowhere else. The wall clicks in pilot_eye.yaml are a pinhole camera's projections of the tin and service line
-ends, as in measure/tests/test_wall_point.py.
+Everything here is MOCK and lives only inside tmp_path. No video file is written or read: each clip is an empty
+placeholder file (so measure.session lists it), and its frames are rendered in memory and served by a stand-in for
+measure.wall_point.read_windows that make_session installs with the test's monkeypatch. The stand-in keeps
+read_windows' contract (window number, frame indices, grey frames; windows in order of their last frame). The wall
+clicks in pilot_eye.yaml are a pinhole camera's projections of the tin and service line ends, as in
+measure/tests/test_wall_point.py.
 """
 
 from __future__ import annotations
 
 import json
-import os
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 W, H, FOCAL, FPS, N = 320, 240, 420.0, 240.0, 64
 NAME = "2026-12-05-data1"
@@ -44,29 +48,41 @@ def ball_at(k: int, start: tuple[float, float]) -> np.ndarray:
     return np.array([start[0] + 3.5 * k, start[1] - 1.2 * k])
 
 
-def write_clip(path: Path, start: tuple[float, float], seed: int) -> None:
-    import cv2
-
+def clip_frames(start: tuple[float, float], seed: int) -> np.ndarray:
+    """The clip's N grey frames, rendered in memory."""
     rng = np.random.default_rng(seed)
-    tmp = path.with_suffix(".avi")
-    out = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"FFV1"), FPS, (W, H), isColor=False)
-    if not out.isOpened():
-        import pytest
-
-        pytest.skip("this OpenCV can't write FFV1")
     yy, xx = np.mgrid[0:H, 0:W]
+    out = np.empty((N, H, W), np.uint8)
     for k in range(N):
         img = np.full((H, W), 175.0)
         cx, cy = ball_at(k, start)
         img -= 95.0 * np.clip(BALL_PX / 2 + 0.5 - np.hypot(xx - cx, yy - cy), 0, 1)
         img += rng.normal(0, 2.0, img.shape)
-        out.write(np.clip(np.round(img), 0, 255).astype(np.uint8))
-    out.release()
-    os.replace(tmp, path)
+        out[k] = np.clip(np.round(img), 0, 255).astype(np.uint8)
+    return out
 
 
-def make_session(root: Path, name: str = NAME, clicks_per_clip: int = 2) -> tuple[Path, Path, int]:
-    """(raw sessions folder, processed sessions folder, clicks written)."""
+def memory_reader(frames: dict[str, np.ndarray]) -> Callable[..., Iterator[tuple[int, np.ndarray, np.ndarray]]]:
+    """A stand-in for measure.wall_point.read_windows over frames held in memory, keyed by clip file name."""
+    from measure.wall_point import WallPointError
+
+    def read_windows(clip: Path, windows: list[tuple[int, int]], n_times: int):
+        grey = frames.get(Path(clip).name)
+        if grey is None:
+            raise WallPointError(f"can't read the video of {Path(clip).name}")
+        if abs(grey.shape[0] - n_times) > 1:
+            raise WallPointError(f"{Path(clip).name} has {grey.shape[0]} video frames but {n_times} frame times")
+        for k in sorted(range(len(windows)), key=lambda j: windows[j][1]):
+            a, b = windows[k]
+            idx = np.arange(max(0, a), min(b, grey.shape[0] - 1) + 1, dtype=int)
+            yield k, idx, grey[idx].copy()
+
+    return read_windows
+
+
+def make_session(root: Path, monkeypatch: pytest.MonkeyPatch, name: str = NAME,
+                 clicks_per_clip: int = 2) -> tuple[Path, Path, int]:
+    """(raw sessions folder, processed sessions folder, clicks written); installs the in-memory frame reader."""
     raw = root / "data" / "raw" / "sessions"
     proc = root / "data" / "processed" / "sessions"
     folder = raw / name
@@ -75,10 +91,11 @@ def make_session(root: Path, name: str = NAME, clicks_per_clip: int = 2) -> tupl
     eye = "wall_px:\n  A:\n" + "".join(f"    {k}: {v}\n" for k, v in wall_px().items())
     (folder / "pilot_eye.yaml").write_text(eye + f"ball_px_across:\n  A: {BALL_PX}\n")
     (proc / name).mkdir(parents=True)
-    lines = []
+    lines, frames = [], {}
     for c, (clip, start) in enumerate((("GC_20261205-101500_A1.mov", (60.0, 150.0)),
                                        ("GC_20261205-102000_A1.mov", (40.0, 120.0)))):
-        write_clip(folder / "phone" / clip, start, seed=c)
+        (folder / "phone" / clip).write_bytes(b"")  # a placeholder, never decoded
+        frames[clip] = clip_frames(start, seed=c)
         t = np.arange(N) / FPS + 0.010
         us = np.round((t - t[0]) * 1e6).astype(int)
         side = {"schema": "ghostcapture-sidecar/1", "block": "A1",
@@ -97,6 +114,7 @@ def make_session(root: Path, name: str = NAME, clicks_per_clip: int = 2) -> tupl
                                    "frame_size": [W, H], "time": "hand", "spot": "A"},
                           "changed": ["wall_point"], "old": {}, "mapped": None})
     (proc / name / "fixes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+    monkeypatch.setattr("measure.wall_point.read_windows", memory_reader(frames))
     return raw, proc, len(lines)
 
 

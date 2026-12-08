@@ -93,8 +93,9 @@ def test_a_malformed_line_is_an_input_error(tmp_path):
     assert io.read_clicks(tmp_path / "missing.jsonl") == []
 
 
-def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path):
-    raw, proc, n = fake.make_session(tmp_path)
+def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path, monkeypatch):
+    raw, proc, n = fake.make_session(tmp_path, monkeypatch)
+    assert all(p.stat().st_size == 0 for p in (raw / fake.NAME / "phone").glob("*.mov"))  # placeholders, no video
     g = io.gather([fake.NAME], raw, proc, fake.media)
     assert g.clicks == n and len(g.windows) == n and not g.skipped
     w = g.windows[0]
@@ -103,8 +104,22 @@ def test_gather_reads_the_fake_session_s_clicked_frames(tmp_path):
     assert w.frames[w.k, y, x] < 120  # the hand click sits on the dark ball in the cropped frame
 
 
-def test_a_session_holding_a_symlink_into_trials_is_refused_whole(tmp_path):
-    raw, proc, _ = fake.make_session(tmp_path)
+def test_the_tests_never_open_a_video_file(tmp_path, monkeypatch):
+    import cv2
+
+    import measure.wall_point as wp
+
+    with pytest.raises(AssertionError):
+        cv2.VideoCapture(str(tmp_path / "x.mov"))  # refused in every test (conftest.no_video_file)
+    own_reader = wp.read_windows
+    raw, proc, _ = fake.make_session(tmp_path, monkeypatch)
+    monkeypatch.setattr(wp, "read_windows", own_reader)  # wall_point's own reader would open the clip: refused
+    with pytest.raises(AssertionError, match="video file"):
+        io.gather([fake.NAME], raw, proc, fake.media)
+
+
+def test_a_session_holding_a_symlink_into_trials_is_refused_whole(tmp_path, monkeypatch):
+    raw, proc, _ = fake.make_session(tmp_path, monkeypatch)
     dry = tmp_path / "data" / "processed" / "trials-dryrun"
     dry.mkdir(parents=True)
     (dry / "order.jsonl").write_text("secret\n")
