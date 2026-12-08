@@ -123,7 +123,7 @@ before that commit. Before 74d36b3 only a small plan was run, to find crashes. T
 after 74d36b3, showed C3 failing; nothing in the plan, the world or the settings changed after it.
 
 Both runs print MOCK numbers only and both exit 1 because C3 fails. Set 0: 10 PASS (2 of them marginal), 1 FAIL in
-87 s; set 1: 10 PASS, 1 FAIL in 87 s (the two ran side by side on one core each).
+85 s; set 1: 10 PASS, 1 FAIL in 86 s (the two ran side by side on one core each).
 
 How the bars are read (fixed in 74d36b3): C1 is the median over players of each player's regret ratio. A claim is
 a posterior chance above 0.8 that a wording is the best, looked at after every row: C2 counts a claim on the true
