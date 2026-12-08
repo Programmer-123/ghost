@@ -47,7 +47,9 @@ def test_o1_passes_only_on_the_stated_margin():
 def test_r1_prints_blocks_to_m2_and_never_is_never_averaged():
     recs = [_record(i, _m2(36.0, 36.0 if i else NEVER, 55.0)) for i in range(100)]
     rows = _rows(recs)
-    assert "fixed: 2 blocks: 100" in rows["R1"].value and "never: 1" in rows["R1"].value
+    assert "fixed: 2: 100" in rows["R1"].value and "never: 1" in rows["R1"].value
+    assert "M2 at the warm-up alone (the same block, so the same answer, for every order): 0 of 100" in " ".join(
+        rows["R1"].value.split())
     assert rows["R1"].status == "REPORT"
 
 

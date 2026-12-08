@@ -331,12 +331,14 @@ def population_checks(pop: dict[str, Any]) -> list[Check]:
     hist = pop["blocks_to_m2"]
     need = O1_RATIO * pop["median"]["fixed"]
     rows.append(Check(
-        "R1", "why O1 comes out as it does: blocks played before M2 is reached (warm-up = block 1, the same block for "
-              "every policy)",
-        "fixed: " + ", ".join(f"{k} {'block' if k == '1' else 'blocks'}: {v}" for k, v in hist["fixed"].items()) +
+        "R1", "why O1 comes out as it does: how many blocks each player played before M2 was reached (block 1 is "
+              "the warm-up, the same block for every policy)",
+        "fixed: " + ", ".join(f"{k}: {v}" for k, v in hist["fixed"].items()) +
         "; decision-focused: " + ", ".join(f"{k}: {v}" for k, v in hist["decision-focused"].items()) +
         f". Clean hits after the warm-up alone {_m(pop, 'n_warmup')}, after two blocks {_m(pop, 'n_two_blocks')}; "
-        f"0.75 x the fixed median is {_fmt(need, 1)} hits. Decision-focused fewer hits than fixed for "
+        f"0.75 x the fixed median is {_fmt(need, 1)} hits. M2 at the warm-up alone (the same block, so the same "
+        f"answer, for every order): {hist['fixed'].get('1', 0)} of {P} players. Decision-focused fewer hits than "
+        f"fixed for "
         f"{pop['df_vs_fixed']['better']}, the same for {pop['df_vs_fixed']['same']}, more for "
         f"{pop['df_vs_fixed']['worse']} of {P} players. Every block is played whole and the warm-up comes first, so "
         "when the fixed order already reaches M2 at block 2 no order can reach it sooner except at the warm-up, "
@@ -471,11 +473,11 @@ def o4_o6_checks(seeds: Seeds) -> tuple[list[Check], list[str]]:
     replay (both days made, four policies dealt, M1 to M3 with intervals after every block), timed on that session
     and on simulated player 0; the value is the slower of the two."""
     boot = seeds.boot_sizes
-    t0 = time.perf_counter()
+    t0, c0 = time.perf_counter(), time.process_time()
     setup = synthetic_setup(seeds.synthetic)
     res = replay(setup, ("both",), boot, seed=seeds.policy_offset)
     text = render_replay(res, setup.label)
-    t_synth = time.perf_counter() - t0
+    t_synth, c_synth = time.perf_counter() - t0, time.process_time() - c0
     summaries = res["curves"]["both"]
     labels = {setup.label, res["notes"]["label"], *(s["label"] for s in summaries.values())}
     missing = [p for p in POLICIES if p not in summaries or f"   {p} " not in text]
@@ -485,18 +487,25 @@ def o4_o6_checks(seeds: Seeds) -> tuple[list[Check], list[str]]:
                   f"session seed {seeds.synthetic} (held-out twin seed {seeds.synthetic + 1}); labels "
                   f"{sorted(labels)}; policies printed {len(POLICIES) - len(missing)} of {len(POLICIES)}; confound "
                   f"printed {n_confound} times", "MOCK only, four policies, confound stated", _verdict(o4))]
-    t0 = time.perf_counter()
+    t0, c0 = time.perf_counter(), time.process_time()
     setup6 = synthetic_setup(seeds.sim, sim_player=0)
-    replay(setup6, ("both",), boot, seed=seeds.policy_offset)
-    t6 = time.perf_counter() - t0
+    res6 = replay(setup6, ("both",), boot, seed=seeds.policy_offset)
+    t6, c6 = time.perf_counter() - t0, time.process_time() - c0
     worst = max(t6, t_synth)
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else math.nan
     rows.append(Check("O6", "one player's full replay (four policies, M1 to M3 with intervals after every block, "
                             f"{boot.gate} gate reruns for M1's interval)",
                       f"{worst:.1f} s (the slower of model.synthetic.session() {t_synth:.1f} s and simulated player 0 "
-                      f"{t6:.1f} s; machine load average {load:.1f} on {os.cpu_count()} CPUs shared with other jobs)",
+                      f"{t6:.1f} s; CPU time {c_synth:.1f} s and {c6:.1f} s; machine load average {load:.1f} on "
+                      f"{os.cpu_count()} CPUs shared with other jobs). Where the time goes, model.synthetic.session(): "
+                      f"dealing the four orders {res['notes']['deal_seconds']} s, scoring M1 to M3 with the repo's "
+                      f"gate and chooser {res['notes']['seconds']} s ({res['notes']['fits']} GP fits); player 0: "
+                      f"{res6['notes']['deal_seconds']} s and {res6['notes']['seconds']} s ({res6['notes']['fits']} "
+                      "fits)",
                       f"<= {O6_SECONDS:.0f} s", _verdict(worst <= O6_SECONDS),
-                      marginal=near_max(worst, O6_SECONDS), numbers={"synthetic_s": t_synth, "player0_s": t6}))
+                      marginal=near_max(worst, O6_SECONDS),
+                      numbers={"synthetic_s": t_synth, "player0_s": t6, "synthetic_cpu_s": c_synth,
+                               "player0_cpu_s": c6}))
     return rows, text.splitlines()
 
 
