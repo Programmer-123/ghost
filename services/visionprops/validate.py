@@ -400,7 +400,8 @@ def real_checks(session: str, sessions_dir: Path | None, live: bool, out: Path |
         return checks
     from visionprops.client import make_live_client
 
-    log = pipeline.run_live(session, out if out is not None else vio.own_out_dir() / "live", make_live_client())
+    log = pipeline.run_live(session, out if out is not None else vio.own_out_dir() / "live", make_live_client(),
+                            sessions_dir=sessions_dir)
     logged = sum(1 for r in log["rows"] if r.get("proposal") is not None)
     checks.append(Check("R2", "Claude's proposals from the strips: free text plus code, never a number",
                         f"{logged} logged, {len(log['dropped'])} dropped by the parser, from {log['strips']} "

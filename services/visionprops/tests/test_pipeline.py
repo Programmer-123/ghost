@@ -12,7 +12,7 @@ from discovery.instrument import Instrument, check_code
 from discovery.registry import Registry, Ticket, verify_file
 from discovery.sandbox import ScriptedRunner
 from discovery.tools import DiscoveryTools
-from visionprops import escapes, pipeline, prompt, stub, world
+from visionprops import escapes, io as vio, pipeline, prompt, stub, world
 from visionprops.tests.conftest import canary_in
 
 
@@ -167,3 +167,27 @@ def test_a_small_run_of_studies_finds_the_fault_and_admits_nothing_useless(tmp_p
         results.append(pipeline.run_study(seed, tmp_path / str(seed)))
     assert sum(r.admitted("good") for r in results) >= 3
     assert not any(r["admitted"] for res in results for r in res.rows if r["role"] != "good")
+
+
+def test_the_live_path_runs_end_to_end_on_a_made_up_day_with_the_stub(tmp_path, monkeypatch):
+    """run_live with the stub in place of Claude and a made-up day in place of the court session (MOCK): every
+    instrument in discovery's real sandbox, logged before evaluated, the escape refused, stage 1 only."""
+    import discovery.io as dio
+
+    day, outcomes = world.vis_day(13, 1, world.WorldConfig(per_block=4))
+    monkeypatch.setattr(dio, "load_session", lambda session, role, sessions_dir=None, **k: (day, outcomes))
+    checked = []
+    real_check = vio.check_session_tree
+    monkeypatch.setattr(vio, "check_session_tree", lambda s, d=None: checked.append((s, d)) or real_check(s, d))
+    canary = canary_in(tmp_path)
+    log = pipeline.run_live("mock-session", tmp_path / "live", stub.StubClient(canary))
+    records = [json.loads(line) for line in (tmp_path / "live" / "registry.jsonl").read_text().splitlines()]
+    assert checked == [("mock-session", None)]
+    assert log["report_only"] and log["strips"] == pipeline.ROUNDS and log["label"] == day.label
+    assert pipeline.logged_before_evaluated(records) == (7, 7) and verify_file(tmp_path / "live" / "registry.jsonl")
+    assert len(log["dropped"]) == 1 and not canary.exists()
+    escape = next(r for r in log["rows"] if r["name"] == "racket path smoothness")
+    assert escape["status"] == "failed" and escape["proposal"] is not None
+    assert not any(r["status"] == "admitted" for r in log["rows"]) and log["tested"] >= 1
+    hostile = next(r for r in log["rows"] if r["rationale"] == stub.HOSTILE_RATIONALE)
+    assert "withheld" in hostile["rationale_shown"]

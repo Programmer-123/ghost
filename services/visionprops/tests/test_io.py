@@ -118,3 +118,17 @@ def test_next_free_never_reuses_a_name(tmp_path):
     first = vio.next_free(tmp_path, "validate-real")
     first.write_text("{}")
     assert vio.next_free(tmp_path, "validate-real").name == "validate-real-2.json"
+
+
+def test_a_session_with_one_file_leading_into_the_trials_is_refused_before_loading(tmp_path, repo):
+    session = repo / "data/processed/sessions" / "2026-12-05-data1"
+    (session / "swings").mkdir(parents=True)
+    (session / "swings" / "h000.json").write_text("{}")
+    assert vio.check_session_tree("2026-12-05-data1", repo / "data/processed/sessions", repo) == 2
+    os.symlink(repo / "data/processed/trials/order.json", session / "hits.parquet")
+    with pytest.raises(GuardError):
+        vio.check_session_tree("2026-12-05-data1", repo / "data/processed/sessions", repo)
+    os.remove(session / "hits.parquet")
+    os.symlink(repo / "data/processed/TRIALS", session / "swings" / "more")
+    with pytest.raises(GuardError):
+        vio.check_session_tree("2026-12-05-data1", repo / "data/processed/sessions", repo)

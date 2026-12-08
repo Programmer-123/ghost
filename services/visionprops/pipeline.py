@@ -186,17 +186,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS) -> dict[str, Any]:
+def run_live(session: str, out: Path, client: Any, rounds: int = ROUNDS,
+             sessions_dir: Path | None = None) -> dict[str, Any]:
     """Stage 1 on a real discovery day with Claude proposing from strips. Never run by the builder.
 
-    The day is loaded with discovery.io.load_session (which refuses blind-trial tables and held-out days), the
-    registry is discovery.run.open_registry's (a new one fixes the gate's settings; an existing one continues its
-    stream), every instrument runs in discovery's SandboxRunner. Stage 2 is discovery.confirm's job."""
+    Every entry under the session folder is first checked by io.check_session_tree (nothing may lead into the
+    blind trials). The day is loaded with discovery.io.load_session (which refuses blind-trial tables and held-out
+    days), the registry is discovery.run.open_registry's (a new one fixes the gate's settings; an existing one
+    continues its stream), every instrument runs in discovery's SandboxRunner. Stage 2 is discovery.confirm's job."""
     from discovery import io as dio
     from discovery.run import open_registry
-    from visionprops.io import check_write_target
+    from visionprops.io import check_session_tree, check_write_target
 
-    day, outcomes = dio.load_session(session, "discovery")
+    check_session_tree(session, sessions_dir)
+    day, outcomes = dio.load_session(session, "discovery", sessions_dir)
     path = Path(out) / "registry.jsonl"
     if not path.exists():
         check_write_target(path)

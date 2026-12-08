@@ -7,7 +7,7 @@ import json
 import pytest
 
 from physics.tests.swing_factory import make_swing
-from visionprops import validate
+from visionprops import client, stub, validate, world
 
 
 def _flat(text: str) -> str:
@@ -88,3 +88,25 @@ def test_a_marginal_pass_says_so():
 def test_the_smoke_sizes_are_development_seeds_only():
     assert validate.SMOKE_SIZES.seed_base + 50_000 < validate.SEED_BASE
     assert validate.FULL.studies == 300 and validate.FULL.seed_base == validate.SEED_BASE
+
+
+def test_real_live_with_the_stub_runs_stage_1_on_the_named_sessions_folder(tmp_path, monkeypatch, capsys):
+    """--live with the stub in place of Claude and a made-up day in place of the hit table (MOCK): the gate gets
+    the same sessions folder the strips came from, and its rows carry the day's label."""
+    import discovery.io as dio
+
+    sessions = _session(tmp_path)
+    day, outcomes = world.vis_day(17, 1, world.WorldConfig(per_block=4))
+    seen = []
+
+    def load(session, role, sessions_dir=None, **k):
+        seen.append((session, role, sessions_dir))
+        return day, outcomes
+
+    monkeypatch.setattr(dio, "load_session", load)
+    monkeypatch.setattr(client, "make_live_client", lambda: stub.StubClient(tmp_path / "canary.txt"))
+    code = validate.main(["--real", "--sessions-dir", str(sessions), "--live", "--out", str(tmp_path / "live")])
+    text = _flat(capsys.readouterr().out)
+    assert seen == [("2026-12-05-data1", "discovery", sessions)]
+    assert "R2   REPORT" in text and "R3   REPORT" in text and "[MOCK]" in text and code == 0
+    assert text.count("2 of 2 swings rendered") >= 3 and not (tmp_path / "canary.txt").exists()

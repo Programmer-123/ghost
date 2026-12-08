@@ -149,6 +149,21 @@ def next_free(folder: Path, stem: str) -> Path:
     return Path(folder) / f"{stem}-{k}.json"
 
 
+def check_session_tree(session: str, sessions_dir: Path | None = None, repo_root: Path = REPO_ROOT) -> int:
+    """Before discovery loads a session for --live: the name, the session folder and every entry under it (files,
+    folders and symlinks, which are resolved, never followed into) checked by check_read. Returns how many entries
+    were checked. Nothing is opened."""
+    check_session_name(session)
+    base = PROCESSED_SESSIONS if sessions_dir is None else Path(sessions_dir)
+    folder = check_read(base / session, repo_root)
+    n = 0
+    for root, dirs, files in os.walk(folder, followlinks=False):
+        for name in dirs + files:
+            check_read(Path(root) / name, repo_root)
+            n += 1
+    return n
+
+
 def list_swings(session: str, sessions_dir: Path | None = None) -> list[Path]:
     """The session's swing files, sorted, each checked by check_read. An explicitly given sessions folder that
     does not exist is an InputError; the default one missing means there is no session yet (an empty list)."""
@@ -182,5 +197,5 @@ def load_swing(path: Path) -> dict[str, Any] | None:
         return None
 
 
-__all__ = ["check_read", "check_session_name", "check_write_target", "list_swings", "load_swing", "next_free",
+__all__ = ["check_read", "check_session_name", "check_session_tree", "check_write_target", "list_swings", "load_swing", "next_free",
            "own_out_dir", "plain", "write_json", "write_new"]
