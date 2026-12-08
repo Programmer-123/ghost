@@ -39,13 +39,10 @@ export function ExtraInputsPanel({
   const offsetProblem = checkOffset(value.offset);
   return (
     <section aria-label="Optional inputs" className="flex flex-col">
+      {/* Unnumbered: part of 01, what you send, in the same column (upload-form.tsx), so the numbered heads read
+          01 → 02 at every width. */}
       <div className="upload-head">
-        <p>
-          <span aria-hidden className="upload-index">
-            02
-          </span>
-          Optional inputs
-        </p>
+        <p>Optional inputs</p>
       </div>
       <div className="upload-extras-list">
         <ExtraDrop
