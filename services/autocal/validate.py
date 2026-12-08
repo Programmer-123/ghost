@@ -168,7 +168,7 @@ def check_a1(runs: list[dict[str, Any]]) -> Check:
     return Check("A1", f"phone position error, median over {len(runs)} random phone spots behind or beside the court",
                  f"{med:.1f} cm", "<= 10 cm (median)", _verdict(med <= 10.0),
                  numbers={"median_cm": med, "errors_cm": e.tolist()},
-                 lines=(_found_line(runs), extra, "not by construction: " + MISMATCH), marginal=_near_max(med, 10.0))
+                 lines=(_found_line(runs), extra, "partly idealised: " + MISMATCH), marginal=_near_max(med, 10.0))
 
 
 def check_a2(runs: list[dict[str, Any]]) -> Check:

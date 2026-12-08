@@ -28,8 +28,7 @@ from autocal.camera import NOMINAL_FOV_DEG, focal_from_fov
 from autocal.errors import AutocalError
 from autocal.labels import ASSUMED, MOCK, PREDICTED, fit_width, stamp
 
-WALL_SD_NOTE = ("sd_px is not calibrated: about 3.6 times too small in simulation (MOCK; validate's A4 REPORT row "
-                "prints the wall points' z sd)")
+WALL_SD_NOTE = "sd_px is not calibrated: about 3.6 times too small in simulation (MOCK; see validate's A4 REPORT row)"
 
 
 def source(label: str) -> str:
