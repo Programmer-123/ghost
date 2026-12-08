@@ -119,4 +119,33 @@ SECTION3
 - **Today** (8 Dec, in this container) it prints `R1 ... 0 of 0 hits found ... NOT RUN` and exits 3, because no
   court session exists here.
 
-SECTION5
+## 5. Limits and assumptions, most serious first
+
+1. **No real data, no watch, no Swift.** Every result above is MOCK. Nothing here has run on a watch, and no Swift
+   exists. The streaming code is a reference for a port, not the port.
+2. **The finder rests on the simulator's knock.** Its timing template is the planted knock's own shape, so L2 is
+   favoured by construction. With softer, slower knocks (M1, registered before any result) it found far fewer
+   hits within 10 ms, and the on-watch path's R2 collapsed (M1c). M1d shows why: many soft knocks never reach the
+   2 g sharpness threshold. A real racket's knock at the wrist, at 100 samples a second, has not been measured.
+   The court test in section 4 is the check.
+3. **The predictor is fragile to small timing errors.** In L3 the finder's error was a couple of milliseconds,
+   yet held-out R2 fell by the share L3 prints, and the same fall comes back when the camera's timing is shaken
+   by a random 2.5 ms with wristnet's own float64 code (L3d, added after the first results). So the fall is about
+   timing, not float32. The R2 itself is small, and the wall-height link to roll timing is wristnet's planted,
+   ASSUMED world. The camera's hand speed, which the simulator ties to the peak turn rate, loses almost nothing
+   (L3b).
+4. **The non-hit movements are ASSUMED** (rows A2 to A4). The zero false fires rest on them: a pick-up that turns
+   the wrist faster than 8 rad/s while tapping something harder than 2 g of sharpness would fire. No real
+   recording of walking or picking up a ball has been seen.
+5. **The Series 4 budgets are ASSUMED** (plan.py says what they rest on). The counts are worked out from the
+   model's layout, not timed. Comparisons are not multiply-adds and are printed beside them (L4b).
+6. **The buffer treats samples as evenly spaced at 100 a second.** Offline, `wrist/load.py` resamples the watch's
+   jittered time stamps to an even grid; on the watch, the port would have to do the same, or accept the jitter.
+   The live loop does not yet refuse a window that spans a gap in the samples; `--real` drops fires in gaps.
+7. **int8 loses a lot** (row I8): one step for the whole weight vector is too coarse here.
+8. **The real-session reader is tested only on MOCK sessions written to a temporary folder.** On real data the
+   predictions are compared in sample (the model is fitted on the same session's hits).
+9. **It calls three private wristnet functions** (`_draw_swing`, `_HitMotion`, `_watch_signals`) to make the
+   swings, so a change inside wristnet's simulator changes these worlds.
+10. **Not built.** Swift, the watch app, gap handling in the live loop, quantised biases, and any battery or
+    timing measurement on a watch.

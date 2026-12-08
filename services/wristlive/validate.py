@@ -230,7 +230,7 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     per_kind = {k: sum(1 for r in runs for e in r.stream.non_hits if e.kind == k) for k in ("practice", "walk",
                                                                                          "pickup")}
     rate = false / non if non else float("nan")
-    checks.append(Check("L2", "finder within 10 ms of true contact (MOCK hits; template = the planted knock)",
+    checks.append(Check("L2", "finder within 10 ms of true contact (MOCK; knock and template ASSUMED, row A1)",
                         f"{share:.2%} ({within} of {n_hits})", ">= 95%", v(pl.at_least(share, pl.L2_SHARE)),
                         {"within": within, "hits": n_hits, "found": int(errs.size)}))
     checks.append(Check("L2b", "  false fires per planted non-hit movement (sizes ASSUMED, rows A)",
@@ -275,7 +275,8 @@ def synthetic_checks(plan: Plan, smoke: bool = False, log: Callable[[str], None]
     l3 = pl.at_most(drop, pl.L3_MAX_DROP) if r2c > 0 else "FAIL"
     l3_value = f"{drop:+.1%} ({r2c:+.3f} to {r2f:+.3f})" if r2c > 0 else \
         f"undefined: camera R2 {r2c:+.3f} <= 0"
-    checks.append(Check("L3", "held-out R2 drop: on-watch path vs camera timing (float64)", l3_value, "<= 20%", v(l3),
+    checks.append(Check("L3", "held-out R2 drop, on-watch path vs camera timing (planted link ASSUMED)", l3_value,
+                        "<= 20%", v(l3),
                         {"r2_camera": r2c, "r2_finder": r2f, "hits": int(y.size), "target": plan.l3_target}))
     tested = sum(len(p.y) for p in pairs)
     checks.append(Check("L3n", "  test hits scored (found by the finder) of all test hits; planted share (ASSUMED)",
