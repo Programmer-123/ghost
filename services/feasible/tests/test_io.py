@@ -250,3 +250,19 @@ def test_no_module_imports_the_reference_package_or_its_coach_tools():
                 mod = words[1]
                 assert not (mod == "reference" or mod.startswith("reference.")), (f.name, line)
                 assert mod not in ("coach.reference_tools", "coach.watch_both"), (f.name, line)
+
+
+def test_nothing_outside_this_package_imports_it():
+    """feasible is report only: no other file may import it (ghostgen's isolation tests allow feasible to import
+    ghostgen on that condition). A plain mention of the name does not count."""
+    import re
+
+    pkg = Path(io.__file__).resolve().parent
+    services = pkg.parent
+    importer = re.compile(r"^\s*(from\s+feasible\b|import\s+[^#\n]*\bfeasible\b)|import_module\(\s*['\"]feasible",
+                          re.MULTILINE)
+    users = [p.relative_to(services) for p in services.rglob("*.py")
+             if pkg not in p.parents and ".venv" not in p.parts
+             and importer.search(p.read_text(encoding="utf-8", errors="replace"))]
+    assert users == []
+    assert importer.search("from feasible import io") and importer.search("import numpy, feasible")
