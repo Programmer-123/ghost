@@ -13,6 +13,7 @@ are secret, and this report is about the data days' instructed blocks.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -138,20 +139,32 @@ def plain(obj: Any) -> Any:
     return obj
 
 
+def _inside(full: Path, folder: Path) -> bool:
+    """Is `full` (already resolved) the folder or inside it? The folder is checked both as written and resolved
+    (so a symlinked data/raw is caught), and without regard to case (macOS disks ignore it: data/Raw is data/raw)."""
+    f = os.path.normcase(str(full)).casefold()
+    for d in {folder, folder.resolve()}:
+        d_ = os.path.normcase(str(d)).casefold().rstrip(os.sep)
+        if f == d_ or f.startswith(d_ + os.sep):
+            return True
+    return False
+
+
 def write_json(path: Path, payload: dict[str, Any]) -> Path:
-    """Write one report. Refused: the showcase results file, anything under data/raw or data/processed/trials,
-    and an existing file under data/processed that this package did not write."""
+    """Write one report. Refused: the showcase results file, anything under data/raw or data/processed/trials
+    (followed through symlinks, any case), and an existing file under data/processed that this package did not
+    write."""
     path = Path(path)
     full = path.resolve()
     if not payload.get("report_only") is REPORT_ONLY:
         raise CausalError('every output of this package carries "report_only": true; this one does not')
-    data = (REPO_ROOT / "data").resolve()
-    own = (data / "processed" / "frontier" / "causal").resolve()
-    if full == (REPO_ROOT / "docs" / "showcase" / "results.json").resolve():
+    data = REPO_ROOT / "data"
+    own = data / "processed" / "frontier" / "causal"
+    if _inside(full, REPO_ROOT / "docs" / "showcase" / "results.json"):
         raise CausalError("this package never writes docs/showcase/results.json: give another path")
-    if full.is_relative_to(data / "raw") or full.is_relative_to(data / "processed" / "trials"):
+    if _inside(full, data / "raw") or _inside(full, data / "processed" / "trials"):
         raise CausalError(f"{path} is inside data/raw or data/processed/trials, where this package never writes")
-    if full.is_relative_to(data / "processed") and full.exists() and not full.is_relative_to(own):
+    if _inside(full, data / "processed") and full.exists() and not _inside(full, own):
         raise CausalError(f"{path} already exists under data/processed and was not written by this package: "
                           "give another path")
     full.parent.mkdir(parents=True, exist_ok=True)

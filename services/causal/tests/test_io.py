@@ -75,3 +75,19 @@ def test_write_json_places(tmp_path):
         with pytest.raises(CausalError):
             cio.write_json(bad, {"report_only": True})
     assert cio.DEFAULT_OUT == REPO_ROOT / "data" / "processed" / "frontier" / "causal"
+
+
+def test_write_json_follows_symlinks_and_ignores_case(tmp_path, monkeypatch):
+    monkeypatch.setattr(cio, "REPO_ROOT", tmp_path)
+    (tmp_path / "data" / "processed").mkdir(parents=True)
+    for link, target in (("data/raw", "elsewhere_raw"), ("data/processed/trials", "elsewhere_trials")):
+        (tmp_path / target).mkdir()
+        (tmp_path / link).symlink_to(tmp_path / target, target_is_directory=True)
+    for bad in ("data/raw/x.json", "data/processed/trials/x.json", "elsewhere_raw/x.json", "elsewhere_trials/x.json",
+                "data/Raw/x.json", "data/processed/Trials/x.json", "docs/showcase/Results.json"):
+        with pytest.raises(CausalError):
+            cio.write_json(tmp_path / bad, {"report_only": True})
+        assert not (tmp_path / bad).exists(), bad
+    assert not list((tmp_path / "elsewhere_raw").iterdir()) and not list((tmp_path / "elsewhere_trials").iterdir())
+    ok = tmp_path / "data" / "processed" / "frontier" / "causal" / "ok.json"
+    assert cio.write_json(ok, {"report_only": True}) == ok and ok.exists()
