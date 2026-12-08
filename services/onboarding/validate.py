@@ -617,7 +617,8 @@ def court_verdict(m2_df: Any, m2_fixed: Any) -> str:
     return PASS if a < b else FAIL
 
 
-def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot) -> tuple[Check, dict[str, Any]]:
+def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot,
+                mc: MC = MC()) -> tuple[Check, dict[str, Any]]:
     """The court test on a training day and a held-out day, or NOT RUN with what is missing."""
     what = ("court test: decision-focused ordering reaches M2 in fewer hits than the order as played (one real player, "
             "report only)")
@@ -635,7 +636,7 @@ def court_check(pair: tuple[str, str] | None, found: list[str], boot: Boot) -> t
                  f"{counts_text(hc, 'held-out day')}. Nothing was compared")
         return Check("C1", what, value, bar, NOT_RUN, label=MEASURED, numbers=counts), {"counts": counts}
     setup = session_setup(*pair)
-    res = replay(setup, ("both",), boot)
+    res = replay(setup, ("both",), boot, mc=mc)
     both = res["curves"]["both"]
     df, fixed = both["decision-focused"]["m2"], both["fixed"]["m2"]
     status = court_verdict(df["value"], fixed["value"])

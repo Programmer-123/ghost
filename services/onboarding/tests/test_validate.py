@@ -129,3 +129,17 @@ def test_real_never_reads_a_trial_session(tmp_path):
         validate.court_pair(args)
     with pytest.raises(OnboardingIOError):
         real_sessions(tmp_path, role="trial")
+
+
+def test_the_court_path_runs_end_to_end_on_stand_in_days(monkeypatch):
+    """The ready path (never run on a real session in this build), fed simulated days in place of real ones."""
+    _, d1, d2 = simulate.player_days(0, per_block=12)
+    days = {"2026-12-08-data1": d1, "2026-12-08-data2": d2}
+    monkeypatch.setattr(validate, "load_session", lambda name: days[name])
+    monkeypatch.setattr(validate, "session_setup", lambda a, b: make_setup(days[a], days[b], shuffles=20))
+    check, extra = validate.court_check(("2026-12-08-data1", "2026-12-08-data2"), list(days),
+                                        validate.Boot(trials=100, blocks=50, gate=0),
+                                        validate.MC(designs=2, outer=4, inner=64, now=1024))
+    assert check.status in ("PASS", "FAIL", "UNDECIDED") and check.label == "MEASURED"
+    assert "MEASURED for one player" in check.value or "UNDECIDED" in check.value
+    assert "usable" in check.value and "replay" in extra

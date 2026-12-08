@@ -44,8 +44,8 @@ def check_readable(name: str) -> None:
         raise OnboardingIOError(f"session name {name!r} is empty or has spaces around it")
     role = role_of(name)
     if role not in READABLE_ROLES:
-        raise OnboardingIOError(f"session {name!r} has the role {role or 'none'}; onboarding reads only data or pilot "
-                                "sessions (YYYY-MM-DD-data1, ...) and never a blind trial's session")
+        raise OnboardingIOError(f"{name!r} has the role {role or 'none'}; only data or pilot sessions are read, "
+                                "never a trial's")
 
 
 def load_session(name: str, sessions_dir: Path | None = None) -> HitTable:
