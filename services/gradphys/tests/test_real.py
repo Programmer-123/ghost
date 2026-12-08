@@ -40,6 +40,16 @@ def test_a_committed_swing_becomes_a_state():
     assert np.all(np.isfinite(out))
     assert st.launch_from.startswith("ASSUMED")
     assert set(st.sd_source.values()) == {"ASSUMED"}
+    J = st.world.J
+    for name, stretch in st.tails:  # each warning is the bell's height over the contact rate, and only past 10
+        j = [jt.name for jt in st.world.joints].index(name)
+        assert stretch > real.TAIL_STRETCH
+        assert stretch == pytest.approx(np.cosh(st.x[2 * J + j] / st.x[3 * J + j]) ** 2, rel=1e-12)
+    flagged = {name for name, _ in st.tails}
+    for k, name in enumerate(real.OBSERVED):
+        j = [jt.name for jt in st.world.joints].index(name)
+        if name not in flagged:
+            assert np.cosh(st.x[2 * J + j] / st.x[3 * J + j]) ** 2 <= real.TAIL_STRETCH
 
 
 def test_a_left_handed_swing_is_the_mirror_of_its_right_handed_twin():

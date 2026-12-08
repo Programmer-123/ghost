@@ -48,6 +48,9 @@ FIX_SIZE = {"elbow_deg": 5.0, "shoulder_turn_deg": 5.0, "forearm_roll_deg": 5.0}
 FIX_FACE_PER_ROLL = 0.3
 WALL_OUTCOMES = ("wall_y_m", "wall_x_m")
 EPS_S = 1e-6  # the time step for a hinge angle's rate along the fitted velocities
+# A printed warning only (added after the first full run): contact sits on the far tail of a hinge's rate bell when
+# the bell's height is more than 10 times the rate at contact, |peak| > 1.8 widths. The bell's height means little.
+TAIL_STRETCH = 10.0
 
 
 def _wrap(a: np.ndarray) -> np.ndarray:
@@ -115,6 +118,8 @@ class RealState:
     launch_from: str
     mock: bool
     notes: tuple[str, ...] = field(default=())
+    # (hinge, bell height / rate at contact = cosh^2(peak / width)) where contact sits far out on the bell's tail.
+    tails: tuple[tuple[str, float], ...] = field(default=())
 
 
 def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[float, float] | None = None,
@@ -152,6 +157,7 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
     names = [j.name for j in nominal_world.joints]
     x = x_nom.copy()
     edge: list[str] = []
+    tails: list[tuple[str, float]] = []
     for k, name in enumerate(OBSERVED):
         j = names.index(name)
         series = rates[:, k]
@@ -164,6 +170,9 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
         x[J + j] = float(series[ci]) * np.cosh(peak_ms / width) ** 2
         if bool(at_edge):
             edge.append(name)
+        stretch = float(np.cosh(peak_ms / width) ** 2)
+        if stretch > TAIL_STRETCH:
+            tails.append((name, stretch))
     off = bones["shoulder_offset"][ci]
     joints = list(nominal_world.joints)
     joints[names.index("shoulder_swing")] = replace(joints[names.index("shoulder_swing")],
@@ -197,7 +206,7 @@ def swing_state(swing: dict[str, Any], hand: str | None = None, launch: tuple[fl
     notes = ["the forearm roll, both wrist angles, the racket and the face are ASSUMED (nominal swing)",
              "every speed is relative to the hips: how the whole body travels is not in the file"]
     return RealState(world=world, x=x, sd=sd, sd_source=source, hand=inp.hand, contact_from=inp.contact_from,
-                     peaks_at_edge=tuple(edge), ik_error_m=ik_error,
+                     peaks_at_edge=tuple(edge), ik_error_m=ik_error, tails=tuple(tails),
                      launch_from="MEASURED launch of the hit" if launch is not None else
                      f"ASSUMED straight drive ({DRIVE_ELEV_DEG:g} deg up, straight)", mock=inp.mock, notes=tuple(notes))
 

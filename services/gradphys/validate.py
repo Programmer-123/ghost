@@ -346,11 +346,11 @@ def spread_line(r: dict[str, Any]) -> str:
             "full run): " + "; ".join(bits))
 
 
-def check_a1(smoke: bool) -> list[Check]:
+def check_a1(seed_set: int, smoke: bool) -> list[Check]:
     world, x = sim.main_world()
     cov = _cov(sim.assumed_sd(world, x))
     s = sens.swing_sens(world, x, cov)
-    spread = sens.rank_spread(world, x, cov, SPREAD_DRAWS, seed(0, 200))
+    spread = sens.rank_spread(world, x, cov, SPREAD_DRAWS, seed(seed_set, 200))
     return [Check("A1", "the nominal made-up swing's top sensitivities, in physical units", "see below", "",
                   SMOKE if smoke else REPORT,
                   lines=tuple(sens_lines(world, s.outputs, s.J, s.sd_delta) + [spread_line(spread)]),
@@ -441,7 +441,7 @@ def synthetic(seed_set: int, smoke: bool) -> list[Check]:
     checks += check_g4(smoke)
     checks += check_g5(seed_set, n["g5"], smoke)
     checks += check_g6(seed_set, n["g6"], smoke)
-    checks += check_a1(smoke)
+    checks += check_a1(seed_set, smoke)
     checks += check_a2(seed_set, n["a2"], smoke)
     return checks
 
@@ -475,6 +475,9 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
               f"hand {st.hand}; contact from {st.contact_from}; launch: {st.launch_from}; inverse kinematics put the "
               f"joints back to {st.ik_error_m:.1e} m" + (f"; peaks at the edge of the search: "
                                                         f"{', '.join(st.peaks_at_edge)}" if st.peaks_at_edge else "")]
+    if st.tails:
+        lines.append("contact on the far tail of the rate bell (bell height / rate at contact, added after the first "
+                     "full run): " + ", ".join(f"{k} {v:.3g}" for k, v in st.tails))
     label = MOCK if st.mock else PREDICTED
     return (Check("R1", f"{path}: top sensitivities", "see below", "", REPORT, label=label, lines=tuple(lines),
                   numbers={"outputs": s.outputs, "sd_delta": s.sd_delta, "hand": st.hand,
@@ -482,7 +485,7 @@ def real_swing_check(path: str, use_fusion: bool = True) -> tuple[Check, dict[st
                                [[1.0], [side_sign], [1.0]])).T.tolist())),
                            "units": "cm (wall height, wall side as court x) or m/s (ball speed) per each input's unit",
                            "sd": dict(zip(st.world.names(), st.sd.tolist())), "sd_source": st.sd_source,
-                           "ranking_spread": spread}),
+                           "ranking_spread": spread, "bell_tails": dict(st.tails)}),
             {"state": st, "J": s.J})
 
 
