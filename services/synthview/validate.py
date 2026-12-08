@@ -32,6 +32,7 @@ import numpy as np
 from synthview import MEASURED, MOCK, PREDICTED, REPORT_ONLY, STAND_IN
 from synthview import io as sio
 from synthview.baseline import blob_baseline
+from synthview.camera import CameraError
 from synthview.encoder import ContractError, FeatureSet, fake_real_encode, standin_encode
 from synthview.heads import HEADS, ContactHead, HeadError, WristHead
 from synthview.encoder import CHANNELS, GRID, WORK
@@ -81,6 +82,8 @@ class Item:
     baseline: np.ndarray
     v1_err: float
     fake: FeatureSet | None = None
+    joints2d: np.ndarray | None = None  # (n, 12, 2) TRUE 2D joints, for the oracle row P5 only (never the heads)
+    ball2d: np.ndarray | None = None  # (n, 2) TRUE 2D ball track, for P5 only
 
 
 def make_item(clip: Clip, fake: bool = False) -> Item:
@@ -92,9 +95,13 @@ def make_item(clip: Clip, fake: bool = False) -> Item:
     J = tr.joints3d.reshape(-1, 3)
     ref, _ = cv2.projectPoints(J, cam.rvec(), np.asarray(cam.t, np.float64), cam.K, cam.dist)
     v1 = float(np.max(np.abs(ref.reshape(-1, 2) - tr.joints2d.reshape(-1, 2))))
+    try:
+        ball2d: np.ndarray | None = cam.project(clip.scene.ball(tr.frame_times))
+    except CameraError:
+        ball2d = None
     return Item(seed=clip.seed, fs=standin_encode(clip.frames), contact=c, wrist=tr.wrist2d.copy(),
                 prev_wrist=prev.copy(), baseline=base, v1_err=v1,
-                fake=fake_real_encode(clip.frames) if fake else None)
+                fake=fake_real_encode(clip.frames) if fake else None, joints2d=tr.joints2d.copy(), ball2d=ball2d)
 
 
 def group(seed_list: tuple[int, ...], look: LookRanges, render: RenderSettings, log: Callable[[str], None],
@@ -182,28 +189,13 @@ def v5_committed() -> tuple[bool | None, str]:
     return not bad, f"{len(files)} files tracked or untracked; not .py or .md: {', '.join(bad) or 'none'}"
 
 
-def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> list[Check]:
-    render = RenderSettings()
-    sd = seeds(k, plan)
-    g = sd.groups
+def score_rows(test: list[Item], held: list[Item], fixed_test: list[Item], mism: list[Item], t1: ContactHead,
+               t2: WristHead, f1: ContactHead, f2: WristHead, render: RenderSettings) -> list[Check]:
+    """Rows V1 to M1 from scored groups (factored out of synthetic() after the review, so a fast test runs them)."""
     checks: list[Check] = []
-    log(f"seed set {k}: " + ", ".join(f"{n} {v[0]}..{v[-1]}" for n, v in g.items()))
-    train = group(g["train"], TRAIN, render, log, "training", n_fake=24)
-    calib = group(g["calib"], TRAIN, render, log, "calibration")
-    t1, t2 = fit_heads(train)
-    fixed_train = group(g["fixed_train"], FIXED, render, log, "fixed-look training")
-    f1, f2 = fit_heads(fixed_train)
-    fakes = [it for it in train if it.fake is not None]
-    for it in fixed_train:
-        it.fs = None  # type: ignore[assignment]  # free memory: the fixed-look heads are fitted
-    test = group(g["test"], TRAIN, render, log, "test")
-    held = group(g["heldout"], HELD_OUT, render, log, "held-out look")
-    fixed_test = group(g["fixed_test"], FIXED, render, log, "fixed-look test")
-    mism = group(g["mismatch"], MISMATCH, render, log, "mismatch")
     S = score(test, t1, t2)
     SH = score(held, t1, t2)
     SM = score(mism, t1, t2)
-    SC = score(calib, t1, t2)
     SFi = score(fixed_test, f1, f2)
     SFh = score(held, f1, f2)
 
@@ -276,17 +268,51 @@ def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> li
                         f"V2 rate {100 * SM.rate:.1f}% (vs {100 * rate:.1f}%); T2 median {np.median(SM.t2_err):.2f} px "
                         f"(vs {med:.2f} px)", "none", "REPORT",
                         details={"rate": SM.rate, "t2_median_px": float(np.median(SM.t2_err))}))
-    # Added after the results were seen (set 0's first run): rows that show why V2 and V4 fail. No verdict uses them.
-    if not smoke:
-        checks += _posthoc(train, test, t1, t2, rate, k, render, log)
+    return checks
+
+
+def k1_row(calib: list[Item], test: list[Item], t1: ContactHead, t2: WristHead) -> Check:
+    S, SC = score(test, t1, t2), score(calib, t1, t2)
     # Calibration: split-conformal radii from the calibration clips, coverage on the test clips.
     r1 = float(np.quantile(np.abs(SC.t1_err), min(1.0, np.ceil(0.9 * (len(calib) + 1)) / len(calib)),
                            method="higher"))
     r2 = float(np.quantile(SC.t2_err, min(1.0, np.ceil(0.9 * (len(calib) + 1)) / len(calib)), method="higher"))
-    checks.append(Check("K1", f"{TAG} 90% split-conformal radii fitted on {len(calib)} calibration clips, coverage on "
-                              "the test clips",
-                        f"T1 +-{r1:.0f} frames covers {100 * np.mean(np.abs(S.t1_err) <= r1):.1f}%; T2 {r2:.1f} px "
-                        f"covers {100 * np.mean(S.t2_err <= r2):.1f}%", "none", "REPORT"))
+    return Check("K1", f"{TAG} 90% split-conformal radii fitted on {len(calib)} calibration clips, coverage on "
+                       "the test clips",
+                 f"T1 +-{r1:.0f} frames covers {100 * np.mean(np.abs(S.t1_err) <= r1):.1f}%; T2 {r2:.1f} px "
+                 f"covers {100 * np.mean(S.t2_err <= r2):.1f}%", "none", "REPORT")
+
+
+def exit_code(checks: list[Check], smoke: bool) -> int:
+    """--synthetic's exit code: 0 for smoke (no verdict), else 1 when any row FAILs, else 0."""
+    return 0 if smoke else (1 if any(c.result == "FAIL" for c in checks) else 0)
+
+
+def synthetic(plan: Plan, k: int, smoke: bool, log: Callable[[str], None]) -> list[Check]:
+    render = RenderSettings()
+    sd = seeds(k, plan)
+    g = sd.groups
+    checks: list[Check] = []
+    log(f"seed set {k}: " + ", ".join(f"{n} {v[0]}..{v[-1]}" for n, v in g.items()))
+    train = group(g["train"], TRAIN, render, log, "training", n_fake=24)
+    calib = group(g["calib"], TRAIN, render, log, "calibration")
+    t1, t2 = fit_heads(train)
+    fixed_train = group(g["fixed_train"], FIXED, render, log, "fixed-look training")
+    f1, f2 = fit_heads(fixed_train)
+    fakes = [it for it in train if it.fake is not None]
+    for it in fixed_train:
+        it.fs = None  # type: ignore[assignment]  # free memory: the fixed-look heads are fitted
+    test = group(g["test"], TRAIN, render, log, "test")
+    held = group(g["heldout"], HELD_OUT, render, log, "held-out look")
+    fixed_test = group(g["fixed_test"], FIXED, render, log, "fixed-look test")
+    mism = group(g["mismatch"], MISMATCH, render, log, "mismatch")
+    checks += score_rows(test, held, fixed_test, mism, t1, t2, f1, f2, render)
+    rate = float(next(c for c in checks if c.id == "V2").details["rate"])
+    # Added after the results were seen (set 0's first run): rows that show why V2 and V4 fail. No verdict uses them.
+    if not smoke:
+        checks += _posthoc(train, test, t1, t2, rate, k, render, log)
+        checks.append(oracle_row(train, test))
+    checks.append(k1_row(calib, test, t1, t2))
     # V5: contract and import.
     ok, txt = v5_imports()
     checks.append(Check("V5a", "importing synthview never imports torch (fresh interpreter, every module). Close to "
@@ -344,6 +370,58 @@ def _posthoc(train: list[Item], test: list[Item], t1: ContactHead, t2: WristHead
                          f"points); T2 median {np.median(sc.t2_err):.2f} px", "none", "REPORT",
                          details={"rate": sc.rate, "t2_median_px": float(np.median(sc.t2_err))}))
     return out
+
+
+ORACLE_WINDOW = 8  # P5's window, +-8 frames: the review's best window for the joints-only logistic oracle
+ORACLE_C = 0.1
+
+
+def _joint_feats(J: np.ndarray) -> np.ndarray:
+    v = np.vstack([np.zeros((1,) + J.shape[1:]), np.diff(J, axis=0)])
+    return np.concatenate([J.reshape(len(J), -1), v.reshape(len(J), -1), np.linalg.norm(v, axis=-1)], axis=1)
+
+
+def _ball_feats(J: np.ndarray, B: np.ndarray) -> np.ndarray:
+    v = np.vstack([np.zeros((1, 2)), np.diff(B, axis=0)])
+    return np.concatenate([_joint_feats(J), B, v, B - J[:, WRIST_SLOT]], axis=1)
+
+
+def _oracle_rate(train: list[np.ndarray], c_train: list[int], test: list[np.ndarray], c_test: list[int]) -> float:
+    from sklearn.linear_model import LogisticRegression
+
+    from synthview.heads import _window
+
+    K = np.arange(len(train[0]))
+    Ztr = [_window(f, ORACLE_WINDOW) for f in train]
+    A = np.vstack(Ztr)
+    mu, sd = A.mean(0), A.std(0) + 1e-6
+    y = np.concatenate([(K == c).astype(int) for c in c_train])
+    clf = LogisticRegression(C=ORACLE_C, class_weight="balanced", max_iter=4000).fit((A - mu) / sd, y)
+    preds = [int(np.argmax(clf.decision_function((_window(f, ORACLE_WINDOW) - mu) / sd))) for f in test]
+    return float(np.mean([abs(p - c) <= 2 for p, c in zip(preds, c_test)]))
+
+
+def oracle_rates(train: list[Item], test: list[Item]) -> tuple[float, float]:
+    """V2's rate for a logistic head given the TRUE 2D joints (no pixels), and given the TRUE joints plus the TRUE 2D
+    ball track. Added after the review: it shows what on these renders fixes the contact frame at all."""
+    ct, cs = [it.contact for it in train], [it.contact for it in test]
+    joints = _oracle_rate([_joint_feats(it.joints2d) for it in train], ct,  # type: ignore[arg-type]
+                          [_joint_feats(it.joints2d) for it in test], cs)  # type: ignore[arg-type]
+    if any(it.ball2d is None for it in train + test):
+        return joints, float("nan")
+    ball = _oracle_rate([_ball_feats(it.joints2d, it.ball2d) for it in train], ct,  # type: ignore[arg-type]
+                        [_ball_feats(it.joints2d, it.ball2d) for it in test], cs)  # type: ignore[arg-type]
+    return joints, ball
+
+
+def oracle_row(train: list[Item], test: list[Item]) -> Check:
+    rj, rb = oracle_rates(train, test)
+    return Check("P5", f"{TAG} ADDED AFTER THE RESULTS WERE SEEN (added after the review, synthview_review.md): "
+                       "oracle, what fixes the contact frame on these renders: a logistic head given TRUE 2D data, no "
+                       f"pixels, +-{ORACLE_WINDOW} frames, trained on the {len(train)} training clips",
+                 f"TRUE 2D joints only: {100 * rj:.1f}% within 2 frames; TRUE joints plus the TRUE 2D ball track: "
+                 f"{100 * rb:.1f}% (the same {len(test)} test clips as V2)", "none", "REPORT",
+                 details={"joints_rate": rj, "joints_ball_rate": rb})
 
 
 def _v5_contract(fakes: list[Item], train: list[Item]) -> tuple[bool, str]:
@@ -675,7 +753,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"input error: {exc}")
             return 2
-        code = 0 if args.smoke else (1 if any(c.result == "FAIL" for c in checks) else 0)
+        code = exit_code(checks, args.smoke)
     else:
         sdir = Path(args.sessions_dir) if args.sessions_dir else sio.PROCESSED_SESSIONS
         rdir = Path(args.raw_dir) if args.raw_dir else sio.RAW_SESSIONS
