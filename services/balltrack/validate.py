@@ -49,8 +49,9 @@ import numpy as np  # noqa: E402
 
 from balltrack import compare, detector, features  # noqa: E402
 from balltrack.core import (ASSUMED, B1_PX, B1_SHARE, B2_SHARE, B3_CM, B4_CONF, B4_SHARE, B5_SECONDS,  # noqa: E402
-                            FIND_MIN, HAND_CLICKS, MOCK, PREDICTED, REPORT_ONLY, RIGHT_PX, TEST_BASE, TEST_SIZES,
-                            VALIDATE_BASE, VALIDATE_SIZES, BalltrackError, Sizes, clip_seed, near_max, near_min)
+                            DEV_BASE, FIND_MIN, HAND_CLICKS, MOCK, PREDICTED, REPORT_ONLY, RIGHT_PX, TEST_BASE,
+                            TEST_SIZES, VALIDATE_BASE, VALIDATE_SIZES, BalltrackError, Sizes, clip_seed, near_max,
+                            near_min)
 from balltrack.io import REPORT_DIR, data_sessions, gather, write_json  # noqa: E402
 from balltrack.render import (ABSENT, CROP_H, CROP_W, MISMATCH, VERDICT, VISIBLE, Clip, World,  # noqa: E402
                               render_clip)
@@ -461,7 +462,9 @@ def synthetic_main(args: argparse.Namespace) -> int:
         f"(verdict world), {sz.mismatch} mismatch-world test clips; frames are a {CROP_W} x {CROP_H} px crop of a "
         "1080p frame around the wall region where the ball strikes, 41 frames a clip (20 either side of the "
         "wall sound's frame, as wall_point.py reads); report only")
-    say("one seed set is not the verdict: run --seed-set 1 as well; docs/frontier/BALLTRACK.md reports both")
+    say("one seed set is not the verdict: run --seed-set 1 as well; docs/frontier/BALLTRACK.md reports both. Seeds: "
+        f"set {seeds.k} of base {seeds.base}; development used base {DEV_BASE} only and the tests use base "
+        f"{TEST_BASE}, so no clip is shared between them")
     say(planted_text(VERDICT))
     say(planted_text(MISMATCH))
     say("id   status  [label] what: value   bar")
