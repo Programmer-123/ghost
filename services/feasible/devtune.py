@@ -15,11 +15,10 @@ import sys
 import time
 
 from feasible import validate as v
-from feasible.core import REPORT_ONLY_LINE
+from feasible.core import DEV_BASE, REPORT_ONLY_LINE
+from feasible.core import DEV_FILTERS_MS as FILTERS_MS
+from feasible.core import DEV_MARGINS as MARGINS
 
-DEV_BASE = 900_000
-FILTERS_MS = (25.0, 41.0, 61.0)
-MARGINS = (0.05, 0.10, 0.15, 0.20)
 DEV_SIZES = v.Sizes(players=4, learn=20, held=10, f1=6, f1_tries=20, fixes=6, mismatch=0, mirror=0, f4=0)
 BARS = {"1a": v.F1_SHARE, "1b": v.F1_BINDING, "2a": v.F2_SHARE, "2b": v.F2_SHARE}
 

@@ -35,10 +35,11 @@ import numpy as np
 from feasible import envelope as envm
 from feasible import io, sim
 from feasible.check import joint_excess, verdict
-from feasible.core import (ANTHRO, ANTHRO_SOURCE, BODY_MASS_KG, BONE_TOL, CHAIN, FILTER_MS, FILTER_ORDER,
-                           INFEASIBLE, FEASIBLE, JOINTS, MARGIN, MIN_SWINGS, MOCK, NOISE_DEPTH_FACTOR,
-                           NOISE_M, NOISE_SOURCE, POP_ROM, POP_ROM_SOURCE, PREDICTED, QUANTILE, RACKET,
-                           REPORT_ONLY_LINE, STRETCH_SHARE, WINDOW_MS, FeasibleError, Signals, Verdict)
+from feasible.core import (ANTHRO, ANTHRO_SOURCE, BODY_MASS_KG, BONE_TOL, CHAIN, DEV_BASE, DEV_FILTERS_MS,
+                           DEV_MARGINS, FEASIBLE, FILTER_MS, FILTER_ORDER, INFEASIBLE, JOINTS, MARGIN, MIN_SWINGS,
+                           MOCK, NOISE_DEPTH_FACTOR, NOISE_M, NOISE_SOURCE, POP_ROM, POP_ROM_SOURCE, PREDICTED,
+                           QUANTILE, RACKET, REPORT_ONLY_LINE, STRETCH_SHARE, WINDOW_MS, FeasibleError, Signals,
+                           Verdict)
 from feasible.signals import swing_signals
 from model.fix import SIZE_STEPS
 from physics.ghost import EDITS, FIXES, apply_fix
@@ -381,7 +382,10 @@ def assumed_lines(sizes: Sizes) -> list[str]:
         + ", ".join(f"{j} {lo:g} to {hi:g}" for j, (lo, hi) in POP_ROM.items()) + "; shoulder turn has none",
         f"ASSUMED joint noise for F3: {NOISE_M * 1000:g} mm a coordinate a frame, x{NOISE_DEPTH_FACTOR:g} along the "
         f"depth axis z ({NOISE_SOURCE})",
-        f"settings fixed before results (devtune.py, development seeds): filter Savitzky-Golay {FILTER_MS:g} ms, order "
+        f"settings fixed before results: filter and margin chosen by devtune.py on development seeds (from "
+        f"{DEV_BASE}) from filters {', '.join(f'{x:g}' for x in DEV_FILTERS_MS)} ms and margins "
+        f"{', '.join(f'{100 * x:g}' for x in DEV_MARGINS)}%; quantile, stretch share and minimum swings fixed before "
+        f"the sweep. Filter Savitzky-Golay {FILTER_MS:g} ms, order "
         f"{FILTER_ORDER}; window {WINDOW_MS[0]:g} ms before to {WINDOW_MS[1]:g} ms after contact; limit = "
         f"{QUANTILE:g} quantile of the player's swings plus {100 * MARGIN:g}%; STRETCH up to {100 * STRETCH_SHARE:g}% "
         f"past a limit; player envelope from at least {MIN_SWINGS} swings; bones within {100 * BONE_TOL:g}%",
@@ -637,6 +641,9 @@ def real_main(args: argparse.Namespace) -> int:
     checks: list[Check] = []
     ghosts: list[RealGhost] = []
     lines: list[str] = []
+    names = args.session or io.data_sessions(sessions_dir)
+    for name in names:  # every named session is checked before anything is read, so a bad name stops at once
+        io.session_folder(name, sessions_dir)
     committed, notes = io.committed_swings()
     pop = envm.population()
     for rel, swing in committed:
@@ -645,7 +652,6 @@ def real_main(args: argparse.Namespace) -> int:
                      "the ASSUMED population ranges of motion are checked (REPORT)")
         ghosts += check_swing_ghosts(sid, swing, pop, BODY_MASS_KG, rel)
     lines += notes
-    names = args.session or io.data_sessions(sessions_dir)
     envelopes = []
     court: Check | None = None
     for name in names:

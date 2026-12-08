@@ -25,6 +25,11 @@ MIN_SWINGS = 10  # swings a player needs for a player envelope; fewer: the ASSUM
 BONE_TOL = 0.02  # a bone may change length by this share of the base swing's median length (contact_shift's chord)
 GAP_FRAMES = 3  # a missing run of at most this many frames is filled by straight lines; longer runs drop the joint
 
+# devtune.py's sweep (development seeds only): the grid the filter and the margin were chosen from.
+DEV_BASE = 900_000
+DEV_FILTERS_MS = (25.0, 41.0, 61.0)
+DEV_MARGINS = (0.05, 0.10, 0.15, 0.20)
+
 # The joints, hips out to the hand. Each is a hinge angle the repo's own code computes (physics/metrics.py).
 JOINTS = ("knee", "hip", "trunk", "shoulder_turn", "shoulder", "elbow", "wrist")
 JOINT_WORDS = {
@@ -139,7 +144,8 @@ class Verdict:
     population_only: bool  # True when only the ASSUMED population ranges of motion were checked
 
 
-__all__ = ["ANTHRO", "ANTHRO_SOURCE", "ASSUMED", "BODY_MASS_KG", "BONE_TOL", "CHAIN", "Excess", "FEASIBLE",
+__all__ = ["ANTHRO", "ANTHRO_SOURCE", "ASSUMED", "BODY_MASS_KG", "BONE_TOL", "CHAIN", "DEV_BASE", "DEV_FILTERS_MS",
+           "DEV_MARGINS", "Excess", "FEASIBLE",
            "FILTER_MS", "FILTER_ORDER", "FeasibleError", "GAP_FRAMES", "INFEASIBLE", "JOINTS", "JOINT_WORDS",
            "Limit", "MARGIN", "MEASURED", "MIN_SWINGS", "MOCK", "NOISE_DEPTH_FACTOR", "NOISE_M", "NOISE_SOURCE",
            "POP_ROM", "POP_ROM_SOURCE", "PREDICTED", "QUANTILE", "QUANTITIES", "RACKET", "REPORT_ONLY",

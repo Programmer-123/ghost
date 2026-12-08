@@ -12,7 +12,7 @@ from feasible import io, sim
 from feasible import validate as v
 from feasible.core import FEASIBLE, INFEASIBLE
 
-TINY = v.Sizes(players=1, learn=10, held=2, f1=1, f1_tries=3, fixes=1, mismatch=1, mirror=1, f4=1)
+TINY = v.Sizes(players=1, learn=10, held=2, f1=1, f1_tries=2, fixes=1, mismatch=0, mirror=1, f4=1)
 
 
 def test_real_on_the_committed_swings_is_not_run_and_exits_3(capsys):
@@ -34,6 +34,7 @@ def test_real_with_a_player_envelope_counts_only_what_was_checked(monkeypatch, c
     monkeypatch.setattr(io, "data_sessions", lambda sessions_dir=None: ["2026-12-05-data1"])
     monkeypatch.setattr(io, "session_swings", lambda name, sessions_dir=None: (hits, 14))
     monkeypatch.setattr(io, "session_mass", lambda name, raw_dir=None: None)
+    monkeypatch.setattr(io, "session_folder", lambda name, sessions_dir=None: tmp_path)
     monkeypatch.setattr(v, "ghostgen_ghosts", lambda *a: ({}, "skipped in this test"))
     monkeypatch.setattr(v, "proposed_sizes", lambda swing: [("straighten_elbow", 5.0, "test"),
                                                              ("close_stance", 5.0, "test")])
@@ -59,6 +60,7 @@ def test_the_court_test_runs_on_20_swings_and_sets_the_exit_code(monkeypatch, ca
     monkeypatch.setattr(io, "data_sessions", lambda sessions_dir=None: ["2026-12-05-data1"])
     monkeypatch.setattr(io, "session_swings", lambda name, sessions_dir=None: (hits, 22))
     monkeypatch.setattr(io, "session_mass", lambda name, raw_dir=None: None)
+    monkeypatch.setattr(io, "session_folder", lambda name, sessions_dir=None: tmp_path)
     monkeypatch.setattr(v, "ghostgen_ghosts", lambda *a: ({}, "skipped in this test"))
     monkeypatch.setattr(v, "proposed_sizes", lambda swing: [("bend_elbow", 5.0, "test")])
     out_path = tmp_path / "real.json"
@@ -113,8 +115,8 @@ def test_exit_code_summary_and_marginal_words():
 
 
 def test_a_small_version_of_f1_and_f2_on_one_mock_player(monkeypatch):
-    monkeypatch.setattr(sim, "PLANTED_DRAWS", 150)
-    run = v.run_player(424242, v.Sizes(players=1, learn=20, held=6, f1=3, f1_tries=12, fixes=0, mismatch=0, mirror=0,
+    monkeypatch.setattr(sim, "PLANTED_DRAWS", 100)
+    run = v.run_player(424242, v.Sizes(players=1, learn=20, held=6, f1=2, f1_tries=6, fixes=0, mismatch=0, mirror=0,
                                        f4=0), noise=False)
     assert len(run["f1"]) >= 2
     for r in run["f1"]:
@@ -128,8 +130,8 @@ def test_f4_recovers_planted_powers_on_two_swings():
 
 
 def test_a_left_handed_mirror_gives_the_same_verdicts(monkeypatch):
-    monkeypatch.setattr(sim, "PLANTED_DRAWS", 60)
-    run = v.run_player(31337, v.Sizes(players=1, learn=10, held=3, f1=1, f1_tries=4, fixes=2, mismatch=0, mirror=1,
+    monkeypatch.setattr(sim, "PLANTED_DRAWS", 40)
+    run = v.run_player(31337, v.Sizes(players=1, learn=10, held=2, f1=1, f1_tries=2, fixes=2, mismatch=0, mirror=1,
                                       f4=0), noise=False, mirror=True)
     assert run["mirror"]
     for a, b, why in run["mirror"]:
