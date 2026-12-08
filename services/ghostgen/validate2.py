@@ -15,9 +15,9 @@
 v1's command (python -m ghostgen.validate) is unchanged and prints exactly what it printed before.
 
 Exit codes: 1 when any check FAILs. Otherwise --real and --court exit 3 when any verdict row is NOT RUN (no pro
-data, too few swings), because nothing was decided: they never exit 0 after comparing nothing. 2 for a usage or
-file error, which includes --court with a session that is missing or cannot be read. Else 0. Everything this
-prints is report only: nothing in the coach, the trial runner or the measuring code reads it.
+data, too few swings, a court session that is missing or cannot be read), because nothing was decided: they
+never exit 0 after comparing nothing. 2 for a usage error (such as --court without --train and --test). Else 0.
+Everything this prints is report only: nothing in the coach, the trial runner or the measuring code reads it.
 """
 
 from __future__ import annotations

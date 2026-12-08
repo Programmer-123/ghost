@@ -202,18 +202,50 @@ def test_court_with_too_few_swings_is_not_run_and_exits_3(tmp_path, capsys, plan
                            "--pro-dir", str(tmp_path)])
     out = capsys.readouterr().out
     assert code == 3 and "NOT RUN" in out and "4 of 4 mock-b drives" in out
+    code = validate2.main(["--court", "--train", "no-such-session", "--test", "mock-b", "--sessions-dir",
+                           str(tmp_path)])
+    out = capsys.readouterr().out
+    assert code == 3 and "NOT RUN" in out and "scored 0 of 0 drives" in " ".join(out.split())
 
 
 def test_one_half_end_to_end_on_a_small_mock_population(planted):
-    sw = v2synth.players("structured", 21, planted, v2synth.Settings(players=3, swings=15))
-    res = v2.run_half(sw, planted.basis, seed=0, v1=True, min_unit=15)
-    assert len(res["v2"]) == 45 and np.isfinite(res["blend"]).all() and np.isfinite(res["edit"]).all()
+    sw = v2synth.players("structured", 21, planted, v2synth.Settings(players=3, swings=8))
+    res = v2.run_half(sw, planted.basis, seed=0, v1=True, min_unit=8)
+    assert len(res["v2"]) == 24 and np.isfinite(res["blend"]).all() and np.isfinite(res["edit"]).all()
     assert np.allclose(res["knn"], res["v1_knn"]) and np.allclose(res["mean"], res["v1_mean"])
-    rows = checks2.half_rows("V", res, "MOCK", True, "scored 45")
-    assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "Vd", "Vs", "Vc"]
+    assert np.isfinite(res["bone_blend"]).all() and set(res["clip"].tolist()) == set(s.clip for s in sw)
+    assert np.all(res["stalled"] <= res["converged"])
+    rows = checks2.half_rows("V", res, "MOCK", True, "scored 24")
+    assert [r.id for r in rows] == ["V1", "V2", "V3", "V4", "V1x", "V2x", "V3x", "V4x", "Vb", "Vd", "Vs", "Vc"]
     assert all(r.verdict in ("PASS", "FAIL") for r in rows[:4]) and all(r.verdict == "REPORT" for r in rows[4:])
     assert all(r.to_dict()["report_only"] for r in rows)
     assert np.nanmax(res["bone_err_m"]) < 1e-6
+
+
+def test_perturbing_a_held_out_swing_cannot_move_its_own_prediction(planted):
+    import dataclasses
+
+    sw = v2synth.players("structured", 23, planted, v2synth.Settings(players=3, swings=8))
+    level = v2.fit_level([s for s in sw if s.unit != sw[0].unit], planted.basis, blend=False)
+    level.alpha = 0.5
+    mine = [s for s in sw if s.unit == sw[0].unit]
+    items, feats = [s.item for s in mine], np.stack([s.feats for s in mine])
+    rng = np.random.default_rng(4)
+
+    def shaken(k):  # swing k's weights and frames moved, its contact features kept
+        it = items[k]
+        new = dataclasses.replace(it, w=it.w + 0.05 * rng.normal(size=it.w.shape),
+                                  points=it.points + 0.05 * rng.normal(size=it.points.shape))
+        return [new if j == k else items[j] for j in range(len(items))]
+
+    keys = ("v2", "blend", "knn", "mean", "prior", "hand", "edit")
+    for i in (0, 3):
+        a = v2.predict(level, items, feats, i, planted.basis)
+        b = v2.predict(level, shaken(i), feats, i, planted.basis)
+        assert all(np.array_equal(a[k], b[k]) for k in keys)
+        assert np.array_equal(a["post"].c, b["post"].c) and np.array_equal(a["post"].cov, b["post"].cov)
+        c = v2.predict(level, shaken((i + 1) % len(items)), feats, i, planted.basis)  # control: another swing
+        assert not np.array_equal(a["v2"], c["v2"])
 
 
 def test_a_v2_ghost_is_written_on_the_players_own_bones(planted):

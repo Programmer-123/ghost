@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from ghostgen import ASSUMED, MOCK, PREDICTED, REFERENCE, evaluate, io, prodata, split, v2, v2synth
+from ghostgen import ASSUMED, MOCK, PREDICTED, REFERENCE, body, evaluate, io, prodata, split, v2, v2synth
 from ghostgen import prereg as pre
 from ghostgen import prior as pr
 from ghostgen import synthetic as syn
@@ -39,6 +39,35 @@ def _mean(v: np.ndarray) -> float:
 
 def _p(a: np.ndarray, b: np.ndarray) -> float:
     return evaluate.paired_less(a, b)[0]
+
+
+def signflip_p(means: np.ndarray, draws: int = 200000, seed: int = 0) -> float:
+    """One-sided p that the cluster means are below 0, by sign flipping: the share of the 2^n sign patterns whose
+    mean is at most the observed one (every pattern for n up to 20, else a seeded draw)."""
+    m = np.asarray(means, dtype=float)
+    m = m[np.isfinite(m)]
+    n = len(m)
+    if n == 0:
+        return float("nan")
+    if n <= 20:
+        signs = 1.0 - 2.0 * ((np.arange(2 ** n)[:, None] >> np.arange(n)[None, :]) & 1)
+    else:
+        signs = np.random.default_rng(seed).choice([-1.0, 1.0], size=(draws, n))
+    return float(np.mean(signs @ m / n <= m.mean() + 1e-12))
+
+
+def clustered(a: np.ndarray, b: np.ndarray, groups: np.ndarray) -> tuple[int, int, float]:
+    """(clusters where a is below b on average, clusters, sign-flip p): the paired comparison with each player
+    or clip counted once, so swings of one cluster are not treated as independent."""
+    d = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
+    g = np.asarray(groups)
+    means = np.array([np.nanmean(d[g == k]) for k in dict.fromkeys(g.tolist())])
+    return int(np.sum(means < 0)), len(means), signflip_p(means)
+
+
+def _cl(a: np.ndarray, b: np.ndarray, groups: np.ndarray, what: str) -> tuple[str, dict[str, Any]]:
+    k, n, p = clustered(a, b, groups)
+    return f"{k} of {n} {what}, sign-flip p = {p:.2g}", {"below": k, "of": n, "p": p}
 
 
 def _bone_mm(res: dict[str, Any]) -> float:
@@ -135,12 +164,58 @@ def half_rows(prefix: str, res: dict[str, Any], label: str, verdict: bool, what_
                      bool(verdict and ok4 and near_range(cov, pre.V4_LO, pre.V4_HI)),
                      "" if ok4 or not verdict else ("Cause: the band is too narrow for these swings."
                                                     if cov < pre.V4_LO else "Cause: the band is too wide.")))
+    unit, clip = res["unit"], res.get("clip", res["unit"])
+    gap = res["edit"] - res["v2"]
+    corr = float(np.corrcoef(res["edit"], res["v2"])[0, 1]) if n > 2 else float("nan")
+    pm_b, pm_e = _p(res["mean"], res["base"]), _p(res["mean"], res["v1_edit"])
+    t_e, n_e = _cl(res["edit"], res["base"], unit, "players")
+    out.append(Check(f"{prefix}1x", "behind the edit row: V1 passes but does not test editing. v2's edit against its "
+                     "own rebuild from the features alone, and the player's plain mean swing (no features, no previous "
+                     "swing) against the same base and v1's edit",
+                     f"v2 edit minus v2 posterior {_mean(gap):+.2f} cm (correlation {corr:.3f}); mean swing "
+                     f"{_mean(res['mean']):.2f} cm: p(mean swing below base) = {pm_b:.2g}, p(mean swing below v1 edit) "
+                     f"= {pm_e:.2g}; v2 edit below the base: {t_e}", "none", REPORT, label,
+                     {"edit_minus_posterior_cm": _mean(gap), "corr": corr, "p_mean_base": pm_b,
+                      "p_mean_v1_edit": pm_e, "edit_vs_base_by_player": n_e}))
+    t_bp, n_bp = _cl(res["blend"], res["knn"], unit, "players")
+    t_bc, n_bc = _cl(res["blend"], res["knn"], clip, "clips")
+    t_pp, n_pp = _cl(res["v2"], res["knn"], unit, "players")
+    t_pc, n_pc = _cl(res["v2"], res["knn"], clip, "clips")
+    t_xp, n_xp = _cl(res["blend"], res["v2"], unit, "players")
+    out.append(Check(f"{prefix}2x", "behind the rebuild row, counting each player (tracker slot) and each clip once "
+                     "(the swing-level Wilcoxon p in the rebuild row treats swings as independent): v2's blend against "
+                     "the averaged ghost, v2's posterior alone against the averaged ghost, and the blend against the "
+                     "posterior (what the averaged ghost adds inside the blend)",
+                     f"blend below averaged ghost: {t_bp}; {t_bc}; posterior alone below averaged ghost "
+                     f"{_mean(res['v2']):.2f} against {_mean(res['knn']):.2f} cm: {t_pp}; {t_pc}; blend below "
+                     f"posterior: {t_xp}", "none", REPORT, label,
+                     {"blend_by_player": n_bp, "blend_by_clip": n_bc, "posterior_by_player": n_pp,
+                      "posterior_by_clip": n_pc, "blend_vs_posterior_by_player": n_xp}))
+    ratio_all = res["blend"] / res["mean"]
+    over5, over0 = float(np.nanmean(ratio_all > 1.05)), float(np.nanmean(ratio_all > 1.0))
+    medians = {u: float(np.nanmedian(ratio_all[unit == u])) for u in players}
+    out.append(Check(f"{prefix}3x", "behind the safety row: the bar is each player's median ratio, not every swing",
+                     f"every player's median ratio at most {max(medians.values()):.3f}; swings with v2 more than 5% "
+                     f"worse than the mean swing {100 * over5:.1f}%, worse at all {100 * over0:.1f}%", "none", REPORT,
+                     label, {"max_player_median": max(medians.values()), "share_over_1_05": over5,
+                             "share_over_1": over0}))
+    cov_sorted = sorted(cov_p.values())
+    out.append(Check(f"{prefix}4x", "behind the band row: the band is centred on v2's posterior, not on the blended "
+                     "ghost the rebuild row scores; coverage of each player, lowest first",
+                     ", ".join(f"{100 * c:.0f}%" for c in cov_sorted), "none", REPORT, label,
+                     {"by_player_sorted": cov_sorted}))
+    out.append(Check(f"{prefix}b", "the blend written on the player's own bones (ghost_frames) and scored the same "
+                     "way, against the blend's curve before bone projection (what every other row scores)",
+                     f"bone-fixed {_mean(res['bone_blend']):.2f} cm, before projection {_mean(res['blend']):.2f} cm",
+                     "none", REPORT, label, {"bone_fixed_cm": _mean(res["bone_blend"]),
+                                             "before_projection_cm": _mean(res["blend"])}))
     p_post = _p(res["v2"], res["knn"])
     p_hand = _p(res["hand"], res["knn"])
     out.append(Check(f"{prefix}d", "what each part adds, mean error in cm: the player's pooled prior alone (no "
                      "features), the v2 posterior (features, soft), the blend, the hand position at contact instead of "
-                     "the five features (closed form, a different input), the averaged ghost, the mean swing, v1's "
-                     "model; then the same 0.2 s before contact",
+                     "the five features (closed form, a different input: the hitting wrist at contact is one of the "
+                     "scored joints, so it hands the model part of the answer), the averaged ghost, the mean swing, "
+                     "v1's model; then the same 0.2 s before contact",
                      f"prior {_mean(res['prior']):.2f}, posterior {_mean(res['v2']):.2f}, blend "
                      f"{_mean(res['blend']):.2f}, hand {_mean(res['hand']):.2f}, averaged ghost "
                      f"{_mean(res['knn']):.2f}, "
@@ -159,11 +234,15 @@ def half_rows(prefix: str, res: dict[str, Any], label: str, verdict: bool, what_
                      f"{text}; own directions outside the basis: mean {_mean(q):.2f}, at the cap of {pr.MAX_OWN} for "
                      f"{100 * float(np.mean(q >= pr.MAX_OWN)):.0f}% of held-out swings; share of the mean pooled "
                      f"{_mean(res['mean_pooled']):.2f}, of the directions {_mean(res['dir_pooled']):.2f}; posterior "
-                     f"settled {100 * _mean(res['converged']):.1f}%, features measurable "
+                     f"settled {100 * _mean(res['converged']):.1f}% (of which stalled, no step of the line search "
+                     f"helped: {100 * _mean(res['stalled']):.1f}% of all; stopped by the tolerance "
+                     f"{100 * (_mean(res['converged']) - _mean(res['stalled'])):.1f}%); own directions at the cap for "
+                     f"{int(np.sum(q >= pr.MAX_OWN))} of {len(q)} swings; features measurable "
                      f"{100 * _mean(res['measured']):.1f}%; blended ghosts written on the player's own bones: "
                      f"largest bone error {_bone_mm(res):.2g} mm", "none", REPORT, label,
                      nums | {"own_q_mean": _mean(q), "own_q_cap_share": float(np.mean(q >= pr.MAX_OWN)),
-                             "bone_err_mm": _bone_mm(res),
+                             "bone_err_mm": _bone_mm(res), "stalled": _mean(res["stalled"]),
+                             "own_q_cap_count": int(np.sum(q >= pr.MAX_OWN)),
                              "mean_pooled": _mean(res["mean_pooled"]), "dir_pooled": _mean(res["dir_pooled"]),
                              "converged": _mean(res["converged"]), "levels": res["levels"]}))
     same = max(float(np.nanmax(np.abs(res["knn"] - res["v1_knn"]))), float(np.nanmax(np.abs(res["mean"] -
@@ -194,7 +273,8 @@ def synthetic(seed_set: int = 0, settings: v2synth.Settings = v2synth.Settings()
     p1, p2 = _p(res["blend"], res["v1"]), _p(res["blend"], res["knn"])
     ok = bool(p1 < pre.P_BAR and p2 < pre.P_BAR)
     out.append(Check("VS1", f"planted shared and personal structure, rebuild ({n} held-out swings, "
-                     f"{len(res['units'])} players): v2 (blend included) against v1 and the averaged ghost",
+                     f"{len(res['units'])} players): v2 (blend included) against v1 and the averaged ghost; favoured "
+                     "by construction: the generator plants v2's own model (a shared basis plus personal directions)",
                      f"v2 {_mean(res['blend']):.3f} cm, v1 {_mean(res['v1']):.3f} cm, averaged ghost "
                      f"{_mean(res['knn']):.3f} cm; p(v2 below v1) = {p1:.2g}; p(v2 below averaged ghost) = {p2:.2g}",
                      "Wilcoxon p below 0.05 against each", PASS if ok else FAIL, MOCK,
@@ -224,7 +304,7 @@ def synthetic(seed_set: int = 0, settings: v2synth.Settings = v2synth.Settings()
     med_post = float(np.nanmedian(res0["v2"] / res0["mean"]))
     ok2 = med <= pre.VS2_MEDIAN_MAX
     text0, nums0 = level_text(res0["levels"])
-    out.append(Check("VS2", f"no structure at all (true rank 0, players identical; {len(res0['v2'])} held-out swings): "
+    out.append(Check("VS2", f"no shared direction (players identical; {len(res0['v2'])} held-out swings): "
                      "v2 (blend included) over the mean swing, median ratio",
                      f"{med:.3f} (posterior alone {med_post:.3f}; {text0})", f"at most {pre.VS2_MEDIAN_MAX:.2f}",
                      PASS if ok2 else FAIL, MOCK, nums0 | {"median": med, "median_posterior": med_post},
@@ -267,7 +347,7 @@ def synthetic(seed_set: int = 0, settings: v2synth.Settings = v2synth.Settings()
                      f"{pre.VS4_IDENTICAL_MIN:.2f}",
                      PASS if ok4 else FAIL, MOCK, pooled, bool(ok4 and marg),
                      "" if ok4 else f"FAIL on: {', '.join(fails)}; causes in VS4d."))
-    out.append(Check("VS4d", "behind VS4: the mean's pooled share with the heavy-tailed scale switched off, the share "
+    out.append(Check("VS4d", "behind VS4: the mean's pooled share with the scale-up heuristic switched off, the share "
                      "of players whose scale is above 1, the marginal likelihood of nu at its best point minus at "
                      "infinity (no personal departure), the basis directions where empirical Bayes put the "
                      "between-player spread above zero, and swings per player (the directions' pooled share is "
@@ -335,7 +415,93 @@ def real(root: Path = io.PRO_DIR, halves: tuple[str, ...] = (split.TUNE, split.S
         res = v2.run_half(part, basis, seed=seed, v1=True, log=log)
         scored = f"scored {len(res['v2'])} of {len(part)} usable swings, {len(units)} players"
         out += half_rows(prefix, res, label, h == split.SCORE, scored)
+        if h == split.SCORE:
+            out += score_extras(sw, assign, part, res, basis, seed, log)
     return out
+
+
+# ---- REPORT rows added after review, printed on the SCORE half only ---------------------------------------------
+
+PEOPLE = ("aitken", "asal", "binns", "coll", "elhammamy", "elias", "elsherbini", "elshorbagy", "elwelily", "farag",
+          "gaultier", "gohar", "hesham", "massaro", "momen", "oncins", "sobhy")  # ASSUMED: surnames in clip names
+
+
+def _people(clip: str) -> set[str]:
+    return set(clip.split("-")) & set(PEOPLE)
+
+
+def mix_errors(part: list[v2.Swing], basis: Basis) -> dict[str, np.ndarray]:
+    """For every player with MIN_UNIT or more swings: (swings, len(ALPHAS)) errors, cm, of the model-free mix
+    a x (the player's mean swing without the held-out one) + (1 - a) x (the averaged ghost), a in v2.ALPHAS."""
+    out = {}
+    for u, idx in v2.units_of(part, pre.MIN_UNIT).items():
+        items = [part[i].item for i in idx]
+        x = np.stack([it.w for it in items])
+        scale_cm = 100.0 * float(np.median([it.torso_m for it in items]))
+        rows = []
+        for i, it in enumerate(items):
+            own = [items[j] for j in range(len(items)) if j != i]
+            wk, wm = v2.knn_weights(own, it.feats), np.delete(x, i, axis=0).mean(axis=0)
+            phi = basis.phi(it.tau)
+            rows.append([evaluate.error(body.rebuild(basis, a * wm + (1 - a) * wk, it.tau, phi), it, scale_cm)[0]
+                         for a in v2.ALPHAS])
+        out[u] = np.array(rows)
+    return out
+
+
+def score_extras(sw: list[v2.Swing], assign: dict[str, str], part: list[v2.Swing], res: dict[str, Any],
+                 basis: Basis, seed: int = 0, log: Any = None) -> list[Check]:
+    """V2m: the model-free mix of the mean swing and the averaged ghost, its weight chosen on TUNE. V2p: the SCORE
+    run again with each clip's population fitted without the other clips that show the same named player."""
+    L = HALF_LABEL[split.SCORE]
+    order = list(dict.fromkeys(res["unit"].tolist()))
+    tune = [s for s in sw if assign.get(s.clip) == split.TUNE]
+    et = np.concatenate(list(mix_errors(tune, basis).values()))
+    table = et.mean(axis=0)
+    k = int(np.argmin(table))
+    a = v2.ALPHAS[k]
+    es = mix_errors(part, basis)
+    mix = np.concatenate([es[u][:, k] for u in order])
+    p_mix = _p(mix, res["knn"])
+    t_bm, n_bm = _cl(res["blend"], mix, res["unit"], "players")
+    rows = [Check("V2m", "a model-free mix, a x the player's mean swing + (1 - a) x the averaged ghost, a chosen on "
+                  "TUNE (leave one swing out within each TUNE player), on the same SCORE swings: how low the rebuild "
+                  "bar is, and whether v2 clears more than that",
+                  f"a = {a:g}: mix {_mean(mix):.2f} cm, averaged ghost {_mean(res['knn']):.2f} cm, swing-level p(mix "
+                  f"below averaged ghost) = {p_mix:.2g}; v2's blend {_mean(res['blend']):.2f} cm below the mix: {t_bm}",
+                  "none", REPORT, L, {"alpha": a, "tune_table": table.tolist(), "mix_cm": _mean(mix),
+                                      "p_mix_knn": p_mix, "blend_vs_mix_by_player": n_bm})]
+    units = v2.units_of(part, pre.MIN_UNIT)
+    by_clip: dict[str, list[str]] = {}
+    for u in order:
+        by_clip.setdefault(part[units[u][0]].clip, []).append(u)
+    got: dict[str, dict[str, np.ndarray]] = {}
+    dropped: dict[str, list[str]] = {}
+    for clip, us in by_clip.items():
+        drop = sorted({s.clip for s in part if s.clip != clip and _people(s.clip) & _people(clip)})
+        train = [s for s in part if s.clip != clip and s.clip not in drop]
+        level = v2.fit_level(train, basis, seed, True)
+        dropped[clip] = drop
+        for u in us:
+            idx = units[u]
+            got[u] = v2.score_unit(level, [part[i].item for i in idx], np.stack([part[i].feats for i in idx]), basis)
+        if log:
+            log(f"  person-disjoint {clip}: dropped {', '.join(drop) or 'nothing'}")
+    blend = np.concatenate([got[u]["blend"] for u in order])
+    post = np.concatenate([got[u]["v2"] for u in order])
+    knn = np.concatenate([got[u]["knn"] for u in order])
+    t_b, n_b = _cl(blend, knn, res["unit"], "players")
+    p_b = _p(blend, knn)
+    n_drop = sum(len(v) for v in dropped.values())
+    rows.append(Check("V2p", "the same SCORE swings with each clip's population also fitted without the other "
+                      "clips that show the same named player (names from the clip names, ASSUMED); folds and halves "
+                      "otherwise split clips, not people",
+                      f"{n_drop} clip drops over {len(dropped)} folds; blend {_mean(blend):.2f} cm, posterior "
+                      f"{_mean(post):.2f} cm, averaged ghost {_mean(knn):.2f} cm; blend below averaged ghost: {t_b}; "
+                      f"swing-level p = {p_b:.2g}", "none", REPORT, L,
+                      {"dropped": dropped, "blend_cm": _mean(blend), "posterior_cm": _mean(post),
+                       "knn_cm": _mean(knn), "by_player": n_b, "p_swing": p_b}))
+    return rows
 
 
 # ---- the court test (report only; not run in this build) --------------------------------------------------------
@@ -384,12 +550,15 @@ def court(train: str, test: str, sessions_dir: Path | None = None, pro_dir: Path
     """The pre-registered court test for v2: the population level from the pro clips (REFERENCE), the player's
     own level from the training session, then every swing of the test session rebuilt from its five contact
     features and compared with the averaged ghost built from the training session."""
-    from ghostgen import body
     from ghostgen import model as gmodel
     from ghostgen.checks import MIN_COURT_TEST
 
     basis = Basis()
-    a, b = io.load_session(train, sessions_dir), io.load_session(test, sessions_dir)
+    try:
+        a, b = io.load_session(train, sessions_dir), io.load_session(test, sessions_dir)
+    except io.GhostIOError as exc:
+        return [not_run("C2", "the v2 court test", "v2's mean error below the averaged ghost's, Wilcoxon p below 0.05",
+                        f"{exc}; scored 0 of 0 drives", PREDICTED)]
     hand, height = a["hand"], a["height_m"]
     mock = any(bool(s["table"].mock) or any((sw.get("metadata") or {}).get("synthetic")
                                             for sw, _ in s["swings"].values()) for s in (a, b))

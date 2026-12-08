@@ -8,7 +8,7 @@ and B, its three kinematic knobs reach, height and tempo, each one standard devi
     structured (VS1, VS3)   player mean  mu + B a_i + P_i0 g_i       a_i ~ N(0, BETWEEN^2 I3), g_i ~ N(0, 1)
                             swing        mean_i + B z + P_i y         z ~ N(0, WITHIN^2 I3),   y ~ N(0, I2)
     none (VS2)              swing        mu + e,  e independent per weight (no shared direction, players
-                                         identical: true rank 0)
+                                         identical; the per-weight variances are unequal, so PCA may keep a few)
     nothing shared (VS4)    player mean  mu + Q_i0 (a far-off mean of its own); swing mean_i + Q_i y, y ~ N(0, I3):
                                          each player has its own directions and nothing in common
     identical (VS4)         swing        mu + B z, z ~ N(0, I3), the same for every player
