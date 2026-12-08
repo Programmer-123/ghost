@@ -275,7 +275,9 @@ def _arr(records: list[dict[str, Any]], get) -> np.ndarray:
 
 def median_draws(values: dict[str, np.ndarray], draws: int, seed: int) -> dict[str, np.ndarray]:
     """Medians on resamples of the players, the same resamples for every array (paired). A "never" is counted as
-    infinitely many hits: medians and intervals are order statistics, so it is never averaged with a count."""
+    infinitely many hits. A median over an even number of players is the mean of the two middle counts (so it can
+    be a half count), and it is never when either middle count is; the intervals are order statistics of these
+    medians (count_interval, no interpolation). So a never is never averaged with a count into a finite number."""
     n = len(next(iter(values.values())))
     pick = np.random.default_rng([int(seed), 41]).integers(0, n, size=(draws, n))
     return {k: np.median(v[pick], axis=1) for k, v in values.items()}
