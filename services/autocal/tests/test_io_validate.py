@@ -159,3 +159,23 @@ def test_not_found_counts_as_infinite_and_wrong_answers_fail():
     assert va.check_a4(proud).status == va.FAIL
     assert va.exit_code([va.Check("x", "", "", "", va.NOT_RUN)], real=True) == 3
     assert va.exit_code([va.Check("x", "", "", "", va.FAIL)], real=True) == 1
+
+
+def test_place_cli_writes_only_to_out_and_labels_mock(tmp_path, capsys):
+    import cv2
+
+    from autocal import place as pl
+    from autocal import render as rd
+
+    C = np.array([3.0, 1.3, 9.5])
+    cam = Camera(f=700.0, cx=479.5, cy=269.5, R=look_at(C, [3.0, 1.0, 3.0]), C=C, width=960, height=540)
+    frame = tmp_path / "frame.png"
+    cv2.imwrite(str(frame), rd.render(cam, rd.Look(), seed=1))
+    out = tmp_path / "out"
+    code = pl.main(["--image", str(frame), "--fov", "68.9", "--mock", "--out", str(out)])
+    assert code in (0, 3)
+    assert sorted(p.name for p in out.iterdir()) == ["suggested.json", "suggested.yaml"]
+    rep = __import__("json").loads((out / "suggested.json").read_text())
+    assert rep["report_only"] is True and rep["label"] == "MOCK"
+    assert pl.main(["--image", str(frame), "--out", str(REPO / "data" / "raw" / "x")]) == 2
+    capsys.readouterr()

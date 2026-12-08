@@ -315,8 +315,11 @@ def _clip_for(sess: dict[str, Any], spot: str) -> Path | None:
 
     raw = sess["raw"]
     recs = (raw.get("pilot") or {}).get("recordings") if isinstance(raw.get("pilot"), dict) else None
-    if not isinstance(recs, dict):
-        return None
+    if not isinstance(recs, dict):  # no pilot list: the session's own clips were all filmed from its phone spot
+        own = str((raw.get("phone") or {}).get("spot") or "A").upper()
+        d = sess["phone_dir"]
+        clips = sorted(p for p in d.iterdir() if p.suffix in aio.VIDEO_SUFFIXES) if d.is_dir() else []
+        return clips[0] if spot == own and clips else None
     for n, name in sorted(recs.items(), key=lambda kv: int(kv[0])):
         if spot_of(int(n), raw) == spot:
             clip = aio.find_clip(sess["phone_dir"], str(name))

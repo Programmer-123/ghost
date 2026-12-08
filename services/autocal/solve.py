@@ -3,20 +3,23 @@ Owner: aryan.
 
 Three stages, each started from the one before:
 
-1. Search. Every pose on a grid (7 spots across x 5 along z 3 heights, yaw -48..48 deg and pitch -36..12 deg in
-   6 deg steps, roll 0; three focal lengths without a sidecar, one with) projects points every 0.25 m along the
-   court model's lines into the quarter-size frame. A point scores 1 - 2 min(d, tau) / tau, d being its distance
-   to the nearest found line pixel (lines) or edge pixel (corners): +1 on a line, -1 far from one. The best
-   poses that differ by 0.8 m or 8 deg are kept. This is the automatic matching: no point is ever named.
-2. Chamfer. Each kept pose is moved by least squares (scipy) to bring points every 0.10 m onto the found lines,
-   on the quarter-size and then the half-size distance transforms (residual min(d, tau), so a line hidden by
-   the player cannot pull it). The best and the runner-up are kept.
+1. Search. Every pose on a grid (7 spots across x 5 along z x 3 heights, yaw -48..48 deg and pitch -36..12 deg
+   in 4 deg steps, roll 0; three focal lengths without a sidecar, one with) projects points every 0.45 m along
+   the court model's lines into the quarter-size frame. A point scores 1 - d / tau (tau = 12 px), d being its
+   distance to the nearest found line pixel (bands) or edge pixel (corners) running the same way in the picture
+   (within 30 deg), or -0.25 when none is that close. The six best poses that differ by 0.8 m or 8 deg are kept.
+   This is the automatic matching: no point is ever named.
+2. Chamfer. Each kept pose is moved by least squares (scipy) to bring points every 0.10 m onto found lines of
+   their direction, on the quarter-size and then (the best three) the half-size distance transforms (residual
+   min(d, tau), so a line hidden by the player cannot pull it). The best two go on.
 3. Fine. In the full-size frame, every 0.05 m along each line in view, the line finder looks along the line's
    image normal for the band's centre or the corner's step (autocal/lines.py). Gauss-Newton with Huber weights
-   then moves the 8 numbers [rotation (3), lens position (3), log focal length, k1] to put each model point on
-   its found point, measured across the line only (a point-to-line distance). The search narrows from 12 px to
-   2 px over six rounds. The focal length has a prior from the GhostCapture sidecar's field of view (3% sd) or
-   the nominal iPhone one (15% sd), and k1 a prior of 0 +- 0.02 (twoview/calibrate.py's CalibPrior numbers).
+   then moves 21 numbers [rotation (3), lens position (3), log focal length, k1, principal point (2), one offset
+   across each of the 11 painted bands] to put each model point on its found point, measured across the line
+   only (a point-to-line distance). The search narrows from 30 px to 2 px over eight rounds. Priors: the focal
+   length from the GhostCapture sidecar's field of view (3% sd) or the nominal iPhone one (15% sd), k1 0 +- 0.02
+   and the principal point the frame's middle +- 25 px (twoview/calibrate.py's CalibPrior numbers, copied),
+   each band's offset 0 +- 1 cm (ASSUMED).
 
 The uncertainty. Points along one line are not independent errors (the blur, the paint's edge and any lens
 error the model leaves out move neighbours together). So the covariance is the cluster-robust "sandwich"
@@ -27,11 +30,13 @@ error instead of hiding in it. The sandwich alone still came out too small on si
 sd is multiplied by 1.5 (Settings.uncertainty_scale: how it was set is written there).
 
 When it says "not found". All of: three or more lines matched (a line counts when 6 or more of its points, and
-30% of those in view, land within 2 px), lines in two or more of the court's three directions, the lens
-position's largest sd at most 0.20 m, 40% or more of the in-view points matched, the lens inside the court's
-neighbourhood, and the runner-up pose from another start scoring under 85% of the best (two poses that explain
-the picture about equally well, such as either front corner alone, are not an answer). Every setting is
-ASSUMED and was fixed before any check was run.
+30% of those in view, land within 2 px), two or more of them painted bands, lines in two or more of the court's
+three directions, the lens position's largest sd at most 0.20 m, 40% or more of the in-view points matched, no
+painted line in view seen a steady 4 px or more off the fit ("displaced"), at most 40% of the clearly found line
+pixels lying off every court band in the answer ("unexplained"), the lens inside the court's neighbourhood, and
+the runner-up pose from another start scoring under 85% of the best (two poses that explain the picture about
+equally well are not an answer). Every setting is ASSUMED and was fixed before seed sets 0 and 1 were run; the
+development seeds they were set on are named in docs/frontier/AUTOCAL.md.
 """
 
 from __future__ import annotations
