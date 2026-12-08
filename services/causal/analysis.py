@@ -7,8 +7,10 @@
     (calib.py, rules.py)  5. the model's and RULES' interventional calibration
     fix_verdicts     6. per fix: supported, contradicted or not testable from this session's blocks
 
-Every function takes a core.Hits and returns plain dicts and lists (ready for JSON). The numbers carry the
-label of the hits they came from; the caller adds "report_only": true.
+Every function takes a core.Hits and returns plain dicts and lists (ready for JSON). Block means and shifts
+carry the label of the hits they came from (MEASURED or MOCK); slopes, instrument estimates, calibration slopes
+and per-fix verdicts are fitted, labelled core.fitted_label ("FITTED from MEASURED hits", or MOCK). The caller
+adds "report_only": true.
 
 The gate on an instruction (STRONG): its target feature must have moved by at least MIN_SHIFT_SD of that
 feature's spread inside blocks AND the shift must stand clear of hit noise with first-stage F >= MIN_F (16.38,
@@ -25,7 +27,7 @@ from scipy import stats as st
 
 from causal import calib, iv, rules
 from causal import stats as cs
-from causal.core import PRIMARY_OUTCOME, REPORT_ONLY, UNKNOWN, CausalError, Hits
+from causal.core import PRIMARY_OUTCOME, REPORT_ONLY, UNKNOWN, CausalError, Hits, fitted_label
 from causal.plan import INSTRUCTIONS, fix_changes
 
 MIN_SHIFT_SD = 0.25  # the spec's line: under a quarter of the within-block spread, the instruction did nothing
@@ -358,7 +360,8 @@ def analyse(hits: Hits, table: Any = None, rows: list[dict[str, Any]] | None = N
     counts = tb["counts"]
     out: dict[str, Any] = {
         "session": hits.session, "label": hits.label, "report_only": REPORT_ONLY, "hits": hits.n,
-        "labels": {"observed": hits.label, "predicted": "MOCK" if hits.label == "MOCK" else "PREDICTED"},
+        "labels": {"observed": hits.label, "fitted": fitted_label(hits.label),
+                   "predicted": "MOCK" if hits.label == "MOCK" else "PREDICTED"},
         "blocks": [{"name": n, "kind": k, "hits": int(c), "time": _f(t)}
                    for n, k, c, t in zip(hits.names, hits.kinds, counts, hits.times)],
         "first_stage": stage, "drift": drift_table(hits, tb), "slopes": {}, "instruments": {},
@@ -413,6 +416,7 @@ def pool(results: list[dict[str, Any]], seed: int = 0) -> dict[str, Any]:
                            "rules": {}}
     labels = sorted({r["label"] for r in results})
     out["label"] = labels[0] if len(labels) == 1 else " + ".join(labels)
+    out["fitted_label"] = fitted_label(out["label"])  # the pooled slopes are fitted, not measured
     cat = np.concatenate
     for o in results[0]["_arrays"]["model"]:
         ms = [r["_arrays"]["model"][o] for r in results if o in r["_arrays"]["model"]]

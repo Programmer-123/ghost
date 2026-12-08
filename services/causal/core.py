@@ -21,6 +21,13 @@ INTERVAL = 0.80  # every interval in the package is an 80% interval, as in the r
 LOW_PCT, HIGH_PCT = 10.0, 90.0
 
 
+def fitted_label(label: str) -> str:
+    """The label of a number fitted from hits: a slope, an instrument estimate, a calibration slope or a per-fix
+    verdict. MOCK stays MOCK. From a real table it is FITTED from MEASURED hits, as the repo labels a slope fitted
+    to measured hits (coach/physics_check.py); MEASURED itself is kept for block means and shifts."""
+    return "MOCK" if label == "MOCK" else f"FITTED from {label} hits"
+
+
 class CausalError(ValueError):
     """The causal report can't be computed from what it was given. The message says what to do about it."""
 
@@ -79,4 +86,4 @@ class Hits:
 
 
 __all__ = ["CausalError", "HIGH_PCT", "Hits", "INTERVAL", "LOW_PCT", "NORMAL", "PRIMARY_OUTCOME", "REPORT_ONLY",
-           "REPORT_ONLY_LINE", "UNKNOWN"]
+           "REPORT_ONLY_LINE", "UNKNOWN", "fitted_label"]

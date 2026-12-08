@@ -50,9 +50,10 @@ def table(header: list[str], rows: list[list[str]], indent: str = "   ") -> list
 
 
 def session_text(r: dict[str, Any]) -> list[str]:
-    lab, lp = r["labels"]["observed"], r["labels"]["predicted"]
-    out = [f"=== Session {r['session']}: {r['hits']} usable drives in {len(r['blocks'])} blocks. Every observed "
-           f"number is {lab}, every model number is {lp}. ===", REPORT_ONLY_LINE,
+    lab, lp, lf = r["labels"]["observed"], r["labels"]["predicted"], r["labels"]["fitted"]
+    out = [f"=== Session {r['session']}: {r['hits']} usable drives in {len(r['blocks'])} blocks. Block means and "
+           f"shifts are {lab}, slopes and verdicts fitted from them are {lf}, every model number is {lp}. ===",
+           REPORT_ONLY_LINE,
            "   blocks: " + ", ".join(f"{b['name']} ({b['kind']}, {b['hits']})" for b in r["blocks"]), ""]
 
     out += [f"1. What each instruction did (the first stage). [{lab}] report only", "   " + COMPOUND]
@@ -79,7 +80,7 @@ def session_text(r: dict[str, Any]) -> list[str]:
     out += ["   " + d["limit"], ""]
 
     for o, s in r["slopes"].items():
-        out.append(f"3. Two slopes: {o} per unit of each feature. [{lab}] report only")
+        out.append(f"3. Two slopes: {o} per unit of each feature. [{lf}] report only")
         if not s["features"]:
             out += ["   " + s.get("why", "no slopes"), ""]
             continue
@@ -103,7 +104,7 @@ def session_text(r: dict[str, Any]) -> list[str]:
             "not repeated here.", ""]
 
     for o, s in r["instruments"].items():
-        out.append(f"4. Instructions as instruments: {o} per unit of the targeted feature. [{lab}] report only")
+        out.append(f"4. Instructions as instruments: {o} per unit of the targeted feature. [{lf}] report only")
         for block, why in s["no_estimate"].items():
             out.append(f"   {block}: {why}. No estimate from it.")
         if not s["available"]:
@@ -138,7 +139,7 @@ def session_text(r: dict[str, Any]) -> list[str]:
 
     cal = r["calibration"]
     out.append(f"5. Interventional calibration: does the model predict what each instruction did? "
-               f"[observed {lab}, predicted {lp}] report only")
+               f"[observed shifts {lab}, predicted {lp}, slope {lf}] report only")
     for name, per in (("learned model (GP, fitted without the block)", cal["model"]),
                       ("RULES (assumed slopes, nothing fitted)", cal["rules"].get("outcomes", {}))):
         if not per:
@@ -152,13 +153,13 @@ def session_text(r: dict[str, Any]) -> list[str]:
                      "same" if b["same_sign"] else "OPPOSITE"] for b in c["blocks"]]
             out += table(["block", "predicted shift", "stated 80% range", "observed shift", "80% (drift reading)",
                           "80% (block-noise reading)", "sign"], rows, "      ")
-            out.append("      " + summary_text(c["summary"]))
+            out.append("      " + summary_text(c["summary"], lf))
             if c.get("gp_fit_at_grid_edge"):
                 out.append("      The GP's settings sat at an end of its search grid when fitted without block(s) "
                            + ", ".join(c["gp_fit_at_grid_edge"]) + ": their stated ranges are less trustworthy.")
     out.append("")
 
-    out.append(f"6. Per fix: is the change it asks for backed by an instructed block? [{lab}] report only")
+    out.append(f"6. Per fix: is the change it asks for backed by an instructed block? [{lf}] report only")
     rows = [[f["fix"], f"{f['feature']} {f['direction']}", ", ".join(f["blocks"]) or "-",
              f["verdicts"].get("model", "-"), f["verdicts"].get("rules", "-")] for f in r["fixes"]]
     out += table(["fix", "asks for", "evidence block", "learned model", "RULES"], rows)
@@ -167,7 +168,7 @@ def session_text(r: dict[str, Any]) -> list[str]:
     return out
 
 
-def summary_text(s: dict[str, Any]) -> str:
+def summary_text(s: dict[str, Any], label: str) -> str:
     if not s.get("available"):
         return "no slope: " + str(s.get("why"))
     cov = ""
@@ -175,23 +176,24 @@ def summary_text(s: dict[str, Any]) -> str:
         cov = f"; stated ranges hold {s['covered']} of {s['blocks']}"
         if "covered_with_ball_noise" in s:
             cov += f" ({s['covered_with_ball_noise']} of {s['blocks']} once widened by the balls' noise)"
-    return (f"slope of observed on predicted {num(s['slope'])} (80% interval {rng_(s['low'], s['high'])}, 1 is "
-            f"perfect); p that it is above 0: {num(s['p_above_zero'], '.3g')} ({s['p_method']}); signs agree in "
+    return (f"[{label}] slope of observed on predicted {num(s['slope'])} (80% interval "
+            f"{rng_(s['low'], s['high'])}, 1 is perfect); p that it is above 0: {num(s['p_above_zero'], '.3g')} "
+            f"({s['p_method']}); signs agree in "
             f"{s['sign_agree']} of {s['blocks']}{cov}. Verdict: {s['verdict']}.")
 
 
 def pooled_text(p: dict[str, Any]) -> list[str]:
-    out = [f"=== Across {len(p['sessions'])} session(s): {', '.join(p['sessions'])}. [{p['label']}] ===",
+    out = [f"=== Across {len(p['sessions'])} session(s): {', '.join(p['sessions'])}. [{p['fitted_label']}] ===",
            REPORT_ONLY_LINE]
     for name, per in (("learned model", p["model"]), ("RULES", p["rules"])):
         for o, s in per.items():
-            out.append(f"   {name}, {o}: {summary_text(s)}")
+            out.append(f"   {name}, {o}: {summary_text(s, p['fitted_label'])}")
     pre = p["pre_registered"]
     out += ["", f"Pre-registered test (docs/frontier/CAUSAL.md): {pre['hypothesis']}.",
             f"   Not supported if: {pre['not_supported_if']}.",
             f"   Block instances scored: {pre['instances']} (the registered test needs {pre['planned_instances']}, "
             f"from the two data days, and real recordings).",
-            f"   Result on {PRIMARY_OUTCOME} [{p['label']}]: {pre['verdict']}.",
+            f"   Result on {PRIMARY_OUTCOME} [{p['fitted_label']}]: {pre['verdict']}.",
             "   " + ("This run IS the registered test." if pre["counts_as_the_registered_test"] else
                      f"This run is NOT the registered test (made-up data, or under {an.MIN_VERDICT_INSTANCES} scored "
                      "instructed blocks from real data sessions)."), "",
