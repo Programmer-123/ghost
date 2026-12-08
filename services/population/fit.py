@@ -6,10 +6,10 @@ For each player: their rows through coach.hits.load_table (so a reference player
 never player1's), their usable hits as arrays (model.data.dataset), their body metrics (body.py) from their
 clean hits' swing files and session.yaml. Then, for wall height and wall sideways: leave one player out and
 the four learning curves (curves.py), "the prior is worth N hits", and, when every player has the fault
-blocks, the study's R (study.py). With fewer than MIN_PLAYERS_FOR_CLAIM players nothing here is a claim:
-the run proves the pipeline works end to end, prints NOT RUN with "N of M" players and exits 3, and keeps
-its numbers in the JSON under "not_a_result". Model outputs for real hits are PREDICTED; inputs built by
-model.synthetic are MOCK. Everything is report only.
+blocks, the study's R (study.py). With fewer than MIN_PLAYERS_FOR_CLAIM usable players (every fault block)
+nothing here is a claim: the run proves the pipeline works end to end, prints NOT RUN with "N usable of M
+loaded" players and exits 3, and keeps its numbers in the JSON under "not_a_result". Model outputs for real
+hits are PREDICTED; inputs built by model.synthetic are MOCK. Everything is report only.
 """
 
 from __future__ import annotations

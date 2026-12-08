@@ -4,10 +4,12 @@
     python -m population.validate --real [--players PLAYER:SESSION[,SESSION] ...] [--json [PATH]]
 
 One line per check: id, what it checks, the value measured, the bar, and PASS, FAIL, REPORT or NOT RUN.
---synthetic exits 1 if any check fails. Every number it prints is MOCK (simulated players), and the plan below
-(worlds, sizes, seeds) was written before the checks were run. --real runs the whole pipeline on the players it
-finds (or is given) and exits 3 with NOT RUN, "N of M" players and the hits used, whenever fewer than
-fit.MIN_PLAYERS_FOR_CLAIM players exist: it never exits 0 after comparing nothing. Report only.
+--synthetic exits 1 if any check fails. Every number it prints is MOCK (simulated players). The plan below
+(worlds, sizes, seeds) is fixed in PLAN; U9's 100% world (set after the 80% world missed) and the U1s and U1c
+rows were added after results were seen, and are REPORT rows only. --real runs the whole pipeline on the
+players it finds (or is given) and exits 3 with NOT RUN, "N usable of M loaded" players and the hits in R,
+whenever fewer than fit.MIN_PLAYERS_FOR_CLAIM players are usable: it never exits 0 after comparing nothing.
+Report only.
 """
 
 from __future__ import annotations
@@ -504,8 +506,8 @@ def synthetic_checks(plan: Plan, log: Callable[[str], None] = print) -> list[Che
     checks.append(Check("U8", f"EM log-likelihood never drops ({tr.fits} fits this run)",
                         f"largest drop {tr.worst:.1e}", "<= 1e-9", "PASS" if tr.worst <= 1e-9 else "FAIL",
                         {"fits": tr.fits}))
-    order = {c: i for i, c in enumerate(["U1", "U1f", "U1s", "U1c", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6", "U7", "B1",
-                                         "U8", "U9a", "U9r", "U9b", "A1", "C0", "C1", "C2", "F1", "S1"])}
+    order = {c: i for i, c in enumerate(["U1", "U1f", "U1s", "U1c", "U2", "U2w", "U3", "U4", "U4s", "U5", "U5b", "U6",
+                                         "U7", "B1", "U8", "U9a", "U9r", "U9b", "A1", "C0", "C1", "C2", "F1", "S1"])}
     return sorted(checks, key=lambda c: order.get(c.id, 99))
 
 
