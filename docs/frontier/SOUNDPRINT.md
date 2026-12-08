@@ -97,8 +97,8 @@ its wall sound (`acoustic.synth.impact`, 3 to 9 dB louder than the racket in the
 **The worlds.** `MAIN` is the pre-registered one. `NULL` makes each label from a contact drawn independently of
 the sound (S5 reuses each main session's sounds with fresh independent labels, which is that world). `MISMATCH`
 is the sound model wrong on purpose (string bed 720 Hz, frame 150 Hz, a square-law frame, no torsion mode, a pop
-that is not duller near the rim, a string ring that does not shorten, 40% jitter, 20 dB SNR, RT60 2.0, 1.6,
-1.0 s). It was registered with the plan, before any validate result.
+that is not duller near the rim, a string ring that does not shorten, 40% jitter, 20 dB SNR, RT60 2, 1.6 and
+1 s). It was registered with the plan, before any validate result.
 
 **Seeds.** Seed set 0 is the pre-registered run: main sessions 1000 to 1007, mismatch 3000 and 3001, confound
 grids 5000 to 5002. Set 1 adds 100 to every seed. Development and the unit tests use seeds from 900000 up only.
