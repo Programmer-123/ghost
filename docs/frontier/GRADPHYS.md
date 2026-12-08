@@ -84,8 +84,10 @@ shoulders, the racket elbow and wrist) are smoothed by mechanics' local fit on a
 solved exactly (the pelvis and trunk turns, the shoulder's swing, raise and twist, the elbow), and the file's own
 bones are used, so forward kinematics puts the shoulder, elbow and wrist back where the file has them (R2). Each
 hinge's rate is the angle's rate along the fitted velocities, its peak is timed on the grid, its width is ASSUMED
-(the nominal swing's) and its height is set so that the bell gives the measured rate at contact exactly. The
-forearm's roll, both wrist angles, the racket and the face are ASSUMED from the nominal swing. The body is turned
+(the nominal swing's) and its height is set so that the bell gives the measured rate at contact exactly. When the
+peak is far from contact that height is huge and means little, and R1 warns (bell height over 10 times the rate at
+contact; added after the first full run). The forearm's roll, both wrist angles, the racket and the face are
+ASSUMED from the nominal swing. The body is turned
 to face the front wall and the face is set so the ball leaves along the hit's MEASURED launch when a session has
 one, else along an ASSUMED straight drive (8 deg up, straight, from physics.ball's drive spot). A left-hander's
 swing is mirrored and worked out as a right-hander's (G5 shows that is exact).
@@ -108,7 +110,7 @@ Commands, from `services/`:
     python -m gradphys.validate --synthetic --seed-set 1    # every made-up swing drawn again
     python -m gradphys.validate --real                      # the committed swings and any built data session
 
-Both seed sets print 8 PASS, 0 FAIL and 6 REPORT, exit 0, in RUNTIME0 s (set 0) and RUNTIME1 s (set 1) on one
+Both seed sets print 8 PASS, 0 FAIL and 6 REPORT, exit 0, in 171 s (set 0) and 167 s (set 1) on one
 thread. A PASS within 10% of its bar is printed MARGINAL; none was. Every value is MOCK.
 
 | Bar | What it checks (MOCK) | Bar | Set 0 | Set 1 | Result |
@@ -120,7 +122,7 @@ thread. A PASS within 10% of its bar is printed MARGINAL; none was. Every value 
 | G3b | elbow world: angle.elbow first (by construction) | >= 95% | 100.0% | 100.0% | PASS |
 | G4 | units round trip and the worked example | <= 1e-9 | 1.5e-15 | 1.5e-15 | PASS |
 | G5 | mirrored left-hander, side flipped (worst) | <= 1e-9 | 3.3e-14 | 6.8e-14 | PASS |
-| G6 | one swing on one thread (worst of 30) | < 0.2 s | G6_0 | G6_1 | PASS |
+| G6 | one swing on one thread (worst of 30) | < 0.2 s | 0.046 s | 0.061 s | PASS |
 
 - G1: 100 made-up swings x 3 outputs x 38 inputs; the error is each row's worst gap against its largest one-sd
   effect (each input's ASSUMED sd times its sensitivity).
@@ -142,7 +144,7 @@ degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, 
 
 - G1e, the same comparison entry by entry (every entry at least 1% of its row's largest one-sd effect): 1.8e-06 /
   5.3e-06. G1n, added after the first full run: the central difference against itself at a 10 times larger step on
-  the same entries, G1N. So the entry-level gap is the size of the check's own noise.
+  the same entries, 2.0e-06 / 5.5e-06. So the entry-level gap is the size of the check's own noise.
 - G2a, G2's median over every swing, near linear or not: 4.4% / 4.5%; worst 19.7% / 40.1%. With the input sd x 3
   the median disagreement is 35.6% / 34.7%.
 - G3r, two hinges that tilt the lever the same way (an elbow and a shoulder raise on one axis): the elbow ranks
@@ -152,15 +154,32 @@ degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, 
 - A1, the nominal swing: wall height per degree face.open +7.28, shoulder twist -6.95, elbow -6.31 cm; wall side
   per degree shoulder swing -12.02, pelvis -11.99, trunk -11.99 cm; wall height per ms of peak time wrist cock
   +1.664, forearm roll +1.540 cm; ball speed per degree wrist bend +0.295, forearm roll +0.202 m/s; delta-method sd
-  71.5 cm in height, 115.8 cm sideways, 3.72 m/s.
+  71.5 cm in height, 115.8 cm sideways, 3.72 m/s. Redrawn 100 times under the ASSUMED input sd (added after the
+  first full run), face.open ranks first in 61% / 60% of them, shoulder twist in 28% / 27% and the elbow in 8% /
+  10%, so the order of the top three is itself uncertain.
 - A2, the agreement path on a made-up session of 190 swings flown by the main world, with the repo's GP fitted on
   three columns (190 of 190 swings compared both sets). Signs agree on wall height for elbow_deg in 189 / 190 of
   190, forearm_roll_deg 190 / 182 of 190 (ratio physics / learned median 0.91 / 1.70) and shoulder_turn_deg 101 /
   99 of 190 (physics' change is near zero there: median ratio 0.01 / 0.02). On wall side: elbow 190 / 190,
   shoulder turn 190 / 190, forearm roll 91 / 92 (near zero again). The registered reading's line on this MOCK
-  session reads A2READ.
+  session reads AGREE: the face fix's wall-height change has the same sign in 190 of 190 (100%) / 182 of 190 (96%)
+  swings, bar 70%. That says the code path works on a session where both answers come from one world, nothing more.
 
-**`--real`** today: REAL_SUMMARY
+**`--real`** today: `2 PASS (0 MARGINAL), 0 FAIL, 4 REPORT, 1 NOT RUN, 0 SMOKE in 15 s; exit 3`. It reads the 3
+committed swing files and finds 0 data sessions. Every number is PREDICTED.
+
+- R1, each swing's top three for wall height in cm per deg: the forehand (swing_fh_over_rotation) elbow -10.39,
+  wrist cock +9.40, face.open +8.58, with the elbow first in 100% of 100 redraws under the input sd; both backhand
+  copies shoulder raise +12.26, wrist bend +9.74, face.open +9.19, with the shoulder raise first in 75% (of 100)
+  and 58% (of the 96 redraws that reached the wall).
+  Fusion ran on the camera alone and gave the elbow and trunk an sd at contact of 0.72 to 1.38 deg.
+- R1's far-tail warning (bell height / rate at contact): the forehand's pelvis 11.4; the public backhand's shoulder
+  raise 34.1 and elbow 634; the sample copy's shoulder raise 3.62e+06 and elbow 8.7e+08. See limit 9.
+- R2: inverse kinematics puts the joints back to 2.4e-16 m (bar 1e-9 m). R3: mirrored, the sensitivities match
+  to 1.6e-15 (bar 1e-9).
+- R5: the delta method and Monte Carlo differ by 5.6% (forehand), 28.8% (public backhand, FLAGGED) and 12.5%
+  (sample backhand).
+- R4: NOT RUN, "0 of 0 swings compared": no data session is built yet, so `--real` exits 3.
 
 ## 4. The pre-registered court test (report only)
 
@@ -199,13 +218,13 @@ degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, 
    the hit's MEASURED launch in a session). So a real swing's sensitivities are the repo's physics evaluated at a
    part-assumed state, labelled PREDICTED, with no ball to check them against.
 2. **The input error bars are mostly ASSUMED and independent.** Fusion gives an sd at contact for only two inputs
-   (the elbow angle and the trunk turn: about 0.7 to 1.4 deg on the committed swings, R1). Its full joint
+   (the elbow angle and the trunk turn: 0.72 to 1.38 deg on the committed swings, R1). Its full joint
    covariance is not carried into the hinge angles; every other input has the ASSUMED camera-only sd, with no
    correlation between inputs. Real errors are correlated (one depth error moves several angles at once).
-3. **The made-up world was set by hand** (MOCK): the hinge layout, the bones, the nominal swing (racket about 21
-   m/s, ball 25.8 m/s, wall point 1.19 m), the spread of the made-up swings (5 deg on each of nine hinges) and the
-   ASSUMED sd. With nine independent hinges at 3 to 6 deg the delta-method sd of the wall point is about 73 cm in
-   height and 120 cm sideways (G2), and some made-up balls cross where the side walls would be: the repo's flight
+3. **The made-up world was set by hand** (MOCK): the hinge layout, the bones, the nominal swing (ball 25.82 m/s,
+   wall point 118.7 cm), the spread of the made-up swings (5 deg on each of nine hinges) and the ASSUMED sd. With
+   nine independent hinges at 3 to 6 deg the delta-method sd of the wall point is 72.9 cm in height and 119.5 cm
+   sideways (G2's median, set 0), and some made-up balls cross where the side walls would be: the repo's flight
    to the front wall does not stop at a side wall, the floor or the tin, and has no spin.
 4. **G3 passes by construction**, and says so in its row: in each planted world every other input reaches the
    wall height only by second-order paths. It checks the bookkeeping (the right input, units and rank), not that
@@ -225,11 +244,16 @@ degree (A1 prints it as +7.28). G4 checks both numbers, typed into validate.py, 
 8. **Everything is relative to the hips.** How the whole body travels at contact is not modelled (ASSUMED still).
 9. **The committed swings are two old hackathon recordings,** a forehand (IMG_2115, an acted over-rotation) and a
    backhand (IMG_2116, twice: public/swings and data/samples). The backhand is outside Ghost's scope and is aimed
-   here as if it were a forehand drive. On the backhand files the delta method and Monte Carlo differ by 29% and
-   12% (R5 flags one), and their delta-method sd is 113 cm and 233 cm in height. No claim is made from them.
+   here as if it were a forehand drive. Its two copies have the same pose at contact (the same angle sensitivities)
+   but differ away from it, so their rate peaks are timed differently. On both, contact sits far out on the elbow's
+   rate bell (R1's warning: 634 and 8.7e+08 times the contact rate). There a 10% error in the bell's ASSUMED width
+   moves the contact rate in proportion to peak / width. That is why their delta-method sd is 112.6 cm and 232.5
+   cm in height: a scratch check (not printed by validate) with the width sd set to zero gives the two copies the
+   same height sd. The delta method and Monte Carlo differ on them by 28.8% and 12.5% (R5 flags one). No claim is
+   made from them.
 10. **The agreement's mapping is ASSUMED:** the 5 deg fix size, shoulder_turn_deg as the trunk turning on held
    hips, and forearm_roll_deg as -0.3 deg of face.open per deg. On the made-up session (A2) the signs agree on
-   189 or 190 of 190 swings where physics' change is large, and about half the time where physics says the change
+   182 to 190 of 190 swings where physics' change is large, and about half the time where physics says the change
    is near zero (shoulder turn on wall height, face on wall side). A sign count means little where physics'
    change is near zero; the registered reading uses the face fix's wall height, where it is not.
 11. **G6 is wall-clock time** on a machine shared with other jobs.
@@ -243,5 +267,7 @@ R5 and the registered court reading came in a later commit. What I say, which gi
 was tuned by hand (its rates, its shoulder raise, the elbow world's peak rate) only to give plausible speeds, before
 any check ran; before the first full run I looked at a few made-up swings' derivative errors, mirror differences
 and four delta-against-Monte-Carlo pairs while writing the code, and changed no setting after that; the worked
-example's two numbers in G4 were typed from a smoke run. The tests use their own small seeds (7 to 43), never the
+example's two numbers in G4 were typed from a smoke run. Git also shows that after the first full runs I added
+A1's ranking redraws and R1's far-tail warning (both REPORT lines, marked so when printed) and made A1's redraws
+follow the seed set. The tests use their own small seeds (7 to 53), never the
 validate seeds.
