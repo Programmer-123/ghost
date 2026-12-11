@@ -8,7 +8,17 @@ Real screens from the web app and real footage from a squash court, labelled the
 
 The ghost screen in the web app, on the saved demo swing from the hackathon: an over-rotation acted on purpose and filmed on an iPhone. Orange is the swing as played. Cyan is the same swing with one fix applied.
 
-<!-- APP-SCREENS -->
+![The ghost from a three-quarter view: the swing as played in orange, the cyan ghost beside it, and the coach's call](img/gallery/app-ghost-three-quarter.jpg)
+
+The same saved swing from a three-quarter view, with the coach's call beside it.
+
+![The court view: two ball paths, orange for the swing as played and cyan for the ghost, each labelled PREDICTED](img/gallery/app-court-predicted.jpg)
+
+Where the ball goes. Both paths are PREDICTED from the estimated racket speed: there is no real ball in this demo.
+
+![The evidence page: the MEASURED, PREDICTED and MOCK key above the six claims, each reading NOT MEASURED YET](img/gallery/app-evidence.jpg)
+
+The evidence page, where scripts write each claim's score. Every claim still reads NOT MEASURED YET, because the blind trials have not been played.
 
 ## On court, Fri 11 Dec 2026
 

@@ -7,6 +7,8 @@
 
 <sub>The ghost screen in the web app, on the saved demo swing from the hackathon: an over-rotation acted on purpose and filmed on an iPhone. Orange is the swing as played. Cyan is the same swing with one fix applied.</sub>
 
+<sub>More pictures, including the 11 Dec court session from both cameras: [the gallery](docs/showcase/GALLERY.md).</sub>
+
 A phone and a watch record one swing. Code measures the swing and where the ball really went. A Claude agent picks the smallest change worth making and shows it as a see-through "ghost" of the player making that change. It writes down what it expects the change to do, and the next swing tests it.
 
 This is aryan's solo build for an Anthropic builders showcase, written with Claude Code. It covers one stroke, the forehand straight drive: the ball is hit to the front wall and comes back along the side wall. One player, one court.
@@ -16,7 +18,7 @@ This is aryan's solo build for an Anthropic builders showcase, written with Clau
 Written on Fri 11 Dec 2026.
 
 - **Built:** the iPhone and Apple Watch capture apps, the measuring code (body pose, the racket and front-wall sounds, the watch put on the phone's clock), the Claude coach with its number checker and locked predictions, and the web app with the 3D ghost, the court and the evidence page.
-- **Run on real courts:** the measuring code has run on clips filmed on court on Thu 3 Dec, Sat 5 Dec and Fri 11 Dec 2026. On 11 Dec the player hit a normal block, then a block with a tennis-style wrist roll played on purpose, then a normal block again. That session is still being processed.
+- **Run on real courts:** the measuring code has run on clips filmed on court on Thu 3 Dec, Sat 5 Dec and Fri 11 Dec 2026. On 11 Dec the player hit a normal block, then a block with a tennis-style wrist roll played on purpose, then a normal block again. What the watch saw, from [watch_fault_check.py](scripts/watch_fault_check.py): One practice session (2026-12-11, one player, Apple Watch accelerometer only, not a blind trial): a peak wrist acceleration threshold of 23.2 g, set halfway between the normal1 and fault-roll medians after looking at them, put 17 of 17 wrist-roll swings below it and 0 of 35 normal swings; 0 of 14 swings below it in normal2, which it was not set on. Watch impacts matched each clip's racket sounds to 3.4 to 6.6 ms rms (`watch_fault_check.result`). The report is [watch-fault-check.md](docs/showcase/watch-fault-check.md), and the pictures are in [the gallery](docs/showcase/GALLERY.md). Claude coach turns run on hits from that session offered no fix, because nothing had measured where the ball hit the wall. They are not counted in any claim.
 - **Not done yet:** the blind trials planned for Wed 9 Dec did not happen, and the two counted data days slipped. So all six claims below still read "not measured yet", and their targets have not changed.
 
 ## The loop
