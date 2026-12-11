@@ -187,7 +187,7 @@ Recordings go in `data/raw/`, which git ignores. Filming is in [apps/GhostCaptur
 
 Next.js, React, TypeScript and Tailwind CSS for the web app. Three.js for the 3D scenes. Python with FastAPI, NumPy, SciPy, OpenCV and MediaPipe for the measuring. The Anthropic Python SDK for the Claude agent, and ElevenLabs for the spoken cue. Swift for the iPhone and watch apps. The showcase code was written with Claude Code.
 
-How it was built: aryan set the direction, filmed the data on court and made every call on the rules and claims. Claude Code wrote nearly all of the code, in parallel threads run from one Claude project, plus a Claude Code session on aryan's Mac for the work that needs the recordings. The frontier research packages in [docs/frontier](docs/frontier) were each written by one Claude agent and then attacked by a separate Claude reviewer, with its own probe scripts, before they merged. They are report only: none of them feeds the coach or the claims.
+How it was built: aryan set the direction, filmed the recordings on court and decided the rules and claims, handing some technical calls to a second Claude model for its verdict. Claude Code wrote nearly all of the code, in parallel threads run from one Claude project, plus a Claude Code session on aryan's Mac for the work that needs the recordings. The frontier research packages in [docs/frontier](docs/frontier), apart from the second-camera how-to, were each written by one Claude agent and then attacked by a separate Claude reviewer, with its own probe scripts. Every review sent its package back with fixes before it merged. They are report only: none of them feeds the coach or the claims.
 
 ## History
 
