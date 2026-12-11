@@ -133,5 +133,211 @@
   "runs": [],
   "scored_at": "2026-12-02T13:05:24+00:00",
   "script": "scripts/agent_eval.py"
+ },
+ "watch_fault_check": {
+  "label": "MEASURED",
+  "result": "One practice session (2026-12-11, one player, Apple Watch accelerometer only, not a blind trial): a peak wrist acceleration threshold of 23.2 g, set halfway between the normal1 and fault-roll medians after looking at them, put 17 of 17 wrist-roll swings below it and 0 of 35 normal swings; 0 of 14 swings below it in normal2, which it was not set on. Watch impacts matched each clip's racket sounds to 3.4 to 6.6 ms rms.",
+  "session": "2026-12-11-data1-ipad",
+  "other_sessions": [
+   "2026-12-11-data1-back"
+  ],
+  "blind": false,
+  "post_hoc": true,
+  "measure": "the largest |a| in the 150 ms before each watch impact (accelerometer, not a roll angle)",
+  "threshold_g": 23.23,
+  "normal_block": "normal1",
+  "fault_block": "fault-roll",
+  "held_out_blocks": [
+   "normal2"
+  ],
+  "blocks": {
+   "normal1": {
+    "swings": 21,
+    "below": 0,
+    "median_g": 31.02,
+    "min_g": 28.34,
+    "max_g": 37.71,
+    "set_on": true
+   },
+   "fault-roll": {
+    "swings": 17,
+    "below": 17,
+    "median_g": 15.43,
+    "min_g": 8.91,
+    "max_g": 20.99,
+    "set_on": true
+   },
+   "normal2": {
+    "swings": 14,
+    "below": 0,
+    "median_g": 33.91,
+    "min_g": 25.86,
+    "max_g": 38.01,
+    "set_on": false
+   }
+  },
+  "fault_below": [
+   17,
+   17
+  ],
+  "normal_below": [
+   0,
+   35
+  ],
+  "held_out_below": [
+   0,
+   14
+  ],
+  "sync": {
+   "IMG_5380": {
+    "session": "2026-12-11-data1-ipad",
+    "block": "normal1",
+    "watch": "2026-12-11_14-47-47.zip",
+    "pairs": 20,
+    "rms_ms": 3.38,
+    "worst_ms": 8.04,
+    "drift_ppm": -19.5,
+    "drift_fitted": true,
+    "drift_unc_ppm": 24.7,
+    "offset_mid_unc_ms": 0.8,
+    "claps": [
+     {
+      "t_sound_s": 10.53,
+      "residual_ms": -5.16
+     }
+    ],
+    "unmatched_impacts": [
+     {
+      "t_on_clip_s": 18.951,
+      "nearest_sound_ms": -27.0
+     }
+    ],
+    "dropped": [
+     {
+      "phone_s": 18.9076,
+      "watch_s": 19.6591,
+      "residual_ms": 27.01
+     }
+    ],
+    "watch_on_clip_s": [
+     6.2,
+     125.9
+    ],
+    "watch_rate_hz": 99.37,
+    "sound_delay_ms": 16.89,
+    "start_basis": "file creation time (com.apple.quicktime.creationdate, to the second)"
+   },
+   "IMG_5381": {
+    "session": "2026-12-11-data1-ipad",
+    "block": "fault-roll",
+    "watch": "2026-12-11_14-51-48.zip",
+    "pairs": 17,
+    "rms_ms": 6.61,
+    "worst_ms": 15.61,
+    "drift_ppm": -45.2,
+    "drift_fitted": true,
+    "drift_unc_ppm": 70.6,
+    "offset_mid_unc_ms": 1.71,
+    "claps": [
+     {
+      "t_sound_s": 71.82,
+      "residual_ms": -11.6
+     },
+     {
+      "t_sound_s": 74.91,
+      "residual_ms": -12.02
+     }
+    ],
+    "unmatched_impacts": [],
+    "dropped": [],
+    "watch_on_clip_s": [
+     66.5,
+     167.9
+    ],
+    "watch_rate_hz": 99.37,
+    "sound_delay_ms": 16.89,
+    "start_basis": "file creation time (com.apple.quicktime.creationdate, to the second)"
+   },
+   "IMG_5382": {
+    "session": "2026-12-11-data1-ipad",
+    "block": "normal2",
+    "watch": "2026-12-11_14-53-48.zip",
+    "pairs": 14,
+    "rms_ms": 3.42,
+    "worst_ms": 7.19,
+    "drift_ppm": 65.4,
+    "drift_fitted": true,
+    "drift_unc_ppm": 42.1,
+    "offset_mid_unc_ms": 0.99,
+    "claps": [],
+    "unmatched_impacts": [],
+    "dropped": [],
+    "watch_on_clip_s": [
+     3.4,
+     92.6
+    ],
+    "watch_rate_hz": 99.37,
+    "sound_delay_ms": 16.89,
+    "start_basis": "file creation time (com.apple.quicktime.creationdate, to the second)"
+   },
+   "IMG_2557": {
+    "session": "2026-12-11-data1-back",
+    "block": "normal1",
+    "watch": "2026-12-11_14-47-47.zip",
+    "pairs": 20,
+    "rms_ms": 3.83,
+    "worst_ms": 7.86,
+    "drift_ppm": -17.1,
+    "drift_fitted": true,
+    "drift_unc_ppm": 28.1,
+    "offset_mid_unc_ms": 0.9,
+    "claps": [
+     {
+      "t_sound_s": 18.58,
+      "residual_ms": -2.59
+     }
+    ],
+    "unmatched_impacts": [
+     {
+      "t_on_clip_s": 27.003,
+      "nearest_sound_ms": -30.3
+     }
+    ],
+    "dropped": [
+     {
+      "phone_s": 26.9577,
+      "watch_s": 27.6591,
+      "residual_ms": 30.31
+     }
+    ],
+    "watch_on_clip_s": [
+     14.3,
+     133.9
+    ],
+    "watch_rate_hz": 99.37,
+    "sound_delay_ms": 15.3,
+    "start_basis": "file creation time (com.apple.quicktime.creationdate, to the second)"
+   }
+  },
+  "closure": [
+   {
+    "clips": [
+     "IMG_5380",
+     "IMG_2557"
+    ],
+    "pairs": 20,
+    "rms_ms": 2.24,
+    "worst_ms": 6.54,
+    "closure_ms": -0.19
+   }
+  ],
+  "geometry_estimated": {
+   "tape_unc_m": 0.5,
+   "d1_m": 3.23,
+   "d2_m": 5.79,
+   "d3_m": 5.57
+  },
+  "script": "scripts/watch_fault_check.py",
+  "written_at": "2026-12-11T15:40:11Z"
  }
 }
