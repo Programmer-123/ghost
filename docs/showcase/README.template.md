@@ -27,9 +27,21 @@ its closing brackets.
 
 **Ghost shows you a squash swing you haven't played yet, then checks on court that it was right.**
 
+![The ghost screen: the swing as played in orange, and the translucent cyan ghost making the coach's fix beside it](docs/showcase/img/ghost-overlay.jpg)
+
+<sub>The ghost screen in the web app, on the saved demo swing from the hackathon: an over-rotation acted on purpose and filmed on an iPhone. Orange is the swing as played. Cyan is the same swing with one fix applied.</sub>
+
 A phone and a watch record one swing. Code measures the swing and where the ball really went. A Claude agent picks the smallest change worth making and shows it as a see-through "ghost" of the player making that change. It writes down what it expects the change to do, and the next swing tests it.
 
-This is aryan's solo build for an Anthropic builders showcase. It covers one stroke, the forehand straight drive: the ball is hit to the front wall and comes back along the side wall. One player, one court.
+This is aryan's solo build for an Anthropic builders showcase, written with Claude Code. It covers one stroke, the forehand straight drive: the ball is hit to the front wall and comes back along the side wall. One player, one court.
+
+## Where it stands
+
+Written on Fri 11 Dec 2026.
+
+- **Built:** the iPhone and Apple Watch capture apps, the measuring code (body pose, the racket and front-wall sounds, the watch put on the phone's clock), the Claude coach with its number checker and locked predictions, and the web app with the 3D ghost, the court and the evidence page.
+- **Run on real courts:** the measuring code has run on clips filmed on court on Thu 3 Dec, Sat 5 Dec and Fri 11 Dec 2026. On 11 Dec the player hit a normal block, then a block with a tennis-style wrist roll played on purpose, then a normal block again. That session is still being processed.
+- **Not done yet:** the blind trials planned for Wed 9 Dec did not happen, and the two counted data days slipped. So all six claims below still read "not measured yet", and their targets have not changed.
 
 ## The loop
 
@@ -61,7 +73,7 @@ One rule sits behind the whole loop: **code measures, Claude explains and decide
 
 Ghost makes six claims. Each has a target that was written down before any counted data existed. The dates, and every later change, are in [CLAIMS.md](docs/showcase/CLAIMS.md). A miss is reported as a miss.
 
-The counted data comes from two data days, Sat 5 Dec and Sun 6 Dec 2026, and from blind trials on court on Wed 9 Dec 2026. Until a script has measured a claim, its result here says "not measured yet".
+The plan was two counted data days, Sat 5 Dec and Sun 6 Dec 2026, then 20 blind trials on court on Wed 9 Dec 2026. Recording slipped, so none of that counted data exists yet. Until a script has measured a claim, its result here says "not measured yet".
 
 | Claim | Target, set before the data | Result |
 |---|---|---|
@@ -198,6 +210,8 @@ Recordings go in `data/raw/`, which git ignores. Filming is in [apps/GhostCaptur
 ## Built with
 
 Next.js, React, TypeScript and Tailwind CSS for the web app. Three.js for the 3D scenes. Python with FastAPI, NumPy, SciPy, OpenCV and MediaPipe for the measuring. The Anthropic Python SDK for the Claude agent, and ElevenLabs for the spoken cue. Swift for the iPhone and watch apps. The showcase code was written with Claude Code.
+
+How it was built: aryan set the direction, filmed the data on court and made every call on the rules and claims. Claude Code wrote nearly all of the code, in parallel threads run from one Claude project, plus a Claude Code session on aryan's Mac for the work that needs the recordings. The frontier research packages in [docs/frontier](docs/frontier) were each written by one Claude agent and then attacked by a separate Claude reviewer, with its own probe scripts, before they merged. They are report only: none of them feeds the coach or the claims.
 
 ## History
 
