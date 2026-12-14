@@ -33,6 +33,8 @@ tool and the detector need not share) and a thresholded blob's sub-pixel bias. B
 they do not average away over its points and the residuals cannot show them (the fit absorbs a common shift). The
 whole track is taken as known to one pixel, uniformly: REG_PX = 1 / sqrt(12) px per image axis (ASSUMED), carried to
 the floor point by the fit itself (refits with the track moved half a pixel either way). It never moves the bounce.
+It is an allowance for a real bias of unknown size, not measured on any real clip; the MOCK shortfall that led to it
+was the MOCK renderer's own half-pixel offset (docs/frontier/BOUNCE.md, section 3).
 
 The incoming arc must come off the front wall (`from_the_wall`, also post hoc): it must move away from the front
 wall; traced back with its velocity at the bounce, the ball's centre must not reach the front wall plane after the

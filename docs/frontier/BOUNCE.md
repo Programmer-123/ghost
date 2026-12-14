@@ -76,7 +76,11 @@ moment's own error: its sound travel is taken from the session's target, but the
 front wall, so by the triangle inequality the moment is off by at most the wall's diagonal (6.4 m by 4.57 m) over
 the speed of sound, 23 ms. Every kink, earliest first, goes through the fine fit and this rule, and the first that
 passes is the bounce; when the earliest passes, the code is exactly the code before. A ball that strikes the back
-wall on the full before the floor fails test 1 and is not measured.
+wall on the full before the floor fails test 1 and is not measured. **Gain and cost** (MOCK, section 3): it drops the
+seed 8 false claim it was designed on (8611) and, on the fresh seeds 9 to 13, one more false claim (15401, which
+turns V5 on seed 13 from FAIL to PASS), but it also **loses one true bounce** on seeds 9 to 13 (11603, 60 fps,
+measured right to 1.3 cm; V1 on seed 11 falls from 0.92 to 0.88, still a pass). It is kept: a claimed bounce metres
+from the truth is worse for a report-only measure than a missing one, but the cost is real and is counted (R{fps}w).
 
 **The floor sound** is a soft prior on t0 (sd one frame, at least 4 ms) once its travel from the found point to
 the lens is taken off, used only when acoustic heard it 0.1 to 1.0 s after the wall and within 3 frames of the
@@ -91,6 +95,13 @@ of found 60 fps bounces in the reviewer's probe, all 10 on the real clip): the p
 floor while the misfit is systematic, so its chi^2 band was narrower than the 0.1-frame grid.
 
 **Pixel registration**, a fourth part (added in the second review round, post hoc; section 3 has the diagnosis).
+Plainly: the coverage shortfall that led to it was the MOCK renderer's half-pixel offset, a flaw of the simulation and
+not of the finder, and this part does not fix that flaw (with the renderer fixed in a probe copy, fit + time alone
+already cover, section 3). It is an ASSUMED allowance for a real detector or click-tool bias whose size is unknown:
+it has not been measured on any real clip. Its cost: the stated unc across the court is wider by a median of 2.0%,
+2.7% and 3.3% at 60, 120 and 240 fps (the map term dominates it; along the court 0.8%, 1.2% and 2.1%), and the
+exact-camera sd across (fit + time + registration against fit + time) by a median of 23% at 120 fps and 64% at 240
+(on the fixed-renderer probe's clips; not run at 60 fps).
 The ball's centroid and the floor map's pixels agree only to the pixel grid: whether a pixel's centre sits at j or
 at j + 1/2 is a convention the click tool and the detector need not share, and a thresholded blob's centroid can
 carry a sub-pixel bias. Such an offset moves the whole track at once, so it does not average away over the
@@ -167,11 +178,12 @@ two parts are unchanged; the old code's R{fps}e and the new R{fps}g agree to the
 | 240 fps | 0.857, 0.545, 0.538, 0.750, 0.682 | 1.0, 1.0, 1.0, 0.958, 0.955 | 1.16 to 2.24 / 0.89 to 1.61 |
 
 Along the court the median abs(error)/sd is 0.21 to 0.42 at 60 and 120 fps and 0.65 to 0.87 at 240 (0.72 to 1.00
-before). So with an exact map the stated uncertainty now covers the error at 2.5 sd on 94 to 100% of found
-bounces at every rate, but across the court at 240 fps it is still too small in the sense of a calibrated normal
-(median 0.89 to 1.61 against 0.67): the MOCK's offset (below) sits at the edge of the assumed one-pixel uniform,
-so every clip carries the worst case. The frame floor sets the time share on every found bounce (R{fps}f: 1.00),
-and the chi^2 band alone would have given 0 on 64 to 97% at 60 fps, 67 to 82% at 120 and 36 to 71% at 240.
+before). So with an exact map the stated uncertainty now covers the error at 2.5 sd on 94 to 100% of found bounces at
+every rate, but across the court at 240 fps it is still too small in the sense of a calibrated normal (median 0.89 to
+1.61 against 0.67): the MOCK's offset (below) sits at the edge of the assumed one-pixel uniform, so every clip carries
+the worst case. That shortfall is the MOCK's own (its renderer's half pixel): with the renderer fixed in a probe copy
+it is gone ("With the renderer fixed", below). The frame floor sets the time share on every found bounce (R{fps}f:
+1.00), and the chi^2 band alone would have given 0 on 64 to 97% at 60 fps, 67 to 82% at 120 and 36 to 71% at 240.
 
 The earlier rows (after the first review, seeds 5 to 8; fit + time only):
 
@@ -196,13 +208,37 @@ the error is the detector's centroid: it sits **up and to the left of the true b
 to 0.8 px per axis (median -0.50, -0.50 px at 60, 120 and 240 fps; within a clip it scatters by about 0.05 px). The
 cause is the MOCK: its renderer puts a pixel's centre at j + 1/2 while its camera (and so its clicks) put it at j.
 The fit absorbs a common shift, so the residuals do not show it (sigma sits on its 0.5 px floor), and it does not
-average away with more frames, which is why 240 fps was worst. The renderer was not changed: that would change every
-synthetic scene, and so every position, and would be tuning the simulation.
+average away with more frames, which is why 240 fps was worst. The validator's renderer was not changed: that would
+change every synthetic scene, and so every position, and would be tuning the simulation. A probe copy with it fixed
+is below.
 
 **The change** (post hoc, declared): the pixel registration part (section 2), one pixel uniform, sd 1/sqrt(12) px per
-image axis, ASSUMED. A blur term (image travel over the exposure / sqrt(12)) was considered and not used: the probe
-shows the blur's bias is negligible, and a common time offset is absorbed by t0. A sqrt(reduced chi^2) scaling was
-not added either: the code already scales by it (sigma = max(0.5 px, rms)), and a common shift leaves no misfit.
+image axis, ASSUMED. It does not fix the MOCK's offset, which is the renderer's flaw: it is an allowance for a real
+detector bias of unknown size, not measured on any real clip. Its rise in R{fps}e above is the allowance absorbing the
+MOCK's offset, and should not be read as the finder being calibrated. A blur term (image travel over the exposure /
+sqrt(12)) was considered and not used: the probe shows the blur's bias is negligible, and a common time offset is
+absorbed by t0. A sqrt(reduced chi^2) scaling was not added either: the code already scales by it (sigma = max(0.5 px,
+rms)), and a common shift leaves no misfit.
+
+**With the renderer fixed** (MOCK probe, a copy only: `reviews/probes/bounce2/probe_renderer_fix.py`, patch
+`renderer_fix.diff`; the validator's renderer is unchanged). The copy draws pixel j centred at j, in the court image
+and in the ball's coverage, and changes nothing else (same scenes, random draws, clicks and measuring code). On the
+validator's own 120 and 240 fps clips of seeds 9 to 13, exact camera, coverage at 2.5 sd and median abs(err)/sd
+across the court, without the registration part (R{fps}g) and with it (R{fps}e):
+
+| Rate, seeds 9 to 13 | renderer as in the validator: g / e | renderer fixed: g | renderer fixed: e |
+|---|---|---|---|
+| 120 fps cover | 0.786 to 0.947 / 0.941 to 1.0 | 1.0, 0.941, 1.0, 1.0, 1.0 | the same as g |
+| 120 fps median abs(err)/sd across | 0.55 to 1.12 / 0.49 to 0.93 | 0.06 to 0.14 | 0.05 to 0.11 |
+| 240 fps cover | 0.538 to 0.857 / 0.955 to 1.0 | 1.0, 0.955, 1.0, 0.958, 0.909 | the same as g |
+| 240 fps median abs(err)/sd across | 1.16 to 2.24 / 0.89 to 1.61 | 0.06 to 0.13 | 0.04 to 0.08 |
+
+So once the MOCK's offset is gone, fit + time alone cover the error and are cautious (median 0.04 to 0.14 sd against a
+calibrated 0.67, along the court too: 0.05 to 0.14), and the registration part changes no coverage at all. Every
+remaining miss (1 or 2 a seed) is a gross false track, 0.4 to 3.8 m off, which no sd should cover: 11201 (120 fps),
+12425, 14428, 15402 and 15412 (240 fps). Three of them are misses with the validator's renderer too; 12425 and 15412
+were measured to 3.3 cm or better with it, so half a pixel of rendering is enough to send the tracker onto a wrong
+track in a few clips. The found clear clips are the same in number but for one (240 fps seed 11: 25 against 26).
 
 **The wall rule** (post hoc, declared; section 2). The V5 failure on seed 8 (clip 8611, 60 fps): the ball's track
 ran onto a still dark spot, and the kink between the falling ball and the still spot was claimed 3.2 m from the true
@@ -273,10 +309,12 @@ Why each change came:
 - **Rate-aware detector.** At 60 fps the faint long streak now counts as a ball. Its effect cannot be told apart
   from the frame floor's in these runs: both came together, on fresh seeds. V1 on seeds 5 to 8 (0.92 to 0.97) is
   higher than any earlier seed.
-- **Registration part** (second round). The probe on seeds 5 to 8 found the fit + time error to be a common
-  half-pixel offset, not drag or blur. It never moves a bounce, so it can only raise V2, V4 and R{fps}c.
+- **Registration part** (second round). The probe on seeds 5 to 8 found the fit + time error to be the MOCK
+  renderer's half-pixel offset, not drag or blur; with the renderer fixed (probe copy) the part is not needed on the
+  MOCK. It is an ASSUMED allowance for real bias, never moves a bounce, and so can only raise V2, V4 and R{fps}c.
 - **Wall rule** (second round). Designed on seed 8's clip 8611 and on the probe's two 240 fps false claims (seeds 6
-  and 7, which it does not drop). Seeds 9 to 13 were never run before it.
+  and 7, which it does not drop). Seeds 9 to 13 were never run before it. Gain there: one false claim dropped;
+  cost: one true bounce lost (11603).
 - **Left the bottom** (second round). For real hit 012; it changes only the why of a hit with no kink. Not checked
   on the real clip (not available in the second round's container).
 
@@ -378,16 +416,20 @@ onto strings held at floor height passes all three, as a floor bounce would.
    when the ball had already bounced out of sight, so the arc traced back passes under the floor (a unit test
    builds that case). A ball straight off the front wall onto strings held at the floor still passes. It was not
    rerun on the real clip, which is not in the second round's container, so whether 016 is now dropped is open.
-7. **With an exact map the stated uncertainty covers the error, but across the court at 240 fps it is not yet
-   calibrated.** The second round's probe found the fit + time error to be an offset of the MOCK detector's ball
-   centroid, -0.3 to -0.8 px (median -0.50) in both image axes in every clip, from the renderer's pixel convention (a
-   pixel's centre at j + 1/2 against the camera's j). Drag and the blur centroid are negligible (0.05 to 0.10 sd). The
-   registration part (one pixel uniform, ASSUMED) covers such an offset: scored with the scene's exact camera on fresh
-   seeds 9 to 13, coverage at 2.5 sd was 0.79 to 0.95 before and is 0.94 to 1.0 after at 120 fps; at 240 fps it was 0.54
-   to 0.86 and is 0.955 to 1.0 (R{fps}g before, R{fps}e after). The median |error|/sd across the court at 240 fps is
-   still 0.89 to 1.61 (calibrated 0.67), because the MOCK's offset sits at the edge of the assumed uniform pixel in
-   every clip. On real footage the size of this offset is unknown: if the click tool and the detector share a pixel
-   convention it is near 0 and the part is cautious; nothing here measures it.
+7. **The MOCK's coverage shortfall was its renderer's half-pixel offset; the registration part is an assumption, not a
+   measurement.** The second round's probe found the fit + time error with an exact map to be an offset of the MOCK
+   detector's ball centroid, -0.3 to -0.8 px (median -0.50) in both image axes in every clip, from the renderer's pixel
+   convention (a pixel's centre at j + 1/2 against the camera's j); drag and the blur centroid are negligible (0.05 to
+   0.10 sd). With the renderer fixed in a probe copy, fit + time alone cover the error at 2.5 sd on 0.91 to 1.0 of found
+   clear bounces at 120 and 240 fps (seeds 9 to 13), with a median abs(err)/sd across of 0.06 to 0.14 (calibrated 0.67):
+   cautious, not short, and the misses left are gross false tracks. The registration part (one pixel uniform, ASSUMED)
+   is kept as an allowance for a real detector or click-tool bias of unknown size; it has not been measured on any real
+   clip. It changes no position and no coverage on the fixed MOCK, widens the stated unc across the court by a median of
+   2.0%, 2.7% and 3.3% at 60, 120 and 240 fps, and the exact-camera sd across by 23% (120 fps) and 64% (240 fps, both on
+   the fixed-renderer probe). With the validator's renderer it lifts the exact-camera coverage (120 fps: 0.79 to 0.95
+   without it, 0.94 to 1.0 with it; 240 fps: 0.54 to 0.86 without, 0.955 to 1.0 with) only by absorbing the MOCK's own
+   offset. On real footage, if the click tool and the detector share a pixel convention the part is cautious; if a real
+   bias is larger than half a pixel it is short; nothing here measures it.
 8. **Glossy floors mirror the ball.** The reflection rule (section 2) handles the clip seen so far; a darker
    reflection (a darker ball, a shinier floor) could still be followed instead of the ball.
 9. Side-wall-first is **not handled**: a side wall's kink fails the floor bounce's physics, so it is not taken for
