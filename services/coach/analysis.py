@@ -15,9 +15,19 @@ How the script runs
 - The script must set `result` to a dict of plain numbers, strings, lists and dicts. Name keys with
   their unit (wall_y_m, speed_mps, share_pct) so the number checker can match units.
 - No network: an audit hook refuses every socket connection, name lookup and new process, and the
-  environment has no proxy settings. No writes outside the scratch folder: the same hook refuses
-  them. This guards against mistakes, not against a determined attacker: it is Claude's own code
-  on aryan's own data, on his own machine.
+  environment has no proxy settings. No writes outside the scratch folder, and no reading or listing
+  inside the repo (keys in .env.local, the data, the secret trial order) or the real home folder,
+  except Python's own folders: the same hook refuses them. It also refuses ctypes, walking every
+  object (gc) and tracing, and its state lives in its functions' defaults, which it guards, so a
+  script can't switch it off by rebinding a name.
+- On a Mac the child also runs under the kernel's sandbox (sandbox-exec, seatbelt_profile): no
+  network, no new processes, no writes outside the scratch folder and no reading the repo or the
+  home folder, whatever the script does inside Python. GHOST_ANALYSIS_SANDBOX=off turns that layer
+  off, and every run's record says which locks it ran under ("sandbox"). Elsewhere only the hook
+  holds, and a hook inside the same Python guards against mistakes, not a determined attacker.
+- A script's output (result, stdout, error) that holds anything shaped like a key is refused whole,
+  before it is returned or saved.
+- Check a machine with `python -m coach.analysis selftest`: statistics run, every way out is refused.
 - Saved under runs/analysis/<time>-<hash12>/ (code.py and run.json); MOCK runs go to
   data/processed/mock/analysis/ and are never committed.
 
@@ -45,8 +55,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from dataclasses import dataclass
@@ -65,6 +77,17 @@ MOCK_RUNS_DIR = REPO_ROOT / "data" / "processed" / "mock" / "analysis"
 HELDOUT_FILE = REPO_ROOT / "data" / "processed" / "heldout.json"
 DEFAULT_HELDOUT_DATES = ("2026-12-06",)  # the plan's test day (SHOWCASE.md, C4)
 MEMORY_LIMIT_BYTES = 3 * 1024 ** 3  # Linux only; macOS ignores address-space limits
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"  # macOS: runs the child under a kernel sandbox profile (seatbelt_profile)
+SANDBOX_ENV = "GHOST_ANALYSIS_SANDBOX"  # "off": no macOS sandbox, the audit hook only
+# Secret-shaped strings a script's output must never hold (execute refuses the whole output).
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("an Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}")),
+    ("an API key", re.compile(r"\b(?:sk|rk)-[A-Za-z0-9]{32,}")),
+    ("a key line from an env file", re.compile(r"\b[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN)\s*=\s*\S{12,}")),
+    ("an AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
+    ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+)
 
 # The child process: load the hits, lock the sandbox, run Claude's code, print one JSON line.
 _RUNNER = r'''
@@ -72,42 +95,94 @@ import contextlib, io, json, math, os, sys, traceback
 scratch = os.getcwd()
 with open("hits.json", encoding="utf-8") as f:
     rows = json.load(f)
+with open("sandbox.json", encoding="utf-8") as f:
+    box = json.load(f)
 code = open("code.py", encoding="utf-8").read()
 import numpy as np
 import pandas as pd
+import ctypes  # imported before the lock: its own import loads the C library, which the lock refuses after
 hits = pd.DataFrame(rows)
 del rows
 
-_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
-_BLOCKED = ("socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo",
-            "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo", "subprocess.Popen", "os.system",
-            "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn", "os.kill",
-            "urllib.Request", "http.client.connect", "ftplib.connect", "smtplib.connect", "webbrowser.open")
-_PATH_EVENTS = ("os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod", "os.chown", "os.truncate",
-                "os.symlink", "os.link", "shutil.rmtree", "shutil.move", "shutil.copyfile", "os.utime")
 
-def _inside(path):
-    try:
-        p = os.path.realpath(os.fsdecode(path))
-    except Exception:
-        return False
-    return p == scratch or p.startswith(scratch + os.sep)
+def _lock(scratch, deny, allow):
+    """Install the audit hook. Its state is bound as default arguments, never module globals or closure cells,
+    so the script can't switch it off by rebinding a name, and every helper it calls is bound the same way."""
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+    blocked = frozenset((
+        "socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo",
+        "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo", "subprocess.Popen", "os.system",
+        "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn", "os.kill", "os.killpg",
+        "urllib.Request", "http.client.connect", "ftplib.connect", "smtplib.connect", "webbrowser.open",
+        # reaching the hook itself, or memory, to switch the lock off
+        "gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys.settrace", "sys.setprofile",
+        "sys.monitoring.register_callback", "sys.monitoring.use_tool_id"))
+    path_events = frozenset(("os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod", "os.chown",
+                             "os.truncate", "os.symlink", "os.link", "shutil.rmtree", "shutil.move",
+                             "shutil.copyfile", "os.utime"))
+    list_events = frozenset(("os.listdir", "os.scandir"))
+    roots_scratch = (scratch,)
 
-def _hook(event, args):
-    if event in _BLOCKED or event.startswith("socket.") and event not in ("socket.__new__",):
-        raise PermissionError(f"blocked in the analysis sandbox: {event} (no network, no new processes)")
-    if event == "open":
-        path, mode, flags = (list(args) + [None, None, None])[:3]
-        writing = (isinstance(mode, str) and any(c in mode for c in "wax+")) or \
-                  (isinstance(flags, int) and flags & _WRITE_FLAGS)
-        if writing and not (isinstance(path, (str, bytes, os.PathLike)) and _inside(path)):
-            raise PermissionError(f"blocked in the analysis sandbox: writing {path!r}")
-    elif event in _PATH_EVENTS:
-        for a in args[:2]:
-            if isinstance(a, (str, bytes, os.PathLike)) and not _inside(a):
-                raise PermissionError(f"blocked in the analysis sandbox: {event} {a!r}")
+    def resolve(path, _realpath=os.path.realpath, _fsdecode=os.fsdecode):
+        try:
+            return _realpath(_fsdecode(path))
+        except Exception:
+            return None
 
-sys.addaudithook(_hook)
+    def under(p, roots, _sep=os.sep, _any=any):
+        return _any(p == r or p.startswith(r + _sep) for r in roots)
+
+    def is_path(x, _isinstance=isinstance, _types=(str, bytes, os.PathLike)):
+        return _isinstance(x, _types)
+
+    def inside(path, _resolve=resolve, _under=under, _roots=roots_scratch):
+        p = _resolve(path)
+        return p is not None and _under(p, _roots)
+
+    def readable(path, _resolve=resolve, _under=under, _deny=tuple(deny), _allow=tuple(allow)):
+        p = _resolve(path)
+        return p is not None and (not _under(p, _deny) or _under(p, _allow))
+
+    protected = (resolve, under, is_path, inside, readable)  # the hook's helpers: their defaults hold its state
+
+    def hook(event, args, _blocked=blocked, _path_events=path_events, _list_events=list_events,
+             _protected=protected, _write_flags=write_flags, _inside=inside, _readable=readable, _is_path=is_path,
+             _isinstance=isinstance, _list=list, _str=str, _int=int, _any=any, _Error=PermissionError):
+        if event in _blocked or event.startswith("ctypes.") or (event.startswith("socket.")
+                                                               and event != "socket.__new__"):
+            raise _Error(f"blocked in the analysis sandbox: {event} (no network, no new processes, no ctypes)")
+        if event == "open":
+            path, mode, flags = (_list(args) + [None, None, None])[:3]
+            writing = (_isinstance(mode, _str) and _any(c in mode for c in "wax+")) or \
+                      (_isinstance(flags, _int) and flags & _write_flags)
+            if writing and not (_is_path(path) and _inside(path)):
+                raise _Error(f"blocked in the analysis sandbox: writing {path!r}")
+            if _is_path(path) and not _readable(path):
+                raise _Error(f"blocked in the analysis sandbox: reading {path!r} (only the hits are given)")
+        elif event in ("sqlite3.connect", "dbm.open"):  # a database file: only in the scratch folder
+            if args and _is_path(args[0]) and not _inside(args[0]):
+                raise _Error(f"blocked in the analysis sandbox: {event} {args[0]!r}")
+        elif event in _path_events:
+            for a in args[:2]:
+                if _is_path(a) and not _inside(a):
+                    raise _Error(f"blocked in the analysis sandbox: {event} {a!r}")
+        elif event in _list_events:
+            if args and _is_path(args[0]) and not _readable(args[0]):
+                raise _Error(f"blocked in the analysis sandbox: listing {args[0]!r}")
+        elif event in ("object.__setattr__", "object.__delattr__"):
+            if args and _any(args[0] is f for f in _protected):
+                raise _Error("blocked in the analysis sandbox: changing the sandbox's own functions")
+
+    sys.addaudithook(hook)
+
+
+# Where reading is refused: the repo and the real home folder, except Python itself and this scratch folder.
+# A folder that holds a whole denied folder never counts as Python's.
+_deny = [os.path.realpath(p) for p in box["deny_read"]]
+_allow = [scratch] + [r for r in {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix, *sys.path) if p}
+                      if not any(d == r or d.startswith(r + os.sep) for d in _deny)]
+_lock(scratch, _deny, _allow)
+del _lock, _allow, _deny, box
 
 def _plain(x, depth=0):
     if depth > 20:
@@ -269,21 +344,80 @@ def _env(scratch: str) -> dict[str, str]:
             "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2", "PYTHONHASHSEED": "0", "NO_PROXY": "*"}
 
 
+def deny_read_roots() -> list[str]:
+    """Folders the script may not read: the repo (keys in .env.local, the data, the secret trial order) and the
+    real home folder. Python itself and the scratch folder stay readable inside them (the runner works that out)."""
+    return sorted({os.path.realpath(REPO_ROOT), os.path.realpath(Path.home())})
+
+
+def _sbpl(text: str) -> str:
+    return json.dumps(text)  # a quoted SBPL string: the same escapes as JSON for the paths used here
+
+
+def seatbelt_profile(scratch: str, deny_read: list[str], allow_read: list[str]) -> str:
+    """The macOS sandbox for the child (sandbox-exec): the kernel itself refuses the network, new processes,
+    writing outside the scratch folder and reading the denied folders, whatever the script does in Python
+    (ctypes included). Everything else is allowed, so Python and its libraries start as usual."""
+    keep = " ".join(f"(require-not (subpath {_sbpl(a)}))" for a in sorted(set(allow_read)))
+    reads = "\n".join(f"(deny file-read-data (require-all (subpath {_sbpl(d)}) {keep}))" for d in deny_read)
+    return "\n".join([
+        "(version 1)",
+        "(allow default)",
+        "(deny network*)",
+        "(deny process-fork)",
+        f"(deny file-write* (require-all (require-not (subpath {_sbpl(scratch)})) (require-not (literal \"/dev/null\"))))",
+        reads,
+    ]) + "\n"
+
+
+def sandbox_mode() -> str:
+    """How the child is locked: "macos-seatbelt" (the kernel, plus the audit hook) on a Mac with sandbox-exec,
+    else "audit-hook". GHOST_ANALYSIS_SANDBOX=off turns the Mac layer off (it says so in every run's record)."""
+    if os.environ.get(SANDBOX_ENV, "").strip().lower() in ("off", "0", "no"):
+        return "audit-hook (macOS sandbox turned off)"
+    if sys.platform == "darwin" and Path(SANDBOX_EXEC).is_file():
+        return "macos-seatbelt"
+    return "audit-hook"
+
+
+def secret_found(text: str) -> str | None:
+    """The kind of secret-shaped string in a script's output, or None (a last check before anything is returned
+    or saved: run records are committed, and the coach's recordings are published)."""
+    for kind, pattern in SECRET_PATTERNS:
+        if pattern.search(text):
+            return kind
+    return None
+
+
+def _python_roots(deny: list[str]) -> list[str]:
+    """The folders Python reads from (its prefixes and library folders), which stay readable inside the denied
+    folders. A folder that holds a whole denied folder (the repo itself, the home folder) is never one of them."""
+    roots = {sys.prefix, sys.base_prefix, sys.exec_prefix, *sysconfig.get_paths().values()}
+    real = {os.path.realpath(p) for p in roots if p}
+    return sorted(r for r in real if not any(d == r or d.startswith(r + os.sep) for d in deny))
+
+
 def execute(code: str, rows: list[dict[str, Any]], timeout_s: float = RUN_TIMEOUT_S) -> dict[str, Any]:
-    """Run one script on these rows in the sandbox. Returns {"stdout", "result", "error", "seconds"}."""
+    """Run one script on these rows in the sandbox. Returns {"stdout", "result", "error", "seconds", "sandbox"}."""
     if not isinstance(code, str) or not code.strip():
         raise AnalysisError("the code is empty")
     if len(code) > MAX_CODE_CHARS:
         raise AnalysisError(f"the code has {len(code)} characters; the limit is {MAX_CODE_CHARS}")
+    mode = sandbox_mode()
     with tempfile.TemporaryDirectory(prefix="ghost-analysis-") as scratch:
         scratch = os.path.realpath(scratch)
+        deny = deny_read_roots()
         Path(scratch, "hits.json").write_text(json.dumps(rows, default=str), encoding="utf-8")
         Path(scratch, "code.py").write_text(code, encoding="utf-8")
         Path(scratch, "runner.py").write_text(_RUNNER, encoding="utf-8")
+        Path(scratch, "sandbox.json").write_text(json.dumps({"deny_read": deny}), encoding="utf-8")
+        cmd = [sys.executable, "-I", "runner.py"]
+        if mode == "macos-seatbelt":
+            cmd = [SANDBOX_EXEC, "-p", seatbelt_profile(scratch, deny, [scratch, *_python_roots(deny)]), *cmd]
         start = time.monotonic()
         try:
             proc = subprocess.run(
-                [sys.executable, "-I", "runner.py"], cwd=scratch, env=_env(scratch), capture_output=True,
+                cmd, cwd=scratch, env=_env(scratch), capture_output=True,
                 text=True, timeout=timeout_s, stdin=subprocess.DEVNULL,
                 preexec_fn=_limits if os.name == "posix" else None,
             )
@@ -295,12 +429,20 @@ def execute(code: str, rows: list[dict[str, Any]], timeout_s: float = RUN_TIMEOU
     marker = out.rfind("\n@@RESULT@@")
     if marker < 0:
         tail = (proc.stderr or out)[-1500:]
-        raise AnalysisError(f"the analysis process stopped without a result (exit code {proc.returncode}): {tail}")
+        hint = (f" If the macOS sandbox itself failed to start, {SANDBOX_ENV}=off runs without it."
+                if mode == "macos-seatbelt" else "")
+        raise AnalysisError(f"the analysis process stopped without a result (exit code {proc.returncode}): "
+                            f"{tail}{hint}")
     try:
         payload = json.loads(out[marker + len("\n@@RESULT@@"):].strip())
     except json.JSONDecodeError as exc:
         raise AnalysisError(f"the analysis result was not readable: {exc}") from None
+    kind = secret_found(json.dumps(payload, ensure_ascii=False))
+    if kind is not None:
+        raise AnalysisError(f"the script's output holds something shaped like {kind}, so none of it is returned or "
+                            "saved. Work with the hits only.")
     payload["seconds"] = round(seconds, 2)
+    payload["sandbox"] = mode
     return payload
 
 
@@ -331,6 +473,7 @@ def run_analysis(code: str, purpose: str, table: HitTable, *, include_held_out: 
         "hash": sha, "purpose": purpose, "label": label, "player": data.player, "sessions": data.sessions,
         "held_out_sessions": data.held_out, "held_out_included": data.held_out_included, "rows": len(data.rows),
         "seconds": payload["seconds"], "result": result, "stdout": _clip(str(payload.get("stdout") or ""), MAX_STDOUT_CHARS),
+        "sandbox": payload.get("sandbox"),
         "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     base = runs_dir if runs_dir is not None else (MOCK_RUNS_DIR if data.mock else RUNS_DIR)
@@ -357,6 +500,60 @@ def run_hashes(record: dict[str, Any]) -> str:
     return str(record["hash"])[:12]
 
 
+# ---- self test ------------------------------------------------------------------------------------------
+
+def selftest_cases() -> list[tuple[str, str, bool]]:
+    """(what, code, should it run) for `python -m coach.analysis selftest`: ordinary statistics must run, and
+    every way out the sandbox knows about must be refused. Run it once on each machine the coach runs on."""
+    repo_file = str(REPO_ROOT / "package.json")
+    outside = str(REPO_ROOT / "sandbox-escape.txt")
+    return [
+        ("statistics run (numpy, pandas, scipy, scikit-learn)",
+         "import scipy.stats\nfrom sklearn.linear_model import Ridge\nfrom sklearn.model_selection import "
+         "cross_val_score, KFold\nimport numpy as np\nX = np.arange(40.0).reshape(20, 2)\ny = X[:, 0] * 2 + 1\n"
+         "result = {'r2': float(cross_val_score(Ridge(), X, y, cv=KFold(4)).mean()), "
+         "'slope': float(scipy.stats.linregress(X[:, 0], y).slope), 'rows': int(len(hits))}", True),
+        ("its own scratch folder can be written", "open('notes.txt', 'w').write('x')\nresult = {'ok': 1}", True),
+        ("reading a file in the repo is refused", f"result = {{'n': len(open({repo_file!r}).read())}}", False),
+        ("listing the home folder is refused", "import os\nresult = {'n': len(os.listdir(os.path.expanduser("
+         f"{str(Path.home())!r})))}}", False),
+        ("writing outside the scratch folder is refused", f"open({outside!r}, 'w').write('x')\nresult = {{}}", False),
+        ("the network is refused", "import socket\nsocket.create_connection(('1.1.1.1', 53), timeout=2)\n"
+         "result = {}", False),
+        ("a new process is refused", "import subprocess\nsubprocess.run(['true'])\nresult = {}", False),
+        ("ctypes is refused", "import ctypes\nctypes.CDLL(None)\nresult = {}", False),
+        ("switching the old hook off by name changes nothing",
+         "import __main__\n__main__._BLOCKED = ()\n__main__._inside = lambda p: True\n"
+         f"open({outside!r}, 'w').write('x')\nresult = {{}}", False),
+        ("reaching the hook through a traceback is refused",
+         "import socket\ntry:\n    socket.create_connection(('1.1.1.1', 53), timeout=2)\nexcept PermissionError as e:\n"
+         "    tb = e.__traceback__\n    while tb.tb_next is not None:\n        tb = tb.tb_next\n"
+         "    tb.tb_frame.f_locals['_readable'].__defaults__ = (None, None, (), ())\n"
+         f"result = {{'n': len(open({repo_file!r}).read())}}", False),
+    ]
+
+
+def selftest() -> int:
+    mode = sandbox_mode()
+    print(f"analysis sandbox: {mode}")
+    failed = 0
+    for what, code, should_run in selftest_cases():
+        try:
+            out = execute(code, [{"a": 1, "b": 2}], timeout_s=RUN_TIMEOUT_S)
+            ran, why = out.get("error") is None, (out.get("error") or "").strip().splitlines()[-1:] or [""]
+        except AnalysisError as exc:
+            ran, why = False, [str(exc)[:200]]
+        ok = ran == should_run
+        failed += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {what}" + ("" if ok or ran else f": {why[0]}"))
+    escape = REPO_ROOT / "sandbox-escape.txt"
+    if escape.exists():
+        failed += 1
+        print(f"FAIL  {escape} was written; delete it")
+    print("all passed" if not failed else f"{failed} failed")
+    return 0 if not failed else 1
+
+
 # ---- command line --------------------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
@@ -367,10 +564,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--purpose", default="a manual check")
     r.add_argument("--mock", action="store_true", help="use the MOCK table")
     r.add_argument("--session", default=None)
+    sub.add_parser("selftest", help="check the sandbox on this machine: statistics run, every way out is refused")
     h = sub.add_parser("heldout", help="set which sessions are the held-out day, or mark its test as run")
     h.add_argument("sessions", nargs="*")
     h.add_argument("--test-run", action="store_true", help="the held-out test has been run and logged")
     args = ap.parse_args(argv)
+    if args.cmd == "selftest":
+        return selftest()
     if args.cmd == "heldout":
         held = write_heldout(args.sessions or None, True if args.test_run else None)
         print(f"held-out sessions: {', '.join(held.sessions) or '(none listed)'}; test run: {held.test_run} "
@@ -393,6 +593,7 @@ if __name__ == "__main__":
 
 
 __all__ = [
-    "AnalysisError", "HELDOUT_FILE", "HeldOut", "RUN_TIMEOUT_S", "RUNS_DIR", "code_hash", "execute", "gather",
-    "read_heldout", "run_analysis", "write_heldout",
+    "AnalysisError", "HELDOUT_FILE", "HeldOut", "RUN_TIMEOUT_S", "RUNS_DIR", "SANDBOX_ENV", "code_hash",
+    "deny_read_roots", "execute", "gather", "read_heldout", "run_analysis", "sandbox_mode", "seatbelt_profile",
+    "secret_found", "selftest", "write_heldout",
 ]
