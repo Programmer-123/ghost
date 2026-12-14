@@ -253,9 +253,11 @@ can hardly be good.
    its margin clears the stated uncertainty; if the uncertainty is understated, wrong labels rise (L3b: 1.1% at
    twice the noise, the realistic reading, against L1's 0.04% at exactly the stated noise). `wall_unc_m` leaves the
    wall map's error out; shotq adds an ASSUMED 3 cm for a hand-clicked map and an ASSUMED 10 cm for a PREDICTED one
-   (the 11 Dec stand-in's own error was 1 to 9 cm across). Bounce's unc is 2.5 sd, and bounce's own review (MUST
-   FIX 3) found it overconfident: the median abs(error) / sd was 1.7 to 2.0 along the court with the map term at 0.
-   shotq records bounce's stated convention but cannot correct for it.
+   (the 11 Dec stand-in's own error was 1 to 9 cm across). Bounce's unc is 2.5 sd. Bounce's review (MUST
+   FIX 3) found it overconfident (median abs(error) / sd 1.7 to 2.0 along the court with the map term at 0); the
+   along-court part was fixed with a frame-interval floor, and the later across-court shortfall at 120 and 240 fps
+   turned out to be a half-pixel offset in bounce's MOCK renderer, not the fit (docs/frontier/BOUNCE.md, limit 7,
+   14 Dec). Neither is measured on a real clip. shotq records bounce's stated convention but cannot correct for it.
 7. **shotq cannot verify clicks.** MEASURED wall points rest on the user's `--wall-hand-clicked` statement and on
    the words in pilot_eye.yaml; a file made by a machine that names no machine would pass with that statement.
 8. Pace is not scored and spin is not used. Ball temperature is recorded but one session has one value.
