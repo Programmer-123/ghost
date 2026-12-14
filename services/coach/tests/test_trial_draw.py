@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import random
+import re
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,9 @@ from coach.tools import CONDITION_WORDS
 
 SCRIPT = REPO_ROOT / "scripts" / "blind_trial.py"
 SESSION = "2026-12-09-trial"
+# A trial id (T01 to T20) on its own. The draw time is printed too, and between 01:00 and 01:59 UTC it reads
+# "2026-12-08T01:20:49": that "T01" follows a digit, so it is a clock, not a trial.
+TRIAL_ID = re.compile(r"(?<![0-9])T[0-9]{2}(?![0-9])")
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +62,9 @@ def test_draw_makes_the_order_ahead_of_the_day_and_prints_its_commitment(bt, rea
     assert field(text, "sha256") == line["sha256"] and field(text, "session") == SESSION
     assert line["id"] in text and line["hash"] in text
     salt = paths.salt.read_text(encoding="utf-8").strip()
-    assert salt not in out and "T01" not in out  # the hash only: never the order or its salt
+    assert salt not in out  # the hash only: never the order or its salt
+    assert TRIAL_ID.search('{"T01": "late"}') and not TRIAL_ID.search("2026-12-08T01:20:49+00:00")
+    assert not TRIAL_ID.search(out), TRIAL_ID.search(out)
     assert not CONDITION_WORDS.search(text)  # the file for git names no condition at all
 
 

@@ -59,6 +59,35 @@ def test_rejects_numbers_that_only_look_measured(fix: str) -> None:
         get_cue(MOCK_METRICS, client=FakeClient(answer))  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(
+    "fix",
+    [
+        "Your elbow moved at 148 km/h.",  # 148 was measured in degrees, never as a speed
+        "Your shoulders turned 62 cm.",  # 62 is degrees, not cm
+        "Your shoulders turned only 18 degrees.",  # 18 is the contact point in cm, not a turn
+        "You met the ball +18 cm in front of your foot.",  # the measured -18 cm says behind
+        "Your elbow was twice as bent.",  # a ratio nobody measured
+    ],
+)
+def test_rejects_measured_sizes_in_the_wrong_unit_or_sign(fix: str) -> None:
+    answer = CoachCue(metric="elbow_bend", fix=fix, cue="Bend your elbow a little more.")
+    with pytest.raises(CoachError, match="not measured"):
+        get_cue(MOCK_METRICS, client=FakeClient(answer))  # type: ignore[arg-type]
+
+
+def test_accepts_measured_numbers_in_their_own_unit() -> None:
+    answer = CoachCue(metric="elbow_bend", fix="Your elbow was at 148 degrees and your shoulders turned 62°.",
+                      cue="Bend your elbow a little more.")
+    assert get_cue(MOCK_METRICS, client=FakeClient(answer)) == answer  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("cue", ["Bend your elbow to 148 degrees.", "Turn twenty-five more.", "Swing twice as fast."])
+def test_rejects_numbers_in_the_cue(cue: str) -> None:
+    answer = CoachCue(metric="elbow_bend", fix="Your elbow was at 148 degrees.", cue=cue)
+    with pytest.raises(CoachError, match="no numbers"):
+        get_cue(MOCK_METRICS, client=FakeClient(answer))  # type: ignore[arg-type]
+
+
 def test_accepts_measured_number_at_sentence_end_and_as_a_size() -> None:
     answer = CoachCue(
         metric="contact_point",

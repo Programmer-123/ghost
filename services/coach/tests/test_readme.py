@@ -358,8 +358,8 @@ def test_a_dry_run_is_never_shown_as_a_result(rm: ModuleType, template: str, mar
 # ---- the template -----------------------------------------------------------------------------------------
 
 def test_the_template_asks_for_the_six_claims_and_the_results_beside_them(rm: ModuleType, template: str) -> None:
-    assert rm.placeholders(template) == ["c1", "c2", "c3", "c4", "c5", "c6", "model_card", "eyes_vs_instruments",
-                                         "physics_check"]
+    assert rm.placeholders(template) == ["watch_fault_check", "c1", "c2", "c3", "c4", "c5", "c6", "model_card",
+                                         "eyes_vs_instruments", "physics_check"]
     built = rm.build(template, {})
     assert built.startswith(rm.HEADER + "# Ghost\n")
     assert "TEMPLATE NOTES" not in built, "the notes block stays in the template"

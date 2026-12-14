@@ -68,9 +68,68 @@ def test_masking_keeps_the_text_the_same_length() -> None:
     ("about twenty-five cm wide", 25.0),
     ("half a metre short", 0.5),
     ("a hundred and five m/s", 105.0),
+    ("turn ten more degrees", 10.0),  # "more" between the number and its unit
+    ("turn one more degree", 1.0),
+    ("a dozen cm higher", 12.0),
+    ("turn twentyfive degrees", 25.0),  # run together
+    ("turn forty-ish degrees", 40.0),  # hedged
+    ("turn fortyish degrees", 40.0),
+    ("turn forty odd degrees", 40.0),
+    ("turn XV degrees", 15.0),  # Roman numerals, in capitals, next to a unit
+    ("move ¾ m back", 0.75),  # fraction signs
+    ("move 1½ m back", 1.5),
 ])
 def test_spelled_out_quantities_are_numbers(text: str, expected: float) -> None:
     assert values(text) == [expected]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Turn twenty-five more.", 25.0),
+    ("Turn twenty-five more and hit.", 25.0),
+    ("Turn twentyfive more than now.", 25.0),
+    ("Your hand came twenty further back.", 20.0),
+    ("Aim twelve to the left.", 12.0),
+    ("Lift it by about twenty.", 20.0),
+    ("Turn forty-ish.", 40.0),
+])
+def test_spelled_out_amounts_with_no_unit_are_bare_numbers(text: str, expected: float) -> None:
+    found = numbers_in(text)
+    assert [f.value for f in found] == [expected] and found[0].unit is None and not found[0].count
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("twice as fast", 2.0), ("double your speed", 2.0), ("triple the spin", 3.0), ("half as far", 0.5),
+    ("a third more", 1 / 3), ("one quarter less", 0.25), ("a fifth of the way", 0.2),
+])
+def test_multiples_and_fractions_are_ratios(text: str, expected: float) -> None:
+    found = numbers_in(text)
+    assert [f.value for f in found] == pytest.approx([expected]) and found[0].ratio
+
+
+@pytest.mark.parametrize("text", [
+    "Three of the eight hits drifted across.",  # counts in words: the agent is asked to write them so
+    "Hit two more balls.",
+    "Hit eight more and I will score them.",  # after a verb for hitting, "N more" is a count of balls
+    "Play five more, then we score them.",
+    "Two more things to fix.",
+    "The last two better swings.",
+    "You hit eight clean drives.",
+    "Watch out for a double bounce.",
+    "Double-check your grip.",
+    "Swing twice before the next ball.",
+    "In the first half of the block.",
+    "Your speed was half a step slow.",
+    "in tens and fives",
+    "Phase II of the session.",  # Roman numerals only count next to a unit
+])
+def test_words_that_are_not_amounts_are_left_alone(text: str) -> None:
+    assert numbers_in(text) == []
+
+
+def test_a_ratio_needs_a_ratio_never_a_count_or_a_measurement() -> None:
+    a = allowed({"hits": 2, "speed": qd(2.0, "m/s")})
+    assert a.unsourced("Your speed was twice as fast.") == ["twice"]
+    assert allowed({"ratio": 2.04}).unsourced("Your speed was twice as fast.") == []
 
 
 @pytest.mark.parametrize("text, unit", [
@@ -236,6 +295,18 @@ def test_split_cue_finds_the_cue_line() -> None:
     ("Keep your chest turned towards the side wall right through the whole contact now", "limit is 12"),
     ("Turn 10 degrees more.", "no numbers"),
     ("Turn ten degrees more.", "no numbers"),
+    ("Turn your shoulders twenty-five degrees more.", "no numbers"),  # inside a hyphen
+    ("Turn twentyfive more.", "no numbers"),  # run together
+    ("Turn twenty-one more.", "no numbers"),
+    ("Turn forty-ish.", "no numbers"),
+    ("Turn fortyish.", "no numbers"),
+    ("Swing twice as fast.", "no numbers"),
+    ("Double your follow-through.", "no numbers"),
+    ("Hit a dozen harder.", "no numbers"),
+    ("Turn a third more.", "no numbers"),
+    ("Move ½ a step back.", "no numbers"),
+    ("Turn to IV.", "no numbers"),
+    ("Turn ５ more.", "no numbers"),  # digits of any script
 ])
 def test_cue_problems(cue: str, problem: str) -> None:
     assert any(problem in p for p in cue_problems(cue))
@@ -244,3 +315,5 @@ def test_cue_problems(cue: str, problem: str) -> None:
 def test_a_good_cue_has_no_problems() -> None:
     assert cue_problems("Keep your chest to the side wall through contact.") == []
     assert cue_problems("One smooth turn, then hit.") == []  # "one" is a word here, not a number
+    assert cue_problems("Let the ball drop, then hit through it.") == []
+    assert cue_problems("Often the tension goes; stay loose.") == []  # "ten" inside a word is no number

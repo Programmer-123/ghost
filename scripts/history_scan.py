@@ -34,8 +34,9 @@ The rules:
    (-----BEGIN ... PRIVATE KEY-----), or a generic NAME_KEY, NAME_SECRET, NAME_TOKEN or NAME_PASSWORD given a
    value of 16 or more key-like characters (letters, digits, _ - + / =; at least one letter and one digit; so code
    such as process.env.ANTHROPIC_API_KEY is not one). A match whose value says it is not real (it contains
-   example, placeholder, your, changeme, dummy, fake, test, mock, sample, redacted, xxxx or replace, or uses 4 or
-   fewer different characters) is listed as a placeholder and does not fail. Every other match fails.
+   example, placeholder, your, changeme, dummy, fake, test, mock, sample, redacted, xxxx, replace, planted or
+   not-a-real, or uses 4 or fewer different characters) is listed as a placeholder and does not fail. Every other
+   match fails.
 
 Every secret it prints is masked: its first 4 characters and its length, with the commit and the path and line.
 It never prints a whole secret and never writes one to a file. A private key block shows only its header.
@@ -90,8 +91,10 @@ SECRETS: list[tuple[str, re.Pattern[str]]] = [
     ("long *_KEY value", re.compile(r"\b(?P<name>[A-Z][A-Z0-9_]*(?:_KEY|_SECRET|_TOKEN|_PASSWORD))[\"']?\s*[:=]\s*"
                                     r"[\"']?(?P<v>[A-Za-z0-9_\-+/=]{16,})(?![A-Za-z0-9_\-+/=.(\[])")),
 ]
+# "planted" and "not-a-real" (any separator): a test plants a key-shaped string to prove it never leaks, e.g. the
+# remote route's test (services/pipeline/tests/test_remote_route.py), in the history for good.
 PLACEHOLDER_WORDS = ("example", "placeholder", "your", "changeme", "dummy", "fake", "test", "mock", "sample",
-                     "redacted", "xxxx", "replace")
+                     "redacted", "xxxx", "replace", "planted", "notareal", "notreal")
 
 
 class ScanError(Exception):
@@ -245,7 +248,8 @@ def mask(secret: str) -> str:
 
 def placeholder(value: str) -> bool:
     low = value.lower()
-    return any(w in low for w in PLACEHOLDER_WORDS) or len(set(value)) <= 4
+    squashed = re.sub(r"[^a-z0-9]", "", low)  # not-a-real, not_a_real and NotAReal all read notareal
+    return any(w in low or w in squashed for w in PLACEHOLDER_WORDS) or len(set(value)) <= 4
 
 
 def secrets_in(text: str) -> Iterator[tuple[str, str, int, bool]]:

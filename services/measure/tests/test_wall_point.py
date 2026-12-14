@@ -130,18 +130,22 @@ class Clip:
 def write_clip(path: Path, *, spot=SPOT_A, wall=TARGET, flight_s: float = 0.128, n: int = 72, impact_frame: float = 36.4,
                noise: float = 1.5, flicker: float = 0.0, distractor: bool = False, ball: bool = True,
                exposure: float = 1.0, seed: int = 0, name_as: str | None = None,
-               drives: list[tuple[tuple, float, float]] | None = None) -> Clip:
+               drives: list[tuple[tuple, float, float]] | None = None, fps: float = FPS,
+               player: bool = False) -> Clip:
     """A lossless clip of one drive (or several: drives = [(wall point, flight s, impact frame), ...], each ball
-    seen from 30 frames before its impact to 20 after). impact_frame: when the ball strikes the wall, in frames
-    from the first."""
+    seen from 125 ms (30 frames at 240 fps) before its impact to 83 ms after). impact_frame: when the ball strikes
+    the wall, in frames from the first. fps: the clip's frame rate (a stock phone camera's 60 or 120); the blur is
+    the ball integrated over the exposure (exposure: its share of the frame). player: a player-sized dark body,
+    swaying, a few balls clear of the leftmost impact (the balls fly in from the right)."""
     rng = np.random.default_rng(seed)
     cam = Camera.at(*spot)
     bg = court(cam, rng)
-    t = np.arange(n) / FPS + 0.010  # each frame's time on the audio clock (the video starts 10 ms after the sound)
+    t = np.arange(n) / fps + 0.010  # each frame's time on the audio clock (the video starts 10 ms after the sound)
     drives = drives or [(wall, flight_s, impact_frame)]
-    paths = [(float(t[0] + fi / FPS), flight(CONTACT, w, fs, float(t[0] + fi / FPS))) for w, fs, fi in drives]
+    paths = [(float(t[0] + fi / fps), flight(CONTACT, w, fs, float(t[0] + fi / fps))) for w, fs, fi in drives]
+    n_sub = 8 * max(1, round(FPS / fps))  # moments per exposure: 8 at 240 fps, more for a longer streak
     tmp = path.with_suffix(".avi")
-    out = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"FFV1"), FPS, (W, H), isColor=False)
+    out = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"FFV1"), fps, (W, H), isColor=False)
     if not out.isOpened():
         pytest.skip("this OpenCV can't write FFV1")
     rows = np.arange(H)[:, None]
@@ -149,7 +153,7 @@ def write_clip(path: Path, *, spot=SPOT_A, wall=TARGET, flight_s: float = 0.128,
         img = bg.copy()
         live = [at for t_imp, at in paths if -30 <= (ti - t_imp) * FPS <= 20] if ball else []
         for at in live:
-            sub = ti + (np.arange(8) + 0.5) / 8 * exposure / FPS  # the exposure starts at the frame's time
+            sub = ti + (np.arange(n_sub) + 0.5) / n_sub * exposure / fps  # the exposure starts at the frame's time
             px, z = cam.project(at(sub))
             cov = np.zeros((H, W))
             for (cx, cy), zz in zip(px, z):
@@ -163,8 +167,15 @@ def write_clip(path: Path, *, spot=SPOT_A, wall=TARGET, flight_s: float = 0.128,
                 yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5
                 cov[y0:y1, x0:x1] += np.clip(r + 0.5 - np.hypot(xx - cx, yy - cy), 0.0, 1.0) / len(sub)
             img = img * (1 - cov) + 25.0 * cov
+        if player:  # its right edge 4 balls left of the leftmost impact, 90 px lower, swaying 10 px at 1.5 Hz
+            imp, zs = cam.project([d[0] for d in drives])
+            (ix, iy), z = imp[int(np.argmin(imp[:, 0]))], zs[int(np.argmin(imp[:, 0]))]
+            px_ball = FOCAL * 0.040 / z
+            cx = ix - 4 * px_ball - 40 + 10 * math.sin(2 * math.pi * 1.5 * ti)
+            cv2.ellipse(img, (int(cx), int(iy + 90)), (40, 110), 0, 0, 360, 45.0, -1)
+            cv2.circle(img, (int(cx) + 4, int(iy - 40)), 22, 40.0, -1)
         if distractor:  # a racket head swinging through the top right of the wall, big and dark
-            cx, cy = 860 - 9 * i, 60 + 2 * i
+            cx, cy = 860 - 9 * i * FPS / fps, 60 + 2 * i * FPS / fps
             cv2.ellipse(img, (int(cx), int(cy)), (34, 22), 30, 0, 360, 40.0, -1)
         if flicker:  # mains flicker at 100 Hz plus the rolling shutter's bands
             img = img * (1 + flicker * math.sin(2 * math.pi * 100 * ti)) * (1 + 0.6 * flicker * np.sin(rows / 37.0 + 9 * ti))
@@ -173,7 +184,7 @@ def write_clip(path: Path, *, spot=SPOT_A, wall=TARGET, flight_s: float = 0.128,
     out.release()
     final = path if name_as is None else path.with_name(name_as)
     os.replace(tmp, final)  # an AVI under a .mov name reads the same (the container is found from its content)
-    return Clip(final, FrameClock(t=t, fps=FPS, source="test"), [p[0] for p in paths],
+    return Clip(final, FrameClock(t=t, fps=fps, source="test"), [p[0] for p in paths],
                 [np.asarray(d[0], float) for d in drives], cam)
 
 
