@@ -15,7 +15,9 @@ The bars were written here before the first full run and are never moved to fit 
       error per pixel; the floor sound prior. Added after review: per rate, the fit and time shares alone scored
       with the scene's exact camera as the map (R{fps}e: their coverage at COVER_K, and the median |error| / sd,
       which a calibrated normal puts at 0.67), and how often the frame floor sets the time share and how often the
-      chi^2 profile's band alone would have given 0 (R{fps}f).
+      chi^2 profile's band alone would have given 0 (R{fps}f). Added in the second review round (bounce2): R{fps}e
+      now includes the pixel registration part, R{fps}g scores fit + time alone (the old R{fps}e, same positions),
+      and R{fps}w counts kinks dropped by the wall rule (fit.from_the_wall) and how many were true bounces.
 
 "Clear" is decided from the simulation's truth only (synth.py), never from the finder. Length is along the court
 (z, from the front wall), width across it. Each clip has its own seed: seed x 1000 + fps x 10 + clip number.
@@ -34,7 +36,7 @@ import numpy as np
 
 from bounce import floor as fl
 from bounce import synth
-from bounce.finder import HitIn, measure_clip
+from bounce.finder import Bounce, HitIn, measure_clip
 from bounce.fit import COVER_K
 
 BARS = {
@@ -64,10 +66,18 @@ class Outcome:
     time_basis: str = ""
     band_zero: bool = False  # the profile band's share was 0 on both axes (the time share before the floor)
     truth_err: tuple[float, float] | None = None  # (length, width) error of the refit with the exact camera, m
-    truth_sd: tuple[float, float] | None = None  # its fit + time sd (length, width), m
+    truth_sd: tuple[float, float] | None = None  # its fit + time + registration sd (length, width), m
+    truth_sd_old: tuple[float, float] | None = None  # its fit + time sd alone (the parts before bounce2), m
+    off_wall_n: int = 0  # kinks dropped by fit.from_the_wall in this clip
+    off_wall_true: int = 0  # of them, within 15 cm along and 8 cm across of the true bounce (a true bounce dropped)
 
 
 def run_clip(seed: int, fps: float) -> Outcome:
+    return clip_result(seed, fps)[0]
+
+
+def clip_result(seed: int, fps: float) -> tuple[Outcome, Bounce]:
+    """One synthetic clip's outcome, and the finder's bounce itself (for the tests)."""
     sc = synth.make_scene(seed, fps)
     pts, lines = fl.parse_clicks(sc.clicks)
     fm = fl.solve_clicks(pts, lines, synth.W_PX, synth.H_PX, from_session=False)
@@ -79,14 +89,19 @@ def run_clip(seed: int, fps: float) -> Outcome:
     if b.found and b.court_xz is not None:
         el, ew = b.court_xz[1] - sc.bounce_xz[1], b.court_xz[0] - sc.bounce_xz[0]
     zone = fl.zone_report(fm) if seed % 10 == 0 else {}
-    te = tsd = None
+    te = tsd = tsd_old = None
     tf = b.truth_fit if b.found else None
     if tf is not None:
         te = (tf["court_xz"][1] - sc.bounce_xz[1], tf["court_xz"][0] - sc.bounce_xz[0])
-        tsd = (float(np.hypot(tf["fit_sd"][1], tf["time_sd"][1])), float(np.hypot(tf["fit_sd"][0], tf["time_sd"][0])))
+        tsd_old = (float(np.hypot(tf["fit_sd"][1], tf["time_sd"][1])),
+                   float(np.hypot(tf["fit_sd"][0], tf["time_sd"][0])))
+        tsd = (float(np.hypot(tsd_old[0], tf["reg_sd"][1])), float(np.hypot(tsd_old[1], tf["reg_sd"][0])))
     band = b.parts_cm.get("time_band") if b.found else None
+    near = [k for k in b.off_wall if abs(k["court_xz"][1] - sc.bounce_xz[1]) <= 0.15
+            and abs(k["court_xz"][0] - sc.bounce_xz[0]) <= 0.08]
     return Outcome(fps, seed, sc.clear, sc.why, b.found, b.why, el, ew, b.unc_y_m, b.unc_x_m, b.floor_sound, zone,
-                   b.time_basis, bool(band is not None and max(band) == 0.0), te, tsd)
+                   b.time_basis, bool(band is not None and max(band) == 0.0), te, tsd, tsd_old, len(b.off_wall),
+                   len(near)), b
 
 
 def run_set(fps: int, n: int, seed: int) -> list[Outcome]:
@@ -147,14 +162,12 @@ def rows_for(sets: dict[int, list[Outcome]]) -> list[dict[str, Any]]:
         found = [o for o in outs if o.clear and o.found]
         ex = [o for o in found if o.truth_err is not None and o.truth_sd is not None]
         if ex:
-            k = COVER_K
-            cov = sum(abs(o.truth_err[0]) <= k * o.truth_sd[0] and abs(o.truth_err[1]) <= k * o.truth_sd[1]
-                      for o in ex) / len(ex)  # type: ignore[index]
-            za = np.median([abs(o.truth_err[0]) / max(o.truth_sd[0], 1e-9) for o in ex])  # type: ignore[index]
-            zc = np.median([abs(o.truth_err[1]) / max(o.truth_sd[1], 1e-9) for o in ex])  # type: ignore[index]
-            add(f"R{fps}e", f"{fps} fps, exact camera as the map ({len(ex)} found clear): fit + time coverage at "
-                f"{k} sd; median |error|/sd along, across (calibrated: 0.67)",
-                f"{cov:.3f}; {za:.2f}, {zc:.2f}", "none", "REPORT")
+            for cid, what, attr in ((f"R{fps}e", "fit + time + registration", "truth_sd"),
+                                    (f"R{fps}g", "fit + time alone (the parts before bounce2)", "truth_sd_old")):
+                cov, za, zc = _exact(ex, attr)
+                add(cid, f"{fps} fps, exact camera as the map ({len(ex)} found clear): {what} coverage at "
+                    f"{COVER_K} sd; median |error|/sd along, across (calibrated: 0.67)",
+                    f"{cov:.3f}; {za:.2f}, {zc:.2f}", "none", "REPORT")
         if found:
             add(f"R{fps}f", f"{fps} fps: time share set by the frame floor / profile band alone 0 (of {len(found)} "
                 "found clear)", f"{sum(o.time_basis == 'frame floor' for o in found) / len(found):.2f} / "
@@ -163,6 +176,13 @@ def rows_for(sets: dict[int, list[Outcome]]) -> list[dict[str, Any]]:
     if s120 is not None:
         add("R120d", "120 fps: clear bounces found within 10 cm length and 6 cm width (no bar in the spec)",
             round(s120["found_ok_share"], 3), "none", "REPORT")
+    for fps, outs in sets.items():
+        clear = [o for o in outs if o.clear]
+        outside = [o for o in outs if o.why_not_clear == "bounce outside the frame"]
+        add(f"R{fps}w", f"{fps} fps: kinks dropped as not off the front wall: in clear clips (of them true bounces) "
+            "/ in clips with the bounce outside the frame",
+            f"{sum(o.off_wall_n for o in clear)} ({sum(o.off_wall_true for o in clear)}) / "
+            f"{sum(o.off_wall_n for o in outside)}", "none", "REPORT")
     hidden = [o for s in sets.values() for o in s if o.why_not_clear.startswith("ball hidden")]
     hid_ok = [o for o in hidden if o.found and o.err_len is not None and abs(o.err_len) <= o.unc_len
               and abs(o.err_wid) <= o.unc_wid]  # type: ignore[operator]
@@ -181,6 +201,17 @@ def rows_for(sets: dict[int, list[Outcome]]) -> list[dict[str, Any]]:
     add("R_sound", "floor sound used as a prior / heard but left out (synthetic: 10% of sounds are wrong)",
         f"{len(used)} / {len(left)}", "none", "REPORT")
     return rows
+
+
+def _exact(ex: list[Outcome], attr: str) -> tuple[float, float, float]:
+    """(coverage at COVER_K, median |error|/sd along, across) of the exact-camera refits, with the sd in attr."""
+    k = COVER_K
+    sds = [getattr(o, attr) for o in ex]
+    cov = sum(abs(o.truth_err[0]) <= k * sd[0] and abs(o.truth_err[1]) <= k * sd[1]  # type: ignore[index]
+              for o, sd in zip(ex, sds)) / len(ex)
+    za = float(np.median([abs(o.truth_err[0]) / max(sd[0], 1e-9) for o, sd in zip(ex, sds)]))  # type: ignore[index]
+    zc = float(np.median([abs(o.truth_err[1]) / max(sd[1], 1e-9) for o, sd in zip(ex, sds)]))  # type: ignore[index]
+    return cov, za, zc
 
 
 def print_rows(rows: list[dict[str, Any]]) -> None:
