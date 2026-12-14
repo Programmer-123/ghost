@@ -16,17 +16,17 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from mapclick import io
-from mapclick.session import ClickSession
 
 PORT = 8775
 MAX_BODY = 4096
 
-PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Map clicks</title>
+# The page is built from shared pieces (the style, the frame and loupe viewer, the input wiring) and the map's own
+# pieces, so the bounce-mark page (markpage.py) reuses the same viewer. PAGE itself is unchanged by the split.
+STYLE = r"""
 <style>
 :root{--bg:#121417;--panel:#1c1f24;--line:#2c3138;--text:#e9ecef;--muted:#a3acb6;--orange:#FF8A3D;
 --cyan:#5BE7F0;--bad:#ff8f8f}
@@ -53,7 +53,58 @@ border-radius:6px;padding:3px 6px;width:7em}input[type=range]{flex:1;min-width:1
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);
 padding:3px 4px;text-align:left;vertical-align:top}tr.flag td{color:var(--bad)}
 .list{max-height:360px;overflow:auto}#check p{margin:4px 0}
-</style></head><body>
+</style>"""[1:]
+JS_STATE = r"""
+const V=document.getElementById('view'),vx=V.getContext('2d');
+const L=document.getElementById('loupe'),lx=L.getContext('2d'),LS=320;
+let st=null,fi=0,want=0,img=null,zc=null,zf=6,cur=null,showMap=true;const cache=new Map();
+function $(id){return document.getElementById(id)}
+function say(t,bad){const m=$('msg');m.textContent=t;m.className=bad?'err':'muted'}
+async function api(path,body){const opt=body===undefined?{}:{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(path,opt);const t=await r.text();if(!r.ok)throw new Error(t||r.statusText);
+ return t?JSON.parse(t):{}}
+async function post(path,body){try{const r=await api(path,body);if(r.state)st=r.state;
+ if(r.message)say(r.message);render();return r}catch(e){say(e.message,true);return null}}
+"""[1:]
+JS_FRAMES = r"""
+function getImg(i){if(cache.has(i))return cache.get(i);const im=new Image();im.src='/frame?i='+i;
+ cache.set(i,im);if(cache.size>24)cache.delete(cache.keys().next().value);return im}
+function setFrame(i){const n=st.meta.n_frames;want=Math.max(0,Math.min(n-1,i|0));const k=want,im=getImg(k);
+ const show=()=>{if(k!==want)return;fi=k;img=im;$('scrub').value=fi;$('fnum').value=fi;
+  $('finfo').textContent='frame '+fi+' of '+(n-1)+' ('+(fi/st.meta.fps).toFixed(3)+' s)';draw()};
+ const bad=()=>say('frame '+k+' could not be read',true);
+ if(im.complete){if(im.naturalWidth)show();else bad()}else{im.onload=show;im.onerror=bad}}
+function sz(){return st.meta.size}
+function cv(u,s,o){return (u+0.5-o)*s}
+function cross(c,x,y,col,r){c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r,y);
+ c.moveTo(x,y-r);c.lineTo(x,y+r);c.stroke()}
+function ring(c,x,y,col,r){c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.arc(x,y,r,0,7);c.stroke()}
+function poly(c,p,s,ox,oy){c.beginPath();p.forEach((q,k)=>{const x=cv(q[0],s,ox),y=cv(q[1],s,oy);
+ if(k)c.lineTo(x,y);else c.moveTo(x,y)});c.stroke()}
+"""[1:]
+JS_VIEW = r"""
+function draw(){if(!st||!img)return;const [w,h]=sz();V.width=Math.min(1280,w);V.height=Math.round(V.width*h/w);
+ const s=V.width/w;vx.drawImage(img,0,0,V.width,V.height);if(!zc)zc=[w/2,h/2];overlay(vx,s,0,0,false);
+ const half=LS/(2*zf);vx.strokeStyle='#5BE7F0';vx.lineWidth=1;
+ vx.strokeRect((zc[0]+0.5-half)*s,(zc[1]+0.5-half)*s,2*half*s,2*half*s);loupe()}
+function loupe(){const half=LS/(2*zf),ox=zc[0]+0.5-half,oy=zc[1]+0.5-half;lx.imageSmoothingEnabled=false;
+ lx.fillStyle='#000';lx.fillRect(0,0,LS,LS);lx.drawImage(img,ox,oy,2*half,2*half,0,0,LS,LS);
+ overlay(lx,zf,ox,oy,true);lx.strokeStyle='#5BE7F0';lx.lineWidth=1;const m=LS/2;lx.beginPath();
+ lx.moveTo(m-30,m);lx.lineTo(m-6,m);lx.moveTo(m+6,m);lx.lineTo(m+30,m);lx.moveTo(m,m-30);lx.lineTo(m,m-6);
+ lx.moveTo(m,m+6);lx.lineTo(m,m+30);lx.stroke();
+ $('lpos').textContent='loupe centre ['+zc[0].toFixed(1)+', '+zc[1].toFixed(1)+'] x'+zf}
+function fmt(v){return v===null||v===undefined?'':(+v).toFixed(1)}
+"""[1:]
+JS_INPUT = r"""
+function zoom(k){zf=Math.max(2,Math.min(24,zf*k));draw()}
+function canvasXY(e,el){const b=el.getBoundingClientRect();return [(e.clientX-b.left)*el.width/b.width,
+ (e.clientY-b.top)*el.height/b.height]}
+V.addEventListener('click',e=>{const [x,y]=canvasXY(e,V),s=V.width/sz()[0];zc=[x/s-0.5,y/s-0.5];draw()});
+L.addEventListener('click',e=>{const [a,b]=canvasXY(e,L),half=LS/(2*zf);
+ place(zc[0]+0.5-half+a/zf-0.5,zc[1]+0.5-half+b/zf-0.5)});
+"""[1:]
+_MAP_BODY = r"""
 <header><h1>Map clicks <span id="mock" class="badge" hidden>MOCK session</span></h1>
 <div id="where" class="muted"></div>
 <p class="note" role="note"><b>These maps are a person's clicks.</b> <span id="who"></span> mapclick cannot
@@ -88,36 +139,14 @@ aria-label="loupe: click the mark here to place it precisely"></canvas>
 <p id="msg" class="muted" role="status" aria-live="polite"></p>
 <h2>Marks</h2><div class="list"><table><thead><tr><th>mark</th><th>click</th><th>error px</th></tr></thead>
 <tbody id="list"></tbody></table></div></section></main>
-<script>
-const V=document.getElementById('view'),vx=V.getContext('2d');
-const L=document.getElementById('loupe'),lx=L.getContext('2d'),LS=320;
-let st=null,fi=0,want=0,img=null,zc=null,zf=6,cur=null,showMap=true;const cache=new Map();
-function $(id){return document.getElementById(id)}
-function say(t,bad){const m=$('msg');m.textContent=t;m.className=bad?'err':'muted'}
-async function api(path,body){const opt=body===undefined?{}:{method:'POST',
- headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
- const r=await fetch(path,opt);const t=await r.text();if(!r.ok)throw new Error(t||r.statusText);
- return t?JSON.parse(t):{}}
-async function post(path,body){try{const r=await api(path,body);if(r.state)st=r.state;
- if(r.message)say(r.message);render();return r}catch(e){say(e.message,true);return null}}
+"""[1:]
+_MAP_ITEMS = r"""
 function item(id){return st.items.find(i=>i.id===id)}
 function done(i){return i.kind==='point'&&(st.points[i.id]||st.skipped.includes(i.id))}
 function nextTodo(){const pts=st.items.filter(i=>i.kind==='point');
  return (pts.find(i=>!i.optional&&!done(i))||pts.find(i=>!done(i))||st.items.find(i=>i.kind==='line')).id}
-function getImg(i){if(cache.has(i))return cache.get(i);const im=new Image();im.src='/frame?i='+i;
- cache.set(i,im);if(cache.size>24)cache.delete(cache.keys().next().value);return im}
-function setFrame(i){const n=st.meta.n_frames;want=Math.max(0,Math.min(n-1,i|0));const k=want,im=getImg(k);
- const show=()=>{if(k!==want)return;fi=k;img=im;$('scrub').value=fi;$('fnum').value=fi;
-  $('finfo').textContent='frame '+fi+' of '+(n-1)+' ('+(fi/st.meta.fps).toFixed(3)+' s)';draw()};
- const bad=()=>say('frame '+k+' could not be read',true);
- if(im.complete){if(im.naturalWidth)show();else bad()}else{im.onload=show;im.onerror=bad}}
-function sz(){return st.meta.size}
-function cv(u,s,o){return (u+0.5-o)*s}
-function cross(c,x,y,col,r){c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r,y);
- c.moveTo(x,y-r);c.lineTo(x,y+r);c.stroke()}
-function ring(c,x,y,col,r){c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.arc(x,y,r,0,7);c.stroke()}
-function poly(c,p,s,ox,oy){c.beginPath();p.forEach((q,k)=>{const x=cv(q[0],s,ox),y=cv(q[1],s,oy);
- if(k)c.lineTo(x,y);else c.moveTo(x,y)});c.stroke()}
+"""[1:]
+_MAP_OVERLAY = r"""
 function overlay(c,s,ox,oy,big){const ck=st.check,fl=new Set(ck.flagged);
  if(showMap){c.save();c.strokeStyle='#5BE7F0';c.globalAlpha=.75;c.lineWidth=1.5;
   for(const p of ck.floor.lines||[])poly(c,p,s,ox,oy);c.setLineDash([6,4]);
@@ -132,17 +161,8 @@ function overlay(c,s,ox,oy,big){const ck=st.check,fl=new Set(ck.flagged);
   c.fillStyle=fl.has(k)?'#ff8f8f':'#FF8A3D';c.fillText(k,x+8,y-8)}
  for(const [ln,qs] of Object.entries(st.lines))qs.forEach((p,j)=>{const x=cv(p.xy[0],s,ox),y=cv(p.xy[1],s,oy);
   cross(c,x,y,'#FF8A3D',big?7:4);if(fl.has('line:'+ln+':'+j))ring(c,x,y,'#ff5050',big?12:8)})}
-function draw(){if(!st||!img)return;const [w,h]=sz();V.width=Math.min(1280,w);V.height=Math.round(V.width*h/w);
- const s=V.width/w;vx.drawImage(img,0,0,V.width,V.height);if(!zc)zc=[w/2,h/2];overlay(vx,s,0,0,false);
- const half=LS/(2*zf);vx.strokeStyle='#5BE7F0';vx.lineWidth=1;
- vx.strokeRect((zc[0]+0.5-half)*s,(zc[1]+0.5-half)*s,2*half*s,2*half*s);loupe()}
-function loupe(){const half=LS/(2*zf),ox=zc[0]+0.5-half,oy=zc[1]+0.5-half;lx.imageSmoothingEnabled=false;
- lx.fillStyle='#000';lx.fillRect(0,0,LS,LS);lx.drawImage(img,ox,oy,2*half,2*half,0,0,LS,LS);
- overlay(lx,zf,ox,oy,true);lx.strokeStyle='#5BE7F0';lx.lineWidth=1;const m=LS/2;lx.beginPath();
- lx.moveTo(m-30,m);lx.lineTo(m-6,m);lx.moveTo(m+6,m);lx.lineTo(m+30,m);lx.moveTo(m,m-30);lx.lineTo(m,m-6);
- lx.moveTo(m,m+6);lx.lineTo(m,m+30);lx.stroke();
- $('lpos').textContent='loupe centre ['+zc[0].toFixed(1)+', '+zc[1].toFixed(1)+'] x'+zf}
-function fmt(v){return v===null||v===undefined?'':(+v).toFixed(1)}
+"""[1:]
+_MAP_LIST = r"""
 function errText(i){const ck=st.check;if(i.kind==='line'){const e=Object.entries(ck.floor.errors||{})
   .filter(([k])=>k.startsWith('line:'+i.name+':')).map(([,v])=>v);return e.length?'cam '+fmt(Math.max(...e)):''}
  const a=(ck.floor.errors||{})[i.id],b=(ck.wall.errors||{})[i.id];
@@ -187,12 +207,8 @@ async function skip(){const i=item(cur);if(i.kind!=='point')return;const r=await
 async function save(any){$('saveAnyway').hidden=true;say('saving...');
  const r=await post('/api/save',{allow_flagged:!!any});
  if(!r){if(/flagged|far from/.test($('msg').textContent))$('saveAnyway').hidden=false}}
-function zoom(k){zf=Math.max(2,Math.min(24,zf*k));draw()}
-function canvasXY(e,el){const b=el.getBoundingClientRect();return [(e.clientX-b.left)*el.width/b.width,
- (e.clientY-b.top)*el.height/b.height]}
-V.addEventListener('click',e=>{const [x,y]=canvasXY(e,V),s=V.width/sz()[0];zc=[x/s-0.5,y/s-0.5];draw()});
-L.addEventListener('click',e=>{const [a,b]=canvasXY(e,L),half=LS/(2*zf);
- place(zc[0]+0.5-half+a/zf-0.5,zc[1]+0.5-half+b/zf-0.5)});
+"""[1:]
+_MAP_REST = r"""
 $('prev').onclick=()=>setFrame(want-1);$('next').onclick=()=>setFrame(want+1);
 $('scrub').addEventListener('input',e=>setFrame(+e.target.value));
 $('fnum').addEventListener('change',e=>setFrame(+e.target.value));
@@ -216,11 +232,27 @@ document.addEventListener('keydown',e=>{if(!st)return;const t=e.target,tag=t.tag
  $('where').textContent='session '+m.session+', phone spot '+m.spot+', clip '+m.clip+' ('+m.size[0]+' x '
   +m.size[1]+'). Save writes '+m.writes.join(' and ')+'.';
  $('scrub').max=m.n_frames-1;$('fnum').max=m.n_frames-1;render();setFrame(m.start_frame)})();
-</script></body></html>
-"""
+"""[1:]
 
 
-def make_handler(cs: ClickSession) -> type[BaseHTTPRequestHandler]:
+def html(title: str, body: str, *scripts: str) -> str:
+    """A page in the shared frame: the head with its title, the shared style, the body and the scripts."""
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" "
+            f"content=\"width=device-width,initial-scale=1\"><title>{title}</title>\n{STYLE}</head><body>\n{body}"
+            "<script>\n" + "".join(scripts) + "</script></body></html>\n")
+
+
+PAGE = html("Map clicks", _MAP_BODY, JS_STATE, _MAP_ITEMS, JS_FRAMES, _MAP_OVERLAY, JS_VIEW, _MAP_LIST, JS_INPUT,
+            _MAP_REST)
+
+
+# A page's own POST routes: (session, path, JSON body) -> (message, extra fields), or None for an unknown path.
+PostRoutes = Callable[[Any, str, dict[str, Any]], "tuple[str, dict[str, Any]] | None"]
+
+
+def make_handler(cs: Any, page: str = PAGE, post: PostRoutes | None = None) -> type[BaseHTTPRequestHandler]:
+    """The local server's handler: GET the page, /api/state and /frame?i=N; POST the page's routes (the map's own
+    when post is None). The guards (_refused) are the same for every page."""
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a: Any) -> None:  # quiet
             pass
@@ -262,7 +294,7 @@ def make_handler(cs: ClickSession) -> type[BaseHTTPRequestHandler]:
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
                 if u.path == "/":
-                    return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+                    return self._send(200, page.encode(), "text/html; charset=utf-8")
                 if u.path == "/api/state":
                     return self._json(cs.state())
                 if u.path == "/frame":
@@ -287,7 +319,12 @@ def make_handler(cs: ClickSession) -> type[BaseHTTPRequestHandler]:
                     raise io.MapClickError("the request body must be a JSON object")
                 msg = ""
                 extra: dict[str, Any] = {}
-                if self.path == "/api/click":
+                if post is not None:
+                    got = post(cs, self.path, body)
+                    if got is None:
+                        return self._send(404, b"not found", "text/plain")
+                    msg, extra = got
+                elif self.path == "/api/click":
                     cs.click(body.get("name"), body.get("xy"), body.get("frame"))
                 elif self.path == "/api/line":
                     cs.line(body.get("name"), body.get("xy"), body.get("frame"))
@@ -330,13 +367,14 @@ def save_message(res: dict[str, Any]) -> str:
     return ". ".join(parts) + "."
 
 
-def serve_page(cs: ClickSession, port: int = PORT) -> ThreadingHTTPServer:
+def serve_page(cs: Any, port: int = PORT, page: str = PAGE, post: PostRoutes | None = None) -> ThreadingHTTPServer:
     """The page's server, on this computer only (127.0.0.1). Port 0 picks a free port."""
-    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(cs))
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(cs, page, post))
 
 
-def start_in_thread(cs: ClickSession, port: int = 0) -> tuple[ThreadingHTTPServer, threading.Thread]:
-    server = serve_page(cs, port)
+def start_in_thread(cs: Any, port: int = 0, page: str = PAGE,
+                    post: PostRoutes | None = None) -> tuple[ThreadingHTTPServer, threading.Thread]:
+    server = serve_page(cs, port, page, post)
     th = threading.Thread(target=server.serve_forever, daemon=True)
     th.start()
     return server, th

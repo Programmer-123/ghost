@@ -341,12 +341,47 @@ could hardly fail along the court. The two halves are now tested apart:
   ones; B coverage >= 0.90 over the held-out points of all sessions tried.
 - Falsified by: A coverage below 0.90 (fit and time are overconfident on real footage), found below 0.70, or B
   below 0.90 (the map's error is understated).
-- Command, once the session has `floor_px` in its pilot_eye.yaml:
+- Commands (from `services/`, added 14 Dec 2026 on feat/bounce-courttest; no court session has been scored yet):
 
-      python -m bounce --session ../data/raw/sessions/<session> --sheet \
-          --out ../data/processed/frontier/bounce/<session>
+  1. A person clicks the floor map, if the session has none (mapclick, MAPCLICK.md sections 2 and 3):
 
-  This is report only. Nothing it writes feeds results.json, the coach or the trials.
+         python -m mapclick <session> --spot A --video <clip> --by <name> --apply
+
+  2. bounce finds the bounces:
+
+         python -m bounce --session ../data/raw/sessions/<session> --sheet \
+             --out ../data/processed/frontier/bounce/<session>
+
+  3. A person marks each hit's first floor contact, and clicks one or more painted floor points to hold out for
+     Metric B (mapclick's bounce marks, MAPCLICK.md section 9). The page opens on the frames after the wall time;
+     it shows bounce's found frame only as a window of 7 frames, never bounce's pixel or floor point:
+
+         python -m mapclick <session> --spot A --video <clip> --by <name> --marks bounce \
+             --bounces ../data/processed/frontier/bounce/<session>/bounces.json
+
+     It saves `data/processed/mapclick/<session>/bounce_marks.yaml` (`source: hand-clicked`, `clicked_by`, the
+     date, the clip, and per hit its frame, u, v and status: visible, not_visible, gathered_on_racket or unclear).
+
+  4. The court test scores Metric A and B against the bars above:
+
+         python -m bounce.courttest --session ../data/raw/sessions/<session> \
+             --bounces ../data/processed/frontier/bounce/<session>/bounces.json \
+             --out ../data/processed/frontier/bounce/courttest-<session>
+
+     `--marks` defaults to the file step 3 saves. It rebuilds the floor map with bounce's own code and refuses
+     unless it is the map bounces.json was made with (pass the same `--spot`, `--floor-file`, `--autocal` and
+     `--fov`). A hand click is mapped through that map onto the plane one ball radius up, as bounce maps its own
+     fit. Metric B refits the map without the held-out points (a point also in `floor_px` is left out of the fit).
+     It writes `courttest.md`, `courttest.json` and, when at least one hit was scored, `calibration.json` in the
+     bounce-calibration-v1 format that shotq reads: per axis, scale = max(1.0, median(|err| / sd) / 0.6745), so
+     calibration only widens bounce's uncertainty (image_scale from A, map_scale from B, null without held-out
+     points). A verdict is NOT RUN when nothing was marked visible or no floor point was held out. Labels: MOCK
+     for a mock session; MEASURED only when the marks are a person's (`source: hand-clicked`, no machine word in
+     `source` or `clicked_by`) and bounces.json's floor map is a person's clicked map from the session; otherwise
+     PREDICTED. It never writes over an existing file, inside the session folder or under a raw or trials folder.
+
+  This is report only. Nothing it writes feeds results.json, the coach or the trials. One session gives few hits:
+  its scales are a first look, and B's bar is over the held-out points of all sessions tried.
 
 ### First look: aryan's 11 Dec clip (PREDICTED, report only, not the test above)
 
@@ -494,6 +529,9 @@ middles; the short line's front edge is 5.44 m from the front wall (autocal's co
     python -m bounce --session <folder> --hits <hits.parquet> --autocal <suggested.json> --out <dir>   # PREDICTED
     python -m bounce.validate --synthetic [--seed 1] [--json <new file>]
     python -m bounce.validate --real <folder> --hits <hits.parquet> --out <dir> [--floor-file F | --autocal A]
+    python -m bounce.courttest --session <folder> --bounces <bounces.json> [--marks <bounce_marks.yaml>]
+        --out <new dir> [--spot A] [--floor-file F | --autocal A] [--fov <deg>] [--mock]   # section 4
     python -m pytest -q bounce/tests
 
-Outputs (only in --out, never over an existing file): bounces.json, report.txt, bounce-sheet-NN.jpg.
+Outputs (only in --out, never over an existing file): bounces.json, report.txt, bounce-sheet-NN.jpg; the court
+test's courttest.md, courttest.json and calibration.json.
