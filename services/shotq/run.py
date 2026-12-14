@@ -176,7 +176,7 @@ def calibration_line(cal: dict[str, Any] | None, rule: str) -> str:
             f"scored hits): image_scale across x{sc['across']:.3g}, along x{sc['along']:.3g}; map_scale "
             + (f"across x{mp['across']:.3g}, along x{mp['along']:.3g}" if mp else "null (map part as stated)")
             + f". Bounces widened from parts_cm {n['from_parts_cm']}, by the largest scale {n['by_largest_scale']}"
-            f" (parts_cm missing), not applied {n['not_applied']}.")
+            f" (parts_cm missing or not adding up), not applied {n['not_applied']}.")
     if rule != "full":
         line += " The wall rule scores no bounce, so no label uses it."
     return line

@@ -196,6 +196,7 @@ def check_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
         return w / max(c, 1)
 
     ref, before, after = wrong(1.0, False), wrong(CAL_NOISE, False), wrong(CAL_NOISE, True)
+    counts = ", ".join(f"{tally[k][2]} / {tally[k][1]}" for k in ((1.0, False), (CAL_NOISE, False), (CAL_NOISE, True)))
     recovered = (before - after) / (before - ref) if before > ref else float("nan")
     ok_a = math.isfinite(recovered) and recovered >= BAR_L6A_RECOVERED
     rise = [unsure(lv, True) for lv in CAL_RISING]
@@ -207,7 +208,7 @@ def check_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
         _row("L6a", f"real bounce noise x{CAL_NOISE:g} the stated, calibrated from a held-out simulated court test "
              f"({CAL_MARKS} marked bounces, {CAL_FLOOR_POINTS} floor points): wrong good/bad share at x1 uncalibrated "
              f"(L1's level), x{CAL_NOISE:g} uncalibrated, x{CAL_NOISE:g} calibrated, and the share of the excess "
-             f"removed ({n_seeds} seeds; {tag})",
+             f"removed ({n_seeds} seeds; wrong / called: {counts}; {tag})",
              [round(ref, 5), round(before, 5), round(after, 5), round(recovered, 3)],
              f"excess removed >= {BAR_L6A_RECOVERED}", "PASS" if ok_a else "FAIL"),
         _row("L6b", "share called uncertain, calibrated, rises with the real bounce noise ("
