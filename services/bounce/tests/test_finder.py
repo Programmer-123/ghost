@@ -8,6 +8,7 @@ import numpy as np
 from bounce import floor as fl
 from bounce import synth, validate
 from bounce.finder import HitIn, measure_clip
+from bounce.tests.test_registration_and_wall import assert_unchanged
 
 
 def _find(sc, t_wall=None):
@@ -44,12 +45,15 @@ def test_no_ball_no_bounce_and_a_wall_time_outside_the_video():
 def test_smoke_on_chosen_clear_seeds_at_075_not_the_bars():
     """A smoke test on seeds chosen because they are clear and were found (threshold 0.75): it shows the pipeline
     runs end to end, not the found rate. The bars are python -m bounce.validate --synthetic."""
-    sets = {60: [validate.run_clip(s, 60.0) for s in (2, 3, 4, 5)],
-            240: [validate.run_clip(s, 240.0) for s in (100,)]}
-    s60 = validate.stats(sets[60], 0.15, 0.08)
+    res = {(s, fps): validate.clip_result(s, fps) for s, fps in ((2, 60.0), (3, 60.0), (4, 60.0), (5, 60.0),
+                                                                  (100, 240.0))}
+    sets = {fps: [o for (_, f), (o, _) in res.items() if f == fps] for fps in (60.0, 240.0)}
+    s60 = validate.stats(sets[60.0], 0.15, 0.08)
     assert s60["clear"] >= 3 and s60["found_ok"] / s60["clear"] >= 0.75
-    s240 = validate.stats(sets[240], 0.05, 0.05)
+    s240 = validate.stats(sets[240.0], 0.05, 0.05)
     assert s240["clear"] == 1 and s240["found_ok"] == 1 and s240["coverage_share"] == 1.0
+    for key in ((2, 60.0), (100, 240.0)):  # bounce2: the positions are those before it (test_registration_and_wall)
+        assert_unchanged(key, res[key][1])
 
 
 def test_the_failure_why_reads_the_ball_track_not_any_longest_track():

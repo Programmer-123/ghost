@@ -24,8 +24,23 @@ multiplied by COVER_K. The time share is the larger of how far B moves over the 
 (chi^2 within 1 of the best) and a frame-interval floor: the bounce falls somewhere between two frames, so t0 is
 not known better than dt / sqrt(12) (a uniform spread over one frame), times how fast B moves with t0 (dB/dt0 from
 the profile's neighbours). The floor was added after review (post hoc): the profile's sigma^2 sits on the PX_FLOOR
-floor while the misfit is systematic (no drag, blur centroids), so its chi^2 <= 1 band was narrower than the
-0.1-frame grid and the time share came out 0 on most bounces.
+floor while the misfit is systematic, so its chi^2 <= 1 band was narrower than the 0.1-frame grid and the time
+share came out 0 on most bounces.
+
+A fourth part, the pixel registration (added in the second review round, post hoc): the ball's centroid and the
+floor map's pixels agree only to the pixel grid's convention (a pixel's centre at j or at j + 1/2, which the click
+tool and the detector need not share) and a thresholded blob's sub-pixel bias. Both move the whole track at once, so
+they do not average away over its points and the residuals cannot show them (the fit absorbs a common shift). The
+whole track is taken as known to one pixel, uniformly: REG_PX = 1 / sqrt(12) px per image axis (ASSUMED), carried to
+the floor point by the fit itself (refits with the track moved half a pixel either way). It never moves the bounce.
+
+The incoming arc must come off the front wall (`from_the_wall`, also post hoc): it must move away from the front
+wall; traced back with its velocity at the bounce, the ball's centre must not reach the front wall plane after the
+wall moment (drag and a side wall only slow the ball along the court, so the true ball reached the wall plane
+earlier, never later); and it must be above the floor at the wall moment (between the wall and its first bounce the
+ball is in the air). Slack: COVER_K sds of the fit, plus the wall moment's own error (the sound's travel from
+anywhere on the front wall, WALL_TIME_SLACK_S). A ball that strikes the back wall on the full before the floor fails
+the first test: such a bounce is not measured (BOUNCE.md, limits).
 """
 
 from __future__ import annotations
@@ -36,6 +51,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from bounce.camera import Camera
+from bounce.floor import metres_per_px
 from physics.ball import COURT_LENGTH_M, COURT_WIDTH_M, FLOOR_COR, GRAVITY, TANGENT_KEEP
 
 G = np.array([0.0, -GRAVITY, 0.0])
@@ -60,6 +76,14 @@ BOUNCE_PRIOR = True
 PRIOR_V_SD = 3.0  # m/s per component: wide enough for e 0.2 to 0.6 and keep 0.5 to 1.0 at drive speeds. ASSUMED
 PHYS_K = 0.0  # sds of slack in the physics tests. 3.0 was tried after seed 0 and let false kinks through: see the doc
 TIME_FLOOR = True  # the frame-interval floor on the time share (module doc). Added after review (post hoc)
+REGISTRATION = True  # the pixel registration part (module doc). Added in the second review round (post hoc)
+REG_PX = 1.0 / math.sqrt(12.0)  # the track's common pixel shift: uniform over one pixel, per image axis. ASSUMED
+REG_STEP_PX = 0.5  # the refits move the whole track this far either way (the fit is linear in it to well under 1%)
+WALL_RULE = True  # the incoming arc must come off the front wall (module doc, from_the_wall). Post hoc
+# The wall moment is the wall sound's arrival less its travel from the session's target, but the ball may strike
+# anywhere on the front wall below the out line: by the triangle inequality the travel is then off by at most the
+# wall's diagonal (6.4 m by 4.57 m) over the speed of sound.
+WALL_TIME_SLACK_S = math.hypot(COURT_WIDTH_M, 4.57) / 343.0
 
 
 @dataclass
@@ -268,6 +292,7 @@ class Fine:
     band_spread: np.ndarray = field(default_factory=lambda: np.zeros(2))  # half-range over the chi^2 <= 1 band, m
     frame_floor: np.ndarray = field(default_factory=lambda: np.zeros(2))  # |dB/dt0| dt / sqrt(12), m
     band_points: int = 0  # grid points inside the band (fewer than 3: unresolved, the floor carries the time share)
+    reg_sd: np.ndarray = field(default_factory=lambda: np.zeros(2))  # the pixel registration part of (bx, bz), m
 
 
 def fine_fit(cam: Camera, k: Kink, dt: float, prior: tuple[float, float] | None = None) -> Fine | None:
@@ -310,8 +335,51 @@ def fine_fit(cam: Camera, k: Kink, dt: float, prior: tuple[float, float] | None 
     floor = _b_rate(fits, grid, i_use, a) * dt / math.sqrt(12.0) if TIME_FLOOR else np.zeros(2)
     spread = np.maximum(band, floor)
     sd = np.sqrt(np.maximum(np.diag(a.cov_unit)[:2] * s2, 0.0))
+    reg = registration_sd(cam, t, uv, a) if REGISTRATION else np.zeros(2)
     return Fine(a, float(grid[i_free]), half, spread, s2, sd, prior is not None, dropped,
-                [(float(g), float(c)) for g, c in zip(grid, chi) if np.isfinite(c)], band, floor, len(inside))
+                [(float(g), float(c)) for g, c in zip(grid, chi) if np.isfinite(c)], band, floor, len(inside), reg)
+
+
+def registration_sd(cam: Camera, t: np.ndarray, uv: np.ndarray, a: Arcs) -> np.ndarray:
+    """The pixel registration part of (bx, bz)'s sd, m (module doc): the floor point's shift per pixel of common
+    shift of the whole track (central differences of refits at the same t0, REG_STEP_PX either way in u, then in
+    v), times REG_PX, the two image axes in quadrature. A refit that fails gives the ball's floor scale instead."""
+    cols = []
+    for d in (np.array([1.0, 0.0]), np.array([0.0, 1.0])):
+        hi = fit_bounce(cam, t, uv + REG_STEP_PX * d, a.t0)
+        lo = fit_bounce(cam, t, uv - REG_STEP_PX * d, a.t0)
+        if hi is None or lo is None:
+            return REG_PX * np.sqrt((metres_per_px(cam, cam.project(a.B))[0] ** 2).sum(axis=1))
+        cols.append((hi.theta[:2] - lo.theta[:2]) / (2.0 * REG_STEP_PX))
+    J = np.stack(cols, axis=1)  # rows bx, bz; columns u, v: metres per pixel of common shift
+    return REG_PX * np.sqrt((J ** 2).sum(axis=1))
+
+
+def from_the_wall(a: Arcs, t_wall: float, sigma2: float) -> str:
+    """'' when the incoming arc can have come off the front wall at the wall moment t_wall (module doc), else why
+    not. z is from the front wall, so the ball's centre there is at z = BALL_R_M; tau = t_wall - t0 < 0."""
+    tau = float(t_wall) - a.t0
+    if tau >= 0:
+        return ""
+    cov = a.cov_unit * sigma2
+    v1 = a.v1
+    if float(v1[2]) < -COVER_K * math.sqrt(max(float(cov[4, 4]), 0.0)):
+        return "the incoming arc moves towards the front wall (it did not come off it)"
+    z_w = float(a.theta[1]) + float(v1[2]) * tau
+    gz = np.zeros(8)
+    gz[1], gz[4] = 1.0, tau
+    sd_z = math.sqrt(max(float(gz @ cov @ gz), 0.0))
+    if z_w < BALL_R_M - abs(float(v1[2])) * WALL_TIME_SLACK_S - COVER_K * sd_z:
+        return (f"the incoming arc is still {BALL_R_M - z_w:.1f} m beyond the front wall at the wall moment "
+                "(a ball off the wall cannot be that fast)")
+    y_w = BALL_R_M + float(v1[1]) * tau + 0.5 * float(G[1]) * tau ** 2
+    vy_w = float(v1[1]) + float(G[1]) * tau
+    gy = np.zeros(8)
+    gy[3] = tau
+    sd_y = math.sqrt(max(float(gy @ cov @ gy), 0.0))
+    if y_w < BALL_R_M - abs(vy_w) * WALL_TIME_SLACK_S - COVER_K * sd_y:
+        return f"the incoming arc is {BALL_R_M - y_w:.1f} m below the floor at the wall moment (not the first bounce)"
+    return ""
 
 
 def _b_rate(fits: list[Arcs | None], grid: np.ndarray, i: int, a: Arcs) -> np.ndarray:

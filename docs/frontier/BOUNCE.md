@@ -56,7 +56,8 @@ depth turn the rows into pixel residuals). Gravity fixes the arcs' scale in metr
 so the weak axis along the court is pinned twice. t0 is tried every half frame; a kink must be physical (falling
 at 2.5 m/s or more before, rising after, not faster along the floor after, not losing more than 60% of that speed,
 the floor point inside the court) and fit better than one arc by F = (SSR_one - SSR_two) / 3 / sigma^2 >= 20.
-The earliest kink is the first bounce. Then t0 is searched every tenth of a frame on that kink's points.
+The earliest kink is the first bounce (since the second round: the earliest that passes the wall rule below).
+Then t0 is searched every tenth of a frame on that kink's points.
 
 A ball coming towards the lens has a speed along the line of sight that a few frames barely fix, so the
 after-bounce velocity alone can look unphysical. The fit therefore carries a soft bounce law as three extra rows:
@@ -64,25 +65,52 @@ V2 is near (k V1x, -e V1y, k V1z) with `physics/ball.py`'s TANGENT_KEEP (k, 0.75
 of misfit per 3 m/s off (`PRIOR_V_SD`). It is soft: a real bounce that keeps more or less speed still fits. It was
 added after the first synthetic run failed V1 (see section 3).
 
+**The incoming arc must come off the front wall** (added in the second review round, post hoc, after V5's seed-8
+false claim; `fit.from_the_wall`). The first bounce after the front wall ends a free flight that began at the front
+wall at the wall moment. So the bounce's incoming arc, traced back with its velocity at the bounce: (1) must move
+away from the front wall; (2) must not still be beyond the front wall plane at the wall moment (drag and a side wall
+only slow the ball along the court, so the real ball reached the wall plane earlier than the traced arc, never
+later); (3) must be above the floor at the wall moment (the ball is in the air between the wall and its first
+bounce). Each test allows 2.5 sds of the fit's own uncertainty (COVER_K, the stated coverage level), plus the wall
+moment's own error: its sound travel is taken from the session's target, but the ball can strike anywhere on the
+front wall, so by the triangle inequality the moment is off by at most the wall's diagonal (6.4 m by 4.57 m) over
+the speed of sound, 23 ms. Every kink, earliest first, goes through the fine fit and this rule, and the first that
+passes is the bounce; when the earliest passes, the code is exactly the code before. A ball that strikes the back
+wall on the full before the floor fails test 1 and is not measured.
+
 **The floor sound** is a soft prior on t0 (sd one frame, at least 4 ms) once its travel from the found point to
 the lens is taken off, used only when acoustic heard it 0.1 to 1.0 s after the wall and within 3 frames of the
 video's kink. It never makes a bounce the video does not show.
 
-**Uncertainty**, per axis: the fit's covariance, plus the bounce time's share, plus the floor map's error at that
-pixel, in quadrature, times 2.5 (pre-registered, unchanged). The time share is the larger of how far B moves over
-the t0 values the chi^2 profile allows (within 1 of the best) and a frame-interval floor, |dB/dt0| x dt / sqrt(12):
-the bounce falls somewhere between two frames, uniformly as far as one frame can tell. The floor is post hoc,
-added after review. Without it the time share was 0 on most bounces (91% of found 60 fps bounces in the
-reviewer's probe, all 10 on the real clip): the profile's sigma^2 sits on its 0.5 px floor while the misfit is
-systematic (no drag in the fit, blur centroids), so its chi^2 band was narrower than the 0.1-frame grid. bounces.json
-gives every part (`parts_cm`: fit, time, map, and the time share's two candidates time_band and time_floor; columns
-across, along) and which set the time share (`time_basis`).
+**Uncertainty**, per axis: the fit's covariance, plus the bounce time's share, plus the pixel registration (below),
+plus the floor map's error at that pixel, in quadrature, times 2.5 (pre-registered, unchanged). The time share is
+the larger of how far B moves over the t0 values the chi^2 profile allows (within 1 of the best) and a
+frame-interval floor, |dB/dt0| x dt / sqrt(12): the bounce falls somewhere between two frames, uniformly as far as
+one frame can tell. The floor is post hoc, added after review. Without it the time share was 0 on most bounces (91%
+of found 60 fps bounces in the reviewer's probe, all 10 on the real clip): the profile's sigma^2 sits on its 0.5 px
+floor while the misfit is systematic, so its chi^2 band was narrower than the 0.1-frame grid.
+
+**Pixel registration**, a fourth part (added in the second review round, post hoc; section 3 has the diagnosis).
+The ball's centroid and the floor map's pixels agree only to the pixel grid: whether a pixel's centre sits at j or
+at j + 1/2 is a convention the click tool and the detector need not share, and a thresholded blob's centroid can
+carry a sub-pixel bias. Such an offset moves the whole track at once, so it does not average away over the
+track's points; and the fit absorbs a common shift, so the residuals (and a chi^2 scaling) cannot show it. The
+whole track is taken as known to one pixel, uniformly: 1/sqrt(12) px per image axis (ASSUMED), carried to the floor
+point by the fit itself (refits at the same t0 with the track moved half a pixel either way in u, then in v). It
+never moves a bounce: a test checks the positions on clips at 60, 120 and 240 fps against the output of the code
+before it, digit for digit. bounces.json gives every part (`parts_cm`: fit, time, registration, map, and the time
+share's two candidates time_band and time_floor; columns across, along), which set the time share (`time_basis`)
+and any kinks the wall rule dropped (`off_wall`).
 
 **Honest failures**: frames unreadable; no ball track after the wall; ball left the bottom of the frame before a
 bounce; ball lost before a bounce (hidden by the player or the racket, or too faint); no kink in the ball's track;
-two ball-like tracks; bounce too uncertain. The why is read off the ball's track, the longest track that starts
-within 0.15 s of the wall's return (else the longest, and the why says so); "left the bottom" needs that track to
-end near the bottom moving down (changed after review: real hit 005 had a wrong "left the bottom").
+two ball-like tracks; bounce too uncertain; no kink comes off the front wall (every kink failed the wall rule: a
+racket, a second bounce or a false track; second review round). The why is read off the ball's track, the longest
+track that starts within 0.15 s of the wall's return (else the longest, and the why says so); "left the bottom"
+needs that track to end moving down near the bottom (changed after review: real hit 005 had a wrong "left the
+bottom"). Near means within three balls plus the distance the ball moves down in the three frames the linker waits
+before it ends a track (second review round, for real hit 012: at 60 fps a long streak that touches the frame's edge
+is dropped by the detector, so a fast ball's track ends a few balls above the edge).
 
 ## 3. The checks
 
@@ -99,29 +127,53 @@ side. The bars were written into `validate.py` before the first run and have not
 | V4 | 240 fps: coverage as V2 | >= 0.90 |
 | V5 | all rates: bounces outside the frame that are claimed | <= 0.10 |
 
-Results of the final code (MOCK, report_only), on seeds never run before it (5 to 8), one run each. The final
-code has three post-hoc changes since the bars were written: the bounce law and the reflection rule (before review),
-then the rate-aware detector and the frame floor on the time share (after review):
+Results of the final code (MOCK, report_only), on seeds never run before it (9 to 13), one run each. The final
+code has six post-hoc changes since the bars were written: the bounce law and the reflection rule (before review),
+the rate-aware detector and the frame floor on the time share (after review), and the pixel registration part and
+the wall rule (second review round, below; the round also changed the "left the bottom" reading, which touches only
+the why of a hit with no kink):
 
 | Seed | V1 (60 fps found) | V2 (60 cover) | V3 (240 fps found) | V4 (240 cover) | V5 (outside claimed) |
 |---|---|---|---|---|---|
-| 5 | PASS 0.963 (26/27) | PASS 1.0 | PASS 0.957 (22/23) | PASS 0.955 | PASS 0.077 (1/13) |
-| 6 | PASS 0.923 (24/26) | PASS 1.0 | PASS 0.917 (22/24) | PASS 0.957 | PASS 0.059 (1/17) |
-| 7 | PASS 0.964 (27/28) | PASS 1.0 | PASS 0.963 (26/27) | PASS 0.926 | PASS 0.0 (0/12) |
-| 8 | PASS 0.966 (28/29) | PASS 1.0 | PASS 0.917 (22/24) | PASS 1.0 | **FAIL 0.143 (1/7)** |
+| 9 | PASS 0.97 (32/33) | PASS 1.0 | PASS 0.913 (21/23) | PASS 1.0 | PASS 0.083 (1/12) |
+| 10 | PASS 0.933 (28/30) | PASS 1.0 | PASS 0.955 (21/22) | PASS 1.0 | PASS 0.091 (1/11) |
+| 11 | PASS 0.88 (22/25) | PASS 0.957 | PASS 1.0 (26/26) | PASS 1.0 | PASS 0.0 (0/5) |
+| 12 | PASS 0.967 (29/30) | PASS 1.0 | PASS 0.958 (23/24) | PASS 0.958 | **FAIL 0.133 (2/15)** |
+| 13 | PASS 0.971 (33/34) | PASS 1.0 | PASS 0.913 (21/23) | PASS 0.955 | PASS 0.0 (0/9) |
 
-A full run takes 198 s on one thread (seed 8 alone). When a bounce is found, its error is small at every rate.
-Over seeds 5 to 8 the median is 0.9 to 1.6 cm along the court and 0.3 to 0.6 cm across, and the 90th percentile is
-2.1 to 3.4 cm along and 0.9 to 2.2 cm across (REPORT rows R60b, R120b, R240b). 120 fps has no bar in the spec. It
-is reported: found 0.94 to 1.0 of clear bounces, and coverage of the full stated uncertainty 1.0 on all four
-seeds. Before review, R120c was 0.909 (seed 3) and 0.824 (seed 4), so the earlier line "covers the true error on
-95 to 100%" applied only to 60 and 240 fps. With the frame floor, the median stated uncertainty along the court is
-11 to 13 cm at 60 fps, 7 to 9 cm at 120 and 6 cm at 240 (it was 4.4 to 6.2 cm at every rate).
+Each seed took 392 to 405 s, five seeds at once on a shared, loaded machine (one seed alone took 198 s before).
+When a bounce is found, its error is small at every rate. Over seeds 9 to 13 the median is 0.7 to 1.9 cm along
+the court and 0.3 to 1.0 cm across, and the 90th percentile is 2.2 to 3.9 cm along and 1.1 to 2.6 cm across (REPORT
+rows R60b, R120b, R240b). 120 fps has no bar in the spec. It is reported: found 0.93 to 1.0 of clear bounces, and
+coverage of the full stated uncertainty 0.94 to 1.0 (R120a, R120c). The median stated uncertainty along the court is
+8.7 to 12.2 cm at 60 fps, 7.4 to 8.6 at 120 and 5.3 to 6.05 at 240. Seed 12's V5 failure is two 240 fps bounces at
+the frame's right edge (6 and 10 px from its last column, nearer than the two balls' margin of 18 and 20 px, so counted
+as outside), both measured to 1.7 cm or better: the same kind as seed 1's failure. It stays a failure of the bar as
+written. The positions are those of the code before the second round on every clip but the two the wall rule
+changed (checked clip by clip against the old code's run on the same seeds; section "Second review round").
 
 **What V2 and V4 do and do not show.** The stated uncertainty adds the MOCK floor map's error, which in the bounce
-zone is about 1.7 to 1.8 cm sd along the court and 1.0 across (R_map). That term carries much of the coverage. So
-the fit and time shares are also scored alone, refitting each found bounce's points with the scene's exact camera
-(R{fps}e; a calibrated normal gives a median abs(error)/sd of 0.67):
+zone is about 1.6 to 1.9 cm sd along the court and 0.95 to 1.12 across (R_map). That term carries much of the
+coverage. So the fit, time and registration parts are also scored alone, refitting each found bounce's points with
+the scene's exact camera (R{fps}e; a calibrated normal gives a median abs(error)/sd of 0.67). R{fps}g scores fit +
+time alone on the same refits, which is exactly what R{fps}e was before the second round (the positions and those
+two parts are unchanged; the old code's R{fps}e and the new R{fps}g agree to the digit on every seed and rate but
+60 fps on seed 11, where the wall rule dropped one bounce):
+
+| Rate | cover at 2.5 sd: fit + time (before) | + registration (after) | median abs(err)/sd across, before / after |
+|---|---|---|---|
+| 60 fps | 0.957 to 1.0 | 0.957 to 1.0 (unchanged) | 0.42 to 0.86 / 0.41 to 0.83 |
+| 120 fps | 0.786, 0.882, 0.947, 0.846, 0.833 | 1.0, 0.941, 1.0, 1.0, 1.0 | 0.55 to 1.12 / 0.49 to 0.93 |
+| 240 fps | 0.857, 0.545, 0.538, 0.750, 0.682 | 1.0, 1.0, 1.0, 0.958, 0.955 | 1.16 to 2.24 / 0.89 to 1.61 |
+
+Along the court the median abs(error)/sd is 0.21 to 0.42 at 60 and 120 fps and 0.65 to 0.87 at 240 (0.72 to 1.00
+before). So with an exact map the stated uncertainty now covers the error at 2.5 sd on 94 to 100% of found
+bounces at every rate, but across the court at 240 fps it is still too small in the sense of a calibrated normal
+(median 0.89 to 1.61 against 0.67): the MOCK's offset (below) sits at the edge of the assumed one-pixel uniform,
+so every clip carries the worst case. The frame floor sets the time share on every found bounce (R{fps}f: 1.00),
+and the chi^2 band alone would have given 0 on 64 to 97% at 60 fps, 67 to 82% at 120 and 36 to 71% at 240.
+
+The earlier rows (after the first review, seeds 5 to 8; fit + time only):
 
 | Rate | fit + time coverage at 2.5 sd, exact camera, seeds 5 to 8 | median abs(error)/sd along, across |
 |---|---|---|
@@ -130,20 +182,71 @@ the fit and time shares are also scored alone, refitting each found bounce's poi
 | 240 fps | 0.68 to 0.74 | 0.66 to 0.89, 1.28 to 1.62 |
 
 The reviewer's probe on the code before the frame floor gave 0.86 at 60 fps and 0.39 at 120 fps, with median
-abs(error)/sd along the court of 1.7 and 2.0. The frame floor fixed the along-court share; at 60 fps it now
-errs on the cautious side. Across the court, fit + time are still too small at 240 fps (and on some seeds at
-120): their error is not a bounce-time effect. Likely causes are the blur centroid and drag; neither is
-modelled. V4 passes because of the map term, and with a better map it would not. The frame floor sets the time
-share on every found bounce (R{fps}f: 1.00), and the chi^2 band alone would have given 0 on 79 to 96% at 60 fps,
-56 to 75% at 120 and 43 to 74% at 240.
+abs(error)/sd along the court of 1.7 and 2.0. The frame floor fixed the along-court share.
 
-The failures, by clip. V5 fails on seed 8: 1 of only 7 out-of-frame bounces was claimed. That claim is a real
-error: in clip 8611 (60 fps) the bounce was out of frame and a false kink was claimed 3.2 m from it along the
-court. The earlier V5 failure (seed 1, before review) was a 240 fps bounce at the frame's edge, nearer to it
-than the two balls' margin and so counted as outside, and measured to 0.4 cm along and 0.2 cm across. Both stay
-failures of the bar as written. When the ball is hidden near the bounce (not a clear bounce, so outside the bars),
-a bounce is still claimed in 20 of 41 such clips on seeds 5 to 8, and its uncertainty covers the error in 18 of
-those 20 (R_hidden).
+### Second review round (bounce2): diagnosis, change, results
+
+**Diagnosis** (MOCK probe, `reviews/probes/bounce2/probe_unc.py`, seeds 5 to 8, exact camera). Each found clear
+bounce's own kink points were refitted after replacing the detected centroids by tracks that isolate one error each,
+scored against the code's own fit + time sd. With the ball's true centre at mid-exposure (the fit's own model
+misfit: drag left out, the soft bounce law) the error is 0.05 to 0.09 sd at every rate, and with the true blur
+centroid (the renderer's sub-exposure discs) 0.05 to 0.10 sd. So **neither drag nor the blur centroid matters** (the
+frame clock's offset of half an exposure is common to all points and moves only t0, by 0.3 frames). Nearly all of
+the error is the detector's centroid: it sits **up and to the left of the true blur centroid in every clip**, by 0.3
+to 0.8 px per axis (median -0.50, -0.50 px at 60, 120 and 240 fps; within a clip it scatters by about 0.05 px). The
+cause is the MOCK: its renderer puts a pixel's centre at j + 1/2 while its camera (and so its clicks) put it at j.
+The fit absorbs a common shift, so the residuals do not show it (sigma sits on its 0.5 px floor), and it does not
+average away with more frames, which is why 240 fps was worst. The renderer was not changed: that would change every
+synthetic scene, and so every position, and would be tuning the simulation.
+
+**The change** (post hoc, declared): the pixel registration part (section 2), one pixel uniform, sd 1/sqrt(12) px per
+image axis, ASSUMED. A blur term (image travel over the exposure / sqrt(12)) was considered and not used: the probe
+shows the blur's bias is negligible, and a common time offset is absorbed by t0. A sqrt(reduced chi^2) scaling was
+not added either: the code already scales by it (sigma = max(0.5 px, rms)), and a common shift leaves no misfit.
+
+**The wall rule** (post hoc, declared; section 2). The V5 failure on seed 8 (clip 8611, 60 fps): the ball's track
+ran onto a still dark spot, and the kink between the falling ball and the still spot was claimed 3.2 m from the true
+bounce. Traced back, its incoming arc would still be 7.3 m beyond the front wall at the wall moment (3.4 sd): the
+rule drops it, and 8611 now says "no kink comes off the front wall". On the fresh seeds 9 to 13 (R{fps}w) the rule
+dropped two kinks: one false claim in a clip whose bounce was outside the frame (240 fps, clip 15401: its arc moved
+towards the front wall), and **one true bounce** (60 fps, clip 11603, seed 11), whose floor point was right to 1.3
+cm but whose incoming speed along the court the fit put at 18.8 +- 1.75 m/s against a true 10.0: a 60 fps arc of
+four points fixes the speed along the line of sight badly, and the fit's own sd understates it. So at 60 fps the
+second test (the arc reaching the wall plane in time) can drop a true bounce; on these seeds it cost V1 one clip on
+seed 11 (0.88, still a pass). The two 240 fps false claims on clear clips found in the probe (clips 8416 and 9422,
+seeds 6 and 7, with only 3 and 6 points after the kink) are not dropped: their velocities are too poorly fixed for
+any of the three tests.
+
+**The old code on the same fresh seeds** (the code before the second round, one run each of seeds 9 to 13,
+through a wrapper that only records each clip's result, `reviews/probes/bounce2/run_validate_dump.py`): the positions
+are identical on 458 of the 460 clips (found or not, time, frame and floor point), and the 2 that differ are exactly
+the wall rule's two drops. Its rows differ from the table above only there: V1 on seed 11 was 0.92 (23/25), and V5
+on seed 13 was **FAIL 0.111 (1/9)**, the false claim 15401 that the rule now drops. So on the fresh seeds the old code
+failed V5 on seeds 12 and 13, and the final code fails it on seed 12 only.
+
+The failures after the first review (seeds 5 to 8), by clip. V5 failed on seed 8: 1 of only 7 out-of-frame
+bounces was claimed. That claim was a real error: in clip 8611 (60 fps) the bounce was out of frame and a false
+kink was claimed 3.2 m from it along the court (dropped by the wall rule since). The earlier V5 failure (seed 1,
+before review) was a 240 fps bounce at the frame's edge, nearer to it than the two balls' margin and so counted as
+outside, and measured to 0.4 cm along and 0.2 cm across. Both stay failures of the bar as written. When the ball is
+hidden near the bounce (not a clear bounce, so outside the bars), a bounce was still claimed in 20 of 41 such clips
+on seeds 5 to 8 and its uncertainty covered the error in 18 of those 20; on seeds 9 to 13, 25 of 54 and 24 of 25
+(R_hidden).
+
+The rows after the first review (seeds 5 to 8, one run each, code before the second round):
+
+| Seed | V1 (60 fps found) | V2 (60 cover) | V3 (240 fps found) | V4 (240 cover) | V5 (outside claimed) |
+|---|---|---|---|---|---|
+| 5 | PASS 0.963 (26/27) | PASS 1.0 | PASS 0.957 (22/23) | PASS 0.955 | PASS 0.077 (1/13) |
+| 6 | PASS 0.923 (24/26) | PASS 1.0 | PASS 0.917 (22/24) | PASS 0.957 | PASS 0.059 (1/17) |
+| 7 | PASS 0.964 (27/28) | PASS 1.0 | PASS 0.963 (26/27) | PASS 0.926 | PASS 0.0 (0/12) |
+| 8 | PASS 0.966 (28/29) | PASS 1.0 | PASS 0.917 (22/24) | PASS 1.0 | **FAIL 0.143 (1/7)** |
+
+Over seeds 5 to 8 the median error was 0.9 to 1.6 cm along the court and 0.3 to 0.6 cm across, the 90th
+percentile 2.1 to 3.4 cm along and 0.9 to 2.2 cm across; at 120 fps found 0.94 to 1.0 and full coverage 1.0 on all
+four. Before review, R120c was 0.909 (seed 3) and 0.824 (seed 4), so the earlier line "covers the true error on
+95 to 100%" applied only to 60 and 240 fps. With the frame floor the median stated uncertainty along the court went
+to 11 to 13 cm at 60 fps, 7 to 9 cm at 120 and 6 cm at 240 (it was 4.4 to 6.2 cm at every rate).
 
 History, so nobody mistakes the table for a first try. No bar, threshold of a bar, COVER_K or synthetic setting was
 ever changed. Each row is one run.
@@ -159,7 +262,8 @@ ever changed. Each row is one run.
 | + reflection rule | 2 | **FAIL 0.80** (24/30) | PASS 1.0 | PASS 0.962 | PASS 0.962 | PASS 0.071 |
 | + reflection rule | 3 (fresh) | PASS 0.897 (26/29) | PASS 0.962 | PASS 0.926 | PASS 0.962 | PASS 0.0 |
 | + reflection rule (reviewer) | 4 (fresh) | PASS 0.929 (26/28) | PASS 0.962 | PASS 1.0 | PASS 1.0 | PASS 0.0 |
-| + rate-aware detector and frame floor (final) | 5 to 8 (fresh) | see the table above | | | | |
+| + rate-aware detector and frame floor | 5 to 8 (fresh) | see the rows after the first review | | | | |
+| + registration part, wall rule, left-the-bottom reading (final) | 9 to 13 (fresh) | see the first table | | | | |
 
 Why each change came:
 - **Bounce law.** The seed-0 misses were true bounces thrown out by the physics tests, because the after-bounce
@@ -169,6 +273,12 @@ Why each change came:
 - **Rate-aware detector.** At 60 fps the faint long streak now counts as a ball. Its effect cannot be told apart
   from the frame floor's in these runs: both came together, on fresh seeds. V1 on seeds 5 to 8 (0.92 to 0.97) is
   higher than any earlier seed.
+- **Registration part** (second round). The probe on seeds 5 to 8 found the fit + time error to be a common
+  half-pixel offset, not drag or blur. It never moves a bounce, so it can only raise V2, V4 and R{fps}c.
+- **Wall rule** (second round). Designed on seed 8's clip 8611 and on the probe's two 240 fps false claims (seeds 6
+  and 7, which it does not drop). Seeds 9 to 13 were never run before it.
+- **Left the bottom** (second round). For real hit 012; it changes only the why of a hit with no kink. Not checked
+  on the real clip (not available in the second round's container).
 
 ## 4. Pre-registered test on court data (report only)
 
@@ -180,9 +290,12 @@ could hardly fail along the court. The two halves are now tested apart:
 - Hypothesis A (image to floor): on a real session with a person-clicked floor map, the finder places each visible
   first bounce within its fit + time uncertainty of where a person marks it.
 - Metric A: for hits a person marks on the contact sheets (the bounce frame and the ball's floor point clicked by
-  hand, mapped through the same floor map), the share whose found point lies within 2.5 x sqrt(fit^2 + time^2)
-  of the hand point on both axes (`parts_cm` fit and time; the map term is left out because it is common to
-  both points), and the share of bounces the person can see that the finder finds.
+  hand, mapped through the same floor map), the share whose found point lies within
+  2.5 x sqrt(fit^2 + time^2 + registration^2) of the hand point on both axes (`parts_cm` fit, time and
+  registration; the map term is left out because it is common to both points), and the share of bounces the
+  person can see that the finder finds. The registration part was added in the second review round, before any
+  court data was scored: a person's click on the ball and the detector's centroid need not share a pixel
+  convention, so that part is not common to both points.
 - Hypothesis B (the floor map): the map's own stated error covers its real error away from the clicks.
 - Metric B: one or more painted floor points clicked but left out of the fit (for example t_point or a service
   box corner), mapped through the map fitted without them: the share within 2.5 x the map's sd at that pixel.
@@ -229,6 +342,13 @@ bottom" test (track ends near the bottom moving down) does not fire. The court p
 on the 10 real bounces is 0 to 2.7 cm along the court and 0 to 0.3 cm across (0 on all 10 before): where the
 profile says B barely moves with t0 (019, 0.04 cm), the floor is small too.
 
+Second review round: the wall rule, the registration part and the new "left the bottom" reading were **not run on
+this clip**. The recording is not in the container the second round was built in, so whether hit 016's racket
+claim is now dropped and whether hit 012 now says "left the bottom" is open. What can be said from the code: the
+wall rule drops 016 only if its incoming arc fails one of the three tests (for example, if the ball had already
+bounced out of sight, so the arc traced back passes under the floor); a ball that comes straight off the front wall
+onto strings held at floor height passes all three, as a floor bounce would.
+
 ## 5. Limits and assumptions, most serious first
 
 1. **One camera behind the player sees little of the bounce zone.** A phone at waist height near the back of the
@@ -253,12 +373,21 @@ profile says B barely moves with t0 (019, 0.04 cm), the floor is small too.
    t_point, the service box corners) is what fixes it.
 6. **A racket held flat near the floor makes a floor-like kink.** On the real clip (run4, hit 016) the ball
    dropped onto the strings of a racket held just above the floor and was claimed as a floor bounce. Nothing in
-   the fit can tell a bounce a few centimetres above the floor from one on it.
-7. **The fit and time shares are still too small across the court at 120 and 240 fps.** Scored with the scene's
-   exact camera (R120e, R240e), their coverage at 2.5 sd is 0.75 to 1.0 at 120 fps and 0.68 to 0.74 at 240 fps,
-   and the median |error|/sd across the court is 0.59 to 0.97 and 1.3 to 1.6 (calibrated: 0.67). V2 and V4 pass
-   because the MOCK map's error term (about 1 cm across) carries them. With a better map, the across-court
-   uncertainty would be too small. Along the court the frame floor fixed it (median |error|/sd 0.2 to 0.9).
+   the fit can tell a bounce a few centimetres above the floor from one on it. The wall rule (second round) drops
+   such a kink only when its incoming arc cannot have come off the front wall at the wall moment: for example
+   when the ball had already bounced out of sight, so the arc traced back passes under the floor (a unit test
+   builds that case). A ball straight off the front wall onto strings held at the floor still passes. It was not
+   rerun on the real clip, which is not in the second round's container, so whether 016 is now dropped is open.
+7. **With an exact map the stated uncertainty covers the error, but across the court at 240 fps it is not yet
+   calibrated.** The second round's probe found the fit + time error to be an offset of the MOCK detector's ball
+   centroid, -0.3 to -0.8 px (median -0.50) in both image axes in every clip, from the renderer's pixel convention (a
+   pixel's centre at j + 1/2 against the camera's j). Drag and the blur centroid are negligible (0.05 to 0.10 sd). The
+   registration part (one pixel uniform, ASSUMED) covers such an offset: scored with the scene's exact camera on fresh
+   seeds 9 to 13, coverage at 2.5 sd was 0.79 to 0.95 before and is 0.94 to 1.0 after at 120 fps; at 240 fps it was 0.54
+   to 0.86 and is 0.955 to 1.0 (R{fps}g before, R{fps}e after). The median |error|/sd across the court at 240 fps is
+   still 0.89 to 1.61 (calibrated 0.67), because the MOCK's offset sits at the edge of the assumed uniform pixel in
+   every clip. On real footage the size of this offset is unknown: if the click tool and the detector share a pixel
+   convention it is near 0 and the part is cautious; nothing here measures it.
 8. **Glossy floors mirror the ball.** The reflection rule (section 2) handles the clip seen so far; a darker
    reflection (a darker ball, a shinier floor) could still be followed instead of the ball.
 9. Side-wall-first is **not handled**: a side wall's kink fails the floor bounce's physics, so it is not taken for
@@ -267,12 +396,26 @@ profile says B barely moves with t0 (019, 0.04 cm), the floor is small too.
    uses only 0.1 s each side of the floor bounce, so they were measured, but a side wall touch closer to the
    floor than that would spoil the incoming arc.
 10. Drag, spin and the ball's squash at the floor are left out of the fit; the synthetic flights include drag.
+    The second round's probe shows drag's misfit moves the found bounce by under 0.1 sd at every rate.
+    Spin and squash are not in the synthetic flights, so their effect is not measured.
 11. Lens distortion is ignored; an autocal map's k1 is dropped.
 12. The synthetic frames are 960 x 540 (coarser than 1080p), the ball and floor greys, the exposure, the player
     and every rate are ASSUMED; the synthetic floor sound is right in 90% of clips; the synthetic floor does not
-    mirror the ball.
+    mirror the ball. The renderer and its camera disagree by half a pixel on where a pixel's centre is (limit 7),
+    so the MOCK clicks and the MOCK ball centroids are half a pixel apart in both axes. It was left as it is:
+    changing it would change every scene and so every number above.
 13. The real clip's floor sounds: acoustic matched none of the 22 hits to a floor sound, so the sound prior was
     never used on real footage.
+14. **The wall rule leans on the fit's velocity, which a short arc fixes badly.** At 60 fps an arc of four
+    points fixes the incoming speed along the line of sight poorly and the fit's sd understates it: on fresh seed 11
+    the rule dropped a true bounce (clip 11603, floor point right to 1.3 cm, incoming speed 18.8 +- 1.75 m/s against
+    a true 10.0). And at 240 fps two false claims on clear clips (probe, seeds 6 and 7, 3 and 6 points after the
+    kink) have velocities so loose that no test can exclude them. On seeds 9 to 13 the rule dropped 2 kinks in 460
+    clips: 1 false claim (clip 15401) and that 1 true bounce. On seed 8 it dropped the diagnosed false claim (8611).
+15. A ball that strikes the back wall on the full before its first floor bounce moves towards the front wall, fails
+    the wall rule and is not measured. The synthetic flights have no back wall, so this is not tested.
+16. "Left the bottom" (second round) now allows for the frames the linker waits; it changes only the why of a hit
+    with no kink, and it was not checked on real hit 012, the case it was made for (the clip is not available).
 
 ## How to click floor_px
 
