@@ -1,13 +1,16 @@
 """Command line: python -m shotq label|reel|contrast --session <folder> --hits <parquet> --out <dir>. Owner: aryan.
 
     python -m shotq label    --session ../data/raw/sessions/<s> --hits <hits.parquet> [--bounces <bounces.json>] \\
-        --out <dir> [--wall-predicted] [--rule wall|full]
+        [--bounce-calibration <calibration.json>] --out <dir> [--wall-predicted] [--rule wall|full]
     python -m shotq contrast ... [--seed 0]
     python -m shotq reel     ...
 
 --rule defaults to "full" (wall and bounce) when --bounces is given, else "wall". Wall points are PREDICTED unless
 --wall-hand-clicked states that a person clicked the session's pilot_eye.yaml wall_px (shotq cannot check that);
 --wall-predicted forces PREDICTED whatever else is given. The hit table must belong to the session folder.
+--bounce-calibration (added 14 Dec) takes bounce.courttest's calibration.json (contract bounce-calibration-v1, for this
+session): it widens every found bounce's uncertainty by the scales measured on court and caps the bounce labels at the
+calibration's label (shotq.calibration). A file that breaks the contract or is for another session is refused (exit 2).
 --out defaults to ../data/processed/frontier/shotq/<session>/<command>. Exit 0 done, 2 bad input, 3 not enough data.
 Report only.
 """
@@ -33,6 +36,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--session", required=True, help="the raw session folder (with session.yaml)")
     ap.add_argument("--hits", required=True, help="the session's hits.parquet")
     ap.add_argument("--bounces", help="bounces.json from python -m bounce (read as data)")
+    ap.add_argument("--bounce-calibration", help="calibration.json from python -m bounce.courttest for this session "
+                    "(bounce-calibration-v1): widens bounce's uncertainties by the scales measured on court; needs "
+                    "--bounces")
     ap.add_argument("--out", help="a new folder for the outputs (never over an existing file)")
     ap.add_argument("--rule", choices=sorted(RULES), help="wall (front wall only) or full (wall and bounce)")
     ap.add_argument("--wall-hand-clicked", action="store_true",
@@ -60,7 +66,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         session = Path(a.session).expanduser()
         ctx = rn.load(session, Path(a.hits).expanduser(), Path(a.bounces).expanduser() if a.bounces else None,
-                      a.wall_predicted, a.rule, a.wall_hand_clicked)
+                      a.wall_predicted, a.rule, a.wall_hand_clicked,
+                      Path(a.bounce_calibration).expanduser() if a.bounce_calibration else None)
         out = io.check_out(Path(a.out) if a.out else io.default_out(ctx.session, a.command), session)
         _refuse_existing(out, a.command)
         out.mkdir(parents=True, exist_ok=True)

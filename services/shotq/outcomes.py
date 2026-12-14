@@ -16,7 +16,8 @@ Labels (CLAUDE.md product rules; a shot's label is the worst of its inputs'):
 - Floor bounce: the worst of the hit's label in bounces.json, the file's label, and the floor map's: the floor map
   counts as MEASURED only when floor_map.source is "clicks", floor_map.label is "clicked floor map" (bounce's
   floor.MEASURED_OK) and floor_map.provenance's source and clicked_by name no machine (bounce's own rule); a missing
-  floor_map is PREDICTED.
+  floor_map is PREDICTED. With a bounce calibration (--bounce-calibration, shotq.calibration, added 14 Dec) the
+  calibration's label joins that worst-of, and each found bounce's unc is widened by it (never narrowed).
 - Pace (reported, never scored): PREDICTED whenever the hit's flags say the speed uses the taped hitting spot or
   assumes the target (every stock-phone row today), else the wall point's label; MOCK for a mock session.
 """
@@ -26,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from shotq import calibration as cb
 from shotq.rule import Outcome, Target, finite, worst_label
 
 WALL_SOURCES = ("auto", "hand")
@@ -58,6 +60,7 @@ class HitInfo:
     flight_time_s: float | None
     pace_label: str
     body: dict[str, float | None]
+    bounce_calibration: dict[str, Any] | None = None  # the bounce unc before and after a calibration, and how
 
 
 def is_mock(session_raw: dict[str, Any], summary_label: str | None = None, rows: list[dict[str, Any]] | None = None,
@@ -182,8 +185,12 @@ def _wall_why(row: dict[str, Any]) -> str:
 def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict[str, Any] | None,
           eye: dict[str, Any], mock: bool, wall_predicted: bool = False,
           body_columns: tuple[str, ...] = (), wall_hand_clicked: bool = False,
-          use_bounce_times: bool = True) -> tuple[list[Outcome], list[HitInfo], dict[str, Any]]:
-    """Outcomes, per-hit info and a note of how each label was decided, for this session's drives."""
+          use_bounce_times: bool = True,
+          calibration: cb.Calibration | None = None) -> tuple[list[Outcome], list[HitInfo], dict[str, Any]]:
+    """Outcomes, per-hit info and a note of how each label was decided, for this session's drives. A calibration
+    widens each found bounce's unc and caps its label (shotq.calibration); it needs a bounces.json."""
+    if calibration is not None and bounces is None:
+        raise OutcomeError("a bounce calibration needs a bounces.json: it widens bounces.json's uncertainties")
     player = str(session_raw.get("player") or "player1")
     drives = drive_rows(rows, player)
     spot_default = (session_raw.get("phone") or {}).get("spot") if isinstance(session_raw.get("phone"), dict) else None
@@ -204,6 +211,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
     maps: dict[str, tuple[bool, str]] = {}
     outs: list[Outcome] = []
     infos: list[HitInfo] = []
+    widened: list[cb.Widened] = []
     for i, r in enumerate(drives):
         hid = str(r.get("hit_id"))
         spot = r.get("cam_spot") or spot_default
@@ -227,6 +235,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
             o.wall_why = _wall_why(r)
         b = by_hit.get(hid)
         t_bounce, px = None, None
+        cal_rec = None
         if bounces is not None:
             if b is None:
                 o.bounce_why = "hit not in bounces.json"
@@ -235,8 +244,15 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
             else:
                 o.bounce_x_m, o.bounce_y_m = finite(b.get("bounce_x_m")), finite(b.get("bounce_y_m"))
                 o.bounce_unc_x_m, o.bounce_unc_y_m = finite(b.get("unc_x_m")), finite(b.get("unc_y_m"))
+                cal_label = []
+                if calibration is not None:
+                    w = cb.widen(o.bounce_unc_x_m, o.bounce_unc_y_m, b.get("parts_cm"), calibration)
+                    o.bounce_unc_x_m, o.bounce_unc_y_m = w.unc_x_m, w.unc_y_m
+                    widened.append(w)
+                    cal_rec = w.record()
+                    cal_label = [calibration.label]
                 o.bounce_label = "MOCK" if mock else worst_label(
-                    [str(b.get("label") or "PREDICTED").upper(), bounce_label_file, fm_label])
+                    [str(b.get("label") or "PREDICTED").upper(), bounce_label_file, fm_label] + cal_label)
                 if use_bounce_times:  # the wall rule never draws or times a bounce it does not score
                     t_bounce = finite(b.get("t_bounce_s"))
                     p = b.get("px")
@@ -256,7 +272,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
                              finite(r.get("t_contact_s")), finite(r.get("t_wall_s")), t_bounce, px,
                              finite(r.get("minutes_since_warmup")), finite(r.get("speed_launch_mps")),
                              finite(r.get("flight_time_s")), pace,
-                             {c: finite(r.get(c)) for c in body_columns}))
+                             {c: finite(r.get(c)) for c in body_columns}, cal_rec))
     note = {"player": player, "drives": len(drives),
             "wall_label_rule": "PREDICTED by default. MEASURED only for src_wall_point auto or hand, when the user "
                                "states a person clicked this session's wall_px (--wall-hand-clicked), the session's "
@@ -271,5 +287,6 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
             "bounce_file_label": bounce_label_file, "floor_map_label": fm_label, "floor_map_why": fm_why,
             "bounce_unc_convention": str((bounces or {}).get("what") or "") or None,
             "bounce_unc_convention_ok": bounces is None or "2.5 sd" in str(bounces.get("what") or ""),
-            "bounce_times_used": bool(use_bounce_times)}
+            "bounce_times_used": bool(use_bounce_times),
+            "bounce_calibration": cb.describe(calibration, widened) if calibration is not None else None}
     return outs, infos, note
