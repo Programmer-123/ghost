@@ -28,9 +28,16 @@ def _imports(path: Path) -> set[str]:
     return out
 
 
+# The only files outside bounce allowed to import it, each named: mapclick's floormap.py imports bounce read only so
+# hand-clicked floor_px is checked by bounce's own fit (agreed by the lead, 14 Dec 2026; nothing imports mapclick,
+# which mapclick's own isolation test checks). Any other importer still fails this test.
+ALLOWED_IMPORTERS = {SERVICES / "mapclick" / "floormap.py"}
+
+
 def test_nothing_outside_bounce_imports_it():
     pat = re.compile(r"^\s*(from\s+bounce[\s.]|import\s+[^#\n]*\bbounce\b)|import_module\(\s*['\"]bounce", re.M)
-    hits = [p for p in SERVICES.rglob("*.py") if PKG not in p.parents and pat.search(p.read_text(errors="ignore"))]
+    hits = [p for p in SERVICES.rglob("*.py") if PKG not in p.parents and p not in ALLOWED_IMPORTERS
+            and pat.search(p.read_text(errors="ignore"))]
     for web in ("app", "lib", "components"):
         root = REPO / web
         if root.is_dir():
