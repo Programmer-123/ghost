@@ -8,6 +8,7 @@
 
     python -m report build <session folder | hits.parquet | hits JSON | mock> --player P01 --out <dir>
         [--player-id player1] [--fix-on worst|all|block:<name>] [--coach-run public/agent-runs/<run>.json]
+        [--video <clip>]
     python -m report coach <session folder> [<session folder> ...] --out <dir> [--players P01,P02,...]
 
 Exit codes: 0 written, 2 bad input (or a missing input, or no consent record), 3 the page failed its own number
@@ -37,6 +38,9 @@ def _json_ready(rep: dict[str, Any]) -> dict[str, Any]:
         if isinstance(sk.get(k), dict):
             sk[k] = {kk: vv for kk, vv in sk[k].items() if kk != "swing"}
     out["skeleton"] = sk
+    if isinstance(rep.get("stills"), dict):  # the JPEGs stay in report.html only
+        out["stills"] = {k: ({kk: vv for kk, vv in v.items() if kk != "src"} | {"shown": "src" in v}
+                             if isinstance(v, dict) else v) for k, v in rep["stills"].items()}
     return out
 
 
@@ -55,9 +59,9 @@ def write(out: Path, html_text: str, data: dict[str, Any], stem: str) -> None:
 
 
 def make_report(source: str, player: str, player_id: str | None = None, fix_on: str = "worst",
-                coach_run: str | None = None) -> tuple[str, dict[str, Any]]:
+                coach_run: str | None = None, video: str | None = None) -> tuple[str, dict[str, Any]]:
     sess = inputs.load(source, player_id)
-    rep = build(sess, player, fix_on=fix_on, coach_run_path=coach_run)
+    rep = build(sess, player, fix_on=fix_on, coach_run_path=coach_run, video=video)
     return page.render(rep), _json_ready(rep)
 
 
@@ -70,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--player-id", default=None, help="whose rows to read (default: the session's player)")
     b.add_argument("--fix-on", default="worst", help="worst (default), all, or block:<name>")
     b.add_argument("--coach-run", default=None, help="a saved coach turn, public/agent-runs/<run>.json")
+    b.add_argument("--video", default=None, help="the player's clip: the typical and best drives' contact frames "
+                                                 "go on page 1 (optional)")
     b.add_argument("--out", required=True)
     c = sub.add_parser("coach", help="one page across pupils")
     c.add_argument("sources", nargs="+")
@@ -83,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             print(text)
             return code
         if a.cmd == "build":
-            text, data = make_report(a.source, a.player, a.player_id, a.fix_on, a.coach_run)
+            text, data = make_report(a.source, a.player, a.player_id, a.fix_on, a.coach_run, a.video)
             write(Path(a.out), text, data, "report")
             fx = data["fix"].get("title") or "no fix backed"
             print(f"report: {data['session']} ({data['data_label']}) for {a.player}: {fx} -> {a.out}")

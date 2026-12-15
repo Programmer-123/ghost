@@ -125,7 +125,7 @@ def test_worked(cases):
     assert r["against_prediction"] == "inside"
     assert "Last time’s fix, tested" in text and " Worked " in text
     assert "Bigger than chance? Yes" in text
-    assert text.index("Last time’s fix, tested") < text.index("Your one fix")
+    assert text.index("Last time’s fix, tested") < text.index("The key improvement") < text.index("The detail")
     assert "[ok]" in c["stdout"] and "worked (9 drives as usual, 15 with the cue)" in c["stdout"]
 
 

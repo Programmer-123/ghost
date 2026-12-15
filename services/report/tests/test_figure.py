@@ -22,4 +22,4 @@ def test_a_turn_fix_is_drawn_from_above_in_the_backswing_with_its_size():
 def test_an_elbow_fix_is_drawn_from_the_side_with_the_moved_joints_circled():
     svg = figure_svg(_sk("straighten_elbow", 12.0), "12.0°")
     assert "seen from the side" in svg and "<circle" in svg
-    assert "12.0° change at the circled joints" in svg
+    assert "12.0° change" in svg and "at the circled joints" in svg

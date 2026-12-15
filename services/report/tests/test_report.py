@@ -141,16 +141,19 @@ def test_output_is_deterministic(tmp_path):
 
 def test_fits_two_a4_pages_by_budget(mock_report):
     text, data = mock_report
-    assert "@page{size:A4" in text and "box-decoration-break:clone" in text
+    assert "@page{size:A4" in text and ".p2{break-before:page" in text  # page 1 on its own sheet
     visible = re.sub(r"\s+", " ", check.visible_text(text))
-    assert len(visible) < 6500  # about 2 A4 pages at 9.6 pt with the figure and two tables
+    assert len(visible) < 6500  # about 2 A4 pages with the figure and the measures table
+    page1 = re.sub(r"\s+", " ", check.visible_text(text[:text.index('id="page2"')]))
+    assert len(page1) < 2400  # page 1 is for the player: few words (and checked by printing from Chrome)
     assert len(data["measured"]) <= 8 and len(data["not_measured"]) <= 9 and len(data["advice"]) <= 3
-    assert text.count("<section") <= 6
+    assert text.count("<section") <= 9
 
 
 def test_sections_and_fix_are_filled_from_the_mock_table(mock_report):
     text, data = mock_report
-    for heading in ("Your one fix", "What we measured", "Best shots against worst shots",
+    for heading in ("The key improvement", "The cause and how to fix it", "See it in yourself", "Next session:",
+                    "The detail", "Your one fix, in numbers", "What we measured", "Best shots against worst shots",
                     "What we could not measure this time", "Next session: try this", "How these numbers were made"):
         assert heading in text
     fix = data["fix"]
