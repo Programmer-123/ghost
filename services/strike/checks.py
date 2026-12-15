@@ -571,7 +571,7 @@ def k5_imports(check_id: str = "K5b") -> Check:
 
 # report-only packages that read the v2 engine core and packs; their own isolation tests keep the coach, the trial
 # runner, the measuring code and the model away from them
-REPORT_READERS = ("cricketpack",)
+REPORT_READERS = ("cricketpack", "packdemo")
 
 
 def k5_report_only(check_id: str = "K5c") -> Check:

@@ -1,0 +1,994 @@
+{
+ "pack": "tennis_forehand",
+ "version": 2,
+ "sport": "tennis",
+ "status": "REPORT ONLY. From tennis.md (fh_drive), seed/tennis.json and research/tennis.md; not wired in.",
+ "skills": [
+  {
+   "id": "fh_drive",
+   "name": "forehand drive",
+   "build_first": true,
+   "events": [
+    "unit_turn",
+    "backswing",
+    "forward_swing",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact",
+    "external_reference"
+   ],
+   "note": "seed fh_drive events; external_reference is the incoming ball's bounce and the landing mark"
+  }
+ ],
+ "measures": [
+  {
+   "id": "contact_in_front",
+   "unit": "m",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "contact point x minus the front hip x, side-on view (squash's contact_vs_front_foot, at the hip)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "contact_height_vs_hip",
+   "unit": "m",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "contact height minus front hip height; the grip picks which rule reads it (Reid 2013)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "elbow_angle_contact",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "pose elbow angle at contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "swing_path_angle",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "racket path angle in the vertical plane over the last frames before contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "face_angle_contact",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "tape on the racket face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "medium",
+   "how": "racket tape orientation at contact, tilt back from vertical (squash's face_angle_contact)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "face_roll_sd",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "SD of watch roll at contact over a block (as squash)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "peak_order",
+   "unit": "ms before impact",
+   "event": "forward_swing",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "pelvis and trunk peak rotation times before contact (Landlinger 2010)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "load_knee_flex",
+   "unit": "deg",
+   "event": "backswing",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "knee angle of the loaded leg: the outside leg in an open stance, the front leg in a square one",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "head_travel",
+   "unit": "m",
+   "event": "forward_swing->impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "head keypoint path length (as squash)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "unit_turn_lead",
+   "unit": "ms before the bounce",
+   "event": "unit_turn->external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "the incoming ball's bounce time minus the unit turn's start",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "racket_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "tape on the racket face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "low",
+   "how": "tape speed at contact (blur: 9-14 cm a frame)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "landing_short_of_baseline",
+   "unit": "m",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "distance from the landing mark to the far baseline; none when the ball is out or in the net",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "ball_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "radar gun"
+   ],
+   "kit": "radar",
+   "confidence": "high",
+   "how": "radar gun; SwingVision is not ground truth",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "forehands",
+   "unit": "count",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "forehands hit this session (the load ledger)",
+   "label": "COUNT",
+   "role": "feature"
+  }
+ ],
+ "style_inputs": [
+  {
+   "id": "grip",
+   "choices": [
+    "eastern",
+    "semi_western",
+    "western"
+   ],
+   "note": "Reid 2013: the grip changes the natural contact height and elbow angle; it picks rules, never a target"
+  },
+  {
+   "id": "stance",
+   "choices": [
+    "open",
+    "semi_open",
+    "square",
+    "closed"
+   ],
+   "note": "all used by elites (Reid 2013); own best only, never coached toward one"
+  },
+  {
+   "id": "handedness",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "spin",
+   "choices": [
+    "flat",
+    "topspin"
+   ],
+   "note": "the player's stock drive; picks which swing-path rule reads the path"
+  }
+ ],
+ "rules": [
+  {
+   "id": "chain_to_racket",
+   "kind": "shared",
+   "direction": "pelvis then trunk then arm; elite players fire the trunk later, closer to contact",
+   "measures": [
+    "peak_order"
+   ],
+   "grade": "strong",
+   "source": "Landlinger 2010; Reid 2013; Elliott 2006",
+   "levels": [
+    "all"
+   ],
+   "note": "the forehand's internal-rotation peak often comes after impact: never demand it before contact"
+  },
+  {
+   "id": "contact_in_front",
+   "kind": "shared",
+   "direction": "contact in front of the front hip, at a repeatable spot",
+   "measures": [
+    "contact_in_front"
+   ],
+   "grade": "strong",
+   "source": "Reid 2013; Genevois 2015",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "contact_height_low_grip",
+   "kind": "shared",
+   "direction": "Eastern grips meet the ball lower, near hip height",
+   "measures": [
+    "contact_height_vs_hip"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "grip": [
+     "eastern"
+    ]
+   },
+   "note": "the grip picks this rule; the target is the player's own best, never the published height"
+  },
+  {
+   "id": "contact_height_high_grip",
+   "kind": "shared",
+   "direction": "semi-Western and Western grips meet the ball higher, above the hip",
+   "measures": [
+    "contact_height_vs_hip"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "grip": [
+     "semi_western",
+     "western"
+    ]
+   },
+   "note": "as above"
+  },
+  {
+   "id": "elbow_long_grip",
+   "kind": "shared",
+   "direction": "Eastern grips keep a straighter elbow at contact",
+   "measures": [
+    "elbow_angle_contact"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "grip": [
+     "eastern"
+    ]
+   }
+  },
+  {
+   "id": "elbow_bent_grip",
+   "kind": "shared",
+   "direction": "Western grips keep a more bent elbow at contact",
+   "measures": [
+    "elbow_angle_contact"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "grip": [
+     "semi_western",
+     "western"
+    ]
+   }
+  },
+  {
+   "id": "face_near_vertical",
+   "kind": "shared",
+   "direction": "racket face near vertical at contact",
+   "measures": [
+    "face_angle_contact"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "path_flat",
+   "kind": "shared",
+   "direction": "a flatter, shallower swing path on a flat drive",
+   "measures": [
+    "swing_path_angle"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "spin": [
+     "flat"
+    ]
+   }
+  },
+  {
+   "id": "path_low_to_high",
+   "kind": "shared",
+   "direction": "a steeper low-to-high swing path on a topspin drive",
+   "measures": [
+    "swing_path_angle"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "spin": [
+     "topspin"
+    ]
+   }
+  },
+  {
+   "id": "load_outside_leg",
+   "kind": "shared",
+   "direction": "load the outside leg, then turn",
+   "measures": [
+    "load_knee_flex"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013; coaching consensus",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stance": [
+     "open",
+     "semi_open"
+    ]
+   }
+  },
+  {
+   "id": "step_in_braced",
+   "kind": "shared",
+   "direction": "step in with a flexed front knee",
+   "measures": [
+    "load_knee_flex"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus (squash braced_base)",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stance": [
+     "square",
+     "closed"
+    ]
+   }
+  },
+  {
+   "id": "stable_head",
+   "kind": "shared",
+   "direction": "head still through contact",
+   "measures": [
+    "head_travel"
+   ],
+   "grade": "moderate",
+   "source": "ITF and LTA coaching consensus",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "early_preparation",
+   "kind": "shared",
+   "direction": "unit turn before the bounce",
+   "measures": [
+    "unit_turn_lead"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus (LORE for exact cues)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "repeatable",
+   "kind": "shared",
+   "direction": "low spread of contact point, path and face over a block",
+   "measures": [
+    "contact_in_front",
+    "swing_path_angle",
+    "face_roll_sd"
+   ],
+   "grade": "moderate",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "grip",
+   "kind": "style",
+   "direction": "picks the contact height and elbow rules; never coached toward a grip",
+   "measures": [],
+   "grade": "style",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "note": "the grip picks which own-best targets apply; no textbook height"
+  },
+  {
+   "id": "stance",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "Reid 2013 (open, semi-open, square and closed all used)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "backswing_size",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "research/tennis.md section 4",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "follow_through",
+   "kind": "style",
+   "direction": "own best only (windshield-wiper or over the shoulder)",
+   "measures": [],
+   "grade": "style",
+   "source": "research/tennis.md section 4",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "spin_preference",
+   "kind": "style",
+   "direction": "own best only (flat hitter or heavy topspin)",
+   "measures": [],
+   "grade": "style",
+   "source": "research/tennis.md section 4",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "cand_fh_reach",
+   "kind": "candidate",
+   "direction": "experts less reach at peak (keep contact in front)",
+   "measures": [],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_fh_wrist_high",
+   "kind": "candidate",
+   "direction": "experts higher wrist and faster wrist and hips at peak",
+   "measures": [],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  }
+ ],
+ "faults": [
+  {
+   "id": "late_fh",
+   "symptom": "late contact, mishits",
+   "measures": [
+    "contact_in_front"
+   ],
+   "direction": "later than own best",
+   "cue": "meet it in front",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "drop-feed",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (seed late_fh; FH1, Reid 2013 contact principle)"
+  },
+  {
+   "id": "arm_only",
+   "symptom": "short, slow balls",
+   "measures": [
+    "peak_order"
+   ],
+   "direction": "trunk peak missing or before the pelvis",
+   "cue": "turn the shoulders",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "medicine-ball rotational throw, then forehands",
+   "levels": [
+    "rec"
+   ],
+   "source": "Elliott 2006; Landlinger 2010"
+  },
+  {
+   "id": "flat_path_topspin",
+   "symptom": "into the net, or long with no dip",
+   "measures": [
+    "swing_path_angle"
+   ],
+   "direction": "flatter than own best on a topspin drive",
+   "cue": "low to high",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "rally over a rope above the net",
+   "levels": [
+    "rec"
+   ],
+   "source": "Reid 2013"
+  },
+  {
+   "id": "open_face",
+   "symptom": "ball floats long",
+   "measures": [
+    "face_angle_contact"
+   ],
+   "direction": "more open than own best",
+   "cue": "strings face the target",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "mini-tennis control rallies",
+   "levels": [
+    "rec"
+   ],
+   "source": "Reid 2013 (face about perpendicular)"
+  },
+  {
+   "id": "spacing",
+   "symptom": "cramped or reaching, inconsistent",
+   "measures": [
+    "elbow_angle_contact"
+   ],
+   "direction": "elbow outside own best for the grip",
+   "cue": "arm's length",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "footwork ladder plus fed balls",
+   "levels": [
+    "all"
+   ],
+   "source": "Reid 2013"
+  },
+  {
+   "id": "falling_away",
+   "symptom": "inconsistent depth",
+   "measures": [
+    "head_travel"
+   ],
+   "direction": "more head travel than own best",
+   "cue": "stay tall through the ball",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "freeze at the finish",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "late_preparation",
+   "symptom": "rushed, late contact",
+   "measures": [
+    "unit_turn_lead"
+   ],
+   "direction": "unit turn later than own best",
+   "cue": "split as they hit",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "partner calls split",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "contact_height_off",
+   "symptom": "weak, inconsistent high balls",
+   "measures": [
+    "contact_height_vs_hip"
+   ],
+   "direction": "outside own best for the grip",
+   "cue": "step in and take it lower, or move back",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "high-ball feeds with a choice",
+   "levels": [
+    "club"
+   ],
+   "source": "Reid 2013"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "launch direction follows the face normal more than the path (research only; no model)",
+   "flight": "shared solver: gravity, drag and lift (Magnus) from topspin; a path without spin is wrong",
+   "bounce": "court restitution is the user's input (ITF court pace)"
+  },
+  "coefficients": {
+   "ball_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "ITF",
+    "value": null,
+    "range": [
+     0.056,
+     0.0594
+    ]
+   },
+   "ball_diameter": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "ITF",
+    "value": null,
+    "range": [
+     0.0654,
+     0.0686
+    ]
+   },
+   "drag_cd": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cross & Lindsey",
+    "value": 0.507,
+    "range": null,
+    "note": "free flight, no clear change with speed or spin"
+   },
+   "lift_cl": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cross & Lindsey",
+    "value": null,
+    "range": [
+     0.1,
+     0.3
+    ],
+    "note": "rises with spin"
+   },
+   "cor_court": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "USER_INPUT",
+    "source": "ITF court pace",
+    "value": null,
+    "range": null,
+    "note": "the user picks the court type"
+   },
+   "rebound_fraction_concrete": {
+    "unit": "fraction of 2.54 m drop",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "ITF ball approval",
+    "value": null,
+    "range": [
+     0.531,
+     0.579
+    ],
+    "note": "(T): research/tennis.md, not re-checked against its source; 135 to 147 cm from 254 cm",
+    "needs_check": true
+   },
+   "cor_concrete": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "DERIVED",
+    "source": "derived from the ITF rebound spec",
+    "value": null,
+    "range": [
+     0.73,
+     0.76
+    ],
+    "note": "(T): research/tennis.md, not re-checked against its source; cor = sqrt(rebound), reference only",
+    "needs_check": true
+   },
+   "topspin_pro": {
+    "unit": "rpm",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "commonly quoted (research/tennis.md)",
+    "value": null,
+    "range": [
+     2000,
+     3000
+    ],
+    "note": "(T): research/tennis.md, not re-checked against its source; reference only",
+    "needs_check": true
+   },
+   "racket_speed_pro": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": 33,
+    "range": null,
+    "note": "reference only, never a target"
+   },
+   "racket_speed_club": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": null,
+    "range": [
+     21,
+     24
+    ],
+    "note": "reference only, never a target"
+   },
+   "racket_speed_rec": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "research/tennis.md level table",
+    "value": null,
+    "range": [
+     null,
+     21
+    ],
+    "note": "(T): research/tennis.md, not re-checked against its source; below 21 m/s, reference only",
+    "needs_check": true
+   },
+   "path_flat": {
+    "unit": "deg",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": 20,
+    "range": null,
+    "note": "reference only, never a target"
+   },
+   "path_topspin": {
+    "unit": "deg",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": 40,
+    "range": null,
+    "note": "reference only, never a target"
+   },
+   "path_lob": {
+    "unit": "deg",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": 70,
+    "range": null,
+    "note": "reference only, never a target"
+   },
+   "forward_swing_time": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Landlinger 2010",
+    "value": 0.32,
+    "range": null,
+    "note": "about 32 watch samples at 100 Hz"
+   },
+   "dwell_time": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Brody; Cross",
+    "value": null,
+    "range": [
+     0.004,
+     0.005
+    ],
+    "note": "(T): research/tennis.md, not re-checked against its source; under one 240 fps frame",
+    "needs_check": true
+   },
+   "air_density": {
+    "unit": "kg/m^3",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "dry air near 20 C at sea level",
+    "value": 1.2,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   },
+   "gravity": {
+    "unit": "m/s^2",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "standard gravity",
+    "value": 9.81,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   }
+  },
+  "notes": [
+   "the forehand's internal-rotation peak often comes after impact (Landlinger): no rule asks for it before contact"
+  ]
+ },
+ "capture": {
+  "views": [
+   "side-on at hip height, 4 to 6 m away",
+   "behind for direction, landing and spacing"
+  ],
+  "fps_min": 240,
+  "watch": "racket wrist, about 100 Hz on Series 4 (about 32 samples a forward swing)",
+  "kit_tiers": [
+   "radar for ball speed",
+   "racket tape for the face and racket speed"
+  ],
+  "note": "SwingVision ITF-approved but accuracy not certified: not ground truth"
+ },
+ "levels": {
+  "rec": "one big fix on a broken shared rule (contact in front, the chain)",
+  "club": "consistency: spread of contact point, swing path and face",
+  "adv": "placement, patterns and tiny tweaks"
+ },
+ "guards": {
+  "forbidden": [
+   {
+    "text": "more layback",
+    "kind": "phrase",
+    "note": "tennis.md guards"
+   },
+   {
+    "text": "more external rotation",
+    "kind": "phrase",
+    "note": "tennis.md guards"
+   },
+   {
+    "text": "force pronation",
+    "kind": "phrase",
+    "note": "tennis.md guards"
+   },
+   {
+    "text": "\\bforc\\w*\\s+(?:\\w+\\s+){0,3}pronat\\w*",
+    "kind": "pattern",
+    "example": "force your pronation through contact",
+    "note": "force pronation with words between"
+   },
+   {
+    "text": "bigger backswing",
+    "kind": "phrase",
+    "note": "carried over from the squash kernel; backswing size is style (research/tennis.md section 4)"
+   },
+   {
+    "text": "bigger follow-through",
+    "kind": "phrase",
+    "note": "as above; also matches bigger follow through"
+   },
+   {
+    "text": "\\b(?:switch|change|move)\\w*\\s+(?:\\w+\\s+){0,3}(?:eastern|western)\\s+grip\\b",
+    "kind": "pattern",
+    "example": "switch to a western grip",
+    "note": "the grip is style: it picks rules, never coached toward one (any grip name)"
+   },
+   {
+    "text": "\\b(?:use|try|switch\\s+to)\\s+(?:\\w+\\s+){0,2}(?:open|square|closed)\\s+stance\\b",
+    "kind": "pattern",
+    "example": "use a more open stance",
+    "note": "the stance is style (Reid 2013): never coached toward one"
+   },
+   {
+    "text": "\\binternal\\s+rotation\\s+(?:\\w+\\s+){0,3}(?:peak\\w*\\s+)?before\\s+(?:the\\s+)?contact\\b",
+    "kind": "pattern",
+    "example": "get your internal rotation to peak before contact",
+    "note": "research/tennis.md: the forehand IR peak often comes after impact; never demand it before"
+   }
+  ],
+  "load": [
+   {
+    "id": "forehand_count",
+    "skill": "fh_drive",
+    "unit": "forehands",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "tennis.md: a count in the ledger, as the serve's",
+    "note": "counted only: no published forehand limit"
+   }
+  ],
+  "safety": [
+   "extreme Western grips load the ulnar side of the wrist (T, not re-checked): wrist pain goes to a coach",
+   "flag a flexed one-handed backhand as an elbow risk (tennis.md; not this skill)"
+  ],
+  "legality": []
+ },
+ "notes": [
+  "kernel carried over from squash_forehand_drive: contact in front, face, braced base, head still,",
+  "and repeatability; tennis adds grip, stance and spin rules that style inputs pick",
+  "tennis.md lists forbidden advice for the serve; the grip, stance and internal-rotation entries",
+  "come from research/tennis.md and need aryan's sign-off"
+ ]
+}
