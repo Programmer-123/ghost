@@ -15,6 +15,12 @@ before the first validation run and never tuned to make a check pass):
 - A court test (courttest, added 14 Dec for L6): the scales bounce.courttest would write by its contract, from
   hand-marked bounces (Metric A, image parts) and held-out floor points (Metric B, map part), each mark or click off
   by MARK_SD_M per axis.
+- A wall court test (wall_courttest, added 15 Dec for L7): the scales mapclick.walltest would write by its contract
+  (wall-calibration-v1: wall_unc_m read as 2.5 sd per axis) from hand-clicked wall impacts, each click off by
+  WALL_MARK_SD_M per axis. wall_noise_scale (added with it) multiplies the per-shot wall noise alone (not the
+  session-wide map error, which a wall court test cannot see: the found point and the click share the map). Note:
+  make's wall noise is stated unc / 2, so under the contract's k = 2.5 a court test of make's own sessions reads a
+  scale above 1 at wall_noise_scale 1 (1.25 from the k alone, more from the click's own error).
 - Body measures (MEASURE_SPECS): mean + sd * (noise + a block offset of sd BLOCK_SD). A planted link of size d
   shifts one measure by d within-group sds in the truly good shots (true label: the rule with no uncertainty).
   BODY_MISSING of the values are missing at random.
@@ -37,6 +43,9 @@ from shotq.rule import WALL_MAP_UNC_M, Outcome, Target, true_label, true_score
 PART_SHARES = {"fit": 0.5, "time": 0.2, "registration": 0.1, "map": 0.2}  # shares of the stated variance, per axis
 MARK_SD_M = 0.01  # ASSUMED: a person's mark of the ball's floor point (or a floor point's click) is off by this sd
 MAD_TO_SD = 0.6745  # median(abs(z)) of a standard normal: the contract's median(abs(err) / sd) / 0.6745
+# 15 Dec (L7): set before L7's first run and not tuned to it.
+WALL_MARK_SD_M = 0.01  # ASSUMED: a person's click of the ball's centre at the front-wall impact is off by this sd
+WALL_COVER_K = 2.5  # wall-calibration-v1's reading of wall_unc_m (2.5 sd per axis)
 
 TARGET = {"from_forehand_wall_m": 0.80, "height_m": 1.78}
 MEASURE_SPECS = {"elbow_deg": (120.0, 12.0), "shoulder_turn_deg": (35.0, 10.0), "stance_deg": (30.0, 12.0),
@@ -60,10 +69,11 @@ def session_yaml(n_blocks: int, clip: str = "MOCK") -> dict[str, Any]:
 def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d: float = 1.0,
          confound: bool = False, noise_scale: float = 1.0, t0: float = 2.0, spacing: float = 4.0,
          clip: str = "MOCK.mp4", noise_seed: int = 0, unc_scale: float = 1.0,
-         bounce_noise_scale: float = 1.0) -> dict[str, Any]:
+         bounce_noise_scale: float = 1.0, wall_noise_scale: float = 1.0) -> dict[str, Any]:
     """A MOCK session: hit rows, bounces.json, session.yaml and the truth per shot. The truth and the body come
     from seed; the measurement noise from (seed, noise_seed), so one truth can be measured twice.
-    bounce_noise_scale multiplies the bounce noise only (the same draws, so the stated unc stays as it was)."""
+    bounce_noise_scale multiplies the bounce noise only (the same draws, so the stated unc stays as it was);
+    wall_noise_scale the per-shot wall noise only (the same draws; the shared map error is left as it is)."""
     rng = np.random.default_rng(seed)
     nrng = np.random.default_rng([seed, noise_seed, 7])
     target = Target(TARGET["from_forehand_wall_m"], TARGET["height_m"], "MOCK")
@@ -81,8 +91,8 @@ def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d
     ux, uy = rng.uniform(0.03, 0.10, n) * unc_scale, rng.uniform(0.05, 0.25, n) * unc_scale
     found = rng.random(n) < BOUNCE_FOUND
     map_err = nrng.normal(0.0, WALL_MAP_UNC_M / 2.0, 2) * noise_scale
-    mwx = wx + map_err[0] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale
-    mwy = wy + map_err[1] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale
+    mwx = wx + map_err[0] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale * wall_noise_scale
+    mwy = wy + map_err[1] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale * wall_noise_scale
     mbx = bx + nrng.normal(0.0, 1.0, n) * ux / 2.5 * noise_scale * bounce_noise_scale
     mby = by + nrng.normal(0.0, 1.0, n) * uy / 2.5 * noise_scale * bounce_noise_scale
     truth = []
@@ -170,6 +180,21 @@ def courttest(seed: int, noise_scale: float, n_marks: int = 20, n_floor: int = 4
         mp = _scale(ferr, sd_map)
     return {"image_scale": (image[0], image[1]), "map_scale": None if mp is None else (mp[0], mp[1]),
             "n_scored": n_marks, "n_floor_points": n_floor, "label": "MOCK"}
+
+
+def wall_courttest(seed: int, noise_scale: float, n_marks: int = 20) -> dict[str, Any]:
+    """MOCK: the scales mapclick.walltest would write for a session whose real per-shot wall noise is noise_scale
+    times make's (sd = wall_unc_m / 2), held out from the session it calibrates (its own seed). The found point and
+    the click go through the same wall map, so the map's error cancels: err = the per-shot noise minus the click's
+    own error (WALL_MARK_SD_M), scored against sd = wall_unc_m / 2.5 (the contract's k). Stated wall_unc_m drawn as
+    make draws it. Axes (across, up)."""
+    rng = np.random.default_rng([seed, 13])
+    unc = rng.uniform(0.015, 0.05, n_marks)
+    noise = rng.standard_normal((n_marks, 2)) * (unc / 2.0 * noise_scale)[:, None]
+    err = noise - rng.standard_normal((n_marks, 2)) * WALL_MARK_SD_M
+    sd = np.stack([unc, unc], 1) / WALL_COVER_K
+    image = _scale(err, sd)
+    return {"image_scale": (image[0], image[1]), "n_scored": n_marks, "label": "MOCK", "spot": "A"}
 
 
 # ---- a MOCK clip whose frames say their own number ------------------------------------------------------------

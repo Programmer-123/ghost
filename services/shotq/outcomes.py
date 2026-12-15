@@ -18,6 +18,9 @@ Labels (CLAUDE.md product rules; a shot's label is the worst of its inputs'):
   floor.MEASURED_OK) and floor_map.provenance's source and clicked_by name no machine (bounce's own rule); a missing
   floor_map is PREDICTED. With a bounce calibration (--bounce-calibration, shotq.calibration, added 14 Dec) the
   calibration's label joins that worst-of, and each found bounce's unc is widened by it (never narrowed).
+- Wall calibration (--wall-calibration, shotq.wallcal, added 15 Dec): for each wall point of the calibration's phone
+  spot, the image part of its uncertainty is widened per axis (never narrowed) and its label is capped at the
+  calibration's label (a MEASURED one changes no label). Wall points of another spot are left as stated.
 - Pace (reported, never scored): PREDICTED whenever the hit's flags say the speed uses the taped hitting spot or
   assumes the target (every stock-phone row today), else the wall point's label; MOCK for a mock session.
 """
@@ -28,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shotq import calibration as cb
+from shotq import wallcal as wc
 from shotq.rule import Outcome, Target, finite, worst_label
 
 WALL_SOURCES = ("auto", "hand")
@@ -61,6 +65,7 @@ class HitInfo:
     pace_label: str
     body: dict[str, float | None]
     bounce_calibration: dict[str, Any] | None = None  # the bounce unc before and after a calibration, and how
+    wall_calibration: dict[str, Any] | None = None  # the wall unc before and after a wall calibration, and how
 
 
 def is_mock(session_raw: dict[str, Any], summary_label: str | None = None, rows: list[dict[str, Any]] | None = None,
@@ -186,9 +191,11 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
           eye: dict[str, Any], mock: bool, wall_predicted: bool = False,
           body_columns: tuple[str, ...] = (), wall_hand_clicked: bool = False,
           use_bounce_times: bool = True,
-          calibration: cb.Calibration | None = None) -> tuple[list[Outcome], list[HitInfo], dict[str, Any]]:
+          calibration: cb.Calibration | None = None,
+          wall_calibration: wc.WallCalibration | None = None) -> tuple[list[Outcome], list[HitInfo], dict[str, Any]]:
     """Outcomes, per-hit info and a note of how each label was decided, for this session's drives. A calibration
-    widens each found bounce's unc and caps its label (shotq.calibration); it needs a bounces.json."""
+    widens each found bounce's unc and caps its label (shotq.calibration); it needs a bounces.json. A wall
+    calibration does the same for the wall points of its phone spot (shotq.wallcal)."""
     if calibration is not None and bounces is None:
         raise OutcomeError("a bounce calibration needs a bounces.json: it widens bounces.json's uncertainties")
     player = str(session_raw.get("player") or "player1")
@@ -212,6 +219,8 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
     outs: list[Outcome] = []
     infos: list[HitInfo] = []
     widened: list[cb.Widened] = []
+    wall_widened: list[wc.WallWidened] = []
+    wall_other_spot = 0
     for i, r in enumerate(drives):
         hid = str(r.get("hit_id"))
         spot = r.get("cam_spot") or spot_default
@@ -219,6 +228,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
         if skey not in maps:
             maps[skey] = wall_map_ok(eye, spot)
         o = Outcome(hit_id=hid)
+        wall_rec: dict[str, Any] | None = None
         src = str(r.get("src_wall_point") or "")
         if src in WALL_SOURCES and finite(r.get("wall_x_m")) is not None and finite(r.get("wall_y_m")) is not None:
             o.wall_x_m, o.wall_y_m = finite(r.get("wall_x_m")), finite(r.get("wall_y_m"))
@@ -231,6 +241,18 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
                 o.wall_label = "PREDICTED"
             else:
                 o.wall_label = "MEASURED"
+            if wall_calibration is not None:
+                if str(spot).strip().upper() == wall_calibration.spot:
+                    ww = wc.widen(o.wall_unc_m, wall_calibration)
+                    o.wall_unc_x_m, o.wall_unc_y_m = ww.unc_x_m, ww.unc_y_m
+                    wall_widened.append(ww)
+                    wall_rec = ww.record()
+                    if not mock:
+                        o.wall_label = worst_label([o.wall_label, wall_calibration.label])
+                else:
+                    wall_other_spot += 1
+                    wall_rec = {"how": wc.NOT_APPLIED, "why": f"filmed from spot {spot!r}, not the calibration's "
+                                f"{wall_calibration.spot!r}: the wall_unc_m is as stated"}
         else:
             o.wall_why = _wall_why(r)
         b = by_hit.get(hid)
@@ -272,7 +294,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
                              finite(r.get("t_contact_s")), finite(r.get("t_wall_s")), t_bounce, px,
                              finite(r.get("minutes_since_warmup")), finite(r.get("speed_launch_mps")),
                              finite(r.get("flight_time_s")), pace,
-                             {c: finite(r.get(c)) for c in body_columns}, cal_rec))
+                             {c: finite(r.get(c)) for c in body_columns}, cal_rec, wall_rec))
     note = {"player": player, "drives": len(drives),
             "wall_label_rule": "PREDICTED by default. MEASURED only for src_wall_point auto or hand, when the user "
                                "states a person clicked this session's wall_px (--wall-hand-clicked), the session's "
@@ -288,5 +310,7 @@ def build(session_raw: dict[str, Any], rows: list[dict[str, Any]], bounces: dict
             "bounce_unc_convention": str((bounces or {}).get("what") or "") or None,
             "bounce_unc_convention_ok": bounces is None or "2.5 sd" in str(bounces.get("what") or ""),
             "bounce_times_used": bool(use_bounce_times),
-            "bounce_calibration": cb.describe(calibration, widened) if calibration is not None else None}
+            "bounce_calibration": cb.describe(calibration, widened) if calibration is not None else None,
+            "wall_calibration": (wc.describe(wall_calibration, wall_widened, wall_other_spot)
+                                 if wall_calibration is not None else None)}
     return outs, infos, note

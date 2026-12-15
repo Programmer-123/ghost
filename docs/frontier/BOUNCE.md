@@ -533,6 +533,11 @@ could hardly fail along the court. The two halves are now tested apart:
      for a mock session; MEASURED only when the marks are a person's (`source: hand-clicked`, no machine word in
      `source` or `clicked_by`) and bounces.json's floor map is a person's clicked map from the session; otherwise
      PREDICTED. It never writes over an existing file, inside the session folder or under a raw or trials folder.
+     Since 15 Dec 2026 calibration.json may also carry `map_hash` (optional and additive: the schema stays
+     bounce-calibration-v1, and a reader must accept a file without it), the map-hash-v1 of the session's
+     pilot_eye.yaml `floor_px` block the floor map was fitted from (frontier-specs/wall-calibration-v1.md). It is
+     written only for the session's own `floor_px`, not for a `--floor-file` or `--autocal` map. shotq refuses a
+     calibration whose `map_hash` differs from the session's `floor_px` now (the floor map changed since the test).
 
   This is report only. Nothing it writes feeds results.json, the coach or the trials. One session gives few hits:
   its scales are a first look, and B's bar is over the held-out points of all sessions tried.

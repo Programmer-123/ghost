@@ -87,10 +87,13 @@ def caption(p: Pick, o: Outcome, target: Target, n_kind: int, pace: tuple[float 
     wall = "front wall: not found"
     if o.wall_y_m is not None and o.wall_x_m is not None:
         u = next((c.unc_m for c in lb.components if c.name == "height"), None)  # the u the rule used (map included)
+        u_a = next((c.unc_m for c in lb.components if c.name == "aim"), None)  # differs only with a wall calibration
         assumed = " ASSUMED" if target.source.endswith("ASSUMED") else ""
+        both = u is not None and u_a is not None and abs(u - u_a) > 1e-9
         wall = (f"front wall: {o.wall_y_m:.2f} m high ({assumed.strip() + ' ' if assumed else ''}target "
                 f"{target.y_m:.2f}), {o.wall_x_m:.2f} m from side wall (target {target.x_m:.2f}), "
-                f"+/-{_m(u, 3)} m with map error")
+                + (f"+/-{_m(u, 3)} m high, +/-{_m(u_a, 3)} m across with map error" if both else
+                   f"+/-{_m(u, 3)} m with map error"))
     if lb.rule == "wall":
         bounce = "bounce: not used (wall rule)"
     elif o.bounce_y_m is None:
