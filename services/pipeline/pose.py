@@ -9,6 +9,30 @@ keeps, per frame:
 Model file: set GHOST_POSE_MODEL or pass `model_path` (default
 ~/ghost-models/pose_landmarker_heavy.task). Download:
 https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task
+
+Large frames
+------------
+Frames up to LARGE_FRAME_WIDTH (1920 px) wide go through exactly the code they always did: the whole
+frame shrunk to max_width (1280 px), one tracker. Wider frames (the 4K 0.5x court view) would shrink a
+player 4 to 5 m from the lens to about 30 px at the pose detector's own input, and it misses him. So
+there, each track (one extract_raw call, or one hit's plan in measure.body.pose_clip) poses a square
+crop around the player at native resolution (CropTrack, shared by both).
+
+Bars this was built against, written before the first run of the real pose model on it:
+- B1 identity: for <=1920 px frames, old and new code give identical detector inputs and identical
+  outputs (exact equality) in measure.body.pose_clip and pipeline.pose.extract_raw, on fake-detector
+  tests at 1280, 1920 and 1080x1920 portrait sizes.
+- B2 real model, static grid: on the probe's 21 MOCK cases (3 positions x heights 360..660 px at 4K,
+  person-free background), the new pose_clip path finds the player with ankle error <= 0.25 player
+  heights in >= 20 of 21 (today's: 12 of 21; today's is measured in the same run and both reported).
+  A case counts when the last of its 5 frames has landmarks whose ankle midpoint is within 0.25 player
+  heights of the true feet point.
+- B3 real model, moving player: a MOCK 4K clip where the composited player (~510 px tall) slides
+  sideways by one body height and up/down by 0.2 heights over 70 frames, posed with a real measure.body
+  plan shape (every 4th frame then every frame): landmarks found on >= 95% of planned frames, ankle
+  error <= 0.25 heights on >= 95% of found frames; today's code reported on the same clip.
+- B4 cost: the new path's run time per posed 4K frame is reported (no bar).
+B2 to B4 are `python -m pipeline.check_crop` (needs the model; pytest never collects it).
 """
 
 from __future__ import annotations
