@@ -14,6 +14,8 @@
         every shift: the GP's pick against the perfect predictor's
     K5  no sport word and no pack import in the kernel, nothing outside strike imports strike, every pack lints
     K6  python -m strike.demo runs and prints the table (k6)
+    KD  each toy world is deterministic: the same seed gives the same session, null session, simulated player and
+        fix, and another seed a different session (kd)
     K7  the column-map importer round trips a made-up launch-monitor file and refuses a missing mapped column
 
 Every number a synthetic world makes is MOCK. Each check is a Check: id, what, value, bar, status (PASS, FAIL or
@@ -41,6 +43,7 @@ from model import evaluate as model_evaluate
 from model import fix as model_fix
 from model import store as model_store
 from strike import io as strike_io
+from strike import demo as strike_demo
 from strike.demo import fix_name
 from strike.kernel.columns import ColumnMapError, column_map, factors, to_events, to_rows
 from strike.kernel.data import build
@@ -58,7 +61,8 @@ NULL_P = 0.05
 NULL_SHARE = 0.93
 FIX_SHARE = 0.90
 CALIBRATION_SHARE = 0.95
-KERNEL_WORDS = ("squash", "wall", "racket", "golf", "club", "tennis", "serve")
+KERNEL_WORDS = ("squash", "wall", "racket", "golf", "club", "tennis", "serve", "forehand", "badminton", "shuttle",
+                "smash", "cricket", "bowl", "boxing", "punch", "javelin")
 NULL_RUNS = 600
 NULL_PER_BLOCK = 6
 NULL_SHUFFLES = 99
@@ -503,6 +507,31 @@ def calibrate(pack: SportPack, seeds: int, first_seed: int = CALIBRATION_SEED) -
     return checks
 
 
+def kd(pack: SportPack, check_id: str, seed: int = 0, draws: int = 100) -> Check:
+    """The same seed twice gives the same session, null session, simulated player (training and faulty strikes) and
+    fix; another seed gives a different session. Everything MOCK."""
+    def snap(events: list[StrikeEvent]) -> list[tuple[Any, ...]]:
+        return [(e.id, e.block, tuple(sorted(e.features.items())), tuple(sorted(e.outcomes.items()))) for e in events]
+
+    def fix(player: SimPlayer) -> tuple[str, dict[str, float] | None]:
+        found = search(pack, learn(build(pack, player.training)), player.target, player.strikes, draws=draws)
+        return fix_name(found.best.key if found.best else None), None if found.best is None else dict(found.best.gain)
+
+    fault = pack.world.faults[0]
+    a, b = pack.world.player(seed, fault), pack.world.player(seed, fault)
+    same = {"session": snap(pack.world.session(seed)) == snap(pack.world.session(seed)),
+            "null session": snap(pack.world.session(seed, null=True)) == snap(pack.world.session(seed, null=True)),
+            "player": snap(a.training + a.strikes) == snap(b.training + b.strikes) and a.target.aim == b.target.aim,
+            "fix": fix(a) == fix(b)}
+    other = snap(pack.world.session(seed + 1)) != snap(pack.world.session(seed))
+    ok = all(same.values()) and other
+    return Check(check_id, f"{pack.name}: the same seed gives the same session, null session, simulated player and "
+                           f"fix ({draws} draws); seed {seed + 1} a different session (MOCK)",
+                 "; ".join(f"{k} {'same' if v else 'DIFFERENT'}" for k, v in same.items())
+                 + f"; seed {seed + 1} {'differs' if other else 'IDENTICAL'}", "all the same, the other seed differs",
+                 verdict(ok), {"same": same, "other_seed_differs": other})
+
+
 # ---- K5: the kernel stays sport-free, and pack lint ---------------------------------------------------------
 
 def k5_words(check_id: str = "K5a") -> Check:
@@ -564,7 +593,7 @@ def k5_lint(check_id: str = "K5d") -> Check:
 
 def k6(output: str, returncode: int, check_id: str = "K6",
        what: str = "python -m strike.demo runs and prints the table") -> Check:
-    names = list(packs())
+    names = list(strike_demo.packs())  # the packs the demo itself shows
     rows = {n: sum(line.startswith(n + " ") for line in output.splitlines()) for n in names}
     ok = returncode == 0 and all(v >= 3 for v in rows.values()) and "MOCK" in output.splitlines()[0]
     return Check(check_id, what, f"exit {returncode}, {len(output.splitlines())} lines; rows per pack {rows}",
@@ -692,6 +721,6 @@ def k7(folder: Path | None = None) -> list[Check]:
 
 __all__ = ["ALL_SHIFTS_SEED", "CALIBRATION_SHARE", "Check", "Diff", "FIX_SHARE", "KERNEL_WORDS", "MOCK_COLUMN_MAP",
            "NOT_RUN", "NULL_P", "NULL_RUNS", "NULL_SHARE", "PLANTED_P", "TOLERANCE", "calibrate", "compare",
-           "fix_trials", "k1", "k2", "k3_null", "k3_planted", "k4", "k4_all", "k4_matches_repo", "k5_imports",
+           "fix_trials", "k1", "k2", "k3_null", "k3_planted", "k4", "k4_all", "k4_matches_repo", "k5_imports", "kd",
            "k5_lint", "k5_report_only", "k5_words", "k6", "k7", "mock_launch_monitor", "null_runs", "odd_rows",
            "odd_table", "planted", "true_gain", "verdict"]

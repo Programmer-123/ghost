@@ -1,4 +1,4 @@
-"""python -m strike.demo [--json [PATH]]: one kernel, three sports, in one table (MOCK). Owner: aryan.
+"""python -m strike.demo [--json [PATH]]: one kernel, every sport pack, in one table (MOCK). Owner: aryan.
 
 For each pack it prints what the pack declares and its lines of code beside the kernel's, and how much of today's code
 the kernel itself stands on (the repo modules it imports by name, and every repo module importing it loads); how well
@@ -151,8 +151,8 @@ def render(result: dict[str, Any]) -> str:
     lines = result["lines"]
     loads = lines["loads"]
     tops = sorted({m.split(".")[0] for m in loads})
-    out = ["strike: one kernel, three sports. Report only. Every result below is MOCK (made-up worlds); "
-           "none is MEASURED. Line counts, modules and sensors are read from the code.", "",
+    out = [f"strike: one kernel, {len(result['packs'])} sports. Report only. Every result below is MOCK (made-up "
+           "worlds); none is MEASURED. Line counts, modules and sensors are read from the code.", "",
            f"Lines of code (not blank, comments or docstrings): the kernel {lines['kernel']}, shared by every pack.",
            f"The kernel stands on {lines['reused_total']} code lines of today's code it imports by name (whole files: "
            + ", ".join(f"{k} {v}" for k, v in lines["reused"].items()) + ").",

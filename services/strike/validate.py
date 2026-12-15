@@ -1,6 +1,10 @@
-"""python -m strike.validate --synthetic | --real | --calibrate PACK [--json [PATH]]: the pass bars. Owner: aryan.
+"""python -m strike.validate --synthetic | --new-packs | --real | --calibrate PACK [--json [PATH]]: the pass bars.
+Owner: aryan.
 
-    --synthetic   K1 to K7 on the synthetic worlds and the MOCK fixture (every number MOCK), in about four minutes
+    --synthetic   K1 to K7 on the synthetic worlds and the MOCK fixture (every number MOCK), the five newer packs'
+                  checks included (new_pack_checks), in about seven minutes
+    --new-packs   only the five newer packs' checks: K3 (planted and null), K4 (with the perfect predictor and on
+                  every shift) and KD (determinism) for each, ids ending in the pack's code (NEW_CODES)
     --real        the pre-registered check (docs/frontier/STRIKE.md): K1 and K2 on a real court session's hit table,
                   --session NAME (by default the newest under data/processed/sessions). With no session at all it
                   says so (R0, REPORT). When both model.evaluate and the kernel refuse the table (fewer than two
@@ -26,15 +30,18 @@ from coach.hits import PROCESSED_SESSIONS
 from model import synthetic
 from strike import io as strike_io
 from strike.checks import (ALL_SHIFTS_SEED, NOT_RUN, Check, calibrate, fix_trials, k1, k2, k3_null, k3_planted, k4,
-                           k4_all, k4_matches_repo, k5_imports, k5_lint, k5_report_only, k5_words, k6, k7,
+                           k4_all, k4_matches_repo, k5_imports, k5_lint, k5_report_only, k5_words, k6, k7, kd,
                            null_runs, odd_rows, odd_table, planted)
 from strike.kernel.event import MEASURED, MOCK
 from strike.kernel.learn import SHUFFLES
 from strike.kernel.search import DRAWS
-from strike.packs import packs, squash
+from strike.packs import NEW, packs, squash
 
 EXTRA_SHUFFLES = 200  # K1b and K1c: the fixture and the odd rows
 PLAYERS = {"squash": (8, 1), "golf_iron": (15, 15), "tennis_serve": (10, 5)}  # pack -> (per fault, perfect ones)
+NEW_PLAYERS = (10, 5)  # the same for each of the five newer packs
+NEW_CODES = {"tennis_forehand": "tf", "badminton_smash": "bs", "cricket_bowling": "cb", "boxing_punch": "bp",
+             "javelin_throw": "jt"}
 CALIBRATION_SEEDS = 40
 ALL_SHIFTS_PLAYERS = 5  # K4ba and K4ca: players per shift, every shift with the perfect predictor beside the GP
 SQUASH_NULL_RUNS = 150  # K3f: fewer than the toy worlds' 600, because one squash session takes about 0.5 s to make
@@ -85,9 +92,36 @@ def synthetic_checks(emit: Emit) -> list[Check]:
         if tuple(pack.world.faults) != tuple(pack.world.candidates):
             add(k4_all(pack, fix_trials(pack, ALL_SHIFTS_PLAYERS, ALL_SHIFTS_PLAYERS, first_seed=ALL_SHIFTS_SEED,
                                         faults=pack.world.candidates), cid + "a"))
+    out.extend(new_pack_checks(emit))
     add(k5_words(), k5_imports(), k5_report_only(), k5_lint())
     add(k6(*run_demo()))
     add(*k7())
+    return out
+
+
+def new_pack_checks(emit: Emit, names: tuple[str, ...] = NEW) -> list[Check]:
+    """For each of the five newer packs, the bars the first toy worlds pass: K3 planted (the GP finds the world's
+    relations on held-out blocks), K3 null, K4 (the planted fix, with the perfect predictor beside it), K4 on every
+    shift (REPORT) and KD (determinism). Ids: K3<code>, K3<code>n, K4<code>, K4<code>o, K4<code>a, KD<code>."""
+    out: list[Check] = []
+
+    def add(*checks: Check) -> None:
+        for c in checks:
+            out.append(c)
+            emit(c)
+
+    by_name = packs()
+    for name in names:
+        pack, code = by_name[name], NEW_CODES[name]
+        result, strikes = planted(pack)
+        add(k3_planted(name, result, strikes, f"K3{code}"))
+        add(k3_null(pack, null_runs(pack), f"K3{code}n"))
+        per_fault, perfect = NEW_PLAYERS
+        add(*k4(pack, fix_trials(pack, per_fault, perfect), f"K4{code}"))
+        if tuple(pack.world.faults) != tuple(pack.world.candidates):
+            add(k4_all(pack, fix_trials(pack, ALL_SHIFTS_PLAYERS, ALL_SHIFTS_PLAYERS, first_seed=ALL_SHIFTS_SEED,
+                                        faults=pack.world.candidates), f"K4{code}a"))
+        add(kd(pack, f"KD{code}"))
     return out
 
 
@@ -121,6 +155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m strike.validate", description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--synthetic", action="store_true", help="K1 to K7 on synthetic worlds (MOCK)")
+    mode.add_argument("--new-packs", action="store_true", help="only the five newer packs' checks (MOCK)")
     mode.add_argument("--real", action="store_true", help="the pre-registered check on a real hit table")
     mode.add_argument("--calibrate", choices=sorted(packs()), metavar="PACK",
                       help=f"how each candidate fault was judged ({', '.join(sorted(packs()))})")
@@ -132,8 +167,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="write the checks as JSON (default: data/processed/frontier/strike/validate-<mode>.json)")
     args = parser.parse_args(argv)
     start = time.monotonic()
-    name = "synthetic" if args.synthetic else ("real" if args.real else f"calibrate-{args.calibrate}")
-    print(f"strike validate --{name.split('-')[0]}: report only. "
+    name = "synthetic" if args.synthetic else "new-packs" if args.new_packs else \
+        ("real" if args.real else f"calibrate-{args.calibrate}")
+    print(f"strike validate --{name.split('-')[0] if name.startswith('calibrate') else name}: report only. "
           + ("Every number is MOCK (synthetic worlds); none is MEASURED." if not args.real else
              "Real data is MEASURED; the kernel's predictions on it are PREDICTED."))
     print("id   | what | value | bar | status", flush=True)
@@ -144,6 +180,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.synthetic:
             checks = synthetic_checks(emit)
+        elif args.new_packs:
+            checks = new_pack_checks(emit)
         elif args.real:
             checks = real_checks(emit, args.session, args.sessions_dir)
         else:
