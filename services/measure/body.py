@@ -6,6 +6,12 @@ of a whole clip, and the backswing (for the shoulder turn) is still in the posed
 writes the hit's skeleton file (measure/hit_files.py), every 4th frame on to 400 ms after contact is posed
 too, about 18 more frames at 240 fps, for the follow-through; the body numbers never read those frames.
 
+Frames up to 1920 px wide (every 1080p clip) are posed whole, shrunk to 1280 px wide, as they always were. On
+wider frames (the 4K 0.5x court view) a player 4 to 5 m from the lens would shrink to about 30 px at the pose
+detector's input and be missed, so each hit poses a square crop around him at native resolution instead,
+found once per hit and moved when he nears its edge or is lost (pipeline/pose.py, "Large frames"). The hit's
+Pose.note says so, and its skeleton file's metadata.pose_input; the hit table is the same either way.
+
     pose_plan(t, t_contact_s, follow_s=0)        the frame numbers to pose for one hit
     pose_clip(clip, plans, frame_times)          MediaPipe on those frames only (pipeline.pose's landmarker)
     body_numbers(pose, t_contact_s, hand, ...)   the hit table's body columns, and why any is empty
@@ -89,10 +95,13 @@ class Pose:
     world: np.ndarray  # (n, 33, 3) MediaPipe world landmarks, metres, hip-centred, y down; NaN where not found
     vis: np.ndarray  # (n, 33) visibility
     img: np.ndarray | None = None  # (n, 33, 3) pixels, when the pose model gave them
+    # On frames wider than pipeline.pose.LARGE_FRAME_WIDTH: the hit's crop track's note (input "crop", its
+    # searches, restarts and crops). None: the whole frame, as always.
+    note: dict[str, Any] | None = None
 
     def take(self, keep: np.ndarray) -> "Pose":
         return Pose(self.index[keep], self.t[keep], self.world[keep], self.vis[keep],
-                    None if self.img is None else self.img[keep])
+                    None if self.img is None else self.img[keep], self.note)
 
 
 # ---- which frames ------------------------------------------------------------------------------------
@@ -158,45 +167,54 @@ def quiet_native_logs() -> Iterator[None]:
 
 
 class _MediaPipeDetector:
-    def __init__(self, model: str):
-        from pipeline.pose import _landmarker
+    """pipeline.pose's pose landmarker (LandmarkerDetector), with its native log lines quietened. video=False:
+    IMAGE mode, the finder that looks for the player on large frames."""
+
+    def __init__(self, model: str, video: bool = True):
+        from pipeline.pose import LandmarkerDetector
 
         with quiet_native_logs():
-            self._mark = _landmarker(model)
+            self._mark = LandmarkerDetector(model, video=video)
 
     def detect(self, rgb: np.ndarray, ms: int) -> tuple[np.ndarray | None, np.ndarray, np.ndarray | None]:
-        import mediapipe as mp
-
-        h, w = rgb.shape[:2]
         with quiet_native_logs():
-            res = self._mark.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)),
-                                              ms)
-        if not res.pose_landmarks:
-            return None, np.zeros(33), None
-        p, q = res.pose_landmarks[0], res.pose_world_landmarks[0]
-        return (np.array([[l.x, l.y, l.z] for l in q], float), np.array([l.visibility for l in p], float),
-                np.array([[l.x * w, l.y * h, l.z * w] for l in p], float))
+            return self._mark.detect(rgb, ms)
 
     def close(self) -> None:
         with quiet_native_logs():
             self._mark.close()
 
 
+def _image_finder(model: str) -> Detector:
+    return _MediaPipeDetector(model, video=False)
+
+
 def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray, *, model_path: str | None = None,
-              max_width: int = 1280, detector_fn: Callable[[str], Detector] | None = None) -> list[Pose]:
+              max_width: int = 1280, detector_fn: Callable[[str], Detector] | None = None,
+              finder_fn: Callable[[str], Detector] | None = None, crop_large_frames: bool = True) -> list[Pose]:
     """Pose on each plan's frames. Frames are decoded in order from the start of the clip (grab every frame,
     decode to an image only the planned ones), so a frame number is never a seek that can land a frame off.
     Each plan gets its own tracker, so tracking from one swing never carries into the next.
-    detector_fn(model path) makes a tracker; default MediaPipe's pose landmarker (pipeline.pose)."""
+    detector_fn(model path) makes a tracker; default MediaPipe's pose landmarker (pipeline.pose).
+
+    Frames up to pipeline.pose.LARGE_FRAME_WIDTH wide are posed whole, shrunk to max_width, as always. Wider
+    ones: each plan poses a crop around the player (pipeline.pose.CropTrack, its module doc), its pixels put
+    back in the full frame, and its Pose.note says so. finder_fn(model path) makes the detector that looks for
+    him, one for the whole clip (it keeps nothing between images): default MediaPipe in IMAGE mode, or with
+    a detector_fn and no finder_fn a fresh detector_fn tracker for every image. crop_large_frames=False poses
+    wide frames the old way, for comparisons."""
     import cv2
 
-    from pipeline.pose import DEFAULT_MODEL
+    from pipeline.pose import DEFAULT_MODEL, LARGE_FRAME_WIDTH, CropTrack, FreshEach
 
     model = model_path or DEFAULT_MODEL
     if detector_fn is None:
         if not Path(model).is_file():
             raise PoseError(f"no pose model at {model} (set GHOST_POSE_MODEL)")
         detector_fn = _MediaPipeDetector
+        finder_fn = finder_fn or _image_finder
+    make = detector_fn
+    find = finder_fn or (lambda m: FreshEach(lambda: make(m)))
     t = np.asarray(frame_times, float)
     cap = cv2.VideoCapture(str(clip))
     out = {k: {"i": [], "t": [], "w": [], "v": [], "p": []} for k in range(len(plans))}
@@ -217,6 +235,10 @@ def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray
         scale = min(1.0, max_width / w)
         t0 = float(t[0]) if t.size else 0.0
         top = max(wanted) if wanted else -1
+        large = crop_large_frames and w > LARGE_FRAME_WIDTH
+        tracks: dict[int, CropTrack] = {}
+        notes: dict[int, dict[str, Any]] = {}
+        finder: Detector | None = None
         try:
             for i in range(top + 1):
                 if not cap.grab():
@@ -225,6 +247,26 @@ def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray
                     continue
                 ok, frame = cap.retrieve()
                 if not ok:
+                    continue
+                if large:
+                    ti = float(t[i]) if i < t.size else math.nan
+                    for k in wanted[i]:
+                        if k not in tracks:
+                            if finder is None:
+                                finder = find(model)
+                            tracks[k] = CropTrack(lambda: make(model), finder, max_width)
+                            notes[k] = tracks[k].note
+                        ms = max(prev_ms.get(k, -1) + 1, int(round((ti - t0) * 1000)) if math.isfinite(ti) else 0)
+                        prev_ms[k] = ms
+                        world, vis, img = tracks[k].detect(frame, ms)  # img: the full frame's pixels already
+                        o = out[k]
+                        o["i"].append(i)
+                        o["t"].append(ti)
+                        o["w"].append(np.full((33, 3), np.nan) if world is None else np.asarray(world, float))
+                        o["v"].append(np.asarray(vis, float))
+                        o["p"].append(np.full((33, 3), np.nan) if img is None else np.asarray(img, float))
+                        if i >= last[k]:
+                            tracks.pop(k).close()
                     continue
                 if scale < 1.0:
                     frame = cv2.resize(frame, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
@@ -249,6 +291,10 @@ def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray
         finally:
             for tr in trackers.values():
                 tr.close()
+            for track in tracks.values():
+                track.close()
+            if finder is not None:
+                finder.close()
     finally:
         cap.release()
     poses = []
@@ -257,7 +303,7 @@ def pose_clip(clip: str | Path, plans: list[np.ndarray], frame_times: np.ndarray
         n = len(o["i"])
         poses.append(Pose(np.asarray(o["i"], int), np.asarray(o["t"], float),
                           np.asarray(o["w"], float).reshape(n, 33, 3), np.asarray(o["v"], float).reshape(n, 33),
-                          np.asarray(o["p"], float).reshape(n, 33, 3)))
+                          np.asarray(o["p"], float).reshape(n, 33, 3), notes.get(k)))
     return poses
 
 
