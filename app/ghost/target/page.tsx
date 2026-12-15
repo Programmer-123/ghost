@@ -1,7 +1,8 @@
-// Target practice (/ghost/target): before each block the player picks a target zone on the front wall; the
-// phone or iPad, propped up on court, shows it big while they play; the page writes the `targets:` snippet for
-// session.yaml, and the session report then counts each block's drives in its own zone (services/report,
-// services/targetmode). No server and no network: the targets stay in this browser.
+// Target practice (/ghost/target): before each block the player picks a target zone on the front wall, or a squash
+// shot with a front-wall box and/or a floor landing zone; the phone or iPad, propped up on court, shows it big while
+// they play; the page writes the `targets:` snippet for session.yaml, and the session report then counts each
+// block's shots in its own target (services/report, services/targetmode). No server and no network: the targets
+// stay in this browser.
 
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,7 +15,7 @@ import "../swing-view.css";
 
 export const metadata: Metadata = {
   title: "Target practice · Ghost",
-  description: "Pick a target zone on the front wall for each block, show it on court while you play, and copy it into session.yaml.",
+  description: "Pick a target for each block (a front-wall box, a floor landing zone or both), show it on court while you play, and copy it into session.yaml.",
 };
 
 export default function TargetRoute() {
@@ -31,8 +32,9 @@ export default function TargetRoute() {
           </Link>
           <h1 className="ghost-swing-display text-[34px] leading-[1.05] sm:text-[44px]">Target practice</h1>
           <p className="max-w-3xl text-[15px] leading-relaxed text-pretty text-(--soft)">
-            Pick where on the front wall this block should go. Prop the phone up where you can see it and aim there on every drive. Afterwards
-            the report counts how many hit the zone, where the rest went, and what your in-zone drives did differently.
+            Pick where on the front wall this block should go, or pick a shot (a cross-court drive, a drop, a boast, a lob) and where its first
+            bounce should land. Prop the phone up where you can see it and aim there on every shot. Afterwards the report counts how many hit
+            the zone, where the rest went, and what your in-zone shots did differently.
           </p>
           <SportSwitch current="squash" />
         </header>

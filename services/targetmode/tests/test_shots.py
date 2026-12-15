@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -293,3 +295,51 @@ def test_mock_shots_command_writes_the_session(tmp_path, capsys):
     assert main(["mock", "--shots", "--out", str(tmp_path / "m")]) == 0
     assert shotmock.NAME in capsys.readouterr().out
     assert (tmp_path / "m" / "processed" / "sessions" / shotmock.NAME / "bounces.json").is_file()
+
+
+# ---- the web page's copies (app/ghost/target/shots.ts and target.ts) ---------------------------------------------
+
+WEB = Path(__file__).resolve().parents[3] / "app" / "ghost" / "target"
+
+
+def test_the_web_pages_presets_and_spots_are_this_packages():
+    ts = (WEB / "shots.ts").read_text(encoding="utf-8")
+    rows = re.findall(r'\{ id: "([\w-]+)", words: "([^"]+)", wall: \[([^\]]+)\], floor: \[([^\]]+)\]', ts)
+    assert [r[0] for r in rows] == list(SHOTS)
+    for sid, words, wall, floor in rows:
+        s = SHOTS[sid]
+        assert words == s.words
+        assert tuple(map(float, wall.split(","))) == s.wall and tuple(map(float, floor.split(","))) == s.floor, sid
+        row = ts.split(f'id: "{sid}"')[1].split("{ id:")[0]
+        assert ("rules: NO_RULES" in row) == (not s.faults) and ("rules: FH_DRIVE_RULES" in row) == bool(s.faults), sid
+        assert ("sideWall: true" in row) == s.side_wall, sid
+    assert 'NO_RULES = "No shot-specific rules yet' in ts
+    keys = ("hfov_deg", "from_forehand_wall_m", "from_front_wall_m", "height_m", "yaw_deg", "pitch_deg", "width",
+            "height")
+    for sid, spot in cv.SPOTS.items():
+        m = re.search(r'\{ id: "' + sid + r'".*?' + "".join(rf", {k}: (-?[\d.]+)" for k in keys), ts)
+        assert m, sid
+        vals = tuple(map(float, m.groups()))
+        assert vals == (106.0, spot.from_forehand_wall_m, spot.from_front_wall_m, spot.height_m, spot.yaw_deg,
+                        spot.pitch_deg, spot.width, spot.height), sid
+        assert spot.words in ts
+    assert "MARGIN_PX = 20" in ts and "services/placement" not in ts
+
+
+def test_the_web_pages_shot_snippet_parses():
+    """The snippet shots.test.ts checks toYaml writes (keep the two copies the same)."""
+    snippet = ("camera_spot: centre-back-wall\ntargets:\n"
+               "  cross:\n    shot: cross-court-drive\n    wall:\n      from_forehand_wall_m: 3.60\n"
+               "      height_m: 1.90\n"
+               "      half_width_m: 0.50\n      half_height_m: 0.50\n    floor:\n      from_forehand_wall_m: 5.60\n"
+               "      from_front_wall_m: 7.20\n      half_width_m: 0.80\n      half_length_m: 1.00\n"
+               "  drop:\n    shot: drop\n    floor:\n      from_forehand_wall_m: 0.50\n      from_front_wall_m: 1.00\n"
+               "      half_width_m: 0.50\n      half_length_m: 0.70\n"
+               "  deep:\n    from_forehand_wall_m: 0.40\n    height_m: 2.28\n    half_width_m: 0.40\n"
+               "    half_height_m: 0.50\n")
+    raw = yaml.safe_load(yaml.safe_dump(BASE) + snippet)
+    p = tg.plan(raw)
+    assert [st.shot for st in p.shot_targets.values()] == ["cross-court-drive", "drop", None]
+    assert p.shot_targets["drop"].parts == ["floor"] and p.shot_targets["cross"].floor.half_width_m == 0.8
+    assert cv.parse_spot(raw["camera_spot"]) is cv.SPOTS["centre-back-wall"]
+    assert "toYaml([cross, drop, plain]" in (WEB / "shots.test.ts").read_text(encoding="utf-8")
