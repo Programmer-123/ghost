@@ -5,6 +5,7 @@ Owner: aryan.
     python -m coachmodel bakeoff --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N]
     python -m coachmodel card --pack wall_drive --player-seed S [--weights DIR]
     python -m coachmodel tabpfn-check
+    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--resume DIR]
 
 Files go only where --out or --json says (default: a new folder under data/processed/frontier/coachmodel/).
 Every number printed is MOCK: simulated players, ASSUMED constants.
@@ -63,6 +64,15 @@ def cmd_bakeoff(a: argparse.Namespace) -> int:
     if a.quick == a.full:
         raise P.CoachModelError("give exactly one of --quick or --full")
     r = bakeoff.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs)
+    return 0 if r["bars"] else 1
+
+
+def cmd_zoo(a: argparse.Namespace) -> int:
+    """Phase 2, the architecture zoo (ZOO.md)."""
+    from coachmodel import zoo
+    if a.quick == a.full:
+        raise P.CoachModelError("give exactly one of --quick or --full")
+    r = zoo.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs, resume=a.resume)
     return 0 if r["bars"] else 1
 
 
@@ -142,6 +152,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--player-seed", type=int, required=True)
     s.add_argument("--weights")
     s.set_defaults(func=cmd_card)
+    s = sub.add_parser("zoo")
+    s.add_argument("--quick", action="store_true")
+    s.add_argument("--full", action="store_true")
+    s.add_argument("--out")
+    s.add_argument("--json")
+    s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
+    s.add_argument("--procs", type=int, default=4)
+    s.add_argument("--resume", help="a previous zoo run folder whose models/ to reuse")
+    s.set_defaults(func=cmd_zoo)
     s = sub.add_parser("tabpfn-check")
     s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
     s.set_defaults(func=cmd_tabpfn)

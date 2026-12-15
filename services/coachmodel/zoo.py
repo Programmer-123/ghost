@@ -12,6 +12,7 @@ Rows marked "added_after_phase1" are REPORT rows the lead added once phase-1 res
 
 from __future__ import annotations
 
+import hashlib
 import pickle
 import time
 from pathlib import Path
@@ -44,6 +45,29 @@ CUT_WHY = {
         "or more validated variants the run would pass the 150-minute budget"),
 }
 ADDED = "added after phase-1 results (REPORT, no bar)"
+DEPARTURES = (
+    "branch: the work sits on feat/coachmodel-zoo (the branch the lead checked out), not feat/coachmodel",
+    "phase-1 files: tests/test_isolation.py's torch allowlist gains zoo_net.py and test_zoo_net.py (needed so that "
+    "the one torch file of phase 2 may import torch); net.train_stage2 gains an optional heads_fn; World, Inputs "
+    "and make_inputs gain optional raw arrays; params gains new names only",
+    "seeds: a 2-seed method is scored on the test worlds by the mean of its two seeds' CRPS (ZB2, ZB3, ZK2); trees "
+    "and the trees rungs have one seed (phase 1's trees seed); every loop row uses the seed-0 model of its method",
+    "ZB3a and ZB3b ('validation, then test') are judged twice, on wall_drive_val and on the wall_drive test, as two "
+    "rows each",
+    "'best KAL rung' (ZB3c, ZB4, COMBO, ZK2) means the rung with the lowest V on wall_drive_val, per base",
+    "standardised residuals e are clipped to [-8, 8] before emp's correlation and kal's likelihood (one heavy-tailed "
+    "player cannot dominate a 64 x 64 estimate); not in ZOO.md",
+    "trees out-of-fold priors (lead's item 5): B6's own 3 player-grouped folds over stage 1 and stage 2, each fold "
+    "refitted with the full fit's n_iter (mean) and n_iter_var (variance, on the squared out-of-fold residuals of "
+    "the 3 fold means); no new early-stopping search; these priors feed phi, emp and kal for trees",
+    "the generalist relation-class version of emp is implemented (update.emp_rho_by_class) but not used: no zoo row "
+    "wraps a generalist model once the generalist transfer rows are cut",
+    "Z-SYN's pair-bias MLP (6 -> 16 -> heads) is a separate MLP in each encoder layer",
+    "Z-TWIN's physical units are NET's launch units; the composed means and variances are standardised with NET's "
+    "launch scaler as ZOO.md says",
+    "NETD seed 0 is retrained (lead's item 1) and checked against phase 1's validation-loss history; NET seed 0 is "
+    "phase 1's saved weights",
+)
 
 
 # ---- the exact-update wrapper (ZOO.md 4.5) --------------------------------------------------------------------------
@@ -55,7 +79,8 @@ class PriorCache:
         self.base, self.store = base, {}
 
     def __call__(self, x0: B.Inputs) -> tuple[np.ndarray, np.ndarray]:
-        keys = [x0.f_player[i].tobytes() + x0.f_slots[i].tobytes() + x0.shots[i].tobytes() for i in range(len(x0))]
+        keys = [hashlib.sha1(x0.f_player[i].tobytes() + x0.f_slots[i].tobytes() + x0.shots[i].tobytes()).digest()
+                for i in range(len(x0))]
         miss = [i for i, k in enumerate(keys) if k not in self.store]
         if miss:
             sub = B.Inputs(**{k: (v[miss] if isinstance(v, np.ndarray) else [v[i] for i in miss]
@@ -206,14 +231,13 @@ def conj_only(base_name: str, base: B.Predictor, w) -> tuple[B.Predictor, dict]:
 
 
 # ---- scoring helpers ------------------------------------------------------------------------------------------------
-def _score(pred: B.Predictor, w, k: str) -> dict:
-    x = B.make_inputs(w, ctx=k)
-    mu, sd = pred.predict(B.make_inputs(w, ctx=k, with_truth=True) if pred.name == "ORACLE" else x)
-    return {"mu": mu, "sd": sd, "x": x, "crps": M.crps_gauss(mu, sd, w.G), "cov": M.covered(mu, sd, w.G)}
+def _score(pred: B.Predictor, w, x: B.Inputs) -> dict:
+    mu, sd = pred.predict(x)
+    return {"mu": mu, "sd": sd, "crps": M.crps_gauss(mu, sd, w.G), "cov": M.covered(mu, sd, w.G)}
 
 
-def _rows(wn: str, method: str, seed, k: str, sc: dict, w, added: bool) -> list[dict]:
-    rows = BK._pred_rows(wn, "specialist", method, k, sc["mu"], sc["sd"], w, sc["x"])
+def _rows(wn: str, method: str, seed, k: str, sc: dict, w, x: B.Inputs, added: bool) -> list[dict]:
+    rows = BK._pred_rows(wn, "specialist", method, k, sc["mu"], sc["sd"], w, x)
     for r in rows:
         r["seed"] = seed
         if added:
@@ -269,10 +293,11 @@ class Zoo:
         self.resume = Path(resume) if resume else None
         self.sizes = P.SIZES[mode]
         self.cfg = N.NET_DEFAULT if mode == "full" else N.NET_QUICK
-        self.fit_info, self.timing, self.checks, self.departures = {}, {}, [], []
+        self.fit_info, self.timing, self.checks, self.departures = {}, {}, [], list(DEPARTURES)
         self.cuts = list(LEAD_CUTS) + list(OWN_CUTS)
         self.models = {}  # (name, seed) -> predictor
         self.val_sc, self.test_sc = {}, {}  # (name, seed, k) -> score dict
+        self.inputs = {}
 
     # -- model cache: every trained model is written under <out>/models; --resume DIR reads DIR/models first --
     def _cached(self, key: str, build):
@@ -289,6 +314,7 @@ class Zoo:
         t0 = time.time()
         obj = build()
         self.timing[key] = round(time.time() - t0, 1)
+        self.log(f"  fitted {key} in {self.timing[key]:.0f} s")
         log, has = getattr(obj, "log", None), hasattr(obj, "log")
         if has:
             obj.log = None
@@ -364,6 +390,12 @@ class Zoo:
         self.update_info["trees"] = info
         self.timing["kal_trees"] = round(time.time() - t0, 1)
 
+    def xin(self, wn: str, c: str) -> B.Inputs:
+        """Inputs of one world and context, built once and shared by every method."""
+        if (wn, c) not in self.inputs:
+            self.inputs[(wn, c)] = B.make_inputs(self.val if wn == "val" else self.tests[wn], ctx=c)
+        return self.inputs[(wn, c)]
+
     def seeds_of(self, name: str) -> list:
         return sorted(k for (n, k) in self.models if n == name)
 
@@ -372,9 +404,7 @@ class Zoo:
             for k in self.seeds_of(name):
                 for c in ("k0", "k1", "k3", "k1x4"):
                     if (name, k, c) not in self.val_sc:
-                        sc = _score(self.models[(name, k)], self.val, c)
-                        self.val_sc[(name, k, c)] = {"crps": sc["crps"], "cov": sc["cov"], "mu": sc["mu"],
-                                                     "sd": sc["sd"], "x": sc["x"]}
+                        self.val_sc[(name, k, c)] = _score(self.models[(name, k)], self.val, self.xin("val", c))
 
     def V(self, name: str) -> float:
         return float(np.mean([np.mean([self.val_sc[(name, k, c)]["crps"].mean() for c in P.ZOO_VAL_CTX])
@@ -446,12 +476,12 @@ class Zoo:
         best_rung = {b: min(v, key=v.get) for b, v in rung_v.items()}
         zb3a_val = self._zb3(self.val_sc, "conj_net", "NET", 1.0)
         combo_kal = None
-        if combo and zb3a_val["pass"]:
+        if combo and zb3a_val["pass"]:  # COMBO wrapped by the best KAL rung, refitted on COMBO's own residuals
             rung = best_rung["net"].split("_")[0]
             for k in range(P.ZOO_SEEDS):
-                src = self.models[(best_rung["net"], k)]
-                cache = PriorCache(self.models[("COMBO", k)])
-                self.models[("COMBO_kal", k)] = Kal(f"COMBO_{rung}", cache, rung, src.phi, src.emp, src.kal)
+                preds, self.update_info[f"combo_s{k}"] = fit_updates("COMBO", self.models[("COMBO", k)], self.spec,
+                                                                     self.seed + k, self.Z, self.log)
+                self.models[("COMBO_kal", k)] = preds[f"{rung}_COMBO"]
             combo_kal = "COMBO_kal"
             self.score_val([combo_kal])
         best_variant = min(validated, key=self.V) if validated else None
@@ -474,9 +504,10 @@ class Zoo:
                 for c in ("k0", "k1", "k3", "k1x4"):
                     if name == "B5_pooled_ridge" and c != "k0":
                         continue
-                    self.test_sc[(name, k, "wall_drive", c)] = _score(self.models[(name, k)], tw, c)
-                self.test_sc[(name, k, "wall_drive_warp", "k0")] = _score(self.models[(name, k)],
-                                                                         self.tests["wall_drive_warp"], "k0")
+                    self.test_sc[(name, k, "wall_drive", c)] = _score(self.models[(name, k)], tw,
+                                                                      self.xin("wall_drive", c))
+                self.test_sc[(name, k, "wall_drive_warp", "k0")] = _score(
+                    self.models[(name, k)], self.tests["wall_drive_warp"], self.xin("wall_drive_warp", "k0"))
         self.timing["test_predictions"] = round(time.time() - t0, 1)
         # -- the loops (seed-0 models) --
         t0 = time.time()
@@ -526,9 +557,9 @@ class Zoo:
         added = {"NETD", "conj_netd"} | {n for n in names if n.endswith("_direct")}
         val_rows, test_rows = [], []
         for (name, k, c), sc in self.val_sc.items():
-            val_rows += _rows("wall_drive_val", name, k, c, sc, self.val, name in added)
+            val_rows += _rows("wall_drive_val", name, k, c, sc, self.val, self.xin("val", c), name in added)
         for (name, k, wn, c), sc in self.test_sc.items():
-            test_rows += _rows(wn, name, k, c, sc, self.tests[wn], name in added)
+            test_rows += _rows(wn, name, k, c, sc, self.tests[wn], self.xin(wn, c), name in added)
         val_rows += _mean_rows(val_rows)
         test_rows += _mean_rows(test_rows)
         for name in {n for (n, _, _) in self.val_sc}:
@@ -543,11 +574,12 @@ class Zoo:
     def loops(self, sel: dict) -> list[dict]:
         strict = D.Rules(own_z_keep=P.ZOO_STRICT_Z_KEEP)
         main = ["NET", "trees", "kal_net", "kal_trees", sel["best_rung"]["net"], sel["best_rung"]["trees"]]
-        for n in (sel["best_variant"], sel["combo"], sel["combo_kal"], sel["best_network_method"]):
+        for n in (sel["best_variant"], sel["combo"], sel["combo_kal"], sel["best_network_method"],
+                  sel["best_network_method_with_netd"]):
             if n:
                 main.append(n)
-        main = list(dict.fromkeys(main))
         added = ["NETD", "conj_netd"]
+        main = [n for n in dict.fromkeys(main) if n not in added]
         strict_names = list(dict.fromkeys(["NET", "NETD", "trees", sel["best_rung"]["net"],
                                            sel["best_rung"]["trees"]]))
         rows = []
@@ -658,13 +690,14 @@ class Zoo:
             ok = (v0["crps"] <= P.BAR_ZB2_CRPS_RATIO * n0["crps"] and v3["crps"] <= P.BAR_ZB2_CRPS_RATIO * n3["crps"]
                   and cov_ok)
             p2.append((n, ok))
-            bars.append(_bar("ZB2", f"{n} confirmed{'' if n in sel['validated'] or n == sel['combo'] else ' (not validated: REPORT)'}",
+            judged = n in sel["validated"] or n == sel["combo"]
+            bars.append(_bar("ZB2", f"{n} confirmed{'' if judged else ' (not validated: REPORT)'}",
                              "wall_drive test, specialist, seed means",
                              f"CRPS k0 {v0['crps']:.4f} against NET {n0['crps']:.4f} ({v0['crps'] / n0['crps']:.3f}); "
                              f"k3 {v3['crps']:.4f} against {n3['crps']:.4f} ({v3['crps'] / n3['crps']:.3f}); coverage "
                              f"{ov:.3f}; " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()),
                              "<= 0.98 x NET at k0 and k3, coverage in P2's bands",
-                             _ps(ok) if (n in sel["validated"] or n == sel["combo"]) else "REPORT"))
+                             _ps(ok) if judged else "REPORT"))
         for tag, sc, world in (("validation", self.val_sc, None), ("test", self.test_sc, wd)):
             a = self._zb3(sc, "conj_net", "NET", 1.0, world)
             bars.append(_bar("ZB3a", f"exact update at least as good as learned ({tag})",
@@ -720,9 +753,10 @@ class Zoo:
         for n in ("NETD", "conj_netd"):
             r0, r3 = te(n, "k0"), te(n, "k3")
             bars.append(_bar("R-" + n, f"{n} against NET", "wall_drive_val and wall_drive test",
-                             f"V {self.V(n):.4f} (NET {self.V('NET'):.4f}), validation coverage {self.val_cover(n):.3f};"
-                             f" test CRPS k0 {r0['crps']:.4f}, k3 {r3['crps']:.4f}; loop mean G {lp(wd, n)['mean_G']:.4f}"
-                             f", null false-keep {lp(null, n)['keep_rate']:.3f}", "-", "REPORT", added=True))
+                             f"V {self.V(n):.4f} (NET {self.V('NET'):.4f}), validation coverage "
+                             f"{self.val_cover(n):.3f}; test CRPS k0 {r0['crps']:.4f}, k3 {r3['crps']:.4f}; loop mean "
+                             f"G {lp(wd, n)['mean_G']:.4f}, null false-keep {lp(null, n)['keep_rate']:.3f}", "-",
+                             "REPORT", added=True))
         for n in sel["direct_variants"]:
             bars.append(_bar("R-" + n, f"{n}: direct-head version of a validated encoder variant", "wall_drive_val",
                              f"V {self.V(n):.4f} per seed " + ", ".join(f"{self.V_seed(n, k):.4f}"
@@ -758,7 +792,8 @@ class Zoo:
                       "status": "REPORT (would be " + ("FIRED" if f2d else "NOT FIRED") + ")", "value": v2d,
                       "added_after_phase1": True})
         kills += [{"id": "ZK3", "what": "no case for a bigger raw-shot network (RAW fails ZB1)",
-                   "status": "FIRED" if not raw_ok else "NOT FIRED", "value": f"RAW ZB1 {'PASS' if raw_ok else 'FAIL'}"},
+                   "status": "FIRED" if not raw_ok else "NOT FIRED",
+                   "value": f"RAW ZB1 {'PASS' if raw_ok else 'FAIL'}"},
                   {"id": "ZK4", "what": "a sport needs its own full training (ZB5 fails)",
                    "status": "FIRED" if not ok5 else "NOT FIRED", "value": bars[[b["id"] for b in bars].index(
                        "ZB5")]["value"]}]
@@ -804,7 +839,8 @@ def print_report(res: dict, log=print) -> None:
     log("")
     log(f"{'id':8s} {'status':8s} what / where / value / bar   (every number MOCK)")
     for b in res["bars"]:
-        log(f"{b['id']:8s} {b['status']:8s} {b['what']} [{b['where']}]{'  (' + ADDED + ')' if b.get('added_after_phase1') else ''}")
+        tag = f"  ({ADDED})" if b.get("added_after_phase1") else ""
+        log(f"{b['id']:8s} {b['status']:8s} {b['what']} [{b['where']}]{tag}")
         log(f"{'':17s}value: {b['value']}")
         log(f"{'':17s}bar:   {b['bar']}")
     log("")

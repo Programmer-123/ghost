@@ -482,9 +482,92 @@ def train_kal(rows_tr: np.ndarray, e_tr: np.ndarray, rows_va: np.ndarray, e_va: 
     return kal, info
 
 
+# ---- known-answer checks that need torch (validate Z6 to Z8, coachmodel/zoo_checks.py) ----------------------------
+def check_twin_formula() -> float:
+    """validate Z6: twin_compose against the formula, written out with loops, on a hand example."""
+    r = np.random.default_rng([P.SEED_DEFAULT, P.PURPOSE["validate"], 36])
+    b, q, k = 2, 3, P.K
+    jac, curv, cost = r.normal(0, 0.5, (b, k, 6)), r.normal(0, 1, (b, k, 1)), r.normal(0, 1, (b, 2))
+    spread, body = r.normal(0, 1, (b, q, 6)), r.normal(0, 0.7, (b, q, 2 * k))
+    dose = r.choice(np.array(P.DOSES), (b, q))
+    t = lambda a: torch.tensor(a, dtype=torch.float32)  # noqa: E731
+    out = twin_compose({"jac": t(jac), "curv": t(curv), "dose_cost": t(cost), "spread": t(spread)}, t(body),
+                       t(dose), (np.zeros(6), np.ones(6)), 1.0).numpy()
+    sp = lambda v: math.log1p(math.exp(v))  # noqa: E731
+    err = 0.0
+    for i in range(b):
+        for j in range(q):
+            bm, bv = body[i, j, :k], np.exp(body[i, j, k:])
+            for kk in range(3):
+                jm, vj = jac[i, :, kk], np.exp(jac[i, :, 3 + kk])
+                mean = float(np.sum(jm * bm))
+                if kk == 0:
+                    mean -= 0.5 * sum(sp(curv[i, a, 0]) * (bm[a] ** 2 + bv[a]) for a in range(k)) + sp(
+                        cost[i, 0]) * dose[i, j] + sp(cost[i, 1]) * dose[i, j] ** 2
+                var = float(np.sum(jm ** 2 * bv + bm ** 2 * vj + vj * bv))
+                err = max(err, abs(out[i, j, kk] - mean) / (1 + abs(mean)),
+                          abs(out[i, j, 6 + kk] - math.log(var + 1e-6)))
+            err = max(err, float(np.abs(out[i, j, 3:6] - spread[i, j, :3]).max()),
+                      float(np.abs(out[i, j, 9:] - spread[i, j, 3:]).max()))
+    return err
+
+
+def _fake_batch(r: np.random.Generator, b: int = 3, nq: int = 5):
+    t = lambda a: torch.tensor(a, dtype=torch.float32)  # noqa: E731
+    absent = np.zeros((b, 3), bool)
+    absent[0] = True
+    absent[1, 1:] = True
+    return {"player": t(r.normal(0, 1, (b, F.NP_ + F.NS_))), "slots": t(r.normal(0, 1, (b, P.K, F.NSL))),
+            "slot_ids": torch.tensor(np.stack([r.permutation(P.K) for _ in range(b)])),
+            "blocks": t(r.normal(0, 1, (b, 3, F.NB))), "block_ids": torch.tensor(r.integers(0, P.K, (b, 3))),
+            "block_absent": torch.tensor(absent), "query": t(r.normal(0, 1, (b, nq, F.NQ))),
+            "query_ids": torch.tensor(r.integers(0, P.K, (b, nq))), "pair": t(r.normal(0, 1, (b, nq, P.K, 2)))}
+
+
+def check_options_off() -> tuple[bool, float]:
+    """validate Z8: ZooNet with every option off against net.CoachNet: same initial weights from the same seed and
+    the same outputs."""
+    worst, same_init = 0.0, True
+    for direct in (False, True):
+        torch.manual_seed(5)
+        a = N.CoachNet(32, 2, 2, 1, direct)
+        torch.manual_seed(5)
+        z = ZooNet(32, 2, 2, 1, ZooOpts(direct=direct))
+        sa, sz = a.state_dict(), z.state_dict()
+        same_init &= list(sa) == list(sz) and all(torch.equal(sa[k], sz[k]) for k in sa)
+        a.eval()
+        z.eval()
+        batch = _fake_batch(np.random.default_rng(3))
+        with torch.no_grad():
+            oa, oz = a(**batch), z(**batch)
+        worst = max([worst] + [float((oa[k] - oz[k]).abs().max()) for k in oa])
+    return bool(same_init), worst
+
+
+def check_pair_bias_zero() -> float:
+    """validate Z7: with the bias MLPs' last layers zero, SYN equals the plain encoder path."""
+    torch.manual_seed(7)
+    z = ZooNet(32, 2, 2, 1, ZooOpts(syn=True))
+    with torch.no_grad():
+        for m in z.pair_bias:
+            m[-1].weight.zero_()
+            m[-1].bias.zero_()
+    z.eval()
+    r = np.random.default_rng(4)
+    batch = _fake_batch(r)
+    batch["player"] = torch.cat([batch["player"], torch.randn(3, Y.N_PLAYER_EXTRA)], -1)
+    batch["slots"] = torch.cat([batch["slots"], torch.randn(3, P.K, Y.N_SLOT_EXTRA)], -1)
+    with torch.no_grad():
+        with_bias = z(**batch, syn_pair=torch.randn(3, P.K, P.K, Y.N_PAIR))
+        z.opts = ZooOpts()  # the same weights through NET's plain encoder (key padding mask only)
+        plain = z(**batch)
+    return max(float((with_bias[k] - plain[k]).abs().max()) for k in plain)
+
+
 def set_threads(n: int) -> None:
     torch.set_num_threads(max(1, int(n)))
 
 
-__all__ = ["RAW_IN", "XPERT_HEADS", "ZooNet", "ZooNorm", "ZooOpts", "ZooPredictor", "extras", "heads", "n_params",
+__all__ = ["RAW_IN", "XPERT_HEADS", "ZooNet", "ZooNorm", "ZooOpts", "ZooPredictor", "check_options_off",
+           "check_pair_bias_zero", "check_twin_formula", "extras", "heads", "n_params",
            "raw_inputs", "set_threads", "train_kal", "train_stage1", "twin_compose", "xpert"]

@@ -39,7 +39,7 @@ def test_it_imports_nothing_forbidden_even_in_prose():
             # spelled in pieces so this file itself does not trip the onboarding and causal tests' text scans
             for bad in ("suggest_next" + "_block", "from " + "causal", "import " + "causal"):
                 assert bad not in text, (p.name, bad)
-        if p.name not in ("net.py", "test_methods.py"):
+        if p.name not in ("net.py", "test_methods.py", "zoo_net.py", "test_zoo_net.py"):  # zoo_net: phase 2
             assert not re.search(r"^\s*(from|import)\s+torch\b", text, re.M), p.name
 
 
