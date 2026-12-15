@@ -245,9 +245,12 @@ class PooledRidge(Predictor):
         return mu, sd
 
 
-HGB_PARAMS = {"learning_rate": 0.06, "max_leaf_nodes": 31, "min_samples_leaf": 40, "l2_regularization": 1.0,
+# Chosen on the validation players of a development seed (wall_drive specialist, seed 1), never on a test world:
+# 31 leaves and 600 iterations hit the cap (validation CRPS 0.1078); 31 leaves, 2500 iterations 0.1031 (still at the
+# cap); 63 leaves, min 20 per leaf, best at 2112 of 2500 iterations 0.1027; learning rate 0.15 was worse (0.1064).
+HGB_PARAMS = {"learning_rate": 0.06, "max_leaf_nodes": 63, "min_samples_leaf": 20, "l2_regularization": 1.0,
               "max_bins": 255}
-HGB_MAX_ITER = 600
+HGB_MAX_ITER = 3000
 
 
 class Trees(Predictor):
