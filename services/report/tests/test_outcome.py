@@ -261,11 +261,30 @@ def test_follow_up_opens_with_the_zone_count_before_and_after(tmp_path):
     assert n["retest.zone_prev_n"]["value"] == 4 and n["retest.zone_prev_of"]["value"] == 24
     assert n["retest.zone_usual_of"]["value"] + n["retest.zone_cue_of"]["value"] <= 24
     p1 = _page1(text)
-    assert p1.index("Last time’s fix, tested: Worked") < p1.index("The key improvement")
+    # The made-up retest moves distance but not wall points: closer on average, zone share no higher than as usual.
+    assert p1.index("Last time’s fix, tested: Closer, but not more in the zone yet") < p1.index("The key improvement")
+    assert "no higher than as usual today" in p1
     assert "Last time 4 of 24 [ MOCK ] hit your target zone; today, with the cue, " in p1
     assert "The fix worked: with the cue the ball landed closer to your target, by more than chance." in p1
     assert "Bigger than chance? Yes" in _visible(text[text.index(P2):])
     assert check.unsourced(text, n) == []
+
+
+def test_zone_disagreement_needs_a_cue_rate_no_higher_than_its_baseline():
+    from report.page import zone_disagrees
+
+    def ledger(cue, usual=None, prev=None):
+        N = {"retest.zone_cue_n": {"value": cue[0]}, "retest.zone_cue_of": {"value": cue[1]}}
+        for k, v in (("usual", usual), ("prev", prev)):
+            if v:
+                N[f"retest.zone_{k}_n"], N[f"retest.zone_{k}_of"] = {"value": v[0]}, {"value": v[1]}
+        return N
+
+    assert zone_disagrees({"cue": 1, "usual": 1}, ledger((2, 15), usual=(2, 9))) == "as usual today"
+    assert zone_disagrees({"cue": 1, "usual": 1}, ledger((6, 15), usual=(2, 9))) is None
+    assert zone_disagrees({"cue": 1, "prev": 1}, ledger((3, 15), prev=(4, 24))) is None
+    assert zone_disagrees({"cue": 1, "prev": 1}, ledger((2, 15), prev=(4, 24))) == "last time"
+    assert zone_disagrees({}, ledger((0, 15))) is None
 
 
 def test_follow_up_on_a_report_that_counted_no_zone_says_so():
