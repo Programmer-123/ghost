@@ -490,6 +490,13 @@ def _roi(view: WallView, size: tuple[int, int]) -> tuple[tuple[int, int, int, in
 Reader = Callable[[Path, list[tuple[int, int]], int], Iterator[tuple[int, np.ndarray, np.ndarray]]]
 
 
+def _stacked(got: list[tuple[int, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """(frame numbers, frames) of one window. Called on the list popped from read_windows' store, so that list is
+    freed before the window is handed on (memory, 15 Dec: a 4K window is otherwise held twice)."""
+    return (np.array([g[0] for g in got], int),
+            np.stack([g[1] for g in got]) if got else np.zeros((0, 1, 1), np.uint8))
+
+
 def read_windows(clip: Path, windows: list[tuple[int, int]], n_times: int) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
     """Yield (window number, frame indices, grey frames) as each window's last frame is read. Frames are decoded in
     order from the start of the clip (grab every frame, retrieve only the wanted ones), so a frame number never
@@ -525,12 +532,10 @@ def read_windows(clip: Path, windows: list[tuple[int, int]], n_times: int) -> It
                         held[k].append((i, grey))
             while nxt < len(order) and windows[order[nxt]][1] <= i:
                 k = order[nxt]
-                got = held.pop(k)
-                yield k, np.array([g[0] for g in got], int), (np.stack([g[1] for g in got]) if got else np.zeros((0, 1, 1), np.uint8))
+                yield (k, *_stacked(held.pop(k)))
                 nxt += 1
         for k in order[nxt:]:  # past the end of the video
-            got = held.pop(k, [])
-            yield k, np.array([g[0] for g in got], int), (np.stack([g[1] for g in got]) if got else np.zeros((0, 1, 1), np.uint8))
+            yield (k, *_stacked(held.pop(k, [])))
     finally:
         cap.release()
 
@@ -553,8 +558,12 @@ def candidates(frames: np.ndarray, times: np.ndarray, mask: np.ndarray, ball_px:
     import cv2
 
     rt = rt or rates(None)
-    f = frames.astype(np.float32)
-    bg = np.median(f[::rt.bg_stride], axis=0)  # every other frame at 240 fps: the ball covers any pixel in a few
+    # Memory (15 Dec, 4K readiness): the median runs on the uint8 frames and each frame turns into float32 on its own,
+    # so a 4K window is never held as float32 whole. For uint8 every median is an integer or a half integer, exact in
+    # float32, so the background and every candidate are bit-identical to the float32 window's (test_wall_point).
+    src = frames if frames.dtype == np.uint8 else frames.astype(np.float32)
+    # every other frame at 240 fps: the ball covers any pixel in a few
+    bg = np.median(src[::rt.bg_stride], axis=0).astype(np.float32)
     cols = mask[:, ::3]  # every third column is plenty for a row's median
     rows_ok = cols.sum(axis=1) >= 8
     safe = np.maximum(bg[:, ::3], 4.0)
@@ -571,16 +580,17 @@ def candidates(frames: np.ndarray, times: np.ndarray, mask: np.ndarray, ball_px:
     out: list[list[Cand]] = []
     noise: list[float] = []
     noisy = 0
-    for k in range(f.shape[0]):
-        ratio = np.where(cols, f[k][:, ::3] / safe, np.nan)
+    for k in range(frames.shape[0]):
+        fk = frames[k].astype(np.float32)
+        ratio = np.where(cols, fk[:, ::3] / safe, np.nan)
         with np.errstate(all="ignore"):
             gain = np.nanmedian(ratio[rows_ok], axis=1) if rows_ok.any() else np.array([])
-        g = np.ones(f.shape[1], np.float32)
+        g = np.ones(frames.shape[1], np.float32)
         if gain.size:
             g[rows_ok] = gain
             g[~np.isfinite(g) | (g <= 0)] = 1.0
             g = cv2.medianBlur(g.reshape(-1, 1).astype(np.float32), 5).ravel() if g.size >= 5 else g
-        dark = bg - f[k] / g[:, None]
+        dark = bg - fk / g[:, None]
         dark = cv2.GaussianBlur(dark, (0, 0), sigma)
         vals = dark[mask][::7]  # a sample is plenty for the noise level
         sd = 1.4826 * float(np.median(np.abs(vals - np.median(vals)))) if vals.size else 0.0
