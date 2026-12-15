@@ -1,0 +1,143 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "cricket",
+ "drills": [
+  {
+   "id": "cricket.bowling_spell",
+   "skill": "pace bowling",
+   "title": "Four-over spell at a target",
+   "what": "Bowl 24 balls (four overs) at a good length on the off-stump channel (the bowling target page's Good length and Off-stump channel presets). Every ball counts, in the order bowled.",
+   "reps": 24,
+   "max_reps_per_day": 42,
+   "load_unit": "deliveries",
+   "camera": {
+    "view": "behind the bowler's arm, the whole pitch in shot (the bowling target set-up)",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "bowling wrist (optional: counts the balls)",
+   "kit": [
+    "phone",
+    "radar"
+   ],
+   "status": "ready",
+   "producer": "the bowling target report (python -m bowltarget report), read by python -m combine from-bowling for one block aimed at the combine's zone",
+   "split_by": [
+    "ball"
+   ],
+   "coachability": false,
+   "safety": [
+    "Bowl a few build-up balls first; they don't count.",
+    "The combine counts only its own balls. Ask what else they bowled today, and stop at seven overs in a spell and 18 in a day (the ECB's 18 to 19 band, kept for adults).",
+    "Stop on back pain."
+   ],
+   "notes": [
+    "Hard ball and tennis ball are never compared."
+   ],
+   "measures": [
+    {
+     "id": "on_target_rate",
+     "name": "On a good length and line",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted balls pitching in the zone, as the bowling target report judges them (a full toss is a miss; too close to call and not seen are left out)",
+     "mock": {
+      "p_mean": 0.4,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "radar_top3_mps",
+     "name": "Radar speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "radar"
+     ],
+     "how": "mean of the 3 fastest radar readings (pace_kph typed on the label page, over 3.6)",
+     "mock": {
+      "mean": 31.0,
+      "sd_between": 3.0,
+      "sd_day": 0.6,
+      "sd_rep": 1.2
+     }
+    }
+   ]
+  },
+  {
+   "id": "cricket.batting_feed",
+   "skill": "batting",
+   "title": "Middle the ball from a feed",
+   "what": "Face 20 balls from one feed (sidearm, machine or hand throw-downs) on a good length, playing a straight drive or a block. Every ball counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 120,
+   "load_unit": "balls faced",
+   "camera": {
+    "view": "side-on, 5 to 8 m from the batter",
+    "fps_min": 240,
+    "notes": []
+   },
+   "watch": "top hand wrist (optional)",
+   "kit": [
+    "phone"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [
+    "feed",
+    "ball"
+   ],
+   "coachability": false,
+   "safety": [
+    "Helmet with a faceguard against a hard ball."
+   ],
+   "notes": [
+    "Feeds are never compared across."
+   ],
+   "measures": [
+    {
+     "id": "middled_rate",
+     "name": "Balls middled",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted balls struck cleanly, from the sound of contact",
+     "mock": {
+      "p_mean": 0.5,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "commit_s",
+     "name": "Front foot timing",
+     "unit": "s",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "median gap between the bounce and the front foot landing, either way",
+     "mock": {
+      "mean": 0.08,
+      "sd_between": 0.025,
+      "sd_day": 0.008,
+      "sd_rep": 0.04
+     }
+    }
+   ]
+  }
+ ]
+}

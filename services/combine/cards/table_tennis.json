@@ -1,0 +1,70 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "table_tennis",
+ "drills": [
+  {
+   "id": "table_tennis.fh_topspin",
+   "skill": "forehand topspin",
+   "title": "Forehand topspins to the target half",
+   "what": "From a multiball feed, play 30 forehand topspins cross-court into the backhand half. Every ball counts, in order.",
+   "reps": 30,
+   "max_reps_per_day": 150,
+   "load_unit": "forehands",
+   "camera": {
+    "view": "side-on at table height, 2 to 3 m away",
+    "fps_min": 240,
+    "notes": []
+   },
+   "watch": "bat wrist (optional)",
+   "kit": [
+    "phone"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [
+    "feed"
+   ],
+   "coachability": false,
+   "safety": [
+    "Warm up first."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "on_target_rate",
+     "name": "On the target half",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted balls landing in the backhand half",
+     "mock": {
+      "p_mean": 0.6,
+      "logit_sd_between": 0.9,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "landing_spread_m",
+     "name": "Landing spread",
+     "unit": "m",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the landing point along the table",
+     "mock": {
+      "centre": 0.6,
+      "mean": 0.2,
+      "sd_between": 0.06,
+      "sd_day": 0.02
+     }
+    }
+   ]
+  }
+ ]
+}
