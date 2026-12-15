@@ -14,7 +14,10 @@ repo_numbers().
     elbow_deg              the inside angle shoulder-elbow-wrist of the hitting arm at contact
     stance_deg             the feet line against the hand's direction of travel at contact, folded to 0..90
     hand_vs_front_foot_m   hitting wrist minus front ankle, towards the front wall (+z)
-    hand_speed_mps         the slope of a straight line through the wrist near contact
+    hand_speed_mps         the slope of a straight line through the wrist near contact. Not measured on a base
+                           swing's own frames below about 81 fps (a 4K60 swing), as body_numbers leaves it out
+                           there: quick() gives NaN for it, the other features are measured as always, and a ghost
+                           of such a swing is made without it (it can't be one of the changes)
     contact_height_m       hitting wrist above the lowest foot point
     hand_x_m, hand_y_m, hand_z_m   the hitting wrist at the moment of contact (between frames: a straight
                            line from the frame before to the frame after). Linear in the weights.
@@ -35,8 +38,8 @@ import numpy as np
 
 from ghostgen import body
 from ghostgen.basis import Basis, grid
-from measure.body import ASSUMED_TORSO_M, CHAIN_PER_HEIGHT, DENSE_AFTER_S, DENSE_BEFORE_S, MIN_SPEED_FRAMES, Pose
-from measure.body import body_numbers, hand_speed_half_s
+from measure.body import ASSUMED_TORSO_M, CHAIN_PER_HEIGHT, DENSE_AFTER_S, DENSE_BEFORE_S, HAND_SPEED_LEFT_OUT
+from measure.body import MIN_SPEED_FRAMES, Pose, body_numbers, hand_speed_half_s, hand_speed_left_out
 from measure.hit_files import Y_UP
 from physics.metrics import front_foot
 from physics.skeleton import ARM, FEET, L_ANKLE, L_HIP, L_KNEE, L_SH, NOSE, N_POINTS, R_ANKLE, R_HIP, R_KNEE, R_SH
@@ -151,6 +154,9 @@ class Context:
     i0: int  # the frames either side of contact, and the share of the way from i0 to i1
     i1: int
     a: float
+    # Why the hand speed is not measured on these frames (below about 81 fps, body_numbers' own rule), else None.
+    # Then fit and coef are empty and quick() gives NaN for hand_speed_mps.
+    speed_why: str | None = None
 
 
 def _chain_m(W: np.ndarray) -> float | None:
@@ -217,7 +223,11 @@ def context(P: np.ndarray, tau: np.ndarray, hand: str, height_m: float | None) -
     if not np.isfinite(d).all() or np.hypot(d[0], d[2]) < 1e-9 or np.hypot(f[0], f[2]) < 1e-9:
         raise FeatureError("the hand is not seen either side of contact, so the stance can't be measured")
     folded = _fold(_heading(f) - _heading(d))
-    half = hand_speed_half_s(period)  # body_numbers' own: 12.5 ms at 120 and 240 fps, 1.75 frames below 81 fps
+    if hand_speed_left_out(period):  # below about 81 fps body_numbers leaves the hand speed out, and so does this
+        i0, i1, a = _bracket(tau)
+        return Context(ci, k, source, int(foot), int(low), lo, hi, 1.0 if folded >= 0 else -1.0,
+                       np.array([], dtype=int), np.array([], dtype=float), i0, i1, a, HAND_SPEED_LEFT_OUT)
+    half = hand_speed_half_s(period)  # body_numbers' own: 12.5 ms at 120 and 240 fps
     fit = np.flatnonzero(np.isfinite(wr).all(axis=1) & (np.abs(tau) <= half + 1e-9))
     tt = tau[fit]
     if fit.size < MIN_SPEED_FRAMES or np.ptp(tt) <= 0 or tt.min() > 0 or tt.max() < 0:
@@ -246,7 +256,7 @@ def quick(P: np.ndarray, ctx: Context, hand: str, names: tuple[str, ...] = FEATU
         elif name == "hand_vs_front_foot_m":
             out[n] = ctx.k * (at[j["wr"], 2] - at[ctx.foot, 2])
         elif name == "hand_speed_mps":
-            out[n] = ctx.k * np.linalg.norm(ctx.coef @ P[ctx.fit, j["wr"]])
+            out[n] = np.nan if ctx.speed_why else ctx.k * np.linalg.norm(ctx.coef @ P[ctx.fit, j["wr"]])
         elif name == "contact_height_m":
             out[n] = ctx.k * (at[j["wr"], 1] - at[ctx.low, 1])
         else:
@@ -281,6 +291,8 @@ def joint_slopes(P: np.ndarray, ctx: Context, hand: str, name: str) -> list[tupl
         g = np.array([0.0, 0.0, ctx.k])
         return [(ci, j["wr"], g), (ci, ctx.foot, -g)]
     if name == "hand_speed_mps":
+        if ctx.speed_why:
+            raise FeatureError(f"hand_speed_mps can't be changed on this swing: {ctx.speed_why}")
         v = ctx.coef @ P[ctx.fit, j["wr"]]
         vh = v / max(float(np.linalg.norm(v)), 1e-12)
         return [(int(f), j["wr"], ctx.k * c * vh) for f, c in zip(ctx.fit, ctx.coef)]

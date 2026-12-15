@@ -48,6 +48,11 @@ Blind trials (audit C4). A trial session is blind when GHOST_BLIND=1, when its n
 Code strings never use the condition words: the training days' Normal blocks are "the usual
 swing" in every tool result.
 
+A feature a session left out on purpose (coach/hit_table.py LEFT_OUT: hand speed in a 4K60 session) is said where
+it shows: get_swing gives the reason under "left_out", and find_smallest_fix lists it under "left_out_features"
+(the fix finder sizes and judges the hits on the features every one of them has, coach/baseline.py) and, when a
+stored learned model reads it, says the model was not used and the finder stayed on RULES.
+
 compare_retest scores the next 5 drives with a measured wall point, picked by the code, and
 refuses any other set (audit H7). On a real table they are the drives after the last hit that
 was in the table when the prediction was logged, so they were played after it; on the MOCK
@@ -82,14 +87,15 @@ from coach.baseline import for_table as baseline_for_table
 from coach.height_lock import HeightLock, HeightLockError
 from coach.height_lock import for_table as height_lock_for_table
 from coach.hit_table import BALL, BODY, FEATURE_COLUMNS, TIMING, WATCH, unit_of
-from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, finite, load_table
+from coach.hits import PROCESSED_SESSIONS, REPO_ROOT, HitTable, HitTableError, features_left_out, finite, left_out
+from coach.hits import load_table
 from coach.numbers import AllowedNumbers, direction_word
 from coach.rules_fix import (
     FIX_COLUMNS, ROLL_CLOSES, RULES_BASIS, FixError, change_for, hit_prediction, own_range, predict_change,
     smallest_fix,
 )
 from coach.trial_design import NAIVE_GUESS, RETEST_BALLS
-from model.agent import fix_finder_basis, learned_finder
+from model.agent import fix_finder_basis, learned_finder, model_left_out
 
 TRIALS_DIR = REPO_ROOT / "data" / "processed" / "trials"
 PLAYERS_DIR = REPO_ROOT / "data" / "processed" / "players"
@@ -633,6 +639,7 @@ class CoachTools:
             "watch_at_contact": {c: self._value(r, c) for c in WATCH},
             "quality": {k: r.get(k) for k in ("src_contact", "src_wall_time", "src_wall_point", "clean")},
             "not_measured": [c for c in (*TIMING, *BALL, *BODY, *WATCH) if finite(r.get(c)) is None],
+            **({"left_out": features_left_out([r], FEATURE_COLUMNS)} if left_out(r) else {}),
         }
 
     # ---- 3. get_history ----------------------------------------------------------------
@@ -756,6 +763,12 @@ class CoachTools:
             "not_checked": found["not_checked"],
             **self._left_out(),
         }
+        if gone := features_left_out(rows, FEATURE_COLUMNS):  # hand speed at 4K60: never filled in
+            result["left_out_features"] = gone
+            if not learned and (skipped := model_left_out(self.t, blind=self.ctx.blind)):
+                result["learned_model_not_used"] = (
+                    f"the stored learned model reads {', '.join(skipped)}, which this session left out, so the fix "
+                    f"finder is {RULES_BASIS}")
         self.ctx.fix_search_this_turn = result
         return result
 
