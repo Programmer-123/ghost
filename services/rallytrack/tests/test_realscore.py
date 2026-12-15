@@ -148,13 +148,18 @@ def test_bars_need_their_counts_and_exit_codes_follow_bars_md_7():
 
 
 def test_real_bars_are_the_appendix_numbers():
-    text = DOC.read_text(encoding="utf-8")
-    assert "R1" in text and "R2a" in text
-    want = {"R1": ("min", 0.90), "R1f": ("max", 0.05), "R2a": ("max_cm", 5.0), "R2b": ("max_cm", 12.0),
-            "R3": ("min", 0.90), "R4a": ("max", 0.03), "R4b": ("max", 0.25), "R5": ("min", 0.90)}
-    assert {k: (a, pytest.approx(b)) for k, (a, b) in rs.REAL_BARS.items()} == want
-    assert core.B5_MS == 4.0 and rs.WINDOW_S == 0.06 and rs.EACH_SIDE == 6
-    assert re.search(r"6 each side|6 frames each side|at least 6", text)
+    sec = DOC.read_text(encoding="utf-8").split("#### 6. The real bars")[1].split("#### 7.")[0]
+    rows = {m.group(1): (m.group(2).strip(), m.group(3).strip())
+            for m in re.finditer(r"^\| (R\w+|B7) \| .*? \| ([^|]+) \| ([^|]+) \|$", sec, re.M)}
+    for rid, (kind, val) in rs.REAL_BARS.items():
+        bar, needs = rows[rid]
+        want = (("at least " if kind == "min" else "at most ")
+                + (f"{val:.1f} cm" if kind == "max_cm" else f"{100 * val:.0f}%"))
+        assert bar == want, rid
+        assert needs.split()[0] == str(core.REAL_NEEDS[rid][1]), rid  # the count (core words it a little longer)
+    assert rows["B7"][1] == f"{core.REAL_NEEDS['B7'][1]} {core.REAL_NEEDS['B7'][0]}"
+    assert f"within {core.B5_MS:.1f} ms" in sec and "at least 6 frames each side, within 0.06 s" in sec
+    assert rs.WINDOW_S == 0.06 and rs.EACH_SIDE == 6
 
 
 def test_a_person_file_naming_a_machine_is_refused(tmp_path):

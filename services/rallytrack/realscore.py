@@ -785,7 +785,9 @@ def real(session: str | None = None, versus: str | None = None, json_path: str |
             off_t = "none" if o["offset_s"] is None else f"{o['offset_s']:+.3f} s"
             rep.append(_report("B7o", f"SwingVision offset, clip {per_clip[o['clip']]['clip']}",
                                f"{off_t} (rallytrack hit minus Video Time); {o['matched']} of {o['ghost_hits']} hits "
-                               f"matched to {o['sv_shots']} SwingVision shots within {SV_MATCH_S} s", label))
+                               f"matched to {o['sv_shots']} SwingVision shots within {SV_MATCH_S} s"
+                               + ("" if o["fitted"] else f" (offset not used: fewer than {SV_MIN_MATCHED} line up)"),
+                               label))
     far = next(r for r in cm.map_table(cmap) if r["place"] == "far baseline")
     rep.append(_report("RD", "the clicked court map (truth shares it)",
                        f"{cmap.n_points} named points, {cmap.n_line_clicks} line clicks, rms {cmap.rms_px:.2f} px; "
@@ -814,8 +816,8 @@ def real(session: str | None = None, versus: str | None = None, json_path: str |
                 "nothing about the map or the contact model.")
         print(head)
         if mock:
-            print("MOCK session: the clicks and marks were made by code from a planted truth. Every line is MOCK and "
-                  "none is a verdict; exit code 3 (by BARS.md 7 it would be "
+            print("MOCK session: the clip, the clicks or the marks say MOCK (made by code from a planted truth). Every "
+                  "line is MOCK and none is a verdict; exit code 3 (by BARS.md 7 it would be "
                   f"{verdict_code}).")
         for ln in lines + rep:
             vd.print_line(ln)

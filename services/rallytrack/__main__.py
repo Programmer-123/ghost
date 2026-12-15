@@ -3,7 +3,7 @@
 Exit codes (BARS.md 7): 0 pass, 1 a bar failed (or, synthetic, was NOT RUN), 2 bad arguments or an input that cannot
 be read or must not be opened, 3 a real bar is NOT RUN. A run that makes rows exits 0.
 
-Added for filming (RALLYTRACK.md section 11): `place` (where to stand the phone, PREDICTED), `click` (the court
+Added for filming (RALLYTRACK.md section 9): `place` (where to stand the phone, PREDICTED), `click` (the court
 click page) and `marks` (the ball truth page); `validate --real` with marks files runs realscore.py's R rows. The
 `validate --synthetic` path is as registered.
 """
