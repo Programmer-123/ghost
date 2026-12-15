@@ -78,7 +78,7 @@ import numpy as np
 
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS
-from measure.body import PoseFn, add_body
+from measure.body import HAND_SPEED_HALF_S, PoseFn, add_body
 from measure.hit_files import AFTER_S, HitFileError, swing_record, write_swings
 from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
@@ -628,6 +628,22 @@ def watch_line(rep: dict[str, Any]) -> str:
             f"pose(s); " + (f"{len(gaps)} gap(s) with no samples" if gaps else "no gaps"))
 
 
+def speed_window_line(body: dict[str, Any]) -> str | None:
+    """One line on a clip's hand-speed window (measure/body.py hand_speed_half_s), only when it is not the 240 fps
+    rule's +-12.5 ms: below about 81 fps the fit reaches further from contact, and the screen says so."""
+    win = body.get("hand_speed_window_ms")
+    mixed = body.get("hand_speed_windows_ms")
+    rule = round(1000.0 * HAND_SPEED_HALF_S, 2)
+    if win is None or (win == rule and not mixed):
+        return None
+    most = "most hits " if mixed else ""
+    line = (f"hand speed: {most}fitted over contact +-{win:.1f} ms, not the 240 fps rule's +-{rule:.1f} ms (3 or 4 "
+            f"frames at this frame rate)" if win != rule else f"hand speed: {most}fitted over contact +-{win:.1f} ms")
+    if mixed:
+        line += "; hits by window: " + ", ".join(f"+-{w} ms {n}" for w, n in mixed.items())
+    return line
+
+
 def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: int = 10) -> str:
     lines = [f"Session {summary['session']}: {summary['hits']} hits in {summary['clips']} clips, "
              f"{summary['clean']} clean."]
@@ -649,6 +665,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
             lines.append(f"    {watch_line(rep)}")
         if (rep.get("wall_points") or {}).get("sound_timing"):  # below 240 fps: summary.json had it, the screen didn't
             lines.append(f"    weak turns timed by sound: {rep['wall_points']['sound_timing']}")
+        if body and (speed := speed_window_line(body)):
+            lines.append(f"    {speed}")
     if summary.get("not_clean_because"):
         lines.append("What stops a hit being clean (the clean rule):")
         lines += [f"  {k}: {n}" for k, n in summary["not_clean_because"]]
