@@ -174,7 +174,7 @@ one per player and session, kept outside the session folders and never committed
 - `tiers`: the boxes the player ticked. `report` (make a report from the filmed session and send it to me) is
   required; the others are `keep_data` (keep the session's data after the report is sent), `improve_ghost` (use
   the anonymised numbers to improve Ghost) and `show_others` (show the report or skeleton, without a name, to
-  other people).
+  other people), plus the consent kit's tiers 2 and 3: `research` (research use and publication) and `commercial` (commercial reuse, including robotics companies).
 - `taken_by`: who took the consent. Optional: `kit_version`, which version of the kit's form was used.
 
 Any other field (a name, an email, a phone number) is refused, as are an unknown tier, a wrong code and a bad

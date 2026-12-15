@@ -32,6 +32,10 @@ TIERS = {
     "keep_data": "keep my session's data after the report is sent",
     "improve_ghost": "use my anonymised numbers to improve Ghost",
     "show_others": "show my report or skeleton, without my name, to other people",
+    # The startup consent kit's tiers 2 and 3 (research use and publication; commercial reuse, including sharing
+    # with companies that teach robots). Not needed for a report; recorded so the data's later use can be checked.
+    "research": "use my anonymised data for research and publish results",
+    "commercial": "let Ghost reuse or license my anonymised data commercially, including to robotics companies",
 }
 REQUIRED_TIER = "report"
 KEYS = {"schema", "player", "date", "tiers", "taken_by", "kit_version"}
