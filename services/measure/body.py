@@ -487,7 +487,9 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
     and read at, the moment of contact, t_contact_s - sound_delay_s.
     follow_s: pose the follow-through too (pose_plan) and leave each posed hit's pose on its row as
     row["_skeleton"] for measure.build's skeleton file, with the scale its body numbers used. The body numbers
-    are read from the frames they always were, so they are the same with or without it."""
+    are read from the frames they always were, so they are the same with or without it.
+    Each row with a hand speed also gets row["_speed_half_s"], the half window its fit used (hand_speed_half_s),
+    for measure.build's note on a hand speed fitted wider than the 240 fps rule's."""
     side = {"right": "R", "left": "L"}.get(str(hand).lower(), "R")
     report: dict[str, Any] = {"hits": len(rows), "posed_frames": 0, "measured": 0, "problem": None}
     for r in rows:
@@ -522,7 +524,10 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
         rows[i]["_reasons"] += why
         if len(core.t) >= 2:  # the window this hit's speed fit used, worked out as body_numbers does
             period = contact_period_s(np.sort(np.asarray(core.t, float)), t_hit[i], frames.fps)
-            windows.append(round(1000.0 * hand_speed_half_s(period), 2))
+            half = hand_speed_half_s(period)
+            windows.append(round(1000.0 * half, 2))
+            if nums["hand_speed_mps"] is not None:  # measure.build notes a hand speed fitted wider than 240 fps's
+                rows[i]["_speed_half_s"] = half
         report["posed_frames"] += int(len(pose.t))
         report["measured"] += int(any(nums[c] is not None for c in BODY_COLUMNS))
         sources.append(nums["scale_source"])
