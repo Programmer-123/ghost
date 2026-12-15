@@ -378,14 +378,15 @@ measure, at a cost in power (C1 0.905 to 0.87, still above its pre-registered 0.
 the permutation test on 14 Dec: 0.045 and 0.03 family-wise (seed 1 close to its 0.05 bar), 0.02 and 0.015 for the
 worst measure, C1 0.88 and 0.885.
 
-Unit tests: 161 in `services/shotq/tests` (about 11 s on one thread), including fast versions of L1 to L4, L6, L7, C1,
+Unit tests: 162 in `services/shotq/tests` (about 10 s on one thread), including fast versions of L1 to L4, L6, L7, C1,
 C2, C2b, R1, R2 and V1, the guards and the exit codes, `test_review_fixes.py` (one or more regression tests for each
 finding of the review that was reproduced) and `test_calibration.py` (44 tests, added 14 Dec: the contract check on a
 good file and on every way a file can break it, including wrong schema, wrong session, a scale below 1 and NaN; the
 scaling maths with and without `parts_cm`; label caps; never-shrink on 400 random cases; and the command line) and
-`test_wallcal.py` (39 tests, added 15 Dec: the map-hash-v1 test vectors, the wall contract on a good file and on
+`test_wallcal.py` (40 tests, added 15 Dec: the map-hash-v1 test vectors, the wall contract on a good file and on
 every way it can break, the per-axis widening and never-narrower, label caps and other spots, the bounce file's
-optional map_hash, refusals when either map changed, the command line, `validate --real`'s Q5, and L7 small).
+optional map_hash, refusals when either map changed, the reel caption, the command line, `validate --real`'s Q5,
+and L7 small).
 
 ## 4. Pre-registered test on court data (report only)
 
