@@ -84,7 +84,7 @@ def test_nothing_outside_imports_it_and_it_imports_only_numpy_scipy_sklearn():
              and any(m == "teachloop" or m.startswith("teachloop.") for m in _imports(p.read_text(errors="replace")))]
     assert users == []
     allowed = ("__future__", "teachloop", "numpy", "scipy", "sklearn", "pytest", "argparse", "dataclasses",
-               "datetime", "hashlib", "json", "os", "pathlib", "re", "sys", "typing")
+               "datetime", "hashlib", "json", "os", "pathlib", "re", "shutil", "subprocess", "sys", "typing")
     for p in PACKAGE.rglob("*.py"):
         for m in _imports(p.read_text()):
             assert m.split(".")[0] in allowed, (p.name, m)

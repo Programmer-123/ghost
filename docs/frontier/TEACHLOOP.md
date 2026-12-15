@@ -174,3 +174,124 @@ What this says in plain words:
   reuse the same people and are optimistic.
 - **Buyer interest.** Nothing here says whether robot companies would pay for coached demonstrators.
 - I did not build a `validate` command; the checks live in the package's tests.
+
+## 8. Running the real study with people (`session.py`, `page/study.html`)
+
+This turns section 6's design into something you can run on a laptop. Each person pushes the box with the mouse,
+trackpad or arrow keys on a web page. Their pushes are real human demonstrations (**MEASURED**). The task and the
+robot are still simulated, so every result says "simulated robot". Ghost's forecast is **PREDICTED**. The page
+says SIMULATED ROBOT TASK at the top.
+
+**The pieces.**
+
+- `services/teachloop/page/study.html`: one file, no internet, nothing to install. It runs the same physics as
+  `task.py` (same 0.05 s step, contact model and goal tolerances; every number comes from the session file,
+  which Python writes from `params.py`). It records the state and the action at every step, shows "attempt n of
+  50", never shows the robot's score, and shows either Ghost's tip or "short break" between blocks. It keeps
+  progress in the browser so a reload does not lose a block, and it downloads a JSON file when each block ends.
+- `python -m teachloop session new`: a session folder with `session.json` (participant code, seed, the coin's
+  answer, the start of every attempt), `episodes.jsonl` (seal lines for block 1 and the block without the cue)
+  and `instructions.txt` (the experimenter's script, also printed).
+- `python -m teachloop session cue`: after the block before the cue, measures that block with `coach.measure`,
+  picks ONE cue, seals the forecast of the cued block's gain as a `teach-episode-v1` line, and only then writes
+  `cue.json` for the page. It does not print the forecast, so the experimenter cannot hint at it.
+- `python -m teachloop session score`: re-runs every attempt through `task.py` (the page's own result is only
+  checked against it), trains a robot on each block, tests it on the 100 fixed held-out starts, writes one
+  MEASURED result line per block, scores the sealed forecast and prints the person's cued-minus-uncued gain.
+- `python -m teachloop session pool`: the pre-registered test across people.
+
+**The coin.** Seeds are grouped in fours, and each group of four has exactly two "cue before block 2" and two
+"cue before block 3" in a random order. Give seeds 1, 2, 3, ... in the order people arrive and the two orders
+stay balanced. The coin is decided by code before the session, from the seed alone.
+
+**What the checks refuse.** The cue step refuses if the cued block has already been played, or if it was sealed
+already. Scoring refuses if no forecast was sealed, if any block started before its seal line was written, if
+the cued block was played with a different cue file, or if the coin and the page disagree. Changing any line of
+`episodes.jsonl` breaks its hash chain (`python -m teachloop check` finds it).
+
+**The test (pool).** Per person, d = (robot gain from block 1 to 2) minus (gain from block 2 to 3). Effect of the
+cue = (mean d of people cued before block 2 minus mean d of people cued before block 3) / 2, with a one-sided
+Welch t-test: exactly the crossover analysis that `power.py` used to get 26 people. It prints the 95 % interval
+and the rule from section 6: PASS if p < 0.05 and the effect is at least 5 points; KILL if the top of the 90 %
+interval is below 5; otherwise not enough evidence. With fewer than 26 people it prints **PILOT** first and
+claims neither PASS nor KILL.
+
+**Physics parity.** A test runs the page's physics block in node on five scripted pushes and on simulated
+people's demos, and compares every state with `task.py`: they agree to about 1e-16 m (the bar is 1e-9). If node
+is missing the test skips, and `python -m teachloop page-check` prints the same golden values with a line to
+paste into the browser console. Scoring also reports the largest gap between the page and `task.py` for real
+attempts, and warns above 1e-6 m.
+
+### How to pilot it on yourself (Mac)
+
+Use a code, not your name, for example `A01`. From the repo:
+
+```
+source ~/ghost-env/bin/activate
+```
+```
+cd services
+```
+```
+python -m teachloop session new --participant A01 --seed 1 --out ../data/study/A01
+```
+
+`data/` is git-ignored, so nothing you record can be committed by accident. Then open the page:
+
+```
+open teachloop/page/study.html
+```
+
+Load `data/study/A01/session.json` with the page's button and follow the printed script. When the page asks for
+a cue file (after block 1 or block 2, as the coin decided):
+
+```
+python -m teachloop session cue --session ../data/study/A01 --demos ~/Downloads/A01-block1.json
+```
+
+(use `A01-block2.json` if the cue comes before block 3). Load `data/study/A01/cue.json` in the page. At the end:
+
+```
+python -m teachloop session score --session ../data/study/A01 --demos ~/Downloads/A01-all.json
+```
+```
+python -m teachloop session pool --sessions ../data/study/A01
+```
+
+A quick dry run with 5 attempts per block takes about five minutes: add `--demos 5` to `session new`. A full
+session (3 blocks of 50 attempts of up to 8 s) takes about 30 to 40 minutes with breaks.
+
+### The experimenter script
+
+`session new` prints it and saves it as `instructions.txt`. In short: load the session file; read the on-screen
+instructions to the participant and do not coach them yourself; after the block before the cue run `session cue`
+and load `cue.json`, and let the participant read the tip without adding to it; after the last block run
+`session score`; press "Clear saved progress from this browser"; move the four downloaded files into the
+session folder. When every session is done, run `session pool` with all the session folders.
+
+### What data leaves the laptop
+
+None, automatically. The page has no network access (its security policy blocks every connection) and loads
+nothing from the internet. It writes only to the browser's own storage on this laptop (cleared by the button at
+the end) and to the Downloads folder. The Python commands write only into the session folder. Files hold the
+participant code, the seed, the pushes and their times; never a name. Moving any file off the laptop is a
+decision for you, under the approved ethics protocol.
+
+### Consent and ethics
+
+You may pilot on yourself at any time. Running anyone else, and keeping their data, needs informed consent
+first, under one of two routes: the startup consent and privacy kit (aryan's own venture, UK GDPR) or, for
+research use, the university ethics approval. Neither document is in this repository: when one is in force, add
+its link here, keep any code-to-name list on paper or where that document says, never in the session folders,
+and check that the consent form describes exactly the data above.
+
+### What this does not do
+
+- Ghost gives one cue and does not re-measure and switch mid-block (the simulation's probe step); the study
+  protocol has one cue.
+- The robot is the same k-nearest-neighbour learner on the same simulated push. A result says how well a
+  simulated robot learns from a real person's pushes, not how a real arm would.
+- The page was checked in a headless Chrome (a scripted run through all three blocks, the cue file, the
+  downloads and a reload with resume), not by a person with a trackpad. Pilot it on yourself before anyone else.
+- Ceiling cases (block-1 robot above 90) are listed by `pool` but not removed; removing them would need to be
+  added to the pre-registration first.
