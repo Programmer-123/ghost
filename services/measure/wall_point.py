@@ -167,6 +167,28 @@ either way. Tuning uses seeds 11 and 12 only; every bar is scored on held-out se
 - The self-check's own bar: a clip times its weak turns by sound only when at least 95% of its clear turns (so
   every one of them, below 20), each left out in turn, land inside the time error the others claim.
 
+Results, 15 Dec 2026, scored once on the held-out seeds with the rule frozen (MOCK; 1080p unless said; the jitter's
+seed is the clip's, 101 to 103 for the k4 clips; today's in brackets):
+- W1 met: test_wall_point_timed runs two synthetic 240 fps clips through a frozen copy of today's measure_clip and
+  the new one: every field of every hit and the report are equal. A rendered 240 fps on-court clip (seed 41, 8
+  drives, with and without the jitter) gives the same 8 hits to the bit.
+- W2 not met: with the jitter 41 of 96 drives (35), 43%: seeds 21 to 24 found 14, 8, 10 and 9 (10, 8, 10, 7);
+  without it 49 (40); at 4K with it 47 (40), 49%. 35 of the 96 fail before the uncertainty step (track too noisy
+  20, too few frames 7, no turn 4, no track 3, too far 1), so no time rule reaches 75% here; 20 more stay "found
+  point too uncertain", with claims of 7 to 12 ms. The k4 report's two clips (24 drives): 16 (10) with the
+  jitter, 15 (11) without.
+- W3 met: with the jitter 41 of 41 found points inside their own wall_unc_m (34 of 35); without it 49 of 49 (38
+  of 40); at 4K 47 of 47 (39 of 40).
+- W4 met: seeds 31 and 32 at 120 fps found 20 of 24 (20) with and without the jitter, all inside; the k4 120 fps
+  clip 7 of 9 (7). Seed 31's self-check kept the rule off (11 of 12 reference turns inside).
+- W5 met: with 4 times the jitter the self-check turned the rule off on seeds 21 and 22; on 23 and 24 it stayed on
+  (13.9 and 12.4 ms), and pooled 37 of 37 found points were inside (36 of 38), 37 found (38).
+- Below 240 fps every hit not timed by sound is today's to the bit, on every clip above. Eight hits found today
+  are now "found point too uncertain": weak turns that couldn't be placed at the sound's moment, whose pass 2
+  impact was 1.1 to 1.7 frames from it while today claimed one frame (two of them were outside today's claim).
+- The self-check counts reference turns (clear and pinned in both passes), chosen on the tuning seeds before any
+  held-out run: a stricter set than the bar's "clear turns".
+
 Wall map from autocal. measure.build maps the wall from pilot_eye.yaml's hand clicks only: autocal's map is
 PREDICTED, its sd_px is uncalibrated, and wall_unc_m leaves out a map's error, so it never reaches the hit table.
 A session.yaml `wall_map` key switches nothing (the build's summary entry and --why say so). For a look only,
