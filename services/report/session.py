@@ -9,7 +9,7 @@ What it does, in order, and nothing else:
    record (consent.py, docs/frontier/REPORT.md). Refused without one.
 2. Checks the folder: hits.parquet (measure.build), enough clean drives for the fix finder, and skeletons in
    swings/ (measure.build with pose). A missing one stops it with one sentence saying what to do next.
-3. Runs shotq label and contrast (shotq's own command line, in this process) when their files are missing and the
+3. Runs shotq label and contrast (python -m shotq, in its own process) when their files are missing and the
    raw session folder with session.yaml is there. shotq writes into <out>/shotq/, never into the session folder.
 4. Builds the report as `python -m report build` does and prints a checklist: what ran, what was skipped and why,
    and where report.html is.
@@ -20,9 +20,9 @@ raw folder: everything goes under --out (default data/processed/reports/<session
 
 from __future__ import annotations
 
-import contextlib
-import io as io_lib
 import re
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,7 +31,9 @@ from report import consent as cs
 from report import inputs, page
 from report.build import FIX_MIN_HITS, BuildError, build, drives
 
-REPO = Path(__file__).resolve().parents[2]
+SERVICES = Path(__file__).resolve().parents[1]
+REPO = SERVICES.parent
+SHOTQ_TIMEOUT_S = 600
 REPORTS = REPO / "data" / "processed" / "reports"
 BOUNCE_OUT = REPO / "data" / "processed" / "frontier" / "bounce"
 CODE = re.compile(r"^P\d{2,3}$")
@@ -63,23 +65,21 @@ def _swing_files(folder: Path) -> set[str]:
     return {p.stem for p in d.glob("*.json")} if d.is_dir() else set()
 
 
-def _quiet(fn: Any, argv: list[str]) -> tuple[int, str]:
-    """Run a command line's main(argv) here, its printing caught: (exit code, its last line)."""
-    buf = io_lib.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        try:
-            code = fn(argv)
-        except SystemExit as exc:  # argparse
-            code = exc.code if isinstance(exc.code, int) else 2
-    last = [ln for ln in buf.getvalue().splitlines() if ln.strip()]
-    return int(code or 0), (last[-1].strip() if last else "")
+def _shotq(argv: list[str]) -> tuple[int, str]:
+    """Run python -m shotq argv in its own process (shotq is never imported outside its package): (exit code, its
+    last line of output)."""
+    try:
+        done = subprocess.run([sys.executable, "-m", "shotq", *argv], cwd=SERVICES, capture_output=True, text=True,
+                              timeout=SHOTQ_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 2, f"could not run shotq ({exc})"
+    last = [ln for ln in (done.stdout + "\n" + done.stderr).splitlines() if ln.strip()]
+    return done.returncode, (last[-1].strip() if last else "")
 
 
 def run_shotq(raw: Path, hits: Path, out: Path, bounces: Path | None, wall_hand_clicked: bool,
               have: set[str], ck: Checklist) -> None:
-    """shotq label and contrast into out (each only when its file is not there yet), by shotq's own main()."""
-    from shotq.__main__ import main as shotq_main
-
+    """shotq label and contrast into out (each only when its file is not there yet), by shotq's command line."""
     for command, name in (("label", "labels.json"), ("contrast", "contrast.json")):
         if command in have:
             ck.add("found", f"shotq {command}", "already in the session folder, not run again")
@@ -92,7 +92,7 @@ def run_shotq(raw: Path, hits: Path, out: Path, bounces: Path | None, wall_hand_
             argv += ["--bounces", str(bounces)]
         if wall_hand_clicked:
             argv.append("--wall-hand-clicked")
-        code, last = _quiet(shotq_main, argv)
+        code, last = _shotq(argv)
         last = last.removeprefix(f"shotq {command}: ").removeprefix("shotq: ")
         if code == 0:
             ck.add("ran", f"shotq {command}", str(out / name))
