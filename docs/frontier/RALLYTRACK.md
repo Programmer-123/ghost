@@ -29,7 +29,9 @@ Every value above and below is MOCK: a planted world, no footage. Sizes planted 
 ASSUMED. Every number is copied from the printed output of that one run at commit 88106aa, except the test count
 and time, which pytest printed, and the run's wall time, which the shell's `time` printed. No real session with
 hand clicks exists, so `validate --real` prints NOT RUN and exits 3. Report only: nothing in Ghost imports this
-package and every file it writes says `"report_only": true`.
+package and every file it writes says `"report_only": true`. Since the run, the tools for filming a real session
+and the real scorer have been added (section 9; the checklist for a filming day is section 10). The real scorer has
+only scored MOCK sessions.
 
 ## 1. What it is
 
@@ -270,8 +272,9 @@ planted world, not on a court.
 
 ### What was not built
 
-- The real scorer (truth from `rally_marks.yaml`, BARS.md 6): `--real` says NOT RUN in every case and exits 3.
-- B7 (head to head with SwingVision): NOT RUN with `--versus`.
+- The real scorer (truth from `rally_marks.yaml`, BARS.md 6) is built since (section 9) but has never scored real
+  footage: no real session with hand clicks exists, so every R row is still NOT RUN.
+- B7 (head to head with SwingVision) is built since (section 9) and has only met fabricated rows in a test.
 - Line polish, a second view, a tennis sound classifier, shadows, doubles, cricket (the sport table refuses it),
   live use.
 
@@ -350,8 +353,8 @@ Plumbing:
 
 - io.py also imports acoustic.audio (load_audio), which acoustic.onsets needs as its input; the design's list
   named acoustic.onsets only.
-- `validate --real` with enough marks still says NOT RUN: the real scorer (truth from clicks, BARS.md 6) is not
-  built. Below the marks' count it says NOT RUN, as registered. Either way it exits 3.
+- `validate --real` with marks files now runs the real scorer (section 9); each R row is NOT RUN below its count.
+  With no session or no marks files it is the registered NOT RUN, unchanged, and exits 3.
 - REPORT worlds shrunk to 4 sessions each, and P3 to 4 sessions, to keep the run near its time (BARS.md 3 and
   SPEC 11: the REPORT worlds shrink first). The verdict and mismatch worlds and the 60 pixel windows are at their
   registered sizes.
@@ -362,9 +365,13 @@ Plumbing:
 ```
 python -m rallytrack validate --synthetic                 # the MOCK bars; validate seed set 0 is the registered run
 python -m rallytrack validate --synthetic --seed-set 1    # a hold-out on fresh validate seeds
-python -m rallytrack validate --real --session <name>     # NOT RUN, exit 3, until hand clicks exist
+python -m rallytrack validate --real --session <name>     # the R rows (section 9); NOT RUN below their counts
+python -m rallytrack validate --real --session <name> --versus <bounces.csv>   # and B7 against SwingVision
 python -m rallytrack run --mock                           # one rendered session, rows labelled MOCK
 python -m rallytrack run <session>                        # a real session (needs court_clicks.yaml)
+python -m rallytrack place --height-m 2.8 --behind-m 5.5  # where to put the phone (PREDICTED); --grid searches
+python -m rallytrack click <clip> --by <your name>        # the court click page (court_clicks.yaml)
+python -m rallytrack marks <clip> --by <your name>        # the ball truth page (rally_marks.yaml)
 python -m pytest -q rallytrack                            # the package's own tests
 ```
 
@@ -372,6 +379,172 @@ Set `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` for the times a
 them to 1 when they are unset. Every write is JSON, by exclusive create, under data/processed/frontier/rallytrack/
 or a `--json` path outside data/raw, data/processed/trials and docs/showcase. `run <session>` reads
 `court_clicks.yaml` (SPEC 4.1) and `validate --real` reads `rally_marks.yaml` (SPEC 8.3) from the session folder.
+
+## 9. Filming tools and the real scorer (added after the registered run)
+
+Built on the branch `feat/rallytrack-tools`, after the registered run and apart from it: no registered bar, world,
+constant or `validate --synthetic` code path changed (core.py, synth.py, validate.py, run.py and the estimator are
+as they were; `__main__.py` gained the three commands and three `--real` options, which `--synthetic` refuses).
+`validate --synthetic` was not run again for this, as nothing it runs changed. Every page and command is local and
+report only. New files: place.py, pageserve.py, clickpage.py, markspage.py, handfiles.py, realscore.py, mockreal.py
+and their tests. `python -m pytest -q rallytrack` now runs 119 tests (the 69 of section 3 and 50 new) in 37.81 s on
+one thread, as pytest printed on the branch.
+
+### place: where to put the phone
+
+`python -m rallytrack place --height-m H --behind-m D [--side-m S] [--lens 1x|0.5x] [--frame 1920x1080|3840x2160]
+[--hfov-deg X] [--aim-y Y]`. Everything it prints is PREDICTED: pinhole arithmetic on camera.py's model, nothing
+measured. It prints each named point's pixel and its margin to the frame edge, whether both ends of the far baseline
+and of the near service line are at least 40 px inside (BARS.md 5's draw rule), the ball's size in pixels and the
+court centimetres per pixel at the near service line, the net and the far baseline, and the clicked map's SD at
+SPEC 2's 7 places (camera.map_table, with SPEC 2's click assumptions: every named point in frame plus the 12 design
+line clicks, 1.5 px each, a field of view prior SD of 8%, all ASSUMED). With `--hfov-deg 69.4` and SPEC 2's
+placement (2.8 m up, 5.5 m behind, 1.0 m right, aimed 15 m up) it gives SPEC 2's table exactly (a test checks it).
+The lens fields of view are services/placement's table, read and not imported: 1x 69.0 deg and 0.5x 106.0 deg
+across, ASSUMED. It says plainly that 240 fps slo-mo on aryan's iPhone 17 is 1080p only, so truth sessions are
+1920 x 1080, and that 4K is 60 fps at most.
+
+`--grid` tries heights 1.5 to 4.0 m (0.25 m steps) and 0 to 6 m behind the near baseline (0.5 m steps), both
+lenses and both frame sizes, 1.0 m right of the centre line by default, keeps the placements that pass the 40 px
+rule for the far baseline and the near service line, and ranks them by the far half's map SD (the mean along-court
+SD at y = 14 m, the far service line, y = 21 m and the far baseline). Its first rows at 1080p, as printed
+(PREDICTED; rows 3 to 5 and the 4K block left out here):
+
+```
+  best at 1920x1080 (240 fps slo-mo: the size for truth sessions):
+  rank height behind  lens frame       far half far baseline ball there  1 px along  pts
+  1    4.00 m  1.0 m  1x   1920x1080     3.2 cm      4.6 cm     3.7 px     11.3 cm  11
+  2    4.00 m  1.5 m  1x   1920x1080     3.4 cm      4.8 cm     3.7 px     11.7 cm  11
+  #64  4.00 m  0.0 m  0.5x 1920x1080     5.6 cm      8.2 cm     2.0 px     20.1 cm  11   (best with 0.5x)
+```
+
+Height wins: the best rows sit at the grid's top, 4 m, so the highest mount that is safe is the one to use. The
+0.5x lens roughly halves the ball's pixels at the far baseline and nearly doubles the map SD there. These rows
+assume the clicks are as good as SPEC 2 assumes; the click page shows the real number for the real frame.
+
+### click: the court click page
+
+`python -m rallytrack click <clip> --by <your name> [--frame N] [--hfov-deg X] [--port P] [--no-open]` serves one
+page on 127.0.0.1 (python's http.server and one HTML page, nothing from the network; services/mapclick's pattern
+and guards, written again, not imported). On one still frame of the session's own clip the person clicks every
+named point in view (x marks one not in view), then at least 12 points along the far-half lines (2 on the far
+baseline, 2 on the far service line, 2 on each sideline beyond the net), then, if they like, the net tape (both
+ends and the centre strap). After every click the page solves the camera with camera.solve (the solve `run` and
+`validate --real` use) and shows each click's residual, the field of view and lens position, the map's SD at the 7
+places with the far baseline's in bold (PREDICTED from the click SD), the fitted court in cyan over the clicks in
+orange, and SPEC 4.1's warnings: fewer than 6 named points (the click SD is then ASSUMED 1.5 px), fewer than 12
+far-half line clicks or fewer than 2 on a line, a residual over 3 px, residuals growing with distance from the
+frame centre, a far line hidden by the net tape, and tape clicks over 3 px from the predicted tape (REPORT).
+
+`clicked_by` is the person named by `--by`; a name with a machine's word in it (core.MACHINE_WORDS) is refused,
+and the page never suggests a click. Every click goes on one frame; another frame needs every click undone first.
+Keys: arrows move the loupe (Shift for 5 px), Enter clicks, `,` and `.` step a frame, `[` and `]` jump 60 frames,
+1, 2 and 3 choose the list, x, n, Backspace (undo), l (the fitted court), + and - (zoom). Every control has a visible
+focus ring.
+
+### marks: the ball truth page
+
+`python -m rallytrack marks <clip> --by <your name> [--frame N] [--surface hard] [--port P] [--no-open]`. The person
+steps through the 240 fps frames (`,` and `.` one frame, `[` and `]` 0.25 s), presses b on the frame where the
+ball lands to start a bounce, and clicks the ball's centre on each frame around it (Enter clicks at the loupe and
+steps on a frame). For each bounce the page shows the clicks before and after the turn within 0.06 s (6 each side
+needed, BARS.md 6), the turn and the touch-down instant from the person's own clicks (realscore.truth_of, the
+scorer's own function, with no court map), the click scatter and how far apart the two sides' curves pass, and a
+strip of the frames in the window with a dot for each one clicked. s marks seen or not seen, i, o and u set
+`mark_call` (in, out, none: from a court mark, never from the video), `{` and `}` start and end a span in which
+every first bounce is marked (R1f reads only those), n and p move between bounces. Save is refused while a bounce
+marked seen has too few clicks. The page never shows, and markspage.py never imports, the tracker's track or rows:
+the person marks first (SPEC 8.3).
+
+Frame numbers on both pages are the order in which cv2 decodes the clip, as io.iter_frames reads it for the
+tracker; a page finds a frame by its time stamp (ffprobe's list) and never trusts cv2's frame count after a seek;
+without ffprobe it reads from the start. Times on the marks page are the clip's frame clock, read as `run` reads it.
+
+### The two files: where they go and how they are written
+
+Both pages write beside the clip, where `run` and `validate --real` look (the session folder or its phone/
+folder): `court_clicks.yaml` (SPEC 4.1) and `rally_marks.yaml` (SPEC 8.3). If `rally_marks.yaml` there is another
+clip's, a second clip's marks go to `rally_marks-<clip stem>.yaml`; the scorer reads both names. A write is an
+exclusive create. An existing file is never overwritten silently: Save says it exists, "Back up and replace" first
+copies it to `<name>.bak-<UTC time>` (exclusive create), refuses if the file changed on disk since the page read
+it, puts the new text in through a temporary file and one rename, and reads it back through rallytrack's own reader
+(io.read_clicks; for marks also io.read_marks), putting the old file back if that fails. A page resumes from an
+existing file only when the same person made it and it names no machine; otherwise it starts empty. Never under
+data/processed/trials or docs/showcase, never through a link.
+
+`rally_marks.yaml` gains one optional key per bounce, `frame`: the frame on which the person pressed b. It is the
+only instant a bounce marked not seen has, so R1f does not call a reported bounce there false. io.read_marks
+ignores it.
+
+### The real scorer: `validate --real --session <folder> [--versus <bounces.csv>] [--phases 0,1,2,3]`
+
+realscore.py. With no session, or a session with no marks file, it is validate.real's registered NOT RUN,
+unchanged. Otherwise, for each marks file: truth for each bounce marked seen exactly as BARS.md 6 says (the clicks
+split where two quadratics in time fit best; a quadratic in u and v each side within 0.06 s; tx where the curves
+pass closest; the touch-down e tc / (1 + e) before it, 1.93 ms for tennis on hard; the incoming curve's pixel
+there, put on the court at ball-centre height by the session's clicked map). A bounce with fewer than 6 clicks each
+side of tx within 0.06 s gets no truth and is counted apart with the reason (RC). The truth's own covariance comes
+from a parametric bootstrap of the clicks' scatter about their quadratics (never below 0.3 px, ASSUMED from SPEC
+8.3's "good to 0.3 px"). The tracker runs the registered real path (run.real_inputs on frames 0, 4, 8 and so on),
+all on and both off for R6; phases 1 to 3 are REPORT rows (RP1 to RP3). Reported and marked bounces pair as the
+MOCK bars pair them (0.050 s on the video clock). Each R row is NOT RUN below its count; exit codes are BARS.md 7's
+(1 a bar that ran failed, else 3 when any R row, or B7 with `--versus`, is NOT RUN, else 0; 2 bad input). REPORT
+rows: RC (counts), RT (the truth's own SD), RH (by half), RK (by bounce method), R6r, RD (the clicked map, its far
+baseline map SD PREDICTED and its warnings).
+
+B7 reads svimport's bounces.csv as a file (svimport is not imported; columns as docs/frontier/SVIMPORT.md). It has
+no bounce time, so shots are matched instead: each clip gets one offset, rallytrack's hit times minus SwingVision's
+`t_shot_s` (Video Time), fitted as the densest 0.2 s window of all pairwise differences; shots then pair one to one
+within 0.10 s (ASSUMED). A clip where fewer than 5 shots line up at the best offset is not used. The offset and
+the counts print as B7o. Each near-line ball with a court mark is called by both systems, Ghost by `in_out_point`
+and SwingVision by `sv_call`; no call (not found, not matched, or `unknown`) counts as wrong for that system, and
+the sign test is exact.
+
+A session whose clicks or marks say MOCK, or whose clip's name starts with MOCK, is scored the same way, but every
+line is labelled MOCK and the exit code is 3 whatever the rows say (the JSON keeps what BARS.md 7 would give).
+
+Tested end to end on MOCK only. mockreal.py renders a short 240 fps clip of one planted rally of the verdict world
+(a blue court, white lines, a yellow ball with a rolling shutter and a 1 ms exposure, no players, no net, no sound;
+lossless FFV1 in a .mov), writes MOCK court clicks (exact clicks plus 1 px noise), MOCK marks (the planted ball on
+every frame within 0.055 s of each first bounce plus 0.4 px noise) and a MOCK SwingVision table, and the test runs
+`validate --real` on it and reads the JSON back. On a 3 s, 960 x 540 MOCK session it found all 3 marked bounces,
+landing errors 1.5 to 2.5 cm and touch-down instants 0.9 to 1.5 ms early, every R row NOT RUN below its
+count, exit 3 (printed by one run of that session, then read from its JSON). MOCK: this is plumbing, not a result.
+
+### Found while building, and not yet checked on footage
+
+- **Compressed frames can fool the detector's noise floor.** On a Motion JPEG version of the MOCK clip the
+  detector's row noise (a median absolute deviation) came out near 0.001 grey levels, so its threshold fell to its
+  floor of 4 and the compression's 8 x 8 block edges became candidates (about 12 a frame, against about 1 on the
+  lossless clip, whose JSON counts 180 candidates on 180 tracker frames; the scorer ran about five times slower).
+  iPhone HEVC is compressed too. On the first real clip, look at RC and the candidate count in the JSON's
+  provenance before trusting any row.
+- **Frame numbering on iPhone HEVC is untested.** The pages find frames by time stamp so that frame k is the
+  tracker's frame k; that was checked on lossless test clips, never on a real iPhone clip. One frame off is 4.2 ms,
+  as much as R5's bar.
+- **B7 has only met fabricated rows.** Its offset fit and pairing are tested on made-up times; no SwingVision
+  export has been read with it.
+- The marks page's check of each bounce uses no court map, so it cannot show the court point; that needs Save and
+  `validate --real`.
+
+## 10. Before you film tennis
+
+1. **Place.** Run `python -m rallytrack place --height-m H --behind-m D` for the spot you can use, or `--grid` to
+   see what height buys. Use the 1x lens. Mount the phone as high as is safe, behind the near baseline, a little
+   right of the centre line.
+2. **Check the frame on the phone.** Both far baseline corners and both ends of the near service line well inside
+   the picture (at least 40 px; `place` prints the margins it predicts). Lock focus and exposure. The phone
+   must not move for the whole session.
+3. **Click the court on a still frame.** Film a few seconds of the empty court, then `python -m rallytrack click
+   <clip> --by <your name>`: every named point in view, 12 far-half line points, the net tape. Read the residuals,
+   the warnings and the far baseline map SD before Save. Fix any warning you can by clicking again.
+4. **Film.** Slo-mo, 240 fps, 1080p (the only size 240 fps offers), with sound. The Apple Watch on the racket wrist
+   records too. Keep rallies whole: R1f needs stretches where every bounce is marked.
+5. **Then marks.** Before looking at anything rallytrack says about the clip, `python -m rallytrack marks <clip> --by
+   <your name>`: each first bounce, 6 or more ball clicks each side within 0.06 s, seen or not seen, spans, and a
+   court-mark call where there is a mark to read.
+6. **Score.** `python -m rallytrack validate --real --session <folder>` (add `--versus <bounces.csv>` for B7). Each
+   row stays NOT RUN until its count (40 marked seen for most).
 
 ## Appendix: the registered bars (the design's BARS.md, verbatim; headings moved down two levels)
 
