@@ -3,7 +3,7 @@
     python -m report session <processed session folder> --player P07 [--consent <record.json>] [--out <dir>]
         [--raw <raw session folder>] [--bounces <bounces.json>] [--wall-hand-clicked] [--owner P00,...]
         [--player-id player1] [--fix-on worst|all|block:<name>] [--coach-run <run.json>] [--no-skeleton] [--no-shotq]
-        [--previous <last report's report.json> --cue-from <hit_id> [--usual-from <hit_id>]]
+        [--previous <last report's report.json> --cue-from <hit_id> [--usual-from <hit_id>]] [--video <clip>]
 
 What it does, in order, and nothing else:
 1. Consent: a report about anyone but the owner (P00, or the codes in --owner) needs --consent, a small JSON
@@ -36,8 +36,9 @@ from typing import Any
 from datetime import datetime, timezone
 
 from report import consent as cs
-from report import inputs, page
+from report import inputs, outcome, page
 from report import retest as rt
+from report.ledger import Ledger
 from report.build import FIX_MIN_HITS, BuildError, build, drives
 
 SERVICES = Path(__file__).resolve().parents[1]
@@ -214,10 +215,14 @@ def run(a: Any) -> tuple[int, str]:
     for note in sess.notes:
         ck.add("note", "inputs", note)
 
-    rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run)
+    rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run, video=a.video)
     now = datetime.now(timezone.utc)
     if prev is not None:
         rep["retest"], rep["numbers"] = rt.retest(prev, sess.table, a.cue_from, a.usual_from, rep["numbers"])
+        L = Ledger(sess.table.mock)
+        L.items = dict(rep["numbers"])
+        rep["followup"] = outcome.add_followup(L, prev["numbers"], sess.shotq_labels, rep["retest"], sess.table.mock)
+        rep["numbers"] = L.as_json()
     data = _json_ready(rep)
     data["written_at"] = now.isoformat()
     if rec is not None:
@@ -286,6 +291,8 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--player-id", default=None, help="whose rows to read (default: the session's player)")
     s.add_argument("--fix-on", default="worst", help="worst (default), all, or block:<name>")
     s.add_argument("--coach-run", default=None, help="a saved coach turn, public/agent-runs/<run>.json")
+    s.add_argument("--video", default=None, help="the player's clip: the typical and best drives' contact frames "
+                                                 "go on page 1 (optional)")
     s.add_argument("--no-skeleton", action="store_true", help="make the report even with no skeleton files")
     s.add_argument("--no-shotq", action="store_true", help="do not run shotq")
     s.add_argument("--previous", default=None, help="last time's report.json: adds \"Last time's fix, tested\"")

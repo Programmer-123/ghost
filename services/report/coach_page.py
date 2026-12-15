@@ -1,9 +1,10 @@
-"""The coach's one page across pupils: each pupil's one fix and the change since last time. Owner: aryan.
+"""The coach's one page across pupils: each pupil's outcome, its change since last time, then the fix. Owner: aryan.
 
 Each session folder is read and built exactly as a player's report is (report.build), so the numbers are the
-same ones the pupil's own report shows. The change since last time is the median distance from target over
-the clean drives, this session against the pupil's previous one in the list (sessions sort by their dated
-names). With one session there is nothing to compare, and the page says so.
+same ones the pupil's own report shows. Each row leads with the outcome: how many drives hit the target zone
+(report/outcome.py, shotq's labels), this session and the previous one. Then the fix, and the change in the
+median distance from target over the clean drives, this session against the pupil's previous one in the list
+(sessions sort by their dated names). With one session there is nothing to compare, and the page says so.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any
 from report import inputs
 from report.build import build, session_date
 from report.ledger import Ledger
-from report.page import CSS, _font_face, num, tag
+from report.page import CSS, _font_face, count, count_tag, num, tag
 
 e = html.escape
 
@@ -38,6 +39,13 @@ def summarise(sources: list[str], players: list[str] | None = None) -> dict[str,
                                "mock": now["mock"], "fix": now["fix"].get("title"), "fix_id": now["fix"].get("fix"),
                                "none_why": now["fix"].get("none_why"), "sessions": len(reps)}
         L.count(k + "shots", n["shots_clean"]["value"], f"clean drives in {now['session']}")
+        for name in ("outcome.zone_n", "outcome.zone_of"):
+            if name in n:
+                ent = n[name]
+                L.add(k + name, ent["value"], "n", "COUNT", f"{now['session']} report: {ent['source']}",
+                      of_label=ent.get("of_label"))
+        if "outcome.zone_n" not in n:
+            row["zone_why"] = ((now.get("outcome") or {}).get("zone") or {}).get("why") or "not counted"
         for name in ("fix.size", "fix.gain_middle"):
             if name in n:
                 ent = n[name]
@@ -49,6 +57,11 @@ def summarise(sources: list[str], players: list[str] | None = None) -> dict[str,
             prev = reps[-2]
             pm = prev["numbers"].get("miss_m.all")
             row["prev_session"] = prev["session"]
+            pz, po = prev["numbers"].get("outcome.zone_n"), prev["numbers"].get("outcome.zone_of")
+            if pz and po:
+                for name, ent in (("zone_prev_n", pz), ("zone_prev_of", po)):
+                    L.add(k + name, ent["value"], "n", "COUNT", f"{prev['session']} report: {ent['source']}",
+                          of_label=ent.get("of_label"))
             if pm and miss:
                 lab = "MOCK" if (prev["mock"] or now["mock"]) else "MEASURED"
                 L.add(k + "miss_prev", pm["value"], "cm", lab, f"{prev['session']} report: {pm['source']}")
@@ -72,11 +85,22 @@ def render(summ: dict[str, Any]) -> str:
     if summ["mock"]:
         out.append('<div class="mock" role="note"><strong>[ MOCK ]</strong> Made-up demo data: none of these '
                    "numbers are measurements of a real player.</div>")
-    out.append('<section><table><thead><tr><th class="lab">Pupil</th><th class="lab">Last session</th>'
+    out.append('<section><table><thead><tr><th class="lab">Pupil</th><th class="lab">In the target zone</th>'
+               '<th class="lab">Since last time</th><th class="lab">Last session</th>'
                '<th class="lab">One fix</th><th class="lab r">Predicted gain</th>'
-               '<th class="lab r">Since last time</th></tr></thead><tbody>')
+               '<th class="lab r">Distance from target, since last time</th></tr></thead><tbody>')
     for r in summ["pupils"]:
         k = r["player"] + "."
+        if k + "outcome.zone_n" in N:
+            zone = (f'<span class="num">{count(N, k + "outcome.zone_n")}</span> of {count(N, k + "outcome.zone_of")}'
+                    f" {count_tag(N, k + 'outcome.zone_n')}")
+        else:
+            zone = f'<span class="soft">{e(r.get("zone_why", ""))}</span>'
+        if k + "zone_prev_n" in N and k + "outcome.zone_n" in N:
+            zch = f"from {count(N, k + 'zone_prev_n')} of {count(N, k + 'zone_prev_of')}"
+        else:
+            zch = f'<span class="soft">{e(r.get("change_why") or "not counted last time")}</span>'
+        zone_cells = f"<td>{zone}</td><td>{zch}</td>"
         fix = (f"{e(r['fix'])} {num(N, k + 'fix.size', False)}" if r.get("fix")
                else f'<span class="soft">none backed</span>')
         gain = num(N, k + "fix.gain_middle") if r.get("fix") else '<span class="soft">none</span>'
@@ -85,13 +109,15 @@ def render(summ: dict[str, Any]) -> str:
                   f" to {num(N, k + 'miss_now', False)} from target)</span>")
         else:
             ch = f'<span class="soft">{e(r.get("change_why", ""))}</span>'
-        out.append(f"<tr><td>{e(r['player'])}</td><td>{e(r['date'] or r['session'])} "
+        out.append(f"<tr><td>{e(r['player'])}</td>{zone_cells}<td>{e(r['date'] or r['session'])} "
                    f"<span class=\"soft\">{num(N, k + 'shots', False)}</span></td><td>{fix}</td>"
                    f"<td class=\"r\">{gain}</td><td class=\"r\">{ch}</td></tr>")
     out.append("</tbody></table></section>")
-    out.append("<footer><p>Each row is built exactly as that pupil's own report. Since last time is the median "
-               "distance from target over clean drives, the previous session minus this one; a negative value "
-               "means further from target now.</p>"
+    out.append("<footer><p>Each row is built exactly as that pupil's own report. In the target zone: drives whose "
+               "height and aim on the front wall both pass shotq's rule, of the drives shotq labelled with a "
+               "front-wall point, this session and the previous one. Distance from target since last time is the "
+               "median over clean drives, the previous session minus this one; a negative value means further from "
+               "target now.</p>"
                f"<p>{tag('MEASURED')} measured by code. {tag('PREDICTED')} simulated by the fix finder. "
                f"{tag('MOCK')} made-up demo data.</p></footer>")
     out.append("</main></body></html>")

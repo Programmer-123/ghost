@@ -12,33 +12,68 @@ coaches): after a session filmed with a phone (and a watch, if worn), the player
 aryan runs the pipeline by hand at first. Prices to test, guesses and not researched: about £15 a report, or a
 coach plan around £30 a month.
 
-Sections:
+The page leads with the outcome (aryan, 15 Dec: "for any player they want an outcome ... if I'm a player I want
+the key improvement, how to fix it and to be able to see the improvement in myself"). Page 1 is for the player,
+with few numbers and plain words; page 2 keeps all the detail. A forced page break puts page 1 on its own sheet.
+
+**Page 1, "Your session"**:
 
 - **Header**: the player's code (never a name), the session date, squash, forehand straight drive, how many shots
   were analysed of how many filmed, and a MOCK banner when the data is MOCK.
-- **Your one fix**: the coach's fix finder (`coach.tools.CoachTools.find_smallest_fix`, RULES or the learned
-  model, decided exactly as the coach decides it), run on the session's worst half of clean straight drives by
-  distance from target. Its change, its predicted gain with range, the shots it rests on and what a five-ball
-  retest can tell from chance, all PREDICTED, and a plain cue with no numbers. When no change is backed the page
-  says "No fix this time" and why. A saved coach turn (`--coach-run public/agent-runs/<run>.json`) adds the
-  coach's own words; any sentence quoting a number that is not in report.json is left out.
-- **Your swing at contact**: the typical shot (median distance from target) in orange, the ghost of the fix in
-  cyan (`physics.ghost.apply_fix` on that swing, PREDICTED), and the best shot, drawn from `swings/<hit>.json`.
-- **What we measured**: ball speed, distance from target, front-wall height, contact point against the front foot,
-  shoulder turn, elbow angle, hand speed and the watch's forearm roll: the session's median against the player's
-  own best shots, each with how many shots it rests on.
-- **Best shots against worst shots**: only when shotq's labels are in the folder, with shotq's own verdict on
-  whether any body number separates them ("a lead to test on court, not a cause").
+- **Last time's fix, tested** (follow-up reports only, section 3d): the zone count last time beside today's with
+  the cue (and as usual), then the retest's verdict in plain words.
+- **The key improvement**, in outcome terms (`report/outcome.py`): "4 of your 24 drives hit your target zone on
+  the front wall". The zone is shotq's (SHOTQ.md): a drive is in it when shotq's height and aim components both
+  pass; a drive with an unsure component is "too close to call", never counted in. Then the typical drive's
+  distance from target, where most misses went (shotq's fault words in plain words: "wide of your target, out
+  towards the middle of the court" for aim "out from the target"), your best drives against all of them on the
+  fix's own measure, and length: from shotq's own length component when shotq ran with bounces.json, else from
+  bounces.json judged with the margins shotq writes into labels.json's `rule` (short line plus its margin, the
+  court's length) against bounce's stated uncertainty, else "Length isn't measured yet" with the reason. Every
+  count is a COUNT in report.json with `of_label` beside it: the worst label of what it counts (MOCK, PREDICTED or
+  MEASURED). shotq labels a front-wall point PREDICTED unless a person is known to have clicked the wall map, so
+  on real data today the zone count usually carries PREDICTED. With no shotq labels the page says so and gives
+  the median distance from target instead.
+- **The cause and how to fix it**: one sentence linking the fix finder's change to the ball (the coach's fix
+  finder, `coach.tools.CoachTools.find_smallest_fix`, RULES or the learned model, run on the worst half of clean
+  straight drives by distance from target): "Turn your shoulders further by 8.0° and the 11 shots furthest from
+  your target should land about 65 cm closer to it (likely 34 cm to 93 cm)", PREDICTED. Then one cue to feel
+  (`build.FIX_TEXT`, or a saved coach turn's cue) and one drill with reps (`build.DRILLS`, one per fix id, tagged
+  "Ghost's coaching text, not measured": the coach package has cues but no drills). The reps are the next
+  session's drives with the cue. The page does not turn the gain into "N more drives in 10 in the zone": the fix
+  finder predicts the mean distance from target, while the zone is a box judged with each ball's own uncertainty,
+  so that conversion would need a model of the miss spread around the target that the finder does not have. The
+  gain stays in centimetres.
+- **See it in yourself**: the figure from #143 (the fix, where it is visible, and your best shot), and, with
+  `--video`, the contact frame of your typical drive and your best drive cut from your own clip
+  (`report/frames.py`), side by side as small JPEG data URIs captioned "your typical drive" and "your best drive".
+  The frame is the hit table's `contact_frame` in the hit's `clip`; the clip is decoded in order and never seeks,
+  as shotq and synthview read clips. `--video` is one clip or the folder of the session's clips (or its `phone/`).
+  A drive in another clip, or past the clip's end, is named with the reason. The JPEGs live only in report.html,
+  never in report.json. Without `--video` the page has only the skeletons.
+- **Next session**, in one line: film from the same spot, 5 as usual, then 10 with the cue.
+- One line naming what wasn't measured (the reasons are on page 2), and the labels' key.
+
+**Page 2, "The detail (for coaches and the curious)"**:
+
+- **Last time's fix: the numbers** (follow-up only): the sealed prediction, the measured change, bigger than chance.
+- **Your one fix, in numbers**: the change, its predicted gain with range and the shots it rests on, what a
+  five-ball retest can tell from chance, the finder, and a saved coach turn's words (any sentence quoting a number
+  not in report.json is left out).
+- **What we measured, best shots against worst shots**: ball speed, distance from target, front-wall height,
+  contact point against the front foot, shoulder turn, elbow angle, hand speed and the watch's forearm roll: the
+  session's median, the best shots' and (with shotq's labels) the worst shots', each with how many shots it rests
+  on, and shotq's own verdict on whether any body number separates them ("a lead to test on court, not a cause").
 - **What we could not measure this time, and why**: every measure that is empty, with the reason the measuring
-  code wrote in the hit's flags (for example "wall point not measured yet"), the bounce when no bounce tracking
-  ran, front-wall points shotq counts as PREDICTED, shots left out and why, fault checks the hit table can't run,
-  and spin.
-- **Next session: try this**: one block (5 drives as usual, then 10 with the cue), plus setup advice for what
-  was not measured (phone placement for the wall corners, the watch, the whole body in frame, the floor in view).
+  code wrote in the hit's flags, length when it was not judged, front-wall points shotq counts as PREDICTED, shots
+  left out and why, fault checks the hit table can't run, and spin.
+- **Next session: try this**: the block (5 as usual, then 10 with the cue) and setup advice for what was not
+  measured.
 - **Footer**: how the numbers were made and the labels legend.
 
-`python -m report coach` puts several sessions on one page for a club coach: each pupil's one fix, its predicted
-gain, and the change in median distance from target since the pupil's previous session in the list.
+`python -m report coach` puts several sessions on one page for a club coach. Each pupil's row leads with the
+outcome: drives in the target zone this session, and last session's count beside it; then the one fix, its
+predicted gain, and the change in median distance from target since the pupil's previous session in the list.
 
 ## 2. Commands (Mac, from `services/`)
 
@@ -53,6 +88,9 @@ A real session (after `measure.build`):
 ```
 python -m report build ../data/processed/sessions/<session> --player P07 --out ../data/processed/reports/<session>-P07
 ```
+
+Add `--video <clip or folder of clips>` (to `build` or `session`) to put the typical and best drives' contact
+frames from the player's own clip on page 1.
 
 The one command for a measured session (checks the folder, runs shotq if needed, builds, prints a checklist;
 section 3):
@@ -207,9 +245,14 @@ block, so the code never guesses: every drive before that hit counts as played a
 as played with the cue. `--usual-from <hit_id>` leaves out warm-up drives before the first drive as usual. Only
 drives with a measured front-wall point count; the rest are listed as left out.
 
-A section "Last time's fix, tested" then sits at the top of the page: last time's fix and cue, its PREDICTED gain
-and range as sealed in that report, the distance from target as usual and with the cue (MEASURED, or MOCK on MOCK
-data), the change, whether it is bigger than chance, and the verdict in plain words.
+Page 1 then opens with "Last time's fix, tested": the outcome before and after ("Last time 4 of 24 hit your
+target zone; today, with the cue, 9 of 12", with today's drives as usual beside it), counted by
+`report/outcome.py` on the retest's own two groups of drives, and the verdict in plain words. The zone counts are
+COUNTs with their label (`retest.zone_*`); last time's comes from the previous report.json's `outcome.zone_*`, and
+an older report without them is said to have counted none. The verdict is still judged on distance from target,
+by the rule below, and the page says so. Page 2 has last time's fix and cue, its PREDICTED gain and range as
+sealed in that report, the distance from target as usual and with the cue (MEASURED, or MOCK on MOCK data), the
+change, and whether it is bigger than chance.
 
 The retest rule is the coach's own. The change is the mean distance from target as usual less the mean with the
 cue, and its standard error comes from the two groups' own spread, exactly as the coach's `compare_retest`
@@ -256,9 +299,11 @@ shotq run for real on it, and on a half-empty one (no wall points, no skeletons)
 (`report/tests/test_session.py`). The follow-up report is tested on the MOCK demo report as the previous report
 and MOCK sessions where the fix clearly worked, clearly did not, and had too few drives, plus every refusal and
 teachloop's checker on the episode record (`report/tests/test_retest.py`). Not yet tried: a real `hits.parquet` with its `swings/` folder, real shotq output,
-`bounces.json` (only noted as present or absent; bounce numbers are not shown yet), and a real saved coach turn.
-The two-page limit is checked by a text budget in the tests and by printing the MOCK report from Chrome (two
-pages), not on every browser.
+a real `bounces.json` (length is tested on made-up bounces and a made-up full-rule labels file), a real clip
+for `--video` (tested on small made-up clips written with OpenCV), and a real saved coach turn. The outcome page
+is tested in `report/tests/test_outcome.py`. The two-page limit is checked by a text budget in the tests (page 1
+alone too) and by printing from Chromium (Playwright): the MOCK demo, the MOCK demo with frames, and a MOCK
+follow-up with skeletons and frames each print on two A4 pages, page 1 on its own sheet. Not on every browser.
 
 ## 5. Honesty rules
 
@@ -270,7 +315,9 @@ pages), not on every browser.
   (shots or balls). Before writing, the builder scans the page's visible text for numerals (dates and ids set
   aside) and refuses to write a page with any numeral report.json does not hold.
 - Anything not measured is listed with the reason the code recorded, never hidden. A fix the finder can't back
-  is reported as no fix.
+  is reported as no fix. An outcome the code did not measure (length without bounces.json, the zone without
+  shotq's labels) is said to be not measured, never filled in.
+- The cue and the drill are Ghost's coaching text, written by hand for the report: not measured, and tagged so.
 - The ghost and the predicted gain are predictions until the next session tests them, and the page says so.
 - MOCK data carries a MOCK banner and MOCK labels everywhere.
 - Orange is what the player did, cyan the ghost or the fix.
