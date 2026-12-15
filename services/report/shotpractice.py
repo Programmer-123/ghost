@@ -247,8 +247,8 @@ def session_outcome(L: Ledger, tp: dict[str, Any], mock: bool) -> dict[str, Any]
     """The session's count for page 1's key improvement: shots in their block's target, over the blocks judged as
     a whole; length is not judged across the session (the straight drive's rule would call a good drop short)."""
     ok = [b for b in tp["blocks"] if b.get("ok")]
-    length = {"ok": False, "why": "with shot types, each block's floor zone is judged in Target practice instead "
-                                  "(the straight drive's length rule would call a good drop short)"}
+    length = {"ok": False, "why": "with shot types, each block’s floor zone is judged in Target practice instead "
+                                  "(the straight drive’s length rule would call a good drop short)"}
     if not ok:
         return {"zone": {"ok": False, "why": "no block was judged as a whole"}, "length": length}
     lab = "MOCK" if mock else worst(b["label"] for b in ok)
@@ -563,6 +563,7 @@ CSS = """
 .tp .tps{grid-template-columns:40mm 1fr}.tp .tps figure{display:flex;gap:2mm;align-items:flex-start}
 .tp .tpwall2{width:24mm;height:auto;background:#000}.tp .tpfloor{width:13mm;height:auto;background:#000}
 .tp .tpcam{font-size:8pt;margin:0 0 1mm}
+.p1 .head .meta .lab{white-space:normal;text-align:right}
 """
 
 

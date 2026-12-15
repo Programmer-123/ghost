@@ -69,6 +69,7 @@ def test_the_one_command_runs_shotq_per_block_with_bounces_and_checks_the_camera
 def test_page_one_says_each_shot_its_count_misses_and_insight(shots_run):
     p1 = shots_run["p1"]
     assert "Squash · Shots: straight drive, cross-court drive, drop, boast and lob" in p1
+    assert "analysed, of 66 shots filmed" in p1  # not "drives": the hit table holds drops and boasts too
     assert p1.index("Target practice") < p1.index("The key improvement")
     assert ("Camera: the centre back-wall spot (camera_spot: in session.yaml). Which parts it sees is placement’s "
             "prediction, not measured.") in p1
@@ -107,7 +108,7 @@ def test_page_one_says_each_shot_its_count_misses_and_insight(shots_run):
             "coaching text ]") in p1
     assert ("24 of your 53 shots hit their block’s target [ MOCK ] 26 missed a part of their target and 3 were too "
             "close to call, over the blocks judged as a whole (Target practice above).") in p1
-    assert "Length: with shot types, each block's floor zone is judged in Target practice instead" in p1
+    assert "Length: with shot types, each block’s floor zone is judged in Target practice instead" in p1
     assert "drives hit your target zone on the front wall" not in p1 and "where the ball bounced" not in p1
 
 

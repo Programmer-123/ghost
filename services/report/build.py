@@ -220,15 +220,17 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     if not all_drives:
         raise BuildError(f"session {t.session}: no drives in the hit table for player {t.player}")
     clean = [r for r in all_drives if r.get("clean")]
-    L.count("shots_total", len(all_drives), "drives in the hit table for this player", unit="drives")
-    L.count("shots_clean", len(clean), "drives with everything the fix finder needs (clean)")
-    not_measured: list[dict[str, str]] = []
-    tp = None
     shots = False
     if practice_runs is not None:
         from report import practice
 
         shots = practice.is_shots(practice_runs)
+    unit = "shots" if shots else "drives"  # with shot types the hit table holds drops and boasts too
+    L.count("shots_total", len(all_drives), f"{unit} in the hit table for this player", unit=unit)
+    L.count("shots_clean", len(clean), "drives with everything the fix finder needs (clean)")
+    not_measured: list[dict[str, str]] = []
+    tp = None
+    if practice_runs is not None:
         tp = practice.add(L, practice_runs, all_drives, t.mock, coverage=coverage,
                           bounces_given=sess.bounces is not None)
         sess.shotq_labels = tp.pop("labels")
