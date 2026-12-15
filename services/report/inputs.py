@@ -4,7 +4,8 @@ A source is one of:
 - `mock`: the coach's 24-hit MOCK table (coach/tests/fixtures/mock_hits.json), shotq labels made from it once
   (report/tests/fixtures/mock_shotq_*.json) and MOCK skeletons from physics/tests/swing_factory.py. All MOCK.
 - a processed session folder holding `hits.parquet` (data/processed/sessions/<session>/): read with
-  coach.hits.load_table, so the court facts come from data/raw/sessions/<session>/session.yaml.
+  coach.hits.load_table, so the court facts come from data/raw/sessions/<session>/session.yaml (or a given raw
+  folder's). It is MOCK when its rows' flags, summary.json or session.yaml say so (shotq's rule).
 - a `hits.parquet` file (its folder is then the session folder), or a hits JSON in the coach fixture's format
   (always MOCK).
 
