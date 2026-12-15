@@ -1,0 +1,95 @@
+# Owner: aryan. The SwingVision export's sheets, columns and values, as svimport reads them. Edit this file (or
+# pass your own with --columns) when your export spells a header differently: svimport never guesses a column.
+#
+# Sources (public, read 2026-12-15; no code or assets copied, only the header names they read):
+#   RALLY  github.com/guptrishi01/rally-ai, src/swingvision_import/config.py and raw.py: headers checked by that
+#          project against two real (non-Pro) .xlsx exports; Points and Games headers exist but are empty without
+#          Pro, so their VALUES are unverified there.
+#   SIGHT  github.com/Kazukich/SwingVisionSight, match_page.py: reads the "Shots" sheet of a real .xlsx export.
+#   ASSUMED  not seen in any public source: a guess at a spelling, used only if your file has it.
+#
+# Each field: aliases (header spellings, matched ignoring case and extra spaces), the source per alias, and
+# whether the field is required.
+
+sheets:
+  shots: {name: Shots, source: RALLY SIGHT}
+  points: {name: Points, source: RALLY (headers; values unverified)}
+  settings: {name: Settings, source: RALLY}
+  sets: {name: Sets, source: RALLY}
+
+shots:
+  point: {aliases: {"Point": RALLY}, required: false}
+  shot: {aliases: {"Shot": RALLY}, required: false}
+  player: {aliases: {"Player": RALLY SIGHT}, required: true}
+  type: {aliases: {"Type": RALLY SIGHT}, required: false}
+  stroke: {aliases: {"Stroke": RALLY SIGHT}, required: true}
+  result: {aliases: {"Result": RALLY SIGHT}, required: true}
+  video_time: {aliases: {"Video Time": RALLY}, required: false}
+  hit_side: {aliases: {"Hit Side": RALLY SIGHT}, required: false}
+  hit_zone: {aliases: {"Hit Zone": RALLY SIGHT}, required: false}
+  spin: {aliases: {"Spin": RALLY SIGHT}, required: false}
+  spin_rpm: {aliases: {"Spin (RPM)": ASSUMED}, required: false}
+  speed_mph: {aliases: {"Speed (MPH)": RALLY}, required: false}
+  speed_kmh: {aliases: {"Speed (KM/H)": SIGHT}, required: false}
+  bounce_x: {aliases: {"Bounce (x)": RALLY SIGHT}, required: false}
+  bounce_y: {aliases: {"Bounce (y)": RALLY SIGHT}, required: false}
+  hit_x: {aliases: {"Hit (x)": RALLY}, required: false}
+  hit_y: {aliases: {"Hit (y)": RALLY}, required: false}
+  direction: {aliases: {"Direction": RALLY SIGHT}, required: false}
+  set: {aliases: {"Set": ASSUMED}, required: false}
+  game: {aliases: {"Game": ASSUMED}, required: false}
+  bounce_time: {aliases: {"Bounce Time": ASSUMED}, required: false}
+
+# Headers known to be in some exports that svimport reads past on purpose (never an unknown column).
+shots_known_unused: {"Start Time": RALLY (mentioned), "Shot Type": ASSUMED}
+
+points:
+  set: {aliases: {"Set": RALLY, "Set #": RALLY, "SetNumber": RALLY}, required: true}
+  game: {aliases: {"Game": RALLY, "Game #": RALLY, "GameNumber": RALLY}, required: true}
+  point: {aliases: {"Point": RALLY, "Point #": RALLY, "PointNumber": RALLY}, required: true}
+  server: {aliases: {"Match Server": RALLY, "Server": RALLY, "Serving Player": RALLY}, required: true}
+  winner: {aliases: {"Point Winner": RALLY, "Winner": RALLY}, required: true}
+  detail: {aliases: {"Detail": RALLY, "Point End Type": RALLY, "Outcome": RALLY}, required: false}
+  first_serve_in: {aliases: {"First Serve In": RALLY, "1st Serve In": RALLY}, required: false}
+
+points_known_unused: {"Serve State": RALLY (values unverified), "Video Time": ASSUMED, "Start Time": ASSUMED}
+
+settings:  # only these are read; other Settings columns are read past
+  host: {aliases: {"Host Team": RALLY}, required: false}
+  guest: {aliases: {"Guest Team": RALLY}, required: false}
+  ghost_mock: {aliases: {"Ghost MOCK": svimport mock (never in a real export)}, required: false}
+
+# Values, lower-cased before lookup. Anything else in these columns is refused (exit 2) with the values listed.
+values:
+  stroke:  # RALLY lists all of these as seen in a real export
+    serve: serve
+    forehand: forehand
+    backhand: backhand
+    forehand volley: volley
+    backhand volley: volley
+    overhead: overhead
+    feed: feed
+  stroke_side:  # which side a volley was hit on
+    forehand volley: forehand
+    backhand volley: backhand
+  result: {in: in, out: out, net: net}  # RALLY
+  type:  # RALLY; "none" means SwingVision gave no role
+    first_serve: first_serve
+    second_serve: second_serve
+    first_return: first_return
+    second_return: second_return
+    serve_plus_one: serve_plus_one
+    return_plus_one: return_plus_one
+    in_play: in_play
+    none: ""
+  hit_side: {near: near, far: far}  # RALLY SIGHT
+  hit_zone: {deuce: deuce, ad: ad}  # RALLY SIGHT
+  side_winner: {host: host, guest: guest}  # RALLY (Sets sheet); a player's name is also accepted
+
+# SwingVision's court frame as seen in one real export (RALLY src/tracking/court.py, an observation, not a
+# documented contract; SIGHT's 180 degree turn about the court centre for far-end hitters agrees): metres, origin
+# the centre of the near baseline (the camera's end), +x to the camera's right, +y away from the camera.
+frame:
+  scale_to_m: 1.0     # ASSUMED metres (both sources)
+  flip_x: false       # ASSUMED +x to the camera's right
+  y_offset_m: 0.0     # ASSUMED y = 0 on the near baseline's outer edge (Ghost's origin); a line is 5 cm wide
