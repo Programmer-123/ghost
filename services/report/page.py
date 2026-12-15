@@ -80,15 +80,37 @@ td.r,th.r{text-align:right}
 figure{margin:0}
 svg{display:block;width:100%;height:auto;background:#000}
 .key{display:flex;gap:5mm;flex-wrap:wrap;margin-top:1mm}
-.key span::before{content:'';display:inline-block;width:5mm;height:0;border-top:1px solid currentColor;
+.key > span::before{content:'';display:inline-block;width:5mm;height:0;border-top:1px solid currentColor;
   vertical-align:middle;margin-right:1.5mm}
 .k-you{color:#FF8A3D}.k-ghost{color:#5BE7F0}.k-best{color:#FF8A3D;opacity:.6}
 ol{margin:0;padding-left:5mm}
 footer{border-top:1px solid #2c2c2c;padding-top:2.5mm;font-size:7.8pt;color:#a8a8a8}
 footer p{margin:0 0 1.2mm}
-@media screen{main{padding:10mm 6mm}}
-@media print{main{max-width:none;padding:11mm 12mm;-webkit-box-decoration-break:clone;
-  box-decoration-break:clone}}
+.big{font-weight:200;font-size:15pt;line-height:1.3;margin:0 0 2mm}.big .num{color:#FF8A3D;font-size:19pt}
+.key-imp .rows li,.fix p{margin:0}
+.fix h3{margin-top:1mm}
+.see{display:grid;grid-template-columns:94mm 1fr;gap:5mm;align-items:start}
+.key{font-size:7.4pt;gap:1mm 4mm}
+.p1 h1{font-size:17pt;margin:0}.p1 .head{gap:1mm 6mm;align-items:end;grid-template-columns:auto 1fr}
+.p1 .head .lab{white-space:nowrap}.cuedrill{display:grid;grid-template-columns:1fr 1.25fr;gap:5mm;align-items:start}
+.cuedrill blockquote{margin:.5mm 0 0}.cuedrill p{margin:0}.p1 .meta{justify-content:flex-end}
+.p1 .mock{font-size:7.8pt;padding:1.2mm 2.5mm}.p1 section{padding:2.6mm 0 2mm}
+.meas td.r{white-space:nowrap}.n{font-family:'DM Mono',ui-monospace,Menlo,monospace;font-size:6.8pt;color:#8a8a8a}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:6mm}.cols2 section{border-top:1px solid #2c2c2c}
+.p2 footer{font-size:7pt}.p2 th,.p2 td{padding:.55mm 2mm .55mm 0}.p2 .rows li{padding:.7mm 0}
+.p2 h2{margin-bottom:1.2mm}.p2 p{margin:1mm 0}
+.retest h2 span{font-family:'Sora',system-ui,sans-serif;letter-spacing:.02em;font-size:10pt}
+.retest .big{font-size:13pt}.retest .big .num{font-size:15pt}
+.stills{display:grid;grid-template-columns:1fr 1fr;gap:2.5mm;align-content:start}
+.stills figure{margin:0}.stills img{display:block;width:100%;height:auto;border:1px solid #2c2c2c}
+.stills figcaption{font-family:'DM Mono',ui-monospace,Menlo,monospace;font-size:7.4pt;color:#FF8A3D;margin-top:1mm}
+.stills p{grid-column:1 / -1;margin:0}
+.next{border-top:1px solid #2c2c2c;padding-top:2.6mm;margin:0 0 1.5mm}
+.nm{margin:0 0 1.5mm;font-size:8.4pt}.legend{margin:0;font-size:6.8pt}
+.p2{break-before:page;page-break-before:always}
+.p2 h1{font-size:15pt}.p2{font-size:8.3pt;line-height:1.32}.p2 section{padding:2.4mm 0 2mm}
+@media screen{main{padding:10mm 6mm}.p2{margin-top:12mm;border-top:2px dashed #333;padding-top:6mm}}
+@media print{main{max-width:none;padding:0}.sheet{padding:10mm 12mm}}
 """
 
 
@@ -286,7 +308,8 @@ def figure_svg(sk: dict[str, Any], change: str | None = None) -> str:
                         out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="none" stroke="{GHOST}" '
                                    f'stroke-width="1.4"/>')
                 if out and change:
-                    out.append(_label(half / 2, H - 12, change + " change at the circled joints", GHOST, "middle"))
+                    out.append(_label(half / 2, H - 22, change + " change", GHOST, "middle"))
+                    out.append(_label(half / 2, H - 10, "at the circled joints", GHOST, "middle"))
                 return out
             layers = [(t_xy, f, t_hand, YOU, 1.0, 0.55), (g_v, f, t_hand, GHOST, 2.2, 0.95)]
         if float(np.max(moved)) <= MOVED_M:
@@ -318,15 +341,79 @@ def _and(parts: list[str]) -> str:
     return " and ".join(p for p in parts if p)
 
 
-def retest_section(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
-    """The follow-up: last report's PREDICTED gain against the change measured in this session, and the verdict."""
+def count(N: dict[str, dict[str, Any]], key: str) -> str:
+    """A bare count from the ledger (unit n), without its tag."""
+    return num(N, key, False)
+
+
+def count_tag(N: dict[str, dict[str, Any]], key: str) -> str:
+    """The tag beside a count: the label of the outcomes it counts (MEASURED, PREDICTED or MOCK)."""
+    ent = N.get(key) or {}
+    return tag(str(ent.get("of_label") or ent.get("label") or "COUNT"))
+
+
+def verdict_say(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    """The retest's verdict in plain words (report/retest.py's rule, unchanged)."""
     v = r["verdict"]
-    out = ['<section class="retest"><h2>Last time&rsquo;s fix, tested</h2>',
-           f'<h3 class="v-{e(v)}">{e(VERDICT[v])}</h3>',
-           f'<p>Last time ({e(r.get("previous_date") or str(r.get("previous_session")))}): '
-           f'<strong>{e(r.get("title") or str(r.get("fix")))}</strong>. Cue: <em>{e(r.get("cue") or "")}</em></p>',
+    if v == "worked":
+        tail = {"below": " That is less than predicted: the fix helps, by less than Ghost said.",
+                "inside": " That is inside the predicted range.",
+                "above": " That is more than predicted."}.get(r.get("against_prediction") or "", "")
+        return f"The fix worked: with the cue the ball landed closer to your target, by more than chance.{tail}"
+    if v == "did_not_work":
+        return (f"The fix did not work as predicted: the change falls short of the prediction's low end, "
+                f"{num(N, 'retest.pred_low', False)}, by more than chance would explain. The next fix below "
+                "starts again from this session.")
+    if r.get("why") == "too_few":
+        more = _and([f"{num(N, 'retest.more_usual', False)} more as usual" if N["retest.more_usual"]["value"] else "",
+                     f"{num(N, 'retest.more_cue', False)} more with the cue" if N["retest.more_cue"]["value"] else ""])
+        return (f"Can't tell yet: too few drives. A retest needs at least {num(N, 'retest.need_usual', False)} as "
+                f"usual and {num(N, 'retest.need_cue', False)} with the cue, each with a measured front-wall point. "
+                f"Play {more} next time.")
+    if r.get("too_many"):
+        return (f"Can't tell yet: the change is too close to chance. Even {num(N, 'retest.more_total', False)} more "
+                "would not settle it if they spread like these, so treat this fix as unproven.")
+    return (f"Can't tell yet: the change is within what chance could make. About "
+            f"{num(N, 'retest.more_total', False)} more ({num(N, 'retest.more_usual', False)} as usual, "
+            f"{num(N, 'retest.more_cue', False)} with the cue) would settle it, if they spread like these.")
+
+
+def followup_block(r: dict[str, Any], fo: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    """Page 1's opening on a follow-up: the zone count last time and today, then the verdict in plain words."""
+    v = r["verdict"]
+    out = [f'<section class="retest"><h2>Last time&rsquo;s fix, tested: <span class="v-{e(v)}">{e(VERDICT[v])}'
+           "</span></h2>"]
+    today = ""
+    if fo.get("cue"):
+        today = (f"today, with the cue, <span class=\"num\">{count(N, 'retest.zone_cue_n')}</span> of "
+                 f"{count(N, 'retest.zone_cue_of')} {count_tag(N, 'retest.zone_cue_n')}")
+        if fo.get("usual"):
+            today += (f' <span class="soft">({count(N, "retest.zone_usual_n")} of {count(N, "retest.zone_usual_of")}'
+                      " as usual)</span>")
+    if fo.get("prev") and today:
+        out.append(f'<p class="big">Last time <span class="num">{count(N, "retest.zone_prev_n")}</span> of '
+                   f'{count(N, "retest.zone_prev_of")} {count_tag(N, "retest.zone_prev_n")} hit your target zone; '
+                   f"{today}.</p>")
+    elif today:
+        out.append(f'<p class="big">Drives in your target zone: {today}. <span class="soft">'
+                   f'({e(fo.get("prev_why", ""))}.)</span></p>')
+    elif "retest.gain" in N:
+        out.append(f"<p>Drives in the zone weren&rsquo;t counted today ({e(fo.get('cue_why', ''))}). From your "
+                   f"target: {num(N, 'retest.miss_usual')} as usual, {num(N, 'retest.miss_cue', False)} with the "
+                   "cue.</p>")
+    out.append(f"<p>Last time&rsquo;s fix: <strong>{e(r.get('title') or str(r.get('fix')))}</strong>. "
+               f'{verdict_say(r, N)} <span class="soft">(Judged on distance from target, by the coach&rsquo;s '
+               "retest rule; the numbers are overleaf.)</span></p></section>")
+    return "\n".join(out)
+
+
+def retest_detail(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    """Page 2: last report's PREDICTED gain against the change measured in this session."""
+    out = ['<section class="retest"><h2>Last time&rsquo;s fix: the numbers</h2>',
            '<ul class="rows">',
-           f"<li>Predicted last time: the ball lands {num(N, 'retest.pred_middle')} closer to your target "
+           f'<li>Last time ({e(r.get("previous_date") or str(r.get("previous_session")))}): '
+           f'<strong>{e(r.get("title") or str(r.get("fix")))}</strong>, cue <em>{e(r.get("cue") or "")}</em>. '
+           f"Predicted: the ball lands {num(N, 'retest.pred_middle')} closer to your target "
            f'<span class="soft">(range {num(N, "retest.pred_low", False)} to {num(N, "retest.pred_high", False)}, '
            f"{'sealed in that report' if r.get('sealed') else 'as written in that report'})</span></li>"]
     gain = N.get("retest.gain")
@@ -346,34 +433,130 @@ def retest_section(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     else:
         out.append(f"<li>Measured this time: {num(N, 'retest.usual_n', False)} as usual and "
                    f"{num(N, 'retest.cue_n', False)} with the cue had a measured front-wall point.</li>")
-    if v == "worked":
-        tail = {"below": " That is less than predicted: the fix helps, by less than Ghost said.",
-                "inside": " That is inside the predicted range.",
-                "above": " That is more than predicted."}.get(r.get("against_prediction") or "", "")
-        say = f"The fix worked: with the cue the ball landed closer to your target, by more than chance.{tail}"
-    elif v == "did_not_work":
-        say = (f"The fix did not work as predicted: the change falls short of the prediction's low end, "
-               f"{num(N, 'retest.pred_low', False)}, by more than chance would explain. The next fix below "
-               "starts again from this session.")
-    elif r.get("why") == "too_few":
-        more = _and([f"{num(N, 'retest.more_usual', False)} more as usual" if N["retest.more_usual"]["value"] else "",
-                     f"{num(N, 'retest.more_cue', False)} more with the cue" if N["retest.more_cue"]["value"] else ""])
-        say = (f"Can't tell yet: too few drives. A retest needs at least {num(N, 'retest.need_usual', False)} as "
-               f"usual and {num(N, 'retest.need_cue', False)} with the cue, each with a measured front-wall point. "
-               f"Play {more} next time.")
-    elif r.get("too_many"):
-        say = (f"Can't tell yet: the change is too close to chance. Even {num(N, 'retest.more_total', False)} more "
-               "would not settle it if they spread like these, so treat this fix as unproven.")
-    else:
-        say = (f"Can't tell yet: the change is within what chance could make. About "
-               f"{num(N, 'retest.more_total', False)} more ({num(N, 'retest.more_usual', False)} as usual, "
-               f"{num(N, 'retest.more_cue', False)} with the cue) would settle it, if they spread like these.")
-    out.append(f"<li>{say}</li>")
     if N.get("retest.skipped_n"):
         out.append(f'<li class="soft">Left out: {num(N, "retest.skipped_n", False)} with no measured front-wall '
                    "point.</li>")
     out.append("</ul></section>")
     return "\n".join(out)
+
+
+# ---- page 1: your session ---------------------------------------------------------------------------------------
+
+def _best_line(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    """Your best drives against all of them, on the fix's own measure (a lead, not a cause)."""
+    col = rep["fix"].get("column")
+    b, a = N.get(f"{col}.best"), N.get(f"{col}.all")
+    if not col or not b or not a or b["value"] == a["value"]:
+        return ""
+    who = "best drives" if rep["best_worst"]["basis"] != "shotq" else "best drives (the ones Ghost rated good)"
+    return (f"<li>In your {who}, your {e(rep['fix'].get('column_words', ''))} was {num(N, f'{col}.best', False)}, "
+            f"against {num(N, f'{col}.all')} over all your drives.</li>")
+
+
+def key_improvement(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    oc = rep.get("outcome") or {}
+    z, ln = oc.get("zone") or {}, oc.get("length") or {}
+    out = ['<section class="key-imp"><h2>The key improvement</h2>']
+    if z.get("ok"):
+        out.append(f'<p class="big"><span class="num">{count(N, "outcome.zone_n")}</span> of your '
+                   f'{count(N, "outcome.zone_of")} drives hit your target zone on the front wall '
+                   f'{count_tag(N, "outcome.zone_n")}</p>')
+        out.append('<ul class="rows">')
+        typical = (f"Your typical drive landed {num(N, 'miss_m.all')} from your target. " if "miss_m.all" in N
+                   else "")
+        if z.get("top_fault"):
+            out.append(f"<li>{typical}Most misses went {e(z['top_fault'])}: {count(N, 'outcome.top_fault_n')} of "
+                       f"{count(N, 'outcome.miss_n')}." + (f" {count(N, 'outcome.unsure_n')} more were too close "
+                                                           "to call." if z.get("unsure") else "") + "</li>")
+        elif typical:
+            out.append(f"<li>{typical}</li>")
+    else:
+        out.append(f"<p>Ghost couldn&rsquo;t count drives in your target zone this time: {e(z.get('why', ''))}.</p>")
+        out.append('<ul class="rows">')
+        if "miss_m.all" in N:
+            out.append(f"<li>Your drives landed a median {num(N, 'miss_m.all')} from your target.</li>")
+    out.append(_best_line(rep, N))
+    if ln.get("ok"):
+        out.append(f"<li>Length: {count(N, 'outcome.length_good')} of {count(N, 'outcome.length_n')} landed a good "
+                   f"length, {count(N, 'outcome.length_short')} landed short (first bounce too near the short line) "
+                   f"and {count(N, 'outcome.length_long')} hit the back wall first "
+                   f"{count_tag(N, 'outcome.length_n')}.</li>")
+    else:
+        out.append(f'<li class="soft">Length isn&rsquo;t measured yet: {e(ln.get("why") or "no bounce tracking")}.'
+                   "</li>")
+    out.append("</ul></section>")
+    return "\n".join(x for x in out if x)
+
+
+def cause_and_fix(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    fix = rep["fix"]
+    out = ['<section class="fix"><h2>The cause and how to fix it</h2>']
+    if not fix.get("fix"):
+        out.append('<h3 class="soft">No fix this time</h3>')
+        out.append(f"<p>{e(fix.get('none_why', ''))}</p></section>")
+        return "\n".join(out)
+    whose = (f"the {num(N, 'fix_hits_n', False)} furthest from your target" if fix["on"] == "worst"
+             else "your drives")
+    out.append(f"<h3>{e(fix['title'])}</h3>")
+    out.append(f"<p>Ghost&rsquo;s fix finder says the one change most likely to help is your "
+               f"{e(fix.get('column_words', ''))}. {e(fix['title'])} by {num(N, 'fix.size', False)} and "
+               f"{whose} should land about {num(N, 'fix.gain_middle')} closer to it "
+               f"<span class=\"soft\">(likely {num(N, 'fix.gain_low', False)} to "
+               f"{num(N, 'fix.gain_high', False)})</span>.</p>")
+    coach = rep.get("coach") or {}
+    cue = coach.get("cue") if coach.get("used") else None
+    out.append(f'<div class="cuedrill"><div><div class="lab">The cue: feel this</div>'
+               f'<blockquote>{e(cue or fix["cue"])}</blockquote></div>')
+    if fix.get("drill"):
+        drill = e(fix["drill"]).replace("{n}", count(N, "next.cue_n"))
+        out.append(f'<p><span class="lab">The drill</span> {drill} <span class="tag">[ '
+                   f'{e(fix.get("drill_source", ""))} ]</span></p>')
+    out.append("</div></section>")
+    return "\n".join(out)
+
+
+def see_it(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    sk, st = rep["skeleton"], rep.get("stills") or {}
+    out = ['<section><h2>See it in yourself</h2><div class="see">', "<figure>"]
+    if sk.get("typical"):
+        out.append(figure_svg(sk, N["fix.size"]["shown"] if sk.get("ghost") and "fix.size" in N else None))
+        out.append('<figcaption class="key"><span class="k-you">orange: your typical drive</span>'
+                   + ('<span class="k-ghost">cyan: the ghost with the fix ' + tag(N["fix.size"]["label"]) + "</span>"
+                      if sk.get("ghost") else "")
+                   + ('<span class="soft">right: your best drive</span>' if sk.get("best") else "")
+                   + f'<span class="soft">skeletons {tag(sk["label"])}'
+                   + (f' {e(sk["ghost_why"])}.' if sk.get("ghost_why") else "") + "</span></figcaption>")
+    else:
+        out.append(f'<p class="soft">No skeleton figure: {e(sk.get("why", ""))}.</p>')
+    out.append("</figure>")
+    shots = [(k, st.get(k)) for k in ("typical", "best") if isinstance(st.get(k), dict)]
+    if any(s.get("src") for _, s in shots):
+        out.append('<div class="stills">')
+        for k, s in shots:
+            cap = "your typical drive" if k == "typical" else "your best drive"
+            if s.get("src"):
+                out.append(f'<figure><img src="{s["src"]}" alt="{cap}, at contact, from your own clip">'
+                           f"<figcaption>{cap}</figcaption></figure>")
+            else:
+                out.append(f'<p class="soft">{cap}: {e(s.get("why", ""))}.</p>')
+        out.append(f'<p class="soft">At contact, from your own clip {tag(rep["data_label"])}</p></div>')
+    elif st:
+        whys = [s.get("why") for _, s in shots if s.get("why")] + ([st["why"]] if st.get("why") else [])
+        out.append(f'<p class="soft">No frames from your clip: {e("; ".join(dict.fromkeys(whys)))}.</p>')
+    else:
+        out.append('<p class="soft">Send Ghost your video with the session to see these two drives as you played them.'
+                   "</p>")
+    out.append("</div></section>")
+    return "\n".join(out)
+
+
+def next_line(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    if rep["fix"].get("fix"):
+        return (f'<p class="next"><strong>Next session:</strong> film from the same spot, play '
+                f"{num(N, 'next.before', False)} as usual, then {num(N, 'next.after', False)} with the cue. Ghost "
+                "counts how many hit the zone and tells you whether the fix worked.</p>")
+    return (f'<p class="next"><strong>Next session:</strong> film from the same spot and play '
+            f"{num(N, 'next.drives', False)} as usual, so Ghost has more drives to find a fix in.</p>")
 
 
 # ---- the page -------------------------------------------------------------------------------------------------
@@ -388,117 +571,107 @@ def render(rep: dict[str, Any]) -> str:
     w(f"<title>Ghost session report: {e(rep['player'])}</title>")
     w(f"<style>{_font_face()}\n{CSS}</style></head><body><main>")
 
-    # header
+    # ---- page 1: your session
+    w('<div class="sheet p1" id="page1">')
     w('<header class="head"><div>')
-    w('<div class="lab">Ghost &middot; session report</div>')
-    w(f"<h1>{e(rep['player'])}</h1>")
+    w(f'<div class="lab">Ghost &middot; your session &middot; {e(rep["date"] or "date not recorded")}</div>')
+    w(f"<h1>{e(rep['player'])}</h1></div>")
     w('<div class="meta">'
-      f'<span class="lab">{e(rep["date"] or "date not recorded")}</span>'
       f'<span class="lab">{e(rep["sport"])} &middot; {e(rep["stroke"])}</span>'
       f'<span class="lab">{num(N, "shots_clean", False)} analysed, of {num(N, "shots_total", False)} filmed</span>'
-      "</div></div>")
-    w(f'<div>{tag(rep["data_label"])}</div></header>')
+      f'{tag(rep["data_label"])}</div></header>')
     if rep["mock"]:
-        w('<div class="mock" role="note"><strong>[ MOCK ]</strong> Made-up demo data: none of these numbers are '
-          "measurements of a real player, and the skeletons are made-up test swings.</div>")
-
+        w('<div class="mock" role="note"><strong>[ MOCK ]</strong> Made-up demo data: no number here measures a '
+          "real player, and the skeletons are made-up test swings.</div>")
     if rep.get("retest"):
-        w(retest_section(rep["retest"], N))
+        w(followup_block(rep["retest"], rep.get("followup") or {}, N))
+    w(key_improvement(rep, N))
+    w(cause_and_fix(rep, N))
+    w(see_it(rep, N))
+    w(next_line(rep, N))
+    shorts = [n.get("short") or n["what"] for n in rep["not_measured"]]
+    w(f'<p class="soft nm">Not measured this time: {e(", ".join(shorts))} (why, overleaf).</p>')
+    w(f'<p class="lab legend">{tag("MEASURED")} by code {tag("PREDICTED")} Ghost&rsquo;s prediction, untested '
+      f'{tag("MOCK")} made-up</p>')
+    w("</div>")
 
-    # the fix, beside the figure
-    w('<section class="grid2"><div class="fix">')
-    w("<h2>Your one fix</h2>")
+    # ---- page 2: the detail
+    w('<div class="sheet p2" id="page2">')
+    w('<header><div class="lab">Ghost &middot; session report &middot; the detail</div>'
+      "<h1>The detail <span class=\"soft\">(for coaches and the curious)</span></h1></header>")
+    if rep.get("retest"):
+        w(retest_detail(rep["retest"], N))
+
+    w('<section class="fixd"><h2>Your one fix, in numbers</h2>')
     if fix.get("fix"):
-        w(f"<h3>{e(fix['title'])}</h3>")
-        coach = rep.get("coach") or {}
-        cue = coach.get("cue") if coach.get("used") else None
-        w(f"<blockquote>{e(cue or fix['cue'])}</blockquote>")
         w('<ul class="rows">')
-        w(f"<li>Change {num(N, 'fix.size')} <span class=\"soft\">{e(fix.get('size_direction', ''))}: "
-          f"{e(fix.get('column_words', ''))}</span></li>")
+        w(f"<li>{e(fix['title'])}: change {num(N, 'fix.size')} <span class=\"soft\">"
+          f"{e(fix.get('size_direction', ''))}: {e(fix.get('column_words', ''))}</span></li>")
         w(f"<li>The ball should land {num(N, 'fix.gain_middle')} closer to your target "
           f'<span class="soft">(range {num(N, "fix.gain_low", False)} to {num(N, "fix.gain_high", False)}, '
-          f'from {num(N, "fix.gain_hits", False)})</span></li>')
-        w(f"<li>A retest of {num(N, 'fix.balls_after', False)} can tell a gain of {num(N, 'fix.detectable')} "
-          "from chance</li>")
-        w(f'<li class="soft">Fix finder: {e(str(fix.get("finder")))}. Found on '
+          f'from {num(N, "fix.gain_hits", False)})</span>. A retest of {num(N, "fix.balls_after", False)} can tell '
+          f"a gain of {num(N, 'fix.detectable')} from chance.</li>")
+        w(f'<li class="soft">Fix finder: {e(str(fix.get("finder")))}, on the '
           f'{num(N, "fix_hits_n", False)} ' + ("furthest from target" if fix["on"] == "worst" else
-                                               "of this session") + ".</li>")
+                                               "of this session") + ". It predicts the mean distance from target, "
+          "not drives in the zone (a box judged with each ball&rsquo;s own uncertainty), so the first page gives "
+          "the gain in centimetres.</li>")
         w("</ul>")
     else:
-        w('<h3 class="soft">No fix this time</h3>')
-        w(f"<p>{e(fix.get('none_why', ''))}</p>")
+        w(f"<p>No fix this time: {e(fix.get('none_why', ''))}</p>")
     coach = rep.get("coach")
     if coach and coach.get("used") and coach.get("sentences"):
         w('<div class="lab">The coach said ' + tag("RECORDED") + "</div>")
         w(f'<blockquote class="coach">{e(" ".join(coach["sentences"]))}</blockquote>')
     elif coach and not coach.get("used"):
         w(f'<p class="soft">Saved coach turn not used: {e(coach["why"])}.</p>')
-    w("</div>")
-    sk = rep["skeleton"]
-    w("<figure>")
-    w('<h2>Your swing and the fix</h2>')
-    if sk.get("typical"):
-        w(figure_svg(sk, N["fix.size"]["shown"] if sk.get("ghost") and "fix.size" in N else None))
-        w('<div class="key"><span class="k-you">orange: your typical shot</span>'
-          + ('<span class="k-ghost">cyan: the ghost with the fix ' + tag(N["fix.size"]["label"]) + "</span>"
-             if sk.get("ghost") else "")
-          + ('<span class="soft">right: your best shot</span>' if sk.get("best") else "") + "</div>")
-        w(f'<figcaption class="soft">Skeletons {tag(sk["label"])}'
-          + (f' {e(sk["ghost_why"])}.' if sk.get("ghost_why") else "") + "</figcaption>")
-    else:
-        w(f'<p class="soft">No skeleton figure: {e(sk.get("why", ""))}.</p>')
-    w("</figure></section>")
+    w("</section>")
 
-    # measured
-    w("<section><h2>What we measured</h2>")
-    best_word = {"shotq": "your best shots", "miss": "your best shots"}.get(rep["best_worst"]["basis"])
-    w('<table><thead><tr><th class="lab">Measure</th><th class="lab r">This session</th>'
-      + (f'<th class="lab r">{best_word}</th>' if best_word else "") + '<th class="lab r">Label</th></tr></thead>'
-      "<tbody>")
+    # measured, with best against worst beside it
+    con = rep.get("contrast")
+    basis = rep["best_worst"]
+    best_word = {"shotq": "Best", "miss": "Best"}.get(basis["basis"])
+    worst_on = bool(con)
+    w("<section><h2>What we measured" + (", best shots against worst shots" if worst_on else "") + "</h2>")
+    w('<table class="meas"><thead><tr><th class="lab">Measure</th><th class="lab r">This session</th>'
+      + (f'<th class="lab r">{best_word}</th>' if best_word else "")
+      + ('<th class="lab r">Worst</th>' if worst_on else "") + '<th class="lab r">Label</th></tr></thead><tbody>')
     for m in rep["measured"]:
         lab = N[m["all"]]["label"]
+        col = m["column"]
         w(f"<tr><td>{e(m['what'])}"
-          + (f' <span class="soft">(missing on {num(N, m["column"] + ".missing_n", False)}: '
+          + (f' <span class="soft">(missing on {num(N, col + ".missing_n", False)}: '
              f'{e(m["partial_why"])})</span>' if m.get("partial_why") else "")
-          + f'</td><td class="r">{num(N, m["all"], False)} <span class="soft">from '
-          f'{num(N, m["column"] + ".all_n", False)}</span></td>'
+          + f'</td><td class="r">{num(N, m["all"], False)} <span class="n">{num(N, col + ".all_n", False)}</span></td>'
           + (f'<td class="r">{num(N, m.get("best"), False)}'
-             + (f' <span class="soft">from {num(N, m["column"] + ".best_n", False)}</span>' if m.get("best") else "")
+             + (f' <span class="n">{num(N, col + ".best_n", False)}</span>' if m.get("best") else "")
              + "</td>" if best_word else "")
+          + (f'<td class="r">{num(N, m.get("worst"), False)}'
+             + (f' <span class="n">{num(N, col + ".worst_n", False)}</span>' if m.get("worst") else "")
+             + "</td>" if worst_on else "")
           + f'<td class="r">{tag(lab)}</td></tr>')
     w("</tbody></table>")
-    basis = rep["best_worst"]
     if basis["basis"] == "shotq":
-        w(f'<p class="soft">Medians over clean shots. Best shots are the ones shotq labels good by where the '
-          f'ball hit the front wall (rule {e(str(basis["rule"]))}).</p>')
+        w(f'<p class="soft">Medians over clean shots, with how many each rests on. Best and worst shots are the ones '
+          f'shotq labels good and bad by where the ball hit the front wall (rule {e(str(basis["rule"]))}); your target '
+          "zone is shotq&rsquo;s: a drive is in it when its height and its aim on the front wall both pass.</p>")
     elif basis["basis"] == "miss":
         w('<p class="soft">Medians over clean shots. Best shots are the ones closest to your target on the front '
           "wall.</p>")
     else:
         w(f'<p class="soft">Medians over clean shots. No best shots: {e(basis.get("why") or "")}.</p>')
-    w("</section>")
-
-    # best vs worst
-    con = rep.get("contrast")
     if con:
-        w("<section><h2>Best shots against worst shots</h2>")
-        w('<table><thead><tr><th class="lab">Measure</th><th class="lab r">Best</th><th class="lab r">Worst</th>'
-          "</tr></thead><tbody>")
-        for m in rep["measured"]:
-            if m.get("best") and m.get("worst"):
-                w(f"<tr><td>{e(m['what'])}</td><td class=\"r\">{num(N, m['best'], False)}</td>"
-                  f"<td class=\"r\">{num(N, m['worst'], False)}</td></tr>")
-        w("</tbody></table>")
-        w(f'<p class="soft">shotq labelled {num(N, "shotq.good", False)} good and {num(N, "shotq.bad", False)} '
+        w(f'<p class="soft"><strong>Best shots against worst shots.</strong> shotq labelled '
+          f'{num(N, "shotq.good", False)} good and {num(N, "shotq.bad", False)} '
           f"bad. Its test of the body numbers: {e(str(con.get('status')))}"
           + (f" ({e(str(con['multiple']))})" if con.get("multiple") else "")
           + (". Measures that separate: " + e(", ".join(con["separates"])) if con.get("separates") else "")
           + f". {tag(rep['data_label'])} A difference here is a lead to test on "
           "court, not a cause.</p>")
-        w("</section>")
+    w("</section>")
 
     # not measured
+    w('<div class="cols2">')
     w("<section><h2>What we could not measure this time, and why</h2><ul class=\"rows\">")
     for n in rep["not_measured"]:
         cnt = f' {num(N, n["count_key"], False)}' if n.get("count_key") else ""
@@ -519,18 +692,19 @@ def render(rep: dict[str, Any]) -> str:
           f"shots to find a fix in (a retest needs at least {num(N, 'next.retest', False)}).</li>")
     for a in rep["advice"]:
         w(f"<li>{e(a)}</li>")
-    w("</ol></section>")
+    w("</ol></section></div>")
 
     # footer
     w("<footer>")
-    w("<p><strong>How these numbers were made.</strong> Ghost's code measured every number from your phone video "
-      "and its sound (and the watch, when you wore one): ball speed from the sound of racket and front wall, the "
-      "body from the skeleton at contact. The fix comes from Ghost's fix finder, which predicts what one change "
-      "would do to the ball; it is a prediction until your next session tests it. No number on this page was "
-      "written by hand or guessed by an AI. report.json lists every number with its source.</p>")
-    w(f"<p>{tag('MEASURED')} measured by code from this session. {tag('PREDICTED')} simulated by the fix "
-      f"finder. {tag('MOCK')} made-up demo data. {tag('ASSUMED')} a set value, not measured. Counts are counts of "
-      "shots or balls. Orange is what you did; cyan is the ghost of the fix.</p>")
+    w("<p><strong>How these numbers were made.</strong> Ghost&rsquo;s code measured every number from your phone "
+      "video and its sound (and the watch, when worn): ball speed from the sounds of racket and front wall, the "
+      "body from the skeleton at contact, the zone by shotq&rsquo;s rule on where the ball hit the front wall. "
+      "The fix finder predicts what one change would do to the ball, until your next session tests it. The cue "
+      "and the drill are Ghost&rsquo;s coaching text, not measured. No number here was written by hand or guessed "
+      "by an AI; report.json lists each with its source.</p>")
+    w(f"<p>{tag('MEASURED')} measured by code. {tag('PREDICTED')} simulated by the fix finder, or a front-wall "
+      f"point shotq can&rsquo;t count as measured. {tag('MOCK')} made-up demo data. {tag('ASSUMED')} a set value. "
+      "Counts are tagged with the label of what they count. Orange is what you did; cyan the ghost of the fix.</p>")
     w(f'<p class="lab">Session {e(rep["session"])} &middot; {e(rep["schema"])}</p>')
-    w("</footer></main></body></html>")
+    w("</footer></div></main></body></html>")
     return "\n".join(x for x in out if x) + "\n"

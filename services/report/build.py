@@ -20,7 +20,7 @@ from coach.trial_design import RETEST_BALLS
 
 from report.inputs import Session, coach_turn
 from report.ledger import Ledger, finite
-from report import check
+from report import check, outcome
 
 SCHEMA = "ghost-report-v1"
 BEST_K = 5  # best and worst shots shown
@@ -66,6 +66,37 @@ FIX_TEXT = {
     "close_face": ("Close the racket face slightly", "Roll the forearm over a touch at contact."),
     "open_face": ("Open the racket face slightly", "Keep the face open a touch through contact."),
 }
+# One drill per fix: Ghost's coaching text, written for the report, not measured and not from a model. The coach
+# package has cues but no drills, so they live here. {n} is the next session's drives with the cue (next.after).
+DRILL_SOURCE = "Ghost's coaching text, not measured"
+DRILLS = {
+    "turn_shoulders_more": "Drop-feed yourself from the back of the service box and play {n} straight drives, "
+                           "turning until your back faces the front wall on every one.",
+    "turn_shoulders_less": "Drop-feed yourself from the back of the service box and play {n} straight drives, "
+                           "staying side-on until the ball has gone.",
+    "bend_elbow": "Feed yourself off the side wall and play {n} straight drives, keeping a soft elbow at contact "
+                  "on every one.",
+    "straighten_elbow": "Drop-feed a little further from your body and play {n} straight drives, reaching the "
+                        "ball with a long arm on every one.",
+    "close_stance": "Put a racket on the floor along the side wall, step across towards it and play {n} straight "
+                    "drives, feet pointing at the side wall on every one.",
+    "firm_wrist": "Drop-feed yourself and play {n} slower straight drives, holding the racket face still through "
+                  "the ball on every one.",
+    "hold_wrist_cock": "Shadow the swing with the racket head up first, then play {n} straight drives, keeping "
+                       "the head up until late on every one.",
+    "contact_forward": "Drop the ball level with your front foot and play {n} straight drives, hitting it there "
+                       "on every one.",
+    "contact_back": "Drop the ball beside your back foot and play {n} straight drives, letting it come to you on "
+                    "every one.",
+    "close_face": "Drop-feed yourself and play {n} straight drives, rolling the forearm over a touch at contact "
+                  "on every one.",
+    "open_face": "Drop-feed yourself and play {n} straight drives, keeping the face open a touch through contact "
+                 "on every one.",
+}
+# How each not-measured item reads in page 1's one line.
+SHORT = {"Where the ball bounced (length and width)": "where the ball bounced", "Spin": "spin",
+         "Shots left out": "drives left out", "Skeleton figure": "the skeleton",
+         "Front-wall points as MEASURED": "front-wall points as MEASURED"}
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -153,7 +184,8 @@ def find_fix(table: HitTable, rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"ok": True, "result": res}
 
 
-def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any = None) -> dict[str, Any]:
+def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any = None,
+          video: Any = None) -> dict[str, Any]:
     t = sess.table
     L = Ledger(t.mock)
     dl, pl = L.data_label(), L.pred_label()
@@ -204,6 +236,9 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
             L.count(f"{col}.missing_n", len(missing), f"drives without {col}")
         measured.append(row)
 
+    # ---- the outcome: how many drives hit the target zone, and where the misses went -----------------------------
+    result = outcome.add_session(L, sess.shotq_labels, sess.bounces, t.mock)
+
     # ---- the one fix ------------------------------------------------------------------------------------------
     rows, fix_basis = fix_hits(clean, fix_on)
     L.count("fix_hits_n", len(rows), "drives the fix finder looked at")
@@ -218,7 +253,8 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
             fid = cand["fix"]
             title, cue = FIX_TEXT.get(fid, (fid.replace("_", " "), ""))
             fix.update(fix=fid, title=title, cue=cue, column=cand["changes"], why=cand["why_suggested"],
-                       column_words=PLAIN.get(cand["changes"], cand["changes"]))
+                       column_words=PLAIN.get(cand["changes"], cand["changes"]), drill=DRILLS.get(fid),
+                       drill_source=DRILL_SOURCE)
             size = cand["size"]
             L.add("fix.size", size["value"], size["unit"], pl, f"fix finder ({res.get('basis')}): the change to make",
                   direction=size.get("direction"))
@@ -259,11 +295,17 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     skeleton = skeleton_inputs(sess, clean, best, fix, None if size_entry is None else float(size_entry["value"]))
     if skeleton.get("why"):
         not_measured.append({"what": "Skeleton figure", "why": skeleton["why"], "column": ""})
+    stills = None
+    if video:
+        from report.frames import contact_stills
+
+        stills = contact_stills(video, {"typical": typical_row(clean, skeleton),
+                                        "best": best[0] if best else None})
 
     # ---- what else was not measured ---------------------------------------------------------------------------
-    if sess.bounces is None:
+    if not result["length"]["ok"]:
         not_measured.append({"what": "Where the ball bounced (length and width)",
-                             "why": "no bounce tracking was run for this session", "column": ""})
+                             "why": result["length"]["why"], "column": ""})
     lab = sess.shotq_labels
     if lab:
         wl = Counter(str((s.get("outcome") or {}).get("wall_label")) for s in lab.get("shots", []))
@@ -290,6 +332,8 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     L.count("next.drives", NEXT_BLOCK_DRIVES, "drives in the next session's block")
     L.count("next.before", NEXT_BEFORE, "drives played as usual first")
     L.count("next.after", NEXT_BLOCK_DRIVES - NEXT_BEFORE, "drives played with the cue")
+    L.add("next.cue_n", NEXT_BLOCK_DRIVES - NEXT_BEFORE, "n", "COUNT", "drives in the drill: the block's drives "
+          "with the cue")
     L.count("next.retest", RETEST_BALLS, "balls a retest needs, at least", unit="balls")
     advice = []
     for words, line in ADVICE:
@@ -320,9 +364,22 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
         "geometry_label": t.geometry_label, "best_worst": {"basis": bw["basis"], "rule": bw.get("rule"),
                                                            "why": bw.get("why")},
         "measured": measured, "fix": fix, "contrast": contrast, "skeleton": skeleton,
-        "not_measured": not_measured[:9], "advice": advice[:3], "coach": coach, "notes": sess.notes,
+        "not_measured": [dict(n, short="some fault checks" if n["what"].startswith("Fault checks") else
+                              SHORT.get(n["what"], n["what"][:1].lower() + n["what"][1:]))
+                         for n in not_measured[:9]],
+        "advice": advice[:3], "coach": coach, "notes": sess.notes, "outcome": result, "stills": stills,
         "numbers": L.as_json(),
     }
+
+
+def typical_row(clean: list[dict[str, Any]], skeleton: dict[str, Any]) -> dict[str, Any] | None:
+    """The typical drive: the skeleton's typical shot when drawn, else the clean drive of median distance."""
+    by_id = {str(r["hit_id"]): r for r in clean}
+    tid = (skeleton.get("typical") or {}).get("hit_id")
+    if tid in by_id:
+        return by_id[tid]
+    withmiss = sorted((r for r in clean if finite(r.get("miss_m")) is not None), key=lambda r: float(r["miss_m"]))
+    return withmiss[len(withmiss) // 2] if withmiss else None
 
 
 def skeleton_inputs(sess: Session, clean: list[dict[str, Any]], best: list[dict[str, Any]],

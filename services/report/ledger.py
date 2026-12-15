@@ -9,11 +9,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
+# Unit "n" is a bare count ("4" in "4 of your 24 drives"): shown without a unit word, always a COUNT.
 # Labels a number may carry. COUNT is a count of shots or balls (never a measurement).
 LABELS = ("MEASURED", "PREDICTED", "MOCK", "PREDICTED (MOCK)", "ASSUMED", "ASSUMED (MOCK)", "COUNT")
 # Decimals by unit (the coach tools' choice, coach/tools.py DECIMALS, plus the report's own units).
 DECIMALS = {"m": 2, "cm": 0, "m/s": 1, "deg": 1, "deg/s": 0, "s": 3, "ms": 1, "sd": 1,
-            "shots": 0, "balls": 0, "drives": 0}
+            "shots": 0, "balls": 0, "drives": 0, "n": 0}
 SHOWN_UNIT = {"deg": "°", "deg/s": "°/s"}
 
 
@@ -37,6 +38,8 @@ def shown_text(value: float, unit: str) -> str:
     if v == 0:
         v = 0.0  # no "-0"
     txt = f"{v:.{nd}f}"
+    if unit == "n":
+        return txt
     if unit in ("shots", "balls", "drives"):
         word = unit if int(v) != 1 else unit[:-1]
         return f"{txt} {word}"
