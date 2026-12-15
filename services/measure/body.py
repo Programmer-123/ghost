@@ -34,7 +34,7 @@ towards the front wall with the phone behind the player, physics.metrics.FRONT_A
   hip-centred), from a straight line fitted to its position over the frames within 12.5 ms of contact
   (6 or 7 frames at 240 fps, 3 at 120), using the frames' own times, and at least 3 frames. Below about
   81 fps (a frame longer than 12.5 ms / 1.01: every 4K60 clip) it is left out: empty, with the reason
-  hit_table.LEFT_OUT gives ("hand speed not measured below 81 fps (60 fps is too coarse for it)"), and
+  hit_table.LEFT_OUT gives ("hand speed not measured at this frame rate (too coarse for it)"), and
   the clip's summary entry says "hand_speed_left_out": true. 12.5 ms can't hold 3 frames at 60 fps, and a
   wider fit is not a measurement of the same thing: on aryan's own 240 fps swings cut to 60 fps
   (python -m measure.check_speed60, run on his Mac, MEASURED), a fit over +-1.75 frames was off by a

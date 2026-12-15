@@ -40,7 +40,7 @@ so the model leaves it out, and the coach still has the elbow, the stance, the h
 the forearm roll it calls the trial faults with.
 
 hand_speed_mps is not required below about 81 fps either. measure/body.py leaves it out at 4K60 on purpose, flagged
-with coach/hit_table.py LEFT_OUT's reason ("hand speed not measured below 81 fps (60 fps is too coarse for it)"):
+with coach/hit_table.py LEFT_OUT's reason ("hand speed not measured at this frame rate (too coarse for it)"):
 it is the session's frame rate, chosen before the session, not the pipeline failing. Unlike the shoulder-turn
 exception, such a row can still be `clean` (measure/build.py is_clean), and the watch's turn rate at contact is the
 swing-speed number.

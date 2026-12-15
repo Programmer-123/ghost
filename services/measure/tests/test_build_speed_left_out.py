@@ -236,6 +236,6 @@ def test_a_60_fps_clip_leaves_the_hand_speed_out_and_says_so(tmp_path):
         assert "roll_rate_dps empty" in clean_blockers(r) and "hand_speed_mps empty" not in clean_blockers(r)
     assert ("hand_speed_mps empty", 3) not in summary["not_clean_because"]
     text = format_summary(summary, rows)
-    assert ("hand speed: left out at 60.0 fps, 3 hits (hand speed not measured below 81 fps (60 fps is too coarse for "
-            "it)); swing speed comes from the watch's turn rate at contact (roll_rate_dps), and this clip has no "
+    assert ("hand speed: left out at 60.0 fps, 3 hits (below about 81 fps there are too few frames at contact for "
+            "it); swing speed comes from the watch's turn rate at contact (roll_rate_dps), and this clip has no "
             "watch clock, so its hits can't be clean") in text

@@ -29,7 +29,7 @@ the model reads (FEATURE_COLUMNS and OUTCOME_COLUMNS in coach/hit_table.py) is t
 failed, and nothing marks the hit as doubtful (a possible feed, an arm that wasn't swinging, a
 ball that met the side wall first). The one exception is a feature the session leaves out on purpose at
 its frame rate (coach/hit_table.py LEFT_OUT): hand_speed_mps below about 81 fps, empty with the reason
-"hand speed not measured below 81 fps (60 fps is too coarse for it)". The clean rule doesn't ask for it
+"hand speed not measured at this frame rate (too coarse for it)". The clean rule doesn't ask for it
 on a row with exactly that reason; every other feature is still required, the watch's turn rate at
 contact (roll_rate_dps) included, so a 60 fps row with no watch is not clean.
 
@@ -84,7 +84,7 @@ import numpy as np
 
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS, left_out
-from measure.body import HAND_SPEED_LEFT_OUT, PoseFn, add_body
+from measure.body import PoseFn, add_body
 from measure.hit_files import AFTER_S, HitFileError, swing_record, write_swings
 from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
@@ -648,8 +648,9 @@ def left_out_line(rep: dict[str, Any]) -> str | None:
         return None
     n = body.get("hand_speed_left_out_hits")
     fps = f"{rep['fps_real']:.1f} fps" if rep.get("fps_real") else "this frame rate"
-    line = (f"hand speed: left out at {fps}" + ("" if n is None else f", {n} hits") + f" ({HAND_SPEED_LEFT_OUT}); "
-            "swing speed comes from the watch's turn rate at contact (roll_rate_dps)")
+    line = (f"hand speed: left out at {fps}" + ("" if n is None else f", {n} hits") + " (below about 81 fps there "
+            "are too few frames at contact for it); swing speed comes from the watch's turn rate at contact "
+            "(roll_rate_dps)")
     if not rep.get("watch_sync"):
         line += ", and this clip has no watch clock, so its hits can't be clean"
     return line

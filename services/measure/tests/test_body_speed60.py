@@ -151,10 +151,17 @@ def test_the_real_120_fps_swings_give_exactly_what_they_gave(path):
 
 # ---- 60 fps: left out ----------------------------------------------------------------------------------
 
-def test_the_reason_is_the_contracts_own_and_says_the_frame_rate():
+def test_the_reason_is_the_contracts_own_and_the_report_can_show_it():
     assert HAND_SPEED_LEFT_OUT == LEFT_OUT["hand_speed_mps"] != NOT_MEASURED["hand_speed_mps"]
-    assert HAND_SPEED_LEFT_OUT == "hand speed not measured below 81 fps (60 fps is too coarse for it)"
+    assert HAND_SPEED_LEFT_OUT == "hand speed not measured at this frame rate (too coarse for it)"
     assert ":" not in HAND_SPEED_LEFT_OUT and ";" not in HAND_SPEED_LEFT_OUT  # one whole reason (build.reason_key)
+    # services/report shows flags on its page and refuses a page with a number report.json doesn't hold (the MOCK
+    # 4K60 rehearsal stopped on "81, 60" with the first wording), so no digit. Nor any word the report matches
+    # another column's missing reason on (report/build.py _reason_for and ADVICE): only its own "hand" and "speed".
+    assert not any(ch.isdigit() for ch in HAND_SPEED_LEFT_OUT)
+    for word in ("vs", "y", "x", "wall", "front", "foot", "miss", "launch", "shoulder", "turn", "elbow", "forearm",
+                 "roll", "body", "watch", "pose", "not seen", "corner", "bounce", "feet", "contact", "height", "stance"):
+        assert word not in HAND_SPEED_LEFT_OUT, word
 
 
 def test_60_fps_body_numbers_leave_the_hand_speed_out_at_every_phase_and_nothing_else_changes():
@@ -273,8 +280,8 @@ def test_the_clip_report_and_the_screen_say_the_hand_speed_is_left_out_at_60_fps
     rec = {f: {"clip": f"{int(f)}.MOV", "block": "B1", "hits": 2, "fps_real": f, "feed": "none", "watch": None,
                "body": shown[f], **({"hand_speed_left_out": True} if f < 81 else {})} for f in (240.0, 60.0)}
     assert left_out_line(rec[240.0]) is None and left_out_line({"clip": "x"}) is None
-    line = ("hand speed: left out at 60.0 fps, 2 hits (hand speed not measured below 81 fps (60 fps is too coarse "
-            "for it)); swing speed comes from the watch's turn rate at contact (roll_rate_dps)")
+    line = ("hand speed: left out at 60.0 fps, 2 hits (below about 81 fps there are too few frames at contact for "
+            "it); swing speed comes from the watch's turn rate at contact (roll_rate_dps)")
     assert left_out_line(rec[60.0]) == line + ", and this clip has no watch clock, so its hits can't be clean"
     assert left_out_line({**rec[60.0], "watch_sync": {"label": "MEASURED"}}) == line
     summary = {"session": "s", "hits": 4, "clips": 2, "clean": 0, "warnings": [], "not_clean_because": [],
