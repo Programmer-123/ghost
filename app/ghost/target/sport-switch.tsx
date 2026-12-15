@@ -1,11 +1,11 @@
-// The switch between the two target pages: the squash drive (/ghost/target) and the tennis serve
+// The switch between the two target pages: squash (/ghost/target) and the tennis serve
 // (/ghost/target/serve). Plain links, so it works without JavaScript; the current page is marked for screen readers.
 
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const SPORTS = [
-  { id: "squash", href: "/ghost/target", title: "Squash drive" },
+  { id: "squash", href: "/ghost/target", title: "Squash" },
   { id: "serve", href: "/ghost/target/serve", title: "Tennis serve" },
 ] as const;
 

@@ -15,6 +15,11 @@ Only when session.yaml has `targets:` (services/targetmode). For each block of t
 Every number goes into the ledger (tp.*) with its label: the target's numbers are ASSUMED (set by the player,
 not measured), the counts are COUNTs with the label of what they count, the body numbers MEASURED (or MOCK).
 The sentences that read the numbers for the player are Ghost's coaching text, tagged so on the page.
+
+With shot types (a targets: entry naming a shot, a front-wall box and/or a floor landing zone), run_blocks runs
+shotq the same way, with bounces.json for a block that has a floor zone, and report/shotpractice.py judges and
+says the blocks instead (add, page1, page2 and css below hand over to it). A session with no shot entries goes
+through this module exactly as before.
 """
 
 from __future__ import annotations
@@ -29,7 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from targetmode import stats, zone
-from targetmode.targets import FROM_SESSION, OUT_LINE_M, SERVICE_LINE_M, TIN_M, WALL_WIDTH_M, BlockTarget, Plan
+from targetmode.targets import (FROM_SESSION, OUT_LINE_M, SERVICE_LINE_M, TIN_M, WALL_WIDTH_M, BlockTarget, Plan,
+                                ShotTarget)
 
 from report.ledger import Ledger, finite
 from report.outcome import worst
@@ -50,6 +56,14 @@ class BlockRun:
     labels: dict[str, Any] | None = None
     why: str = ""
     hit_ids: list[str] = field(default_factory=list)  # this player's drives in the block, in hit order
+    shot: ShotTarget | None = None  # with shot types: the block's shot and target parts
+    shots: bool = False  # the session's targets: has shot entries (report/shotpractice.py says the blocks)
+    floor_why: str = ""  # why the block's floor zone could not be scored (bounces.json unusable for it)
+
+
+def is_shots(runs: list[BlockRun] | None) -> bool:
+    """True when the session's targets: has shot entries."""
+    return bool(runs) and any(r.shots for r in runs or [])
 
 
 def blocks_in(rows: list[dict[str, Any]]) -> list[str]:
@@ -87,8 +101,10 @@ def _read(path: Path) -> dict[str, Any] | None:
 
 
 def run_blocks(raw: Path, hits: Path, out: Path, plan: Plan, rows: list[dict[str, Any]], session_raw: dict[str, Any],
-               wall_hand_clicked: bool = False) -> list[BlockRun]:
-    """shotq label for each block against its own target, into out/<n>-<block>/ (module doc, step 1)."""
+               wall_hand_clicked: bool = False, bounces: Path | None = None) -> list[BlockRun]:
+    """shotq label for each block against its own target, into out/<n>-<block>/ (module doc, step 1). With shot
+    types, a block with a floor zone also gets --bounces (when bounces.json was found), and a block with no
+    front-wall box is labelled against the session's target or shotq's default (its wall part is not judged)."""
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
     import yaml
@@ -98,15 +114,17 @@ def run_blocks(raw: Path, hits: Path, out: Path, plan: Plan, rows: list[dict[str
     for k, b in enumerate(blocks_in(rows), start=1):
         ids = [str(r["hit_id"]) for r in rows if str(r.get("block")) == b and (r.get("event") or "drive") == "drive"]
         t = plan.for_block(b)
-        run = BlockRun(b, t, hit_ids=ids)
+        st = plan.shot_for(b) if plan.has_shots else None
+        run = BlockRun(b, t, hit_ids=ids, shot=st, shots=plan.has_shots)
         runs.append(run)
-        if t is None:
+        if t is None and st is None:
             run.why = "it has no targets: entry and session.yaml has no target:, so there is nothing to judge it by"
             continue
+        use_bounces = bounces if st is not None and st.floor is not None else None
         dest = out / f"{k:02d}-{_safe(b)}"
         old = _read(dest / "labels.json") if (dest / "labels.json").is_file() else None
         if (old is not None and (dest / "labels.json").stat().st_mtime >= hits.stat().st_mtime
-                and _same_target(old, t)):
+                and (t is None or _same_target(old, t)) and _same_bounces(old, use_bounces)):
             run.labels = old
             continue
         if dest.exists():
@@ -116,7 +134,8 @@ def run_blocks(raw: Path, hits: Path, out: Path, plan: Plan, rows: list[dict[str
             sess_dir.mkdir()
             hits_dir.mkdir()
             info = {k2: v for k2, v in session_raw.items() if k2 != "targets"}
-            info["target"] = {"from_forehand_wall_m": t.x_m, "height_m": t.y_m}
+            if t is not None:
+                info["target"] = {"from_forehand_wall_m": t.x_m, "height_m": t.y_m}
             (sess_dir / "session.yaml").write_text(yaml.safe_dump(info, sort_keys=False), encoding="utf-8")
             if (raw / "pilot_eye.yaml").is_file():
                 shutil.copy2(raw / "pilot_eye.yaml", sess_dir / "pilot_eye.yaml")
@@ -125,11 +144,20 @@ def run_blocks(raw: Path, hits: Path, out: Path, plan: Plan, rows: list[dict[str
                 shutil.copy2(hits.parent / "summary.json", hits_dir / "summary.json")
             argv = ["label", "--session", str(sess_dir), "--hits", str(hits_dir / "hits.parquet"), "--out", str(dest),
                     "--rule", "wall"] + (["--wall-hand-clicked"] if wall_hand_clicked else [])
-            code, last = _shotq(argv)
+            code, last = _shotq(argv + (["--bounces", str(use_bounces)] if use_bounces is not None else []))
+            if use_bounces is not None and not (dest / "labels.json").is_file():
+                run.floor_why = (f"shotq could not use bounces.json for this block "
+                                 f"({last.removeprefix('shotq: ') or 'no message'})")
+                code, last = _shotq(argv)  # the front-wall box can still be judged
         run.labels = _read(dest / "labels.json")
         if run.labels is None:
             run.why = f"shotq stopped (exit {code}): {last.removeprefix('shotq: ') or 'no message'}"
     return runs
+
+
+def _same_bounces(labels: dict[str, Any], bounces: Path | None) -> bool:
+    used = (labels.get("inputs") or {}).get("bounces")
+    return (used or None) == (None if bounces is None else str(bounces))
 
 
 def _same_target(labels: dict[str, Any], t: BlockTarget) -> bool:
@@ -176,8 +204,14 @@ def merged_labels(runs: list[BlockRun], judged: dict[str, list[zone.Judged]]) ->
             "merged_from_blocks": [r.block for r in have]}
 
 
-def add(L: Ledger, runs: list[BlockRun], rows: list[dict[str, Any]], mock: bool, seed: int = 0) -> dict[str, Any]:
-    """Every block's numbers into the ledger (tp.*) and what the page needs to say them."""
+def add(L: Ledger, runs: list[BlockRun], rows: list[dict[str, Any]], mock: bool, seed: int = 0,
+        coverage: Any = None, bounces_given: bool = False) -> dict[str, Any]:
+    """Every block's numbers into the ledger (tp.*) and what the page needs to say them. With shot types,
+    report/shotpractice.py does it (coverage: targetmode.coverage's Coverage for the session's camera spot)."""
+    if is_shots(runs):
+        from report import shotpractice
+
+        return shotpractice.add(L, runs, rows, mock, coverage, bounces_given, seed=seed)
     tl = "ASSUMED (MOCK)" if mock else "ASSUMED"
     dl = L.data_label()
     blocks: list[dict[str, Any]] = []
@@ -352,6 +386,10 @@ def insight(b: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
 
 def page1(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     tp = rep["practice"]
+    if tp.get("shots"):
+        from report import shotpractice
+
+        return shotpractice.page1(rep, N)
     hand = rep.get("hand") or "right"
     out = ['<section class="tp"><h2>Target practice <span class="tpkey"><span class="k-zone">cyan box: your target '
            'zone</span> <span class="k-dot">dot: a drive</span> <span class="k-hollow">hollow: too close to call'
@@ -398,6 +436,10 @@ def page1(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
 
 def page2(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     tp = rep["practice"]
+    if tp.get("shots"):
+        from report import shotpractice
+
+        return shotpractice.page2(rep, N)
     out = ['<section class="tp2"><h2>Target practice: the detail</h2><ul class="rows">']
     for b in tp["blocks"]:
         p = b["key"]
@@ -438,4 +480,14 @@ CSS = """
 """
 
 
-__all__ = ["BlockRun", "CSS", "add", "blocks_in", "merged_labels", "page1", "page2", "run_blocks", "wall_svg"]
+def css(tp: dict[str, Any]) -> str:
+    """The page's Target practice styles: CSS, and the shot types' own when the session has them."""
+    if tp.get("shots"):
+        from report import shotpractice
+
+        return CSS + shotpractice.CSS
+    return CSS
+
+
+__all__ = ["BlockRun", "CSS", "add", "blocks_in", "css", "is_shots", "merged_labels", "page1", "page2", "run_blocks",
+           "wall_svg"]
