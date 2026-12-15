@@ -1,4 +1,4 @@
-"""The tennis forehand and badminton clear reports as self-contained HTML pages, in equiplab's look. Owner: aryan.
+"""The packdemo reports as self-contained HTML pages, in equiplab's look. Owner: aryan.
 
 Pure black, report.page's CSS and fonts inlined, inline SVG, no external request. Orange #FF8A3D is what the player
 did (their strikes, their medians, their predicted clear); cyan #5BE7F0 is the target or the fix (the own-best
@@ -6,6 +6,8 @@ target, the own-best clear, a gap the gate called). Amber marks MOCK. Every numb
 shown text with its label beside it (numbers.py). Before anything is written, the page runs report.check's number
 check (a numeral with no ledger entry refuses the page) and the pack's forbidden-advice check on every sentence
 written for the player (a blocked sentence refuses the page). Those sentences are tagged as Ghost's coaching text.
+Every page ends with its number ledger (every entry, its label and, where it holds no other numeral, its source) and
+states the shot gate. golf.py and boxing.py add their own sections.
 """
 
 from __future__ import annotations
@@ -27,8 +29,11 @@ from packdemo.packs import say
 YOU, TARGET, MOCKC = "#FF8A3D", "#5BE7F0", "#E8B84A"
 COACH_TAG = "Ghost's coaching text"
 TITLE = {packs.TENNIS: ("Tennis forehand session", "tennis", "forehand drive"),
-         packs.BADMINTON: ("Badminton clear session", "badminton", "overhead clear")}
+         packs.BADMINTON: ("Badminton clear session", "badminton", "overhead clear"),
+         packs.GOLF: ("Golf 7-iron session", "golf", "full 7-iron"),
+         packs.BOXING: ("Boxing jab and cross session", "boxing", "jab and cross")}
 LINE = {packs.TENNIS: "the far baseline", packs.BADMINTON: "the far back line"}
+PLANTED = {packs.BOXING: "Two differences are planted, one per punch,"}
 e = html.escape
 N_ = dict[str, dict[str, Any]]
 
@@ -66,32 +71,26 @@ class Coach:
 
 # ---- the ledger ---------------------------------------------------------------------------------------------
 
-def ledger(rep: dict[str, Any], p: PackV2) -> Ledger:
-    L = Ledger(mock=rep["mock"])
+def outcome_ledger(L: Ledger, o: dict[str, Any], unit: str, prefix: str = "") -> None:
     dl = L.data_label()
-    count_unit = packs.COUNT[p.pack]
-    L.count("n.strikes", rep["n"], f"{count_unit} in the session", unit=count_unit)
-    L.count("n.blocks", len(rep["blocks"]), "blocks in the session", unit="n")
-    o = rep["outcome"]
-    L.count("o.landed", o["landed"], "strikes that landed in (an outcome value)", unit="n")
-    L.count("o.good", o["good"], "good strikes: landed within the good distance of the line", unit="n")
-    L.add("o.median", o["median"], "m", dl, "median distance short of the line, over the strikes that landed")
-    L.set("good.m", rep["good_m"], "m", "a good strike lands within this of the line (written before any session)")
-    L.set("best.share", analysis.BEST_SHARE * 100, "%", "own best: the best share of strikes by outcome")
-    L.set("best.least", analysis.BEST_LEAST, "n", "own best: the fewest best strikes a target needs")
-    L.set("gate.k", gate.GATE_K, "k", "the shot gate: strikes per group = 15.7 / d squared (fixpolicy)")
-    L.set("gate.min", gate.MIN_PER_GROUP, "strikes", "the fewest strikes in a group before any gap is called")
-    L.set("gate.power", gate.GATE_POWER * 100, "%", "the gate's power")
-    L.set("gate.alpha", gate.GATE_ALPHA * 100, "%", "the gate's two-sided level")
-    for r in rep["own_best"]:
+    L.count(f"{prefix}o.landed", o["landed"], "strikes with an outcome value", unit="n")
+    L.count(f"{prefix}o.good", o["good"], "good strikes (the good rule, written before any session)", unit="n")
+    L.add(f"{prefix}o.median", o["median"], unit, dl, "median outcome over the strikes with one")
+
+
+def rows_ledger(L: Ledger, rows: list[dict[str, Any]], prefix: str = "") -> None:
+    """Each measured row's numbers; a launch-monitor or other kit tier rides along as the entry's tier."""
+    dl = L.data_label()
+    for r in rows:
         if not r["measured"]:
             continue
-        k, u = f"ob.{r['id']}", unit_of(r["unit"])
+        k, u = f"{prefix}ob.{r['id']}", unit_of(r["unit"])
+        tier = {"tier": r.get("kit", "")}
         L.count(f"{k}.n", r["n"], f"{r['id']}: strikes with a value", unit="n")
-        L.add(f"{k}.median", r["median"], u, dl, f"{r['id']}: your median over the session")
-        L.add(f"{k}.target", r["target"], u, dl, f"{r['id']}: {r['target_source']}")
-        L.add(f"{k}.good", r["median_good"], u, dl, f"{r['id']}: median on the good strikes")
-        L.add(f"{k}.other", r["median_other"], u, dl, f"{r['id']}: median on the rest")
+        L.add(f"{k}.median", r["median"], u, dl, f"{r['id']}: your median over the session", **tier)
+        L.add(f"{k}.target", r["target"], u, dl, f"{r['id']}: {r['target_source']}", **tier)
+        L.add(f"{k}.good", r["median_good"], u, dl, f"{r['id']}: median on the good strikes", **tier)
+        L.add(f"{k}.other", r["median_other"], u, dl, f"{r['id']}: median on the rest", **tier)
         L.count(f"{k}.n_good", r["n_good"], f"{r['id']}: good strikes with a value", unit="n")
         L.count(f"{k}.n_other", r["n_other"], f"{r['id']}: the rest with a value", unit="n")
         L.add(f"{k}.d", r["d"], "d", dl, f"{r['id']}: d, good less the rest, over the pooled SD")
@@ -102,11 +101,41 @@ def ledger(rep: dict[str, Any], p: PackV2) -> Ledger:
         pad = 0.05 * ((hi - lo) or 1.0)
         L.add(f"{k}.lo", lo - pad, u, dl, "the chart's left end")
         L.add(f"{k}.hi", hi + pad, u, dl, "the chart's right end")
+
+
+def ledger(rep: dict[str, Any], p: PackV2) -> Ledger:
+    L = Ledger(mock=rep["mock"])
+    count_unit = packs.COUNT[p.pack]
+    L.count("n.strikes", rep["n"], f"{count_unit} in the session", unit=count_unit)
+    L.count("n.blocks", len(rep["blocks"]), "blocks in the session", unit="n")
+    if p.pack in LINE:
+        o = rep["outcome"]
+        L.count("o.landed", o["landed"], "strikes that landed in (an outcome value)", unit="n")
+        L.count("o.good", o["good"], "good strikes: landed within the good distance of the line", unit="n")
+        L.add("o.median", o["median"], "m", L.data_label(),
+              "median distance short of the line, over the strikes that landed")
+        L.set("good.m", rep["good_m"], "m", "a good strike lands within this of the line (written before any session)")
+    L.set("best.share", analysis.BEST_SHARE * 100, "%", "own best: the best share of strikes by outcome")
+    L.set("best.least", analysis.BEST_LEAST, "n", "own best: the fewest best strikes a target needs")
+    L.set("gate.k", gate.GATE_K, "k", "the shot gate: strikes per group = 15.7 / d squared (fixpolicy)")
+    L.set("gate.min", gate.MIN_PER_GROUP, "strikes", "the fewest strikes in a group before any gap is called")
+    L.set("gate.power", gate.GATE_POWER * 100, "%", "the gate's power")
+    L.set("gate.alpha", gate.GATE_ALPHA * 100, "%", "the gate's two-sided level")
+    rows_ledger(L, rep["own_best"])
     for m in rep["not_measured"]:
         L.count(f"nm.{m['id']}.in_file", m["in_file"], f"{m['id']}: strikes with a number in the file", unit="n")
     L.add("load.count", rep["load"]["count"], count_unit, "COUNT", "the load ledger's count this session")
+    for sk, c in rep["load"]["by_skill"].items():
+        if len(rep["load"]["by_skill"]) > 1:
+            L.add(f"load.{sk}", c, packs.SKILL_COUNT.get(sk, count_unit), "COUNT", f"the ledger's count of {sk}")
     if p.sport == "badminton":
         _badminton_ledger(L, rep, p)
+    if p.pack == packs.GOLF:
+        from packdemo import golf  # golf.py builds on this module
+        golf.ledger(L, rep, p)
+    if p.pack == packs.BOXING:
+        from packdemo import boxing  # boxing.py builds on this module
+        boxing.ledger(L, rep, p)
     return L
 
 
@@ -170,9 +199,10 @@ def _head(rep: dict[str, Any], N: N_) -> list[str]:
            f'<span class="lab">{n(N, "n.strikes")}</span>{tag(rep["label"])}</div></header>',
            f'<p class="lab stylebar">style: {style}</p>']
     if rep["mock"]:
+        planted = PLANTED.get(rep["pack"], "One difference is planted")
         out.append('<div class="mock" role="note"><strong>[ MOCK ]</strong> A made-up session from packdemo.mock: '
-                   "no number here measures a real player. One difference is planted so the shot gate has "
-                   "something to find; docs/frontier/PACKS2.md gives how often the gate calls a gap that is not "
+                   f"no number here measures a real player. {e(planted)} so the shot gate has something to find; "
+                   f"docs/frontier/{e(packs.DOC[rep['pack']])} gives how often the gate calls a gap that is not "
                    "there.</div>")
     return out
 
@@ -191,8 +221,8 @@ def style_section(rep: dict[str, Any], say_: Coach) -> str:
             + "".join(rows) + "</tbody></table></div></section>")
 
 
-def strip_svg(r: dict[str, Any], N: N_, good_m: float) -> str:
-    k = f"ob.{r['id']}"
+def strip_svg(r: dict[str, Any], N: N_, prefix: str = "") -> str:
+    k = f"{prefix}ob.{r['id']}"
     lo, hi = N[f"{k}.lo"]["value"], N[f"{k}.hi"]["value"]
     span = (hi - lo) or 1.0
     W, H = 260.0, 22.0
@@ -203,8 +233,7 @@ def strip_svg(r: dict[str, Any], N: N_, good_m: float) -> str:
     out = [f'<svg viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label="{e(words(r["id"]))}: each strike, your '
            'median and your own best">',
            f'<line x1="4" x2="{W - 4:.0f}" y1="11" y2="11" stroke="#262626" stroke-width="0.6"/>']
-    for v, o in r["values"]:
-        good = o is not None and o <= good_m
+    for v, good in r["values"]:
         out.append(f'<circle cx="{X(v):.1f}" cy="{7 if good else 15}" r="1.6" fill="{YOU}" '
                    f'fill-opacity="{0.95 if good else 0.4}"/>')
     if r["median"] is not None:
@@ -217,21 +246,35 @@ def strip_svg(r: dict[str, Any], N: N_, good_m: float) -> str:
     return "".join(out)
 
 
-def own_best_section(rep: dict[str, Any], N: N_, say_: Coach) -> str:
+TIER_TAG = {"launch_monitor": "LAUNCH MONITOR", "bag_sensor": "BAG SENSOR", "radar": "RADAR"}
+
+
+def tier_tag(kit: str) -> str:
+    """A kit tier's own tag, beside a number that only that kit makes (a launch monitor's face angle)."""
+    return f' <span class="tag tier">[ {e(TIER_TAG[kit])} ]</span>' if kit in TIER_TAG else ""
+
+
+def outcome_intro(rep: dict[str, Any], N: N_) -> str:
     line = LINE[rep["pack"]]
-    out = [f'<section><h2>Your own best {tag(rep["label"])}</h2>',
-           f'<p class="soft">Outcome: how far short of {line} each strike landed ({n(N, "o.landed")} of '
-           f'{n(N, "n.strikes")} landed in, median {n(N, "o.median")}). A good strike lands within '
-           f'{n(N, "good.m")} {tag("ASSUMED")}: {n(N, "o.good")} did. Your own-best target is the median over your '
-           f'best {n(N, "best.share")} by outcome, and has no value with fewer than {n(N, "best.least")}.</p>',
+    return (f'<p class="soft">Outcome: how far short of {line} each strike landed ({n(N, "o.landed")} of '
+            f'{n(N, "n.strikes")} landed in, median {n(N, "o.median")}). A good strike lands within '
+            f'{n(N, "good.m")} {tag("ASSUMED")}: {n(N, "o.good")} did. Your own-best target is the median over your '
+            f'best {n(N, "best.share")} by outcome, and has no value with fewer than {n(N, "best.least")}.</p>')
+
+
+def own_best_section(rep: dict[str, Any], N: N_, say_: Coach, rows: list[dict[str, Any]] | None = None,
+                     prefix: str = "", title: str = "Your own best", intro: str | None = None) -> str:
+    rows = rep["own_best"] if rows is None else rows
+    out = [f'<section><h2>{e(title)} {tag(rep["label"])}</h2>',
+           outcome_intro(rep, N) if intro is None else intro,
            '<div class="wrap"><table class="ob"><thead><tr><th class="lab">Measure</th>'
            '<th class="lab r">Your median</th><th class="lab r">Own best</th><th class="lab">Each strike</th>'
            '<th class="lab">Good against the rest</th></tr></thead><tbody>']
     called = []
-    for r in rep["own_best"]:
+    for r in rows:
         if not r["measured"]:
             continue
-        k = f"ob.{r['id']}"
+        k = f"{prefix}ob.{r['id']}"
         tgt = n(N, f"{k}.target") if f"{k}.target" in N else '<span class="soft">too few</span>'
         if r["called"]:
             g = (f'<span class="called">called</span>: d {n(N, k + ".d")}, {n(N, k + ".need")} a group needed')
@@ -241,16 +284,17 @@ def own_best_section(rep: dict[str, Any], N: N_, say_: Coach) -> str:
         else:
             g = f'<span class="soft">not called: d {n(N, k + ".d")} needs {n(N, k + ".need")} a group</span>'
         rules = ", ".join(words(x) for x in r["rules"])
+        tier = r.get("kit", "phone")
         out.append(f"<tr><td>{e(words(r['id']))}<span class=\"iv\">{e(rules)} &middot; {e(r['confidence'])} "
-                   f"confidence &middot; {n(N, k + '.n')} strikes</span></td>"
-                   f'<td class="r you">{n(N, k + ".median")}</td><td class="r tgt">{tgt}</td>'
-                   f'<td class="fig">{strip_svg(r, N, rep["good_m"])}</td><td class="g">{g}</td></tr>')
+                   f"confidence &middot; {e(tier)} kit &middot; {n(N, k + '.n')} strikes</span></td>"
+                   f'<td class="r you">{n(N, k + ".median")}{tier_tag(tier)}</td><td class="r tgt">{tgt}</td>'
+                   f'<td class="fig">{strip_svg(r, N, prefix)}</td><td class="g">{g}</td></tr>')
     out.append("</tbody></table></div>")
     out.append('<p class="key"><span class="k-you">orange dot: one strike (upper row: good)</span>'
                '<span class="k-tick">white tick: your median</span><span class="k-ghost">cyan tick: your own best'
                "</span></p>")
     for r in called:
-        k = f"ob.{r['id']}"
+        k = f"{prefix}ob.{r['id']}"
         said = (f"<strong>{e(words(r['id']))}</strong>: {n(N, k + '.good')} on your {n(N, k + '.n_good')} good "
                 f"strikes against {n(N, k + '.other')} on the other {n(N, k + '.n_other')}. This passes the shot "
                 "gate: a difference to try next session, not a proven cause.")
@@ -277,14 +321,16 @@ def kit_section(rep: dict[str, Any], N: N_) -> str:
 
 def rest_section(rep: dict[str, Any], N: N_, p: PackV2) -> str:
     ld = rep["load"]
-    gates = "".join(f"{e(g['note'])} ({e(g['source'])})" for g in ld["gates"])
+    gates = "; ".join(dict.fromkeys(f"{e(g['note'])} ({e(g['source'])})" for g in ld["gates"]))
+    per = [f"load.{sk}" for sk in ld["by_skill"] if f"load.{sk}" in N]
+    count = n(N, "load.count") + (f" ({', '.join(n(N, k) for k in per)})" if per else "")
     cands = "".join(f"<li><strong>{e(words(c['id']))}</strong>: {e(c['direction'])} "
                     f'<span class="tag">[ {e(c["tag"])} ]</span> hypothesis {e(c["hypothesis"])}</li>'
                     for c in rep["candidates"])
     cand_html = (f'<h3 class="lab">Candidate rules: never advice</h3><ul class="rows">{cands}</ul>' if cands else
                  '<p class="soft">The spec lists no candidate rules for this skill.</p>')
     faults = ", ".join(f"{e(words(f['id']))}" for f in rep["faults"])
-    return (f'<section><h2>Load, cues and candidates</h2><p>Load ledger {tag("COUNT")}: {n(N, "load.count")} this '
+    return (f'<section><h2>Load, cues and candidates</h2><p>Load ledger {tag("COUNT")}: {count} this '
             f'session. {gates}: the ledger counts and nothing stops the session.</p>'
             f"<p class=\"soft\">Faults in the pack: {faults}. Every cue is unsigned lore, so none is shown here as "
             "advice. The pack's forbidden-advice list screens every sentence on this page.</p>"
@@ -297,6 +343,24 @@ def gate_section(N: N_) -> str:
             f"{n(N, 'gate.min')} ({n(N, 'gate.power')} power at {n(N, 'gate.alpha')} two-sided for the d seen; "
             "fixpolicy&rsquo;s rule). With the observed d this is also a strict significance bar, so a called gap "
             "is a lead to try, not a cause.</p></section>")
+
+
+def ledger_section(N: N_) -> str:
+    """Every number on the page, in the order the ledger took it: its key, shown text, label, kit tier and source
+    (a source that holds a numeral of its own stays in the report json)."""
+    rows = []
+    for key, ent in N.items():
+        src = str(ent.get("source", ""))
+        held = check.unsourced(src, N, is_html=False)
+        src_html = e(src) if not held else '<span class="soft">in the report json</span>'
+        tier = ent.get("tier") or ""
+        rows.append(f"<tr><td>{e(key)}</td><td class=\"r\">{e(ent['shown'])}</td><td>{tag(ent['label'])}"
+                    f"{tier_tag(tier)}</td><td>{src_html}</td></tr>")
+    return ('<section class="ledger"><h2>The number ledger</h2><p class="soft">Every number on this page is one '
+            "entry here, with its label; the page is not written if any numeral has no entry.</p>"
+            '<div class="wrap"><table class="lg"><thead><tr><th class="lab">Entry</th><th class="lab r">Shown</th>'
+            '<th class="lab">Label</th><th class="lab">Source</th></tr></thead><tbody>' + "".join(rows)
+            + "</tbody></table></div></section>")
 
 
 def _foot(rep: dict[str, Any], p: PackV2) -> list[str]:
@@ -424,7 +488,14 @@ def render(rep: dict[str, Any], p: PackV2) -> tuple[str, N_]:
     say_ = Coach(p)
     parts = _head(rep, N)
     parts.append(style_section(rep, say_))
-    parts.append(own_best_section(rep, N, say_))
+    if p.pack == packs.GOLF:
+        from packdemo import golf  # golf.py builds on this module
+        parts += golf.sections(rep, N, say_, p)
+    elif p.pack == packs.BOXING:
+        from packdemo import boxing  # boxing.py builds on this module
+        parts += boxing.sections(rep, N, say_, p)
+    else:
+        parts.append(own_best_section(rep, N, say_))
     if p.sport == "badminton":
         parts.append(timing_section(rep, N, say_))
         parts.append(flight_section(rep, N, say_))
@@ -434,6 +505,7 @@ def render(rep: dict[str, Any], p: PackV2) -> tuple[str, N_]:
     parts.append(kit_section(rep, N))
     parts.append(rest_section(rep, N, p))
     parts.append(gate_section(N))
+    parts.append(ledger_section(N))
     parts += _foot(rep, p)
     return _finish(parts, N), N
 
@@ -443,10 +515,13 @@ table.st,table.ob,table.fl{font-size:7.8pt}table .iv{display:block;font-size:6.8
 table.ob td.fig{width:34%}table.ob td.g{font-size:7pt;color:#a8a8a8}.you,.you .num{color:#FF8A3D}
 .tgt,.tgt .num{color:#5BE7F0}.called{color:#5BE7F0}.yes{color:#5BE7F0}.lead{font-size:10.5pt;font-weight:200}
 .lead strong{color:#5BE7F0;font-weight:400}.stylebar{margin:0 0 2mm}h3.lab{margin:2.5mm 0 1mm;font-weight:400}
-.wrap{overflow-x:auto}.nv p{margin:0 0 1mm}
+.wrap{overflow-x:auto}.nv p{margin:0 0 1mm}.tier{color:#d8d8d8}
+table.lg{font-size:6.8pt}table.lg td{padding:0.4mm 1.5mm 0.4mm 0}.ledger h2{margin-top:2mm}
+.safety li{margin:0 0 1mm}
 @media (max-width:640px){main{padding:6mm 4mm}table.ob{min-width:150mm}
   .p1 .head{grid-template-columns:1fr}.meta{justify-content:flex-start;text-align:left}}
 """
 
 
-__all__ = ["COACH_TAG", "CSS", "Coach", "PageError", "ledger", "render"]
+__all__ = ["COACH_TAG", "CSS", "Coach", "PageError", "TIER_TAG", "ledger", "ledger_section", "outcome_ledger",
+           "own_best_section", "render", "rows_ledger", "tier_tag"]

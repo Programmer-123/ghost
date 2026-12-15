@@ -1,18 +1,21 @@
-"""The session file: what one tennis forehand or badminton clear session holds, checked before any report runs.
-Owner: aryan.
+"""The session file: what one session of a packdemo pack holds, checked before any report runs. Owner: aryan.
 
     kind        "packdemo_session"
-    pack        tennis_forehand or badminton_clear
+    pack        tennis_forehand, badminton_clear, golf_7iron or boxing
     label       MOCK (made up) or MEASURED (from other tools' files); every value in it carries this label
     day         the session's date (YYYY-MM-DD)
     player      level (one of the pack's levels), style inputs (the pack's choices); badminton: reach_m as typed
     kit         the items the player has (strike.kernel.kit: phone, watch, tape, radar, ...)
     shuttle     badminton only: feather or plastic (picks the aerodynamic length)
+    mode        boxing only: shadow or bag (the pack's capture modes). Any other mode is refused before anything
+                is read: Ghost works only with shadow and bag work
     strikes     in order; each has an id, a block, its measures (the pack's ids only) and either its events
                 (strike.kernel.contact event types, checked there) or, for badminton, contact times per source
-                (watch, sound, video: timing.py reads the watch first)
+                (watch, sound, video: timing.py reads the watch first). Boxing strikes name their skill (jab, cross)
 
-Every strike must have an impact: an impact event, or at least one contact time.
+Every strike must have a contact: an impact event, or at least one contact time. A boxing rep has instead a `none`
+event in shadow work and an impact event on the bag, and no strike or event may name a head, chin, jaw, temple or
+face as its target: Ghost never tracks or scores head contact.
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ from packdemo.timing import ORDER
 
 LABELS = ("MOCK", "MEASURED")
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+HEAD_RE = re.compile(r"\b(?:head|chin|jaw|temple|face)\b", re.I)
+REP_EVENT = {"shadow": "none", "bag": "impact"}  # boxing: the event a rep has in each mode
 
 
 def events(st: dict[str, Any], label: str) -> list[TimedEvent]:
@@ -75,6 +80,10 @@ def check(s: Any, p: PackV2) -> dict[str, Any]:
         raise PackdemoError(f"kit {kit!r}: items from {', '.join(sorted(KIT_ITEMS))}")
     if p.sport == "badminton" and s.get("shuttle") not in TYPES:
         raise PackdemoError(f"shuttle {s.get('shuttle')!r}: one of {', '.join(TYPES)}")
+    modes = tuple(p.capture.get("modes") or ())
+    if modes and s.get("mode") not in modes:
+        raise PackdemoError(f"mode {s.get('mode')!r}: the {p.pack} pack works with {' and '.join(modes)} work "
+                            "only, so this session is refused before anything is read")
     strikes = s.get("strikes")
     if not isinstance(strikes, list) or not strikes:
         raise PackdemoError("the session has no strikes")
@@ -82,14 +91,27 @@ def check(s: Any, p: PackV2) -> dict[str, Any]:
     if len(set(ids)) != len(ids) or not all(ID_RE.match(i) for i in ids):
         raise PackdemoError("each strike needs its own id (letters, digits, '.', '_' or '-')")
     known = set(p.measure_ids)
+    skills = {sk.id for sk in p.skills}
     for st in strikes:
         if not ID_RE.match(str(st.get("block", ""))):
             raise PackdemoError(f"strike {st['id']}: needs a block name")
-        kinds = {e.kind for e in events(st, s["label"])}
+        if (len(skills) > 1 or "skill" in st) and st.get("skill") not in skills:
+            raise PackdemoError(f"strike {st['id']}: skill {st.get('skill')!r} is not one of "
+                                f"{', '.join(sorted(skills))}")
+        evs = events(st, s["label"])
+        kinds = {e.kind for e in evs}
+        if modes:
+            texts = [str(st.get("target", ""))] + [str(e.detail.get(k, "")) for e in evs for k in ("what", "target")]
+            if any(HEAD_RE.search(t) for t in texts):
+                raise PackdemoError(f"strike {st['id']}: names a head as its target; Ghost never tracks or scores "
+                                    "head contact")
+            want = REP_EVENT.get(str(s.get("mode")), "")
+            if kinds != {want}:
+                raise PackdemoError(f"strike {st['id']}: a {s.get('mode')} rep has a {want!r} event and no other")
         contact = st.get("contact") or {}
         if not isinstance(contact, dict) or sorted(set(contact) - set(ORDER)):
             raise PackdemoError(f"strike {st['id']}: contact times come from {', '.join(ORDER)} only")
-        if "impact" not in kinds and not contact:
+        if not modes and "impact" not in kinds and not contact:
             raise PackdemoError(f"strike {st['id']}: needs an impact event or contact times")
         strangers = sorted(set(st.get("measures") or {}) - known)
         if strangers:
@@ -97,6 +119,8 @@ def check(s: Any, p: PackV2) -> dict[str, Any]:
         for k, v in (st.get("measures") or {}).items():
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
                 raise PackdemoError(f"strike {st['id']}: measure {k} must be a number or null")
+            if v is not None and p.measure(k).unit == "enum" and v not in (-1, 0, 1):
+                raise PackdemoError(f"strike {st['id']}: measure {k} is a direction: -1, 0 or 1")
     return s
 
 

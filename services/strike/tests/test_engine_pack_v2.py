@@ -19,8 +19,9 @@ from strike.packs_v2 import DIR, NAMES, all_packs, load
 
 # a v1 pack names no event type; the caller says it (cricket and javelin release the object, the rest hit it)
 V1_EVENT = {"cricket_bowling": "release", "javelin_throw": "release"}
-# the cricket specs (cricket_bowling.md, cricket_batting.md) and badminton.md list no candidate rules
-NO_CANDIDATES = {"cricket_fast_bowling", "cricket_batting", "badminton_clear"}
+# the cricket specs (cricket_bowling.md, cricket_batting.md), badminton.md, golf.md and boxing.md list no candidate
+# rules
+NO_CANDIDATES = {"cricket_fast_bowling", "cricket_batting", "badminton_clear", "golf_7iron", "boxing"}
 
 
 def raw(name: str) -> dict:

@@ -1,7 +1,9 @@
 """Command line: python -m packdemo mock | report. Owner: aryan.
 
-    python -m packdemo mock --pack tennis_forehand|badminton_clear --out DIR [--seed 5]
-        writes DIR/session.json: a made-up session, labelled MOCK (mock.py), and prints the report command
+    python -m packdemo mock --pack tennis_forehand|badminton_clear|golf_7iron|boxing --out DIR [--seed 5]
+                            [--kit phone,watch,launch_monitor]
+        writes DIR/session.json: a made-up session, labelled MOCK (mock.py), and prints the report command;
+        --kit replaces the mock's kit (the file keeps every made-up number; the report reads only what the kit makes)
     python -m packdemo report SESSION --out DIR
         checks the session against its pack (named in the file), writes DIR/<pack>_report.html and
         DIR/<pack>_report.json (new names each run, never an overwrite) and prints a plain summary
@@ -46,10 +48,13 @@ def report(path: str | Path) -> tuple[dict[str, Any], str, dict[str, Any]]:
 
 def summary(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     tag = "MOCK, report only" if rep["mock"] else "report only"
-    lines = [f"{rep['pack']} ({tag}): {N['n.strikes']['shown']}, {N['o.good']['shown']} good"]
-    for r in rep["own_best"]:
+    good = f", {N['o.good']['shown']} good" if "o.good" in N else ""
+    lines = [f"{rep['pack']} ({tag}): {N['n.strikes']['shown']}{good}"]
+    rows = [("", r) for r in rep["own_best"]] + [(f"{sk['id']} ", r) for sk in rep.get("skills", [])
+                                                  for r in sk["own_best"]]
+    for pre, r in rows:
         if r.get("called"):
-            lines.append(f"  called: {r['id']} (passes the shot gate)")
+            lines.append(f"  called: {pre}{r['id']} (passes the shot gate)")
     for m in rep["not_measured"]:
         lines.append(f"  NOT MEASURED: {m['id']} ({m['why']})")
     if "fl.y.range" in N:
@@ -59,7 +64,8 @@ def summary(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
 
 def cmd_mock(a: argparse.Namespace) -> int:
     out = check_out(a.out)
-    s = mock.session(a.pack, seed=a.seed)
+    kit = [k.strip() for k in a.kit.split(",") if k.strip()] if a.kit else None
+    s = mock.session(a.pack, seed=a.seed, kit=kit)
     path = write_json(new_name(out, "session", ".json"), s)
     print(f"Wrote a MOCK {a.pack} session: {path}")
     print(f"Report it: python -m packdemo report {path} --out {out}")
@@ -78,13 +84,14 @@ def cmd_report(a: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m packdemo", description="Tennis forehand and badminton clear "
-                                 "reports (report only).")
+    ap = argparse.ArgumentParser(prog="python -m packdemo", description="Tennis forehand, badminton clear, golf "
+                                 "7-iron and boxing reports (report only).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("mock", help="write a made-up MOCK session")
     m.add_argument("--pack", choices=packs.PACKS, required=True)
     m.add_argument("--out", required=True)
     m.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    m.add_argument("--kit", default="", help="comma list of kit items, replacing the mock's (session.py checks them)")
     r = sub.add_parser("report", help="report one session")
     r.add_argument("session")
     r.add_argument("--out", required=True)

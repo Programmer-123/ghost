@@ -6,10 +6,13 @@
     cricket_batting.json         seed/cricket_batting.json in the v2 schema (feed matching, shot selection)
     tennis_forehand.json         tennis.md's fh_drive on the squash kernel (grip and stance pick rules)
     badminton_clear.json         seed/badminton.json in the v2 schema (shuttle coefficients, watch-first timing)
+    golf_7iron.json              seed/golf.json in the v2 schema (launch-monitor kit tier; no drag or lift number)
+    boxing.json                  seed/boxing.json in the v2 schema (no flight; shadow and bag only; strict guards)
 
 Nothing outside the strike package's own tests loads these, except the report-only services/cricketpack and
 services/packdemo. Every cue is unsigned (LORE or a paraphrase), so none is shown as advice; every candidate rule
-carries its tag; every coefficient its label, basis and source. The cricket and badminton specs list no candidate rules.
+carries its tag; every coefficient its label, basis and source. The cricket, badminton, golf and boxing specs list
+no candidate rules.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from strike.kernel.pack_v2 import PackV2, load_file
 
 DIR = Path(__file__).resolve().parent
 NAMES: tuple[str, ...] = ("squash_forehand_drive", "tennis_serve", "cricket_fast_bowling", "cricket_batting",
-                          "tennis_forehand", "badminton_clear")
+                          "tennis_forehand", "badminton_clear", "golf_7iron", "boxing")
 
 
 def load(name: str) -> PackV2:
