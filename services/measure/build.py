@@ -44,7 +44,9 @@ What it measures so far:
   frame from 150 ms before to 100 ms after, every 4th frame for the second before that), then the
   elbow, shoulder turn, stance, hand against the front foot, hand speed and contact height, scaled to
   session.yaml's player_height_m when it is given. A clip with no video, or a build run with
-  --no-pose, keeps the "body not measured yet" flag.
+  --no-pose, keeps the "body not measured yet" flag. A hand speed fitted over a wider window than the
+  240 fps rule's (below about 81 fps) is noted last in its row's flags, "wrist pace reads low against
+  240 fps: fitted over +-29.2 ms" at 60 fps; the note never stops a hit being clean.
 
 Still to come, leaving its columns empty with a "not measured yet" flag until then: the contact spot on
 the floor (contact_x_m, contact_z_m). The wall point with its uncertainty and miss distance comes from a hand
@@ -78,7 +80,7 @@ import numpy as np
 
 from coach.hit_table import EXTRA_COLUMNS, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, OUTCOME_COLUMNS, unit_of
 from coach.hits import PROCESSED_SESSIONS
-from measure.body import PoseFn, add_body
+from measure.body import HAND_SPEED_HALF_S, PoseFn, add_body
 from measure.hit_files import AFTER_S, HitFileError, swing_record, write_swings
 from measure.fixes import apply_fixes
 from measure.frames import FrameClock, FrameError, frame_clock
@@ -94,6 +96,12 @@ SEP = "; "
 
 # Reasons that make a hit doubtful whatever else was measured (they come from acoustic.run).
 DOUBT_REASONS = ("possible feed", "not swinging")
+# A note, never a doubt, on a row whose hand speed was fitted over a wider window than the 240 fps rule's
+# (below about 81 fps, measure/body.py hand_speed_half_s): such a speed reads lower than 240 fps would on a
+# sharply peaked swing, so it can't be mixed silently with 240 fps ones. Worded without the words
+# services/report matches a missing column's reason on (hand, speed, wall, foot, body, watch, pose, a "y" ...),
+# so the report can't give it as why another number is missing; it goes last in flags, after `clean` is decided.
+WIDE_SPEED_NOTE = "wrist pace reads low against 240 fps"
 # Columns each later stage fills; until then they stay empty with this reason. Once the body stage has
 # run on a hit, its empty columns carry measure/body.py's own reasons instead of "body not measured yet".
 NOT_YET = {
@@ -369,6 +377,7 @@ def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: floa
         start = row.pop("_start_utc_s")
         body_ran = row.pop("_body", False)
         skeleton = row.pop("_skeleton", None)
+        speed_half = row.pop("_speed_half_s", None)
         if row["event"] == "drive":
             n += 1
             row["hit_no"] = n
@@ -383,6 +392,8 @@ def finish_rows(session: Session, rows: list[dict[str, Any]], warmup_utc_s: floa
         if row["src_wall_point"] is None and row["wall_x_m"] is None:
             row["src_wall_point"] = "failed"
         row["clean"] = is_clean(row, reasons)
+        if row["hand_speed_mps"] is not None and (note := wide_speed_note(speed_half)):  # never a doubt: after clean
+            reasons.append(note)
         row["flags"] = SEP.join(dict.fromkeys(reasons)) or None
         out.append(row)
     return out
@@ -396,6 +407,14 @@ def is_clean(row: dict[str, Any], reasons: list[str]) -> bool:
     if row.get("side_wall_first") is True:
         return False
     return not any(r in DOUBT_REASONS for r in reasons)
+
+
+def wide_speed_note(half_s: float | None) -> str | None:
+    """The note for a row whose hand speed was fitted over contact +-half_s, or None at the 240 fps rule's window
+    (hand_speed_half_s returns HAND_SPEED_HALF_S itself from about 81 fps up, so 120 and 240 fps never get it)."""
+    if half_s is None or half_s == HAND_SPEED_HALF_S:
+        return None
+    return f"{WIDE_SPEED_NOTE}: fitted over +-{1000.0 * half_s:.1f} ms"
 
 
 def clean_blockers(row: dict[str, Any]) -> list[str]:
@@ -628,6 +647,22 @@ def watch_line(rep: dict[str, Any]) -> str:
             f"pose(s); " + (f"{len(gaps)} gap(s) with no samples" if gaps else "no gaps"))
 
 
+def speed_window_line(body: dict[str, Any]) -> str | None:
+    """One line on a clip's hand-speed window (measure/body.py hand_speed_half_s), only when it is not the 240 fps
+    rule's +-12.5 ms: below about 81 fps the fit reaches further from contact, and the screen says so."""
+    win = body.get("hand_speed_window_ms")
+    mixed = body.get("hand_speed_windows_ms")
+    rule = round(1000.0 * HAND_SPEED_HALF_S, 2)
+    if win is None or (win == rule and not mixed):
+        return None
+    most = "most hits " if mixed else ""
+    line = (f"hand speed: {most}fitted over contact +-{win:.1f} ms, not the 240 fps rule's +-{rule:.1f} ms (3 or 4 "
+            f"frames at this frame rate)" if win != rule else f"hand speed: {most}fitted over contact +-{win:.1f} ms")
+    if mixed:
+        line += "; hits by window: " + ", ".join(f"+-{w} ms {n}" for w, n in mixed.items())
+    return line
+
+
 def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: int = 10) -> str:
     lines = [f"Session {summary['session']}: {summary['hits']} hits in {summary['clips']} clips, "
              f"{summary['clean']} clean."]
@@ -649,6 +684,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
             lines.append(f"    {watch_line(rep)}")
         if (rep.get("wall_points") or {}).get("sound_timing"):  # below 240 fps: summary.json had it, the screen didn't
             lines.append(f"    weak turns timed by sound: {rep['wall_points']['sound_timing']}")
+        if body and (speed := speed_window_line(body)):
+            lines.append(f"    {speed}")
     if summary.get("not_clean_because"):
         lines.append("What stops a hit being clean (the clean rule):")
         lines += [f"  {k}: {n}" for k, n in summary["not_clean_because"]]
