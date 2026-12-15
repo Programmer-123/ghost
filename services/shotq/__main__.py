@@ -1,7 +1,8 @@
 """Command line: python -m shotq label|reel|contrast --session <folder> --hits <parquet> --out <dir>. Owner: aryan.
 
     python -m shotq label    --session ../data/raw/sessions/<s> --hits <hits.parquet> [--bounces <bounces.json>] \\
-        [--bounce-calibration <calibration.json>] --out <dir> [--wall-predicted] [--rule wall|full]
+        [--bounce-calibration <calibration.json>] [--wall-calibration <wall-calibration.json>] --out <dir> \\
+        [--wall-predicted] [--rule wall|full]
     python -m shotq contrast ... [--seed 0]
     python -m shotq reel     ...
 
@@ -11,6 +12,9 @@
 --bounce-calibration (added 14 Dec) takes bounce.courttest's calibration.json (contract bounce-calibration-v1, for this
 session): it widens every found bounce's uncertainty by the scales measured on court and caps the bounce labels at the
 calibration's label (shotq.calibration). A file that breaks the contract or is for another session is refused (exit 2).
+--wall-calibration (added 15 Dec) takes mapclick.walltest's wall-calibration.json (wall-calibration-v1, for this
+session): it widens the wall points' uncertainty per axis for its phone spot and caps their labels the same way
+(shotq.wallcal). Either calibration is refused when its map_hash is not the session's pilot_eye.yaml map now.
 --out defaults to ../data/processed/frontier/shotq/<session>/<command>. Exit 0 done, 2 bad input, 3 not enough data.
 Report only.
 """
@@ -39,6 +43,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--bounce-calibration", help="calibration.json from python -m bounce.courttest for this session "
                     "(bounce-calibration-v1): widens bounce's uncertainties by the scales measured on court; needs "
                     "--bounces")
+    ap.add_argument("--wall-calibration", help="wall-calibration.json from python -m mapclick.walltest for this "
+                    "session (wall-calibration-v1): widens the wall points' uncertainty by the scales measured on "
+                    "court")
     ap.add_argument("--out", help="a new folder for the outputs (never over an existing file)")
     ap.add_argument("--rule", choices=sorted(RULES), help="wall (front wall only) or full (wall and bounce)")
     ap.add_argument("--wall-hand-clicked", action="store_true",
@@ -67,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         session = Path(a.session).expanduser()
         ctx = rn.load(session, Path(a.hits).expanduser(), Path(a.bounces).expanduser() if a.bounces else None,
                       a.wall_predicted, a.rule, a.wall_hand_clicked,
-                      Path(a.bounce_calibration).expanduser() if a.bounce_calibration else None)
+                      Path(a.bounce_calibration).expanduser() if a.bounce_calibration else None,
+                      Path(a.wall_calibration).expanduser() if a.wall_calibration else None)
         out = io.check_out(Path(a.out) if a.out else io.default_out(ctx.session, a.command), session)
         _refuse_existing(out, a.command)
         out.mkdir(parents=True, exist_ok=True)

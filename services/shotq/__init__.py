@@ -6,6 +6,7 @@ and the first floor bounce (bounces.json from the bounce package, read as data).
 its inputs: MEASURED only when every input is. The reel (shotq.reel) cuts the player's 5 best and 5 worst labelled
 drives from the clip with their numbers in orange. The contrast (shotq.contrast) compares good with bad shots on
 a short pre-registered list of body measures, with bootstrap intervals, held-out blocks and confounders shown.
-shotq.calibration reads bounce.courttest's court calibration (--bounce-calibration) and widens bounce's uncertainty.
+shotq.calibration reads bounce.courttest's court calibration (--bounce-calibration) and widens bounce's uncertainty;
+shotq.wallcal reads mapclick.walltest's (--wall-calibration) for the wall point; shotq.maphash checks their maps.
 Report only: nothing in the coach, the measuring code, the model or the trial code imports it.
 """

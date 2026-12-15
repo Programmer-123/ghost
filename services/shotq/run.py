@@ -19,6 +19,7 @@ from shotq import io
 from shotq import outcomes as oc
 from shotq import reel as rl
 from shotq import rule as ru
+from shotq import wallcal as wc
 
 EXIT_OK, EXIT_BAD_INPUT, EXIT_NOT_ENOUGH = 0, 2, 3
 
@@ -44,20 +45,36 @@ class Ctx:
     temperature_c: float | None
     body_present: tuple[str, ...]
     calibration_path: Path | None = None
+    wall_calibration_path: Path | None = None
 
 
-def load_calibration(path: Path, sessions: set[str]) -> cb.Calibration:
+def load_calibration(path: Path, sessions: set[str], eye: dict[str, Any] | None = None) -> cb.Calibration:
     """A bounce-calibration-v1 file (bounce.courttest's calibration.json), checked against the contract and the
-    session; a file that breaks either is refused (exit 2)."""
+    session, and (when it carries the optional map_hash and eye is given) against the session's floor_px now; a file
+    that breaks any of these is refused (exit 2)."""
     try:
-        return cb.check(io.read_calibration(path), sessions, str(path))
+        cal = cb.check(io.read_calibration(path), sessions, str(path))
+        if eye is not None:
+            cb.check_map(cal, eye)
+        return cal
     except cb.CalibrationError as exc:
+        raise io.ShotqIOError(f"{path}: {exc}") from exc
+
+
+def load_wall_calibration(path: Path, sessions: set[str], eye: dict[str, Any]) -> wc.WallCalibration:
+    """A wall-calibration-v1 file (mapclick.walltest's wall-calibration.json), checked against the contract, the
+    session and the session's wall_px now (map_hash); a file that breaks any of these is refused (exit 2)."""
+    try:
+        cal = wc.check(io.read_calibration(path), sessions, str(path))
+        wc.check_map(cal, eye)
+        return cal
+    except wc.WallCalibrationError as exc:
         raise io.ShotqIOError(f"{path}: {exc}") from exc
 
 
 def load(session_folder: Path, hits_path: Path, bounces_path: Path | None, wall_predicted: bool = False,
          rule: str | None = None, wall_hand_clicked: bool = False,
-         bounce_calibration: Path | None = None) -> Ctx:
+         bounce_calibration: Path | None = None, wall_calibration: Path | None = None) -> Ctx:
     raw = io.read_session(session_folder)
     name = io.safe_name(oc.session_name(raw, session_folder.name))
     rows = io.read_hits(hits_path)
@@ -71,14 +88,17 @@ def load(session_folder: Path, hits_path: Path, bounces_path: Path | None, wall_
     if bounce_calibration is not None and bounces is None:
         raise io.ShotqIOError("--bounce-calibration needs --bounces <bounces.json>: it widens bounces.json's "
                               "uncertainties")
-    cal = load_calibration(bounce_calibration, {name, session_folder.name}) if bounce_calibration else None
+    names = {name, session_folder.name}
+    cal = load_calibration(bounce_calibration, names, eye) if bounce_calibration else None
+    wcal = load_wall_calibration(wall_calibration, names, eye) if wall_calibration else None
     try:
         oc.check_session(name, rows)
         mock = oc.is_mock(raw, io.read_summary_label(hits_path), rows, bounces)
         target = oc.target_from(raw)
         present = tuple(m for m in ct.MEASURES if any(m in r for r in rows))
         outs, infos, note = oc.build(raw, rows, bounces, eye, mock, wall_predicted, present, wall_hand_clicked,
-                                     use_bounce_times=rule_name == "full", calibration=cal)
+                                     use_bounce_times=rule_name == "full", calibration=cal,
+                                     wall_calibration=wcal)
     except oc.OutcomeError as exc:
         raise io.ShotqIOError(str(exc)) from exc
     if not outs:
@@ -90,7 +110,7 @@ def load(session_folder: Path, hits_path: Path, bounces_path: Path | None, wall_
     labels = [ru.label_shot(o, target, rule_name, mock) for o in outs]
     return Ctx(session_folder, raw, name, hits_path, bounces_path, mock,
                target, rule_name, outs, infos, labels, note, ru.finite(raw.get("temperature_c")), present,
-               bounce_calibration)
+               bounce_calibration, wall_calibration)
 
 
 def _head(ctx: Ctx, what: str) -> dict[str, Any]:
@@ -103,6 +123,7 @@ def _head(ctx: Ctx, what: str) -> dict[str, Any]:
                        "source": ctx.target.source},
             "inputs": {"hits": str(ctx.hits_path), "bounces": str(ctx.bounces_path) if ctx.bounces_path else None,
                        "bounce_calibration": str(ctx.calibration_path) if ctx.calibration_path else None,
+                       "wall_calibration": str(ctx.wall_calibration_path) if ctx.wall_calibration_path else None,
                        "session_folder": str(ctx.session_folder)},
             "labels_how": ctx.note,
             "ball_warmth": {"temperature_c": ctx.temperature_c,
@@ -124,6 +145,8 @@ def label_report(ctx: Ctx) -> dict[str, Any]:
         d["block"], d["order"], d["minutes_since_warmup"] = inf.block, inf.order, inf.minutes_since_warmup
         if inf.bounce_calibration is not None:
             d["bounce_unc_calibration"] = inf.bounce_calibration
+        if inf.wall_calibration is not None:
+            d["wall_unc_calibration"] = inf.wall_calibration
         shots.append(d)
     unl: dict[str, int] = {}
     for lb in ctx.labels:
@@ -151,7 +174,8 @@ def label_markdown(rep: dict[str, Any]) -> str:
              f"({', '.join(rep['rule']['components'])}). Target {rep['target']['height_m']:.2f} m high, "
              f"{rep['target']['from_forehand_wall_m']:.2f} m from the forehand side wall ({rep['target']['source']}).",
              "", f"good {c['good']}, bad {c['bad']}, uncertain {c['uncertain']}, unlabelled {c['unlabelled']}.", "",
-             calibration_line(rep["labels_how"].get("bounce_calibration"), rep["rule"]["applied"]), ""]
+             calibration_line(rep["labels_how"].get("bounce_calibration"), rep["rule"]["applied"]), "",
+             wall_calibration_line(rep["labels_how"].get("wall_calibration")), ""]
     rows = [["hit", "label", "data", "score", "wall y", "wall x", "wall unc", "bounce y", "bounce x", "why"]]
     for s in rep["shots"]:
         o = s["outcome"]
@@ -182,17 +206,33 @@ def calibration_line(cal: dict[str, Any] | None, rule: str) -> str:
     return line
 
 
+def wall_calibration_line(cal: dict[str, Any] | None) -> str:
+    """One plain line on the wall calibration used, for labels.md."""
+    if cal is None:
+        return ("No wall calibration: the wall point's stated wall_unc_m is used as it is (it is not measured on "
+                "court; SHOTQ.md limit 6).")
+    sc, n = cal["image_scale"], cal["wall_points"]
+    line = (f"Wall calibration {cal['source']} ({cal['label']}, session {cal['session']}, spot {cal['spot']}, "
+            f"{cal['n_scored']} scored hits): image_scale across x{sc['across']:.3g} (aim), up x{sc['up']:.3g} "
+            f"(height). Wall points widened {n['widened']}, not applied {n['not_applied']}, other spot "
+            f"{n['other_spot']}. Its wall_px map is the session's now (map_hash).")
+    return line
+
+
 def cmd_label(ctx: Ctx, out: Path) -> int:
     rep = label_report(ctx)
     io.write_json(io.new_file(out, "labels.json"), rep)
     io.write_new(io.new_file(out, "labels.md"), label_markdown(rep))
     c = rep["counts"]
     cal = ctx.note.get("bounce_calibration")
+    wcal = ctx.note.get("wall_calibration")
     print(f"shotq label: {ctx.session}: good {c['good']}, bad {c['bad']}, uncertain {c['uncertain']}, "
           f"unlabelled {c['unlabelled']} ({rep['label']}, report only"
-          + (f"; bounce unc widened by {ctx.calibration_path}" if cal else "") + f") -> {out}")
-    if cal and cal.get("warning"):
-        print(f"shotq label: note: {cal['warning']}")
+          + (f"; bounce unc widened by {ctx.calibration_path}" if cal else "")
+          + (f"; wall unc widened by {ctx.wall_calibration_path}" if wcal else "") + f") -> {out}")
+    for x in (cal, wcal):
+        if x and x.get("warning"):
+            print(f"shotq label: note: {x['warning']}")
     return EXIT_OK
 
 

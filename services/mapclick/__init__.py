@@ -5,7 +5,7 @@ floor_px block (read by bounce), with provenance source: hand-clicked and clicke
 the page fits both maps with measure's and bounce's own functions and shows each click's error, so a mis-click is
 obvious. mapclick cannot verify who clicked, or that a click that agrees with the map is on the right mark.
 
-Run: python -m mapclick <session> --spot A --video <clip> --by <name> [--apply]. Nothing imports mapclick.
-Modules: points (the marks), maps (the check, the blocks), floormap (the only bounce import), io (files and
-guards), session (one page's work), page (HTML and the local server), synth (a drawn court for the tests, MOCK).
+Run: python -m mapclick <session> --spot A --video <clip> --by <name> [--apply | --marks bounce | --marks wall].
+Modules: points, maps, floormap (the only bounce import), io, session, page, synth (MOCK court); marks, markpage
+(bounce marks); wallmarks, wallpage, walltest (wall marks and the wall court test, 15 Dec). Nothing imports it.
 """
