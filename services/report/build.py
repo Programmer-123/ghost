@@ -205,10 +205,13 @@ def find_fix(table: HitTable, rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any = None,
-          video: Any = None, practice_runs: list[Any] | None = None, hand: str | None = None) -> dict[str, Any]:
+          video: Any = None, practice_runs: list[Any] | None = None, hand: str | None = None,
+          coverage: Any = None) -> dict[str, Any]:
     """The report's content. practice_runs (report/practice.py run_blocks, only when session.yaml has targets:)
     adds Target practice, and then the session-wide zone count and best/worst drives judge each drive against
-    its own block's target."""
+    its own block's target. With shot types (report/shotpractice.py; coverage: targetmode.coverage's check for
+    the session's camera spot) the session's count is over the blocks judged as a whole, length is judged per
+    block, the header names the shots and the fix finder looks only at the straight-drive blocks."""
     t = sess.table
     L = Ledger(t.mock)
     dl, pl = L.data_label(), L.pred_label()
@@ -221,10 +224,13 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     L.count("shots_clean", len(clean), "drives with everything the fix finder needs (clean)")
     not_measured: list[dict[str, str]] = []
     tp = None
+    shots = False
     if practice_runs is not None:
         from report import practice
 
-        tp = practice.add(L, practice_runs, all_drives, t.mock)
+        shots = practice.is_shots(practice_runs)
+        tp = practice.add(L, practice_runs, all_drives, t.mock, coverage=coverage,
+                          bounces_given=sess.bounces is not None)
         sess.shotq_labels = tp.pop("labels")
         sess.shotq_contrast = None
         tp.pop("judged")
@@ -274,10 +280,17 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
             if row["column"] == "miss_m":
                 row["what"] = "Distance from session.yaml's one target: (not each block's)"
     # ---- the outcome: how many drives hit the target zone, and where the misses went -----------------------------
-    result = outcome.add_session(L, sess.shotq_labels, sess.bounces, t.mock)
+    if shots and tp is not None:
+        from report import shotpractice
+
+        result = shotpractice.session_outcome(L, tp, t.mock)
+    else:
+        result = outcome.add_session(L, sess.shotq_labels, sess.bounces, t.mock)
 
     # ---- the one fix ------------------------------------------------------------------------------------------
-    rows, fix_basis = fix_hits(clean, fix_on)
+    straight = set(tp["straight_blocks"]) if shots and tp is not None else None
+    rows, fix_basis = fix_hits(clean if straight is None else [r for r in clean if str(r.get("block")) in straight],
+                               fix_on)
     L.count("fix_hits_n", len(rows), "drives the fix finder looked at")
     found = find_fix(t, rows)
     fix: dict[str, Any] = {"on": fix_basis}
@@ -341,7 +354,7 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
                                         "best": best[0] if best else None})
 
     # ---- what else was not measured ---------------------------------------------------------------------------
-    if not result["length"]["ok"]:
+    if not result["length"]["ok"] and not shots:
         not_measured.append({"what": "Where the ball bounced (length and width)",
                              "why": result["length"]["why"], "column": ""})
     lab = sess.shotq_labels
@@ -397,7 +410,8 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     return {
         "schema": SCHEMA, "title": "Ghost session report", "player": player, "session": t.session,
         "date": session_date(t.session), "mock": t.mock, "data_label": dl,
-        "sport": "Squash", "stroke": "Forehand straight drive", "hit_table": t.source if t.mock else t.session,
+        "sport": "Squash", "stroke": _stroke(tp) if shots else "Forehand straight drive",
+        "hit_table": t.source if t.mock else t.session,
         "geometry_label": t.geometry_label, "best_worst": {"basis": bw["basis"], "rule": bw.get("rule"),
                                                            "why": bw.get("why")},
         "measured": measured, "fix": fix, "contrast": contrast, "skeleton": skeleton,
@@ -407,6 +421,14 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
         "advice": advice[:3], "coach": coach, "notes": sess.notes, "outcome": result, "stills": stills,
         "numbers": L.as_json(), **({"practice": tp, "hand": hand or "right"} if tp is not None else {}),
     }
+
+
+def _stroke(tp: dict[str, Any] | None) -> str:
+    """The header's stroke with shot types: the shots of the session's blocks, in play order."""
+    names = list(dict.fromkeys(b["shot_words"] for b in (tp or {}).get("blocks", []) if b.get("shot")))
+    if not names:
+        return "Forehand shots"
+    return "Shots: " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0])
 
 
 def typical_row(clean: list[dict[str, Any]], skeleton: dict[str, Any]) -> dict[str, Any] | None:

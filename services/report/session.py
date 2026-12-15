@@ -41,7 +41,8 @@ from report import inputs, outcome, page, practice
 from report import retest as rt
 from report.ledger import Ledger
 from report.build import FIX_MIN_HITS, BuildError, build, drives
-from targetmode.targets import Plan, TargetError
+from targetmode import coverage as tm_coverage
+from targetmode.targets import PART_WORDS, Plan, TargetError
 from targetmode.targets import plan as tm_plan
 
 SERVICES = Path(__file__).resolve().parents[1]
@@ -211,9 +212,10 @@ def run(a: Any) -> tuple[int, str]:
     have = {k for k, v in (("label", sess.shotq_labels), ("contrast", sess.shotq_contrast)) if v is not None}
     shotq_out = out / "shotq"
     session_raw, tplan = _targets(raw)
-    runs = None
+    runs, cov = None, None
     if tplan is not None:
-        runs = _practice(a, raw, folder, shotq_out, tplan, session_raw, sess, ck)
+        runs = _practice(a, raw, folder, shotq_out, tplan, session_raw, sess, ck, bounces)
+        cov = _coverage(tplan, session_raw, runs, ck) if tplan.has_shots else None
     elif a.no_shotq:
         ck.add("skipped", "shotq", "--no-shotq given")
     elif have == {"label", "contrast"}:
@@ -229,7 +231,7 @@ def run(a: Any) -> tuple[int, str]:
         ck.add("note", "inputs", note)
 
     rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run, video=a.video, practice_runs=runs,
-                hand=str(session_raw.get("hand") or "right"))
+                hand=str(session_raw.get("hand") or "right"), coverage=cov)
     now = datetime.now(timezone.utc)
     if prev is not None:
         rep["retest"], rep["numbers"] = rt.retest(prev, sess.table, a.cue_from, a.usual_from, rep["numbers"])
@@ -276,25 +278,55 @@ def _targets(raw: Path) -> tuple[dict[str, Any], Plan | None]:
 
 
 def _practice(a: Any, raw: Path, folder: Path, shotq_out: Path, tplan: Plan, session_raw: dict[str, Any],
-              sess: inputs.Session, ck: Checklist) -> list[practice.BlockRun]:
+              sess: inputs.Session, ck: Checklist, bounces: Path | None = None) -> list[practice.BlockRun]:
     """shotq label per block against each block's own target (report/practice.py), with the checklist lines."""
     rows = [r for r in sess.table.rows if (r.get("event") or "drive") == "drive"]
-    ck.add("found", "targets", f"session.yaml has targets: for {', '.join(tplan.targets)}; each block is judged "
-           "against its own (the whole-session shotq run is not needed)")
+    named = list(tplan.shot_targets) if tplan.has_shots else list(tplan.targets)
+    ck.add("found", "targets", f"session.yaml has targets: for {', '.join(named)}; each block is judged "
+           "against its own (the whole-session shotq run is not needed)"
+           + ("; with shot types, a floor zone is judged from bounces.json" if tplan.has_shots else ""))
     for b in tplan.unknown:
         ck.add("note", "targets", f"{b} under targets: is not a block in session.yaml's blocks:, so it is not used")
     if a.no_shotq:
         ck.add("skipped", "shotq per block", "--no-shotq given")
         return [practice.BlockRun(b, tplan.for_block(b), why="shotq was not run (--no-shotq given)",
-                                  hit_ids=[str(r["hit_id"]) for r in rows if str(r.get("block")) == b])
+                                  hit_ids=[str(r["hit_id"]) for r in rows if str(r.get("block")) == b],
+                                  shot=tplan.shot_for(b) if tplan.has_shots else None, shots=tplan.has_shots)
                 for b in practice.blocks_in(rows)]
     runs = practice.run_blocks(raw, folder / "hits.parquet", shotq_out / "blocks", tplan, rows, session_raw,
-                               a.wall_hand_clicked)
+                               a.wall_hand_clicked, bounces=bounces if tplan.has_shots else None)
     for r in runs:
+        if r.shots and r.labels is not None and r.shot is not None:
+            ck.add("ran", f"shotq label, block {r.block}", f"{r.shot.shot_words}: "
+                   + " and ".join(PART_WORDS[p] for p in r.shot.parts)
+                   + (f"; {r.floor_why}" if r.floor_why else ""))
+            continue
         ck.add("ran" if r.labels is not None else "skipped", f"shotq label, block {r.block}",
                "against its own target" if r.labels is not None and r.target and r.target.source != "session"
                else "against the session's target" if r.labels is not None else r.why)
     return runs
+
+
+def _coverage(tplan: Plan, session_raw: dict[str, Any], runs: list[practice.BlockRun], ck: Checklist) -> Any:
+    """Which target parts the session's camera spot sees (targetmode.coverage, placement run as a command)."""
+    hand = str(session_raw.get("hand") or "right")
+    try:
+        spot = tm_coverage.parse_spot(session_raw.get("camera_spot"))
+    except TargetError as exc:
+        raise Stop(f"{exc}. Fix it (python -m targetmode check says what it reads), then run this again.") from exc
+    if spot is None:
+        ck.add("skipped", "camera coverage", "session.yaml has no camera_spot:, so every target part is scored and "
+               "the page says it was not checked")
+        return tm_coverage.Coverage(None, hand, why="session.yaml has no camera_spot:, so every part is scored")
+    targets = {r.block: r.shot for r in runs if r.shot is not None}
+    cov = (tm_coverage.check(targets, [spot], hand) or [tm_coverage.Coverage(spot, hand, why="nothing to check")])[0]
+    if not cov.checked:
+        ck.add("skipped", "camera coverage", f"{spot.words}: {cov.why}; every part is scored and the page says so")
+        return cov
+    hidden = [f"block {b} {part}" for (b, part), pc in cov.parts.items() if not pc.scored]
+    ck.add("ran", "camera coverage", f"{spot.words} (PREDICTED, placement's model): "
+           + (f"not scored: {', '.join(hidden)}" if hidden else "every target part in view"))
+    return cov
 
 
 def _verdict_line(sec: dict[str, Any]) -> str:
