@@ -506,7 +506,7 @@ read two ways: fusion's at the moment of contact, measure's as a straight line t
 of it. On noise-free simulated swings the two readings differ by a median 2.14% (90th percentile 4.24%, mean
 +0.11%, largest 7.89%; MOCK, 100 swings): almost half of the 5% bar before any noise.
 
-### 6.1 The bars, registered before any run (copied from the registration, never moved)
+### 6.1 The bars, registered before any run and never moved (in short)
 
 - **U1, the counted one: real data, aryan's Mac, not run yet.** 2026-12-03-pilot-test and 2026-12-04-pilot, each
   on its own. Fused+watch against v_ref: median |rel| <= 5%, 90th percentile <= 10%, |mean| <= 3%, and the 95%
