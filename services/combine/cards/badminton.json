@@ -1,0 +1,72 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "badminton",
+ "drills": [
+  {
+   "id": "badminton.clear_depth",
+   "skill": "overhead clear",
+   "title": "Clears to the back",
+   "what": "From a high feed to the forehand rear court, hit 20 forehand overhead clears aiming at the back tramlines. Every shuttle counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 80,
+   "load_unit": "clears",
+   "camera": {
+    "view": "side-on, high, the whole court length in shot",
+    "fps_min": 240,
+    "notes": []
+   },
+   "watch": "racket wrist",
+   "kit": [
+    "phone",
+    "watch"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Warm up the shoulder; stop on shoulder pain."
+   ],
+   "notes": [
+    "Indoor, no draught."
+   ],
+   "measures": [
+    {
+     "id": "deep_rate",
+     "name": "Clears to the back",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted clears landing in the back 0.76 m (between the doubles long service line and the back line)",
+     "mock": {
+      "p_mean": 0.3,
+      "logit_sd_between": 0.9,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "turn_top3_dps",
+     "name": "Racket-wrist turn speed (best 3)",
+     "unit": "deg/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "watch"
+     ],
+     "how": "mean of the 3 highest watch roll rates at contact",
+     "mock": {
+      "mean": 1900.0,
+      "sd_between": 300.0,
+      "sd_day": 60.0,
+      "sd_rep": 150.0
+     }
+    }
+   ]
+  }
+ ]
+}

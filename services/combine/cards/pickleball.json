@@ -1,0 +1,87 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "pickleball",
+ "drills": [
+  {
+   "id": "pickleball.dink_kitchen",
+   "skill": "dink",
+   "title": "Cross-court dinks into the kitchen",
+   "what": "Standing at the kitchen line, dink 30 balls cross-court into the other kitchen. Every ball counts, in order.",
+   "reps": 30,
+   "max_reps_per_day": 120,
+   "load_unit": "dinks",
+   "camera": {
+    "view": "side-on at the kitchen line, net height",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "paddle wrist",
+   "kit": [
+    "phone",
+    "watch"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Move with side shuffles."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "in_kitchen_rate",
+     "name": "Dinks in the kitchen",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted dinks landing in the other kitchen",
+     "mock": {
+      "p_mean": 0.6,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "clearance_spread_m",
+     "name": "Net clearance spread",
+     "unit": "m",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the height over the net",
+     "mock": {
+      "centre": 0.2,
+      "mean": 0.08,
+      "sd_between": 0.025,
+      "sd_day": 0.008
+     }
+    },
+    {
+     "id": "wrist_flick_deg",
+     "name": "Wrist flick",
+     "unit": "deg",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone",
+      "watch"
+     ],
+     "how": "median change in wrist bend across contact, from the watch",
+     "mock": {
+      "mean": 18.0,
+      "sd_between": 5.0,
+      "sd_day": 1.5,
+      "sd_rep": 4.0
+     }
+    }
+   ]
+  }
+ ]
+}
