@@ -52,6 +52,12 @@ figure {{ margin: 0; }} figcaption {{ font-size: 13px; color: #9aa0a6; margin-to
 """
 
 
+SEARCH_META = ('<meta name="claude:search" content="A planning page for where to stand a phone or tablet on a '
+               'tripod to film squash drives. It shows a top-down court with the camera and its view, the '
+               "camera's view of the court lines, and plain setup steps with each assumption marked. Dark page "
+               'with fine grey lines and orange markers.">')
+
+
 def _segments(cam, a: np.ndarray, b: np.ndarray, n: int = 48) -> list[np.ndarray]:
     """The parts of the 3D segment a-b in front of the lens, as pixel polylines."""
     s = np.linspace(0.0, 1.0, n)
@@ -250,7 +256,8 @@ def page(record: dict[str, Any]) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="utf-8">{HTML_MARK}
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ghost: where to put the phone</title><style>{CSS}</style></head>
+<title>Ghost: where to put the phone</title>
+{SEARCH_META}<style>{CSS}</style></head>
 <body><main>
 <h1>Where to put the phone</h1>
 <p><span class="tag">PREDICTED</span><span class="tag">report only</span>Every number here is a pinhole camera
