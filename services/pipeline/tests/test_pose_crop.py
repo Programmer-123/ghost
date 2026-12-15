@@ -93,12 +93,15 @@ def test_tiles_cover_the_frame_overlapping_by_half():
     assert tiles(2000, 1000) == [(0, 0, 1000), (500, 0, 1000), (1000, 0, 1000)]
 
 
-def test_landmark_box_uses_the_seen_landmarks_only():
+def test_landmark_box_holds_every_landmark_of_a_pose_that_is_seen():
     px = np.c_[np.arange(33.0), np.arange(33.0) * 2, np.zeros(33)]
-    vis = np.full(33, 0.9)
-    vis[30:] = 0.1
-    assert landmark_box(px, vis) == (0.0, 0.0, 29.0, 58.0)
-    assert landmark_box(px, np.full(33, 0.4)) is None and landmark_box(None, vis) is None
+    vis = np.full(33, 0.1)
+    vis[:5] = 0.9  # 5 seen well: him, faint legs and all
+    assert landmark_box(px, vis) == (0.0, 0.0, 32.0, 64.0)
+    px[32] = np.nan
+    assert landmark_box(px, vis) == (0.0, 0.0, 31.0, 62.0)
+    vis[4] = 0.4
+    assert landmark_box(px, vis) is None and landmark_box(None, np.ones(33)) is None
 
 
 # ---- CropTrack ------------------------------------------------------------------------------------------

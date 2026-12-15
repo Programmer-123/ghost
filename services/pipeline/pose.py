@@ -23,15 +23,17 @@ crop around the player at native resolution (CropTrack, shared by both):
   tile whose pose is seen best (mean visibility, then the bigger box) wins. A frame where nobody is found
   gives no landmarks, and the next frame searches again.
 - Track him: the track's own VIDEO-mode tracker sees only one fixed square crop (a still input is what
-  its tracking expects), centred on his landmark box (landmarks seen at BOX_VIS or better), side
-  CROP_PER_BOX x the box's larger side (a drive moves him and the racket about one body height, and an
-  arm out can make the box wider than tall), at least CROP_MIN_PX, at most the frame's shorter side,
-  moved to stay inside the frame. A crop up to CROP_NATIVE_MAX_PX a side is fed at native resolution, a
-  bigger one shrunk to max_width.
-- Move with him: no landmarks on LOST_FRAMES posed frames running searches again on the next frame; a
-  seen landmark within EDGE_FRAC of a crop edge that is not the frame's own edge re-centres the crop on
-  his box for the next frame (no search: his box is known). Either way the track's tracker starts again
-  on the new crop, and the track's note counts it.
+  its tracking expects), centred on his landmark box, side CROP_PER_BOX x the box's larger side (a drive
+  moves him and the racket about one body height, and an arm out can make the box wider than tall), at
+  least CROP_MIN_PX, at most the frame's shorter side, moved to stay inside the frame. A crop up to
+  CROP_NATIVE_MAX_PX a side is fed at native resolution, a bigger one shrunk to max_width.
+  His box holds all 33 landmarks, once at least BOX_MIN_POINTS are seen at BOX_VIS or better: seen small
+  from behind, his legs come back faintly seen but in about the right place, and a box of the well-seen
+  landmarks alone was his upper body (on the MOCK moving clip, a crop centred on his chest).
+- Move with him: no landmarks on LOST_FRAMES posed frames running searches again on the next frame; his
+  box within EDGE_FRAC of a crop edge that is not the frame's own edge re-centres the crop on it for the
+  next frame (no search: his box is known). Either way the track's tracker starts again on the new crop,
+  and the track's note counts it.
 - Landmarks go back to full-frame pixels: x = x0 + x_fed * side / fed, y the same, z scaled like x (as
   ever, z in the full frame's pixels). World landmarks are the model's own, unchanged.
 Each track's note (extract_raw's "pose_input"; measure.body.Pose.note) says the input was a crop, how
@@ -78,8 +80,7 @@ CROP_MIN_PX = 900
 CROP_NATIVE_MAX_PX = 1600  # crops and tiles up to this side are fed at native resolution, bigger ones shrunk
 LOST_FRAMES = 2  # no landmarks on this many posed frames running: search again
 EDGE_FRAC = 0.05  # a seen landmark this close to an inner crop edge (a share of its side): re-centre
-BOX_VIS = 0.5  # landmarks seen at least this well make his box (measure.body.VIS_MIN)
-BOX_MIN_POINTS = 5
+BOX_VIS, BOX_MIN_POINTS = 0.5, 5  # a pose counts as him with at least 5 landmarks seen this well (measure.body.VIS_MIN)
 
 
 def _landmarker(model_path: str, video: bool = True):
@@ -154,12 +155,12 @@ class FreshEach:
 
 
 def landmark_box(px: np.ndarray | None, vis: np.ndarray) -> tuple[float, float, float, float] | None:
-    """(x0, y0, x1, y1) around the landmarks seen at BOX_VIS or better; None with fewer than BOX_MIN_POINTS."""
+    """(x0, y0, x1, y1) around all the landmarks; None unless at least BOX_MIN_POINTS are seen at BOX_VIS or better."""
     if px is None:
         return None
     xy = np.asarray(px, float)[:, :2]
-    ok = np.isfinite(xy).all(axis=1) & (np.asarray(vis, float) >= BOX_VIS)
-    if ok.sum() < BOX_MIN_POINTS:
+    ok = np.isfinite(xy).all(axis=1)
+    if (ok & (np.asarray(vis, float) >= BOX_VIS)).sum() < BOX_MIN_POINTS:
         return None
     (x0, y0), (x1, y1) = xy[ok].min(axis=0), xy[ok].max(axis=0)
     return float(x0), float(y0), float(x1), float(y1)
