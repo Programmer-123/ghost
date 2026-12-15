@@ -331,13 +331,14 @@ class Calibrator(nn.Module):
 
 
 def train_stage2(model: CoachNet, nm: Norm, w: World, idx2: np.ndarray, idx_va: np.ndarray, cfg: dict, seed: int,
-                 log=print) -> tuple[Calibrator, tuple, dict]:
+                 log=print, heads_fn=None) -> tuple[Calibrator, tuple, dict]:
+    """heads_fn (phase 2, optional): a function of Inputs giving the heads dict; default this module's heads()."""
     torch.manual_seed(int(np.random.default_rng([seed, P.PURPOSE["net"], 7]).integers(2 ** 31)))
     r = np.random.default_rng([seed, P.PURPOSE["net"], 8])
     sets = []
     for idx in (idx2, idx_va):
         x = make_inputs(w, idx)
-        tm, ts = replay(x, heads(model, nm, x))
+        tm, ts = replay(x, heads(model, nm, x) if heads_fn is None else heads_fn(x))
         sets.append((_cal_features(x, tm, ts), tm.reshape(-1), w.G[idx].reshape(-1)))
     (Z, tm2, y2), (Zv, tmv, yv) = sets
     zst = (Z.mean(0), _safe_sd(Z.std(0)))

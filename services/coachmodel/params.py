@@ -170,7 +170,7 @@ PRED_K = ("k0", "k1", "k3", "k1x4")  # contexts the prediction tables use; k1x4 
 SEED_DEFAULT = 20261215
 # purpose codes: every random stream is np.random.default_rng([seed, purpose, ...]); the codes keep them disjoint
 PURPOSE = {"gen": 1, "spec": 2, "test": 3, "loop": 4, "split": 5, "fit": 6, "boot": 7, "card": 8, "tab": 9,
-           "net": 10, "simulate": 11, "validate": 12}
+           "net": 10, "simulate": 11, "validate": 12, "zoo_val": 13, "zoo": 14}  # 13 and 14: phase 2 (ZOO.md)
 STREAM = {"params": 0, "mc": 1, "obs": 2, "context": 3, "loop": 4}
 
 # ---- metrics (8) -----------------------------------------------------------------------------------------------------
@@ -197,6 +197,31 @@ BAR_P10_TESTED_RATIO = 0.80
 KILL_K1_CRPS = 1.05
 KILL_K1_GAIN = 0.95
 VALIDATE_M0_NULL_FALSE_KEEP = 0.12
+
+# ---- phase 2, the architecture zoo (ZOO.md, frozen 15 Dec 2026 before any result); nothing above changes ----------
+ZOO_VAL_PER_LEVEL = {"full": 200, "quick": 20, "tiny": 4}  # wall_drive_val: player seeds (seed, 13, i)
+ZOO_VAL_CTX = ("k0", "k1", "k3")  # the validation score V averages these three contexts
+ZOO_SEEDS = 2  # every network variant and the NET reference: seeds seed and seed + 1
+ZOO_MAX_EXTRA_PARAMS = 0.20  # a variant may add at most 20% parameters to NET
+ZOO_PHI_GRID = (0.8, 1.0, 1.25, 1.5, 2.0)  # block-noise scale per level for the exact update
+ZOO_EMP_SHRINK = 0.9  # emp: 0.9 R + 0.1 I
+ZOO_KAL_RANK, ZOO_KAL_HIDDEN = 6, 64  # kal: loadings MLP (2 hidden layers of 64) with 6 outputs
+ZOO_E_CLIP = 8.0  # standardised residuals are clipped to +-8 before a correlation is estimated (robustness)
+ZOO_XPERT_N = (100, 300, 1000)
+ZOO_XPERT_SPORTS = ("net_serve", "target_pitch")
+ZOO_XPERT_LR = {"head": 1e-3, "full": 3e-4}
+ZOO_XPERT_EPOCHS, ZOO_XPERT_PATIENCE, ZOO_XPERT_CAL_MAX = 30, 5, 300
+ZOO_STRICT_Z_KEEP = 1.645  # REPORT rows "_strict": the phase-1 loop with OWN_Z_KEEP = 1.645 (M0's threshold)
+BAR_ZB1_V_RATIO = 0.98
+BAR_ZB1_COVER = (0.70, 0.90)
+BAR_ZB2_CRPS_RATIO = 0.98
+BAR_ZB3B_RATIO = 0.98
+BAR_ZB3C_COVER = (0.74, 0.86)
+BAR_ZB4_FALSE_KEEP = 0.10
+BAR_ZB5_SKILL_RATIO = 0.95
+BAR_ZB5_MARGIN = 0.05
+KILL_ZK2_CRPS = 1.05
+KILL_ZK2_GAIN = 0.95
 
 
 class CoachModelError(ValueError):
