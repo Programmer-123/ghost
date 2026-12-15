@@ -204,8 +204,10 @@ def pitch_svg(t: BlockTarget, points: list[tuple[float | None, float | None, str
     off_left = pt.off_sign(t.batter) < 0
     x0, x1 = t.x_range()
     pl, pr = X(-pt.PITCH_HALF_WIDTH_M), X(pt.PITCH_HALF_WIDTH_M)
-    o = [f'<svg class="pmap" viewBox="-1 -1 {W + 2:.1f} {H + 2:.1f}" role="img" aria-label="The pitch from the '
-         f'bowler&rsquo;s end: the target zone and where each delivery pitched">',
+    fs = 5.0 if not big else 10.0
+    top = fs + 3.0  # a band above the pitch for the OFF and LEG words
+    o = [f'<svg class="pmap" viewBox="-1 {-top:.1f} {W + 2:.1f} {H + top + 1:.1f}" role="img" '
+         'aria-label="The pitch from the bowler&rsquo;s end: the target zone and where each delivery pitched">',
          f'<rect x="{pl:.1f}" y="{Y(0):.1f}" width="{pr - pl:.1f}" height="{Y(y_max) - Y(0):.1f}" fill="#0c0c0c" '
          'stroke="#333" stroke-width="0.6"/>']
     for d in range(2, int(y_max) + 1, 2):
@@ -221,15 +223,14 @@ def pitch_svg(t: BlockTarget, points: list[tuple[float | None, float | None, str
              f'stroke="{GHOST}" stroke-width="1"/>')
     for sx in (-pt.STUMP_X_M, 0.0, pt.STUMP_X_M):
         o.append(f'<circle cx="{X(sx):.1f}" cy="{Y(0):.1f}" r="{0.9 if not big else 2:.1f}" fill="#f4f4f4"/>')
-    r = 1.7 if not big else 3.4
+    r = 1.3 if not big else 3.0
     for x, y, z in points:
         if x is None or y is None:
             continue
         fill = "none" if z == zone.UNSURE else YOU
         o.append(f'<circle cx="{X(x):.1f}" cy="{Y(y):.1f}" r="{r}" fill="{fill}" stroke="{YOU}" stroke-width="0.8"/>')
-    fs = 5.0 if not big else 10.0
     for txt, left in (("OFF", off_left), ("LEG", not off_left)):
-        o.append(f'<text x="{2 if left else W - 2:.1f}" y="{fs + 1:.1f}" font-size="{fs}" fill="#8a8a8a" '
+        o.append(f'<text x="{2 if left else W - 2:.1f}" y="-2.0" font-size="{fs}" fill="#8a8a8a" '
                  f'font-family="DM Mono, ui-monospace, monospace" text-anchor="{"start" if left else "end"}" '
                  f'letter-spacing="0.6">{txt}</text>')
     o.append("</svg>")
@@ -415,12 +416,12 @@ h2 .key{font-family:'Sora',system-ui,sans-serif;text-transform:none;letter-spaci
 h2 .key span{margin-right:3mm}.k-zone{color:#5BE7F0}.k-dot{color:#FF8A3D}
 h3{font-weight:300;font-size:11pt;margin:0;color:#fff}
 .mock{border:1px dashed #E8B84A;color:#E8B84A;padding:2mm 3mm;margin:2mm 0 1mm;font-size:8.4pt}
-.head{display:grid;grid-template-columns:1fr auto;gap:1mm 6mm;align-items:end}
-.meta{display:flex;flex-direction:column;align-items:flex-end;gap:.6mm}
-.blk{display:grid;grid-template-columns:27mm 1fr;gap:5mm;align-items:start;border-top:1px solid #1f1f1f;
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,74mm);gap:1mm 6mm;align-items:end}
+.meta{display:flex;flex-direction:column;align-items:flex-end;gap:.6mm;text-align:right}
+.blk{display:grid;grid-template-columns:34mm 1fr;gap:5mm;align-items:start;border-top:1px solid #1f1f1f;
   padding:2mm 0}
 .blk:first-of-type{border-top:0}.blk > div{min-width:0}.blk > div:only-child{grid-column:1 / -1}
-.blk figure{margin:0}.pmap{display:block;width:27mm;height:auto;background:#000}
+.blk figure{margin:0}.pmap{display:block;width:34mm;height:auto;background:#000}
 .blk p{margin:.6mm 0}.tw{font-size:8.2pt}
 .big{font-weight:200;font-size:13pt;line-height:1.3}.big .num{color:#FF8A3D;font-size:17pt}
 .ins{font-size:8.8pt}
