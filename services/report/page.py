@@ -62,6 +62,8 @@ h2{font-family:'DM Mono',ui-monospace,Menlo,monospace;font-weight:400;font-size:
 .head{display:grid;grid-template-columns:1fr auto;gap:2mm 6mm;align-items:end}
 .meta{display:flex;flex-wrap:wrap;gap:1mm 6mm}
 .fix h3{font-weight:200;font-size:16pt;margin:0 0 1mm;color:#5BE7F0}
+.retest h3{font-weight:200;font-size:16pt;margin:0 0 1mm}.retest .v-worked{color:#5BE7F0}
+.retest .v-did_not_work{color:#FF8A3D}.retest .v-cant_tell{color:#b9b9b9}.retest p{margin:0 0 1.5mm}
 blockquote{font-family:'Instrument Serif',Georgia,'Times New Roman',serif;font-style:italic;font-size:13pt;
   margin:1mm 0 2mm;padding-left:3mm;border-left:1px solid #5BE7F0;color:#5BE7F0}
 blockquote.coach{color:#f4f4f4;border-left-color:#555;font-size:11pt}
@@ -185,6 +187,73 @@ def figure_svg(sk: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+# ---- last time's fix, tested ----------------------------------------------------------------------------------
+
+VERDICT = {"worked": "Worked", "did_not_work": "Didn't work", "cant_tell": "Can't tell yet"}
+
+
+def _and(parts: list[str]) -> str:
+    return " and ".join(p for p in parts if p)
+
+
+def retest_section(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
+    """The follow-up: last report's PREDICTED gain against the change measured in this session, and the verdict."""
+    v = r["verdict"]
+    out = ['<section class="retest"><h2>Last time&rsquo;s fix, tested</h2>',
+           f'<h3 class="v-{e(v)}">{e(VERDICT[v])}</h3>',
+           f'<p>Last time ({e(r.get("previous_date") or str(r.get("previous_session")))}): '
+           f'<strong>{e(r.get("title") or str(r.get("fix")))}</strong>. Cue: <em>{e(r.get("cue") or "")}</em></p>',
+           '<ul class="rows">',
+           f"<li>Predicted last time: the ball lands {num(N, 'retest.pred_middle')} closer to your target "
+           f'<span class="soft">(range {num(N, "retest.pred_low", False)} to {num(N, "retest.pred_high", False)}, '
+           f"{'sealed in that report' if r.get('sealed') else 'as written in that report'})</span></li>"]
+    gain = N.get("retest.gain")
+    if gain:
+        word = "closer to" if gain.get("direction") == "closer" else "further from"
+        out.append(f"<li>Measured this time: {num(N, 'retest.miss_usual')} from target as usual "
+                   f'<span class="soft">({num(N, "retest.usual_n", False)})</span>, '
+                   f"{num(N, 'retest.miss_cue', False)} with the cue "
+                   f'<span class="soft">({num(N, "retest.cue_n", False)})</span>: the ball landed '
+                   f"{num(N, 'retest.gain')} {word} your target with the cue.</li>")
+        yes = ("Not judged yet: too few drives" if r.get("why") == "too_few" else
+               "Yes" if r.get("beats_chance") else "No")
+        out.append(f"<li>Bigger than chance? <strong>{yes}</strong>. Drives vary by themselves; chance alone could "
+                   f"move it by {num(N, 'retest.band')} here <span class=\"soft\">(the coach&rsquo;s retest rule: "
+                   f"a change counts when it beats {num(N, 'retest.rule_se', False)}, standard errors of the change)"
+                   "</span>.</li>")
+    else:
+        out.append(f"<li>Measured this time: {num(N, 'retest.usual_n', False)} as usual and "
+                   f"{num(N, 'retest.cue_n', False)} with the cue had a measured front-wall point.</li>")
+    if v == "worked":
+        tail = {"below": " That is less than predicted: the fix helps, by less than Ghost said.",
+                "inside": " That is inside the predicted range.",
+                "above": " That is more than predicted."}.get(r.get("against_prediction") or "", "")
+        say = f"The fix worked: with the cue the ball landed closer to your target, by more than chance.{tail}"
+    elif v == "did_not_work":
+        say = (f"The fix did not work as predicted: the change falls short of the prediction's low end, "
+               f"{num(N, 'retest.pred_low', False)}, by more than chance would explain. The next fix below "
+               "starts again from this session.")
+    elif r.get("why") == "too_few":
+        more = _and([f"{num(N, 'retest.more_usual', False)} more as usual" if N["retest.more_usual"]["value"] else "",
+                     f"{num(N, 'retest.more_cue', False)} more with the cue" if N["retest.more_cue"]["value"] else ""])
+        say = (f"Can't tell yet: too few drives. A retest needs at least {num(N, 'retest.need_usual', False)} as "
+               f"usual and {num(N, 'retest.need_cue', False)} with the cue, each with a measured front-wall point. "
+               f"Play {more} next time.")
+    elif r.get("too_many"):
+        say = (f"Can't tell yet: the change is too close to chance. Even {num(N, 'retest.more_total', False)} more "
+               "would not settle it if they spread like these, so treat this fix as unproven.")
+    else:
+        say = (f"Can't tell yet: the change is within what chance could make. About "
+               f"{num(N, 'retest.more_total', False)} more ({num(N, 'retest.more_usual', False)} as usual, "
+               f"{num(N, 'retest.more_cue', False)} with the cue) would settle it, if they spread like these.")
+    out.append(f"<li>{say}</li>")
+    if N.get("retest.skipped_n"):
+        out.append(f'<li class="soft">Left out: {num(N, "retest.skipped_n", False)} with no measured front-wall '
+                   "point.</li>")
+    out.append("</ul></section>")
+    return "\n".join(out)
+
+
 # ---- the page -------------------------------------------------------------------------------------------------
 
 def render(rep: dict[str, Any]) -> str:
@@ -210,6 +279,9 @@ def render(rep: dict[str, Any]) -> str:
     if rep["mock"]:
         w('<div class="mock" role="note"><strong>[ MOCK ]</strong> Made-up demo data: none of these numbers are '
           "measurements of a real player, and the skeletons are made-up test swings.</div>")
+
+    if rep.get("retest"):
+        w(retest_section(rep["retest"], N))
 
     # the fix, beside the figure
     w('<section class="grid2"><div class="fix">')

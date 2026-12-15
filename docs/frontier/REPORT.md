@@ -191,6 +191,59 @@ date. The record, without anything else, is copied into `report.json` under `con
    step 5) and send the PDF. Keep `report.json` and the consent record together.
 6. If they did not tick `keep_data`, delete their session's raw and processed folders once the report is sent.
 
+## 3d. The follow-up report: was last time's fix right?
+
+Every report predicts one fix and plans the next session: drives as usual first, then drives with the cue. The
+follow-up report says whether that prediction held. Run `report session` on the new session with last time's
+`report.json`:
+
+```
+python -m report session ../data/processed/sessions/<new session> --player P07 --consent <record.json> --previous ../data/processed/reports/<last session>-P07/report.json --cue-from <hit_id>
+```
+
+`--cue-from` is the hit_id of the first drive played with the cue (look it up in the new session's hit table,
+or count from the clip: drives are in hit order). The hit table contract names no "as usual" or "with the cue"
+block, so the code never guesses: every drive before that hit counts as played as usual, every drive from it on
+as played with the cue. `--usual-from <hit_id>` leaves out warm-up drives before the first drive as usual. Only
+drives with a measured front-wall point count; the rest are listed as left out.
+
+A section "Last time's fix, tested" then sits at the top of the page: last time's fix and cue, its PREDICTED gain
+and range as sealed in that report, the distance from target as usual and with the cue (MEASURED, or MOCK on MOCK
+data), the change, whether it is bigger than chance, and the verdict in plain words.
+
+The retest rule is the coach's own. The change is the mean distance from target as usual less the mean with the
+cue, and its standard error comes from the two groups' own spread, exactly as the coach's `compare_retest`
+measures a retest. The coach backs a fix only when its gain beats two standard errors (`coach.baseline`'s
+`DETECT_SE`, the "what a five-ball retest can tell from chance" line on every report), and the same bar decides:
+
+- **Worked**: the ball landed closer by more than two standard errors, so more than chance. The page also says
+  whether that is inside, below or above the predicted range.
+- **Didn't work**: the change falls short of the prediction's low end by more than two standard errors. No
+  change at all, and getting worse, both land here.
+- **Can't tell yet**: fewer than 5 drives as usual or 5 with the cue (the page says how many more of each), or a
+  change too close to chance either way. Then it says about how many more drives, a third as usual and the rest
+  with the cue, would settle it if they spread like these (the standard error shrinks with the square root of the
+  number of drives).
+
+It refuses, with one sentence saying why: a previous report for another player code; a MOCK previous report on a
+real session, or a real one on MOCK data; the same session, or a previous report from a later session; a
+previous report that backed no fix; and a report.json whose prediction was edited. Every report.json now carries
+`prediction_seal` (a SHA-256 of the player, session, MOCK flag, the fix and its `fix.*` numbers, and, from
+`report session`, `written_at`); an older report with no seal is taken as written and the checklist says so.
+Every number in the section is in report.json with its label and source (`retest.*`).
+
+**The research record.** When the change was measured, the command also writes `retest_episode.jsonl` into the
+report folder: one teach-episode-v1 record (TEACHLOOP.md section 3), two hash-chained lines. The seal line holds
+last report's forecast (the fix as the instruction, the predicted gain and range, sealed at the time that report
+was written, from its `written_at` or else its file time); the result line holds this session's measured gain,
+its chance band, the shot counts and the verdict. It is the same record the teachloop simulation writes, so real
+retests pile up as research data in one format. The code that writes it is copied from `teachloop/episode.py`,
+with credit, because nothing outside teachloop may import it; the file is kept only after teachloop's own
+checker passes it (`python -m teachloop check`, run in its own process). It is written only for an owner code or
+when the consent record has the `research` tier, and not when the previous report was written after the new
+session was played (its forecast would not have been sealed before the attempt). Like every report file it stays
+under `data/processed/`, never committed.
+
 ## 4. What is tested only on MOCK data
 
 Everything. No real session has been through the report yet. The tests and the demo use the coach's MOCK hit
@@ -200,7 +253,9 @@ table (`services/coach/tests/fixtures/mock_hits.json`), shotq labels made once f
 MOCK or PREDICTED (MOCK). `report session` is tested end to end on a synthetic session folder in measure.build's shape (the MOCK table
 as `hits.parquet` with `summary.json`, skeleton files written by `measure.hit_files`, a raw `session.yaml`), with
 shotq run for real on it, and on a half-empty one (no wall points, no skeletons) that must stop or say why
-(`report/tests/test_session.py`). Not yet tried: a real `hits.parquet` with its `swings/` folder, real shotq output,
+(`report/tests/test_session.py`). The follow-up report is tested on the MOCK demo report as the previous report
+and MOCK sessions where the fix clearly worked, clearly did not, and had too few drives, plus every refusal and
+teachloop's checker on the episode record (`report/tests/test_retest.py`). Not yet tried: a real `hits.parquet` with its `swings/` folder, real shotq output,
 `bounces.json` (only noted as present or absent; bounce numbers are not shown yet), and a real saved coach turn.
 The two-page limit is checked by a text budget in the tests and by printing the MOCK report from Chrome (two
 pages), not on every browser.

@@ -149,11 +149,18 @@ def test_nothing_is_written_into_the_session_or_raw_folder(full_run):
 
 def test_a_second_run_reuses_shotq_and_writes_the_same_report(full_run, capsys):
     out = full_run["out"]
-    first = (out / "report.json").read_text(encoding="utf-8")
+
+    def content() -> dict:
+        """report.json less when it was written (and the seal, which covers that time)."""
+        data = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        assert data.pop("written_at") and data.pop("prediction_seal")
+        return data
+
+    first = content()
     assert _run(full_run["proc"], full_run["raw"], out) == 0
     s = capsys.readouterr().out
     assert "from an earlier run, not run again" in s
-    assert (out / "report.json").read_text(encoding="utf-8") == first
+    assert content() == first
 
 
 def test_half_empty_session_stops_with_one_clear_sentence(tmp_path, capsys):
