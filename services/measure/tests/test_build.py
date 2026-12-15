@@ -199,6 +199,29 @@ def test_the_summary_names_what_stops_a_hit_being_clean_not_every_flag():
     assert "  hand_speed_mps empty: 2" in text
 
 
+def test_the_summary_shows_each_clips_sound_timing_for_its_wall_points():
+    # The 4K rehearsal (15 Dec, MOCK): at 60 fps summary.json said whether weak wall turns were timed by sound,
+    # clip by clip, but the build's screen never did, so the runbook's check after the build had nothing to read.
+    from measure.build import format_summary
+
+    def rec(clip: str, wall: dict | None) -> dict:
+        return {"clip": clip, "block": "B1", "hits": 13, "fps_real": 60.0, "feed": "none", "watch": None,
+                "wall_points": wall}
+
+    wall = {"found": 5, "hits": 13, "failed": 8, "hand": 0}
+    summary = {"session": "2026-12-20-mock", "hits": 39, "clips": 3, "clean": 0, "top_reasons": [],
+               "warmup_end": "not known",
+               "recordings": [rec("IMG_0001.MOV", {**wall, "sound_timing": "on: 5 reference turns, leave-one-out "
+                                                   "5/5 inside 12.2 ms"}),
+                              rec("IMG_0002.MOV", {**wall, "sound_timing": "off: 3 reference turns, 5 needed"}),
+                              rec("IMG_0003.MOV", wall)]}  # 240 fps clips have no sound_timing
+    lines = format_summary(summary, []).splitlines()
+    at = [i for i, line in enumerate(lines) if line.startswith("  IMG_")]
+    assert lines[at[0] + 1] == "    weak turns timed by sound: on: 5 reference turns, leave-one-out 5/5 inside 12.2 ms"
+    assert lines[at[1] + 1] == "    weak turns timed by sound: off: 3 reference turns, 5 needed"
+    assert sum("weak turns timed by sound" in line for line in lines) == 2
+
+
 # ---- the session folder -------------------------------------------------------------------------------
 
 def test_the_session_reader_finds_blocks_feeds_players_hands_and_watch_files(tmp_path):

@@ -647,6 +647,8 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
         if rep.get("watch") or rep.get("watch_problem"):
             lines.append(f"    {watch_line(rep)}")
+        if (rep.get("wall_points") or {}).get("sound_timing"):  # below 240 fps: summary.json had it, the screen didn't
+            lines.append(f"    weak turns timed by sound: {rep['wall_points']['sound_timing']}")
     if summary.get("not_clean_because"):
         lines.append("What stops a hit being clean (the clean rule):")
         lines += [f"  {k}: {n}" for k, n in summary["not_clean_because"]]
