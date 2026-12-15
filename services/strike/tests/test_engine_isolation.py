@@ -22,7 +22,7 @@ NAMES = [f"strike.kernel.{m}" for m in CORE] + ["strike.packs_v2"]
 ALLOWED_STRIKE = set(NAMES) | {"strike.kernel.pack", "strike.kernel.lint"}
 # report-only packages allowed to read the core and the v2 packs; their own isolation tests keep measure, the
 # coach, the pipeline and the trial code away from them
-READERS = (SERVICES / "cricketpack",)
+READERS = (SERVICES / "cricketpack", SERVICES / "packdemo")
 FORBIDDEN = {"coach", "model", "measure", "pipeline", "trial", "fixpolicy", "shotq", "serve", "fusion", "sync",
              "acoustic", "wrist", "anthropic", "requests", "socket", "subprocess", "strike.packs", "strike.checks",
              "strike.demo", "strike.io", "strike.validate", "strike.sports"}
