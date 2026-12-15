@@ -1,8 +1,10 @@
 """Command line: python -m report session | build | coach. Owner: aryan.
 
     python -m report session <processed session folder> --player P07 [--consent <record.json>] [--out <dir>]
+        [--previous <last report.json> --cue-from <hit_id>]
         (the one command for the night: checks the folder, runs shotq if needed, builds, prints a checklist;
-        see report/session.py and docs/frontier/REPORT.md)
+        with --previous it also tests last time's fix, report/retest.py; see report/session.py and
+        docs/frontier/REPORT.md)
 
     python -m report build <session folder | hits.parquet | hits JSON | mock> --player P01 --out <dir>
         [--player-id player1] [--fix-on worst|all|block:<name>] [--coach-run public/agent-runs/<run>.json]
@@ -20,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from report import check, coach_page, consent, inputs, page
+from report import check, coach_page, consent, inputs, page, retest
 from report import session as session_cmd
 from report.build import BuildError, build
 
@@ -45,6 +47,8 @@ def write(out: Path, html_text: str, data: dict[str, Any], stem: str) -> None:
     urls = check.external_urls(html_text, [u for u in (page.LINK_BACK,) if u])
     if urls:
         raise BuildError(f"the page would make external requests: {urls[:3]}")
+    if stem == "report":
+        data["prediction_seal"] = retest.seal_record(data)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{stem}.html").write_text(html_text, encoding="utf-8")
     (out / f"{stem}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -87,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             summ = coach_page.summarise(a.sources, a.players.split(",") if a.players else None)
             write(Path(a.out), coach_page.render(summ), summ, "coach")
             print(f"report coach: {len(summ['pupils'])} pupils -> {a.out}")
-    except (session_cmd.Stop, consent.ConsentError) as exc:
+    except (session_cmd.Stop, consent.ConsentError, retest.RetestError) as exc:
         print(f"report: stopped. {exc}", file=sys.stderr)
         return EXIT_INPUT
     except inputs.InputError as exc:

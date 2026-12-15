@@ -3,6 +3,7 @@
     python -m report session <processed session folder> --player P07 [--consent <record.json>] [--out <dir>]
         [--raw <raw session folder>] [--bounces <bounces.json>] [--wall-hand-clicked] [--owner P00,...]
         [--player-id player1] [--fix-on worst|all|block:<name>] [--coach-run <run.json>] [--no-skeleton] [--no-shotq]
+        [--previous <last report's report.json> --cue-from <hit_id> [--usual-from <hit_id>]]
 
 What it does, in order, and nothing else:
 1. Consent: a report about anyone but the owner (P00, or the codes in --owner) needs --consent, a small JSON
@@ -13,6 +14,11 @@ What it does, in order, and nothing else:
    raw session folder with session.yaml is there. shotq writes into <out>/shotq/, never into the session folder.
 4. Builds the report as `python -m report build` does and prints a checklist: what ran, what was skipped and why,
    and where report.html is.
+5. With --previous: adds "Last time's fix, tested" (report/retest.py): last report's PREDICTED gain against the
+   change measured between the drives as usual and the drives from --cue-from on, judged by the coach's retest
+   rule. It refuses a previous report for another player code, or MOCK against real. When the gain was measured,
+   it writes one teach-episode-v1 record (retest_episode.jsonl) into --out, but only for an owner code or a
+   consent record with the research tier.
 
 It never runs measure.build, the pipeline, bounce or mapclick, and writes nothing into the session folder or the
 raw folder: everything goes under --out (default data/processed/reports/<session>-<player>).
@@ -27,8 +33,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from datetime import datetime, timezone
+
 from report import consent as cs
 from report import inputs, page
+from report import retest as rt
 from report.build import FIX_MIN_HITS, BuildError, build, drives
 
 SERVICES = Path(__file__).resolve().parents[1]
@@ -164,7 +173,20 @@ def run(a: Any) -> tuple[int, str]:
         if f.is_dir() and _inside(out, f):
             raise Stop(f"--out {out} is inside {what}: the report never writes there, give another --out.")
 
+    if a.cue_from and not a.previous:
+        raise Stop("--cue-from goes with --previous: give last time's report.json to test its fix.")
+    if a.usual_from and not a.cue_from:
+        raise Stop("--usual-from goes with --cue-from: say which drive was the first with the cue.")
+    if a.previous and not a.cue_from:
+        raise Stop("With --previous, say which drive was the first played with the cue: --cue-from <hit_id> (the "
+                   "hit table names no cue block, so the code does not guess). Every drive before it counts as "
+                   "played as usual.")
     sess = inputs.load(str(folder), a.player_id, raw if a.raw else None)
+    prev = rt.load_previous(a.previous, a.player, sess.table) if a.previous else None
+    if prev is not None:
+        ck.add("ok", "previous report", f"{prev['path']}: {a.player}, session {prev['data'].get('session')}, fix "
+               f"{prev['fix'].get('fix')}, " + ("seal intact" if prev["sealed"] else "written before reports "
+                                                 "were sealed, taken as written"))
     n_all, n_clean, n_sk = check_folder(folder, sess, a.no_skeleton)
     ck.add("found", "hit table", f"{folder / 'hits.parquet'}: {n_all} drives, {n_clean} clean "
            f"({sess.table.data_label}; court facts {sess.table.geometry_label})")
@@ -193,10 +215,17 @@ def run(a: Any) -> tuple[int, str]:
         ck.add("note", "inputs", note)
 
     rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run)
+    now = datetime.now(timezone.utc)
+    if prev is not None:
+        rep["retest"], rep["numbers"] = rt.retest(prev, sess.table, a.cue_from, a.usual_from, rep["numbers"])
     data = _json_ready(rep)
+    data["written_at"] = now.isoformat()
     if rec is not None:
         data["consent"] = cs.summary(rec, a.consent)
     write(out, page.render(rep), data, "report")
+    if prev is not None:
+        ck.add("ran", "last time's fix, tested", _verdict_line(rep["retest"]))
+        _episode(rep, prev, rec, a.player, sess.table, out, now, ck)
     fx = rep["fix"].get("title") or "no fix backed"
     ck.add("ran", "report", f"{rep['data_label']}, fix: {fx}; {len(rep['not_measured'])} items under "
            "\"could not measure\"")
@@ -204,6 +233,39 @@ def run(a: Any) -> tuple[int, str]:
     head = f"Ghost session report: {session} for {a.player}"
     tail = "Open report.html, read it through, and check the \"could not measure\" list against the session."
     return 0, f"{head}\n{ck.text()}\n{tail}"
+
+
+def _verdict_line(sec: dict[str, Any]) -> str:
+    words = {"worked": "worked", "did_not_work": "did not work", "cant_tell": "can't tell yet"}[sec["verdict"]]
+    return (f"{words} ({len(sec['usual_ids'])} drives as usual, {len(sec['cue_ids'])} with the cue"
+            + (f", {len(sec['skipped_no_wall_point'])} skipped with no wall point" if sec["skipped_no_wall_point"]
+               else "") + ")")
+
+
+def _episode(rep: dict[str, Any], prev: dict[str, Any], rec: dict[str, Any] | None, player: str, table: Any,
+             out: Path, now: datetime, ck: Checklist) -> None:
+    """The retest's teach-episode-v1 record into out, when the gain was measured, the forecast was sealed before
+    this session, and the player is an owner code or ticked the research tier."""
+    step = "episode record"
+    if rec is not None and "research" not in rec["tiers"]:
+        ck.add("skipped", step, "the consent record has no research tier, so this retest is not kept as research "
+                                "data")
+        return
+    if "retest.gain" not in rep["numbers"]:
+        ck.add("skipped", step, "no gain was measured (no drives with a wall point on one side)")
+        return
+    day = rt._day(table.session)
+    if prev["sealed_at"] >= now or (day is not None and prev["sealed_at"].date() > day):
+        ck.add("skipped", step, f"last time's report was written ({prev['sealed_at'].isoformat()}) after this "
+                                "session was played, so its forecast was not sealed before the attempt")
+        return
+    lines = rt.episode_lines(rep["retest"], rep["numbers"], player, table.session, table.mock,
+                             str(out / "report.json"), now)
+    path, last = rt.write_episode(out, lines)
+    if path is None:
+        ck.add("skipped", step, f"teachloop's checker refused it, nothing kept: {last}")
+    else:
+        ck.add("ran", step, f"{path} ({last})")
 
 
 def add_parser(sub: Any) -> None:
@@ -226,6 +288,11 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--coach-run", default=None, help="a saved coach turn, public/agent-runs/<run>.json")
     s.add_argument("--no-skeleton", action="store_true", help="make the report even with no skeleton files")
     s.add_argument("--no-shotq", action="store_true", help="do not run shotq")
+    s.add_argument("--previous", default=None, help="last time's report.json: adds \"Last time's fix, tested\"")
+    s.add_argument("--cue-from", default=None, help="with --previous: hit_id of the first drive played with the cue "
+                                                    "(drives before it count as played as usual)")
+    s.add_argument("--usual-from", default=None, help="with --cue-from: hit_id of the first drive played as usual "
+                                                      "(default: the session's first drive)")
 
 
 __all__ = ["BuildError", "Checklist", "Stop", "add_parser", "run"]
