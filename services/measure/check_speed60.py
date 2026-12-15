@@ -10,7 +10,10 @@ the two-camera pipeline's cache, with no hit and no contact time on the audio cl
 
 For each hit it fits the hand speed (measure/body.py _fit_speed, the hit table's window for that rate) on the full-
 rate frames, v_full, then keeps every 4th frame (every 2nd at 120 fps) at each of the 4 (2) phases and fits it
-again with the 60 fps window (hand_speed_half_s), v60, at the same moment of contact. It prints
+again with the window a 60 fps fit would use (hand_speed_half_s, +-1.75 frames), v60, at the same moment of
+contact. The hit table never holds such a number: measure.build leaves hand speed out below about 81 fps, because
+on aryan's own swings this check MEASURED a median |rel| of 23.3% (2026-12-03-pilot-test, 128 pairs, 90th
+percentile 85.2%, mean +12.9%) and 21.7% (2026-12-04-pilot, 70 pairs, 68.2%, -2.5%). It prints
 rel = (v60 - v_full) / v_full against the 60 fps bars (median |rel| <= 5%, 90th percentile <= 10%, mean within
 +-3%), by phase, and v_full against the hit table's hand_speed_mps as a check that the files were read right.
 Both fits use the same scale (the full-rate one), so this is the window's effect alone; a 60 fps build would
@@ -35,6 +38,9 @@ from measure.body import VIS_MIN, _fit_speed, contact_period_s, hand_speed_half_
 from physics.skeleton import ARM
 
 TARGET_FPS = 60.0
+# Skeleton files whose frame rates differ by less than this are one rate. A clip's rate comes from its frame times,
+# so two clips of one session can differ in the 4th decimal (239.4843 and 239.4844 fps on aryan's Mac).
+RATE_TOL_FPS = 0.01
 BARS = {"median_abs": 0.05, "p90_abs": 0.10, "mean": 0.03}
 HELD_OUT = "trials"
 
@@ -149,9 +155,12 @@ def check_session(folder: str | Path) -> str:
         step = int(round(fps / TARGET_FPS))
         if step < 2 or abs(fps / step - TARGET_FPS) > 2.0:
             raise CheckError(f"the skeleton files are at {fps:g} fps: 60 fps is every n-th frame only of 120 or 240 fps")
-    if len(rates) != 1:
-        raise CheckError(f"the skeleton files are at more than one frame rate: {rates}")
-    fps = rates[0]
+    if not rates:
+        raise CheckError(f"no skeleton file in {swings_dir} could be read: " + "; ".join(problems[:3]))
+    if round(rates[-1] - rates[0], 6) >= RATE_TOL_FPS:  # closer than this: one rate read twice, not two rates
+        raise CheckError(f"the skeleton files are at more than one frame rate: {', '.join(f'{r:g}' for r in rates)} "
+                         f"fps (rates within {RATE_TOL_FPS:g} fps count as one)")
+    fps = float(np.median([h["fps"] for h in hits]))
     step = int(round(fps / TARGET_FPS))
     rel, by_phase, none_full, none_60, table_diff = [], {p: [] for p in range(step)}, 0, 0, []
     for h in hits:

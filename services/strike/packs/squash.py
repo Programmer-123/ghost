@@ -9,6 +9,9 @@ Nothing here restates today's squash code; it points at it:
     outcomes   coach/hit_table.py's OUTCOME_COLUMNS: ball speed, wall height, wall sideways
     target     the miss distance on the front wall in cm, from the session's target (model/fix.py's gain)
     gates      a drive, and clean (model/data.py's select_rows)
+    left out   a feature a session left out on purpose (coach/hit_table.py LEFT_OUT: hand speed in a 4K60 session) is
+               left out for every strike given with it (features_for), as model/data.py's dataset does: the features
+               every strike has, never filled in
     blocks     the data day's ten blocks (model/synthetic.py's BLOCKS)
     world      model/synthetic.py's made-up session and the blind trial's four faults (squash_world.py, MOCK)
 
@@ -26,7 +29,7 @@ import numpy as np
 
 from acoustic.geometry import Geometry, geometry_from_dict
 from coach.hit_table import FEATURE_COLUMNS, OUTCOME_COLUMNS, QUALITY, WATCH, unit_of
-from coach.hits import HitTable
+from coach.hits import HitTable, features_left_out
 from coach.rules_fix import FIX_COLUMNS
 from coach.trial_run import CODE_CUES, CONDITION_SCREEN
 from model import synthetic
@@ -120,6 +123,15 @@ def to_row(event: StrikeEvent) -> dict[str, Any]:
     return out
 
 
+def features_for(events: list[StrikeEvent], features: tuple[str, ...] = FEATURE_COLUMNS) -> tuple[str, ...]:
+    """The features to build these strikes on: model/data.py's usable_features, on the strikes that pass the pack's
+    gates. FEATURE_COLUMNS for every 120 and 240 fps session; without hand_speed_mps when a strike's session left it
+    out (its flags, kept in extras, say so)."""
+    gated = [to_row(e) for e in events if all(g.passes(e.quality.get(g.flag, g.default)) for g in GATES)]
+    left = features_left_out(gated, features)
+    return tuple(c for c in features if c not in left)
+
+
 def events_from_table(table: HitTable) -> list[StrikeEvent]:
     """Every row of a hit table as a strike, labelled MOCK for the fixture or made-up data, else MEASURED."""
     return [to_event(r, table.data_label) for r in table.rows]
@@ -164,5 +176,5 @@ def pack_keeping_sessions() -> SportPack:
     return replace(PACK, world=SquashWorld(to_event=to_event, target=miss_target, features=FEATURE_COLUMNS, kept={}))
 
 
-__all__ = ["DEFAULT_TARGET", "FEATURES", "GATES", "OUTCOMES", "PACK", "events_from_table", "miss_target",
-           "pack_keeping_sessions", "target_for", "to_event", "to_row"]
+__all__ = ["DEFAULT_TARGET", "FEATURES", "GATES", "OUTCOMES", "PACK", "events_from_table", "features_for",
+           "miss_target", "pack_keeping_sessions", "target_for", "to_event", "to_row"]

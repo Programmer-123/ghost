@@ -285,7 +285,7 @@ def day_from_table(table: Any, sessions_dir: Path | None = None, raw_dir: Path |
 
     base = sessions_dir_default() if sessions_dir is None else Path(sessions_dir)
     raw = RAW_SESSIONS if raw_dir is None else Path(raw_dir)
-    usable, counts = select_rows(table.rows, FEATURES, outcomes=(), require_clean=True)
+    usable, counts = select_rows(table.rows, FEATURES, outcomes=(), require_clean=True, leave_out=False)  # all nine
     hand = str(getattr(getattr(table, "geometry", None), "hand", "right") or "right")
     rows, swings = [], []
     for row in usable:

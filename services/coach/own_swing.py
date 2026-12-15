@@ -9,7 +9,9 @@ nothing is invented.
    range), the k clean training-day drives whose feature vector (FEATURE_COLUMNS, each scaled by its
    own spread over the training drives) is closest to "the current hits' mean with that one feature
    moved". Distance is the root mean square of the scaled differences over the columns both have
-   (at least MIN_COLUMNS). Default k = 8; the ghost needs at least MIN_NEIGHBOURS within RADIUS.
+   (at least MIN_COLUMNS). Default k = 8; the ghost needs at least MIN_NEIGHBOURS within RADIUS. A feature
+   any of the current hits' sessions left out on purpose (coach/hit_table.py LEFT_OUT: hand speed at 4K60) is
+   left out of the target, so a 60 fps swing is matched on the features it has and never on hand speed.
 2. The ghost (average_swing): each neighbour's skeleton aligned at its moment of contact from sound
    (t_contact_s less the racket sound's travel the file records, measure.timing.moment_of_contact),
    resampled to a common time base from 400 ms before contact to 250 ms after,
@@ -56,7 +58,7 @@ import numpy as np
 
 from coach.baseline import Baseline, is_training_drive
 from coach.hit_table import FEATURE_COLUMNS
-from coach.hits import PROCESSED_SESSIONS, HitTable, HitTableError, finite, load_table, percentile
+from coach.hits import PROCESSED_SESSIONS, HitTable, HitTableError, features_left_out, finite, load_table, percentile
 from measure.timing import moment_of_contact
 from physics.skeleton import ARM, BONES, L_HIP, N_POINTS, R_HIP, racket_bones, to_array, up_vector
 
@@ -122,7 +124,8 @@ def neighbours(column: str, delta: float, current: list[dict[str, Any]], pool: l
         raise ValueError(f"k must be at least {MIN_NEIGHBOURS}")
     drives = [r for r in pool if is_training_drive(r)]
     scale = scales(drives)
-    target: dict[str, float | None] = {c: (statistics.fmean(v) if (v := _vals(current, c)) else None)
+    gone = features_left_out(current, FEATURE_COLUMNS)  # hand speed at 4K60: left out, never filled in
+    target: dict[str, float | None] = {c: (statistics.fmean(v) if c not in gone and (v := _vals(current, c)) else None)
                                        for c in FEATURE_COLUMNS}
     if target.get(column) is None:
         raise OwnSwingError(f"the current hits have no {column}")

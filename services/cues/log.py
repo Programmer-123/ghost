@@ -121,7 +121,7 @@ def delivery_from_dict(d: Mapping[str, Any], where: str = "the log") -> Delivery
 def usable_hits(rows: Sequence[Mapping[str, Any]], column: str) -> list[dict[str, Any]]:
     """The hits a cue row may use: clean drives with the metric as a finite number (model/data.py select_rows,
     the repo's own gate for the model's rows), in table order."""
-    kept, _ = select_rows([dict(r) for r in rows], features=(column,), outcomes=())
+    kept, _ = select_rows([dict(r) for r in rows], features=(column,), outcomes=(), leave_out=False)  # the metric
     return kept
 
 

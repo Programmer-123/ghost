@@ -192,7 +192,8 @@ class Ghost:
     base: dict[str, float]  # the changed features on the base swing, once it is on the player's own bone lengths
     reached: dict[str, float]  # and on the ghost, by the solver's own ruler
     repo: dict[str, Any]  # measure.body.body_numbers on the ghost that was written
-    base_all: dict[str, float]  # every body feature of the base swing on the player's bones, by the solver's ruler
+    base_all: dict[str, float]  # every body feature of the base swing on the player's bones, by the solver's ruler (NaN
+    # for hand_speed_mps on a base swing filmed below about 81 fps, which has none: features.py)
     converged: bool
     gate: dict[str, Any] = field(default_factory=dict)
     bone_error_m: float = 0.0
@@ -206,9 +207,12 @@ def make_ghost(gm: Any, base: body.Prepared, swing: dict[str, Any], changes: dic
     model: Factor = gm.factor
     rig = ft.Rig(gm.basis, base.tau, gm.torso_m, gm.hand, gm.height_m, base.P, base.w, gm.bones)
     try:  # the base the ghost is compared with is the base swing on the player's own bone lengths
-        P0, f0, _ = _look(rig, base.w, names)
+        P0, f0, ctx0 = _look(rig, base.w, names)
     except ft.FeatureError as exc:
         raise EditError(f"the base swing {base.id} can't be measured at contact: {exc}") from exc
+    if ctx0.speed_why and "hand_speed_mps" in names:  # a 4K60 swing: no hand speed to change (features.py)
+        raise EditError(f"the base swing {base.id} has no hand speed to change ({ctx0.speed_why}); ask for "
+                        "another change")
     asked = np.array([float(changes[n]) for n in names])
     allowed, notes = asked.copy(), []
     for i, n in enumerate(names):  # the own range is on this same ruler (model.own_features)
