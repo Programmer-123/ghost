@@ -185,7 +185,10 @@ def find_fix(table: HitTable, rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any = None,
-          video: Any = None) -> dict[str, Any]:
+          video: Any = None, practice_runs: list[Any] | None = None, hand: str | None = None) -> dict[str, Any]:
+    """The report's content. practice_runs (report/practice.py run_blocks, only when session.yaml has targets:)
+    adds Target practice, and then the session-wide zone count and best/worst drives judge each drive against
+    its own block's target."""
     t = sess.table
     L = Ledger(t.mock)
     dl, pl = L.data_label(), L.pred_label()
@@ -197,6 +200,14 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     L.count("shots_total", len(all_drives), "drives in the hit table for this player", unit="drives")
     L.count("shots_clean", len(clean), "drives with everything the fix finder needs (clean)")
     not_measured: list[dict[str, str]] = []
+    tp = None
+    if practice_runs is not None:
+        from report import practice
+
+        tp = practice.add(L, practice_runs, all_drives, t.mock)
+        sess.shotq_labels = tp.pop("labels")
+        sess.shotq_contrast = None
+        tp.pop("judged")
 
     # ---- what we measured: this session vs the best shots --------------------------------------------------
     bw = pick_best_worst(sess, clean)
@@ -236,6 +247,10 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
             L.count(f"{col}.missing_n", len(missing), f"drives without {col}")
         measured.append(row)
 
+    if tp is not None:
+        for row in measured:
+            if row["column"] == "miss_m":
+                row["what"] = "Distance from session.yaml's one target: (not each block's)"
     # ---- the outcome: how many drives hit the target zone, and where the misses went -----------------------------
     result = outcome.add_session(L, sess.shotq_labels, sess.bounces, t.mock)
 
@@ -282,7 +297,8 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     contrast = None
     if bw["basis"] == "shotq":
         con = sess.shotq_contrast or {}
-        contrast = {"rule": bw.get("rule"), "label": bw.get("label"), "status": con.get("status"),
+        status = con.get("status") if tp is None else "run block by block, in Target practice"
+        contrast = {"rule": bw.get("rule"), "label": bw.get("label"), "status": status,
                     "multiple": con.get("multiple_comparisons")}
         for k in ("good", "bad", "uncertain", "unlabelled"):
             if k in bw["counts"]:
@@ -368,7 +384,7 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
                               SHORT.get(n["what"], n["what"][:1].lower() + n["what"][1:]))
                          for n in not_measured[:9]],
         "advice": advice[:3], "coach": coach, "notes": sess.notes, "outcome": result, "stills": stills,
-        "numbers": L.as_json(),
+        "numbers": L.as_json(), **({"practice": tp, "hand": hand or "right"} if tp is not None else {}),
     }
 
 
