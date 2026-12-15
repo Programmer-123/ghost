@@ -272,6 +272,10 @@ def _find(rows: list, **kw) -> dict | None:
     return None
 
 
+def _ratio(a: float, b: float) -> float:
+    return float(a / b) if b != 0 else float("nan")
+
+
 def _ps(ok: bool) -> str:
     return "PASS" if ok else "FAIL"
 
@@ -693,9 +697,10 @@ class Zoo:
             judged = n in sel["validated"] or n == sel["combo"]
             bars.append(_bar("ZB2", f"{n} confirmed{'' if judged else ' (not validated: REPORT)'}",
                              "wall_drive test, specialist, seed means",
-                             f"CRPS k0 {v0['crps']:.4f} against NET {n0['crps']:.4f} ({v0['crps'] / n0['crps']:.3f}); "
-                             f"k3 {v3['crps']:.4f} against {n3['crps']:.4f} ({v3['crps'] / n3['crps']:.3f}); coverage "
-                             f"{ov:.3f}; " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()),
+                             f"CRPS k0 {v0['crps']:.4f} against NET {n0['crps']:.4f} "
+                             f"({_ratio(v0['crps'], n0['crps']):.3f}); k3 {v3['crps']:.4f} against {n3['crps']:.4f} "
+                             f"({_ratio(v3['crps'], n3['crps']):.3f}); coverage {ov:.3f}; "
+                             + ", ".join(f"{k} {v:.3f}" for k, v in per.items()),
                              "<= 0.98 x NET at k0 and k3, coverage in P2's bands",
                              _ps(ok) if judged else "REPORT"))
         for tag, sc, world in (("validation", self.val_sc, None), ("test", self.test_sc, wd)):
@@ -707,7 +712,7 @@ class Zoo:
             b = self._zb3(sc, "kal_net", "conj_net", P.BAR_ZB3B_RATIO, world)
             bars.append(_bar("ZB3b", f"joint structure adds ({tag})",
                              "wall_drive_val" if world is None else "wall_drive test",
-                             "; ".join(f"{c}: kal_net {x:.4f}, conj_net {y:.4f} ({x / y:.3f})"
+                             "; ".join(f"{c}: kal_net {x:.4f}, conj_net {y:.4f} ({_ratio(x, y):.3f})"
                                        for c, (x, y) in b["values"].items()),
                              "kal_net <= 0.98 x conj_net at k1 and k3", _ps(b["pass"])))
         br = sel["best_rung"]["net"]
@@ -746,7 +751,7 @@ class Zoo:
             good = h["skill"] >= P.BAR_ZB5_SKILL_RATIO * sp["skill"] and h["skill"] >= sc["skill"] + P.BAR_ZB5_MARGIN
             ok5 &= good
             parts.append(f"{sport}: head n=300 {h['skill']:.3f}, specialist {sp['skill']:.3f} (ratio "
-                         f"{h['skill'] / sp['skill']:.3f}), scratch n=300 {sc['skill']:.3f}")
+                         f"{_ratio(h['skill'], sp['skill']):.3f}), scratch n=300 {sc['skill']:.3f}")
         bars.append(_bar("ZB5", "expert head", "net_serve and target_pitch tests, k0", "; ".join(parts),
                          ">= 0.95 x specialist skill and >= scratch + 0.05 on both", _ps(ok5)))
         # -- REPORT rows added after phase 1 --
@@ -772,9 +777,9 @@ class Zoo:
             tl, nlr = lp(wd, tr_r), lp(wd, net_m)
             fired = (t0r["crps"] <= P.KILL_ZK2_CRPS * n0r["crps"] and t3r["crps"] <= P.KILL_ZK2_CRPS * n3r["crps"]
                      and tl["mean_G"] >= P.KILL_ZK2_GAIN * nlr["mean_G"])
-            val = (f"best trees rung {tr_r} against {net_m}: CRPS ratio k0 {t0r['crps'] / n0r['crps']:.3f}, k3 "
-                   f"{t3r['crps'] / n3r['crps']:.3f} (fires at <= 1.05); loop mean G {tl['mean_G']:.4f} against "
-                   f"{nlr['mean_G']:.4f} (ratio {tl['mean_G'] / nlr['mean_G']:.3f}, fires at >= 0.95)")
+            val = (f"best trees rung {tr_r} against {net_m}: CRPS ratio k0 {_ratio(t0r['crps'], n0r['crps']):.3f}, k3 "
+                   f"{_ratio(t3r['crps'], n3r['crps']):.3f} (fires at <= 1.05); loop mean G {tl['mean_G']:.4f} against "
+                   f"{nlr['mean_G']:.4f} (ratio {_ratio(tl['mean_G'], nlr['mean_G']):.3f}, fires at >= 0.95)")
             return fired, val
 
         f2, v2 = zk2(sel["best_network_method"])

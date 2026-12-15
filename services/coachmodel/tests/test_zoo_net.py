@@ -57,7 +57,7 @@ def test_variants_fit_predict_and_reload(spec_world, test_world):
         mu, sd = p.predict(x)
         q = Z.ZooPredictor.from_bytes(p.to_bytes())
         assert mu.shape == (len(x), P.N_CAND) and np.all(np.isfinite(mu)) and np.all(sd > 0)
-        assert np.allclose(q.predict(x)[0], mu)
+        assert np.allclose(q.predict(x)[0], mu, rtol=1e-5, atol=1e-6)  # float32 weights; the norm reloads as float64
 
 
 def test_raw_inputs_are_own_z_scores(test_world):
