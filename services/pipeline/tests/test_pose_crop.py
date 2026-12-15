@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -242,6 +243,28 @@ def _extract_raw_before(video_path, start_s=0.0, end_s=None, model_path=pose_mod
     }
 
 
+class _StubImage:
+    """mediapipe.Image as these fakes use it: it holds the pixels and hands them back. The real one loads
+    MediaPipe's native library (on Linux it needs libEGL), which a fake landmarker never needs."""
+
+    def __init__(self, image_format=None, data=None):
+        self.image_format, self._data = image_format, data
+
+    def numpy_view(self) -> np.ndarray:
+        return self._data
+
+
+@pytest.fixture
+def stub_mediapipe(monkeypatch):
+    """extract_raw (and the frozen copy below) do `import mediapipe as mp` and build mp.Image: hand them a stub
+    module, so these tests run where MediaPipe or its native libraries are missing. _landmarker is faked too."""
+    mp = ModuleType("mediapipe")
+    mp.Image = _StubImage
+    mp.ImageFormat = SimpleNamespace(SRGB="SRGB")
+    monkeypatch.setitem(sys.modules, "mediapipe", mp)
+    return mp
+
+
 def _digest(a: np.ndarray) -> str:
     return hashlib.sha1(np.ascontiguousarray(a).tobytes()).hexdigest()
 
@@ -299,8 +322,7 @@ def _patterned_clip(path, w: int, h: int, n: int = 12, fps: float = 30.0) -> Non
 
 
 @pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (1080, 1920)])
-def test_b1_extract_raw_is_unchanged_up_to_1920_px(tmp_path, monkeypatch, size):
-    pytest.importorskip("mediapipe")
+def test_b1_extract_raw_is_unchanged_up_to_1920_px(tmp_path, monkeypatch, stub_mediapipe, size):
     clip = tmp_path / "pattern.avi"
     _patterned_clip(clip, *size)
     branches = set()
@@ -368,8 +390,7 @@ def _box_clip(path, boxes, w=3840, h=2160, fps=30.0) -> None:
     out.release()
 
 
-def test_extract_raw_poses_a_large_frame_on_a_crop(tmp_path, monkeypatch):
-    pytest.importorskip("mediapipe")
+def test_extract_raw_poses_a_large_frame_on_a_crop(tmp_path, monkeypatch, stub_mediapipe):
     boxes = [(2000 + 16 * k, 1200, 2160 + 16 * k, 1648) for k in range(6)]  # 448 px tall: missed when shrunk
     clip = tmp_path / "big.avi"
     _box_clip(clip, boxes)

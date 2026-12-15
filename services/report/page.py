@@ -378,10 +378,33 @@ def verdict_say(r: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
             f"{num(N, 'retest.more_cue', False)} with the cue) would settle it, if they spread like these.")
 
 
+def _rate(N: dict[str, dict[str, Any]], n: str, of: str) -> float | None:
+    a, b = (N.get(n) or {}).get("value"), (N.get(of) or {}).get("value")
+    return a / b if isinstance(a, (int, float)) and isinstance(b, (int, float)) and b else None
+
+
+def zone_disagrees(fo: dict[str, Any], N: dict[str, dict[str, Any]]) -> str | None:
+    """When the zone rate with the cue is no higher than without it, the baseline it was compared with, else None.
+
+    The retest rule judges distance from target; the zone count is what the player sees. A "Worked" headline beside a
+    zone count that did not rise reads as false, so the page says plainly that the two disagree."""
+    if not fo.get("cue"):
+        return None
+    cue = _rate(N, "retest.zone_cue_n", "retest.zone_cue_of")
+    for key, base in (("usual", "as usual today"), ("prev", "last time")):
+        if fo.get(key):
+            ref = _rate(N, f"retest.zone_{key}_n", f"retest.zone_{key}_of")
+            if cue is not None and ref is not None:
+                return base if cue <= ref else None
+    return None
+
+
 def followup_block(r: dict[str, Any], fo: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     """Page 1's opening on a follow-up: the zone count last time and today, then the verdict in plain words."""
     v = r["verdict"]
-    out = [f'<section class="retest"><h2>Last time&rsquo;s fix, tested: <span class="v-{e(v)}">{e(VERDICT[v])}'
+    split = zone_disagrees(fo, N) if v == "worked" else None
+    head = "Closer, but not more in the zone yet" if split else VERDICT[v]
+    out = [f'<section class="retest"><h2>Last time&rsquo;s fix, tested: <span class="v-{e(v)}">{e(head)}'
            "</span></h2>"]
     today = ""
     if fo.get("cue"):
@@ -403,7 +426,11 @@ def followup_block(r: dict[str, Any], fo: dict[str, Any], N: dict[str, dict[str,
                    "cue.</p>")
     out.append(f"<p>Last time&rsquo;s fix: <strong>{e(r.get('title') or str(r.get('fix')))}</strong>. "
                f'{verdict_say(r, N)} <span class="soft">(Judged on distance from target, by the coach&rsquo;s '
-               "retest rule; the numbers are overleaf.)</span></p></section>")
+               "retest rule; the numbers are overleaf.)</span></p>")
+    if split:
+        out.append(f"<p>But your share of drives in the zone with the cue was no higher than {e(split)}. Keep the cue "
+                   "for one more session: Ghost calls it a win when the zone count rises too.</p>")
+    out.append("</section>")
     return "\n".join(out)
 
 
