@@ -141,9 +141,9 @@ Labels afterwards (each reader's own rule, unchanged):
 
 ## 6. The checks (tests, synthetic court only, MOCK)
 
-`python -m pytest -q -p no:cacheprovider mapclick/tests` runs 39 tests, in about 20 s on one thread (31 for the
-map, 8 for the bounce marks of section 9). The court in the tests is drawn by a known camera (`mapclick/synth.py`),
-never a real clip.
+`python -m pytest -q -p no:cacheprovider mapclick/tests` runs 58 tests, in about 22 s on one thread (31 for the
+map, 8 for the bounce marks of section 9, 19 for the wall marks and the wall court test of section 10). The court
+in the tests is drawn by a known camera (`mapclick/synth.py`), never a real clip.
 
 | Check | Result |
 |---|---|
@@ -173,6 +173,16 @@ never a real clip.
 | Bounce marks: HTTP mark, status, held-out, undo, save; other origin, non-JSON | work; 403, 400 |
 | Bounce marks: `--marks bounce` with a real frame clock; `--by "Claude (agent)"` | work; a PREDICTED warning |
 | Bounce marks read by `python -m bounce.courttest` (a separate process) | MEASURED by its rule; A, B scored |
+| Wall marks: the page and its state | never hold wall_x_m, wall_y_m, wall_unc_m or miss_m; only found or not |
+| Wall marks: save; resume; another person's file; changed on disk; a bounce marks file | as bounce marks; refused |
+| Wall marks: HTTP mark, status, undo, save; held-out route; other origin, non-JSON | work; 404; 403, 400 |
+| Wall test: a known error added to each found point | given back to 0.02 cm on every scored hit |
+| Wall test: error 0.6 x the stated sd; 2.5 x the stated sd (MOCK) | PASS, scale 1.0; FAIL, scale 1.7 to 3.5 |
+| Wall test: labels | MEASURED (person, hand-clicked wall_px); PREDICTED (Claude, autocal, agent); MOCK |
+| Wall test: nothing visible | NOT RUN, no wall-calibration.json |
+| Wall test: outputs there; out in the session or raw; marks for another session, spot or clip | refused |
+| Wall test, MOCK end to end: marks, walltest, then `shotq label --wall-calibration` (separate processes) | widened |
+| ... the same file after wall_px's tin_left moved 2 px | refused by shotq (exit 2) |
 
 One check by hand in headless Chrome (MOCK, 1280 x 720 drawn court; not a test): the real mouse and keyboard handlers
 placed six wall marks through the loupe 0.08 to 0.19 px from the true pixels. x, Backspace, the arrows, Enter and
@@ -211,6 +221,11 @@ as a file, and `bounce.courttest` reads `bounce_marks.yaml` as a file (it does n
    not between frames: a ball centre clicked on the frame before contact sits a little above the floor, which moves
    its floor point along the court (the court test reports by how many cm per cm of height; more at 60 fps than at
    240 fps).
+10. Wall marks (section 10) are the same: a person's clicks, unverified. The wall test scores wall_unc_m only: the
+   found point and the click share the wall map, so the map's own error is not measured. It cannot check that the
+   hit table was built with the wall_px in pilot_eye.yaml now; rebuild the session after any change to wall_px. A
+   click's own error counts as wall_point's, so a scale is a little high when wall_unc_m is near the click error.
+   The test has been run on MOCK data only (15 Dec 2026); no real session has been marked.
 
 ## 9. Bounce marks for bounce's court test (`--marks bounce`)
 
@@ -246,3 +261,43 @@ a backup (`bounce_marks.yaml.bak-<time>`). A file changed on disk while the page
 paths are guarded as for the map (no symlinks, nothing under a trials folder).
 
 Then `python -m bounce.courttest` scores it (BOUNCE.md section 4).
+
+## 10. Wall marks and the wall point's court test (`--marks wall`, `python -m mapclick.walltest`)
+
+Added 15 Dec 2026 (feat/wall-courttest). Contract: `frontier-specs/wall-calibration-v1.md`, with its bars written
+before the first run. From `services/`, after the session's hit table is built:
+
+```
+python -m mapclick <session> --spot A --video <clip> --by aryan --marks wall [--hits <hits.parquet>]
+```
+
+The hits come from the hit table (default the session's built one). For each hit with a wall sound the page opens
+the frames 0.10 s either side of the wall moment (the sound less 0.03 s, its travel back to the phone). It says only
+whether measure.wall_point found a point for the hit (or that a hand wall fix is in force), never where: the hit
+table's wall_x_m, wall_y_m, wall_unc_m and miss_m never reach the page. Scrub to the frame of the impact, aim the
+loupe and click the ball's centre where its streak turns, or press `x` not visible, `u` unclear. The keys, the guards
+and the server are the bounce marks' (section 9) without held-out points; `--apply` and `--bounces` are refused.
+
+Save writes only `data/processed/mapclick/<session>/wall_marks.yaml` (schema `mapclick-wall-marks-v1`,
+`report_only: true`, `source: hand-clicked`, `clicked_by`, `verified_by_mapclick: false`, the date, the clip, the
+spot, the frame size and fps, per hit `{status, frame, u, v}`). Resuming, `--replace`, the backup and the
+changed-on-disk guard are the bounce marks' own (mapclick.marks.MarkSession, whose behaviour for bounce is unchanged).
+
+Then score it (report only):
+
+```
+python -m mapclick.walltest --session ../data/raw/sessions/<session> [--hits <hits.parquet>] [--marks <file>] \
+    [--out <new folder>]
+```
+
+Each click is mapped through the session's wall map exactly as measure maps a hand wall click
+(`measure.fixes.wall_map`, `spot_for`, `map_ball` with the hit's `_geometry`; measure is imported, never edited).
+Metric A: of the hits marked visible on which wall_point ran, the share it found (bar 0.70), and of those scored,
+the share whose found point is within wall_unc_m of the hand point on both axes (bar 0.90), reading wall_unc_m as
+2.5 sd per axis, the k of bounce and shotq. Per axis (across, up) image_scale = max(1, median(|err| / sd) / 0.6745).
+It writes walltest.md, walltest.json and, when a hit was scored, wall-calibration.json (wall-calibration-v1, with
+`map_hash`, the map-hash-v1 of the wall_px block it used). MEASURED only when the marks and the wall_px block are a
+person's clicks by mapclick's provenance (bounce's machine words, through floormap.py), PREDICTED otherwise, MOCK
+for a mock session. `python -m shotq label --wall-calibration <file>` then widens the wall point's uncertainty per
+axis, caps the wall labels at the calibration's label, and refuses the file once the session's wall_px changes
+(SHOTQ.md, "Wall calibration").

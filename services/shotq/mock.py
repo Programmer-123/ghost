@@ -20,7 +20,7 @@ before the first validation run and never tuned to make a check pass):
   WALL_MARK_SD_M per axis. wall_noise_scale (added with it) multiplies the per-shot wall noise alone (not the
   session-wide map error, which a wall court test cannot see: the found point and the click share the map). Note:
   make's wall noise is stated unc / 2, so under the contract's k = 2.5 a court test of make's own sessions reads a
-  scale of about 1.25 at wall_noise_scale 1 (the MOCK wall_unc_m is a 2 sd half-width, not 2.5 sd).
+  scale above 1 at wall_noise_scale 1 (1.25 from the k alone, more from the click's own error).
 - Body measures (MEASURE_SPECS): mean + sd * (noise + a block offset of sd BLOCK_SD). A planted link of size d
   shifts one measure by d within-group sds in the truly good shots (true label: the rule with no uncertainty).
   BODY_MISSING of the values are missing at random.

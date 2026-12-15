@@ -11,7 +11,9 @@ is the first step towards a ghost that is "your own best shots". It is report on
 measuring code, the model or the trial code imports it, and every output says `"report_only": true`.
 Since 14 Dec it can take a bounce calibration measured on court (`--bounce-calibration`, the `calibration.json` that
 `python -m bounce.courttest` writes): it widens bounce's stated uncertainties by the measured scales and never narrows
-them. shotq cannot make a calibration; it only reads one.
+them. Since 15 Dec it can take the same for the front-wall point (`--wall-calibration`, the `wall-calibration.json`
+that `python -m mapclick.walltest` writes), and either calibration is refused once the session's map it was measured
+with has changed (`map_hash`). shotq cannot make a calibration; it only reads one.
 
 ## 2. How it works
 
@@ -126,6 +128,38 @@ n_scored, every contract field, how many bounces were widened from `parts_cm` an
 a warning when any were), and per shot `bounce_unc_calibration` (stated and used unc, and how). `labels.md` says in one
 line which calibration was used, or that none was. The reel's captions print the uncertainty the rule used.
 
+Optional `map_hash` (added 15 Dec 2026, additive: the schema stays `bounce-calibration-v1`, a file without it reads as
+before). `bounce.courttest` now writes the map-hash-v1 of the session's pilot_eye.yaml `floor_px` block its floor map
+was fitted from (not for a `--floor-file` or `--autocal` map). When a file carries one, shotq works out the same hash
+from the session's pilot_eye.yaml now and refuses the file (exit 2) when they differ: "it was made with a different
+floor_px spot A than the session's pilot_eye.yaml holds now ... rerun the court test". A broken `map_hash` is refused
+too; an absent one is not checked (the output says so).
+
+### Wall calibration (`--wall-calibration`, `shotq/wallcal.py`, `shotq/maphash.py`, added 15 Dec 2026)
+
+Why. The rule trusts the wall point's `wall_unc_m` (plus an ASSUMED map error, 3 cm or 10 cm), and nothing in the
+data it labels can say when that is too small. `python -m mapclick.walltest` measures it on court: a person clicks the
+ball at each front-wall impact (`python -m mapclick ... --marks wall`), the click goes through the session's wall map
+exactly as measure maps a hand wall click, and the found points are scored against it (docs/frontier/MAPCLICK.md,
+section 10). It writes `wall-calibration.json` in the fixed contract `wall-calibration-v1`
+(frontier-specs/wall-calibration-v1.md), the same shape as bounce's. shotq reads it as data and never imports mapclick.
+
+The check (any failure: a plain message and exit 2, nothing written): every contract key, `schema`
+`wall-calibration-v1`, `made_by` `mapclick.walltest`, `report_only` true, this session, `label` MEASURED, PREDICTED or
+MOCK, `cover_k` 2.5, `image_scale` `{across, up}` finite and at least 1.0, counts that add up with n_scored at least 1,
+`verdict.A` PASS or FAIL (not NOT RUN), and `map_hash` `{of: wall_px, spot, sha256}`, which must equal the hash of the
+session's pilot_eye.yaml `wall_px` block for that spot now. A map that changed or is gone is refused with why.
+
+The maths, for each wall point filmed from the calibration's spot with a usable `wall_unc_m`: the aim's uncertainty is
+`sqrt((image_scale.across x wall_unc_m)^2 + map^2)` and the height's `sqrt((image_scale.up x wall_unc_m)^2 + map^2)`,
+with the rule's ASSUMED map part as before (3 cm, or 10 cm for a PREDICTED wall point). Never narrower than without the
+calibration (a scale is at least 1, and the rule takes the larger). Without `--wall-calibration` both components use
+`wall_unc_m` exactly as before, so no existing number moves. Wall points of another spot are left as stated, with a
+warning. Labels: the calibration's label caps every wall label it is applied to (a PREDICTED one gives PREDICTED, a
+MOCK one MOCK; a MEASURED one changes nothing). Recorded: `inputs.wall_calibration`, `labels_how.wall_calibration`
+(label, spot, scales, n_scored, map_hash, every contract field, how many wall points were widened), per shot
+`wall_unc_calibration` (stated and used wall_unc_m per axis), and one line in `labels.md`.
+
 ### The reel (`shotq/reel.py`)
 
 Best = the good shots with the highest score, worst = the bad shots with the lowest; uncertain and unlabelled shots
@@ -189,6 +223,9 @@ ran with the permutation test for the first time (in the table below).
 | L4 | every label from a MOCK session is MOCK | True | PASS | PASS | PASS |
 | L6a | real bounce noise x2 the stated, calibrated from a held-out simulated court test: share of the excess wrong good/bad share removed; added 14 Dec after L3 failed, not pre-registered | >= 0.75 | PASS 0.84 | PASS 1.153 | PASS 0.907 |
 | L6b | share called uncertain, calibrated, rises with the real bounce noise (x1, x2, x3); added 14 Dec after L3 failed, not pre-registered | strictly rising | PASS 0.180, 0.257, 0.325 | PASS 0.178, 0.262, 0.335 | PASS 0.165, 0.246, 0.320 |
+| L7a | wall noise x2: excess wrong share removed, wall-calibrated | >= 0.75 | PASS 1.077 | PASS 0.963 | PASS 1.014 |
+| L7b | uncertain share, wall-calibrated, rises x1 to x3 (values under L7) | rising | PASS | PASS | PASS |
+| L7f | components narrower with a wall calibration than without; 15 Dec | 0 | PASS 0 | PASS 0 | PASS 0 |
 | C1 | planted d = 1.0: "separates" with the right sign, share of 200 sessions | >= 0.80 | PASS 0.87 (bootstrap: 0.905) | PASS 0.88 (bootstrap: 0.905) | PASS 0.885 (bootstrap: 0.895) |
 | C2 | no link: false "separates", worst measure, share of 200 sessions | <= 0.05 | PASS 0.01 (bootstrap: 0.025) | PASS 0.02 (bootstrap: 0.03) | PASS 0.015 (bootstrap: 0.025) |
 | C2b | no link: any of the 7 measures falsely "separates" (family-wise); bar added after review, not pre-registered | <= 0.05 | PASS 0.025 (bootstrap: 0.095) | PASS 0.045 (bootstrap: 0.105) | PASS 0.03 (bootstrap: 0.10) |
@@ -209,7 +246,7 @@ REPORT rows (no bar), seed 0 (seeds 1 and 2 in brackets):
 - C3: a warming ball (length rises with minutes) and a tiring body (every measure drifts 0.6 sd over the session),
   no direct link: share of sessions with any "separates" 0.05 with the permutation test (0.05, 0.03; bootstrap
   before the review: 0.13, 0.06, 0.13); share with a confounder warning 0.11 (0.07, 0.13).
-- L6c to L6e are under "L6" below.
+- L6c to L6e are under "L6" below; L7c to L7e under "L7".
 
 What failed and why. **L3 fails on every seed.** It asked the uncertain share to rise with the real noise while the
 stated uncertainty stays fixed, but the rule only ever sees the stated uncertainty, and the outcomes' spread (tens of
@@ -284,6 +321,56 @@ How to read it. Both bars pass on all three seeds. Read the numbers with care:
   It is not evidence that a real court calibration is right. The MOCK map error is independent per shot, while a real
   floor map's error is smooth across the floor and can be one shared bias.
 
+### L7: a measured wall calibration (added 15 Dec 2026 with `--wall-calibration`; not pre-registered)
+
+L6 for the front-wall point, on the wall rule. Its bars and settings (`WALL_CAL_*`, `BAR_L7A_RECOVERED` in
+`validate.py`, `wall_noise_scale`, `wall_courttest`, `WALL_MARK_SD_M` in `mock.py`) were committed (commit 5fcc32c)
+before L7 was ever run, and were not changed after; only L7e's REPORT wording was corrected after the first run (it
+said "about 1.25 at x1", but each click's own 1 cm error makes it higher, as the numbers show). How: 50 MOCK sessions
+per seed (70 000 + seed x 1000 onwards, used by no other check) with the real per-shot wall noise at x0.5, x1, x2 and
+x3 make's (sd = wall_unc_m / 2; the bounce and the shared map error unchanged). For each, a separate simulated wall
+court test at the same level (`mock.wall_courttest`, seeds 80 000 onwards): 20 clicked impacts, found minus clicked
+(the map cancels), each click off by 1 cm per axis (ASSUMED), wall_unc_m read as 2.5 sd as the contract says, scale =
+max(1, median(abs(err) / sd) / 0.6745) per axis. Each session is labelled by the wall rule without and with it.
+
+Bars. L7a: at x2 the calibration removes at least 0.75 of the excess wrong good/bad share over x1 uncalibrated (the
+same ratio as L6a). L7b: the share called uncertain, calibrated, strictly rises over x1, x2, x3. L7f: no component's
+uncertainty is narrower with the calibration than without, over every shot of every level.
+
+| Seed | L7a: wrong share x1 uncal, x2 uncal, x2 cal; wrong / called | removed | L7b: uncertain share, cal, x1, x2, x3 |
+|---|---|---|---|
+| 0 | 0.00062, 0.00624, 0.00019; 4 / 6440, 40 / 6412, 1 / 5350 | PASS 1.077 | PASS 0.182, 0.287, 0.396 |
+| 1 | 0.00093, 0.00638, 0.00114 | PASS 0.963 | PASS 0.192, 0.295, 0.392 |
+| 2 | 0.00062, 0.00496, 0.00056 | PASS 1.014 | PASS 0.177, 0.285, 0.390 |
+
+Seed 0 was run once by itself (`check_wall_calibration(0, 50)`) and then within the full `--synthetic` run, with the
+same values; seeds 1 and 2 were run once each through `check_wall_calibration(1000, 50)` and `(2000, 50)`. The full
+seed 0 run gave every older row exactly as recorded above (`mock.make`'s draws are unchanged at
+`wall_noise_scale=1`).
+
+REPORT rows, seed 0:
+
+- L7c, share called uncertain at x0.5, x1, x2, x3. Uncalibrated: 0.139, 0.141, 0.145, 0.146 (flat: L3's problem
+  again, for the wall). Calibrated: 0.148, 0.182, 0.287, 0.396.
+- L7d, wrong good/bad share at x0.5, x1, x2, x3. Uncalibrated: 0.00015, 0.00062, 0.00624, 0.01843. Calibrated:
+  0.00016, 0.00016, 0.00019, 0.0011.
+- L7e, median derived scales [across, up]: x0.5 1.0, 1.03; x1 1.45, 1.56; x2 2.57, 2.75; x3 3.7, 4.06 (seed 1 at x1:
+  1.56, 1.5; seed 2 at x1: 1.35, 1.47).
+
+How to read it. The bars pass on all three seeds, on small counts (40 wrong labels uncalibrated at x2, 1 calibrated,
+seed 0). Three findings:
+
+- The MOCK's own wall noise is not what the contract reads. `mock.make` draws the wall noise at wall_unc_m / 2, while
+  the contract (and shotq's use of it, like bounce's unc) reads wall_unc_m as 2.5 sd, so at x1 a court test finds a
+  shortfall of 1.25 from the k alone, and the 1 cm click error lifts it to about 1.5 (L7e). That is why the calibrated
+  wrong share at x2 (0.00019) is below the uncalibrated one at x1 (0.00062), and L7a's ratio is above 1. Real
+  wall_point states no k; the court test, not shotq, has to say what it is.
+- Calibration costs labels: at x1 the uncertain share rises from 0.141 to 0.182. The click's own error counts as
+  wall_point's, so with wall_unc_m of 1.5 to 5 cm and a 1 cm click the scale is high even when wall_unc_m is right.
+- It is circular by design, as L6: the court test is simulated from the same noise model. It shows that shotq applies
+  a wall calibration correctly, never narrows, and that 20 clicks find a 2x shortfall in this MOCK; it is not evidence
+  that a real wall calibration is right. The map's own error is not tested (it cancels).
+
 The contrast before and after the review. With the bootstrap interval deciding, a measure falsely separated in
 0.095 to 0.105 of null sessions (C2b, family-wise), about twice the nominal 0.05, and the held-out check added almost
 nothing. With the within-block permutation test deciding, seed 0 gives 0.025 family-wise and 0.01 for the worst
@@ -291,11 +378,14 @@ measure, at a cost in power (C1 0.905 to 0.87, still above its pre-registered 0.
 the permutation test on 14 Dec: 0.045 and 0.03 family-wise (seed 1 close to its 0.05 bar), 0.02 and 0.015 for the
 worst measure, C1 0.88 and 0.885.
 
-Unit tests: 122 in `services/shotq/tests` (about 12 s on one thread), including fast versions of L1 to L4, L6, C1,
+Unit tests: 161 in `services/shotq/tests` (about 11 s on one thread), including fast versions of L1 to L4, L6, L7, C1,
 C2, C2b, R1, R2 and V1, the guards and the exit codes, `test_review_fixes.py` (one or more regression tests for each
 finding of the review that was reproduced) and `test_calibration.py` (44 tests, added 14 Dec: the contract check on a
 good file and on every way a file can break it, including wrong schema, wrong session, a scale below 1 and NaN; the
-scaling maths with and without `parts_cm`; label caps; never-shrink on 400 random cases; and the command line).
+scaling maths with and without `parts_cm`; label caps; never-shrink on 400 random cases; and the command line) and
+`test_wallcal.py` (39 tests, added 15 Dec: the map-hash-v1 test vectors, the wall contract on a good file and on
+every way it can break, the per-axis widening and never-narrower, label caps and other spots, the bounce file's
+optional map_hash, refusals when either map changed, the command line, `validate --real`'s Q5, and L7 small).
 
 ## 4. Pre-registered test on court data (report only)
 
@@ -398,8 +488,12 @@ can hardly be good.
    - shotq checks the contract and the session name and trusts the file's label (MEASURED only for a person's marks
      and a clicked floor map, by the contract). It cannot check that the bounces.json it widens used the floor map
      the court test scored.
-   - Only bounce's uncertainty is calibrated. The wall point's (wall_unc_m plus an ASSUMED 3 or 10 cm map error) has
-     no measured calibration.
+   - Since 15 Dec the wall point's image part can be calibrated too (`--wall-calibration`, L7), with the same limits
+     and three more: the map's own error (the ASSUMED 3 or 10 cm) is still not measured, because the wall test's
+     click and found point share the map; no real session has wall marks yet; and the wall test cannot check that
+     the hit table was built with the wall_px it hashed (rebuild after any change to wall_px). shotq now refuses
+     either calibration once the map it was made with has changed (`map_hash`); a bounce file made before 15 Dec,
+     or from a floor file or autocal map, carries no hash and cannot be checked that way.
 7. **shotq cannot verify clicks.** MEASURED wall points rest on the user's `--wall-hand-clicked` statement and on
    the words in pilot_eye.yaml; a file made by a machine that names no machine would pass with that statement.
 8. Pace is not scored and spin is not used. Ball temperature is recorded but one session has one value.
@@ -411,17 +505,20 @@ can hardly be good.
 ## Commands (from services/)
 
     python -m shotq label|contrast|reel --session <raw session folder> --hits <hits.parquet> \
-        [--bounces <bounces.json>] [--bounce-calibration <calibration.json>] [--rule wall|full] \
+        [--bounces <bounces.json>] [--bounce-calibration <calibration.json>] \
+        [--wall-calibration <wall-calibration.json>] [--rule wall|full] \
         [--wall-hand-clicked] [--wall-predicted] [--seed 0] --out <new dir>
     python -m shotq.validate --synthetic [--seed 0] [--json <new file>]
     python -m shotq.validate --real --session <folder> --hits <hits.parquet> [--bounces <bounces.json>] \
-        [--bounce-calibration <calibration.json>] [--wall-hand-clicked] [--wall-predicted] [--json <new file>]
+        [--bounce-calibration <calibration.json>] [--wall-calibration <wall-calibration.json>] \
+        [--wall-hand-clicked] [--wall-predicted] [--json <new file>]
     python -m pytest -q shotq/tests
 
 Exit codes: 0 done, 2 bad input (an unreadable or mismatched file, a hit table from another session, a session
 name that is not a plain folder name, a place shotq will not write, a bounce calibration that breaks the
-bounce-calibration-v1 contract or is for another session, `--bounce-calibration` without `--bounces`), 3 not enough
-data (`validate --real` too; it also prints Q4, the calibration used).
+bounce-calibration-v1 contract or is for another session, `--bounce-calibration` without `--bounces`, a wall
+calibration that breaks wall-calibration-v1, and either calibration whose map_hash is not the session's map now), 3
+not enough data (`validate --real` too; it also prints Q4 and Q5, the calibrations used).
 `--wall-hand-clicked` is the user's statement that a person clicked the session's wall points; without it every
 wall point is PREDICTED. Outputs: `labels.json` and `labels.md`, `contrast.json` and `contrast.md`, `reel.json`,
 `reel.mp4` and one mp4 per cut; `reel.json` counts dropped frames.

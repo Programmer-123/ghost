@@ -316,8 +316,9 @@ def check_wall_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
         _row("L7d", f"wall rule: wrong good/bad share at real wall noise {lv_txt}: uncalibrated, calibrated",
              [[round(wrong(lv, False), 5) for lv in WALL_CAL_LEVELS],
               [round(wrong(lv, True), 5) for lv in WALL_CAL_LEVELS]], "none", "REPORT"),
-        _row("L7e", f"median derived wall scales [across, up] at {lv_txt} (about 1.25 at x1 is expected: make's wall "
-             "noise is wall_unc_m / 2, the contract reads wall_unc_m as 2.5 sd)", med, "none", "REPORT"),
+        _row("L7e", f"median derived wall scales [across, up] at {lv_txt} (above 1 at x1 is expected: make's wall "
+             "noise is wall_unc_m / 2 while the contract reads wall_unc_m as 2.5 sd, and each click adds its own "
+             f"{mock.WALL_MARK_SD_M:g} m; wording fixed after the first run, no bar)", med, "none", "REPORT"),
         _row("L7f", f"wall calibration never narrows: components narrower with it than without ({compared} compared; "
              f"{tag})", narrower, "0", "PASS" if narrower == 0 and compared > 0 else "FAIL"),
     ]
