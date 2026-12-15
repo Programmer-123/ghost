@@ -48,6 +48,8 @@ PLAIN = {
     "elbow_deg": "elbow angle", "hand_speed_mps": "hand speed", "forearm_roll_deg": "forearm roll (watch)",
     "roll_rate_dps": "swing speed (the watch's turn rate)",
 }
+# Words in a flag that explain a derived measure: miss distance and the launch need the front-wall point.
+DEPENDS_ON = {"miss_m": ("wall",), "speed_launch_mps": ("wall", "launch")}
 # Setup advice for the next session, by words in a reason.
 ADVICE = [
     (("wall point", "corner", "wall_px"), "Put the phone where all four corners of the front wall are in view."),
@@ -132,19 +134,19 @@ def _flags(row: dict[str, Any]) -> list[str]:
 
 def _reason_for(col: str, rows: list[dict[str, Any]]) -> str:
     """The reason a session left this column out on purpose (coach.hit_table.LEFT_OUT, e.g. hand speed at 60 fps)
-    when those hits carry it, else the most common flag on them that names the column, else the most common flag."""
+    when those hits carry it, else the most common flag on them that names the column; else it says no flag names it."""
     left = LEFT_OUT.get(col)
     if left and any(left in _flags(r) for r in rows):
         return left
-    words = col.replace("_mps", "").replace("_deg", "").replace("_m", "").split("_")
+    words = col.replace("_mps", "").replace("_deg", "").replace("_m", "").split("_") + list(DEPENDS_ON.get(col, ()))
     flags = Counter(f for r in rows for f in _flags(r))
     named = [(n, f) for f, n in flags.items() if any(w in f for w in words) or "wall" in f and "wall" in col
              or "body" in f and col in ("hand_vs_front_foot_m", "shoulder_turn_deg", "elbow_deg", "hand_speed_mps")
              or "watch" in f and col == "forearm_roll_deg"]
     if named:
         return max(named)[1]
-    if flags:
-        return flags.most_common(1)[0][0]
+    if flags:  # no flag names this measure: say so rather than give an unrelated flag as the cause
+        return f"no reason naming {PLAIN.get(col, col)} was recorded with these hits"
     return "no reason was recorded with these hits"
 
 
