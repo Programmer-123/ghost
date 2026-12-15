@@ -131,14 +131,14 @@ export function ServeCourt({ target, side, onMove, big = false, className, label
         <text x={centre} y={sy(BOX.service_from_net_m) - 18} textAnchor="middle">
           T
         </text>
-        {/* Under the net: its name at the sideline end, then each box's name under the box */}
-        <text x={sidelineText} y={sy(0) + font + 18} textAnchor={sidelineAnchor}>
-          NET
-        </text>
+        {/* Under the net: this box's name under it, and NET under the strip of the other box (named at its top) */}
         <text x={(centre + sideline) / 2} y={sy(0) + font + 18} textAnchor="middle" fill="var(--soft)">
           {side === "deuce" ? "DEUCE BOX" : "AD BOX"}
         </text>
-        <text x={(centre + other) / 2} y={sy(0) + font + 18} textAnchor="middle" opacity={0.6}>
+        <text x={(centre + other) / 2} y={sy(0) + font + 18} textAnchor="middle">
+          NET
+        </text>
+        <text x={(centre + other) / 2} y={sy(BOX.service_from_net_m) + font + 22} textAnchor="middle" opacity={0.6}>
           {side === "deuce" ? "AD" : "DEUCE"}
         </text>
         <text x={sidelineText} y={sy(0.35)} textAnchor={sidelineAnchor} fill="var(--soft)">
