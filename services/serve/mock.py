@@ -118,8 +118,13 @@ def ball_seen(land: np.ndarray, fdir: np.ndarray, typ: str, v_avg: float, dt: fl
 
 def make(n_first: int = 60, n_second: int = 10, n_flat: int = 10, n_damp: int = 20, gap_s: float = 20.0,
          seed: int = 0, fps: float = 60.0, cam: cm.Camera | None = None, session: str = "mock-serve",
-         watch_tail_s: float = 5.0, bounce_click: str = "nearest") -> Session:
-    """A whole MOCK session in memory. bounce_click is "nearest" or "model" (see the module's docstring)."""
+         watch_tail_s: float = 5.0, bounce_click: str = "nearest", order: list[tuple[str, str]] | None = None,
+         aims: dict[str, tuple[float, float]] | None = None, scatter: dict[str, tuple[float, float]] | None = None,
+         plant: tuple[float, float] | None = None) -> Session:
+    """A whole MOCK session in memory. bounce_click is "nearest" or "model" (see the module's docstring). order
+    (type, target per serve) replaces plan(n_first, n_second, n_flat); aims (target to the box spot the MOCK
+    landings scatter around), scatter (type to SD) and plant (side, depth metres per SD of the toss offset)
+    replace court.TARGET_BOX, SCATTER_M and PLANT_M_PER_SD."""
     from serve.table import BOUNCE_SPEED_MPS
     from sync.synth import knock
     from wrist.load import Recording
@@ -137,7 +142,10 @@ def make(n_first: int = 60, n_second: int = 10, n_flat: int = 10, n_damp: int = 
         ok = np.isfinite(p).all() and 0 <= p[0] < cam.width and 0 <= p[1] < cam.height
         court_points[name] = (p + rng.normal(0, CLICK_SD_PX, 2)).round(2).tolist() if ok else None
 
-    order = plan(n_first, n_second, n_flat)
+    order = plan(n_first, n_second, n_flat) if order is None else list(order)
+    aims = {**ct.TARGET_BOX, **(aims or {})}
+    scatter = scatter or SCATTER_M
+    plant_m = np.array(plant if plant is not None else PLANT_M_PER_SD)
     firsts = [i for i, (typ, _) in enumerate(order) if typ == "first"]
     damp = set(np.array(firsts)[np.linspace(0, len(firsts) - 1, min(n_damp, len(firsts))).round().astype(int)]
                .tolist()) if firsts else set()
@@ -157,8 +165,8 @@ def make(n_first: int = 60, n_second: int = 10, n_flat: int = 10, n_damp: int = 
         sw["contact_height_m"] += 0.03 if typ == "flat" else 0.0
         sw["peak_arm_speed_dps"] = float(rng.normal(*ARM_SPEED_DPS[typ]))
         z = (sw[PLANT_MEASURE] - mu_toss) / sd_toss
-        aim = np.array(ct.TARGET_BOX[target])
-        land_box = aim + rng.normal(0, 1, 2) * np.array(SCATTER_M[typ]) + z * np.array(PLANT_M_PER_SD)
+        aim = np.array(aims[target])
+        land_box = aim + rng.normal(0, 1, 2) * np.array(scatter[typ]) + z * plant_m
         land = ct.from_box(land_box[None, :], side)[0]
         is_net = i in nets
         inside = bool(ct.is_in(land, side)[0]) and not is_net
@@ -247,6 +255,13 @@ def write(s: Session, folder: Path) -> dict[str, Path]:
     folder.mkdir(parents=True)
     paths = {"labels": folder / "labels.jsonl", "pose": folder / "pose.json", "watch": folder / "watch",
              "tape": folder / "tape.csv", "truth": folder / "truth.json"}
+    if s.extra.get("targets"):  # target mode: the serve session's config, with its targets: map
+        import yaml
+
+        paths["session"] = folder / "session.yaml"
+        io.write_text(paths["session"], "# MOCK serve session (serve/mock.py target_session): made-up zones\n" +
+                      yaml.safe_dump({"session": s.meta["session"], "mock": True, "side": s.meta["side"],
+                                      "targets": s.extra["targets"]}, sort_keys=False))
     io.write_text(paths["labels"], "".join(json.dumps(io.plain(r)) + "\n" for r in log_records(s)))
     io.write_json(paths["pose"], lb.stamp({"kind": "serve_pose", "fps": s.meta["fps"], "size": s.meta["size"],
                                            "source": "MOCK", "serves": s.pose}, lb.MOCK))
@@ -327,3 +342,30 @@ def quick_rows(n: int, seed: int, types: tuple[str, ...] = ("first",)) -> list[d
         inside = bool(ct.is_in(ct.from_box(land_box[None, :], "deuce"), "deuce")[0])
         rows.append({"serve_id": f"q{i:04d}", "type": typ, "target": target, "in_out": "in" if inside else "out", **sw})
     return rows
+
+
+# ---- target mode (serve/targets.py): a MOCK session in three blocks, each with its own zone ----------------------
+TARGET_SESSION = "mock-serve-targets"
+TARGET_ZONES = {  # MOCK settings, as the /ghost/target/serve page writes them
+    "wide": {"side": "deuce", "from_centre_m": 3.6, "from_net_m": 5.4, "half_width_m": 0.5, "half_depth_m": 0.75},
+    "T": {"side": "deuce", "from_centre_m": 0.4, "from_net_m": 5.4, "half_width_m": 0.3, "half_depth_m": 0.5},
+    "body": {"side": "deuce", "from_centre_m": 2.06, "from_net_m": 5.4, "half_width_m": 0.5, "half_depth_m": 0.75},
+}
+TARGET_PLAN = [("first", "wide")] * 40 + [("first", "T")] * 20 + [("first", "body")] * 12 + [("second", "body")] * 6
+TARGET_AIMS = {"wide": (3.5, 5.9), "T": (0.45, 5.4), "body": (2.0, 5.3)}  # MOCK: where the serves really scatter
+TARGET_SCATTER = {"first": (0.25, 0.30), "second": (0.25, 0.30), "flat": (0.55, 0.75)}  # MOCK SD (side, depth)
+TARGET_PLANT_M_PER_SD = (0.10, 0.45)  # MOCK: the toss link, smaller across and a little smaller in depth
+
+
+def target_session(seed: int = 0, n_damp: int = 20, gap_s: float = 20.0, cam: cm.Camera | None = None) -> Session:
+    """The MOCK target-mode session: 40 first serves at a wide zone, 20 at a tight T zone, then 12 first and 6
+    second serves at a body zone, from the deuce side. This made-up server is steadier than make()'s
+    (TARGET_SCATTER) and lands its wide serves deeper than the zone, so with the planted toss link (a toss further
+    towards the hitting arm goes deeper and wider) the in-zone wide serves have a smaller toss offset than the
+    misses; the tight T zone gets too few serves in for the test. The bounce clicks follow the table's own error
+    model (bounce_click "model"), so too close to call is honest here. Everything is MOCK; the zones go into
+    session.yaml beside the labels."""
+    s = make(n_damp=n_damp, gap_s=gap_s, seed=seed, cam=cam, session=TARGET_SESSION, bounce_click="model",
+             order=TARGET_PLAN, aims=TARGET_AIMS, scatter=TARGET_SCATTER, plant=TARGET_PLANT_M_PER_SD)
+    s.extra["targets"] = {k: dict(v) for k, v in TARGET_ZONES.items()}
+    return s

@@ -98,7 +98,7 @@ def test_labels_replay_handles_replace_delete_and_undo():
     assert [(s["id"], s["call"]) for s in lab["serves"]] == [("s001", "out")]
 
 
-@pytest.mark.parametrize("bad", [{"type": "lob"}, {"call": "maybe"}, {"target": "body"}, {"bounce": None},
+@pytest.mark.parametrize("bad", [{"type": "lob"}, {"call": "maybe"}, {"target": "middle"}, {"bounce": None},
                                  {"contact_frame": 60}, {"bounce": {"frame": 50, "xy": [5000, 10]}},
                                  {"contact_frame": 2.5}, {"id": "a/b"}])
 def test_bad_serve_records_are_refused(bad):

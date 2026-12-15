@@ -16,9 +16,9 @@ the air, and never its centre: the court mapping puts a ball in the air LONG, by
 at 4K60 half a frame either side of the bounce). Step forwards onto the bounce where you can: forward steps read the
 clip in order and are exact, while a backward step seeks, which on iPhone HEVC can be slow or land a frame off.
 A click is recorded on the frame shown; while a new frame loads, clicks and c wait. Optional: c marks the current
-frame as contact, a then a zoom click marks the toss apex (top of the ball's toss). Tag it: w wide or t T (the
-target you called), 1 first, 2 second, 3 flat out, i in, o out, n net, d damp ball. Enter saves the serve, Esc
-clears it. Target and type stay for the next serve. s saves a labels snapshot (a new json file each time).
+frame as contact, a then a zoom click marks the toss apex (top of the ball's toss). Tag it: w wide, t T or y
+body (the target you called), 1 first, 2 second, 3 flat out, i in, o out, n net, d damp ball. Enter saves the
+serve, Esc clears it. Target and type stay for the next serve. s saves a labels snapshot (a new json file each time).
 
 Every action is appended at once to the click log <out>/labels/<session>.jsonl (git-ignored), so closing the tab
 or reloading loses nothing; a later save of the same serve replaces the earlier one. Frames are read from the clip
@@ -228,6 +228,7 @@ both land long, 20 to 40 cm at 60 fps.</p>
 <div class="row">Target <button data-k="target" data-v="wide" type="button">wide <kbd>
 
 w</kbd></button><button data-k="target" data-v="T" type="button">T <kbd>t</kbd></button>
+<button data-k="target" data-v="body" type="button">body <kbd>y</kbd></button>
 
 </div>
 <div class="row">Type <button data-k="type" data-v="first" type="button">first <kbd>
@@ -462,7 +463,7 @@ catch(err){say(err.message,true)}}
 else if(k==='Backspace'){e.preventDefault();document.getElementById('cundo').click()}
 
 }
- else{const map={w:['target','wide'],t:['target','T'],'1':['type','first'],
+ else{const map={w:['target','wide'],t:['target','T'],y:['target','body'],'1':['type','first'],
 
 '2':['type','second'],'3':['type','flat'],i:['call','in'],o:['call','out'],
 
@@ -647,8 +648,8 @@ def page_problems(page: str = PAGE) -> list[str]:
     if "http://" in page or "https://" in page or "<link" in page or "src=\"http" in page:
         problems.append("the page loads something from the network")
     for key in ("'ArrowRight'", "'ArrowLeft'", "']'", "'['", "'g'", "'m'", "'z'", "'v'", "'s'", "'x'", "'Backspace'",
-                "w:[", "t:[", "'1':[", "'2':[", "'3':[", "i:[", "o:[", "n:[", "'d'", "'b'", "'a'", "'c'", "'Enter'",
-                "'Escape'"):
+                "w:[", "t:[", "y:[", "'1':[", "'2':[", "'3':[", "i:[", "o:[", "n:[", "'d'", "'b'", "'a'", "'c'",
+                "'Enter'", "'Escape'"):
         if key not in page:
             problems.append(f"key {key} is not handled")
     for colour in ("#FF8A3D", "#5BE7F0"):

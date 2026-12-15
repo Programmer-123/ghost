@@ -17,6 +17,7 @@ is in, so the box runs to the lines' outer edges.
 Box coordinates for one box: side_m from the middle of the centre service line towards the singles sideline (+ =
 wide), depth_m beyond the net (the service line is at 6.40). Targets (ASSUMED, written down before any session):
 wide 0.5 m inside the singles sideline and T 0.5 m from the centre line, both 1.0 m inside the service line.
+Body (added with target mode, serve/targets.py) is the middle of the box across, at the same depth.
 """
 
 from __future__ import annotations
@@ -66,12 +67,14 @@ POINT_HELP = {
 POINT_ORDER = tuple(POINTS)
 
 SIDES = ("deuce", "ad")
-TARGETS = ("wide", "T")
+TARGETS = ("wide", "T", "body")  # the targets you call, tagged per serve on the label page (keys w, t, y)
 SERVE_TYPES = ("first", "second", "flat")  # flat = flat out, the top of the effort ladder
 EFFORT_ORDER = ("second", "first", "flat")
 CALLS = ("in", "out", "net")
 TARGET_BOX: dict[str, tuple[float, float]] = {"wide": (BOX_WIDTH_M - 0.5, SERVICE_FROM_NET_M - 1.0),
-                                              "T": (0.5, SERVICE_FROM_NET_M - 1.0)}  # ASSUMED (side_m, depth_m)
+                                              "T": (0.5, SERVICE_FROM_NET_M - 1.0),
+                                              "body": (round(BOX_WIDTH_M / 2.0, 2), SERVICE_FROM_NET_M - 1.0)}
+# ASSUMED (side_m, depth_m) above
 
 # The court's painted lines as (x0, y0, x1, y1) centre lines, for drawing a MOCK frame only.
 LINES = (
