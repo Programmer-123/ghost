@@ -29,7 +29,7 @@ import numpy as np
 from . import court as ct
 from . import fit as ft
 from .camera import Camera
-from .link import Chain, Piece
+from .link import Chain
 from .sport import Sport, Surface
 
 D_CLIP_SD_S = 0.030  # ASSUMED

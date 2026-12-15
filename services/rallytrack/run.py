@@ -103,7 +103,6 @@ def shared(inputs: Any, sport: Sport, surf: Surface, cmap: cm.CourtMap | None = 
     n_pieces = len(ps)
     ps = [p for p in ps if not _foreign(cam, t_prior[p.idx], uv[p.idx], sd[p.idx], sport)]
     ours, chain_drop = lk.chains(ps, accept=lambda ch: _is_ours(cam, ch, sport.radius_m))
-    chs = ours
     starts = []
     for ch in ours:
         rs = evm.rally_start(ch, t_prior, uv, sd, cam, sport, surf, fdt)

@@ -89,8 +89,6 @@ def rows_solved(sv: ft.Solved, rs: Any, ri: int, hits: list[dict[str, Any]], inp
     ev = sv.events
     th = sv.theta
     H = inputs.size[1]
-    tc = surf.tc_s
-    hit_by_t = {round(h["t_vid"], 6): h for h in hits}
     hits_sorted = sorted(hits, key=lambda h: h["t_vid"])
     t_s = m.sample_t(ft.Overrides(kd=0, tc=0, d_clip=clock.d_clip, t_ro=clock.t_ro))
     rows = []

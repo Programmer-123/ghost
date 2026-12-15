@@ -20,7 +20,6 @@ import numpy as np
 
 from . import camera as cm
 from . import core
-from . import court as ct
 from . import detect as dt
 from . import events as evm
 from . import io as rio

@@ -17,13 +17,11 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
-from . import court as ct
 from . import flight as fl
 from .camera import Camera
 from .sport import Sport, Surface
@@ -843,7 +841,6 @@ class RallyModel:
     def lm(self, th: np.ndarray, ov: Overrides, steps: int = MAX_STEPS, free: np.ndarray | None = None
            ) -> tuple[np.ndarray, dict[str, Any]]:
         lam = 1e-3
-        idx = np.flatnonzero(self.use)
         self.update_spans(th)
         lim = self._limits()
         r, J = self.jacobian(th, ov, True, free)

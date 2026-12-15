@@ -5,7 +5,7 @@ chunks, never all in memory), each clip's frame clock (measure.frames), its soun
 export measure.session pairs with it (wrist.load), and its clock fit, sync.json, from sync.run.
 
 Never opened or listed: data/processed/trials. Every path goes through check_read first, which refuses it, and
-anything that resolves into it through a link, before the file system is asked anything about it.
+anything that resolves into it through a link, before anything is opened or listed.
 
 Written: JSON only, only under data/processed/frontier/rallytrack/ or a --json path that passes the same guard (never
 under data/raw, data/processed/trials or docs/showcase), always by exclusive create, so nothing is overwritten, and
@@ -52,7 +52,12 @@ def _inside(p: Path, root: Path) -> bool:
 
 
 def check_read(path: str | Path) -> Path:
-    """The path, resolved, or InputError when it is (or resolves into) data/processed/trials."""
+    """The path, resolved, or InputError when it is (or resolves into) data/processed/trials. A path spelled inside
+    it is refused before the file system is asked anything; a link into it is refused once followed (which asks the
+    file system about the link's target, but never opens or lists it)."""
+    plain = Path(os.path.abspath(os.path.expanduser(str(path))))
+    if plain == TRIALS or TRIALS in plain.parents:
+        raise InputError(f"{path}: rallytrack never opens data/processed/trials")
     p = _resolved(path)
     if _inside(p, TRIALS):
         raise InputError(f"{path}: rallytrack never opens data/processed/trials")

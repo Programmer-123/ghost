@@ -131,6 +131,7 @@ import numpy as np  # noqa: E402
 from rallytrack import camera as cm  # noqa: E402
 from rallytrack import court as ct  # noqa: E402
 from rallytrack import detect as dt  # noqa: E402
+from rallytrack.core import RallyError  # noqa: E402
 from rallytrack.sport import AIR_DENSITY, TENNIS  # noqa: E402
 
 R_BALL = TENNIS.radius_m
@@ -146,7 +147,8 @@ CLAP_DISTANCE_M = 1.5  # the claps are made this far from the phone (ASSUMED)
 CLIP_START_S = 0.0
 REC_FPS = 240.0
 # The six list-world constants (SPEC 6.2): sigma_c = a0 + a1 / d + a2 x streak; p = clip(b0 + b1 log(snr d), 0, b2).
-# Set from development pixel windows by tune_list_law() (see RALLYTRACK.md), then frozen here.
+# Set from development pixel windows (render_window, with contrast_scale probes for the find law) by a one-off
+# fit outside the package: least squares for b0 to b2, a robust fit for a0 to a2 (RALLYTRACK.md). Frozen here.
 LIST_LAW = {"a0": 0.0096, "a1": 0.159, "a2": 0.0022, "b0": -1.725, "b1": 0.701, "b2": 0.979}
 
 
@@ -724,7 +726,6 @@ def simulate(specs: list[RallySpec]) -> list[RallyTruth]:
                     accepted[i] = passed[q]
         # commit the shot
         for i in todo:
-            sp = specs[i]
             if i not in accepted:  # no acceptable shot at all: the rally ends here with the ball gone
                 end_kind[i] = end_kind[i] or "ended"
                 active[i] = False
@@ -889,7 +890,7 @@ def draw_camera(rng: np.random.Generator, w: World) -> tuple[cm.Camera, float]:
         if np.all(np.isfinite(uv)) and (uv[:, 0] >= 40).all() and (uv[:, 0] <= W - 1 - 40).all() and \
                 (uv[:, 1] >= 40).all() and (uv[:, 1] <= H - 1 - 40).all():
             return cam, hfov
-    raise RuntimeError("no camera met the draw rule in 200 draws")
+    raise RallyError("no camera met the draw rule in 200 draws")
 
 
 def draw_clicks(rng: np.random.Generator, cam: cm.Camera, w: World) -> cm.Clicks:
