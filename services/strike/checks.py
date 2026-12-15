@@ -35,7 +35,7 @@ from typing import Any
 
 import numpy as np
 
-from coach.hit_table import FEATURE_COLUMNS, OUTCOME_COLUMNS
+from coach.hit_table import OUTCOME_COLUMNS
 from coach.hits import HitTable
 from coach.rules_fix import FIX_COLUMNS
 from model import data as model_data
@@ -179,7 +179,8 @@ def k1(table: HitTable, shuffles: int = SHUFFLES, check_id: str = "K1", what: st
     except ValueError as exc:
         errors["model.evaluate"] = str(exc)
     try:
-        data = build(squash.PACK, squash.events_from_table(table), FEATURE_COLUMNS, OUTCOME_COLUMNS)
+        events = squash.events_from_table(table)
+        data = build(squash.PACK, events, squash.features_for(events), OUTCOME_COLUMNS)
         got = kernel_evaluate(data, LEARNERS, shuffles=shuffles)
     except ValueError as exc:
         errors["kernel"] = str(exc)
@@ -444,7 +445,7 @@ def k4_matches_repo(tables: Sequence[HitTable], draws: int = DRAWS, check_id: st
                                        do_ablation=False)
         stored = model_store.build(ds, held, str(table.player), clock=lambda: FIXED_CLOCK)
         events = squash.events_from_table(table)
-        learned = learn(build(squash.PACK, events, FEATURE_COLUMNS, OUTCOME_COLUMNS))
+        learned = learn(build(squash.PACK, events, squash.features_for(events), OUTCOME_COLUMNS))
         compare(stored.own_ranges, learned.own_ranges, f"{table.session}/own ranges", d)
         target = squash.target_for(table.geometry)
         names = list(dict.fromkeys(str(r.get("block")) for r in table.rows))[:blocks]
