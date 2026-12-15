@@ -19,6 +19,8 @@ from strike.packs_v2 import DIR, NAMES, all_packs, load
 
 # a v1 pack names no event type; the caller says it (cricket and javelin release the object, the rest hit it)
 V1_EVENT = {"cricket_bowling": "release", "javelin_throw": "release"}
+# the cricket specs (cricket_bowling.md, cricket_batting.md) list no candidate rules
+NO_CANDIDATES = {"cricket_fast_bowling", "cricket_batting"}
 
 
 def raw(name: str) -> dict:
@@ -53,7 +55,8 @@ def test_no_cue_is_shown_as_advice_and_candidates_carry_the_tag() -> None:
         assert p.faults and not any(f.cue_showable for f in p.faults)
         assert all(f.signed_off_by is None and f.cue_status in ("LORE", "PARAPHRASE") for f in p.faults)
         cands = [r for r in p.rules if r.kind == "candidate"]
-        assert cands and all(r.tag == CANDIDATE_TAG and not r.advice and r.target is None for r in cands)
+        assert cands or p.pack in NO_CANDIDATES
+        assert all(r.tag == CANDIDATE_TAG and not r.advice and r.target is None for r in cands)
         assert all(not r.advice for r in p.rules if r.kind == "style")
 
 

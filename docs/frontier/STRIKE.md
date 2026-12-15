@@ -16,7 +16,8 @@ safe range), what a good result is, its block protocol and a toy world for tests
 exactly today's numbers, while golf iron and tennis serve run on made-up physics, which proves the plumbing, not
 the sport. In Ghost's loop it sits between the hit table and the coach (hit table, then learn, held-out check,
 smallest fix, prediction, then the coach and the retest), but only beside the loop: nothing in the coach, the
-trial runner, the measuring code or the trial model imports it (check K5c).
+trial runner, the measuring code or the trial model imports it (check K5c; the report-only cricketpack reads
+the v2 engine core, docs/frontier/CRICKET.md).
 
 What a new sport costs (code lines, not blank lines, comments or docstrings; from `python -m strike.demo`):
 
@@ -166,7 +167,7 @@ every fix on a real session, uses that session's own target, as `model/fix.py` d
 | K4ca | tennis_serve: all 9 shifts, not only the 4 K4 faults (45 simulated players, seeds 2000 to 2004): the GP's pick against a perfect predictor's (MOCK) | same fix 39/45 (87%); GP pick's true gain / best true gain: median 1.00, lowest 0.80, >= 0.9 in 93% of 45 players; same fix by shift {'faster': '4/5', 'slower': '5/5', 'reach-up': '2/5', 'low-contact': '3/5', 'face-up': '5/5', 'face-down': '5/5', 'aim-wide': '5/5', 'aim-centre': '5/5', 'lean-in': '5/5'} | no bar: what the oracle filter leaves out of K4 | REPORT |
 | K5a | the kernel's modules contain none of the words squash, wall, racket, golf, club, tennis, serve (any case, inside any word) | 0 of 8 files: none | 0 files | PASS |
 | K5b | the kernel imports nothing of strike's but the kernel (no pack, demo, check or io) | 0 files: none | 0 files | PASS |
-| K5c | report only: no module outside services/strike imports strike | 0 modules: none | 0 modules | PASS |
+| K5c | report only: no module outside services/strike imports strike, but the report-only cricketpack | 0 modules: none | 0 modules | PASS |
 | K5d | pack lint: every feature has a unit, a sensor and cues; changeable ones a safe range and steps; outcomes, target, gates, blocks and world declared | 0 problems in 3 packs | 0 problems | PASS |
 | K6 | python -m strike.demo runs and prints the table | exit 0, 37 lines; rows per pack {'squash': 5, 'golf_iron': 6, 'tennis_serve': 7} | exit 0, every pack in all three tables, labelled MOCK | PASS |
 | K7a | golf_iron CSV importer: a made-up launch-monitor file (20 strikes, 12 columns, mph, in and yd) through a column map and back, in memory (MOCK) | largest relative difference 2.0e-16; 0 other differences; labels ['MOCK'] | text identical, numbers within 1e-09, missing cells kept | PASS |
