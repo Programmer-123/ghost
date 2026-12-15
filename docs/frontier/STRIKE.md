@@ -246,3 +246,141 @@ bar (about 17 s on one shared thread).
 What a real second sport would still need that a toy world hides: measurement code for its features (pose for the
 body, a launch monitor or ball tracking for the ball), a block protocol tried on real players, a target coaches
 agree with, and safe ranges and cues from coaches rather than guesses.
+
+## 6. Five more sport packs (added 15 Dec 2026)
+
+Report only, and every number in this section is **MOCK** (toy worlds) or **ASSUMED** (constants and the
+measurability judgements). None is MEASURED. The validate numbers below were printed by
+`python -m strike.validate --synthetic` on 15 Dec 2026 (56 checks: 40 PASS, 1 FAIL, 15 REPORT, 0 NOT RUN, in 432 s);
+the calibration numbers by `--calibrate <pack>` the same day. Every check in sections 1 to 5 printed the same value
+as before, so the squash pack's numbers have not changed.
+
+### What was added
+
+Five packs, each two files in `services/strike/packs/` like the first three (`<sport>.py` declares the numbers,
+`<sport>_world.py` holds the toy world), plus `toy.py`, the session and simulated-player plumbing the five share
+(105 code lines; `tennis_serve_world.py` and `golf_iron_world.py` are left as they were):
+
+| pack | features (all at the strike) | outcomes | target the fix lowers | toy physics |
+|---|---|---|---|---|
+| tennis_forehand | racket speed, swing path, face tilt, contact height, contact in front, knee bend | ball speed, spin, net clearance, landing depth, landing side | distance from the usual drive (m) | drag and Magnus lift, C_L = 1/(2 + v/(r omega)) (Cross and Lindsey; Watts and Ferrer 1987), ITF court |
+| badminton_smash | racket speed, face tilt, face aim, contact height, contact in front, distance from the net (measured, not changeable) | shuttle speed, net clearance, landing depth, landing side | distance from the usual smash (m) | quadratic drag only, K = g/U^2 with U = 6.7 m/s (Cohen et al. 2015), BWF court |
+| cricket_bowling | run-up speed, front knee angle, release height, release angle, release aim, trunk tilt | release speed, length, line | length error, line x3, lost pace (m) | a straight-line release-speed model (run-up and front-knee bracing, after Portus et al. 2004, Worthington et al. 2013), drag flight to the bounce |
+| boxing_punch | hip rotation speed, step, elbow angle, punch line, guard height (measured, never a fix) | hand speed, impact proxy (effective mass x hand speed), depth error, side error | cm from the usual punch, plus lost impact | a straight-line hand-speed model and a mass-on-arm proxy (arm about 5% of body mass, Dempster); reach by the law of cosines |
+| javelin_throw | run-up speed, block knee angle, release angle, release height, release aim, trunk lean | release speed, distance, side | pack: metres short of the usual throw (further is better); fix check: landing distance from the usual throw | a straight-line release-speed model (Bartlett et al. 1996), drag and lift in an ASSUMED fixed ratio (2.0), best angle about 37 degrees |
+
+Each feature has a unit, a sensor, a cue each way, a safe range and a largest and smallest step; each pack has ten
+blocks of deliberate variation, one feature each. Every constant that is not a published standard is marked
+ASSUMED in its world file's docstring and on its line (for example `BALL_PER_RACKET = 1.1`, `SPIN_SHARE = 0.7`,
+`SHUTTLE_PER_RACKET = 1.5`, `ARM_MPS = 25.0`, `KNEE_MPS_PER_DEG = 0.15`, `ARM_KG = 3.8`, `STEP_KG_PER_M = 8.0`,
+`PAD_M = 1.20`, `K_D_PER_M = 0.004`, `LIFT_PER_DRAG = 2.0`). Each world has one number that changes nothing on
+purpose (knee bend, trunk tilt, trunk lean, guard height), as the serve's toss height does.
+
+**Safety.** The boxing and javelin cues stay inside narrow ASSUMED safe ranges with small steps: the elbow at
+impact 120 to 165 degrees (never locked), hip rotation at most 60 deg/s per cue, a step change at most 5 cm; the
+javelin run-up at most 0.3 m/s per cue, the block knee at most 5 degrees, the release angle 20 to 45 degrees.
+Guard height is measured but never offered as a fix, so a fix can never trade defence for power. Bowling's run-up
+and front-knee cues are narrow too, because fast bowling loads the lower back and the front knee. **Boxing,
+javelin and fast bowling need a coach present for any change**: boxing on pads or a bag with wraps and gloves,
+never sparring; javelin with a cleared sector; bowling within the bowler's workload limits. These ranges are
+guesses for a toy, not coaching advice, and a real pack needs them from coaches.
+
+### Which faults the fix check uses (calibration, 40 players per shift, seeds 1000 to 1039, MOCK)
+
+As in section 2, a shift counts as a fault only when a perfect predictor picks its undo in at least 95% of players:
+
+| world | fault (perfect predictor picks the undo) | not a fault |
+|---|---|---|
+| tennis_forehand | faster 100%, slower 100%, brush-up 95%, early 98%, late 100% | flatter 70%, face-open 88%, face-closed 48%, high-contact 2% |
+| badminton_smash | slower, steeper, flatter, aim-right, aim-left 100% each | faster 60%, reach-up 80%, in-front 28%, behind 15% |
+| cricket_bowling | knee-bent 100%, fuller 100%, shorter 100%, off-side 98%, leg-side 100% | run-faster 2%, run-slower 28%, knee-braced 25%, taller 15% |
+| boxing_punch | step-short 95%, line-left 100%, line-right 100% | hips-faster 0%, hips-slower 65%, step-in 82%, extend 2%, more-bend 48% |
+| javelin_throw | aim-left 95% | run-faster 10%, run-slower 5%, block-firmer 88%, knee-gives 90%, higher 8%, lower 38%, aim-right 92%, taller 0% |
+
+Several "not a fault" rows are not failures of anything: a boxer who turns their hips faster hits harder, which
+the target does not punish, so there is nothing to undo; a faster smash or bowler is the same. Others have a second
+fix that does as well (the elbow reaches the pad as well as the step).
+
+**Two changes I made after a first run, and why.** (1) The first forehand and smash packs had an in-or-out outcome.
+In both toy worlds a usual strike lands metres inside the lines, so in-or-out is 1 for nearly every strike and K3
+failed on it (forehand p = 0.035, smash p = 1.0 with 1000 shuffles). An outcome that never varies has nothing to
+learn, so I dropped it from both packs (the worlds still call it from the landing; the measurability table keeps it
+as an extra). No constant or bar was changed. (2) With the javelin's honest target, "further is better", the
+perfect predictor picks the planted undo for at most one shift in nine (knee-gives 90%; aim-left and aim-right 0%):
+the toy's biggest safe lever, a firmer block, wins for nearly every thrower whatever went wrong. So there is no
+planted answer to check. The fix check's simulated throwers use a consistency target instead (land where your usual
+throw lands, `repeat_target`); the pack's own target stays "further". That is a real finding about the loop, not
+about javelin: in a sport where more is always better, the smallest fix is whatever the biggest safe lever is, and
+a coach's cue order matters more than the model.
+
+### Per-pack validate results (MOCK)
+
+| pack | K3 planted: largest p (1000 shuffles, 150 strikes) | K3 null: p > 0.05 (600 runs) | K4: planted fix found | K4 o: perfect predictor agrees / GP = perfect | K4 a: all shifts, GP = perfect | KD determinism |
+|---|---|---|---|---|---|---|
+| tennis_forehand | 0.0010 PASS | 93.8% (563/600) PASS | 100% (50/50) PASS | 25/25, 25/25 | 39/45 (87%), gain ratio >= 0.9 in 100% | PASS |
+| badminton_smash | 0.0010 PASS | 93.3% (560/600) PASS | 100% (50/50) PASS | 25/25, 25/25 | 40/45 (89%), >= 0.9 in 91% (lowest 0.00) | PASS |
+| cricket_bowling | 0.0010 PASS | 95.2% (571/600) PASS | 96% (48/50) PASS | 24/25, 24/25 | 39/45 (87%), >= 0.9 in 93% | PASS |
+| boxing_punch | 0.0010 PASS | 93.8% (563/600) PASS | 93.3% (28/30) PASS | 14/15, 15/15 | 38/40 (95%), >= 0.9 in 95% | PASS |
+| javelin_throw | 0.0010 PASS | 94.7% (568/600) PASS | **80% (8/10) FAIL** | 5/5, 3/5 | 37/45 (82%), >= 0.9 in 80% (lowest 0.00) | PASS |
+
+K3 planted is the shuffle test on held-out blocks (leave one block out), so a pass means the GP learnt the link on
+the training blocks and it held on the block it never saw. K4 a has no bar (section 2 explains it). KD runs the
+same seed twice and compares the session, the null session, the simulated player and the fix, and checks that the
+next seed differs. `python -m strike.validate --new-packs` runs only these 30 checks (about 5 minutes).
+
+**K4jt fails, and I have left it failing.** The javelin has one fault (aim-left) and the GP picks its undo for 8 of
+10 throwers; the other two get a firmer block or a faster run-up instead (for seed 0 the perfect predictor says the
+firmer block helps too, 0.35 m of the best 0.38 m). Ten players on one fault is also a small sample. Not tuned: the bar, the constants and
+the fault list are as calibrated above. Two smaller weak spots: K3bsn passes at exactly 93.3% (560/600), and the
+smash's and javelin's all-shift reports each have a player whose GP pick gets none of the best true gain (lowest
+0.00).
+
+### What a phone and a watch can measure (`python -m strike.sports`, every cell ASSUMED)
+
+A judgement per number for a phone at 240 fps plus an Apple Watch Series 4 (about 100 Hz motion); NEEDS KIT means
+a common extra would do it, NOT MEASURABLE means it needs lab kit. Speeds per frame are computed from ASSUMED
+typical speeds. Short form (the command prints every cell with its reason):
+
+| pack | MEASURABLE | NEEDS KIT | NOT MEASURABLE | the main reason something can't be measured |
+|---|---|---|---|---|
+| squash | 12 (all) | 0 | 0 | none: the showcase's own setup (no court session MEASURED yet) |
+| golf_iron | 1 (launch angle) | 8 (launch monitor, impact tape) | 0 | a 38 m/s club head moves 16 cm a frame and blurs; face and path are degree-level at impact |
+| tennis_serve | 6 | 5 (racket sensor, radar, a second camera) | 0 | racket head at 35 m/s (15 cm a frame); serve speed from two or three frames is rough |
+| tennis_forehand | 6 (pose, swing path, ball speed, net clearance) | 5 (racket sensor; a second camera for the far bounce) | 1: spin | spin needs a 1000 fps camera or ball tracking; racket speed and face need a racket sensor (the watch gives the wrist) |
+| badminton_smash | 7 (pose, net clearance, landing) | 3 (racket sensor) | 1: shuttle speed | a 100 m/s shuttle moves 42 cm a frame and halves its speed within metres |
+| cricket_bowling | 6 (run-up, knee, release, speed side on) | 3 (a second camera behind for line and aim; length marks) | 1: seam and swing (extra) | sideways numbers need a view down the pitch; seam angle needs 1000 fps |
+| boxing_punch | 6 (pose, hand speed by watch and video, impact proxy) | 3 (a second camera in front, a marked pad) | 1: impact force (extra) | force needs a sensor in the bag; the watch may clip at impact; the proxy is not a force |
+| javelin_throw | 6 (run-up, knee, release angle, height, speed) | 3 (a tape for distance and side, a second camera for aim) | 1: angle of attack (extra) | it lands 30 m away out of frame; the javelin's attitude in flight needs two views |
+
+### Blunt
+
+These toy worlds prove that the same loop (measure, pick one change, seal a prediction, re-measure) runs across
+eight sports with no sport in the kernel: the same learning, held-out check, null check, fix search and
+determinism. They do not prove that Ghost measures any of these sports well. Every relation the kernel found was
+put there by me, in made-up constants; the cues, safe ranges and targets are guesses; and the measurability table
+is a judgement no recording has tested. The javelin shows a limit of the loop itself (with "more is better" the
+smallest fix is just the biggest lever), and badminton shows a limit of the phone (the shuttle's speed is out of
+reach at 240 fps). Each sport needs one real recording before anything here means more than plumbing, and the
+first real test per sport should be the cheapest one that exercises its measurable numbers. My order:
+
+1. **tennis_forehand**, through aryan's tennis contact: one side-on phone at the net line and the watch, one
+   session of the ten blocks; measures pose, swing path, ball speed and net clearance with no extra kit.
+2. **boxing_punch**, watch only (plus the phone): pad work with a coach holding the pads; hand speed from the
+   watch is the one outcome that needs nothing else, and the impact proxy stays a proxy.
+3. **badminton_smash**: phone and watch for pose, net clearance and landing; shuttle speed stays NOT MEASURABLE.
+4. **cricket_bowling**: a net session, side-on phone, length marks on the pitch, a second phone behind for line.
+5. **javelin_throw**: last, because it needs a coach, a cleared sector and a tape for every throw, and gives the
+   fewest strikes per hour.
+
+### Existing lines I changed, and why
+
+- `services/strike/packs/__init__.py`: the import line and `packs()` list the five new packs after the first
+  three (and a `NEW` tuple); the docstring says eight.
+- `services/strike/checks.py`: `KERNEL_WORDS` gains the new sports' words (forehand, badminton, shuttle, smash,
+  cricket, bowl, boxing, punch, javelin), so K5a still proves the kernel holds no sport; `k6` reads the pack list
+  from `strike.demo.packs` instead of its own import, so it checks the packs the demo actually printed (the K6 test
+  swaps the demo's packs for three quick ones; without this it would have demanded all eight); a new `kd` check.
+- `services/strike/validate.py`: `new_pack_checks` and `--new-packs`; `--synthetic` now runs them too (about 7
+  minutes instead of 4). The existing checks run first, in the same order, with the same ids.
+- `services/strike/demo.py`: "three sports" became the number of packs shown.
+- `services/strike/__init__.py`: the docstring names the eight packs and `strike.sports`.
