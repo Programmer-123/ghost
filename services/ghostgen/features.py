@@ -35,8 +35,8 @@ import numpy as np
 
 from ghostgen import body
 from ghostgen.basis import Basis, grid
-from measure.body import ASSUMED_TORSO_M, CHAIN_PER_HEIGHT, DENSE_AFTER_S, DENSE_BEFORE_S, HAND_SPEED_HALF_S
-from measure.body import MIN_SPEED_FRAMES, Pose, body_numbers
+from measure.body import ASSUMED_TORSO_M, CHAIN_PER_HEIGHT, DENSE_AFTER_S, DENSE_BEFORE_S, MIN_SPEED_FRAMES, Pose
+from measure.body import body_numbers, hand_speed_half_s
 from measure.hit_files import Y_UP
 from physics.metrics import front_foot
 from physics.skeleton import ARM, FEET, L_ANKLE, L_HIP, L_KNEE, L_SH, NOSE, N_POINTS, R_ANKLE, R_HIP, R_KNEE, R_SH
@@ -217,7 +217,7 @@ def context(P: np.ndarray, tau: np.ndarray, hand: str, height_m: float | None) -
     if not np.isfinite(d).all() or np.hypot(d[0], d[2]) < 1e-9 or np.hypot(f[0], f[2]) < 1e-9:
         raise FeatureError("the hand is not seen either side of contact, so the stance can't be measured")
     folded = _fold(_heading(f) - _heading(d))
-    half = max(HAND_SPEED_HALF_S, 1.01 * period)
+    half = hand_speed_half_s(period)  # body_numbers' own: 12.5 ms at 120 and 240 fps, 1.75 frames below 81 fps
     fit = np.flatnonzero(np.isfinite(wr).all(axis=1) & (np.abs(tau) <= half + 1e-9))
     tt = tau[fit]
     if fit.size < MIN_SPEED_FRAMES or np.ptp(tt) <= 0 or tt.min() > 0 or tt.max() < 0:
