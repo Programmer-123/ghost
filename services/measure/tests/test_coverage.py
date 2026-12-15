@@ -89,6 +89,20 @@ def test_an_empty_shoulder_turn_counts_only_when_body_py_left_it_empty_on_purpos
     assert f'"{LEGIT_EMPTY["shoulder_turn_deg"]}"' in inspect.getsource(body)
 
 
+def test_an_empty_hand_speed_counts_only_when_left_out_below_81_fps():
+    from coach.hit_table import LEFT_OUT
+    from measure.body import HAND_SPEED_LEFT_OUT
+
+    left = row(hand_speed_mps=None, flags=f"speed uses the taped hitting spot; {HAND_SPEED_LEFT_OUT}")
+    assert row_gaps(left, watch_required=False) == [] and missing_columns(left, "body") == []
+    failed = row(hand_speed_mps=None, flags="hand speed not measured")  # a 240 fps fit that failed: a gap
+    assert row_gaps(failed, watch_required=False) == ["body"]
+    assert missing_columns(failed, "body") == ["hand_speed_mps"]
+    other = row(elbow_deg=None, hand_speed_mps=None, flags=HAND_SPEED_LEFT_OUT)  # only the hand speed's own flag
+    assert row_gaps(other, watch_required=False) == ["body"] and missing_columns(other, "body") == ["elbow_deg"]
+    assert LEGIT_EMPTY["hand_speed_mps"] == LEFT_OUT["hand_speed_mps"] == HAND_SPEED_LEFT_OUT
+
+
 # ---- a clip ------------------------------------------------------------------------------------------------
 
 def test_clip_coverage_counts_each_group_and_names_the_hits():

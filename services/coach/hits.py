@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from acoustic.geometry import ASSUMED, Geometry, geometry_from_dict, load_geometry
-from coach.hit_table import ALLOWED_VALUES, DEFAULT_PLAYER_ID, FEATURE_COLUMNS, HIT_TABLE_COLUMNS
+from coach.hit_table import ALLOWED_VALUES, DEFAULT_PLAYER_ID, FEATURE_COLUMNS, HIT_TABLE_COLUMNS, LEFT_OUT
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROCESSED_SESSIONS = REPO_ROOT / "data" / "processed" / "sessions"
@@ -98,6 +98,33 @@ def finite(x: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return v if math.isfinite(v) else None
+
+
+FLAG_SEP = "; "  # measure.build joins a row's reasons into its flags with this
+
+
+def row_flags(row: dict[str, Any]) -> list[str]:
+    """A row's flags as a list of reasons."""
+    return [f.strip() for f in str(row.get("flags") or "").split(FLAG_SEP) if f.strip()]
+
+
+def left_out(row: dict[str, Any], reasons: list[str] | None = None) -> tuple[str, ...]:
+    """The features this row's session left out on purpose (coach/hit_table.py LEFT_OUT): each one empty, with its
+    reason in the row's flags (or in reasons, measure.build's list before it joins them into flags)."""
+    have = row_flags(row) if reasons is None else reasons
+    return tuple(c for c, why in LEFT_OUT.items() if finite(row.get(c)) is None and why in have)
+
+
+def features_left_out(rows: list[dict[str, Any]], features: tuple[str, ...] | list[str]) -> dict[str, str]:
+    """{feature: why} for each of these features that any of the rows left out (left_out), in features' order.
+
+    The rule wherever rows are fitted or summed up together (the model's training rows, the baseline's near swings,
+    the median of the hits a fix is sized on): a feature any row's session left out is left out for all of them, so
+    the features used are the ones every row has. A 240 fps row and a 60 fps row are never mixed on hand speed, no
+    60 fps row is dropped for lacking it, and nothing is filled in. Empty when no row left anything out (every 120
+    and 240 fps session)."""
+    gone = {c for r in rows for c in left_out(r)}
+    return {c: LEFT_OUT[c] for c in features if c in gone}
 
 
 def percentile(sorted_vals: list[float], pct: float) -> float:
@@ -226,6 +253,7 @@ def load_table(session: str | None = None, sessions_dir: Path | None = None,
 
 
 __all__ = [
-    "FEATURE_COLUMNS", "HitTable", "HitTableError", "OWN_RANGE_MIN_HITS", "check_columns", "finite",
-    "for_player", "is_reference_block", "load_mock", "load_table", "newest_session", "percentile",
+    "FEATURE_COLUMNS", "FLAG_SEP", "HitTable", "HitTableError", "OWN_RANGE_MIN_HITS", "check_columns",
+    "features_left_out", "finite", "for_player", "is_reference_block", "left_out", "load_mock", "load_table",
+    "newest_session", "percentile", "row_flags",
 ]

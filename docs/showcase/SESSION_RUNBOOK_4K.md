@@ -13,27 +13,24 @@ per step. The Mac will be faster or slower; the order and the checks are what ca
 
 ## Read this first
 
-1. **At 60 fps hand speed is now measured, over a longer stretch of the swing.** `report session` needs at least 5
-   clean drives, and a drive is clean only when every body number is measured. measure/body.py fitted the wrist
-   over contact +- 12.5 ms (or +- one frame) and needs 3 frames; at 60 fps that held 2 (3 for about 1 contact in
-   40), so on #150's MOCK session hand speed was measured for 1 of 26 drives, 0 were clean and the report stopped.
-   Since `feat/handspeed-60`, below about 81 fps the window is +- 1.75 frames: +- 29.2 ms at 60 fps, 3 or 4 frames
-   at every contact (120 and 240 fps are unchanged, bit for bit). Step 5 prints it under each 60 fps clip, and
-   summary.json keeps it as `body.hand_speed_window_ms`; each such drive's `flags` ends with `wrist pace reads low
-   against 240 fps: fitted over +-29.2 ms`, a note that never stops a drive being clean (no row at 120 or 240 fps
-   has it). The same MOCK 60 fps session on that branch: hand speed
-   measured for 26 of 26 drives, 5 clean (the other 21 for wall points and shoulder turns, step 5), and the report
-   was written (step 13). Before the session, know two things:
-   - a 60 fps hand speed reads **lower** than a full-rate one, so don't put the two side by side as one number.
-     On the only real tracks here, 2 swings at 120 fps cut to 60 fps, it read 1 to 17% lower than the full-rate
-     fit (median 5.9%, mean 8% lower: the bars of 5%, 10% at the 90th percentile and a mean within 3% all
-     failed). On the MOCK 120 fps clip's pose cut to 60 fps it read 57% lower, because the MOCK's replayed swing
-     slows abruptly at contact. On the Mac, `python -m measure.check_speed60 ../data/processed/sessions/<a 240 fps
-     session>` measures the gap on aryan's own swings (it reads only that session's swings/ files, and refuses any
-     path with a `trials` folder in it);
-   - so film **4K at 120 fps** if the phone offers it with HDR off at 0.5x. The 12.5 ms window then holds 3 frames
-     for every contact. MOCK, one 120 fps clip of 3 drives: hand speed 3 of 3, every body number 3 of 3, 3 of 3
-     clean.
+1. **At 60 fps hand speed is left out, on purpose.** `report session` needs at least 5 clean drives. Since
+   `fix/handspeed-60-out`, below about 81 fps measure/body.py doesn't measure the hand speed: each drive's `flags`
+   says `hand speed not measured at this frame rate (too coarse for it)`, the clip's summary.json entry says
+   `"hand_speed_left_out": true`, and step 5 prints a line under each 60 fps clip. A drive missing the hand speed
+   for exactly that reason can still be clean; every other number is still needed, the watch's turn rate at
+   contact (`roll_rate_dps`) included, so a 60 fps clip with no watch has no clean drives. At 60 fps the watch's turn
+   rate is the swing-speed number. Why: #152 fitted a 60 fps hand speed over +- 1.75 frames (29.2 ms), and on
+   aryan's own 240 fps swings cut to 60 fps (`python -m measure.check_speed60`, MEASURED) that fit was off by a
+   median 23.3% (90th percentile 85.2%, mean +12.9%, 128 pairs) on 2026-12-03-pilot-test and 21.7% (68.2%, mean
+   -2.5%, 70 pairs) on 2026-12-04-pilot: not lower, just off, with no steady bias to correct. The model, the fix
+   finder and the ghost use the features every drive has, so a 4K60 session, or a mix of 240 and 60 fps sessions,
+   is fitted on the other eight features; nothing is filled in. 120 and 240 fps sessions keep the hand speed, bit for
+   bit as before. The same MOCK 60 fps session on this branch: hand speed left out for 26 of 26 drives, the same 5
+   drives clean as with #152 (the other 21 for wall points and shoulder turns, step 5), and the report was written
+   (step 13).
+   - film **4K at 120 fps** if the phone offers it with HDR off at 0.5x and you want the hand speed: the 12.5 ms
+     window then holds 3 frames for every contact. MOCK, one 120 fps clip of 3 drives: hand speed 3 of 3, every
+     body number 3 of 3, 3 of 3 clean.
 2. **Wall points at 60 fps.** The MOCK found 12 of 26 (5 and 7 per clip), every one within 2 cm of the truth. The
    rest failed in the ball tracker ("too few frames either side of the turn", "found point too uncertain", "ball
    track too noisy"). A drive with no wall point is not clean either, so at 60 fps expect about half the drives to
@@ -183,16 +180,18 @@ Check, before going on:
   and `no gaps` (MOCK: 14 knocks matched, rms 1.7 ms, 14 calibration poses, no gaps);
 - under each clip, `weak turns timed by sound: on: ...` or `off: ...` (at 60 fps the wall point places a weak turn
   at the wall sound's moment once 5 clear turns check out; MOCK: on for clip 1, off for clip 2 with 3 of 5);
-- at 60 fps, under each clip, `hand speed: fitted over contact +-29.2 ms, not the 240 fps rule's +-12.5 ms (3 or 4
-  frames at this frame rate)` (item 1 above); at 120 or 240 fps there is no such line;
-- the hit count against the drives played, and the clean count (MOCK: 26 hits of 26 drives, 5 clean with
-  `feat/handspeed-60`, 0 before it);
+- at 60 fps, under each clip, `hand speed: left out at 60.0 fps, 13 hits (below about 81 fps there are too few
+  frames at contact for it); swing speed comes from the watch's turn rate at contact (roll_rate_dps)` (item 1
+  above), with `, and this clip has no watch clock, so its hits can't be clean` added when the watch didn't fit; at
+  120 or 240 fps there is no such line;
+- the hit count against the drives played, and the clean count (MOCK: 26 hits of 26 drives, 5 clean, the same 5
+  as with `feat/handspeed-60`; 0 before it);
 - `What stops a hit being clean (the clean rule)`: these lines, not the "Top reasons" list under them, say why a
-  drive is out. MOCK at 60 fps with `feat/handspeed-60`: `wall_y_m empty: 14`, `wall_x_m empty: 14`,
-  `src_wall_point failed: 14`, `shoulder_turn_deg empty: 12`, `stance_deg empty: 1` (before it, also
-  `hand_speed_mps empty: 25`). The "Top reasons" list counts every flag; `speed uses the taped hitting spot` heads
-  it and stops nothing, and at 60 fps `wrist pace reads low against 240 fps` is in it for every drive with a hand
-  speed (MOCK: 26), the note from item 1, which stops nothing either.
+  drive is out. MOCK at 60 fps: `wall_y_m empty: 14`, `wall_x_m empty: 14`, `src_wall_point failed: 14`,
+  `shoulder_turn_deg empty: 12`, `stance_deg empty: 1`, and no `hand_speed_mps empty` line (before
+  `feat/handspeed-60` there was `hand_speed_mps empty: 25`). The "Top reasons" list counts every flag; `speed uses
+  the taped hitting spot` heads it and stops nothing, and at 60 fps `hand speed not measured at this frame rate (too
+  coarse for it)` is in it for every drive (MOCK: 26), which stops nothing either.
 
 ## 6. Find the bounces
 
@@ -286,8 +285,12 @@ python -m report session ../data/processed/sessions/2026-12-20-data1 --player P0
 `P00` is the owner code (aryan), so no consent record is needed. `--video` puts drives' contact frames on page 1.
 Reads the processed session folder, bounces.json, the shotq files and the clips. Writes
 `data/processed/reports/2026-12-20-data1-P00/report.html` and `report.json` (it overwrites an earlier report).
-MOCK at 60 fps with `feat/handspeed-60` (5 clean): it ran, 28 s, 392 MB peak, `report: MOCK, fix: no fix backed;
-3 items under "could not measure"`. Before that branch it stopped in 0.6 s (0 of 26 clean).
+MOCK at 60 fps with `fix/handspeed-60-out` (the same 5 clean as with `feat/handspeed-60`): it ran, 24 s, 392 MB
+peak, `report: MOCK, fix: no fix backed; 4 items under "could not measure"`. Hand speed is one of the 4, with no
+number on the page or in report.json; every other number in report.json was the same as with `feat/handspeed-60`.
+The reason the page gives for it is wrong until services/report reads the hand speed's own flag: it says `speed uses
+the taped hitting spot`, and the real reason is the frame rate (item 1). Before `feat/handspeed-60` the report
+stopped in 0.6 s (0 of 26 clean).
 
 Check the checklist it prints (each line `ok`, `found`, `ran`, `done`, or `skipped` with a reason), then open the
 page and read the "could not measure" list against the session:
@@ -339,6 +342,9 @@ Times on a shared 4-core Linux box, one thread; peak is the process's peak memor
 | 5 | measure.build, `feat/handspeed-60` (+- 29.2 ms window) | 0 | 325 s | 1.3 GB | 26 hits, 5 clean (hand speed 26 of 26, wall points 12 of 26) |
 | 13 | report session, `feat/handspeed-60` | 0 | 28 s | 392 MB | report.html written |
 | 5+13 | the same two, with the per-row note | 0 | 277 s + 30 s | not taken | note on 26 of 26 drives, only `flags` changed, 5 clean; report.json the same |
+| 5 | measure.build, `fix/handspeed-60-out` (hand speed left out) | 0 | 282 s | 1.3 GB | 26 hits, the same 5 clean (hand speed left out on 26 of 26, wall points 12 of 26) |
+| 13 | report session, `fix/handspeed-60-out`, the flag's first wording | 3 | 23.5 s | 391 MB | stopped: "the page shows numbers that are not in report.json: 81, 60" (the flag said "below 81 fps (60 fps ...)") |
+| 5+11+13 | the same, the flag with no digit | 0 | 269 s + 67 s + 24 s | 1.2 GB, 486 MB, 392 MB | 5 clean; report.html written; hand speed under "could not measure", every other report.json number as with `feat/handspeed-60` |
 | 5 | measure.build, one 16 s 120 fps clip, 3 drives | 0 | 52 s | 1.05 GB | 3 of 3 clean, every body number |
 | 6 | bounce, the same 120 fps clip | 0 | 108 s | 3.6 GB | found 2 of 3 |
 
