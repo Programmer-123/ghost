@@ -9,6 +9,7 @@ folder. shotq runs for real on it, through the report's one command.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -252,3 +253,40 @@ def test_owner_codes_can_be_set(tmp_path, capsys):
     assert main(["session", str(proc), "--player", "P03", "--owner", "P00,P03", "--raw", str(raw), "--out",
                  str(out), "--no-shotq"]) == 0
     assert "P03 is an owner code" in capsys.readouterr().out
+
+
+def test_a_rebuild_makes_shotq_run_again(tmp_path, capsys):
+    proc, raw = make_session(tmp_path)
+    out = tmp_path / "reports" / "rebuild"
+    assert _run(proc, raw, out) == 0
+    capsys.readouterr()
+    old = (out / "shotq" / "labels.json").stat().st_mtime
+    hits = proc / "hits.parquet"
+    os.utime(hits, (old + 60, old + 60))  # measure.build wrote the hit table again after shotq ran
+    assert _run(proc, raw, out) == 0
+    s = capsys.readouterr().out
+    assert "from an earlier run, not run again" not in s
+    assert (out / "shotq" / "labels.json").stat().st_mtime >= old
+
+
+def test_stale_labels_in_the_session_folder_are_not_used(tmp_path):
+    from report import inputs
+
+    proc, _ = make_session(tmp_path)
+    (proc / "shotq").mkdir()
+    lab = proc / "shotq" / "labels.json"
+    lab.write_text(json.dumps({"session": NAME, "shots": []}), encoding="utf-8")
+    t = (proc / "hits.parquet").stat().st_mtime
+    os.utime(lab, (t - 60, t - 60))
+    sess = inputs.load(str(proc), None, None)
+    assert sess.shotq_labels is None
+    assert any("older than hits.parquet" in n for n in sess.notes)
+
+
+def test_the_stop_names_what_the_clean_rule_blames(tmp_path, capsys):
+    proc, raw = make_session(tmp_path, wall="none", swings=False)
+    summ = json.loads((proc / "summary.json").read_text(encoding="utf-8"))
+    summ["not_clean_because"] = [["no front-wall point", 24], ["MOCK", 24]]
+    (proc / "summary.json").write_text(json.dumps(summ), encoding="utf-8")
+    assert _run(proc, raw, tmp_path / "reports" / "x") == 2
+    assert '"no front-wall point"' in capsys.readouterr().err

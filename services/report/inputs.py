@@ -87,13 +87,17 @@ def mock_swing_for(row: dict[str, Any]) -> dict[str, Any]:
     return s
 
 
-def attach_shotq(session: Session, folder: Path) -> None:
-    """shotq's labels.json and contrast.json from folder (or its shotq/), each only when this session's and when
-    the session does not hold one already."""
+def attach_shotq(session: Session, folder: Path, hits_mtime: float | None = None) -> None:
+    """shotq's labels.json and contrast.json from folder (or its shotq/), each only when this session's, when
+    the session does not hold one already, and (given hits_mtime) when written after the hit table: labels made
+    before a rebuild judge the old hits, so they are left out and the reason noted."""
     lab = _first(folder, ("shotq/labels.json", "labels.json"))
     con = _first(folder, ("shotq/contrast.json", "contrast.json"))
     for path, attr in ((lab, "shotq_labels"), (con, "shotq_contrast")):
         if path is None or getattr(session, attr) is not None:
+            continue
+        if hits_mtime is not None and path.stat().st_mtime < hits_mtime:
+            session.notes.append(f"{path}: older than hits.parquet (made before the last rebuild), not used")
             continue
         data = _json(path)
         if data is None:
@@ -105,7 +109,8 @@ def attach_shotq(session: Session, folder: Path) -> None:
 
 
 def _attach(session: Session, folder: Path) -> None:
-    attach_shotq(session, folder)
+    hits = folder / "hits.parquet"
+    attach_shotq(session, folder, hits.stat().st_mtime if hits.is_file() else None)
     b = _first(folder, ("bounces.json", "bounce/bounces.json"))
     if b is not None:
         session.bounces = _json(b)
