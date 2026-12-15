@@ -498,13 +498,15 @@ def shoot(shots: list[dict[str, Any]], p0: np.ndarray, kd: np.ndarray, wind: np.
             if not len(rows):
                 continue
             if want_net:
-                run = TruthRun(P0[rows], v0[rows], w0[rows], np.tile(kd[idx], 3)[rows], np.tile(wind[idx], (3, 1))[rows],
+                run = TruthRun(P0[rows], v0[rows], w0[rows], np.tile(kd[idx], 3)[rows],
+                               np.tile(wind[idx], (3, 1))[rows],
                                w.lift_per_s, w.lift_max, w.spin_decay_s, SHOOT_H, 2.5, coord=1,
                                level=np.full(len(rows), ct.NET_Y_M), sign=coord_net[rows])
                 _, pos, _, _ = run.crossing()
                 F[rows] = pos[:, [0, 2]]
             else:
-                run = TruthRun(P0[rows], v0[rows], w0[rows], np.tile(kd[idx], 3)[rows], np.tile(wind[idx], (3, 1))[rows],
+                run = TruthRun(P0[rows], v0[rows], w0[rows], np.tile(kd[idx], 3)[rows],
+                               np.tile(wind[idx], (3, 1))[rows],
                                w.lift_per_s, w.lift_max, w.spin_decay_s, SHOOT_H, 3.0)
                 _, pos, _, _ = run.crossing()
                 F[rows] = pos[:, :2]

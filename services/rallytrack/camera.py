@@ -481,7 +481,8 @@ def exact_clicks(cam: Camera, line_clicks: bool = True, margin_px: float = 0.0) 
     if line_clicks:
         for n, xys in DESIGN_LINE_CLICKS.items():
             qs = [cam.project(np.array([x, y, 0.0]))[0] for x, y in xys]
-            qs = [q for q in qs if np.all(np.isfinite(q)) and 0 <= q[0] <= cam.width - 1 and 0 <= q[1] <= cam.height - 1]
+            qs = [q for q in qs
+                  if np.all(np.isfinite(q)) and 0 <= q[0] <= cam.width - 1 and 0 <= q[1] <= cam.height - 1]
             if qs:
                 lines[n] = qs
     return Clicks(points=pts, lines=lines, size=(cam.width, cam.height), source="exact", clicked_by="design")

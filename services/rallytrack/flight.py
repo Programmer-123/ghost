@@ -1,7 +1,7 @@
 """The flight equation, batched integration, and the bounce with its contact time (SPEC 4.5). Owner: aryan.
 
 Flight: state (p, v); dp/dt = v; dv/dt = g - kD |v| v + kL |v|^2 (c1 n1 + c2 n2). n1 is the unit vector at right
-angles to v in the vertical plane through v, pointing up (+y when v is vertical); n2 = v-hat x n1. c1 above 0 is
+angles to v in the vertical plane through v, pointing up; n2 = v-hat x n1. c1 above 0 is
 backspin lift, below 0 topspin; c2 is sidespin; both constant over one flight (ASSUMED). No wind term.
 
 Integration: classic Runge-Kutta, steps of at most 1/60 s, batched over flights (each flight its own signed span,
@@ -25,32 +25,30 @@ H_MAX = 1.0 / 60.0
 
 
 def accel(v: np.ndarray, c: np.ndarray, kd: np.ndarray | float, kl: float) -> np.ndarray:
-    """(N, 3) acceleration of N balls with velocities v (N, 3) and lift numbers c (N, 2)."""
-    s = np.sqrt((v * v).sum(axis=1))
-    sn = np.maximum(s, 1e-9)
-    vh = v / sn[:, None]
-    n1 = -vh[:, 2:3] * vh
-    n1[:, 2] += 1.0
-    nn = np.sqrt((n1 * n1).sum(axis=1))
-    flat = nn < 1e-9
-    if flat.any():
-        n1[flat] = [0.0, 1.0, 0.0]
-        nn[flat] = 1.0
-    n1 /= nn[:, None]
-    n2 = np.cross(vh, n1)
-    kd = np.asarray(kd, float)
-    kdv = (kd if kd.ndim == 0 else kd[:, None]) * s[:, None] * v
-    lift = kl * (s * s)[:, None] * (c[:, 0:1] * n1 + c[:, 1:2] * n2)
-    return G_VEC - kdv + lift
+    """(N, 3) acceleration of N balls with velocities v (N, 3) and lift numbers c (N, 2).
+
+    With s = |v| and h = the horizontal speed: n1 = (-vz vx, -vz vy, h^2) / (s h) and n2 = (vy, -vx, 0) / h."""
+    vx, vy, vz = v[:, 0], v[:, 1], v[:, 2]
+    hh = vx * vx + vy * vy
+    s = np.sqrt(hh + vz * vz)
+    h = np.maximum(np.sqrt(hh), 1e-9)
+    c1 = c[:, 0] * kl * s / h
+    c2 = c[:, 1] * kl * s * s / h
+    kds = np.asarray(kd, float) * s
+    out = np.empty_like(v)
+    out[:, 0] = -kds * vx - c1 * vz * vx + c2 * vy
+    out[:, 1] = -kds * vy - c1 * vz * vy - c2 * vx
+    out[:, 2] = -9.81 - kds * vz + c1 * hh
+    return out
 
 
 @dataclass
 class Batch:
-    """N integrated flights: flight i starts at t0[i] and runs for the signed span D[i] in n steps."""
+    """N integrated flights: flight i starts at t0[i] and runs for the signed span D[i] in n[i] steps."""
 
     t0: np.ndarray
     D: np.ndarray
-    n: int
+    n: np.ndarray
     P: np.ndarray  # (n+1, N, 3)
     V: np.ndarray
     A: np.ndarray
@@ -59,11 +57,12 @@ class Batch:
         fi = np.asarray(fi, int)
         t = np.asarray(t, float)
         D = self.D[fi]
+        nf = self.n[fi]
         Dn = np.where(np.abs(D) < 1e-12, 1e-12, D)
-        s = (t - self.t0[fi]) / Dn * self.n
-        k = np.clip(np.floor(s), 0, self.n - 1).astype(int)
+        s = (t - self.t0[fi]) / Dn * nf
+        k = np.clip(np.floor(s), 0, nf - 1).astype(int)
         tau = s - k
-        h = D / self.n
+        h = D / nf
         return fi, k, tau, h
 
     def pos(self, fi: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -106,18 +105,17 @@ def integrate(p0: np.ndarray, v0: np.ndarray, c: np.ndarray, t0: np.ndarray, D: 
     a = accel(v, c, kd, kl)
     A[0] = a
     for i in range(n):
-        k1v, k1p = a, v
-        v2 = v + 0.5 * h * k1v
-        k2v, k2p = accel(v2, c, kd, kl), v2
+        v2 = v + 0.5 * h * a
+        k2v = accel(v2, c, kd, kl)
         v3 = v + 0.5 * h * k2v
-        k3v, k3p = accel(v3, c, kd, kl), v3
+        k3v = accel(v3, c, kd, kl)
         v4 = v + h * k3v
-        k4v, k4p = accel(v4, c, kd, kl), v4
-        p = p + h / 6.0 * (k1p + 2 * k2p + 2 * k3p + k4p)
-        v = v + h / 6.0 * (k1v + 2 * k2v + 2 * k3v + k4v)
+        k4v = accel(v4, c, kd, kl)
+        p = p + h / 6.0 * (v + 2 * v2 + 2 * v3 + v4)
+        v = v + h / 6.0 * (a + 2 * k2v + 2 * k3v + k4v)
         a = accel(v, c, kd, kl)
         P[i + 1], V[i + 1], A[i + 1] = p, v, a
-    return Batch(t0=t0, D=D, n=n, P=P, V=V, A=A)
+    return Batch(t0=t0, D=D, n=np.full(len(p), n), P=P, V=V, A=A)
 
 
 def lift_off(b_xy: np.ndarray, r: float, v_in: np.ndarray, v_out: np.ndarray, tc: float | np.ndarray) -> np.ndarray:

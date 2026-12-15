@@ -73,7 +73,8 @@ class Sport:
 
 TENNIS = Sport(
     name="tennis", built=True, mass_kg=0.0577, diameter_m=0.0670, cd=0.507, cd_sd=0.507 * 0.12, lift_sd=0.2,
-    top_speed_mps=75.0, slowest_mps=3.0, channel="yellowness", court="tennis singles", row_is="a shot: hit, first bounce",
+    top_speed_mps=75.0, slowest_mps=3.0, channel="yellowness", court="tennis singles",
+    row_is="a shot: hit, first bounce",
     surfaces={
         "hard": Surface("hard", 0.75, 0.05, 0.65, 0.15, 0.0045, 0.001, True),
         "clay": Surface("clay", 0.75, 0.05, 0.60, 0.15, 0.0045, 0.001, False),
