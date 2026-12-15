@@ -30,8 +30,10 @@ From `services/`, with the Python environment active. To try it on made-up data:
 python -m tactics mock --out ../data/processed/frontier/tactics/mock
 ```
 
+It prints the report command with the two files it wrote, which is:
+
 ```
-python -m tactics report --rallytrack ../data/processed/frontier/tactics/mock/rallytrack_mock.json --points ../data/processed/frontier/tactics/mock/points.yaml --out ../data/processed/frontier/tactics/mock
+python -m tactics report --rallytrack <folder>/rallytrack_mock.json --points <folder>/points.yaml --out <folder>
 ```
 
 On a real set: run rallytrack on the session (docs/frontier/RALLYTRACK.md, section 8), type `points.yaml`, check

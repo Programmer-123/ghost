@@ -31,7 +31,8 @@ e = html.escape
 N_ = dict[str, dict[str, Any]]
 # Words a finding may never hold: technique (Ghost does not push textbook technique) and promises.
 TECHNIQUE = ("grip", "swing", "racket face", "elbow", "wrist", "shoulder", "knee", "hip", "stance", "footwork",
-             "follow-through", "follow through", "backswing", "contact point", "technique", "pronation", "kinetic chain",
+             "follow-through", "follow through", "backswing", "contact point", "technique", "pronation",
+             "kinetic chain",
              "split step", "unit turn", "weight transfer")
 PROMISE = ("will win", "you will", "guarantee", "always", "should", "must", "best way", "sure to", "certain to",
            "never miss")
@@ -396,7 +397,8 @@ def _pressure_detail(rep: dict[str, Any], N: N_, s: dict[str, Any]) -> str:
                         f"<td>{cell_verdict(N, k, g)}</td></tr>")
         out.append(f'<h3 class="lab">Your patterns under pressure: the largest changes, with at least '
                    f'{n(N, "set.min")} points each side when there are any</h3>'
-                   '<div class="wrap"><table class="pp"><thead><tr><th class="lab">Pattern</th><th class="lab r">Under pressure</th>'
+                   '<div class="wrap"><table class="pp"><thead><tr><th class="lab">Pattern</th>'
+                   '<th class="lab r">Under pressure</th>'
                    '<th class="lab r">Other points</th><th class="lab">Verdict</th></tr></thead><tbody>'
                    + "".join(prow) + "</tbody></table></div>")
     return "\n".join(out)
