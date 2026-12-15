@@ -163,8 +163,8 @@ def hits_from_table(rows: list[dict[str, Any]], clip_name: str, clock: Any,
 
 # ---- one page's marks -------------------------------------------------------------------------------------------
 
-def marks_path(name: str, processed_root: Path = io.PROCESSED) -> Path:
-    return io._no_links(Path(processed_root), io.OUT_DIR, name, OUT_FILE)
+def marks_path(name: str, processed_root: Path = io.PROCESSED, out_file: str = OUT_FILE) -> Path:
+    return io._no_links(Path(processed_root), io.OUT_DIR, name, out_file)
 
 
 def provenance_words(by: str) -> str:
@@ -173,6 +173,16 @@ def provenance_words(by: str) -> str:
 
 
 class MarkSession:
+    """One page's bounce marks. The class attributes are what a marks file of this kind is (mapclick.wallmarks's
+    WallMarkSession sets its own); with these, nothing here differs from the bounce marks as first written."""
+
+    SCHEMA = SCHEMA
+    OUT_FILE = OUT_FILE
+    STATUSES = STATUSES
+    STATUS_WORDS = STATUS_WORDS
+    NOTE = NOTE
+    MODE = "bounce"
+
     def __init__(self, frames: Any, folder: Path, spot: str, by: str, *, clip_name: str, hits: list[Hit],
                  hits_from: str, left_out: list[dict[str, str]] | None = None, replace: bool = False,
                  start_frame: int = 0, raw_root: Path = io.RAW_SESSIONS, processed_root: Path = io.PROCESSED):
@@ -183,7 +193,7 @@ class MarkSession:
         self.clip = clip_name
         self.replace = bool(replace)
         self.raw = io.read_session(self.folder)
-        self.out = marks_path(self.folder.name, processed_root)
+        self.out = marks_path(self.folder.name, processed_root, self.OUT_FILE)
         self.eye = io.eye_path(self.folder, raw_root)
         self.size = tuple(int(v) for v in frames.size)
         self.n_frames = int(frames.n_frames)
@@ -216,17 +226,17 @@ class MarkSession:
 
     def _resume_or_refuse(self) -> None:
         old = io.read_yaml_text(self.out)[1]
-        same = (old.get("schema") == SCHEMA and old.get("clicked_by") == self.by and old.get("clip") == self.clip
+        same = (old.get("schema") == self.SCHEMA and old.get("clicked_by") == self.by and old.get("clip") == self.clip
                 and str(old.get("spot")) == self.spot)
         if self.replace:
             return
         if not same:
-            raise io.MapClickError(f"{self.out} already holds bounce marks (clicked_by {old.get('clicked_by')!r}, "
+            raise io.MapClickError(f"{self.out} already holds {self.MODE} marks (clicked_by {old.get('clicked_by')!r}, "
                                    f"clip {old.get('clip')!r}, spot {old.get('spot')!r}): pass --replace to start "
                                    "again (the old file is backed up on the first save)")
         for hid, m in (old.get("hits") or {}).items():
             hid = str(hid)
-            if hid not in self.hit_ids or not isinstance(m, dict) or m.get("status") not in STATUSES:
+            if hid not in self.hit_ids or not isinstance(m, dict) or m.get("status") not in self.STATUSES:
                 continue
             if m["status"] == VISIBLE:
                 self.marks[hid] = {"status": VISIBLE, "frame": self._frame(m.get("frame")),
@@ -267,8 +277,8 @@ class MarkSession:
     def set_status(self, hit: Any, status: Any) -> None:
         with self.lock:
             hid = self._hit(hit)
-            if status not in STATUSES or status == VISIBLE:
-                raise io.MapClickError(f"status must be one of {', '.join(STATUSES[1:])} (or click the ball), got "
+            if status not in self.STATUSES or status == VISIBLE:
+                raise io.MapClickError(f"status must be one of {', '.join(self.STATUSES[1:])} (or click the ball), got "
                                        f"{status!r}")
             self.history.append(("hit", hid, self.marks.get(hid)))
             self.marks[hid] = {"status": str(status), "frame": None, "xy": None}
@@ -300,7 +310,7 @@ class MarkSession:
     # ---- state and saving ---------------------------------------------------------------------------------------
 
     def counts(self) -> dict[str, int]:
-        out = {s: 0 for s in (*STATUSES, NOT_MARKED)}
+        out = {s: 0 for s in (*self.STATUSES, NOT_MARKED)}
         for hid in self.hit_ids:
             out[self.marks.get(hid, {}).get("status", NOT_MARKED)] += 1
         return out
@@ -313,10 +323,10 @@ class MarkSession:
     def state(self) -> dict[str, Any]:
         with self.lock:
             return {
-                "meta": {"mode": "bounce", "session": self.folder.name, "spot": self.spot, "clip": self.clip,
+                "meta": {"mode": self.MODE, "session": self.folder.name, "spot": self.spot, "clip": self.clip,
                          "size": list(self.size), "n_frames": self.n_frames, "fps": self.fps, "by": self.by,
                          "start_frame": self.start_frame, "writes": [str(self.out)], "mock": bool(self.raw.get("mock")),
-                         "note": NOTE, "hits_from": self.hits_from, "left_out": self.left_out,
+                         "note": self.NOTE, "hits_from": self.hits_from, "left_out": self.left_out,
                          "resumed": self.resumed, "machine_words": provenance_words(self.by)},
                 "hits": [asdict(h) for h in self.hits],
                 "marks": {k: {"status": m["status"], "frame": m["frame"], "xy": None if m["xy"] is None else list(

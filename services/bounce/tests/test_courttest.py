@@ -103,7 +103,9 @@ def test_end_to_end_on_a_mock_session(mock_run):
     assert ct.main(["--session", str(folder), "--bounces", str(bj), "--marks", str(mp), "--out", str(out)]) == 0
     full = json.loads((out / "courttest.json").read_text())
     cal = json.loads((out / "calibration.json").read_text())
-    assert set(cal) == CONTRACT_KEYS
+    assert set(cal) == CONTRACT_KEYS | {"map_hash"}  # map_hash: optional, added 15 Dec (the session's own floor_px)
+    eye = yaml.safe_load((folder / "pilot_eye.yaml").read_text())
+    assert cal["map_hash"] == ct.map_hash(eye["floor_px"]["A"], "A") and cal["map_hash"]["of"] == "floor_px"
     assert cal["schema"] == "bounce-calibration-v1" and cal["made_by"] == "bounce.courttest" and cal["report_only"]
     assert cal["label"] == "MOCK" and cal["session"] == NAME and cal["bars"] == ct.BARS
     assert (cal["n_visible"], cal["n_found"], cal["n_scored"]) == (1, 1, 1)
@@ -255,7 +257,8 @@ def test_calibration_json_is_what_shotq_accepts(mock_run):
         ct.run(folder, bj, root / out, marks_path=mp)
         cal = _no_nan((root / out / "calibration.json").read_text())
         names = {folder.name, str(yaml.safe_load((folder / "session.yaml").read_text()).get("session") or "")}
-        assert set(cal) == CONTRACT_KEYS and cal["made_by"] == "bounce.courttest" and cal["report_only"] is True
+        assert set(cal) == CONTRACT_KEYS | {"map_hash"} and cal["made_by"] == "bounce.courttest"
+        assert cal["report_only"] is True
         assert cal["schema"] == "bounce-calibration-v1" and cal["session"] in names
         for key in ("image_scale", "map_scale"):
             if key == "map_scale" and cal[key] is None:
@@ -275,9 +278,34 @@ def test_calibration_json_is_what_shotq_accepts(mock_run):
                          ({"verdict": {"A": "pass", "B": "PASS"}}, "verdict"),
                          ({"verdict": {"A": "NOT RUN", "B": "PASS"}}, "not run"), ({"n_scored": 0}, "scored"),
                          ({"made_by": "someone"}, "made_by"), ({"report_only": 1}, "report_only"),
-                         ({"session": "other"}, "session"), ({"extra": 1}, "extra")):
+                         ({"session": "other"}, "session"), ({"extra": 1}, "extra"),
+                         ({"map_hash": {"of": "wall_px", "spot": "A", "sha256": "0" * 64}}, "map_hash"),
+                         ({"map_hash": {"of": "floor_px", "spot": "A", "sha256": "xyz"}}, "map_hash")):
         assert any(word in q for q in ct.calibration_problems({**cal, **change}, names)), change
     assert any("missing" in q for q in ct.calibration_problems({k: cal[k] for k in cal if k != "note"}, names))
+    assert ct.calibration_problems({k: cal[k] for k in cal if k != "map_hash"}, names) == []  # optional: may be absent
+
+
+def test_map_hash_is_the_shared_test_vector_and_ignores_provenance():
+    """map-hash-v1 (frontier-specs/wall-calibration-v1.md): the same vector mapclick.walltest and shotq check."""
+    block = {"source": "hand-clicked", "clicked_by": "aryan", "frame": 3, "note": "x", "tin_left": [10, 300.5],
+             "tin_right": [600.25, 300], "lines": {"short": [[1, 2], [3.5, 4.0004]]}}
+    assert ct.map_hash(block, "a")["sha256"] == "272f3e7e62a62322d80b56f7ee7570113b24019eb3deaff1025b78335840a0e5"
+    assert ct.map_hash(block, " a ")["spot"] == "A"
+    assert ct.map_hash({**block, "clicked_by": "someone", "note": "y", "frame": 9}, "A") == ct.map_hash(block, "A")
+    assert ct.map_hash({**block, "tin_left": [10.01, 300.5]}, "A") != ct.map_hash(block, "A")
+    assert ct.map_hash(None, "A") is None
+
+
+def test_no_map_hash_for_a_map_from_outside_the_session(tmp_path):
+    sc, folder, bj, rep = _session(tmp_path, mock=False, n_frames=4, t_wall=999.0)
+    ff = tmp_path / "clicks.yaml"
+    ff.write_text(yaml.safe_dump({"floor_px": {"A": sc.clicks}}), encoding="utf-8")
+    bounce_run(folder, tmp_path / "b2", hits_path=tmp_path / "hits.parquet", sound=False, floor_file=ff)
+    m = _write(tmp_path / "m.yaml", _marks(sc, {"h1": {"status": "not_visible", "frame": None, "u": None, "v": None}}))
+    r = ct.run(folder, tmp_path / "b2" / "bounces.json", tmp_path / "o", marks_path=m, floor_file=ff)
+    assert r["map_hash"] is None and "not the session's own floor_px" in r["map_hash_why"]
+    assert "map_hash" not in r["calibration"]
 
 
 def test_guards_and_refusals(mock_run, capsys):

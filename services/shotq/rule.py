@@ -22,7 +22,9 @@ Uncertainties: the wall point's wall_unc_m (a generous half-width, measure.wall_
 quadrature, because wall_unc_m leaves out the wall map's own error (WALL_MAP_UNC_PREDICTED_M instead when the wall
 point is PREDICTED: the variant RULE_ID_PREDICTED_WALL, added after review); the bounce's unc_x_m and unc_y_m (2.5 sd
 per axis, bounce's own convention) as they are. An uncertainty that is not a finite number, a negative wall_unc_m,
-or a bounce uncertainty of 0 or less counts as a missing input (unlabelled), never as certainty.
+or a bounce uncertainty of 0 or less counts as a missing input (unlabelled), never as certainty. With a wall
+calibration (shotq.wallcal, added 15 Dec 2026) the image part is widened per axis first (wall_unc_x_m for the aim,
+wall_unc_y_m for the height, each at least wall_unc_m), and the map part is added to each as before.
 
 Pace is not scored: speed on a stock phone clip leans on the taped hitting spot and the target. It is reported
 beside the label. Spin is not used.
@@ -90,6 +92,9 @@ class Outcome:
     bounce_unc_y_m: float | None = None
     bounce_label: str | None = None
     bounce_why: str = ""  # why there is no bounce
+    # Added 15 Dec 2026: the wall point's image uncertainty per axis after a wall calibration (None: wall_unc_m)
+    wall_unc_x_m: float | None = None  # across, for the aim
+    wall_unc_y_m: float | None = None  # up, for the height
 
 
 @dataclass
@@ -165,13 +170,16 @@ def components(o: Outcome, target: Target, rule: str) -> tuple[list[Component], 
     elif wu is None or wu < 0:
         missing.append(f"front-wall point has no usable wall_unc_m ({o.wall_unc_m!r})")
     else:
-        u = wall_unc(wu, predicted_wall(o))
+        ux_img, uy_img = finite(o.wall_unc_x_m), finite(o.wall_unc_y_m)  # a wall calibration's, never narrower
+        u_a = wall_unc(max(wu, ux_img) if ux_img is not None else wu, predicted_wall(o))
+        u_h = wall_unc(max(wu, uy_img) if uy_img is not None else wu, predicted_wall(o))
         dy = wy - target.y_m
         m_h = min(HEIGHT_TOL_M - abs(dy), wy - (TIN_M + TIN_CLEAR_M))
-        out.append(Component("height", m_h, u, verdict(m_h, u), FAULT_WORDS["height"][dy > 0] if m_h < u else ""))
+        out.append(Component("height", m_h, u_h, verdict(m_h, u_h),
+                             FAULT_WORDS["height"][dy > 0] if m_h < u_h else ""))
         dx = wx - target.x_m
         m_a = WALL_X_TOL_M - abs(dx)
-        out.append(Component("aim", m_a, u, verdict(m_a, u), FAULT_WORDS["aim"][dx > 0] if m_a < u else ""))
+        out.append(Component("aim", m_a, u_a, verdict(m_a, u_a), FAULT_WORDS["aim"][dx > 0] if m_a < u_a else ""))
     if rule == "full":
         bx, by = finite(o.bounce_x_m), finite(o.bounce_y_m)
         ux, uy = finite(o.bounce_unc_x_m), finite(o.bounce_unc_y_m)

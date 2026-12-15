@@ -4,6 +4,8 @@
                        [--apply [--replace]] [--port 8775] [--no-open]
     python -m mapclick <session> --spot A --video <clip> --by <your name> --marks bounce
                        [--bounces <bounces.json>] [--hits <hits.parquet>] [--replace] [--port 8775] [--no-open]
+    python -m mapclick <session> --spot A --video <clip> --by <your name> --marks wall
+                       [--hits <hits.parquet>] [--replace] [--port 8775] [--no-open]
 
 The session is a name in data/raw/sessions (or a path to one there). --video is a clip file, or a clip's name in
 the session's phone/ folder. --by is the name of the person clicking (required; it is written as clicked_by).
@@ -14,6 +16,11 @@ session's pilot_eye.yaml after a timestamped backup, refusing to replace the spo
 --marks bounce opens the bounce-mark page instead (mapclick/marks.py): each hit's first floor contact, clicked by hand
 for bounce's court test, saved to data/processed/mapclick/<session>/bounce_marks.yaml. The hits come from bounce's
 bounces.json (--bounces) or, without one, from the hit table (--hits, default the session's built table).
+
+--marks wall (added 15 Dec 2026) opens the wall-mark page (mapclick/wallmarks.py): each hit's front-wall impact,
+clicked by hand for the wall point's court test (python -m mapclick.walltest), saved to
+data/processed/mapclick/<session>/wall_marks.yaml. The hits come from the hit table (--hits, default the session's
+built table).
 """
 
 from __future__ import annotations
@@ -28,6 +35,8 @@ from mapclick import io
 from mapclick import maps
 from mapclick import markpage
 from mapclick import marks as mk
+from mapclick import wallmarks as wm
+from mapclick import wallpage
 from mapclick.page import PORT, serve_page
 from mapclick.session import ClickSession
 
@@ -81,6 +90,47 @@ def build_marks(args: argparse.Namespace, raw_root: Path = io.RAW_SESSIONS, proc
     return ms, frames
 
 
+def build_wall_marks(args: argparse.Namespace, raw_root: Path = io.RAW_SESSIONS, processed_root: Path = io.PROCESSED,
+                     clock_fn: Any = None) -> tuple[wm.WallMarkSession, io.Frames]:
+    """The wall-mark page's session: the clip, its frame clock (measure.pilot.default_frame_clock, as for the bounce
+    marks) and the hits of the clip with a wall sound, from the hit table."""
+    from measure.pilot import default_frame_clock
+
+    folder = io.session_folder(args.session, raw_root)
+    clip = io.find_video(args.video, folder)
+    frames = io.Frames(clip)
+    try:
+        clock = (clock_fn or default_frame_clock)(clip)
+        n = min(int(frames.n_frames), int(clock.t.size))
+        table = getattr(args, "hits", None)
+        path = Path(table) if table else mk.default_hits(folder)
+        hits, left = wm.hits_from_table(mk.read_hit_rows(path), clip.name, clock, n)
+        ms = wm.WallMarkSession(frames, folder, args.spot, args.by, clip_name=clip.name, hits=hits,
+                                hits_from=f"{path} (the wall sound less {wm.LEAD_S} s)", left_out=left,
+                                replace=args.replace, start_frame=args.frame, raw_root=raw_root,
+                                processed_root=processed_root)
+    except Exception:
+        frames.close()
+        raise
+    return ms, frames
+
+
+def intro_wall_marks(ms: wm.WallMarkSession, url: str) -> str:
+    w, h = ms.size
+    lines = [f"mapclick wall marks: session {ms.folder.name}, phone spot {ms.spot}, clip {ms.clip} ({w} x {h}, "
+             f"{ms.n_frames} frames), {len(ms.hits)} hits from {ms.hits_from}"
+             + (f"; {len(ms.left_out)} hits have no wall moment in this clip" if ms.left_out else "")
+             + ("; resumed from the saved marks" if ms.resumed else ""),
+             f"These marks are a person's clicks (clicked_by: {ms.by}). mapclick cannot verify who marked them or "
+             "that each mark is on the ball. measure.wall_point's own wall points are hidden, so the marks are your "
+             "own.",
+             "Save writes: " + str(ms.out),
+             f"Open {url} in your browser. Press Ctrl+C here to stop (unsaved marks are lost)."]
+    if mk.provenance_words(ms.by):
+        lines.insert(2, f"Warning: mapclick.walltest will call these marks PREDICTED: {mk.provenance_words(ms.by)}")
+    return "\n".join(lines)
+
+
 def intro_marks(ms: mk.MarkSession, url: str) -> str:
     w, h = ms.size
     lines = [f"mapclick bounce marks: session {ms.folder.name}, phone spot {ms.spot}, clip {ms.clip} ({w} x {h}, "
@@ -123,16 +173,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--replace", action="store_true", help="with --apply: replace the spot's existing blocks")
     ap.add_argument("--port", type=int, default=PORT, help=f"the local port (default {PORT})")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
-    ap.add_argument("--marks", choices=("map", "bounce"), default="map",
-                    help="what to click: the court map (default), or each hit's first floor bounce for bounce's "
-                         "court test")
+    ap.add_argument("--marks", choices=("map", "bounce", "wall"), default="map",
+                    help="what to click: the court map (default), each hit's first floor bounce for bounce's "
+                         "court test, or each hit's front-wall impact for the wall point's court test")
     ap.add_argument("--bounces", help="with --marks bounce: bounce's bounces.json for the session")
-    ap.add_argument("--hits", help="with --marks bounce: the hit table (default: the session's built hits.parquet)")
+    ap.add_argument("--hits", help="with --marks bounce or wall: the hit table (default: the session's built "
+                                   "hits.parquet)")
     a = ap.parse_args(argv)
     if a.marks == "bounce":
         return main_marks(a)
+    if a.marks == "wall":
+        return main_wall_marks(a)
     if a.bounces or a.hits:
-        print("mapclick: --bounces and --hits only work with --marks bounce", file=sys.stderr)
+        print("mapclick: --bounces and --hits only work with --marks bounce (and --hits with --marks wall)",
+              file=sys.stderr)
         return 2
     if a.replace and not a.apply:
         print("mapclick: --replace only works with --apply", file=sys.stderr)
@@ -156,6 +210,40 @@ def main(argv: list[str] | None = None) -> int:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nmapclick: stopped." + ("" if cs.saved else " Nothing was saved."))
+    finally:
+        server.server_close()
+        frames.close()
+    return 0
+
+
+def main_wall_marks(a: argparse.Namespace) -> int:
+    """--marks wall: the wall-mark page (module doc)."""
+    if a.apply:
+        print("mapclick: --apply is for the court map; wall marks are saved only to data/processed/mapclick/"
+              "<session>/wall_marks.yaml", file=sys.stderr)
+        return 2
+    if a.bounces:
+        print("mapclick: --bounces only works with --marks bounce (wall marks read the hit table)", file=sys.stderr)
+        return 2
+    try:
+        ms, frames = build_wall_marks(a)
+    except ValueError as exc:
+        print(f"mapclick: {exc}", file=sys.stderr)
+        return 2
+    try:
+        server = wallpage.serve(ms, a.port)
+    except OSError as exc:
+        frames.close()
+        print(f"mapclick: cannot listen on 127.0.0.1:{a.port} ({exc}): give another --port", file=sys.stderr)
+        return 2
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(intro_wall_marks(ms, url), flush=True)
+    if not a.no_open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nmapclick: stopped." + ("" if ms.saved else " Nothing was saved."))
     finally:
         server.server_close()
         frames.close()

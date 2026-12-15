@@ -2,7 +2,8 @@
 
     python -m shotq.validate --synthetic [--seed 0] [--json <new file>]
     python -m shotq.validate --real --session <folder> --hits <hits.parquet> [--bounces <bounces.json>] \\
-        [--bounce-calibration <calibration.json>] [--wall-predicted] [--json <new file>]
+        [--bounce-calibration <calibration.json>] [--wall-calibration <wall-calibration.json>] [--wall-predicted] \\
+        [--json <new file>]
 
 One line per check: id, what it checks, the value, the bar, PASS / FAIL / REPORT. Exit 1 if any check FAILs.
 The bars below were written before the first run and are not to be loosened.
@@ -28,6 +29,16 @@ share at twice the stated noise, measured from L1's level (the same sessions at 
 committed before its first run. A scale is floored at 1 (a calibration only widens), so below x1 no rise is claimed;
 x0.5 is reported. It checks shotq's side of the calibration on MOCK data with a known answer; it is not evidence that
 a court calibration is right.
+
+L7 (added 15 Dec 2026 with --wall-calibration; not pre-registered with the rule; its bars and settings were written
+and committed before its first run). L6 for the front-wall point, on the wall rule: the real per-shot wall noise is
+made larger than make's (the bounce and the shared map error stay as they are), a wall calibration is derived from a
+held-out simulated wall court test the way mapclick.walltest does (mock.wall_courttest: WALL_CAL_MARKS clicked
+impacts, wall_unc_m read as 2.5 sd, scale = max(1, median(abs(err) / sd) / 0.6745) per axis), and applied. (L7a) it
+removes at least BAR_L7A_RECOVERED of the excess wrong good/bad share at twice the noise, measured from x1
+uncalibrated; (L7b) the share called uncertain, calibrated, rises with the real noise at x1, x2, x3; (L7f) no
+component's uncertainty is ever narrower with the calibration than without. L7c, L7d and L7e are REPORT. MOCK data
+with a known answer: it checks shotq's side of a wall calibration, not that a court calibration is right.
 """
 
 from __future__ import annotations
@@ -49,6 +60,7 @@ from shotq import mock
 from shotq import outcomes as oc
 from shotq import reel as rl
 from shotq import rule as ru
+from shotq import wallcal as wc
 
 # ---- pre-registered bars (13 Dec 2026, before the first run) -------------------------------------------------
 BAR_L1_WRONG = 0.05  # labels called good or bad that the noise-free truth calls the other way, at most
@@ -70,12 +82,22 @@ BAR_L6A_RECOVERED = 0.75  # L6a: share of the excess wrong good/bad share (x2 un
 CAL_MARKS, CAL_FLOOR_POINTS = 20, 4  # the simulated court test: marked bounces (Metric A), held-out floor points (B)
 CAL_SESSION_BASE, CAL_TEST_BASE = 50_000, 60_000  # sessions and court tests that no other check uses
 
+# ---- L7: added 15 Dec 2026 with --wall-calibration (module doc). Not pre-registered with the rule; these bars and
+# settings were written and committed before L7's first run and are not to be loosened. --------------------------
+WALL_CAL_LEVELS = (0.5, 1.0, 2.0, 3.0)  # real per-shot wall noise over make's (the wall only, on the wall rule)
+WALL_CAL_NOISE = 2.0  # L7a: the real wall noise is twice make's
+WALL_CAL_RISING = (1.0, 2.0, 3.0)  # L7b's levels: a scale is floored at 1.0, so below x1 no rise is claimed
+BAR_L7A_RECOVERED = 0.75  # L7a: share of the excess wrong good/bad share (x2 uncalibrated over x1) removed, at least
+WALL_CAL_MARKS = 20  # the simulated wall court test: clicked impacts
+WALL_SESSION_BASE, WALL_TEST_BASE = 70_000, 80_000  # sessions and court tests that no other check uses
+
 
 def label_mock(m: dict[str, Any], rule: str = "full",
-               calibration: cb.Calibration | None = None) -> tuple[list[ru.ShotLabel], list[oc.HitInfo],
-                                                                    list[ru.Outcome]]:
+               calibration: cb.Calibration | None = None,
+               wall_calibration: wc.WallCalibration | None = None) -> tuple[list[ru.ShotLabel], list[oc.HitInfo],
+                                                                            list[ru.Outcome]]:
     outs, infos, _ = oc.build(m["session"], m["rows"], m["bounces"], {}, True, False, ct.MEASURES,
-                              calibration=calibration)
+                              calibration=calibration, wall_calibration=wall_calibration)
     return [ru.label_shot(o, m["target"], rule, True) for o in outs], infos, outs
 
 
@@ -160,7 +182,7 @@ def mock_calibration(seed: int, level: float) -> cb.Calibration:
                           "MOCK: shotq.validate's simulated court test (as bounce.courttest would, by its contract)")
 
 
-def _tally(labs: list[ru.ShotLabel], truth: list[dict[str, Any]]) -> tuple[int, int, int]:
+def _tally(labs: list[ru.ShotLabel], truth: list[dict[str, Any]], key: str = "true_label") -> tuple[int, int, int]:
     """(called uncertain, called good or bad, called good or bad the wrong way) among the labelled shots."""
     u = c = w = 0
     for lb, t in zip(labs, truth):
@@ -168,7 +190,7 @@ def _tally(labs: list[ru.ShotLabel], truth: list[dict[str, Any]]) -> tuple[int, 
             u += 1
         elif lb.label in (ru.GOOD, ru.BAD):
             c += 1
-            w += lb.label != t["true_label"]
+            w += lb.label != t[key]
     return u, c, w
 
 
@@ -222,6 +244,82 @@ def check_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
              "none", "REPORT"),
         _row("L6e", f"median derived scales [image across, image along, map across, map along] at {lv_txt}", med,
              "none", "REPORT"),
+    ]
+
+
+MOCK_MAP_HASH = {"of": "wall_px", "spot": "A", "sha256": "0" * 64}  # MOCK: a simulated test has no pilot_eye.yaml
+
+
+def mock_wall_calibration(seed: int, level: float) -> wc.WallCalibration:
+    """A MOCK wall calibration from a simulated wall court test held out from the session (mock.wall_courttest)."""
+    t = mock.wall_courttest(seed, level, WALL_CAL_MARKS)
+    return wc.WallCalibration(mock.SESSION, "MOCK", t["image_scale"], t["n_scored"], t["spot"], dict(MOCK_MAP_HASH),
+                              "MOCK: shotq.validate's simulated wall court test (as mapclick.walltest would, by its "
+                              "contract)")
+
+
+def check_wall_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
+    """L7 (module doc): the same sessions at each real wall noise level, labelled by the wall rule without and with a
+    wall calibration derived from a held-out simulated wall court test at that level."""
+    tally = {(lv, on): [0, 0, 0] for lv in WALL_CAL_LEVELS for on in (False, True)}
+    scales: dict[float, list[list[float]]] = {lv: [] for lv in WALL_CAL_LEVELS}
+    narrower = compared = 0
+    for lv in WALL_CAL_LEVELS:
+        for s in range(seed0, seed0 + n_seeds):
+            m = mock.make(WALL_SESSION_BASE + s, N_SHOTS, N_BLOCKS, wall_noise_scale=lv)
+            cal = mock_wall_calibration(WALL_TEST_BASE + s, lv)
+            scales[lv].append(list(cal.image_scale))
+            labs_by: dict[bool, list[ru.ShotLabel]] = {}
+            for on in (False, True):
+                labs, _, _ = label_mock(m, "wall", wall_calibration=cal if on else None)
+                labs_by[on] = labs
+                for i, v in enumerate(_tally(labs, m["truth"], "true_label_wall")):
+                    tally[(lv, on)][i] += v
+            for a, b in zip(labs_by[False], labs_by[True]):
+                ua = {c.name: c.unc_m for c in a.components}
+                for c in b.components:
+                    if c.name in ua:
+                        compared += 1
+                        narrower += c.unc_m < ua[c.name]
+
+    def unsure(lv: float, on: bool) -> float:
+        u, c, _ = tally[(lv, on)]
+        return u / max(u + c, 1)
+
+    def wrong(lv: float, on: bool) -> float:
+        _, c, w = tally[(lv, on)]
+        return w / max(c, 1)
+
+    ref, before, after = wrong(1.0, False), wrong(WALL_CAL_NOISE, False), wrong(WALL_CAL_NOISE, True)
+    keys = ((1.0, False), (WALL_CAL_NOISE, False), (WALL_CAL_NOISE, True))
+    counts = ", ".join(f"{tally[k][2]} / {tally[k][1]}" for k in keys)
+    recovered = (before - after) / (before - ref) if before > ref else float("nan")
+    ok_a = math.isfinite(recovered) and recovered >= BAR_L7A_RECOVERED
+    rise = [unsure(lv, True) for lv in WALL_CAL_RISING]
+    ok_b = all(a < b for a, b in zip(rise, rise[1:]))
+    med = [[round(float(np.median([r[j] for r in scales[lv]])), 2) for j in range(2)] for lv in WALL_CAL_LEVELS]
+    lv_txt = ", ".join(f"x{lv:g}" for lv in WALL_CAL_LEVELS)
+    tag = "added 15 Dec with --wall-calibration; not pre-registered; bar set before its first run"
+    return [
+        _row("L7a", f"wall rule, real wall noise x{WALL_CAL_NOISE:g} make's, calibrated from a held-out simulated "
+             f"wall court test ({WALL_CAL_MARKS} clicked impacts): wrong good/bad share at x1 uncalibrated, "
+             f"x{WALL_CAL_NOISE:g} uncalibrated, x{WALL_CAL_NOISE:g} calibrated, and the share of the excess removed "
+             f"({n_seeds} seeds; wrong / called: {counts}; {tag})",
+             [round(ref, 5), round(before, 5), round(after, 5), round(recovered, 3)],
+             f"excess removed >= {BAR_L7A_RECOVERED}", "PASS" if ok_a else "FAIL"),
+        _row("L7b", "wall rule: share called uncertain, calibrated, rises with the real wall noise ("
+             + ", ".join(f"x{lv:g}" for lv in WALL_CAL_RISING) + f"; {tag})", [round(x, 3) for x in rise],
+             "strictly rising", "PASS" if ok_b else "FAIL"),
+        _row("L7c", f"wall rule: share called uncertain at real wall noise {lv_txt}: uncalibrated, calibrated",
+             [[round(unsure(lv, False), 3) for lv in WALL_CAL_LEVELS],
+              [round(unsure(lv, True), 3) for lv in WALL_CAL_LEVELS]], "none", "REPORT"),
+        _row("L7d", f"wall rule: wrong good/bad share at real wall noise {lv_txt}: uncalibrated, calibrated",
+             [[round(wrong(lv, False), 5) for lv in WALL_CAL_LEVELS],
+              [round(wrong(lv, True), 5) for lv in WALL_CAL_LEVELS]], "none", "REPORT"),
+        _row("L7e", f"median derived wall scales [across, up] at {lv_txt} (about 1.25 at x1 is expected: make's wall "
+             "noise is wall_unc_m / 2, the contract reads wall_unc_m as 2.5 sd)", med, "none", "REPORT"),
+        _row("L7f", f"wall calibration never narrows: components narrower with it than without ({compared} compared; "
+             f"{tag})", narrower, "0", "PASS" if narrower == 0 and compared > 0 else "FAIL"),
     ]
 
 
@@ -348,6 +446,7 @@ def synthetic(seed: int = 0, quick: bool = False, n_boot: int = ct.BOOT) -> list
     base = seed * 1000  # --seed 1 uses sessions none of which --seed 0 used
     rows = check_labels(base, max(3, int(LABEL_SEEDS * k)))
     rows += check_calibration(base, max(3, int(LABEL_SEEDS * k)))
+    rows += check_wall_calibration(base, max(3, int(LABEL_SEEDS * k)))
     rows += check_contrast(base, max(10, int(POWER_SEEDS * k)), max(10, int(NULL_SEEDS * k)),
                            max(5, int(CONF_SEEDS * k)), n_boot)
     rows += check_reel_picks(base, max(10, int(REEL_SEEDS * k)))
@@ -357,10 +456,12 @@ def synthetic(seed: int = 0, quick: bool = False, n_boot: int = ct.BOOT) -> list
 
 
 def real(session: Path, hits: Path, bounces: Path | None, wall_predicted: bool,
-         wall_hand_clicked: bool = False, bounce_calibration: Path | None = None) -> list[dict[str, Any]]:
+         wall_hand_clicked: bool = False, bounce_calibration: Path | None = None,
+         wall_calibration: Path | None = None) -> list[dict[str, Any]]:
     from shotq import run as rn
 
-    ctx = rn.load(session, hits, bounces, wall_predicted, None, wall_hand_clicked, bounce_calibration)
+    ctx = rn.load(session, hits, bounces, wall_predicted, None, wall_hand_clicked, bounce_calibration,
+                  wall_calibration)
     lab = rn.label_report(ctx)
     con = rn.contrast_report(ctx)
     label = lab["label"]
@@ -375,6 +476,11 @@ def real(session: Path, hits: Path, bounces: Path | None, wall_predicted: bool,
     rows.append({"id": "Q4", "what": "bounce calibration used (added 14 Dec): file, its label, image_scale, map_scale, "
                  "n_scored", "value": None if cal is None else [cal["source"], cal["label"], cal["image_scale"],
                                                                 cal["map_scale"], cal["n_scored"]],
+                 "bar": "none", "verdict": "REPORT", "label": label})
+    wcal = ctx.note.get("wall_calibration")
+    rows.append({"id": "Q5", "what": "wall calibration used (added 15 Dec): file, its label, spot, image_scale, "
+                 "n_scored", "value": None if wcal is None else [wcal["source"], wcal["label"], wcal["spot"],
+                                                                 wcal["image_scale"], wcal["n_scored"]],
                  "bar": "none", "verdict": "REPORT", "label": label})
     return rows
 
@@ -395,6 +501,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hits")
     ap.add_argument("--bounces")
     ap.add_argument("--bounce-calibration", help="bounce.courttest's calibration.json for this session")
+    ap.add_argument("--wall-calibration", help="mapclick.walltest's wall-calibration.json for this session")
     ap.add_argument("--wall-predicted", action="store_true")
     ap.add_argument("--wall-hand-clicked", action="store_true")
     ap.add_argument("--json", help="a new file for the table (never over an existing one)")
@@ -408,7 +515,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("--real needs --session and --hits", file=sys.stderr)
                 return 2
             rows = real(Path(a.session), Path(a.hits), Path(a.bounces) if a.bounces else None, a.wall_predicted,
-                        a.wall_hand_clicked, Path(a.bounce_calibration) if a.bounce_calibration else None)
+                        a.wall_hand_clicked, Path(a.bounce_calibration) if a.bounce_calibration else None,
+                        Path(a.wall_calibration) if a.wall_calibration else None)
     except io.ShotqIOError as exc:
         print(f"shotq.validate: {exc}", file=sys.stderr)
         return 2

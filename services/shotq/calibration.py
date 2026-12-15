@@ -18,6 +18,10 @@ unc (to ADD_UP_TOL_M + ADD_UP_REL of it), the stated unc is multiplied by the la
 (an upper bound), and the hit's record says so. Never narrower: every scale is at least 1 (a file with one below 1 is
 refused) and the result is at least the stated unc. A calibration labelled PREDICTED or MOCK caps every bounce label
 that uses it at that label (outcomes.build).
+
+map_hash (optional, added 15 Dec 2026): bounce.courttest may write the map-hash-v1 of the session's pilot_eye.yaml
+floor_px block its floor map was fitted from (shotq.maphash). A file without it is read as before; a file with one
+whose hash differs from the session's floor_px for that spot now is refused (shotq.run.load_calibration).
 """
 
 from __future__ import annotations
@@ -26,12 +30,14 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from shotq import maphash as mh
 from shotq.rule import LABELS, finite
 
 SCHEMA = "bounce-calibration-v1"
 MADE_BY = "bounce.courttest"
 KEYS = ("schema", "session", "made_by", "report_only", "created_utc", "label", "n_visible", "n_found", "n_scored",
         "image_scale", "map_scale", "coverage_before", "coverage_after", "bars", "verdict", "note")
+OPTIONAL_KEYS = ("map_hash",)  # added 15 Dec 2026: may be absent (every file made before then has none)
 AXES = ("across", "along")  # parts_cm's columns, and unc_x_m, unc_y_m
 PARTS = ("fit", "time", "registration", "map")  # bounce's finder.PARTS (not imported)
 IMAGE_PARTS = ("fit", "time", "registration")  # scaled by image_scale; "map" by map_scale
@@ -56,6 +62,7 @@ class Calibration:
     n_scored: int
     source: str
     fields: dict[str, Any] = field(default_factory=dict)  # the file's contract fields, for the output
+    map_hash: dict[str, str] | None = None  # the floor_px map it was made with, when the file says (map-hash-v1)
 
 
 @dataclass(frozen=True)
@@ -152,8 +159,24 @@ def check(data: Any, sessions: set[str], source: str = "calibration.json") -> Ca
         raise _bad("verdict.A is NOT RUN: Metric A did not run, so image_scale measures nothing")
     image = _scales(data, "image_scale", False)
     assert image is not None
-    fields = {k: data[k] for k in KEYS}
-    return Calibration(session, label, image, _scales(data, "map_scale", True), n_scored, source, fields)
+    stored = None
+    if "map_hash" in data:
+        try:
+            stored = mh.parse(data["map_hash"], "floor_px")
+        except mh.MapHashError as exc:
+            raise _bad(f"{exc} (it is optional: a file may leave it out, but not give a broken one)") from exc
+    fields = {k: data[k] for k in KEYS + OPTIONAL_KEYS if k in data}
+    return Calibration(session, label, image, _scales(data, "map_scale", True), n_scored, source, fields, stored)
+
+
+def check_map(cal: Calibration, eye: dict[str, Any]) -> None:
+    """Refuse the calibration when it names the floor_px map it was made with and the session's is not that one now.
+    A calibration without map_hash (made before 15 Dec, or from a floor file or autocal map) is not checked."""
+    if cal.map_hash is None:
+        return
+    why = mh.mismatch(cal.map_hash, eye)
+    if why:
+        raise _bad(why)
 
 
 def _parts(parts_cm: Any) -> tuple[dict[str, tuple[float, float]] | None, str]:
@@ -222,6 +245,9 @@ def describe(cal: Calibration, records: list[Widened]) -> dict[str, Any]:
                       "stated",
         "label_rule": "a bounce label is at most the calibration's label (PREDICTED or MOCK caps it)",
         "bounces": {"from_parts_cm": n[FROM_PARTS], "by_largest_scale": n[LARGEST], "not_applied": n[NOT_APPLIED]},
+        "map_hash": dict(cal.map_hash) if cal.map_hash else None,
+        "map_hash_check": (f"matches the session's pilot_eye.yaml floor_px spot {cal.map_hash['spot']} now"
+                           if cal.map_hash else "not checked: the file has no map_hash (optional)"),
         "contract_fields": cal.fields}
     if cal.map_scale is None:
         out["map_note"] = "map_scale is null (no held-out floor point clicked): the map part is as bounce stated it"

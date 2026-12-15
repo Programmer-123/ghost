@@ -24,6 +24,10 @@ Calibration (bounce-calibration-v1, the contract shotq reads): per axis, scale =
 registration parts; map_scale from B's held-out points for the map part (null without any). calibration.json is
 written only when it meets what shotq accepts (calibration_problems): at least one hit scored in Metric A and A not
 NOT RUN. When nothing was measured, courttest.md and courttest.json say why and no calibration.json is written.
+Added 15 Dec 2026 (additive, the schema unchanged): calibration.json may carry "map_hash", the map-hash-v1 of the
+session's pilot_eye.yaml floor_px block the floor map was fitted from (frontier-specs/wall-calibration-v1.md), so
+shotq can refuse it once that block changes. It is written only for the session's own floor_px (not for a
+--floor-file or --autocal map); a reader must accept a file without it.
 
 Labels: MOCK for a mock session (bounce's rule, or bounces.json says MOCK); MEASURED only when the marks are a
 person's (source hand-clicked, mapclick's word, and no machine word in source or clicked_by, bounce's rule) AND the
@@ -35,6 +39,8 @@ existing file (checked before any work), never inside a raw or trials folder, do
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import math
 import sys
 from dataclasses import asdict, dataclass, field
@@ -57,6 +63,8 @@ VISIBLE = "visible"
 CAL_SCHEMA = "bounce-calibration-v1"
 CAL_KEYS = ("schema", "session", "made_by", "report_only", "created_utc", "label", "n_visible", "n_found", "n_scored",
             "image_scale", "map_scale", "coverage_before", "coverage_after", "bars", "verdict", "note")
+OPTIONAL_KEYS = ("map_hash",)  # added 15 Dec 2026: may be absent; nothing else may be added
+MAP_HASH_OF = "floor_px"
 VERDICTS = ("PASS", "FAIL", "NOT RUN")
 MADE_BY = "bounce.courttest"
 BARS = {"A_coverage": 0.90, "A_found": 0.70, "B_coverage": 0.90}  # BOUNCE.md section 4, pre-registered
@@ -136,6 +144,33 @@ def covered(err: Any, sd: Any, k: float = COVER_K, factor: Any = 1.0) -> bool:
 
 def share(flags: list[bool]) -> float | None:
     return None if not flags else float(np.mean(flags))
+
+
+def _pair_text(v: Any) -> list[str] | None:
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(_number(x) for x in v):
+        return [f"{float(v[0]):.3f}", f"{float(v[1]):.3f}"]
+    return None
+
+
+def map_hash(block: Any, spot: str, of: str = MAP_HASH_OF) -> dict[str, str] | None:
+    """map-hash-v1 of one spot's pilot_eye.yaml block (frontier-specs/wall-calibration-v1.md): its two-number clicks
+    and line clicks as 3-decimal text, provenance left out, as sorted compact JSON, sha256. None without a block."""
+    if not isinstance(block, dict):
+        return None
+    points: dict[str, list[str]] = {}
+    lines: dict[str, list[list[str]]] = {}
+    for k, v in block.items():
+        if str(k) == "lines" and isinstance(v, dict):
+            for name, qs in v.items():
+                got = [q for q in (_pair_text(x) for x in qs) if q is not None] if isinstance(qs, (list, tuple)) else []
+                if got:
+                    lines[str(name)] = got
+            continue
+        q = _pair_text(v)
+        if q is not None:
+            points[str(k)] = q
+    text = json.dumps({"of": of, "points": points, "lines": lines}, sort_keys=True, separators=(",", ":"))
+    return {"of": of, "spot": str(spot).strip().upper(), "sha256": hashlib.sha256(text.encode("ascii")).hexdigest()}
 
 
 def hand_point(cam: Camera, uv: Any, height_m: float = BALL_R_M) -> np.ndarray:
@@ -262,13 +297,20 @@ def _number(x: Any) -> bool:
 
 
 def calibration_problems(cal: dict[str, Any], sessions: set[str]) -> list[str]:
-    """Why shotq would refuse this calibration (empty when it accepts it): every contract key and no other, made_by,
+    """Why shotq would refuse this calibration (empty when it accepts it): every contract key and no other (but the
+    optional map_hash, map-hash-v1 when present), made_by,
     report_only true, scales JSON numbers >= 1.0 (map_scale may be null), verdicts PASS, FAIL or NOT RUN, at least one
     scored hit and Metric A run, and the session one of the given names (session.yaml's session or the folder)."""
     probs = []
-    if set(cal) != set(CAL_KEYS):
+    if set(cal) - set(OPTIONAL_KEYS) != set(CAL_KEYS):
         probs.append(f"keys differ from the contract: missing {sorted(set(CAL_KEYS) - set(cal))}, extra "
-                     f"{sorted(set(cal) - set(CAL_KEYS))}")
+                     f"{sorted(set(cal) - set(CAL_KEYS) - set(OPTIONAL_KEYS))}")
+    if "map_hash" in cal:
+        mh = cal["map_hash"]
+        if (not isinstance(mh, dict) or set(mh) != {"of", "spot", "sha256"} or mh.get("of") != MAP_HASH_OF
+                or not isinstance(mh.get("spot"), str) or not isinstance(mh.get("sha256"), str)
+                or len(mh["sha256"]) != 64 or any(c not in "0123456789abcdef" for c in mh["sha256"])):
+            probs.append(f"map_hash is not {{of: floor_px, spot, sha256: 64 hex}}: {mh!r}")
     if cal.get("schema") != CAL_SCHEMA or cal.get("made_by") != MADE_BY or cal.get("report_only") is not True:
         probs.append("schema, made_by or report_only is not the contract's")
     if cal.get("label") not in ("MEASURED", "PREDICTED", "MOCK"):
@@ -467,15 +509,16 @@ def run(session: str | Path, bounces_path: str | Path, out: str | Path, *, marks
             b_map = {"label": fm_b.label, "n_floor_points": fm_b.n_floor_points, "rms_px": fm_b.rms_px,
                      "left_out": sorted(set(held)), "basis": fm_b.basis}
     names = {folder.name} | ({str(raw["session"])} if raw.get("session") else set())
+    mh = map_hash(bio.floor_block(bio.read_eye(folder), spot), spot) if ff is None and ac is None else None
     return finish(Result(a_hits, b_points, b_why, b_map), out_dir, folder.name, label, label_why, bounces, marks,
-                  fm, {"bounces": str(bounces_path), "marks": str(mpath), "spot": spot}, now, names)
+                  fm, {"bounces": str(bounces_path), "marks": str(mpath), "spot": spot}, now, names, mh)
 
 
 def finish(res: Result, out_dir: Path, session: str, label: str, label_why: str, bounces: dict[str, Any],
            marks: dict[str, Any], fm: fl.FloorMap, inputs: dict[str, Any], now: datetime | None,
-           names: set[str] | None = None) -> dict[str, Any]:
+           names: set[str] | None = None, mh: dict[str, str] | None = None) -> dict[str, Any]:
     """The numbers, verdicts and calibration from the scores, written to out_dir (calibration.json only when shotq
-    would accept it: calibration_problems)."""
+    would accept it: calibration_problems). mh: the floor_px block's map-hash-v1, written as map_hash when given."""
     vis = [h for h in res.a_hits if h.status == VISIBLE]
     n_found = sum(h.found for h in vis)
     scored = [h for h in vis if h.scored]
@@ -504,6 +547,8 @@ def finish(res: Result, out_dir: Path, session: str, label: str, label_why: str,
         "coverage_after": {"A": _r(cov_a_after), "B": _r(cov_b_after)},
         "bars": dict(BARS), "verdict": {k: v[k]["verdict"] for k in ("A", "B")}, "note": note,
     }
+    if mh is not None:
+        calibration["map_hash"] = dict(mh)
     measured = len(scored) > 0 and calibration["verdict"]["A"] != "NOT RUN"
     probs = calibration_problems(calibration, names or {session})
     if measured and probs:
@@ -522,6 +567,9 @@ def finish(res: Result, out_dir: Path, session: str, label: str, label_why: str,
         "inputs": {**inputs, "marks_clicked_by": marks.get("clicked_by"), "marks_source": marks.get("source"),
                    "marks_date": marks.get("date"), "clip": marks.get("clip"), "bounces_label": bounces.get("label")},
         "floor_map": fl.describe(fm),
+        "map_hash": dict(mh) if mh is not None else None,
+        "map_hash_why": "" if mh is not None else "the floor map is not the session's own floor_px (a floor file or "
+                        "autocal), so no hash: shotq cannot check it against the session",
         "bars": dict(BARS), "cover_k": COVER_K, "verdicts": v,
         "metric_a": {"n_marked": len(res.a_hits), "statuses": statuses, "n_visible": len(vis), "n_found": n_found,
                      "found_share": _r(n_found / len(vis)) if vis else None, "n_scored": len(scored),
@@ -590,7 +638,10 @@ def format_md(rep: dict[str, Any]) -> str:
              f"- map_scale (map part): {c['map_scale'] if c['map_scale'] is not None else 'null (no held-out point)'}",
              f"- coverage before: A {_f(c['coverage_before']['A'])}, B {_f(c['coverage_before']['B'])}; after the "
              f"scales: A {_f(c['coverage_after']['A'])}, B {_f(c['coverage_after']['B'])}",
-             f"- {c['note']}", "",
+             f"- {c['note']}",
+             "- map_hash: " + (f"floor_px spot {rep['map_hash']['spot']}, sha256 {rep['map_hash']['sha256']} (shotq "
+                               "refuses this calibration once the session's floor_px changes)" if rep.get("map_hash")
+                               else f"none ({rep.get('map_hash_why')})"), "",
              "## Metric A, hit by hit", "",
              f"The person's statuses: {a['statuses']}. Hits bounce claimed where the person marked no visible bounce: "
              f"{', '.join(a['claimed_where_marked_not_visible']) or 'none'}. Hand frame minus bounce's frame on scored "
