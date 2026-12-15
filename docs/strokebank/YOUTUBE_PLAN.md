@@ -5,7 +5,27 @@ aryan says go. Downloading from YouTube breaks YouTube's terms of service even w
 skeletons are kept; aryan accepted that risk for PRO SHAPE on 2 Dec. This set inherits the
 same rules and stays **research only**: it is never used in, or to train, anything Ghost sells.
 
-## Why a small set, and what kind
+## Update 15 Dec 2026: built, at scale, proof of concept
+
+aryan, 15 Dec 15:42-15:44: "scrape the internet, YouTube ... for coaching advice tied to clips ... I just want
+proof of concept" and "build it properly using literally 10000s of clips/coaching cues from all these sports ...
+we'll figure out the legalities later". So the small curated set below is replaced by `strokebank.youtube`:
+
+- 282 searches (7 sports, 47 strokes x 6 lesson-style phrasings), up to 40 results each, 30 s to 30 min long.
+- English captions only, then sentences that name a body or stroke part AND give a directive become advice moments.
+- Only the ~10 s around each moment is downloaded (<= 720p), posed at about 15 frames a second with Ghost's own
+  pose code, then the video is deleted. Up to 6 windows a video.
+- Every row: source youtube_poc, commercial_ok false, label "RESEARCH / PROOF OF CONCEPT ONLY". Nothing from it
+  (rows, skeletons, transcripts, or a model trained on them) ships. A lawyer's answer comes before any product use.
+
+Rough scale (ESTIMATE, not measured): ~6,000-9,000 unique videos found, ~60-70% with English captions, 2-4 advice
+moments each -> 10,000-25,000 labelled clips. Pose at 15 fps on a MacBook Air: ~1-3 s per clip, so a day or two of
+Mac time; caption fetching is limited by YouTube's rate limits (1 s sleep between requests, may need pauses).
+
+The label is an auto-caption sentence, not checked by a person. Expect noise: a cue may describe a different
+moment from the one on screen, or the person on screen may be the coach demonstrating the right way.
+
+## Why a small set, and what kind (original plan)
 
 Tens of thousands of match videos would show bodies without outcomes and without the fix.
 The few hundred clips worth having are the ones where **a coach names a fix on camera**:

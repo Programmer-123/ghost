@@ -243,3 +243,54 @@ def test_nothing_outside_strokebank_imports_it():
     users = [p for p in pkg.parent.rglob("*.py") if pkg not in p.parents and ".venv" not in p.parts
              and rx.search(p.read_text(encoding="utf-8", errors="ignore"))]
     assert users == []
+
+
+# ---------------------------------------------------------------- YouTube proof of concept
+VTT = """WEBVTT
+Kind: captions
+
+00:00:01.000 --> 00:00:03.000
+so today we're going to
+
+00:00:03.000 --> 00:00:05.500
+so today we're going to
+<00:00:03.500><c>talk about the forehand.</c>
+
+00:00:06.000 --> 00:00:09.000
+Keep your elbow away from your body
+
+00:00:09.000 --> 00:00:10.000
+at contact.
+"""
+
+
+def test_youtube_vtt_dedupes_rolling_lines_and_finds_advice():
+    from strokebank import youtube as yt
+
+    cues = yt.parse_vtt(VTT)
+    texts = [c[2] for c in cues]
+    assert texts.count("so today we're going to") == 1
+    sents = yt.sentences(cues)
+    advice = [s for s in sents if yt.is_advice(s[2])]
+    assert len(advice) == 1 and "elbow" in advice[0][2] and advice[0][0] == 6.0
+    assert not yt.is_advice("talk about the forehand.")  # names a stroke part, but no directive
+    assert "elbow" in yt.tags_of(advice[0][2]) or yt.tags_of(advice[0][2])
+
+
+def test_youtube_windows_merge_and_cap():
+    from strokebank import youtube as yt
+
+    ms = [{"t0": 10.0, "t1": 12.0, "k": 0}, {"t0": 13.0, "t1": 14.0, "k": 1}, {"t0": 60.0, "t1": 61.0, "k": 2}]
+    ws = yt.windows(ms, per_video=6)
+    assert len(ws) == 2 and ws[0].ks == [0, 1]
+    assert all(w.t1 - w.t0 <= yt.MAX_CLIP_S + 1e-9 for w in ws)
+    assert len(yt.windows(ms, per_video=1)) == 1
+
+
+def test_youtube_source_is_never_commercial():
+    from strokebank import youtube as yt
+    from strokebank.sources import source_info
+
+    assert source_info(yt.SOURCE)["commercial_ok"] is False
+    assert "PROOF OF CONCEPT" in yt.LABEL
+    assert sum(len(v) for v in yt.QUERIES.values()) >= 250
