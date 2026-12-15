@@ -115,6 +115,27 @@ fails with "frame rate too low here: N fps around this hit". Checked on syntheti
 player: 20 of 22 found, each within 3 px of the ball; its wall map was a scratch fit, so the metres are not
 checked).
 
+Weak turns timed by sound, below 240 fps: the bars, set on 15 Dec 2026 before the rule's first run and never
+moved. All MOCK: the k4 readiness renderer's on-court view (iPhone 0.5x, lens 2.2 m high, 1.2 m from the backhand
+wall, 1.25 m in front of the back wall, turned 38 deg right, 36 deg down), one clip of 24 drives per seed, the
+exposure alternating 1.0 and 0.5 of a frame by drive, wall point run as measure.build runs it, scored at 1080p
+(the 4K report found 1080p the same for wall point) and once at 4K for the headline. Realistic timing noise is
+added to the heard wall times: per hit, sound-onset jitter of sd 0.5 ms plus a 10% chance of a further 2 to 3 ms
+either way. Tuning uses seeds 11 and 12 only; every bar is scored on held-out seeds: 21 to 24 at 60 fps, 31 and
+32 at 120 fps (12 drives each), and the k4 report's own two 60 fps clips (6 and 18 drives) as reported extras.
+"Today" is the code before this rule (main at 1bd9cde) on the same clips and the same jitter.
+- W1: at 240 fps (within REF_TOL) bit-identical: the same found points, wall_unc_m and why as today's code, on
+  synthetic 240 fps clips (a test, exact equality).
+- W2 yield: wall points on at least 18 of 24 drives (75%), pooled over the held-out 60 fps seeds (today 11 of
+  24 on the k4 clips); each seed reported.
+- W3 honesty: at least 95% of the found points inside their own wall_unc_m, pooled over the held-out 60 fps
+  seeds, with the jitter; also reported without it.
+- W4: 120 fps (seeds 31 and 32): yield not lower than today's on the same clips, and coverage at least 95%.
+- W5: with the jitter 4 times larger (sd 2 ms plus a 10% chance of a further 8 to 12 ms), on the held-out 60 fps
+  seeds: the self-check turns the rule off, or the pooled coverage is still at least 95%.
+- The self-check's own bar: a clip times its weak turns by sound only when at least 95% of its clear turns (so
+  every one of them, below 20), each left out in turn, land inside the time error the others claim.
+
 Wall map from autocal. measure.build maps the wall from pilot_eye.yaml's hand clicks only: autocal's map is
 PREDICTED, its sd_px is uncalibrated, and wall_unc_m leaves out a map's error, so it never reaches the hit table.
 A session.yaml `wall_map` key switches nothing (the build's summary entry and --why say so). For a look only,
