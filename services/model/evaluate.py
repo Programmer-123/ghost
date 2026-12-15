@@ -66,7 +66,14 @@ def lobo(ds: Dataset) -> Split:
 
 
 def combine(train: Dataset, test: Dataset) -> tuple[Dataset, Split]:
-    """One dataset holding both, and the one-fold split that trains on the first and tests on the second."""
+    """One dataset holding both, and the one-fold split that trains on the first and tests on the second.
+
+    When one side left a feature out on purpose (model/data.py: hand speed in a 4K60 session) both use the features
+    every row has, and counts["left_out"] says which; any other difference in features is refused."""
+    left = {**train.counts.get("left_out", {}), **test.counts.get("left_out", {})}
+    if train.features != test.features and set(train.features) ^ set(test.features) <= set(left):
+        shared = tuple(f for f in train.features if f in test.features)
+        train, test = train.with_features(shared), test.with_features(shared)
     if train.features != test.features or train.outcomes != test.outcomes:
         raise ModelDataError("the two sessions must use the same features and outcomes")
     both = replace(train, rows=train.rows + test.rows, X=np.vstack([train.X, test.X]), Y=np.vstack([train.Y, test.Y]),
@@ -74,7 +81,8 @@ def combine(train: Dataset, test: Dataset) -> tuple[Dataset, Split]:
                                           np.array([f"test/{g}" for g in test.groups])]),
                    sessions=train.sessions + test.sessions,
                    label=train.label if train.label == test.label else f"{train.label} + {test.label}",
-                   counts={"train": train.counts, "test": test.counts}, tables={**train.tables, **test.tables})
+                   counts={"train": train.counts, "test": test.counts, **({"left_out": left} if left else {})},
+                   tables={**train.tables, **test.tables})
     n = train.n
     name = f"train on {', '.join(train.sessions)}, test on {', '.join(test.sessions)}"
     return both, Split(name, [(np.arange(n), np.arange(n, both.n), ", ".join(test.sessions))])

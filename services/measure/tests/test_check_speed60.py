@@ -14,19 +14,21 @@ from measure.hit_files import swing_record
 from measure.tests.test_body import V, skeleton
 
 
-def _session(folder: Path, fps: float, n_hits: int = 3) -> Path:
+def _session(folder: Path, fps: float, n_hits: int = 3, rates: list[float] | None = None) -> Path:
     """A processed session folder with one skeleton file per hit, as measure.build writes them (test_body's
-    synthetic swing: the wrist at V m/s), and a hit table holding the speeds."""
+    synthetic swing: the wrist at V m/s), and a hit table holding the speeds. rates: each hit's own frame rate
+    (default fps for all)."""
     swings = folder / "swings"
     swings.mkdir(parents=True)
-    t = 100.0 + np.arange(int(8 * fps)) / fps
     rows = []
     for k in range(n_hits):
-        tc = float(t[int((1.5 + 2 * k) * fps)] + 0.37 / fps)
+        rate = fps if rates is None else rates[k]
+        t = 100.0 + np.arange(int(8 * rate)) / rate
+        tc = float(t[int((1.5 + 2 * k) * rate)] + 0.37 / rate)
         plan = pose_plan(t, tc, follow_s=0.4)
         W, _ = skeleton(t[plan], tc)
         hid = f"2026-12-05-sat-{k + 1:03d}"
-        rec = swing_record(hid, t[plan], W, t_contact_s=tc + 0.02, sound_travel_s=0.02, fps=fps, hand="R",
+        rec = swing_record(hid, t[plan], W, t_contact_s=tc + 0.02, sound_travel_s=0.02, fps=rate, hand="R",
                            clip_frames=plan, visibility=np.full((plan.size, 33), 0.9),
                            metadata={"scale": 1.0, "scale_source": "assumed"})
         (swings / f"{hid}.json").write_text(json.dumps(rec))
@@ -75,3 +77,24 @@ def test_a_60_fps_session_has_nothing_to_cut(tmp_path, capsys):
     assert check_speed60.main([str(folder)]) == 2
     assert "60 fps is every n-th frame only of 120 or 240 fps" in capsys.readouterr().err
     assert check_speed60.main([str(tmp_path / "nothing")]) == 2
+
+
+def test_rates_a_frame_time_apart_are_one_rate_and_rates_001_fps_apart_are_two(tmp_path, capsys):
+    """Two clips of one session read 239.4843 and 239.4844 fps on aryan's Mac (frame times, not a nominal rate), and
+    check_speed60 refused the session as two rates. Rates less than 0.01 fps apart are now one rate."""
+    folder = _session(tmp_path / "2026-12-03-pilot-test", 240.0, n_hits=2, rates=[239.4843, 239.4844])
+    assert check_speed60.main([str(folder)]) == 0
+    out = capsys.readouterr().out
+    assert "2 skeleton files at 239.484 fps; 60 fps = every 4th frame, 4 phases" in out and ": PASS" in out
+    for k, rates in enumerate(([239.4843, 239.4943], [239.48, 239.50], [240.0, 120.0])):
+        folder = _session(tmp_path / f"2026-12-0{k + 4}-two", 240.0, n_hits=2, rates=rates)
+        assert check_speed60.main([str(folder)]) == 2
+        assert "more than one frame rate" in capsys.readouterr().err, rates
+
+
+def test_a_session_whose_skeleton_files_cannot_be_read_says_so(tmp_path, capsys):
+    folder = _session(tmp_path / "2026-12-05-sat", 240.0, n_hits=1)
+    for f in (folder / "swings").glob("*.json"):
+        f.write_text("{}")
+    assert check_speed60.main([str(folder)]) == 2
+    assert "could be read" in capsys.readouterr().err

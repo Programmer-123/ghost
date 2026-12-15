@@ -12,7 +12,10 @@ learned_finder(table) gives the learned fix finder, or None, and then the coach 
 - in a blind trial, a model that never trained on the trial's own session;
 - a table read from a session's hits.parquet, whose sessions folder also holds every session the model
   trained on (so a made-up table, or one in a test's temporary folder, never picks up the real stored model).
-  The hits' skeletons are read from that same folder.
+  The hits' skeletons are read from that same folder;
+- a stored model that reads no feature the table's session left out on purpose (coach/hit_table.py LEFT_OUT:
+  hand speed in a 4K60 session). A model fitted with hand speed on 240 fps sessions can't predict a 60 fps hit
+  without inventing it, so the coach stays on RULES there and says why (model_left_out).
 
 The learned finder returns the same shapes as rules_fix.smallest_fix and rules_fix.predict_change, so the
 tools change only which function they call. On top of the model's own range, the coach's rules still apply
@@ -27,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from coach.baseline import DETECT_SE, NEAR_K, Z80, Baseline, Noise, median_swing, noise_for
-from coach.hits import HitTable
+from coach.hits import HitTable, features_left_out
 from coach.rules_fix import RULES_BASIS, Change, FixError
 from coach.trial_design import RETEST_BALLS
 from model import fix as fixes
@@ -50,8 +53,8 @@ def sessions_folder(table: HitTable) -> Path | None:
     return None
 
 
-def stored_model(table: HitTable, *, blind: bool = False, models_dir: Path | None = None) -> StoredModel | None:
-    """The stored model that may drive this table's fix finder, or None (RULES)."""
+def _passing_model(table: HitTable, *, blind: bool = False, models_dir: Path | None = None) -> StoredModel | None:
+    """The stored model that passes every rule in the module doc but the last (left-out features), or None."""
     if table.mock:
         return None
     folder = sessions_folder(table)
@@ -69,6 +72,21 @@ def stored_model(table: HitTable, *, blind: bool = False, models_dir: Path | Non
         return None
     if not all((folder / s / "hits.parquet").is_file() for s in model.sessions):
         return None
+    return model
+
+
+def model_left_out(table: HitTable, *, blind: bool = False, models_dir: Path | None = None) -> dict[str, str]:
+    """{feature: why} for the features a stored model that would otherwise drive this table reads but the table's
+    session left out (hand speed at 4K60). Empty when there is no such model or nothing is left out."""
+    model = _passing_model(table, blind=blind, models_dir=models_dir)
+    return {} if model is None else features_left_out(table.rows, model.features)
+
+
+def stored_model(table: HitTable, *, blind: bool = False, models_dir: Path | None = None) -> StoredModel | None:
+    """The stored model that may drive this table's fix finder, or None (RULES)."""
+    model = _passing_model(table, blind=blind, models_dir=models_dir)
+    if model is None or features_left_out(table.rows, model.features):
+        return None  # it reads a feature this session left out: never filled in, so RULES
     return model
 
 
@@ -149,4 +167,4 @@ class LearnedFinder:
                 "speed_change_mps": g.get("speed_change_mps"), "speed_note": SPEED_NOTE}
 
 
-__all__ = ["LearnedFinder", "fix_finder_basis", "learned_finder", "stored_model"]
+__all__ = ["LearnedFinder", "fix_finder_basis", "learned_finder", "model_left_out", "stored_model"]

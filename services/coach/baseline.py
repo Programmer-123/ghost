@@ -21,6 +21,11 @@ against itself, because a trial session holds the injected faults.
   training drives lie within NEAR_RADIUS of it, the distance inside which 95% of training drives
   have their own NEAR_K nearest drives (each column scaled by its spread, root mean square over
   the columns both swings have).
+- A feature a session left out on purpose (coach/hit_table.py LEFT_OUT: hand speed in a 4K60 session) is
+  left out of the near columns when any training drive left it out, so the near radius is measured on the
+  features every training drive has; and a group of hits' median swing leaves it out when any of the hits
+  did (median_swing). A swing is still compared on the columns both swings have, so a 60 fps swing is never
+  compared on hand speed, and nothing is filled in.
 
 The MOCK table builds its baseline from its own rows, labelled MOCK. A real table with no saved
 baseline has none: the tools say so, take the own range from today's session, and use the
@@ -43,7 +48,8 @@ from pathlib import Path
 from typing import Any
 
 from coach.hit_table import BODY, FEATURE_COLUMNS, WATCH
-from coach.hits import OWN_RANGE_MIN_HITS, OWN_RANGE_PCT, REPO_ROOT, HitTable, finite, load_table, percentile
+from coach.hits import OWN_RANGE_MIN_HITS, OWN_RANGE_PCT, REPO_ROOT, HitTable, features_left_out, finite, load_table
+from coach.hits import percentile
 
 BASELINES_DIR = REPO_ROOT / "data" / "processed" / "baselines"
 FORMAT = 1
@@ -218,7 +224,8 @@ def build(rows: list[dict[str, Any]], *, player: str, sessions: Iterable[str], m
     normal_miss_sd, _ = pooled_within_block_sd(normal_rows)
     normal_misses = _values(normal_rows, "miss_m")
     normal_miss = statistics.mean(normal_misses) if len(normal_misses) >= MIN_NORMAL_HITS else None
-    cols, scale, radius, vectors = _near(FEATURE_COLUMNS, drives)
+    gone = features_left_out(drives, FEATURE_COLUMNS)  # hand speed when a training session was 4K60
+    cols, scale, radius, vectors = _near(tuple(c for c in FEATURE_COLUMNS if c not in gone), drives)
     now = (clock or (lambda: datetime.now(timezone.utc)))()
     return Baseline(player=player, sessions=tuple(sessions), mock=mock, built=now.isoformat(timespec="seconds"),
                     drives=len(drives), own_ranges=own, normal=normal, miss_sd_m=miss_sd, miss_blocks=blocks,
@@ -309,8 +316,12 @@ def deviations(baseline: Baseline | None, rows: list[dict[str, Any]],
 
 
 def median_swing(rows: list[dict[str, Any]], columns: Iterable[str]) -> dict[str, float | None]:
-    """The median of each column over the rows: the swing a fix is applied to for the near-swings check."""
-    return {c: (statistics.median(v) if (v := _values(rows, c)) else None) for c in columns}
+    """The median of each column over the rows: the swing a fix is applied to for the near-swings check. A column
+    any of the rows' sessions left out on purpose (hand speed at 4K60) is None, so a mix of 240 and 60 fps hits
+    is never given the 240 fps hits' hand speed."""
+    columns = list(columns)
+    gone = features_left_out(rows, columns)
+    return {c: (statistics.median(v) if c not in gone and (v := _values(rows, c)) else None) for c in columns}
 
 
 def main(argv: list[str] | None = None) -> int:
