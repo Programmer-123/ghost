@@ -13,16 +13,25 @@ per step. The Mac will be faster or slower; the order and the checks are what ca
 
 ## Read this first
 
-1. **At 60 fps the report cannot be made yet.** `report session` needs at least 5 clean drives. A drive is clean
-   only when every body number is measured, and at 60 fps the hand speed almost never is: measure/body.py fits the
-   wrist over contact +- 12.5 ms (or +- one frame) and needs 3 frames, and at 60 fps that window holds 2 (3 for
-   about 1 contact in 40). The MOCK session at 60 fps: hand speed measured for 1 of 26 drives, 0 clean, and the
-   report stopped at step 13. Two ways out, both before the session:
-   - film **4K at 120 fps** if the phone offers it with HDR off at 0.5x. The window then holds 3 frames for every
-     contact. MOCK, one 120 fps clip of 3 drives: hand speed 3 of 3, every body number 3 of 3, 3 of 3 clean;
-   - or have the measure owner change the hand-speed window (a body-number change, not made here). With the window
-     cut to 2 frames in a scratch copy only, the same MOCK 60 fps session gave 5 clean drives and the report was
-     written (step 13).
+1. **At 60 fps hand speed is now measured, over a longer stretch of the swing.** `report session` needs at least 5
+   clean drives, and a drive is clean only when every body number is measured. measure/body.py fitted the wrist
+   over contact +- 12.5 ms (or +- one frame) and needs 3 frames; at 60 fps that held 2 (3 for about 1 contact in
+   40), so on #150's MOCK session hand speed was measured for 1 of 26 drives, 0 were clean and the report stopped.
+   Since `feat/handspeed-60`, below about 81 fps the window is +- 1.75 frames: +- 29.2 ms at 60 fps, 3 or 4 frames
+   at every contact (120 and 240 fps are unchanged, bit for bit). Step 5 prints it under each 60 fps clip, and
+   summary.json keeps it as `body.hand_speed_window_ms`. The same MOCK 60 fps session on that branch: hand speed
+   measured for 26 of 26 drives, 5 clean (the other 21 for wall points and shoulder turns, step 5), and the report
+   was written (step 13). Before the session, know two things:
+   - a 60 fps hand speed reads **lower** than a full-rate one, so don't put the two side by side as one number.
+     On the only real tracks here, 2 swings at 120 fps cut to 60 fps, it read 1 to 17% lower than the full-rate
+     fit (median 5.9%, mean 8% lower: the bars of 5%, 10% at the 90th percentile and a mean within 3% all
+     failed). On the MOCK 120 fps clip's pose cut to 60 fps it read 57% lower, because the MOCK's replayed swing
+     slows abruptly at contact. On the Mac, `python -m measure.check_speed60 ../data/processed/sessions/<a 240 fps
+     session>` measures the gap on aryan's own swings (it reads only that session's swings/ files, and refuses any
+     path with a `trials` folder in it);
+   - so film **4K at 120 fps** if the phone offers it with HDR off at 0.5x. The 12.5 ms window then holds 3 frames
+     for every contact. MOCK, one 120 fps clip of 3 drives: hand speed 3 of 3, every body number 3 of 3, 3 of 3
+     clean.
 2. **Wall points at 60 fps.** The MOCK found 12 of 26 (5 and 7 per clip), every one within 2 cm of the truth. The
    rest failed in the ball tracker ("too few frames either side of the turn", "found point too uncertain", "ball
    track too noisy"). A drive with no wall point is not clean either, so at 60 fps expect about half the drives to
@@ -172,12 +181,15 @@ Check, before going on:
   and `no gaps` (MOCK: 14 knocks matched, rms 1.7 ms, 14 calibration poses, no gaps);
 - under each clip, `weak turns timed by sound: on: ...` or `off: ...` (at 60 fps the wall point places a weak turn
   at the wall sound's moment once 5 clear turns check out; MOCK: on for clip 1, off for clip 2 with 3 of 5);
-- the hit count against the drives played, and the clean count (MOCK: 26 hits of 26 drives, 0 clean);
+- at 60 fps, under each clip, `hand speed: fitted over contact +-29.2 ms, not the 240 fps rule's +-12.5 ms (3 or 4
+  frames at this frame rate)` (item 1 above); at 120 or 240 fps there is no such line;
+- the hit count against the drives played, and the clean count (MOCK: 26 hits of 26 drives, 5 clean with
+  `feat/handspeed-60`, 0 before it);
 - `What stops a hit being clean (the clean rule)`: these lines, not the "Top reasons" list under them, say why a
-  drive is out. MOCK at 60 fps: `hand_speed_mps empty: 25`, `wall_y_m empty: 14`, `wall_x_m empty: 14`,
-  `src_wall_point failed: 14`, `shoulder_turn_deg empty: 12`, `stance_deg empty: 1`. `hand_speed_mps empty` on
-  nearly every drive is the 60 fps limit above. The "Top reasons" list counts every flag; `speed uses the taped
-  hitting spot` heads it and stops nothing.
+  drive is out. MOCK at 60 fps with `feat/handspeed-60`: `wall_y_m empty: 14`, `wall_x_m empty: 14`,
+  `src_wall_point failed: 14`, `shoulder_turn_deg empty: 12`, `stance_deg empty: 1` (before it, also
+  `hand_speed_mps empty: 25`). The "Top reasons" list counts every flag; `speed uses the taped hitting spot` heads
+  it and stops nothing.
 
 ## 6. Find the bounces
 
@@ -271,7 +283,8 @@ python -m report session ../data/processed/sessions/2026-12-20-data1 --player P0
 `P00` is the owner code (aryan), so no consent record is needed. `--video` puts drives' contact frames on page 1.
 Reads the processed session folder, bounces.json, the shotq files and the clips. Writes
 `data/processed/reports/2026-12-20-data1-P00/report.html` and `report.json` (it overwrites an earlier report).
-MOCK: 28 s, 392 MB peak, when it ran (the scratch 5-clean build); 0.6 s when it stopped.
+MOCK at 60 fps with `feat/handspeed-60` (5 clean): it ran, 28 s, 392 MB peak, `report: MOCK, fix: no fix backed;
+3 items under "could not measure"`. Before that branch it stopped in 0.6 s (0 of 26 clean).
 
 Check the checklist it prints (each line `ok`, `found`, `ran`, `done`, or `skipped` with a reason), then open the
 page and read the "could not measure" list against the session:
@@ -324,6 +337,8 @@ Times on a shared 4-core Linux box, one thread; peak is the process's peak memor
 | 11 | shotq reel | 0 | 73 s | 485 MB | 0 best, 5 worst |
 | 13 | report session | 2 | 0.6 s | 150 MB | stopped: 0 of 26 clean |
 | 5+13 | the same, hand-speed window cut in a scratch copy | 0 | 274 s + 28 s | 1.2 GB, 392 MB | 5 clean; report.html written |
+| 5 | measure.build, `feat/handspeed-60` (+- 29.2 ms window) | 0 | 325 s | 1.3 GB | 26 hits, 5 clean (hand speed 26 of 26, wall points 12 of 26) |
+| 13 | report session, `feat/handspeed-60` | 0 | 28 s | 392 MB | report.html written |
 | 5 | measure.build, one 16 s 120 fps clip, 3 drives | 0 | 52 s | 1.05 GB | 3 of 3 clean, every body number |
 | 6 | bounce, the same 120 fps clip | 0 | 108 s | 3.6 GB | found 2 of 3 |
 
