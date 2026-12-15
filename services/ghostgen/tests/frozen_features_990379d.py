@@ -1,6 +1,7 @@
-"""Frozen copies of the ghostgen/features.py code fix/handspeed-60-out changed, verbatim from main 990379d (after
-#152), for the identity tests: at 120 and 240 fps context(), quick() and joint_slopes() must give exactly what these
-give. They run among features.py's current names (its helpers are unchanged since 990379d), with measure/tests'
+"""Frozen copies of the features.py code fix/handspeed-60-out changed, verbatim from main 990379d. Owner: aryan.
+
+For the identity tests (after #152): at 120 and 240 fps context(), quick() and joint_slopes() must give exactly what
+these give. They run among features.py's current names (its helpers are unchanged since 990379d), with measure/tests'
 frozen copy of hand_speed_half_s. To run old code, swap these in with monkeypatch (test_features_speed60.py). Don't
 edit them.
 """
