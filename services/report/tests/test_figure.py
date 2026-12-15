@@ -1,5 +1,5 @@
 """The skeleton figure shows the fix where it is visible (aryan, 15 Dec: the old figure drew the fix at contact,
-where a shoulder-turn fix is zero, so the ghost hid under the swing)."""
+where a shoulder-turn fix is zero, so the ghost hid under the swing). Owner: aryan."""
 
 from physics.ghost import apply_fix
 from physics.tests.swing_factory import make_swing
