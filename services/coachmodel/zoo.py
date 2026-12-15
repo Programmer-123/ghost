@@ -915,7 +915,9 @@ def add_transfer(run_dir: Path | str, names: list[str] | None = None, procs: int
     """ZOO.md 5's REPORT rows "the generalist transfer skill (P6 table) of each validated variant", added to a
     finished zoo run. Each variant is trained on phase 1's generalist world (random packs) and on the specialist
     worlds of the three named sports, both seeds, and scored once at k = 0 on each sport's test world; the
-    wall_drive specialists are the run's own (cached) models. The rows go into the run's zoo_results.json."""
+    wall_drive specialists are the run's own (cached) models. The run's zoo_results.json is left as it is (nothing
+    under data/processed is overwritten); the result with the rows goes to zoo_results_with_transfer.json beside it.
+    timing_s gets "transfer_fits" (the new trainings, from their sidecars when loaded) and "transfer" (this call)."""
     run_dir = Path(run_dir)
     res = io.read_json(run_dir / "zoo_results.json")
     names = list(res["validated"] if names is None else names)
@@ -951,6 +953,7 @@ def add_transfer(run_dir: Path | str, names: list[str] | None = None, procs: int
                              "crps_specialist": out["specialist"]["crps"], "crps_generalist": out["generalist"]["crps"],
                              "coverage80_generalist": out["generalist"]["coverage80"], "ratio": _ratio(sk_g, sk_s)})
                 log(f"  transfer {n} seed {k} {sport}: generalist skill {sk_g:.3f}, specialist {sk_s:.3f}")
+    res["bars"] = [b for b in res["bars"] if not b["id"].startswith("R-P6-")]  # a second call replaces, not adds
     for n in names:
         for sport in P.NAMED_PACKS:
             g = [r for r in rows if r["method"] == n and r["sport"] == sport and r["seed"] != "mean"]
@@ -969,15 +972,21 @@ def add_transfer(run_dir: Path | str, names: list[str] | None = None, procs: int
         p1 = io.read_json(Path(res["phase1_dir"]) / "results.json")
         rows += [dict(r, method="NET (phase 1)", seed=0) for r in p1["transfer"] if r["method"] == "NET"]
     secs = round(time.time() - t0, 1)
+    new = [f"{n}_{part}_s{s}" for n in names for s in range(P.ZOO_SEEDS)
+           for part in ["generalist"] + [sp for sp in P.NAMED_PACKS if sp != "wall_drive"]]
+    fits = round(sum(z.timing.get(key) or 0.0 for key in new), 1)
+    loaded_fits = sum(z.timing.get(key) or 0.0 for key in new if key in z.loaded)  # not inside this call's secs
     res["transfer"] = rows
     res["cuts"] = [c for c in res["cuts"] if c["cut"] != TRANSFER_CUT]
-    res["departures"].append(
-        "the generalist transfer rows were listed as cut before the full run (with two or more validated variants "
-        "they would have passed the time budget); once the run showed one validated variant they were restored by "
-        "`zoo --add-transfer`, after the main run and with its cached models")
+    note = ("the generalist transfer rows were listed as cut before the full run (with two or more validated "
+            "variants they would have passed the time budget); once the run showed one validated variant they were "
+            "restored by `zoo --add-transfer`, after the main run and with its cached models")
+    res["departures"] = [d for d in res["departures"] if d != note] + [note]
+    res["timing_s"]["transfer_fits"] = fits
     res["timing_s"]["transfer"] = secs
-    res["runtime_s_with_transfer"] = round(res["runtime_s"] + secs, 1)
-    path = io.write_json(run_dir / "zoo_results.json", res)
+    res["transfer_models_loaded"] = list(z.loaded)
+    res["runtime_s_with_transfer"] = round(res["runtime_s"] + secs + loaded_fits, 1)
+    path = io.write_json(run_dir / "zoo_results_with_transfer.json", res)
     log(f"transfer rows added to {path} ({secs:.0f} s)")
     if json_path:
         log(f"results copy: {io.write_json(json_path, res)}")
