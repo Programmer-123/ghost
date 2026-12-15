@@ -669,16 +669,18 @@ These answer questions raised by phase 1; they are REPORT rows with no bar, mark
   the pair bias changes nothing; and every option off is NET, weight for weight and output for output.
 - The coachmodel tests pass (53 tests; the 17 zoo tests take about 7 s on one thread), and so do the other
   packages' tests that scan the whole tree (826 passed, 2 expected failures). The review module of 6.12
-  adds 4 tests, so the package now has 57.
+  adds 9 tests, so the package now has 62.
 - The reviewer ran `python -m coachmodel bakeoff --quick` on the phase-1 code and on the zoo branch: bars,
   prediction, loop, transfer and card tables are identical (16, 770, 340, 15 and 3 rows).
 - `python -m coachmodel zoo --quick --procs 1` runs in 85 s on one thread (ZOO.md asks for under 6 minutes).
 
 ### 6.10 What it shows, idea by idea
 
-- **Z-TWIN** is the one architecture idea that passed: validated (V 5% below NET's, the interval well below 1,
-  a gain five times NET's seed spread), confirmed on the test world (5% better at k0 and k3, coverage inside the
-  bands), and in the loop it gains 9% more than NET with no harm. Its null-world false keeps (0.096) are the
+- **Z-TWIN** is the one architecture idea that passed its own bars (the review of 6.12 then withheld its
+  adoption, because its body-shift forecast is worse than NET's): validated (V 5% below NET's, the interval
+  well below 1, a gain five times NET's seed spread), confirmed on the test world (5% better at k0 and k3,
+  coverage inside the bands), and in the loop it gains 9% more than NET with no harm. Its null-world false
+  keeps (0.096) are the
   only rate under the 0.10 bar among the methods that use phase 1's keep threshold; only the `_strict` rows (a)
   and M0 are lower. The gain is largest for recreational players (0.0828 against
   0.0929); for elite players it is small (0.1020 against 0.1027). Its warp coverage, 0.658, is just inside P8's
@@ -728,16 +730,25 @@ The reviewer (the lead who froze `ZOO.md`) read all the zoo code, ran the packag
 checks again, compared every number in 6.3 to 6.6 with `zoo_results_with_transfer.json`, and repeated the run's
 loop rows from its cached models: all 96 came out identical. What the review found:
 
-- **Adoption.** `ZOO.md`'s rule: an idea enters the design only if it is validated, confirmed, and causes no
-  regression on the phase-1 bars NET passed (P2, P5, P7, P8 and the harm caps). Z-TWIN meets it: coverage 0.801
-  (P2), null false keeps 0.096 where NET's 0.106 had failed (P5), the trap pick kept for 0 of 466 (P7), P8 passed
-  on the warp world, and no harm cap broken. No other idea does. So TWIN enters the design, in simulation only.
-  ZK1 and ZK2 did not fire, so phase 1's K1 reading ("no custom network") no longer holds in this world: a
-  network with one extra assumption beats the tuned trees on CRPS by 7% at k0 and 8% at k3.
-- **Narrow passes.** Two of TWIN's passes sit within 10% of their thresholds. Null false keeps are 0.096 against
-  0.10: 115 of 1200 players, where 121 would fail, and the binomial 95% interval is about 0.080 to 0.114. Warp
-  coverage is 0.658 against the band's lower edge, 0.65. Kill rule K2 therefore stays as phase 1 left it: the
-  model ranks what to test, and the strict test decides what is kept.
+- **Adoption: withheld.** `ZOO.md`'s rule: an idea enters the design only if it is validated, confirmed, and
+  causes no regression on the phase-1 bars NET passed (P2, P5, P7, P8 and the harm caps). On the bars that list
+  names, Z-TWIN is clean: coverage 0.801 (P2), null false keeps 0.096 where NET's 0.106 had failed (P5), the
+  trap pick kept for 0 of 466 (P7), P8 passed on the warp world, and no harm cap broken. But the list was
+  written before phase 1 had a result (it names P5, which NET then failed), and the rule's words cover every
+  bar NET passed: P1, P2, P4, P6, P7, P8 and P9. The zoo read none of P1, P3, P4, P9 and P10 for TWIN. Read
+  after the run (the last table of this section), P9 is a regression: TWIN's body-shift forecast misses the
+  bar on both seeds (0.852 and 0.900 against 0.85) where NET passes on both (0.741 and 0.763). The reviewer
+  takes the rule by its words and not by its list, so TWIN does not enter the design. It stays a candidate for
+  the court-data test of section 4, beside the trees and NETD. The reviewer first read the rule by its list and
+  reported TWIN as adopted; the bar table below was read an hour later and reversed that.
+  ZK1 and ZK2 still did not fire, and that stands: a network with one extra assumption beats the tuned trees on
+  CRPS by 7% at k0 and 8% at k3. So phase 1's K1 reading ("no custom network") is not confirmed in this world,
+  and no network has earned the place either.
+- **Narrow passes.** Three of TWIN's passes sit within 10% of their thresholds. Null false keeps are 0.096
+  against 0.10: 115 of 1200 players, where 121 would fail, and the binomial 95% interval is about 0.080 to
+  0.114. Warp coverage is 0.658 against the band's lower edge, 0.65. Its kept elite change is 0.317 of the
+  recreational one against P4's third. Kill rule K2 therefore stays as phase 1 left it: the model ranks what to
+  test, and the strict test decides what is kept.
 - **The warp world.** TWIN's CRPS lead over NET shrinks from 5.0% on wall_drive to 1.2% under the warp (0.1270
   against 0.1286, seed means; NET's two seeds differ by 0.004 there), and its 80% ranges cover 66%, the least of
   any method. Its lead over the trees holds (0.1270 against 0.1400, 9%). TWIN's assumption is also how ChainSim
@@ -748,16 +759,18 @@ loop rows from its cached models: all 96 came out identical. What the review fou
   on the 95th percentile of its trials (12.9 degrees); the largest angle it saw was 15.1.
 - **NETD.** The direct-head network is not pre-registered and has no bar. It ties TWIN on CRPS and beats it in
   the loop under both keep rules, with more false keeps (0.146, or 0.051 strict). Under the warp its CRPS falls
-  behind both TWIN and NET (0.1332), though it still leads the loop (0.0651). It should go to the court-data
-  test of section 4 as a challenger; this run does not adopt it.
+  behind both TWIN and NET (0.1332), though it still leads the loop (0.0651). Read against phase 1's bars
+  (below) it does as well as any model here. It should go to the court-data test of section 4 as a challenger;
+  this run does not adopt it, because a reading made after the results is not a test.
 
-Rows added after the zoo results were known (post hoc, **MOCK**, REPORT only: no bar, no verdict changed), by
-`python -m coachmodel zoo --add-review <run directory>` (`zoo_review.py`, 120 s). The run held no `_strict` row
-for TWIN, which is the one configuration K2 allows for it, and its intervals are per method, so they cannot say
-whether two methods differ on the same players. The command reloads the cached seed-0 models, first repeats the
-loop rows the run already holds (96 rows, all identical), then adds TWIN_strict on the three loop worlds and
-paired bootstrap differences in loop mean G (1000 resamples of the same 1200 players). It writes
-`zoo_results_with_review.json`: the run's tables untouched, the new rows under the key `review`.
+Rows added after the zoo results were known (post hoc, **MOCK**, REPORT only: no frozen bar and no kill rule
+changed), by `python -m coachmodel zoo --add-review <run directory>` (`zoo_review.py`, 190 s). The run held no
+`_strict` row for TWIN, which is the one configuration K2 allows for it, and its intervals are per method, so
+they cannot say whether two methods differ on the same players. The command reloads the cached seed-0 models,
+first repeats the loop rows the run already holds (96 rows, all identical), then adds TWIN_strict on the three
+loop worlds, paired bootstrap differences in loop mean G (1000 resamples of the same 1200 players), and phase
+1's bars read for each model. It writes `zoo_results_with_review.json`: the run's tables untouched, the new rows
+under the key `review`. It stops at once if that file is already there.
 
 | world | method | mean G [95%] | keep rate | harm | rec | club | elite |
 |---|---|---|---|---|---|---|---|
@@ -798,3 +811,55 @@ What the added rows show:
   of the trees (-0.0045, and -0.0060 strict).
 - Each interval covers the sampling of players only, with one model seed and one simulation seed. The paired
   rows were chosen after the results were seen, so they describe this run; they are not a new test.
+
+Phase 1's bars, read for each model (key `phase1_bars`). Phase 1 judged its ten bars for NET alone, and the zoo
+read only P2, P5, P7 and P8 for TWIN. This table puts each model in NET's place, with `bakeoff.judge`'s
+formulas and value texts. As a check, NET's nine rows came out identical to phase 1's own bars, text for text.
+A PASS or FAIL for another model is a reading of a phase-1 formula after the results, not a verdict of
+`SPEC.md` or `ZOO.md`. Seed 0 of each network; the "strict" rows use the keep rule K2 leaves in force.
+
+| bar | what it asks | NET | trees | NETD | TWIN |
+|---|---|---|---|---|---|
+| P1 | CRPS at k0 at most 0.90 x B5's | PASS 0.693 | PASS 0.712 | PASS 0.671 | PASS 0.659 |
+| P2 | 80% coverage, k0 and k3 pooled, in [0.74, 0.86] | PASS 0.811 | FAIL 0.862 | PASS 0.838 | PASS 0.799 |
+| P3 | loop mean G at least 1.15 x M0's, harm inside the caps | FAIL 1.141 | FAIL 1.143 | PASS 1.347 | PASS 1.240 |
+| P3, strict | the same | FAIL 1.049 | FAIL 1.068 | PASS 1.254 | FAIL 1.135 |
+| P4 | elite kept change at most a third of rec's | PASS 0.262 | PASS 0.271 | PASS 0.299 | PASS 0.317 |
+| P4, strict | the same | PASS 0.260 | PASS 0.270 | PASS 0.289 | PASS 0.313 |
+| P5 | null-world false keeps at most 0.10 | FAIL 0.106 | FAIL 0.131 | FAIL 0.146 | PASS 0.096 |
+| P5, strict | the same | PASS 0.037 | PASS 0.043 | PASS 0.051 | PASS 0.028 |
+| P6 | generalist skill at least 0.80 x specialist's, 2 of 3 sports | PASS 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| P7 | trap pick kept for at most 0.05 of trap players | PASS 0.000 | PASS 0.002 | PASS 0.000 | PASS 0.000 |
+| P8 | warp: coverage in [0.65, 0.92], harm, CRPS under B5's | PASS 0.689 | PASS 0.746 | PASS 0.725 | PASS 0.658 |
+| P9 | body-shift MAE at most 0.85 x the pack prior's | PASS 0.741 | no body forecast | PASS 0.748 | FAIL 0.852 |
+| P10 | tested cue: CRPS after one own block at most 0.80 x before | FAIL 0.856 | FAIL 0.865 | FAIL 0.843 | FAIL 0.908 |
+| read as passed | phase 1's keep rule | 7 of 10 | 5 of 9 | 8 of 10 | 8 of 10 |
+| read as passed | the strict rule | 8 of 10 | 6 of 9 | 9 of 10 | 7 of 10 |
+
+P6 is not recomputed by the review: NET's row is phase 1's bar, the trees' and NETD's come from phase 1's
+transfer table (ratios 0.93 to 0.99 and 0.91 to 0.97), and TWIN's from R-P6-TWIN (6.4). P7 and P8 pass under
+the strict rule too. The second seed of each network, for the bars that need no loop (key `second_seed`):
+
+| network | P1 ratio, seed 0 / 1 | P2 coverage | P9 ratio | P10 ratio |
+|---|---|---|---|---|
+| NET | 0.693 / 0.702 | 0.811 / 0.809 | 0.741 / 0.763 | 0.856 / 0.856 |
+| NETD | 0.671 / 0.655 | 0.838 / 0.837 | 0.748 / 0.706 | 0.843 / 0.839 |
+| TWIN | 0.659 / 0.666 | 0.799 / 0.803 | 0.852 / 0.900 | 0.908 / 0.893 |
+
+What the bars show:
+- TWIN is the only network that fails P9, and it fails on both seeds. Its body-shift error is 0.1184 against
+  NET's 0.1029 on seed 0 (15% more) and 0.1250 against 0.1061 on seed 1 (18% more); the pack prior alone gives
+  0.1390. The forced map ties the launch forecast to the body forecast, so the body head is pulled towards
+  whatever makes the launch right. TWIN's better outcome forecast is bought with a worse forecast of how the
+  body compensates, and that is the part of the chain the what-if card shows the player.
+- TWIN learns the least from an own test block. On the cue the player tested, one block cuts its CRPS by 9%
+  (seed 1: 11%), against 14% for NET and 16% for NETD; the bar asks for 20% and every model fails it. After one
+  block TWIN leads NET on that cue by under 1% (0.0848 against 0.0855), so its 5% lead is a lead before any own
+  test.
+- TWIN's kept elite change is the largest beside the recreational one: 0.317 of it, against 0.262 for NET and a
+  bar of a third, on 25 elite keeps where the bar needs 20 to be judged at all.
+- Under the strict rule only NETD still passes P3 (1.25 x M0). TWIN reaches 1.135 x against the 1.15 asked.
+- NETD reads as passing every bar but P10 under the strict rule, and every bar but P5 and P10 under phase 1's
+  rule, where it has the most false keeps of all (0.146). Its body forecast is as good as NET's on both seeds.
+- The trees' ranges are slightly too wide (coverage 0.862 against the band's 0.86), and they have no body
+  forecast to show a player.

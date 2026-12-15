@@ -174,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--add-transfer", metavar="RUN_DIR",
                    help="add the generalist transfer rows of the validated variants to a finished zoo run")
     s.add_argument("--add-review", metavar="RUN_DIR",
-                   help="add the reviewer's post-hoc rows (strict keep rule, paired differences) to a finished run")
+                   help="add the reviewer's post-hoc rows (strict keep rule, paired differences, the phase-1 bars "
+                        "read for every model) to a finished run")
     s.add_argument("--net-threads", type=int, default=None,
                    help="torch threads while training networks (default --procs; trees and scoring use --procs)")
     s.set_defaults(func=cmd_zoo)
