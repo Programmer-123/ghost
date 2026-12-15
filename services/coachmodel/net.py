@@ -3,13 +3,14 @@
 Stage 1: tokens are 1 player token (F_player + F_sens), 8 slot tokens (F_slots + a learned slot-id embedding) and up
 to 3 test-block tokens. A self-attention encoder reads them; each candidate's query (F_query + its slot's id
 embedding) reads the encoded context through cross-attention blocks. Heads per query: Gaussian (mean, log variance)
-for 6 launch shifts and 8 body shifts, trained by negative log likelihood on standardised targets; the body head is
-pairwise (query, encoded slot token i, S[i, j], "i is the cued slot") so slot i's shift is read from slot i's token.
-In training the slot ids are a random permutation per player, so an id is a pointer (query to its slot token), not
-a slot name; vectors indexed by slot inside a token (S column, block shifts) are permuted the same way. Stage 2: the
-code replays the player's own baseline shots through the pack's tail with the predicted launch shifts
-(features.tail_replay) and a small MLP calibrator maps (tail mean, tail sd, level, dose, shared, tested, F_sens) to the final (mean, sd) of G,
-trained on players held out from stage 1. NETD: the same network with one extra direct head for G and no tail.
+for 6 launch shifts and 8 body shifts, trained by beta-weighted negative log likelihood (beta 0.5, see _beta_nll) on
+standardised targets. The body head is pairwise (query, encoded slot token i, S[i, j], "i is the cued slot"), so
+slot i's shift is read from slot i's token. In training the slot ids are a random permutation per player, so an id
+is a pointer (query to its slot token), not a slot name; vectors indexed by slot inside a token (S column, block
+shifts) are permuted the same way. Stage 2: the code replays the player's own baseline shots through the pack's
+tail with the predicted launch shifts (features.tail_replay), and a small MLP calibrator maps (tail mean, tail sd,
+level, dose, shared, tested, F_sens) to the final (mean, sd) of G. It is trained on players held out from stage 1.
+NETD: the same network with one extra direct head for G and no tail.
 This is the only module that imports torch. Every output is MOCK.
 """
 
@@ -29,9 +30,9 @@ from coachmodel.baselines import Inputs, Predictor, make_inputs, split_idx
 from coachmodel.data import World
 
 NET_DEFAULT = {"d": 96, "layers": 3, "heads": 4, "cross": 2, "batch": 128, "queries": 32, "lr": 1e-3,
-               "weight_decay": 1e-4, "max_epochs": 40, "patience": 5, "cal_hidden": 32, "cal_epochs": 60}
+               "weight_decay": 1e-4, "max_epochs": 40, "patience": 5, "cal_hidden": 32, "cal_epochs": 60, "beta": 0.5}
 NET_QUICK = {"d": 32, "layers": 1, "heads": 2, "cross": 1, "batch": 64, "queries": 16, "lr": 2e-3,
-             "weight_decay": 1e-4, "max_epochs": 6, "patience": 2, "cal_hidden": 16, "cal_epochs": 15}
+             "weight_decay": 1e-4, "max_epochs": 6, "patience": 2, "cal_hidden": 16, "cal_epochs": 15, "beta": 0.5}
 LOGVAR_RANGE = (-9.0, 6.0)
 
 
@@ -97,6 +98,14 @@ def _split_head(x: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.Tensor]:
 
 def _nll(mu, logvar, y):
     return 0.5 * logvar + 0.5 * (y - mu) ** 2 * torch.exp(-logvar)
+
+
+def _beta_nll(mu, logvar, y, beta: float):
+    """Gaussian NLL with each element weighted by var^beta (gradient stopped; Seitzer et al. 2022). Plain NLL (beta 0)
+    divides the mean's gradient by the predicted variance, so the large, hard targets (the cued slot) were never
+    learned: validation MAE 0.98 against 0.27 with beta 0.5 (wall_drive, 3000 players, 600 steps)."""
+    e = _nll(mu, logvar, y)
+    return e * torch.exp(beta * logvar.detach()) if beta > 0 else e
 
 
 class Norm:
@@ -185,13 +194,13 @@ def _targets(w: World, idx: np.ndarray, nm: Norm, perm: np.ndarray, qsel: np.nda
             "G": torch.from_numpy(np.clip((G - nm.g[0]) / nm.g[1], -30, 30).astype(np.float32))}
 
 
-def _loss(out: dict, tg: dict, direct: bool) -> torch.Tensor:
+def _loss(out: dict, tg: dict, direct: bool, beta: float) -> torch.Tensor:
     lm, lv = _split_head(out["launch"], 6)
     bm, bvv = _split_head(out["body"], P.K)
-    loss = _nll(lm, lv, tg["launch"]).mean() + _nll(bm, bvv, tg["body"]).mean()
+    loss = _beta_nll(lm, lv, tg["launch"], beta).mean() + _beta_nll(bm, bvv, tg["body"], beta).mean()
     if direct:
         gm, gv = _split_head(out["G"], 1)
-        loss = loss + _nll(gm[..., 0], gv[..., 0], tg["G"]).mean()
+        loss = loss + _beta_nll(gm[..., 0], gv[..., 0], tg["G"], beta).mean()
     return loss
 
 
@@ -199,7 +208,7 @@ def _identity(n: int) -> np.ndarray:
     return np.broadcast_to(np.arange(P.K), (n, P.K)).copy()
 
 
-def _eval_loss(model: CoachNet, x: Inputs, w: World, idx: np.ndarray, nm: Norm, direct: bool,
+def _eval_loss(model: CoachNet, x: Inputs, w: World, idx: np.ndarray, nm: Norm, direct: bool, beta: float,
                batch: int = 256) -> float:
     model.eval()
     tot = 0.0
@@ -210,7 +219,7 @@ def _eval_loss(model: CoachNet, x: Inputs, w: World, idx: np.ndarray, nm: Norm, 
             perm = _identity(len(sl))
             qsel = np.broadcast_to(np.arange(P.N_CAND), (len(sl), P.N_CAND)).copy()
             out = model(**_tensors(xs, nm, perm, qsel))
-            tot += float(_loss(out, _targets(w, idx[sl], nm, perm, qsel), direct)) * len(sl)
+            tot += float(_loss(out, _targets(w, idx[sl], nm, perm, qsel), direct, beta)) * len(sl)
     return tot / len(idx)
 
 
@@ -233,6 +242,7 @@ def train_stage1(w: World, idx_tr: np.ndarray, idx_va: np.ndarray, cfg: dict, se
     x_tr, x_va = make_inputs(w, idx_tr), make_inputs(w, idx_va)
     nm = Norm(x_tr, w, idx_tr)
     model = CoachNet(cfg["d"], cfg["layers"], cfg["heads"], cfg["cross"], direct)
+    beta = float(cfg.get("beta", 0.0))
     steps_per_epoch = max(1, math.ceil(len(idx_tr) / cfg["batch"]))
     total = steps_per_epoch * cfg["max_epochs"]
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
@@ -247,13 +257,13 @@ def train_stage1(w: World, idx_tr: np.ndarray, idx_va: np.ndarray, cfg: dict, se
             perm = np.stack([r.permutation(P.K) for _ in sl])
             qsel = np.stack([r.choice(P.N_CAND, cfg["queries"], replace=False) for _ in sl])
             out = model(**_tensors(_sub(x_tr, sl), nm, perm, qsel))
-            loss = _loss(out, _targets(w, idx_tr[sl], nm, perm, qsel), direct)
+            loss = _loss(out, _targets(w, idx_tr[sl], nm, perm, qsel), direct, beta)
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             sched.step()
-        val = _eval_loss(model, x_va, w, idx_va, nm, direct)
+        val = _eval_loss(model, x_va, w, idx_va, nm, direct, beta)
         hist.append(val)
         log(f"    {'NETD' if direct else 'NET'} epoch {ep + 1}: validation loss {val:.4f} ({time.time() - t0:.0f} s)")
         if val < best - 1e-4:

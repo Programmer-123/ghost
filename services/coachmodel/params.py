@@ -130,7 +130,7 @@ TAB_CANDIDATES = 24  # tabular methods train on this many random candidates per 
 RIDGE_MAX_ROWS = 250_000  # B5: RidgeCV on at most this many rows (memory), drawn at random
 SD_FLOOR = 1e-3  # smallest forecast SD any fitted method may give
 
-# ---- the decision rule and the loop (6), all ASSUMED -------------------------------------------------------------------
+# ---- the decision rule and the loop (6), all ASSUMED -----------------------------------------------------------------
 BUDGET_OWN_SD = {"rec": {"shared": 3.0, "style": 1.0}, "club": {"shared": 2.0, "style": 1.0},
                  "elite": {"shared": 1.0, "style": 0.5}}
 P_ADVISE = {"rec": 0.80, "club": 0.85, "elite": 0.90}
@@ -166,7 +166,7 @@ WORLD_PACK = {"wall_drive": ("wall_drive", "nominal"), "net_serve": ("net_serve"
               "wall_drive_null": ("wall_drive", "null")}
 PRED_K = ("k0", "k1", "k3", "k1x4")  # contexts the prediction tables use; k1x4 is a REPORT row
 
-# ---- seeds (all of them) ----------------------------------------------------------------------------------------------
+# ---- seeds (all of them) ---------------------------------------------------------------------------------------------
 SEED_DEFAULT = 20261215
 # purpose codes: every random stream is np.random.default_rng([seed, purpose, ...]); the codes keep them disjoint
 PURPOSE = {"gen": 1, "spec": 2, "test": 3, "loop": 4, "split": 5, "fit": 6, "boot": 7, "card": 8, "tab": 9,
@@ -179,7 +179,7 @@ BOOTSTRAP = 1000
 B0_SD = 1e-6
 ORACLE_SD = 1e-6
 
-# ---- pass bars and kill rules (8), FROZEN ------------------------------------------------------------------------------
+# ---- pass bars and kill rules (8), FROZEN ----------------------------------------------------------------------------
 BAR_P1_CRPS_VS_B5 = 0.90
 BAR_P2_COVER = (0.74, 0.86)
 BAR_P2_COVER_LEVEL = (0.70, 0.90)

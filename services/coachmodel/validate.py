@@ -108,7 +108,8 @@ def check_simulator(n_players: int = 6) -> list[dict]:
     t1, t2 = sim.truth(pack, pl, dr), sim.truth(pack, pl, dr)
     base = sim.shots(pack, pl, dr)
     zero = sim.shots(pack, pl, dr, np.zeros((3, P.K)), np.zeros(3))
-    crn = np.array_equal(t1.G, t2.G) and all(np.array_equal(zero[k][c], base[k][0]) for k in ("v", "a") for c in range(3))
+    crn = np.array_equal(t1.G, t2.G) and all(np.array_equal(zero[k][c], base[k][0])
+                                             for k in ("v", "a") for c in range(3))
     rows.append(_row("V4", "common random numbers: the truth repeats exactly and a zero cue replays the baseline",
                      "identical" if crn else "differs", "identical", crn))
     lin = 0.0
@@ -197,7 +198,8 @@ def check_guards() -> list[dict]:
     a = D.guards(g)["all"]
     j, s, d = F.CAND_SLOT, F.CAND_SIGN, F.CAND_DOSE
     forb = a[(g.forbidden[:, 0:1] == j) & (g.forbidden[:, 1:2] == s)].any()
-    bud = np.where(g.shared[:, j], np.array([3.0, 2.0, 1.0])[g.level][:, None], np.array([1.0, 1.0, 0.5])[g.level][:, None])
+    bud = np.where(g.shared[:, j], np.array([3.0, 2.0, 1.0])[g.level][:, None],
+                   np.array([1.0, 1.0, 0.5])[g.level][:, None])
     over = a[d[None] > bud].any()
     feas = a[d[None] * g.sd[:, j] > 0.9 * g.R_obs[:, j, (s > 0).astype(int)]].any()
     m = (g.mean - g.opt)[:, j]

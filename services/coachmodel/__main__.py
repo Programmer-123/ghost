@@ -40,7 +40,8 @@ def cmd_simulate(a: argparse.Namespace) -> int:
         best = np.argsort(-tr.G)[:3]
         rec = {"player": i, "level": pl.level, "kappa_hidden": round(pl.kappa, 3),
                "faults_hidden_nu": {P.SLOTS[j]: round(float(pl.faults[j]), 2) for j in np.flatnonzero(pl.faults)},
-               "observed_speed_mps": round(float(sh.v.mean()), 2), "observed_score_mean": round(float(sh.score.mean()), 2),
+               "observed_speed_mps": round(float(sh.v.mean()), 2),
+               "observed_score_mean": round(float(sh.score.mean()), 2),
                "observed_score_sd": round(pf.score_sd, 3), "observed_in_rate": round(float(sh.inn.mean()), 3),
                "true_best": [{"cue": sim.cand_text(int(c)), "G": round(float(tr.G[c]), 3),
                               "pts": round(float(tr.pts[c]), 3)} for c in best],

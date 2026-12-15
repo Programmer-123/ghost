@@ -41,7 +41,8 @@ def test_bars_and_utility():
 
 def test_elite_and_style_picks_are_never_confident():
     assert D.grade(True, True, 0) == "confident" and D.grade(True, True, 1) == "confident"
-    assert D.grade(True, True, 2) == "trial" and D.grade(True, False, 0) == "trial" and D.grade(False, True, 0) == "trial"
+    assert D.grade(True, True, 2) == "trial" and D.grade(True, False, 0) == "trial"
+    assert D.grade(False, True, 0) == "trial"
 
 
 def _check_loop(recs, w):
