@@ -490,7 +490,7 @@ def key_improvement(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
                    f'{count_tag(N, "outcome.zone_n")}</p>')
         out.append('<ul class="rows">')
         typical = (f"Your typical drive landed {num(N, 'miss_m.all')} from your target. " if "miss_m.all" in N
-                   else "")
+                   and not rep.get("practice") else "")  # miss_m is from session.yaml's one target
         if z.get("top_fault"):
             out.append(f"<li>{typical}Most misses went {e(z['top_fault'])}: {count(N, 'outcome.top_fault_n')} of "
                        f"{count(N, 'outcome.miss_n')}." + (f" {count(N, 'outcome.unsure_n')} more were too close "
@@ -500,7 +500,7 @@ def key_improvement(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     else:
         out.append(f"<p>Ghost couldn&rsquo;t count drives in your target zone this time: {e(z.get('why', ''))}.</p>")
         out.append('<ul class="rows">')
-        if "miss_m.all" in N:
+        if "miss_m.all" in N and not rep.get("practice"):
             out.append(f"<li>Your drives landed a median {num(N, 'miss_m.all')} from your target.</li>")
     out.append(_best_line(rep, N))
     if ln.get("ok"):
@@ -596,7 +596,10 @@ def render(rep: dict[str, Any]) -> str:
     w('<html lang="en-GB"><head><meta charset="utf-8">')
     w('<meta name="viewport" content="width=device-width, initial-scale=1">')
     w(f"<title>Ghost session report: {e(rep['player'])}</title>")
-    w(f"<style>{_font_face()}\n{CSS}</style></head><body><main>")
+    tp = rep.get("practice")
+    if tp:
+        from report import practice
+    w(f"<style>{_font_face()}\n{CSS}{practice.CSS if tp else ''}</style></head><body><main>")
 
     # ---- page 1: your session
     w('<div class="sheet p1" id="page1">')
@@ -612,6 +615,8 @@ def render(rep: dict[str, Any]) -> str:
           "real player, and the skeletons are made-up test swings.</div>")
     if rep.get("retest"):
         w(followup_block(rep["retest"], rep.get("followup") or {}, N))
+    if tp:  # target practice leads page 1
+        w(practice.page1(rep, N))
     w(key_improvement(rep, N))
     w(cause_and_fix(rep, N))
     w(see_it(rep, N))
@@ -628,8 +633,13 @@ def render(rep: dict[str, Any]) -> str:
       "<h1>The detail <span class=\"soft\">(for coaches and the curious)</span></h1></header>")
     if rep.get("retest"):
         w(retest_detail(rep["retest"], N))
+    if tp:
+        w(practice.page2(rep, N))
 
     w('<section class="fixd"><h2>Your one fix, in numbers</h2>')
+    if tp:
+        w('<p class="soft">With a target per block, the fix finder still works on the distance from '
+          "session.yaml&rsquo;s one target: (measure.build&rsquo;s miss_m), not from each block&rsquo;s.</p>")
     if fix.get("fix"):
         w('<ul class="rows">')
         w(f"<li>{e(fix['title'])}: change {num(N, 'fix.size')} <span class=\"soft\">"

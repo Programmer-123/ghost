@@ -41,6 +41,10 @@ def _json_ready(rep: dict[str, Any]) -> dict[str, Any]:
     if isinstance(rep.get("stills"), dict):  # the JPEGs stay in report.html only
         out["stills"] = {k: ({kk: vv for kk, vv in v.items() if kk != "src"} | {"shown": "src" in v}
                              if isinstance(v, dict) else v) for k, v in rep["stills"].items()}
+    if isinstance(rep.get("practice"), dict):  # the targets as session.yaml holds them
+        out["practice"] = dict(rep["practice"], blocks=[
+            {k: (dict(v.as_yaml(), source=v.source) if k == "target" else v) for k, v in b.items()}
+            for b in rep["practice"]["blocks"]])
     return out
 
 

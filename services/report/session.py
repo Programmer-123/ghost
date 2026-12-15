@@ -36,10 +36,12 @@ from typing import Any
 from datetime import datetime, timezone
 
 from report import consent as cs
-from report import inputs, outcome, page
+from report import inputs, outcome, page, practice
 from report import retest as rt
 from report.ledger import Ledger
 from report.build import FIX_MIN_HITS, BuildError, build, drives
+from targetmode.targets import Plan, TargetError
+from targetmode.targets import plan as tm_plan
 
 SERVICES = Path(__file__).resolve().parents[1]
 REPO = SERVICES.parent
@@ -207,7 +209,11 @@ def run(a: Any) -> tuple[int, str]:
 
     have = {k for k, v in (("label", sess.shotq_labels), ("contrast", sess.shotq_contrast)) if v is not None}
     shotq_out = out / "shotq"
-    if a.no_shotq:
+    session_raw, tplan = _targets(raw)
+    runs = None
+    if tplan is not None:
+        runs = _practice(a, raw, folder, shotq_out, tplan, session_raw, sess, ck)
+    elif a.no_shotq:
         ck.add("skipped", "shotq", "--no-shotq given")
     elif have == {"label", "contrast"}:
         ck.add("found", "shotq", "labels and contrast already in the session folder, not run again")
@@ -221,7 +227,8 @@ def run(a: Any) -> tuple[int, str]:
     for note in sess.notes:
         ck.add("note", "inputs", note)
 
-    rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run, video=a.video)
+    rep = build(sess, a.player, fix_on=a.fix_on, coach_run_path=a.coach_run, video=a.video, practice_runs=runs,
+                hand=str(session_raw.get("hand") or "right"))
     now = datetime.now(timezone.utc)
     if prev is not None:
         rep["retest"], rep["numbers"] = rt.retest(prev, sess.table, a.cue_from, a.usual_from, rep["numbers"])
@@ -244,6 +251,49 @@ def run(a: Any) -> tuple[int, str]:
     head = f"Ghost session report: {session} for {a.player}"
     tail = "Open report.html, read it through, and check the \"could not measure\" list against the session."
     return 0, f"{head}\n{ck.text()}\n{tail}"
+
+
+def _targets(raw: Path) -> tuple[dict[str, Any], Plan | None]:
+    """(session.yaml, its per-block targets) when session.yaml has targets:, else (session.yaml or {}, None)."""
+    p = raw / "session.yaml"
+    if not p.is_file():
+        return {}, None
+    import yaml
+
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return {}, None
+    data = data if isinstance(data, dict) else {}
+    if "targets" not in data:
+        return data, None
+    try:
+        return data, tm_plan(data)
+    except TargetError as exc:
+        raise Stop(f"{p}: {exc}. Fix it (python -m targetmode check {raw} says what each block's target is), then "
+                   "run this again.") from exc
+
+
+def _practice(a: Any, raw: Path, folder: Path, shotq_out: Path, tplan: Plan, session_raw: dict[str, Any],
+              sess: inputs.Session, ck: Checklist) -> list[practice.BlockRun]:
+    """shotq label per block against each block's own target (report/practice.py), with the checklist lines."""
+    rows = [r for r in sess.table.rows if (r.get("event") or "drive") == "drive"]
+    ck.add("found", "targets", f"session.yaml has targets: for {', '.join(tplan.targets)}; each block is judged "
+           "against its own (the whole-session shotq run is not needed)")
+    for b in tplan.unknown:
+        ck.add("note", "targets", f"{b} under targets: is not a block in session.yaml's blocks:, so it is not used")
+    if a.no_shotq:
+        ck.add("skipped", "shotq per block", "--no-shotq given")
+        return [practice.BlockRun(b, tplan.for_block(b), why="shotq was not run (--no-shotq given)",
+                                  hit_ids=[str(r["hit_id"]) for r in rows if str(r.get("block")) == b])
+                for b in practice.blocks_in(rows)]
+    runs = practice.run_blocks(raw, folder / "hits.parquet", shotq_out / "blocks", tplan, rows, session_raw,
+                               a.wall_hand_clicked)
+    for r in runs:
+        ck.add("ran" if r.labels is not None else "skipped", f"shotq label, block {r.block}",
+               "against its own target" if r.labels is not None and r.target and r.target.source != "session"
+               else "against the session's target" if r.labels is not None else r.why)
+    return runs
 
 
 def _verdict_line(sec: dict[str, Any]) -> str:
