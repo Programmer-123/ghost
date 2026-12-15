@@ -163,6 +163,42 @@ def test_clean_needs_every_number_the_model_reads():
     assert is_clean(row, [])
 
 
+def test_the_summary_names_what_stops_a_hit_being_clean_not_every_flag():
+    # The 4K rehearsal (15 Dec, MOCK): at 60 fps every drive lost only hand_speed_mps, yet "Top reasons a hit isn't
+    # clean" led with "speed uses the taped hitting spot", a caveat that never stops a hit being clean.
+    from types import SimpleNamespace
+
+    from measure.build import SEP, clean_blockers, format_summary, summarise
+
+    def finished(row: dict, flags: list[str]) -> dict:
+        row["flags"] = SEP.join(flags) or None
+        row["clean"] = is_clean(row, flags)
+        return row
+
+    caveat = "speed uses the taped hitting spot"
+    ok = finished(_full_row(), [caveat])
+    assert ok["clean"] and clean_blockers(ok) == []
+    slow = finished({**_full_row(), "hand_speed_mps": None}, [caveat, "hand speed not measured"])
+    assert not slow["clean"] and clean_blockers(slow) == ["hand_speed_mps empty"]
+    side = finished({**_full_row(), "side_wall_first": True}, [caveat])
+    feed = finished(_full_row(), ["possible feed", caveat])
+    lost = finished({**_full_row(), "wall_x_m": None, "src_wall_point": "failed"}, [caveat])
+    assert clean_blockers(side) == ["side wall first"] and clean_blockers(feed) == ["possible feed"]
+    assert clean_blockers(lost) == ["wall_x_m empty", "src_wall_point failed"]
+    rows = [ok, slow, {**slow}, side, feed, lost]
+    for r in rows:  # the same rule as is_clean, row by row
+        assert (clean_blockers(r) == []) == r["clean"]
+    for r in rows:
+        r.setdefault("block", "B1")
+    summary = summarise(SimpleNamespace(name="2026-12-20-mock", name_warning=None), rows, [], "not known")
+    assert summary["not_clean_because"][0] == ("hand_speed_mps empty", 2)
+    assert caveat not in dict(summary["not_clean_because"])
+    assert dict(summary["top_reasons"])[caveat] == 6  # every flag is still counted there
+    text = format_summary({**summary, "recordings": []}, [])
+    assert text.index("What stops a hit being clean") < text.index("Top reasons")
+    assert "  hand_speed_mps empty: 2" in text
+
+
 # ---- the session folder -------------------------------------------------------------------------------
 
 def test_the_session_reader_finds_blocks_feeds_players_hands_and_watch_files(tmp_path):
