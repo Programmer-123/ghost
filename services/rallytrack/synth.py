@@ -125,10 +125,12 @@ WORLDS = {w.name: w for w in (VERDICT, MISMATCH, NATIVE60, UHD, ALL240)}
 import math  # noqa: E402
 from typing import Any  # noqa: E402
 
+import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from rallytrack import camera as cm  # noqa: E402
 from rallytrack import court as ct  # noqa: E402
+from rallytrack import detect as dt  # noqa: E402
 from rallytrack.sport import AIR_DENSITY, TENNIS  # noqa: E402
 
 R_BALL = TENNIS.radius_m
@@ -145,7 +147,7 @@ CLIP_START_S = 0.0
 REC_FPS = 240.0
 # The six list-world constants (SPEC 6.2): sigma_c = a0 + a1 / d + a2 x streak; p = clip(b0 + b1 log(snr d), 0, b2).
 # Set from development pixel windows by tune_list_law() (see RALLYTRACK.md), then frozen here.
-LIST_LAW = {"a0": 0.15, "a1": 0.5, "a2": 0.03, "b0": -0.5, "b1": 0.45, "b2": 0.97}
+LIST_LAW = {"a0": 0.0096, "a1": 0.159, "a2": 0.0022, "b0": -1.725, "b1": 0.701, "b2": 0.979}
 
 
 def u(rng: np.random.Generator, lohi: tuple[float, float], n: int | None = None) -> Any:
@@ -1394,3 +1396,160 @@ def _assemble(w: World, p: dict[str, Any], rallies0: list[RallyTruth], specs: li
 
 
 SEEN_WIN = 0.10
+
+
+# ---- pixel windows (SPEC 6.3): the detector's own test, G2, and the list world's six constants ---------------------
+
+WIN_W, WIN_H = 256, 160
+WIN_RENDER_S = 0.30  # frames rendered round the touch-down
+WIN_SCORE_S = 0.20  # frames scored round the touch-down (BARS.md 2, G2)
+WIN_BLUR_PX = 0.6  # sensor blur, Gaussian SD
+WIN_SUBS = 17  # sub-times over the exposure for the swept disc
+LINE_LEVEL = 40.0  # a painted line over the court in the ball channel, grey levels (ASSUMED)
+TAPE_LEVEL = 60.0  # the net tape (ASSUMED)
+MESH_LEVEL = 8.0  # the net mesh (ASSUMED)
+PLAYER_LEVEL = 30.0  # a player's box (ASSUMED)
+TEXTURE_LEVEL = 3.0  # slow court texture, peak grey levels (ASSUMED)
+WIN_NEAR_M, WIN_FAR_M = 14.0, 22.0  # distance groups from the lens (near, middle, far) for G2
+WIN_PER_GROUP = 20
+
+
+def _fill(img: np.ndarray, poly: np.ndarray, level: float, origin: tuple[int, int], ss: int = 4) -> None:
+    """Add `level` over a polygon (full-frame pixel coordinates) with area coverage from a 4x supersample."""
+    if not np.all(np.isfinite(poly)):
+        return
+    h, w = img.shape
+    m = np.zeros((h * ss, w * ss), np.uint8)
+    p = (poly - np.array(origin, float) + 0.5) * ss - 0.5
+    cv2.fillPoly(m, [np.round(p * 16).astype(np.int32)], 255, lineType=cv2.LINE_8, shift=4)
+    cov = m.reshape(h, ss, w, ss).mean(axis=(1, 3)) / 255.0
+    img += level * cov
+
+
+def _disc_cover(shape: tuple[int, int], centres: np.ndarray, radius: float) -> np.ndarray:
+    """Mean coverage over the sub-positions of a disc (antialiased edge), on a window of `shape`."""
+    h, w = shape
+    out = np.zeros(shape, np.float64)
+    if not len(centres):
+        return out
+    lo = np.floor(centres.min(0) - radius - 2).astype(int)
+    hi = np.ceil(centres.max(0) + radius + 2).astype(int)
+    u0, v0 = max(lo[0], 0), max(lo[1], 0)
+    u1, v1 = min(hi[0], w - 1), min(hi[1], h - 1)
+    if u1 < u0 or v1 < v0:
+        return out
+    yy, xx = np.mgrid[v0:v1 + 1, u0:u1 + 1]
+    acc = np.zeros(xx.shape)
+    for c in centres:
+        dist = np.hypot(xx - c[0], yy - c[1])
+        acc += np.clip(radius - dist + 0.5, 0.0, 1.0)
+    out[v0:v1 + 1, u0:u1 + 1] = acc / len(centres)
+    return out
+
+
+def render_window(inputs: Any, truth: Truth, b: dict[str, Any], rng: np.random.Generator,
+                  contrast_scale: float = 1.0) -> dict[str, Any]:
+    """One bounce's pixel window: the ball channel of every seen frame within WIN_RENDER_S, then the package's own
+    detector on it. Returns per scored frame the planted list-world numbers and what the detector found.
+    contrast_scale (tuning only, development seeds): a fainter ball, to see where the detector starts to miss."""
+    cam, sc = truth.cam, truth.scene
+    sc = replace(sc, contrast=sc.contrast * contrast_scale)
+    W, H = inputs.size
+    r = R_BALL
+    B = np.array([b["x"], b["y"], r])
+    uvb = cam.project(B[None, :])[0]
+    ou = int(np.clip(round(uvb[0] - WIN_W / 2), 0, W - WIN_W))
+    ov = int(np.clip(round(uvb[1] - WIN_H / 2), 0, H - WIN_H))
+    origin = (ou, ov)
+    stamps = np.asarray(inputs.stamps, float)
+    t_vid = stamps + sc.d_clip
+    fs = np.flatnonzero(np.abs(t_vid - b["tb"]) <= WIN_RENDER_S)
+    rally = truth.rallies[b["rally"]]
+    # the static picture: texture, painted lines, the net (tape, mesh, posts)
+    yy, xx = np.mgrid[0:WIN_H, 0:WIN_W]
+    ph = rng.uniform(0, 2 * math.pi, 3)
+    base = TEXTURE_LEVEL * (np.sin((xx + ou) / 37.0 + ph[0]) * np.cos((yy + ov) / 23.0 + ph[1]) +
+                            0.5 * np.sin((xx + yy + ou + ov) / 51.0 + ph[2])) / 1.5
+    base = base.astype(np.float64)
+    for x0, x1, y0, y1 in ct.PAINT:
+        corners = np.array([[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]])
+        _fill(base, cam.project(corners), LINE_LEVEL, origin)
+    net = dt.net_image(cam)
+    x = np.linspace(-ct.POST_X_M, ct.POST_X_M, len(net["top"]))
+    ground = cam.project(np.column_stack([x, np.full(len(x), ct.NET_Y_M), np.zeros(len(x))]))
+    _fill(base, np.vstack([net["bottom"], ground[::-1]]), MESH_LEVEL, origin)
+    _fill(base, np.vstack([net["top"], net["bottom"][::-1]]), TAPE_LEVEL, origin)
+    for key in ("post_L", "post_R"):
+        p = net[key]
+        wpx = float(np.nan_to_num(cam.ball_px(np.array([[ct.POST_X_M, ct.NET_Y_M, 0.5]]), 0.08)[0], nan=1.0))
+        _fill(base, np.vstack([p + [-wpx / 2, 0], (p + [wpx / 2, 0])[::-1]]), TAPE_LEVEL, origin)
+    rects, _ = boxes_over_time(cam, sc, t_vid[fs])
+    bf = truth.ball_frames
+    frames = []
+    stack = []
+    for q, f in enumerate(fs):
+        img = base.copy()
+        for rect in rects[q]:
+            if np.all(np.isfinite(rect)):
+                poly = np.array([[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]])
+                _fill(img, poly, PLAYER_LEVEL, origin, ss=1)
+        info = None
+        if int(bf["rally"][f]) == b["rally"] and np.isfinite(bf["tr"][f]):
+            tr = float(bf["tr"][f])
+            sub = tr + sc.exposure_s * (np.arange(WIN_SUBS) / (WIN_SUBS - 1) - 0.5)
+            uvs = cam.project(rally.pos(sub))
+            if np.all(np.isfinite(uvs)) and not bool(bf["hidden"][f]):
+                d = float(bf["d"][f])
+                fac = (sc.mesh_factor if bf["mesh"][f] else 1.0) * (sc.line_factor if bf["line"][f] else 1.0)
+                img += sc.contrast * fac * _disc_cover(img.shape, uvs - np.array(origin, float), d / 2)
+            info = {"f": int(f), "cen": uvs.mean(axis=0) if np.all(np.isfinite(uvs)) else None}
+        img = cv2.GaussianBlur(img, (0, 0), WIN_BLUR_PX)
+        img += rng.normal(0.0, sc.noise_sd, img.shape)
+        stack.append(img.astype(np.float32))
+        frames.append(info)
+    if not stack:
+        return {"bounce": b, "frames": [], "origin": origin}
+    bg = np.median(np.stack(stack), axis=0)
+    ball_px_at = dt.court_ball_px(cam)
+    ppm = dt.px_per_m(cam)
+    out = []
+    for q, f in enumerate(fs):
+        info = frames[q]
+        if info is None or info["cen"] is None or abs(t_vid[f] - b["tb"]) > WIN_SCORE_S:
+            continue
+        cen = info["cen"]
+        d = float(bf["d"][f])
+        if not (ou + d / 2 <= cen[0] <= ou + WIN_W - 1 - d / 2 and ov + d / 2 <= cen[1] <= ov + WIN_H - 1 - d / 2):
+            continue
+        diff = stack[q] - bg
+        noise = dt.row_noise(diff)
+        got = dt.detect(diff, noise, ball_px_at, 1.0 / (inputs.rec_fps / 4.0), ppm, origin=(float(ou), float(ov)))
+        err = None
+        cand = None
+        if len(got.u):
+            dd = np.hypot(got.u - cen[0], got.v - cen[1])
+            k = int(np.argmin(dd))
+            if dd[k] <= max(2.0, d):
+                err = (float(got.u[k] - cen[0]), float(got.v[k] - cen[1]))
+                cand = (float(got.u[k]), float(got.v[k]), float(got.area[k]), float(got.length[k]))
+        out.append({"f": int(f), "d": d, "streak": float(bf["streak"][f]), "p": float(bf["p"][f]),
+                    "sig": float(bf["sig"][f]), "snr": sc.contrast * (sc.mesh_factor if bf["mesh"][f] else 1.0) *
+                    (sc.line_factor if bf["line"][f] else 1.0) / sc.noise_sd, "found": err is not None,
+                    "err": err, "cand": cand, "list_found": bool(bf["found"][f]),
+                    "front": bool(bf["front"][f]), "hidden": bool(bf["hidden"][f])})
+    return {"bounce": b, "frames": out, "origin": origin, "dist": float(np.linalg.norm(B - cam.C))}
+
+
+def window_bounces(sessions: list[tuple[Any, Truth]], per_group: int = WIN_PER_GROUP
+                   ) -> list[tuple[int, dict[str, Any], str]]:
+    """The G2 bounces: seen, in view, the first per_group of each distance group in session order."""
+    got: dict[str, list] = {"near": [], "middle": [], "far": []}
+    for si, (_, tr) in enumerate(sessions):
+        for b in tr.bounces:
+            if not (b["in_view"] and b["seen"]):
+                continue
+            dist = float(np.linalg.norm(np.array([b["x"], b["y"], R_BALL]) - tr.cam.C))
+            g = "near" if dist < WIN_NEAR_M else ("middle" if dist < WIN_FAR_M else "far")
+            if len(got[g]) < per_group:
+                got[g].append((si, b, g))
+    return got["near"] + got["middle"] + got["far"]

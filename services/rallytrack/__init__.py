@@ -9,3 +9,10 @@ and the call (in, out or unsure). Tennis singles first; the sport numbers sit in
 `python -m rallytrack validate --synthetic` reads the registered MOCK bars; `--real` is NOT RUN until hand clicks
 exist; `python -m rallytrack run <session>` (or `run --mock`) makes the rows. docs/frontier/RALLYTRACK.md explains it.
 """
+
+from __future__ import annotations
+
+import os
+
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # one thread, set before numpy loads
+    os.environ.setdefault(_var, "1")

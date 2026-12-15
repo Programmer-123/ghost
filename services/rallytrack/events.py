@@ -58,6 +58,8 @@ SAME_TOL_PX = 3.0  # a sample lies on a bounce's start arc within this (a missed
 SAME_ACC_ERR = 2.0  # ... plus the start flight's error growing with time (m/s2: lift not known, start velocity)
 BOUNCE_K_MAX = 1.05  # a touch-down never speeds the ball up along the court (friction only slows it)
 BOUNCE_VZ_MIN = 2.0  # m/s: a touch-down falls at least this fast (ASSUMED; a rally ball falls 4 to 12 m/s)
+BOUNCE_TURN_MAX_DEG = 30.0  # a touch-down barely turns the ball sideways (development junctions: 99% under 6 deg)
+BOUNCE_V_MAX = 50.0  # m/s: the fastest serve (55 m/s off the racket) has slowed below this when it lands
 
 
 def speed_of_sound(temp_c: float) -> float:
@@ -110,6 +112,8 @@ def _is_bounce(s: ft.Start | None, sport: Sport, one_side: bool = False) -> bool
     hi, ho = vi[:2], vo[:2]
     ni, no = float(np.hypot(*hi)), float(np.hypot(*ho))
     if ni < 1.0 or not (0.3 <= e <= 1.4) or float(hi @ ho) <= 0 or not (0.2 <= no / ni <= BOUNCE_K_MAX):
+        return False
+    if float(hi @ ho) < math.cos(math.radians(BOUNCE_TURN_MAX_DEG)) * ni * no or np.linalg.norm(vi) > BOUNCE_V_MAX:
         return False
     # a ball in play lands moving away from the net: a near-half touch-down comes from the far side
     if float(vi[1]) * (float(s.bxy[1]) - ct.NET_Y_M) <= 0:

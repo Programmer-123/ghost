@@ -33,8 +33,8 @@ TOP_SPEED_MPS = 75.0  # sport table
 MAX_PER_FRAME = 12
 BACKGROUND_S = 0.5
 ROW_BANDS = 8
-PLAYER_MIN_DISCS = 40.0
-POST_HALF_M = 0.04  # half a post's width (MOCK world, ASSUMED)  # a blob this large is a player, not a ball
+PLAYER_MIN_DISCS = 40.0  # a blob this large is a player, not a ball
+POST_HALF_M = 0.04  # half a post's width (MOCK world, ASSUMED)
 
 
 @dataclass(frozen=True)
@@ -225,7 +225,7 @@ def drop_rule(cam: Camera, f: np.ndarray, u: np.ndarray, v: np.ndarray, box_f: n
 
 # ---- a candidate's centroid SD from its blob (the estimator's own law, from the detector's pixel tests) ----------
 
-SD_LAW = {"a0": 0.15, "a1": 0.5, "a2": 0.03}  # px: a0 + a1 / width + a2 x streak (set with the list law, frozen)
+SD_LAW = {"a0": 0.0096, "a1": 0.159, "a2": 0.0022}  # px: a0 + a1 / width + a2 x streak (the list law's)
 SD_FLOOR_PX = 0.3
 
 

@@ -38,7 +38,8 @@ JOIN_SD_M = 0.02  # ASSUMED
 HIT_H_MEAN, HIT_H_SD, HIT_H_FLOOR = 1.2, 1.0, 0.1  # ASSUMED
 LIFT_SD = 0.2
 MAX_STEPS = 30
-LM_REL_TOL = 1e-3  # converged after two steps in a row that lower the cost by less than this share
+LM_REL_TOL = 1e-3  # converged after two steps in a row that lower the cost by less than this share ...
+REPORT_TOL = {"xy": 1e-3, "t": 1e-4}  # ... or that move no touch-down by more than 1 mm and 0.1 ms (what rows report)
 TRUST_SCALE = (0.125, 16.0)  # the trust limits' multiplier range
 LM_LAMBDA_MIN = 1e-4
 STEP_LIMITS = {"xy": 0.3, "t": 0.02, "v": 3.0, "c": 0.1}  # the most one LM step may move each kind of number
@@ -851,6 +852,10 @@ class RallyModel:
         converged = False
         scale = 1.0  # the trust limits grow while limited steps pay and shrink when a step fails
         small = 0
+        still = 0
+        rep_xy = np.array([self.off[i] + k for i, e in enumerate(self.events) if e.kind == "bounce" for k in (0, 1)],
+                          int)
+        rep_t = np.array([self.off[i] + 2 for i, e in enumerate(self.events) if e.kind == "bounce"], int)
         for it in range(steps):
             A = J.T @ J
             g = J.T @ r
@@ -895,7 +900,10 @@ class RallyModel:
             r, J = self.jacobian(th, ov, True, free)
             cost = float(r @ r)
             small = small + 1 if rel < LM_REL_TOL else 0
-            if small >= 2 or np.max(np.abs(delta) / self._steps()) < 1.0:
+            moved = ((np.max(np.abs(delta[rep_xy]), initial=0.0) > REPORT_TOL["xy"]) or
+                     (np.max(np.abs(delta[rep_t]), initial=0.0) > REPORT_TOL["t"]))
+            still = 0 if moved else still + 1
+            if small >= 2 or still >= 2 or np.max(np.abs(delta) / self._steps()) < 1.0:
                 converged = True
                 break
         return th, {"steps": it + 1, "converged": converged, "cost": cost, "J": J, "r": r}

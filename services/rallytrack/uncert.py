@@ -18,9 +18,10 @@ import numpy as np
 
 from . import court as ct
 
-# set on development seeds by BARS.md 3's rule (smallest on a 0.05 grid from 1.00), then frozen
+# Set on development seeds by BARS.md 3's rule (the smallest on a 0.05 grid from 1.00), then frozen: 404 "cusp" rows
+# of 40 development verdict sessions (all on) put 93.8% inside at 1.00; the other 121 rows needed 1.60 (93.4%).
 COVER_K = 1.00
-EXTRAP_K = 1.00
+EXTRAP_K = 1.60
 CALL_K = 2.0
 PIXEL_SHIFT_SD = 1.0 / np.sqrt(12.0)
 

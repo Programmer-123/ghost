@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -59,6 +59,25 @@ def _is_ours(cam: cm.Camera, chain: lk.Chain, r: float) -> bool:
     return False
 
 
+# A piece whose own one-flight fit (fit.flight_ls) puts it far off this court is another court's ball (a linking
+# gate, set on development seeds): beyond the far baseline by more than 12 m, behind the near one by 12 m, or more
+# than 12 m to a side. Only pieces of at least 0.15 s whose fit is good to 5 SDs are judged.
+FOREIGN_Y_M = (-12.0, 36.0)
+FOREIGN_X_M = 12.0
+FOREIGN_MIN_S = 0.15
+FOREIGN_MAX_RMS = 5.0
+
+
+def _foreign(cam: cm.Camera, t: np.ndarray, uv: np.ndarray, sd: np.ndarray, sport: Sport) -> bool:
+    if len(t) < 6 or float(t.max() - t.min()) < FOREIGN_MIN_S:
+        return False
+    o = ft.flight_ls(cam, t, uv, sd, 0.5 * float(t.min() + t.max()), sport.k_drag)
+    if o is None or o[1] > FOREIGN_MAX_RMS:
+        return False
+    x, y = float(o[0][0]), float(o[0][1])
+    return not (FOREIGN_Y_M[0] <= y <= FOREIGN_Y_M[1] and abs(x) <= FOREIGN_X_M)
+
+
 def shared(inputs: Any, sport: Sport, surf: Surface, cmap: cm.CourtMap | None = None) -> Shared:
     t0 = time.perf_counter()
     if cmap is None:
@@ -81,6 +100,8 @@ def shared(inputs: Any, sport: Sport, surf: Surface, cmap: cm.CourtMap | None = 
     # pieces index into the kept subset: back to all candidates
     for p in ps:
         p.idx = k[p.idx]
+    n_pieces = len(ps)
+    ps = [p for p in ps if not _foreign(cam, t_prior[p.idx], uv[p.idx], sd[p.idx], sport)]
     ours, chain_drop = lk.chains(ps, accept=lambda ch: _is_ours(cam, ch, sport.radius_m))
     chs = ours
     starts = []
@@ -88,7 +109,8 @@ def shared(inputs: Any, sport: Sport, surf: Surface, cmap: cm.CourtMap | None = 
         rs = evm.rally_start(ch, t_prior, uv, sd, cam, sport, surf, fdt)
         evm.place_inserted(rs, t_prior, uv, sd, cam, sport, surf, fdt)
         starts.append(rs)
-    counts = {"candidates": int(len(c["f"])), "dropped_by_rule": dropped, "pieces": len(ps),
+    counts = {"candidates": int(len(c["f"])), "dropped_by_rule": dropped, "pieces": n_pieces,
+              "foreign_pieces": n_pieces - len(ps),
               "rallies": len(ours), "chain_drop": chain_drop}
     return Shared(cmap, stamps, t_prior, uv, sd, keep, starts, prior, fdt, counts, time.perf_counter() - t0)
 
@@ -269,3 +291,232 @@ def analyse(inputs: Any, sport: Sport, surf: Surface, settings: tuple[evm.Switch
             rows += tb.rows_solved(solved, rs, ri, hits_all[ri], inputs, sw, sport, surf, clock, sh, cam)
         res["settings"][sw.name] = {"rows": rows, "clock": ck, "diag": diag, "seconds": time.perf_counter() - t0}
     return res
+
+
+# ---- a real session ----------------------------------------------------------------------------------------------
+
+BG_EVERY = 8  # the background median is made again every this many seen frames (sliding, sub-sampled)
+BG_SUB = 3  # ... from every third frame of the 0.5 s round the frame
+SHIFT_PATCH_PX = 64  # camera moved: phase correlation on patches this big round named points
+SHIFT_MAX_PX = 0.5  # a shift over this is applied to the map and flagged, and the clip's rows are PREDICTED
+SHIFT_FRAMES = 15  # frames in a clip's median picture for the check
+
+
+def real_candidates(clip: Any, cam: cm.Camera, seen_fps: float, every: int = 4) -> tuple[np.ndarray, dict[str, Any],
+                                                                                         dict[str, Any]]:
+    """Candidates and player boxes from a clip's frames, streamed in chunks (SPEC 4.2). Returns the seen frames'
+    numbers, the candidates (f = index into the seen frames) and the boxes."""
+    from collections import deque
+
+    from . import io as rio
+
+    rates = dt.rates(seen_fps)
+    half = max(1, rates.frames(dt.BACKGROUND_S / 2.0))
+    ball_px = dt.court_ball_px(cam)
+    ppm = dt.px_per_m(cam)
+    cand: dict[str, list] = {k: [] for k in ("f", "u", "v", "strength", "area", "length", "angle")}
+    boxes: dict[str, list] = {k: [] for k in ("f", "u0", "v0", "u1", "v1")}
+    nums: list[int] = []
+    buf: deque = deque()
+    state = {"bg": None, "since": BG_EVERY, "next": 0}
+
+    def process(k: int) -> None:
+        if state["since"] >= BG_EVERY or state["bg"] is None:
+            stack = np.stack([b[1] for b in list(buf)[::BG_SUB]]).astype(np.float32) / 2.0
+            state["bg"] = dt.background(stack)
+            state["since"] = 0
+        state["since"] += 1
+        ch = next(b[1] for b in buf if b[0] == k).astype(np.float32) / 2.0
+        diff = ch - state["bg"]
+        found = dt.detect(diff, dt.row_noise(diff), ball_px, rates.dt, ppm)
+        for name in ("u", "v", "strength", "area", "length", "angle"):
+            cand[name] += list(getattr(found, name))
+        cand["f"] += [k] * len(found.u)
+        for bx in found.boxes:
+            boxes["f"].append(k)
+            for name, val in zip(("u0", "v0", "u1", "v1"), bx):
+                boxes[name].append(float(val))
+
+    k = 0
+    for fnos, frames in rio.iter_frames(clip, every=every):
+        for fno, img in zip(fnos, frames):
+            nums.append(int(fno))
+            buf.append((k, np.rint(2.0 * dt.yellowness(img)).astype(np.int16)))
+            k += 1
+            while len(buf) > 2 * half + 1:
+                buf.popleft()
+            while state["next"] <= k - 1 - half:
+                process(state["next"])
+                state["next"] += 1
+    while state["next"] < k:
+        process(state["next"])
+        state["next"] += 1
+    as_arr = {name: np.asarray(v, int if name == "f" else float) for name, v in cand.items()}
+    bx_arr = {name: np.asarray(v, int if name == "f" else float) for name, v in boxes.items()}
+    return np.asarray(nums, int), as_arr, bx_arr
+
+
+def camera_shift(click_img: np.ndarray, clip_median: np.ndarray, clicks: cm.Clicks) -> tuple[float, float] | None:
+    """The clip's median picture against the click frame on up to 8 patches round named points (phase correlation):
+    the median shift in px, or None when no patch fits inside the frame."""
+    import cv2
+
+    a = cv2.cvtColor(click_img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    b = cv2.cvtColor(clip_median, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    H, W = a.shape
+    h = SHIFT_PATCH_PX // 2
+    shifts = []
+    for name in list(clicks.points)[:8]:
+        u, v = (int(round(x)) for x in clicks.points[name])
+        if h <= u < W - h and h <= v < H - h:
+            (du, dv), _ = cv2.phaseCorrelate(a[v - h:v + h, u - h:u + h], b[v - h:v + h, u - h:u + h])
+            shifts.append((du, dv))
+    if not shifts:
+        return None
+    s = np.median(np.asarray(shifts), axis=0)
+    return float(s[0]), float(s[1])
+
+
+def _median_picture(clip: Any, n: int) -> np.ndarray | None:
+    from . import io as rio
+
+    frames = []
+    for _, chunk in rio.iter_frames(clip, every=1, chunk=8):
+        frames += chunk
+        if len(frames) >= 4 * n:
+            break
+    if not frames:
+        return None
+    return np.median(np.stack(frames[::4][:n]), axis=0).astype(np.uint8)
+
+
+def real_inputs(folder: Any, take: Any, clicks: cm.Clicks, cmap: cm.CourtMap, hfov_deg: float,
+                temp_c: float | None, sw: evm.Switches, session: str) -> tuple[Any, dict[str, Any]]:
+    """Inputs for one real clip, read through io.py, and the provenance that goes into the JSON."""
+    from . import io as rio
+    from . import synth as sy
+
+    clock = rio.frame_clock(take.clip, take.sidecar)
+    every = max(1, int(round(clock.fps / 60.0)))  # SPEC 8.2: the tracker sees every 4th frame of a 240 fps clip
+    nums, cand, boxes = real_candidates(take.clip, cmap.cam, clock.fps / every, every)
+    if len(nums) < 2:
+        raise core.InputError(f"{take.clip.name}: fewer than 2 frames could be read")
+    first = rio.read_frame(take.clip, 0)
+    size = (int(first.shape[1]), int(first.shape[0]))
+    if size != tuple(clicks.size):
+        raise core.InputError(f"{take.clip.name}: the clip is {size[0]} x {size[1]} but the clicks were made on "
+                              f"{clicks.size[0]} x {clicks.size[1]}")
+    prov: dict[str, Any] = {"clip": take.clip.name, "frame_clock": clock.source, "fps": clock.fps,
+                            "seen_every": every}
+    moved = False
+    if clicks.frame is not None and clicks.clip:
+        click_clip = next((p for p in (take.clip.parent / clicks.clip, folder / clicks.clip) if p.is_file()), None)
+        med = _median_picture(take.clip, SHIFT_FRAMES)
+        if click_clip is not None and med is not None:
+            s = camera_shift(rio.read_frame(click_clip, clicks.frame), med, clicks)
+            prov["camera_shift_px"] = s
+            if s is not None and math.hypot(*s) > SHIFT_MAX_PX:
+                moved = True
+    onsets, sound_note = rio.read_onsets(take.clip) if sw.sound else (
+        {"t": np.zeros(0), "unc": np.zeros(0), "level": np.zeros(0)}, "sound switched off")
+    watch, watch_note = rio.read_watch(take) if sw.watch else (None, "watch switched off")
+    sync, sync_note = rio.read_sync(session, take.clip) if sw.watch else (None, "watch switched off")
+    prov.update(sound=sound_note or "acoustic.onsets on the clip's sound", watch=watch_note or str(take.watch),
+                sync=sync_note or "sync.json", camera_moved=moved,
+                clicks_other_file=bool(clicks.clip) and clicks.clip != take.clip.name)
+    inputs = sy.Inputs(name=take.clip.stem, world="real", size=size, rec_fps=clock.fps,
+                       stamps=clock.t[nums], frame_no=nums, cand=cand, boxes=boxes, clicks=clicks, hfov_deg=hfov_deg,
+                       temp_c=temp_c, onsets=onsets, watch=watch, sync=sync, label="REAL")
+    inputs.camera_moved = moved  # read by table.label_for
+    inputs.clicks_other_file = prov["clicks_other_file"]
+    return inputs, prov
+
+
+def assumed_constants(sport: Sport | None = None, surface: str = "hard") -> dict[str, Any]:
+    from . import camera as cam_mod
+    from . import sport as sp_mod
+
+    return {"sport_table": sp_mod.assumed_rows(sport or sp_mod.TENNIS, surface), "hfov_deg_default": cam_mod.HFOV_DEG,
+            "click_sd_px_default": cam_mod.CLICK_SD_PX,
+            "detector": {"k_sigma": dt.K_SIGMA, "floor": dt.FLOOR, "background_s": dt.BACKGROUND_S,
+                         "sd_law": dict(dt.SD_LAW), "sd_floor_px": dt.SD_FLOOR_PX},
+            "clock_priors": {"d_clip_sd_s": evm.D_CLIP_SD_S, "t_ro_prior": evm.T_RO_PRIOR, "t_ro_sd": evm.T_RO_SD,
+                             "invc_rel_sd": evm.INVC_REL_SD, "default_temp_c": evm.DEFAULT_TEMP_C},
+            "inflation": {"COVER_K": uc.COVER_K, "EXTRAP_K": uc.EXTRAP_K}, "side_s": ft.SIDE_S,
+            "mic_within_m_of_lens": 0.1}
+
+
+def main_run(session: str | None, clip: str | None = None, sound: bool = True, watch: bool = True,
+             json_path: str | None = None, surface: str = "hard", air_temp_c: float | None = None,
+             hfov_deg: float = cm.HFOV_DEG, mock: bool = False, seed: int = 0, quiet: bool = False,
+             sport_name: str = "tennis") -> tuple[int, dict[str, Any]]:
+    """`run <session>` or `run --mock`: rows and JSON. Errors are RallyError (exit 2)."""
+    from . import io as rio
+    from . import sport as sp_mod
+    from . import synth as sy
+
+    if json_path is not None:
+        rio.check_write(json_path)
+    sport = sp_mod.get(sport_name)
+    surf = sport.surface(surface)
+    sw = evm.Switches(sound, watch)
+    out: dict[str, Any] = {"sport": sport.name, "surface": surface, "switches": {"sound": sound, "watch": watch}}
+    if mock:
+        inputs, _ = sy.make_sessions(sy.VERDICT, [core.session_seed(core.TEST_BASE, 1, "verdict", int(seed))],
+                                     names=[f"mock-{int(seed)}"])[0]
+        if air_temp_c is not None:
+            inputs = replace(inputs, temp_c=air_temp_c)
+        res = analyse(inputs, sport, surf, settings=(sw,))
+        rows = res["settings"][sw.name]["rows"]
+        out.update(label=core.MOCK, provenance={"mock_seed": int(seed), "world": "verdict (MOCK)",
+                                                "clicks": "MOCK clicks", "temperature_c": inputs.temp_c},
+                   map_table=cm.map_table(res["shared"].cmap), rows=rows, counts=res["shared"].counts,
+                   assumed=assumed_constants(sport, surface))
+        stem = f"mock-{int(seed)}"
+    else:
+        if not session:
+            raise core.InputError("run needs a session (a name under data/raw/sessions or a folder), or --mock")
+        folder = rio.session_folder(session)
+        cp = rio.find_file(folder, rio.CLICKS_FILE)
+        if cp is None:
+            raise core.InputError(f"session {session!r}: no {rio.CLICKS_FILE} (SPEC 4.1); click the court first")
+        clicks = rio.read_clicks(cp)
+        cmap = cm.solve(clicks, hfov_deg)
+        tks, note = rio.takes(folder)
+        if clip is not None:
+            tks = [t for t in tks if t.clip.name == clip or t.clip.stem == clip]
+            if not tks:
+                raise core.InputError(f"session {session!r}: no clip named {clip!r}")
+        if not tks:
+            raise core.InputError(f"session {session!r}: no clips (.mov, .mp4 or .m4v) in {folder}")
+        scale = rio.read_calibration(folder)
+        all_rows, provs, counts = [], [], []
+        for take in tks:
+            inputs, prov = real_inputs(folder, take, clicks, cmap, hfov_deg, air_temp_c, sw, session)
+            res = analyse(inputs, sport, surf, settings=(sw,), cmap=cmap)
+            rows = res["settings"][sw.name]["rows"]
+            if scale is not None:
+                for r in rows:
+                    if r.get("landing_cov") is not None:
+                        r["landing_cov"] = uc.widen(np.asarray(r["landing_cov"]), scale).tolist()
+            all_rows += rows
+            provs.append(prov)
+            counts.append(res["shared"].counts)
+        out.update(label="REAL: rows carry MEASURED or PREDICTED", rows=all_rows, counts=counts,
+                   provenance={"session": session, "clicks": {"file": cp.name, "source": clicks.source,
+                                                              "clicked_by": clicks.clicked_by, "clip": clicks.clip,
+                                                              "frame": clicks.frame},
+                               "clips": provs, "note": note, "temperature_c": air_temp_c, "calibration": scale},
+                   map_table=cm.map_table(cmap), map_warnings=cmap.warnings, assumed=assumed_constants(sport, surface))
+        stem = f"run-{folder.name}"
+    p = rio.write_json(out, json_path, stem=stem)
+    if not quiet:
+        rows = out["rows"]
+        nb = sum(1 for r in rows if r.get("t_bounce_s") is not None)
+        print(f"rallytrack run: {len(rows)} shot rows, {nb} with a first bounce; label {out['label']}; report only.")
+        for r in rows:
+            if r.get("landing_x_m") is not None:
+                print(f"  {r['shot_id']}: {r['label']} landing ({r['landing_x_m']:.2f}, {r['landing_y_m']:.2f}) m "
+                      f"+- ({r['landing_sd_x_m']:.2f}, {r['landing_sd_y_m']:.2f}) {r['in_out']} {r['bounce_method']}")
+        print(f"wrote {p}")
+    return core.EXIT_PASS, out
