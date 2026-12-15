@@ -10,7 +10,13 @@ number check runs on the page. This package adds the units its two packs need:
     m/s^2      an acceleration, two decimals ("9.81 m/s^2")
     Hz         a sample rate, whole ("100 Hz")
     coef       a pure number such as a drag coefficient, two decimals ("0.42")
-    strikes, forehands, overheads, years   whole counts with the word ("1 forehand", "60 forehands")
+    strikes, forehands, overheads, swings, punches, jabs, crosses, rounds, years
+               whole counts with the word ("1 forehand", "60 forehands")
+    mm         a length on a face or a mark, whole ("8 mm"); spec mm two decimals ("42.67 mm")
+    g          a mass, two decimals ("45.93 g")
+    rpm, N     whole ("6000 rpm", "1500 N")
+    in order   golf's peak order, one decimal ("3.5 in order", of 4)
+    ratio      a tempo ratio, one decimal against 1 ("3.0:1")
 
 A pack's long unit words map to a short ledger unit (UNIT): "ms before impact" is shown in ms.
 """
@@ -23,9 +29,13 @@ from report.ledger import Ledger as ReportLedger
 from report.ledger import finite, shown_text
 
 EXTRA = {"%": 0, "d": 2, "k": 1, "coef": 2, "of reach": 2, "m/s^2": 2, "Hz": 0, "strikes": 0, "forehands": 0,
-         "overheads": 0, "years": 0}
-WORDS = {"strikes": "strike", "forehands": "forehand", "overheads": "overhead", "years": "year"}
-UNIT = {"ms before impact": "ms", "ms before the bounce": "ms", "fraction of standing reach": "of reach"}
+         "overheads": 0, "years": 0, "swings": 0, "punches": 0, "jabs": 0, "crosses": 0, "rounds": 0, "mm": 0,
+         "spec mm": 2, "g": 2, "rpm": 0, "N": 0, "in order": 1, "ratio": 1}
+WORDS = {"strikes": "strike", "forehands": "forehand", "overheads": "overhead", "years": "year", "swings": "swing",
+         "punches": "punch", "jabs": "jab", "crosses": "cross", "rounds": "round"}
+UNIT = {"ms before impact": "ms", "ms before the bounce": "ms", "fraction of standing reach": "of reach",
+        "order": "in order"}
+SHOWN = {"spec mm": "mm"}
 
 
 def unit_of(pack_unit: str) -> str:
@@ -50,7 +60,9 @@ def shown(value: float, unit: str) -> str:
         return txt
     if unit in WORDS:
         return f"{txt} {WORDS[unit] if int(v) == 1 else unit}"
-    return f"{txt} {unit}"
+    if unit == "ratio":
+        return f"{txt}:1"
+    return f"{txt} {SHOWN.get(unit, unit)}"
 
 
 class Ledger(ReportLedger):
@@ -73,4 +85,4 @@ class Ledger(ReportLedger):
         return self.add(key, value, unit, "ASSUMED", source)
 
 
-__all__ = ["EXTRA", "Ledger", "UNIT", "shown", "unit_of"]
+__all__ = ["EXTRA", "Ledger", "SHOWN", "UNIT", "shown", "unit_of"]

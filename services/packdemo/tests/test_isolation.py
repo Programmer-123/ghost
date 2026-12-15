@@ -12,8 +12,10 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parents[1]
 SERVICES = PKG.parent
 REPO = SERVICES.parent
-DOC = REPO / "docs" / "frontier" / "PACKS2.md"
-PACKS = [SERVICES / "strike" / "packs_v2" / f"{n}.json" for n in ("tennis_forehand", "badminton_clear")]
+DOCS = [REPO / "docs" / "frontier" / "PACKS2.md", REPO / "docs" / "frontier" / "PACKS3.md"]
+PACKS = [SERVICES / "strike" / "packs_v2" / f"{n}.json" for n in ("tennis_forehand", "badminton_clear", "golf_7iron",
+                                                                  "boxing")]
+NAMES = ("tennis_forehand", "badminton_clear", "golf_7iron")  # "boxing" is a plain word: checked as an import only
 PRODUCT = ("measure", "coach", "pipeline", "trial")
 ALLOWED = {"strike.kernel.contact", "strike.kernel.flight", "strike.kernel.guards", "strike.kernel.kit",
            "strike.kernel.labels", "strike.kernel.ledger", "strike.kernel.lint_v2", "strike.kernel.pack_v2",
@@ -41,7 +43,7 @@ def test_measure_coach_pipeline_and_trial_never_import_it_or_name_its_packs() ->
     for p in files:
         text = p.read_text(encoding="utf-8", errors="ignore")
         assert not IMPORTER.search(text), p
-        assert "tennis_forehand" not in text and "badminton_clear" not in text and "packs_v2" not in text, p
+        assert not any(name in text for name in NAMES) and "packs_v2" not in text, p
 
 
 def test_nothing_outside_the_package_imports_it() -> None:
@@ -67,15 +69,15 @@ def test_it_imports_only_the_engine_core_and_the_report_look() -> None:
 
 
 def test_text_rules() -> None:
-    assert DOC.exists()
-    for p in list(PKG.rglob("*.py")) + [DOC] + PACKS:
+    assert all(d.exists() for d in DOCS)
+    for p in list(PKG.rglob("*.py")) + DOCS + PACKS:
         text = p.read_text(encoding="utf-8")
         assert chr(0x2014) not in text and chr(0x2013) not in text, p.name  # no em or en dashes
         assert all(len(line) <= 120 for line in text.splitlines()), p.name
         if p.suffix == ".py":
             doc = ast.get_docstring(ast.parse(text)) or ""
             assert "Owner: aryan." in "\n".join(doc.splitlines()[:3]), p.name
-    assert "Owner: aryan." in DOC.read_text(encoding="utf-8")
+    assert all("Owner: aryan." in d.read_text(encoding="utf-8") for d in DOCS)
 
 
 def test_only_python_files_in_the_package() -> None:
