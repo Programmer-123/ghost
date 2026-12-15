@@ -7,7 +7,8 @@ The log (jsonl, one record per line) holds:
     {"kind": "court", "name": "far_service_T", "xy": [u, v] or null, "frame": i}   null = could not see it
     {"kind": "court_undo"}                                                       takes back the last court record
     {"kind": "serve", "id": "s001", "bounce": {"frame": i, "xy": [u, v]} or null, "contact_frame": i or null,
-     "apex": {"frame": i, "xy": [u, v]} or null, "target": "wide", "T" or null, "type": "first", "second" or "flat",
+     "apex": {"frame": i, "xy": [u, v]} or null, "target": "wide", "T", "body" or null, "type": "first", "second" or
+     "flat",
      "call": "in", "out" or "net", "damp": false, "note": ""}
     {"kind": "delete", "id": "s001"}
 
@@ -83,7 +84,7 @@ def check_serve(rec: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
         raise BadInputError(f"serve {sid}: call must be in, out or net (keys i, o, n)")
     target = rec.get("target")
     if target not in (None, "") and target not in ct.TARGETS:
-        raise BadInputError(f"serve {sid}: target must be wide or T (keys w, t), or empty")
+        raise BadInputError(f"serve {sid}: target must be wide, T or body (keys w, t, y), or empty")
     bounce = _point(rec.get("bounce"), meta, f"serve {sid} bounce")
     if bounce is None and rec.get("call") != "net":
         raise BadInputError(f"serve {sid}: click the first bounce (or call it net)")
