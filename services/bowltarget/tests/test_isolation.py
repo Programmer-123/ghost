@@ -84,6 +84,8 @@ def test_the_web_page_keeps_to_itself():
     assert {p.name for p in files} >= {"page.tsx", "bowl.ts", "bowling-page.tsx", "pitch-map.tsx"}
     for p in files:
         text = p.read_text(encoding="utf-8")
-        assert not re.search(r"from\s+[\"'](\.\./|@/app/ghost/target/(?!bowling/))", text), p.name
+        # ../../look, ../../colours and the swing view's css are shared Ghost files; ../target* is the squash page.
+        assert not re.search(r"""(from\s+|import\s+)["'](\.\./(target|target-page|target-wall)\b|@/app/ghost/target/"""
+                             r"""(?!bowling/))""", text), p.name
         for word in ("autocal", "mapclick", "services/bounce", "bounce.json", "services/placement", "services/serve"):
             assert word not in text, (p.name, word)
