@@ -20,6 +20,9 @@ PACK_FILES = sorted((STRIKE / "packs_v2").glob("*.json"))
 NAMES = [f"strike.kernel.{m}" for m in CORE] + ["strike.packs_v2"]
 # what the core may import of strike: itself, and the v1 pack and lint it adapts and extends
 ALLOWED_STRIKE = set(NAMES) | {"strike.kernel.pack", "strike.kernel.lint"}
+# report-only packages allowed to read the core and the v2 packs; their own isolation tests keep measure, the
+# coach, the pipeline and the trial code away from them
+READERS = (SERVICES / "cricketpack",)
 FORBIDDEN = {"coach", "model", "measure", "pipeline", "trial", "fixpolicy", "shotq", "serve", "fusion", "sync",
              "acoustic", "wrist", "anthropic", "requests", "socket", "subprocess", "strike.packs", "strike.checks",
              "strike.demo", "strike.io", "strike.validate", "strike.sports"}
@@ -44,7 +47,8 @@ def test_nothing_outside_the_core_imports_it() -> None:
     users = []
     for root in (SERVICES, REPO / "scripts"):
         for p in root.rglob("*.py") if root.is_dir() else []:
-            if p in mine or any(x.startswith(".") or x in ("__pycache__", "site-packages") for x in p.parts):
+            if p in mine or any(x.startswith(".") or x in ("__pycache__", "site-packages") for x in p.parts) \
+                    or any(r in p.parents for r in READERS):
                 continue
             text = p.read_text(encoding="utf-8", errors="ignore")
             if any(_uses_core(m) for m in _imports(text)) or "packs_v2" in text:

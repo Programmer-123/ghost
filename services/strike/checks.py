@@ -569,15 +569,23 @@ def k5_imports(check_id: str = "K5b") -> Check:
                  f"{len(bad)} files: {bad or 'none'}", "0 files", verdict(not bad), {"found": bad})
 
 
+# report-only packages that read the v2 engine core and packs; their own isolation tests keep the coach, the trial
+# runner, the measuring code and the model away from them
+REPORT_READERS = ("cricketpack",)
+
+
 def k5_report_only(check_id: str = "K5c") -> Check:
-    """Nothing outside services/strike imports strike: the coach, the trial runner, the measuring code and the
-    model never see it."""
+    """Nothing outside services/strike imports strike, but the report-only readers: the coach, the trial runner,
+    the measuring code and the model never see it."""
     bad = {}
     for p in strike_io.service_files():
+        if strike_io.SERVICES_DIR in p.parents and p.relative_to(strike_io.SERVICES_DIR).parts[0] in REPORT_READERS:
+            continue
         names = [m for m in _imports(strike_io.read_source(p)) if m == "strike" or m.startswith("strike.")]
         if names:
             bad[str(p.relative_to(strike_io.SERVICES_DIR))] = names
-    return Check(check_id, "report only: no module outside services/strike imports strike",
+    return Check(check_id, "report only: no module outside services/strike imports strike, but the report-only "
+                           f"{', '.join(REPORT_READERS)}",
                  f"{len(bad)} modules: {bad or 'none'}", "0 modules", verdict(not bad), {"found": bad})
 
 
