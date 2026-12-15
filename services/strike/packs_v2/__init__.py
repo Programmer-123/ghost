@@ -1,0 +1,31 @@
+"""Pack v2 files ported from the spec seeds (report only, not wired into the product). Owner: aryan.
+
+    squash_forehand_drive.json   seed/squash.json in the v2 schema
+    tennis_serve.json            seed/tennis.json in the v2 schema
+
+Nothing outside the strike package's own tests loads these. Every cue is unsigned (LORE or a paraphrase), so none
+is shown as advice; every candidate rule carries its tag; every coefficient its label, basis and source.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from strike.kernel.pack_v2 import PackV2, load_file
+
+DIR = Path(__file__).resolve().parent
+NAMES: tuple[str, ...] = ("squash_forehand_drive", "tennis_serve")
+
+
+def load(name: str) -> PackV2:
+    """One ported pack by name."""
+    if name not in NAMES:
+        raise KeyError(f"no v2 pack {name!r}; there are {', '.join(NAMES)}")
+    return load_file(DIR / f"{name}.json")
+
+
+def all_packs() -> dict[str, PackV2]:
+    return {n: load(n) for n in NAMES}
+
+
+__all__ = ["DIR", "NAMES", "all_packs", "load"]
