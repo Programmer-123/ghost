@@ -1,0 +1,68 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "padel",
+ "drills": [
+  {
+   "id": "padel.bandeja_depth",
+   "skill": "bandeja",
+   "title": "Bandejas that keep the net",
+   "what": "From a lob feed, hit 20 bandejas aiming deep, landing beyond the service line before the back glass. Every ball counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 60,
+   "load_unit": "overheads",
+   "camera": {
+    "view": "behind the player, outside the back glass, the far half in shot",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "racket wrist (optional)",
+   "kit": [
+    "phone"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Stop on elbow pain."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "deep_rate",
+     "name": "Deep bandejas",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted bandejas landing in, beyond the service line",
+     "mock": {
+      "p_mean": 0.4,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "depth_spread_m",
+     "name": "Depth spread",
+     "unit": "m",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the landing depth over balls that landed in",
+     "mock": {
+      "centre": 7.5,
+      "mean": 1.2,
+      "sd_between": 0.3,
+      "sd_day": 0.1
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "boxing",
+ "drills": [
+  {
+   "id": "boxing.shadow_jab_cross",
+   "skill": "jab-cross",
+   "title": "Shadow jab-cross rounds",
+   "what": "Three one-minute rounds of shadow jab-cross, a minute's rest between. The first 30 jab-cross pairs count, in order.",
+   "reps": 30,
+   "max_reps_per_day": 120,
+   "load_unit": "jab-cross pairs",
+   "camera": {
+    "view": "side-on, 3 to 4 m away, the whole body in shot",
+    "fps_min": 120,
+    "notes": []
+   },
+   "watch": "lead wrist (the jab)",
+   "kit": [
+    "phone",
+    "watch"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Shadow or bag only, never against a person.",
+    "Wraps and gloves on the bag; stop on wrist pain."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "jab_return_s",
+     "name": "Jab back to guard",
+     "unit": "s",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone",
+      "watch"
+     ],
+     "how": "median time from the jab's full reach back to the guard, from the watch",
+     "mock": {
+      "mean": 0.3,
+      "sd_between": 0.05,
+      "sd_day": 0.012,
+      "sd_rep": 0.04
+     },
+     "main": true
+    },
+    {
+     "id": "jab_speed_top3_mps",
+     "name": "Jab speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "watch"
+     ],
+     "how": "mean of the 3 fastest jabs at the lead wrist, from the watch",
+     "mock": {
+      "mean": 7.0,
+      "sd_between": 1.0,
+      "sd_day": 0.2,
+      "sd_rep": 0.5
+     }
+    },
+    {
+     "id": "guard_up_rate",
+     "name": "Rear hand up",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted jabs with the rear hand at chin height at full reach, from the pose",
+     "mock": {
+      "p_mean": 0.7,
+      "logit_sd_between": 0.9,
+      "logit_sd_day": 0.25
+     }
+    }
+   ]
+  }
+ ]
+}
