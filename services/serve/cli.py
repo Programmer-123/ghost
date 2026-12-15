@@ -1,13 +1,16 @@
-"""The serve command line: calibrate, label, table, report, check, mock. Owner: aryan.
+"""The serve command line: calibrate, label, table, report, check, targets, mock. Owner: aryan.
 
     python -m serve label --clip CLIP --session NAME [--side deuce] [--hand right]   the label page (court, serves)
     python -m serve label --mock                                                      the page on a drawn MOCK court
     python -m serve calibrate --labels LOG [--side deuce]                             court homography and its errors
     python -m serve table --labels LOG [--calibration CAL] [--clip CLIP --pose-model M | --pose POSE]
                           [--watch EXPORT] [--sync SYNC]                               the serve table
+                          [--targets SESSION_YAML]                                     with target zones
     python -m serve report --table TABLE [--table DAY2_TABLE]                         aim map, effort ladder, misses
+                                                                                      (and Target practice)
     python -m serve check --table TABLE --tape TAPE                                   damp-ball landing check
-    python -m serve mock [--run]                                                      a MOCK session (and the chain)
+    python -m serve targets SESSION_YAML [--labels LOG]                               each block's zone in words
+    python -m serve mock [--targets] [--run]                                          a MOCK session (and the chain)
 
 Outputs go only into --out (default data/processed/frontier/serve/, git-ignored), as new files: a name that is
 taken gets _2, _3 and so on, and nothing is ever overwritten. Exit codes: 0 ok, 2 bad input, 3 not enough data.
@@ -29,6 +32,7 @@ from serve import io, marks
 from serve import labels as lb
 from serve import reports as rp
 from serve import table as tb
+from serve import targets as tg
 from serve.errors import BadInputError, NotEnoughDataError, ServeError
 
 
@@ -262,9 +266,15 @@ def _join(a: argparse.Namespace, lab: dict[str, Any]) -> tuple[Any, str, bool]:
         return None, f"watch not on the video clock: {exc}", bool(rec.mock)
 
 
-def _targets(a: argparse.Namespace) -> dict[str, tuple[float, float]]:
+def _targets(a: argparse.Namespace, zones: dict[str, tg.Zone] | None = None) -> dict[str, tuple[float, float]]:
+    """Each target's spot: court.TARGET_BOX, then each zone's middle, then --target-wide and --target-t."""
     out = dict(ct.TARGET_BOX)
+    for k, z in (zones or {}).items():
+        out[k] = z.spot()
     for key, val in (("wide", a.target_wide), ("T", a.target_t)):
+        if val and zones and key in zones:
+            raise BadInputError(f"--target-{key.lower()} and the {key} zone in --targets both set the {key} spot: "
+                                "give one of them")
         if val:
             try:
                 side_m, depth_m = (float(v) for v in val.split(","))
@@ -279,12 +289,16 @@ def cmd_table(a: argparse.Namespace) -> int:
     lab = load_labels(a.labels)
     if not lab["serves"]:
         raise NotEnoughDataError("the labels hold no serves yet: label some on the page (Serve mode)")
+    zones = tg.load(a.targets) if a.targets else {}
+    tg.check_side(zones, lab["meta"]["side"])
+    spots = _targets(a, zones)
     cal, cal_label = calibration_from(a.calibration, lab)
     pose, pose_why, pose_label = _pose(a, lab, out)
     join, watch_why, watch_mock = _join(a, lab)
     mock = lb.MOCK in (lab["meta"].get("label"), cal_label, pose_label) or watch_mock
     table = tb.build(lab, cal, pose, join, mock=mock, click_sd_px=a.click_sd_px, bounce_speed_mps=a.bounce_speed,
-                     targets=_targets(a), watch_why=watch_why or "no watch", pose_why=pose_why or "no pose")
+                     targets=spots, watch_why=watch_why or "no watch", pose_why=pose_why or "no pose",
+                     target_zones=tg.to_json(zones) or None)
     md = tb.markdown(table)
     paths = _write(out, "table", table, md)
     paths.append(io.write_text(io.new_name(out, "table", ".csv"), io.csv_text(tb.csv_rows(table), table["columns"])))
@@ -301,26 +315,74 @@ def _read_table(path: str) -> dict[str, Any]:
     return t
 
 
+def _table_spots(t: dict[str, Any]) -> dict[str, tuple[float, float]]:
+    """The target spots the table was built with (its assumed.targets_box_m), over court.TARGET_BOX."""
+    got = (t.get("assumed") or {}).get("targets_box_m") or {}
+    return {**ct.TARGET_BOX, **{k: (float(v[0]), float(v[1])) for k, v in got.items()}}
+
+
 def cmd_report(a: argparse.Namespace) -> int:
+    from serve import practice
+
     out = io.out_folder(a.out)
     tables = [_read_table(p) for p in a.table]
     if not any(r.get("in_out") in ("in", "out", "net") for t in tables for r in t["rows"]):
         raise NotEnoughDataError("no serve in the table has an outcome (in, out or net)")
     label = lb.MOCK if any(t["label"] == lb.MOCK for t in tables) else lb.MEASURED
-    rep = lb.stamp({"kind": "serve_reports", "sessions": [t.get("session") for t in tables],
-                    "aim_map": [rp.aim_map(t) for t in tables], "effort_ladder": [rp.effort_ladder(t) for t in tables],
-                    "miss_finder": rp.miss_finder(tables, n_boot=a.n_boot),
-                    "notes": [lb.SHOCK_NOTE, lb.SPIN_NOTE]}, label)
+    body: dict[str, Any] = {"kind": "serve_reports", "sessions": [t.get("session") for t in tables],
+                            "aim_map": [rp.aim_map(t, _table_spots(t)) for t in tables],
+                            "effort_ladder": [rp.effort_ladder(t) for t in tables],
+                            "miss_finder": rp.miss_finder(tables, n_boot=a.n_boot),
+                            "notes": [lb.SHOCK_NOTE, lb.SPIN_NOTE]}
+    tp = practice.build(tables)
+    page = None
+    if tp is not None:
+        tps, L = tp
+        page = practice.html_page(tps, L.as_json(), label)
+        problems = practice.check_page(page, L.as_json())
+        if problems:
+            raise ServeError("; ".join(problems))
+        body["target_practice"] = practice.json_ready(tps, L)
+    rep = lb.stamp(body, label)
     lines = [f"# Serve reports ({label}, report only)", "",
              "Numbers from the serve table are " + label + "; detectable effect sizes are PREDICTED.", ""]
+    if tp is not None:
+        for t in tp[0]:
+            lines += practice.markdown(t, tp[1].as_json())
     for i, t in enumerate(tables):
         lines += [f"Session {i + 1}: {t.get('session')}", ""] + rp.aim_md(rep["aim_map"][i]) + rp.ladder_md(
             rep["effort_ladder"][i])
     lines += rp.miss_md(rep["miss_finder"]) + [f"- {n}" for n in rep["notes"]]
     md = "\n".join(lines) + "\n"
-    for p in _write(out, "reports", rep, md):
+    paths = _write(out, "reports", rep, md)
+    if page is not None:
+        paths.append(io.write_text(io.new_name(out, "target_practice", ".html"), page))
+    for p in paths:
         print(f"wrote {p}")
     print(md)
+    return 0
+
+
+def cmd_targets(a: argparse.Namespace) -> int:
+    raw = tg.read(a.file)
+    zones = tg.plan(raw)
+    side, called, mock_labels = None, None, False
+    if a.labels:
+        lab = load_labels(a.labels)
+        side = lab["meta"]["side"]
+        mock_labels = lab["meta"].get("label") == lb.MOCK
+        called = {t: sum(1 for s in lab["serves"] if s["target"] == t) for t in ct.TARGETS}
+        called[""] = sum(1 for s in lab["serves"] if not s["target"])
+    if tg.is_mock(raw):
+        print(f"Targets in {a.file} (ASSUMED (MOCK): made-up zones, not measured):")
+    else:
+        print(f"Targets in {a.file} (ASSUMED: zones you set, not measured):")
+    for line in tg.check_lines(zones, side, called):
+        print(f"  {line}")
+    if mock_labels:
+        print("MOCK: the serve counts come from made-up labels.")
+    if side is not None:
+        tg.check_side(zones, side)
     return 0
 
 
@@ -343,15 +405,24 @@ def cmd_mock(a: argparse.Namespace) -> int:
     from serve import mock
 
     out = io.out_folder(a.out)
-    folder = io.new_name(out, f"mock_seed{a.seed}", "")
-    s = mock.make(n_first=a.first, n_second=a.second, n_flat=a.flat, n_damp=a.damp, gap_s=a.gap_s, seed=a.seed)
+    folder = io.new_name(out, f"mock{'_targets' if a.targets else ''}_seed{a.seed}", "")
+    if a.targets:
+        s = mock.target_session(seed=a.seed, n_damp=a.damp, gap_s=a.gap_s)
+    else:
+        s = mock.make(n_first=a.first, n_second=a.second, n_flat=a.flat, n_damp=a.damp, gap_s=a.gap_s, seed=a.seed)
     paths = mock.write(s, folder)
     print(f"MOCK session written to {folder}: " + ", ".join(p.name for p in paths.values()))
     if not a.run:
         return 0
     common = ["--out", str(folder / "out")]
+    zones = ["--targets", str(paths["session"])] if "session" in paths else []
     steps = [["calibrate", "--labels", str(paths["labels"])],
-             ["table", "--labels", str(paths["labels"]), "--pose", str(paths["pose"]), "--watch", str(paths["watch"])]]
+             ["table", "--labels", str(paths["labels"]), "--pose", str(paths["pose"]), "--watch", str(paths["watch"]),
+              *zones]]
+    if zones:
+        code = main(["targets", str(paths["session"]), "--labels", str(paths["labels"])])
+        if code:
+            return code
     for step in steps:
         code = main(step + common)
         if code:
@@ -400,12 +471,17 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--bounce-speed", type=float, default=tb.BOUNCE_SPEED_MPS, help="ASSUMED ball speed at the bounce")
     p.add_argument("--target-wide", help="side_m,depth_m of the wide target in the box (default 3.615,5.4)")
     p.add_argument("--target-t", help="side_m,depth_m of the T target in the box (default 0.5,5.4)")
+    p.add_argument("--targets", help="the serve session's config (YAML or JSON) with a targets: map, a zone per "
+                                     "target (serve/targets.py; the /ghost/target/serve page writes it)")
     p = add("report", "aim map, effort ladder and miss finder")
     p.add_argument("--table", action="append", required=True, help="a serve table json; give two for the pass rule")
     p.add_argument("--n-boot", type=int, default=rp.N_BOOT)
     p = add("check", "damp-ball landing check")
     p.add_argument("--table", required=True)
     p.add_argument("--tape", required=True, help="csv or json: serve_id, from_centre_m, from_service_line_m")
+    p = sub.add_parser("targets", help="each block's target zone in plain words")
+    p.add_argument("file", help="the serve session's config (YAML or JSON) with a targets: map")
+    p.add_argument("--labels", help="the click log: also checks the side and counts the serves called per target")
     p = add("mock", "a MOCK session (labels, pose, watch export, tape)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--first", type=int, default=60)
@@ -414,11 +490,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--damp", type=int, default=20)
     p.add_argument("--gap-s", type=float, default=20.0)
     p.add_argument("--run", action="store_true", help="also run calibrate, table, report and check on it")
+    p.add_argument("--targets", action="store_true", help="the target-mode MOCK session: three blocks, a zone each "
+                                                          "(mock.target_session; --first, --second, --flat unused)")
     return ap
 
 
 COMMANDS = {"calibrate": cmd_calibrate, "label": cmd_label, "table": cmd_table, "report": cmd_report,
-            "check": cmd_check, "mock": cmd_mock}
+            "check": cmd_check, "targets": cmd_targets, "mock": cmd_mock}
 
 
 def main(argv: list[str] | None = None) -> int:

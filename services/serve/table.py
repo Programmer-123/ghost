@@ -15,7 +15,8 @@ Per serve (the label page's marks, the calibration, the pose, the watch):
   whether all this is honest: a steady positive depth error there points first at clicks on the ball in the air.
 - in_out: in or out from the landing against the box (lines are in); net from your call. call_agrees compares
   it with your call; close_call marks a landing within 2 sigma of a line.
-- dist_to_target_m: from the landing to the called target's spot (court.TARGET_BOX, ASSUMED).
+- dist_to_target_m: from the landing to the called target's spot (court.TARGET_BOX, ASSUMED; with target zones,
+  serve/targets.py, the zone's middle). The zones themselves go into `assumed.target_zones`.
 - the six swing measures (swing.MEASURES), ball_speed_proxy_mps (the distance from the server's feet to the
   bounce over the time from contact to bounce: an average over the flight, not the speed off the racket; empty
   without pose, because the feet are then unknown) and sync_unc_ms.
@@ -66,7 +67,7 @@ def build(labels: dict[str, Any], cal: Calibration, pose: dict[str, dict[str, An
           join: wj.WatchJoin | None = None, *, mock: bool = False, click_sd_px: float = BOUNCE_CLICK_SD_PX,
           bounce_speed_mps: float = BOUNCE_SPEED_MPS,
           targets: dict[str, tuple[float, float]] | None = None, watch_why: str = "no watch export given",
-          pose_why: str = "no pose given") -> dict[str, Any]:
+          pose_why: str = "no pose given", target_zones: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The table (rows, columns, meta) from checked labels and a calibration."""
     meta = labels["meta"]
     fps, side, hand = float(meta["fps"]), meta["side"], meta["hand"]
@@ -180,6 +181,7 @@ def build(labels: dict[str, Any], cal: Calibration, pose: dict[str, dict[str, An
         "measures": list(sw.MEASURES), "rows": rows,
         "assumed": {"bounce_click_sd_px": click_sd_px, "bounce_speed_mps": bounce_speed_mps,
                     "targets_box_m": {k: list(v) for k, v in targets.items()}, "flight_guess_s": FLIGHT_GUESS_S,
+                    **({"target_zones": target_zones} if target_zones else {}),
                     "server_plane": "ball and wrist taken to be in the vertical plane through the server's feet",
                     "principal_point": "the frame's centre (for the camera behind the homography)"},
         "calibration": {"n_points": len(cal.names), "rms_px": _r(float(np.sqrt(np.mean(cal.resid_px ** 2))), 3),

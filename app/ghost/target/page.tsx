@@ -8,6 +8,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
+import { SportSwitch } from "./sport-switch";
 import { TargetPage } from "./target-page";
 import "../swing-view.css";
 
@@ -33,6 +34,7 @@ export default function TargetRoute() {
             Pick where on the front wall this block should go. Prop the phone up where you can see it and aim there on every drive. Afterwards
             the report counts how many hit the zone, where the rest went, and what your in-zone drives did differently.
           </p>
+          <SportSwitch current="squash" />
         </header>
         <TargetPage />
       </div>
