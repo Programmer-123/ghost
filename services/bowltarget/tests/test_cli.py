@@ -40,10 +40,14 @@ def test_report_mock(tmp_path, capsys):
     assert (folder / "target_practice_2.html").is_file()
 
 
-def test_report_from_files_with_a_radar_file(tmp_path, capsys):
+@pytest.mark.parametrize("name, text", [
+    ("radar.json", json.dumps({"deliveries": [{"delivery_id": "d001", "pace_kph": 131.0}]})),
+    ("radar.csv", "delivery_id,pace_kph\nd001,131\nd002,\n"),
+])
+def test_report_from_files_with_a_radar_file(tmp_path, capsys, name, text):
     p = mock.write(tmp_path / "m")
-    radar = tmp_path / "radar.json"
-    radar.write_text(json.dumps({"deliveries": [{"delivery_id": "d001", "pace_kph": 131.0}]}))
+    radar = tmp_path / name
+    radar.write_text(text)
     assert main(["report", "--config", str(p["session"]), "--labels", str(p["labels"]), "--radar", str(radar),
                  "--out", str(tmp_path / "o")]) == 0
     capsys.readouterr()
