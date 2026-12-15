@@ -39,6 +39,12 @@ claim measure how the player prepares rather than whether the pipeline works. Ev
 so the model leaves it out, and the coach still has the elbow, the stance, the hand against the front foot and
 the forearm roll it calls the trial faults with.
 
+hand_speed_mps is not required below about 81 fps either. measure/body.py leaves it out at 4K60 on purpose, flagged
+with coach/hit_table.py LEFT_OUT's reason ("hand speed not measured below 81 fps (60 fps is too coarse for it)"):
+it is the session's frame rate, chosen before the session, not the pipeline failing. Unlike the shoulder-turn
+exception, such a row can still be `clean` (measure/build.py is_clean), and the watch's turn rate at contact is the
+swing-speed number.
+
 Hits played is a count a person gives: the `played` query parameter on the clip's upload, else session.yaml's
 `played:` entry for the clip's block or the clip, matched the way `feeds:`, `hands:` and `players:` are
 (measure/session.py). It may be added to session.yaml after the upload: reliability_count.py reads it when it
@@ -52,7 +58,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from coach.hit_table import BODY, FEATURE_COLUMNS, WATCH as WATCH_COLUMNS
+from coach.hit_table import BODY, FEATURE_COLUMNS, LEFT_OUT, WATCH as WATCH_COLUMNS
 
 CONTACT: tuple[str, ...] = ("t_contact_s", "contact_frame")
 WALL: tuple[str, ...] = ("t_wall_s", "wall_x_m", "wall_y_m")
@@ -67,7 +73,8 @@ STAGE: dict[str, str] = {"contact": "frames", "wall": "wall", "watch": "watch", 
 WORDS: dict[str, str] = {"contact": "contact numbers", "wall": "wall numbers", "watch": "watch numbers",
                          "body": "body numbers"}
 # A column body.py leaves empty on purpose, with this flag (see the module doc).
-LEGIT_EMPTY: dict[str, str] = {"shoulder_turn_deg": "backswing top not in the posed second"}
+LEGIT_EMPTY: dict[str, str] = {"shoulder_turn_deg": "backswing top not in the posed second",
+                               "hand_speed_mps": LEFT_OUT["hand_speed_mps"]}
 # Words that pick a row's flags that explain each group's gap (only for the detail after the reason's ':').
 WHY_WORDS: dict[str, tuple[str, ...]] = {
     "contact": ("video",),

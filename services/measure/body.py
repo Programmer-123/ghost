@@ -33,13 +33,15 @@ towards the front wall with the phone behind the player, physics.metrics.FRONT_A
 - hand_speed_mps: the hitting wrist's speed at contact relative to the hips (the world landmarks are
   hip-centred), from a straight line fitted to its position over the frames within 12.5 ms of contact
   (6 or 7 frames at 240 fps, 3 at 120), using the frames' own times, and at least 3 frames. Below about
-  81 fps 12.5 ms can't hold 3 frames, so the window is 1.75 frame periods instead (hand_speed_half_s):
-  contact +- 29.2 ms at 60 fps, 3 or 4 frames at any contact (between 81 and 120 fps, rates no phone
-  films at, 12.5 ms still holds only 2 for some contacts). It is still a measurement, but of a longer
-  stretch of the swing: on the 2 real 120 fps swings in the repo, cut to 60 fps, it read 1 to 17% lower
-  than the full-rate fit (mean 8%), because the wrist's speed peaks sharply near contact. Each
-  clip's summary entry says which window its hits used (body.hand_speed_window_ms), and measure.build's
-  screen shows it when it isn't 12.5 ms. python -m measure.check_speed60 checks it on a 240 fps session.
+  81 fps (a frame longer than 12.5 ms / 1.01: every 4K60 clip) it is left out: empty, with the reason
+  hit_table.LEFT_OUT gives ("hand speed not measured below 81 fps (60 fps is too coarse for it)"), and
+  the clip's summary entry says "hand_speed_left_out": true. 12.5 ms can't hold 3 frames at 60 fps, and a
+  wider fit is not a measurement of the same thing: on aryan's own 240 fps swings cut to 60 fps
+  (python -m measure.check_speed60, run on his Mac, MEASURED), a fit over +-1.75 frames was off by a
+  median 23.3% (90th percentile 85.2%, mean +12.9%, 128 pairs) on 2026-12-03-pilot-test and 21.7%
+  (68.2%, -2.5%, 70 pairs) on 2026-12-04-pilot, with no steady bias to correct. At 60 fps the watch's
+  turn rate at contact (roll_rate_dps) is the swing-speed number. hand_speed_half_s and
+  LOW_RATE_HALF_FRAMES stay only for check_speed60, which shows what such a 60 fps fit would give.
 - contact_height_m: the hitting wrist's height above the floor at contact (the floor is the lowest foot
   point in that frame). The racket isn't tracked, so this is the hand's height, not the ball's.
 - scale_source: "height" when session.yaml gives player_height_m (the skeleton is scaled so its
@@ -56,7 +58,6 @@ from __future__ import annotations
 import math
 import os
 import sys
-from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,6 +65,7 @@ from typing import Any, Callable, Iterator, Protocol
 
 import numpy as np
 
+from coach.hit_table import LEFT_OUT
 from physics.metrics import (elbow_angle, hand_vs_front_foot, shoulder_coil, shoulder_yaw, stance_angle)
 from physics.skeleton import (ARM, FEET, L_ANKLE, L_HIP, L_KNEE, L_SH, NOSE, N_POINTS, R_ANKLE, R_HIP, R_KNEE,
                               R_SH, up_vector)
@@ -73,8 +75,8 @@ SPARSE_S, SPARSE_STEP = 1.000, 4  # every 4th frame for the second before that
 VIS_MIN = 0.5  # coach/faults.py: a joint seen below this at contact is a guess, not a measurement
 HAND_SPEED_HALF_S = 0.0125  # the wrist's speed is fitted over contact +- this
 MIN_SPEED_FRAMES = 3
-# Below about 81 fps (a frame longer than HAND_SPEED_HALF_S / 1.01): contact +- this many frame periods instead,
-# so 3 or 4 frames whose middle is within a quarter frame of contact (hand_speed_half_s).
+# Below about 81 fps (a frame longer than HAND_SPEED_HALF_S / 1.01) hand speed is left out (the module doc).
+# check_speed60 only: the window such a fit would use, contact +- this many frame periods (hand_speed_half_s).
 LOW_RATE_HALF_FRAMES = 1.75
 # ESTIMATE: ankle to nose along the body (shin + thigh + hip-centre to shoulder-centre + shoulder-centre to nose)
 # as a share of standing height, from Drillis and Contini's segment proportions (ankle 0.039, knee 0.285,
@@ -91,6 +93,7 @@ NOT_MEASURED = {  # the reason each column is empty when its joints are missing
     "hand_speed_mps": "hand speed not measured",
     "contact_height_m": "contact height not measured",
 }
+HAND_SPEED_LEFT_OUT = LEFT_OUT["hand_speed_mps"]  # the reason below about 81 fps, in place of "hand speed not measured"
 
 
 class PoseError(RuntimeError):
@@ -368,16 +371,21 @@ def body_scale(P: np.ndarray, height_m: float | None) -> tuple[float, str | None
     return ASSUMED_TORSO_M / torso, "assumed", own
 
 
+def hand_speed_left_out(period: float) -> bool:
+    """True when pose frames period seconds apart are too far apart for the hand speed (below about 81 fps): a frame
+    longer than HAND_SPEED_HALF_S / 1.01, so 12.5 ms either side of contact can't hold 3 frames. body_numbers then
+    leaves hand_speed_mps empty with HAND_SPEED_LEFT_OUT (the module doc)."""
+    return 1.01 * period > HAND_SPEED_HALF_S
+
+
 def hand_speed_half_s(period: float) -> float:
     """Half the hand-speed fit's window, seconds, for pose frames period seconds apart (see the module doc).
 
     HAND_SPEED_HALF_S whenever a frame is no longer than HAND_SPEED_HALF_S / 1.01 (from about 81 fps up: 120 and
-    240 fps, exactly as before). For longer frames the old rule fell back to +- 1.01 frames, which at 60 fps holds
-    the frames either side of contact only, 2, so hand speed was never measured. Now it is +- LOW_RATE_HALF_FRAMES
-    frames: a contact within a quarter frame of a frame gets that frame and its neighbours (3), any other the 4
-    around it, so the fitted frames' middle (where a straight-line fit's velocity belongs) is never more than a
-    quarter frame from contact, 4.2 ms at 60 fps, as at 120 fps (3 frames, half a 120 fps frame)."""
-    if 1.01 * period > HAND_SPEED_HALF_S:
+    240 fps). For longer frames, +- LOW_RATE_HALF_FRAMES frames (3 or 4 frames whose middle is within a quarter
+    frame of contact). body_numbers never fits at those rates (hand_speed_left_out); this window is kept only for
+    python -m measure.check_speed60, which shows what a 60 fps fit would give against the full-rate one."""
+    if hand_speed_left_out(period):
         return LOW_RATE_HALF_FRAMES * period
     return HAND_SPEED_HALF_S
 
@@ -456,7 +464,8 @@ def body_numbers(pose: Pose, t_contact_s: float, hand: str, height_m: float | No
         if math.isfinite(v):
             out["hand_vs_front_foot_m"] = round(k * v, 4)
 
-    sp = _fit_speed(P[:, j["wr"]], t, tc, period)
+    left_out = hand_speed_left_out(period)  # below about 81 fps: left out, never fitted (the module doc)
+    sp = None if left_out else _fit_speed(P[:, j["wr"]], t, tc, period)
     if sp is not None:
         out["hand_speed_mps"] = round(k * sp, 3)
 
@@ -467,7 +476,7 @@ def body_numbers(pose: Pose, t_contact_s: float, hand: str, height_m: float | No
 
     for c in BODY_COLUMNS:
         if out[c] is None and not (c == "shoulder_turn_deg" and "backswing top not in the posed second" in reasons):
-            reasons.append(NOT_MEASURED[c])
+            reasons.append(HAND_SPEED_LEFT_OUT if c == "hand_speed_mps" and left_out else NOT_MEASURED[c])
     if any(out[c] is not None for c in BODY_COLUMNS):
         out["scale_source"] = source
     return out, reasons
@@ -488,8 +497,8 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
     follow_s: pose the follow-through too (pose_plan) and leave each posed hit's pose on its row as
     row["_skeleton"] for measure.build's skeleton file, with the scale its body numbers used. The body numbers
     are read from the frames they always were, so they are the same with or without it.
-    Each row with a hand speed also gets row["_speed_half_s"], the half window its fit used (hand_speed_half_s),
-    for measure.build's note on a hand speed fitted wider than the 240 fps rule's."""
+    The report says the hand speed's window, hand_speed_window_ms (12.5 at 120 and 240 fps), or, for hits whose
+    frames are too far apart for it (below about 81 fps), hand_speed_left_out with how many hits."""
     side = {"right": "R", "left": "L"}.get(str(hand).lower(), "R")
     report: dict[str, Any] = {"hits": len(rows), "posed_frames": 0, "measured": 0, "problem": None}
     for r in rows:
@@ -516,18 +525,18 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
             rows[i]["_reasons"].append(why)
         report["problem"] = str(exc)
         return report
-    heights, sources, windows = [], [], []
+    heights, sources, windows, left_out = [], [], [], 0
     for i, pose in zip(todo, poses):
         core = pose if follow_s <= 0 else pose.take(np.isin(pose.index, pose_plan(frames.t, t_hit[i])))
         nums, why = body_numbers(core, t_hit[i], side, height_m, frames.fps)
         rows[i].update(nums)
         rows[i]["_reasons"] += why
-        if len(core.t) >= 2:  # the window this hit's speed fit used, worked out as body_numbers does
+        if len(core.t) >= 2:  # this hit's frame spacing, worked out as body_numbers does
             period = contact_period_s(np.sort(np.asarray(core.t, float)), t_hit[i], frames.fps)
-            half = hand_speed_half_s(period)
-            windows.append(round(1000.0 * half, 2))
-            if nums["hand_speed_mps"] is not None:  # measure.build notes a hand speed fitted wider than 240 fps's
-                rows[i]["_speed_half_s"] = half
+            if hand_speed_left_out(period):
+                left_out += 1
+            else:
+                windows.append(round(1000.0 * HAND_SPEED_HALF_S, 2))
         report["posed_frames"] += int(len(pose.t))
         report["measured"] += int(any(nums[c] is not None for c in BODY_COLUMNS))
         sources.append(nums["scale_source"])
@@ -542,13 +551,13 @@ def add_body(rows: list[dict[str, Any]], clip: Path, frames: Any, hand: str, hei
     # on CHAIN_PER_HEIGHT and on the model, beside session.yaml's tape-measured height.
     report["pose_height_m"] = None if not heights else round(float(np.median(heights)), 3)
     report["scale_source"] = sorted({s for s in sources if s})
-    # The hand speed's window, contact +- this (hand_speed_half_s): 12.5 ms at 120 and 240 fps, 29.17 at 60 fps.
-    # One value for a clip at one frame rate; if its hits' frame spacing differed, how many hits used each.
+    # The hand speed's window, contact +- 12.5 ms at 120 and 240 fps. Below about 81 fps hand speed is left out:
+    # the report says so, with how many hits (a clip at one frame rate: all of them, and no window).
     if windows:
-        used = Counter(windows)
-        report["hand_speed_window_ms"] = used.most_common(1)[0][0]
-        if len(used) > 1:
-            report["hand_speed_windows_ms"] = {f"{w:g}": n for w, n in sorted(used.items())}
+        report["hand_speed_window_ms"] = windows[0]
+    if left_out:
+        report["hand_speed_left_out"] = True
+        report["hand_speed_left_out_hits"] = left_out
     return report
 
 
