@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
+from coach.hit_table import LEFT_OUT
 from coach.hits import HitTable
 from coach.tools import MAX_HITS_PER_CALL, STRAIGHT_MAX_WALL_X_M, CoachTools, ToolContext
 from coach.trial_design import RETEST_BALLS
@@ -38,12 +39,14 @@ MEASURES: list[tuple[str, str, str, str, float]] = [
     ("elbow_deg", "Elbow angle at contact (bigger is straighter)", "body", "deg", 1.0),
     ("hand_speed_mps", "Hand speed at contact", "body", "m/s", 1.0),
     ("forearm_roll_deg", "Forearm roll at contact (watch)", "watch", "deg", 1.0),
+    ("roll_rate_dps", "Swing speed: the watch's turn rate at contact", "watch", "deg/s", 1.0),
 ]
 # What a missing measure means in plain words, when the hits' flags give no reason.
 PLAIN = {
     "speed_launch_mps": "ball speed", "miss_m": "where the ball hit the front wall", "wall_y_m": "front-wall height",
     "hand_vs_front_foot_m": "contact point against your front foot", "shoulder_turn_deg": "shoulder turn",
     "elbow_deg": "elbow angle", "hand_speed_mps": "hand speed", "forearm_roll_deg": "forearm roll (watch)",
+    "roll_rate_dps": "swing speed (the watch's turn rate)",
 }
 # Setup advice for the next session, by words in a reason.
 ADVICE = [
@@ -128,7 +131,11 @@ def _flags(row: dict[str, Any]) -> list[str]:
 
 
 def _reason_for(col: str, rows: list[dict[str, Any]]) -> str:
-    """The most common flag on the hits missing this column that names it, else the most common flag."""
+    """The reason a session left this column out on purpose (coach.hit_table.LEFT_OUT, e.g. hand speed at 60 fps)
+    when those hits carry it, else the most common flag on them that names the column, else the most common flag."""
+    left = LEFT_OUT.get(col)
+    if left and any(left in _flags(r) for r in rows):
+        return left
     words = col.replace("_mps", "").replace("_deg", "").replace("_m", "").split("_")
     flags = Counter(f for r in rows for f in _flags(r))
     named = [(n, f) for f, n in flags.items() if any(w in f for w in words) or "wall" in f and "wall" in col
@@ -139,6 +146,19 @@ def _reason_for(col: str, rows: list[dict[str, Any]]) -> str:
     if flags:
         return flags.most_common(1)[0][0]
     return "no reason was recorded with these hits"
+
+
+def _unclean_reasons(sess: Session, unclean: list[dict[str, Any]], top: int = 2) -> list[str]:
+    """What actually stops drives being clean: summary.json's not_clean_because (measure.build's clean rule) when
+    the folder has it. An older folder falls back to the flags of the unclean drives, leaving out the reasons a
+    session left a column out on purpose (coach.hit_table.LEFT_OUT), which never stop a drive being clean."""
+    because = (sess.summary or {}).get("not_clean_because") if isinstance(sess.summary, dict) else None
+    if isinstance(because, list):
+        keys = [str(b[0]) for b in because if isinstance(b, (list, tuple)) and b]
+        if keys:
+            return keys[:top]
+    skip = set(LEFT_OUT.values())
+    return [w for w, _ in Counter(f for r in unclean for f in _flags(r) if f not in skip).most_common(top)]
 
 
 def pick_best_worst(sess: Session, clean: list[dict[str, Any]]) -> dict[str, Any]:
@@ -220,6 +240,8 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
                                                         else "by distance from target"))
     measured = []
     for col, what, group, unit, factor in MEASURES:
+        if col == "roll_rate_dps" and _vals(clean, "hand_speed_mps"):
+            continue  # the swing-speed row stands in only when hand speed is not measured (e.g. left out at 60 fps)
         vals = _vals(clean, col)
         missing = [r for r in all_drives if finite(r.get(col)) is None]
         if not vals:
@@ -333,10 +355,9 @@ def build(sess: Session, player: str, fix_on: str = "worst", coach_run_path: Any
     unclean = [r for r in all_drives if not r.get("clean")]
     if unclean:
         L.count("unclean_n", len(unclean), "drives left out of the medians (not clean)")
-        why = Counter(f for r in unclean for f in _flags(r)).most_common(2)
         not_measured.append({"what": "Shots left out", "count_key": "unclean_n", "column": "",
-                             "why": "; ".join(w for w, _ in why) or "not clean: a number the fix finder needs "
-                                                                     "is missing, and no reason was recorded"})
+                             "why": "; ".join(_unclean_reasons(sess, unclean)) or "not clean: a number the fix "
+                             "finder needs is missing, and no reason was recorded"})
     if fix.get("not_checked"):
         names = list(fix["not_checked"])
         not_measured.append({"what": "Fault checks not run: " + ", ".join(names),

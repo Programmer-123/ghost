@@ -35,6 +35,7 @@ from typing import Any
 
 from datetime import datetime, timezone
 
+from coach.hit_table import LEFT_OUT
 from report import consent as cs
 from report import inputs, outcome, page, practice
 from report import retest as rt
@@ -141,7 +142,7 @@ def check_folder(folder: Path, sess: inputs.Session, no_skeleton: bool) -> tuple
         else:  # older summary.json: the flags of the drives that are not clean only
             top = Counter(f.strip() for r in all_drives if not r.get("clean")
                           for f in str(r.get("flags") or "").split(";")
-                          if f.strip() and f.strip() != "MOCK").most_common(1)
+                          if f.strip() and f.strip() != "MOCK" and f.strip() not in LEFT_OUT.values()).most_common(1)
         why = f' The most common reason a drive is not clean: "{top[0][0]}".' if top else ""
         raise Stop(f"Only {len(clean)} of {len(all_drives)} drives for {t.player} are clean and the report needs at "
                    f"least {FIX_MIN_HITS}: fix the reason below (often the front-wall corners or the watch) and "
