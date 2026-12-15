@@ -1,0 +1,182 @@
+{
+ "report_only": true,
+ "what": "within-player good vs bad shots on body measures",
+ "session": "mock-2026-12-05",
+ "mock": true,
+ "label": "MOCK",
+ "label_note": "a shot's label is the worst of its inputs' labels (MOCK > PREDICTED > MEASURED)",
+ "rule": {
+  "rule_id": "shotq-straight-drive-v1",
+  "height_tol_m": 0.5,
+  "tin_top_m": 0.48,
+  "tin_clear_m": 0.15,
+  "wall_x_tol_m": 0.4,
+  "tight_x_m": 0.7,
+  "short_line_m": 5.44,
+  "length_margin_m": 0.6,
+  "court_length_m": 9.75,
+  "wall_map_unc_m": 0.03,
+  "wall_map_unc_label": "ASSUMED",
+  "length_scale_m": 1.0,
+  "wall_map_unc_predicted_m": 0.1,
+  "rule_id_predicted_wall": "shotq-straight-drive-v1+predicted-wall-map-0.10",
+  "predicted_wall_note": "a PREDICTED wall point (map not known to be hand-clicked) uses the larger ASSUMED map error: a declared variant added after review",
+  "verdict": "pass when margin >= unc, fail when margin <= -unc, else unsure",
+  "shot": "good if every component passes, bad if any fails, uncertain otherwise, unlabelled if an input is missing",
+  "pace": "reported, not scored",
+  "spin": "not used",
+  "applied": "wall",
+  "components": [
+   "height",
+   "aim"
+  ]
+ },
+ "target": {
+  "from_forehand_wall_m": 0.8,
+  "height_m": 1.78,
+  "source": "session.yaml target"
+ },
+ "inputs": {
+  "hits": "made by python -m shotq on coach/tests/fixtures/mock_hits.json (flags MOCK)",
+  "bounces": null,
+  "bounce_calibration": null,
+  "wall_calibration": null,
+  "session_folder": "made by python -m shotq on coach/tests/fixtures/mock_hits.json (flags MOCK)"
+ },
+ "labels_how": {
+  "player": "player1",
+  "drives": 24,
+  "wall_label_rule": "PREDICTED by default. MEASURED only for src_wall_point auto or hand, when the user states a person clicked this session's wall_px (--wall-hand-clicked), the session's pilot_eye.yaml wall_px maps the wall, and no source/clicked_by/note in it (nor any comment line in the file) names a machine. shotq cannot verify that clicks were made by a person.",
+  "wall_maps": {
+   "A": {
+    "usable_clicks": false,
+    "how": "no pilot_eye.yaml in the session folder"
+   }
+  },
+  "wall_hand_clicked_stated_by_user": false,
+  "wall_predicted_by_caller": false,
+  "bounce_label_rule": "worst of the hit's label, the file's label and the floor map's (MEASURED only for source clicks, label 'clicked floor map', provenance naming no machine)",
+  "bounce_file_label": null,
+  "floor_map_label": "PREDICTED",
+  "floor_map_why": "no bounces.json",
+  "bounce_unc_convention": null,
+  "bounce_unc_convention_ok": true,
+  "bounce_times_used": false,
+  "bounce_calibration": null,
+  "wall_calibration": null
+ },
+ "ball_warmth": {
+  "temperature_c": null,
+  "minutes_since_warmup_known": 24,
+  "note": "recorded as a confounder; a warmer ball bounces higher and travels further"
+ },
+ "counts": {
+  "good": 4,
+  "bad": 18,
+  "uncertain": 2,
+  "unlabelled": 0
+ },
+ "outcome_label": "MOCK",
+ "body_label": "MOCK",
+ "body_columns_in_table": [
+  "elbow_deg",
+  "shoulder_turn_deg",
+  "stance_deg",
+  "contact_height_m",
+  "hand_vs_front_foot_m",
+  "peak_rot_dps",
+  "forearm_roll_deg"
+ ],
+ "status": "not enough data",
+ "n_good": 4,
+ "n_bad": 18,
+ "measures_tested": 0,
+ "ci_level": 0.95,
+ "holdout_units": "3 runs of hits in time order (fewer than 3 blocks hold both groups)",
+ "detectable_d_all_labelled": 1.548634,
+ "rule_of_thumb": "about 16 / d^2 shots per group find d at 0.05 with 80% power (one measure); d = 0.5 needs 63 per group, d = 1.0 needs 16",
+ "multiple_comparisons": "no measure had enough values in both groups, so nothing was tested",
+ "test": "within-block permutation, 2000 shuffles, two-sided on |d|; bootstrap interval display only",
+ "measures": [
+  {
+   "measure": "elbow_deg",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "shoulder_turn_deg",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "stance_deg",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "contact_height_m",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "hand_vs_front_foot_m",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "peak_rot_dps",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  },
+  {
+   "measure": "forearm_roll_deg",
+   "n_good": 4,
+   "n_bad": 18,
+   "verdict": "not enough data",
+   "why": "fewer than 8 values in a group"
+  }
+ ],
+ "confounders": {
+  "place_in_session": {
+   "mean_good": 12.5,
+   "mean_bad": 11.944444,
+   "d": 0.075956
+  },
+  "minutes_since_warmup": {
+   "mean_good": 3.17,
+   "mean_bad": 3.128333,
+   "d": 0.074003
+  },
+  "blocks": {
+   "normal": {
+    "good": 2,
+    "bad": 4
+   },
+   "late": {
+    "good": 0,
+    "bad": 8
+   },
+   "retest": {
+    "good": 2,
+    "bad": 6
+   }
+  },
+  "warnings": [],
+  "temperature_c": null,
+  "temperature_note": "one session has one temperature: it cannot separate good from bad here, but it changes the ball, so compare sessions with care"
+ },
+ "seed": 0,
+ "boot": 2000
+}
