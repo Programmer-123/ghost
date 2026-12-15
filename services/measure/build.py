@@ -398,6 +398,17 @@ def is_clean(row: dict[str, Any], reasons: list[str]) -> bool:
     return not any(r in DOUBT_REASONS for r in reasons)
 
 
+def clean_blockers(row: dict[str, Any]) -> list[str]:
+    """Why is_clean says no for a finished row, in the clean rule's own terms (empty for a clean row): each empty
+    feature or outcome column, a failed source, the side wall first, a doubt reason. Many flags (the taped hitting
+    spot, the contact spot not measured yet) never stop a hit being clean; these are the ones that do."""
+    out = [f"{c} empty" for c in FEATURE_COLUMNS + OUTCOME_COLUMNS if not finite(row.get(c))]
+    out += [f"{c} failed" for c in ("src_contact", "src_wall_time", "src_wall_point") if row.get(c) == "failed"]
+    if row.get("side_wall_first") is True:
+        out.append("side wall first")
+    return out + [r for r in (row.get("flags") or "").split(SEP) if r in DOUBT_REASONS]
+
+
 def reason_key(reason: str) -> str:
     """The countable part of a reason: the words before any ':' detail."""
     return reason.split(":", 1)[0].strip()
@@ -423,6 +434,7 @@ def summarise(session: Session, rows: list[dict[str, Any]], reports: list[dict[s
         "clean": sum(bool(r["clean"]) for r in rows),
         "by_block": by_block,
         "top_reasons": reasons.most_common(TOP_REASONS),
+        "not_clean_because": Counter(b for row in rows for b in clean_blockers(row)).most_common(TOP_REASONS),
         "empty_columns": {c: k for c, k in empty.items() if k},
         "warmup_end": warmup_basis,
         "recordings": reports,
@@ -635,8 +647,13 @@ def format_summary(summary: dict[str, Any], rows: list[dict[str, Any]], n_rows: 
                      f"feed {rep['feed'] or 'not given'}, watch {rep['watch'] or 'none'}{extra}")
         if rep.get("watch") or rep.get("watch_problem"):
             lines.append(f"    {watch_line(rep)}")
+        if (rep.get("wall_points") or {}).get("sound_timing"):  # below 240 fps: summary.json had it, the screen didn't
+            lines.append(f"    weak turns timed by sound: {rep['wall_points']['sound_timing']}")
+    if summary.get("not_clean_because"):
+        lines.append("What stops a hit being clean (the clean rule):")
+        lines += [f"  {k}: {n}" for k, n in summary["not_clean_because"]]
     if summary["top_reasons"]:
-        lines.append("Top reasons a hit isn't clean:")
+        lines.append("Top reasons a hit isn't clean (every flag; not all of them stop a hit being clean):")
         lines += [f"  {k}: {n}" for k, n in summary["top_reasons"]]
     lines.append(f"Warm-up end: {summary['warmup_end']}")
     if rows:

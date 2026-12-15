@@ -163,6 +163,65 @@ def test_clean_needs_every_number_the_model_reads():
     assert is_clean(row, [])
 
 
+def test_the_summary_names_what_stops_a_hit_being_clean_not_every_flag():
+    # The 4K rehearsal (15 Dec, MOCK): at 60 fps every drive lost only hand_speed_mps, yet "Top reasons a hit isn't
+    # clean" led with "speed uses the taped hitting spot", a caveat that never stops a hit being clean.
+    from types import SimpleNamespace
+
+    from measure.build import SEP, clean_blockers, format_summary, summarise
+
+    def finished(row: dict, flags: list[str]) -> dict:
+        row["flags"] = SEP.join(flags) or None
+        row["clean"] = is_clean(row, flags)
+        return row
+
+    caveat = "speed uses the taped hitting spot"
+    ok = finished(_full_row(), [caveat])
+    assert ok["clean"] and clean_blockers(ok) == []
+    slow = finished({**_full_row(), "hand_speed_mps": None}, [caveat, "hand speed not measured"])
+    assert not slow["clean"] and clean_blockers(slow) == ["hand_speed_mps empty"]
+    side = finished({**_full_row(), "side_wall_first": True}, [caveat])
+    feed = finished(_full_row(), ["possible feed", caveat])
+    lost = finished({**_full_row(), "wall_x_m": None, "src_wall_point": "failed"}, [caveat])
+    assert clean_blockers(side) == ["side wall first"] and clean_blockers(feed) == ["possible feed"]
+    assert clean_blockers(lost) == ["wall_x_m empty", "src_wall_point failed"]
+    rows = [ok, slow, {**slow}, side, feed, lost]
+    for r in rows:  # the same rule as is_clean, row by row
+        assert (clean_blockers(r) == []) == r["clean"]
+    for r in rows:
+        r.setdefault("block", "B1")
+    summary = summarise(SimpleNamespace(name="2026-12-20-mock", name_warning=None), rows, [], "not known")
+    assert summary["not_clean_because"][0] == ("hand_speed_mps empty", 2)
+    assert caveat not in dict(summary["not_clean_because"])
+    assert dict(summary["top_reasons"])[caveat] == 6  # every flag is still counted there
+    text = format_summary({**summary, "recordings": []}, [])
+    assert text.index("What stops a hit being clean") < text.index("Top reasons")
+    assert "  hand_speed_mps empty: 2" in text
+
+
+def test_the_summary_shows_each_clips_sound_timing_for_its_wall_points():
+    # The 4K rehearsal (15 Dec, MOCK): at 60 fps summary.json said whether weak wall turns were timed by sound,
+    # clip by clip, but the build's screen never did, so the runbook's check after the build had nothing to read.
+    from measure.build import format_summary
+
+    def rec(clip: str, wall: dict | None) -> dict:
+        return {"clip": clip, "block": "B1", "hits": 13, "fps_real": 60.0, "feed": "none", "watch": None,
+                "wall_points": wall}
+
+    wall = {"found": 5, "hits": 13, "failed": 8, "hand": 0}
+    summary = {"session": "2026-12-20-mock", "hits": 39, "clips": 3, "clean": 0, "top_reasons": [],
+               "warmup_end": "not known",
+               "recordings": [rec("IMG_0001.MOV", {**wall, "sound_timing": "on: 5 reference turns, leave-one-out "
+                                                   "5/5 inside 12.2 ms"}),
+                              rec("IMG_0002.MOV", {**wall, "sound_timing": "off: 3 reference turns, 5 needed"}),
+                              rec("IMG_0003.MOV", wall)]}  # 240 fps clips have no sound_timing
+    lines = format_summary(summary, []).splitlines()
+    at = [i for i, line in enumerate(lines) if line.startswith("  IMG_")]
+    assert lines[at[0] + 1] == "    weak turns timed by sound: on: 5 reference turns, leave-one-out 5/5 inside 12.2 ms"
+    assert lines[at[1] + 1] == "    weak turns timed by sound: off: 3 reference turns, 5 needed"
+    assert sum("weak turns timed by sound" in line for line in lines) == 2
+
+
 # ---- the session folder -------------------------------------------------------------------------------
 
 def test_the_session_reader_finds_blocks_feeds_players_hands_and_watch_files(tmp_path):
