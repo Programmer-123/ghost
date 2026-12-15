@@ -1,0 +1,175 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "squash",
+ "drills": [
+  {
+   "id": "squash.drive_box",
+   "skill": "forehand drive",
+   "title": "Straight drives to the box",
+   "what": "Stand on the forehand side just behind the short line. Hit 20 forehand straight drives from a feed (tapped or dropped), aiming every one at the box on the front wall. Only the first 20 clean hits count, in the order they were hit.",
+   "reps": 20,
+   "max_reps_per_day": 80,
+   "load_unit": "drives",
+   "camera": {
+    "view": "behind the player, from the back of the court: both front corners, the out line and the tin in shot (the placement page's spot)",
+    "fps_min": 60,
+    "notes": [
+     "Ball speed needs 240 fps; below that it is 'not measured', never guessed.",
+     "HDR video off."
+    ]
+   },
+   "watch": "racket wrist (optional: no measure here reads it)",
+   "kit": [
+    "phone"
+   ],
+   "status": "ready",
+   "producer": "the hit table (python -m measure.build), turned into a run by python -m combine from-hits",
+   "split_by": [],
+   "coachability": true,
+   "safety": [
+    "Wear eye protection.",
+    "Warm up before the run; warm-up hits don't count."
+   ],
+   "notes": [
+    "The box: 0.75 m from the forehand side wall, 2.0 m high, 0.40 m either side and 0.50 m above and below (ASSUMED default; from-hits takes another box with --box).",
+    "Edges count as in. The wall point's own error (about 4 cm) is not added."
+   ],
+   "measures": [
+    {
+     "id": "in_box",
+     "name": "Drives in the box",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted drives whose front-wall point (wall_x_m, wall_y_m) is in the box",
+     "mock": {
+      "p_mean": 0.35,
+      "logit_sd_between": 0.9,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "dist_to_target_m",
+     "name": "Distance from the box centre",
+     "unit": "m",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "median distance on the front wall from the box centre",
+     "mock": {
+      "mean": 0.55,
+      "sd_between": 0.15,
+      "sd_day": 0.04,
+      "sd_rep": 0.3
+     }
+    },
+    {
+     "id": "height_spread_m",
+     "name": "Height spread on the wall",
+     "unit": "m",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of wall_y_m over the counted drives",
+     "mock": {
+      "centre": 2.0,
+      "mean": 0.35,
+      "sd_between": 0.09,
+      "sd_day": 0.03
+     }
+    },
+    {
+     "id": "speed_top3_mps",
+     "name": "Ball speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "mean of the 3 fastest counted drives' speed_launch_mps",
+     "mock": {
+      "mean": 38.0,
+      "sd_between": 5.0,
+      "sd_day": 1.0,
+      "sd_rep": 2.5
+     },
+     "fps_min": 240
+    }
+   ]
+  },
+  {
+   "id": "squash.ghost_6pt",
+   "skill": "movement",
+   "title": "Six-point ghosting",
+   "what": "From the T, move to each of the six points in the order called (front, middle and back on each side), play a shadow shot and come back to the T. 20 visits count, in order.",
+   "reps": 20,
+   "max_reps_per_day": 80,
+   "load_unit": "visits",
+   "camera": {
+    "view": "behind the court, high, the whole floor in shot",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "racket wrist (optional)",
+   "kit": [
+    "phone"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Warm up first; stop if dizzy or out of breath."
+   ],
+   "notes": [
+    "Each visit's time runs from leaving the T to being back on it."
+   ],
+   "measures": [
+    {
+     "id": "visit_s",
+     "name": "Time per visit",
+     "unit": "s",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "median time from leaving the T to being back on it, from the feet in the pose",
+     "mock": {
+      "mean": 2.6,
+      "sd_between": 0.3,
+      "sd_day": 0.08,
+      "sd_rep": 0.35
+     },
+     "main": true
+    },
+    {
+     "id": "visit_spread_s",
+     "name": "Visit time spread",
+     "unit": "s",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the visit times",
+     "mock": {
+      "centre": 2.6,
+      "mean": 0.3,
+      "sd_between": 0.08,
+      "sd_day": 0.03
+     }
+    }
+   ]
+  }
+ ]
+}
