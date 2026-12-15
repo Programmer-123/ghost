@@ -296,9 +296,9 @@ page and read the "could not measure" list against the session:
 open ../data/processed/reports/2026-12-20-data1-P00/report.html
 ```
 
-If it stops with "Only N of M drives ... are clean", the "most common reason" it names counts every flag (MOCK: it
-named `speed uses the taped hitting spot`, which stops nothing, even when every drive was clean). The real reasons
-are step 5's "What stops a hit being clean" lines.
+If it stops with "Only N of M drives ... are clean", the reason it names is the first of step 5's "What stops a hit
+being clean" lines (summary.json's `not_clean_because`, since PR #151). Before #151 it named the most common flag,
+which could be one that stops nothing.
 
 ## If a step has to run again
 
@@ -309,12 +309,8 @@ move the old folder aside first, for example
 mv ../data/processed/frontier/bounce/2026-12-20-data1 ../data/processed/frontier/bounce/2026-12-20-data1-old1
 ```
 
-After a new build (step 5 again), move the session's `shotq/` folder aside and run step 11 again. The report reuses
-the labels it finds there without checking which hit table they came from:
-
-```
-mv ../data/processed/sessions/2026-12-20-data1/shotq ../data/processed/sessions/2026-12-20-data1-shotq-old1
-```
+After a new build (step 5 again), run step 11 again. Since PR #151 the report no longer uses shotq labels or a
+contrast older than hits.parquet: it runs shotq again over them into its own `<out>/shotq/`, so nothing needs moving.
 
 A new map (step 4 again) changes `wall_px` and `floor_px`: rebuild (step 5) and run every later step again, because
 shotq refuses a calibration made with another floor map.
