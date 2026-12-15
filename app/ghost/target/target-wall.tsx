@@ -3,7 +3,8 @@
 // The front wall with the target box (cyan: the fix, what to aim at). Drawn to scale in centimetres as the player
 // sees it facing the front wall, so for a right-hander the forehand side wall is on the right. With `onMove` it is
 // a control: tap or drag to put the target there, or focus it and use the arrow keys (Shift for bigger steps).
-// The box stops 0.15 m above the tin, where shotq stops counting a drive (target.ts drawnBox).
+// The box stops 0.15 m above the tin, where shotq stops counting a drive (target.ts drawnBox). With `seen` false
+// (the camera can't see all of it from the chosen spot, so it would not be scored) it is drawn grey and dashed.
 
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { GHOST_COLOUR } from "../colours";
@@ -24,9 +25,11 @@ type Props = {
   className?: string;
   /** Names the control for screen readers. */
   label?: string;
+  /** False when the camera can't see all of the box: drawn grey and dashed. */
+  seen?: boolean;
 };
 
-export function TargetWall({ target, hand, onMove, big = false, className, label }: Props) {
+export function TargetWall({ target, hand, onMove, big = false, className, label, seen = true }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
   const right = hand === "right";
@@ -131,10 +134,11 @@ export function TargetWall({ target, hand, onMove, big = false, className, label
         y={sy(box.top_m)}
         width={bw}
         height={(box.top_m - box.bottom_m) * CM}
-        fill={GHOST_COLOUR}
+        fill={seen ? GHOST_COLOUR : "none"}
         fillOpacity={big ? 0.22 : 0.16}
-        stroke={GHOST_COLOUR}
+        stroke={seen ? GHOST_COLOUR : "var(--muted-foreground)"}
         strokeWidth={big ? 3 : 2}
+        strokeDasharray={seen ? undefined : "14 10"}
         vectorEffect="non-scaling-stroke"
       />
       <g stroke="var(--foreground)" strokeWidth={line} vectorEffect="non-scaling-stroke">

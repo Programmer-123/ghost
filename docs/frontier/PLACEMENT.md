@@ -225,3 +225,28 @@ What the search says (PREDICTED; 1350 on-court spots, 3 lenses):
 Left out on purpose: the two-camera mode (a wall camera and a floor camera ranked apart). aryan chose one iPhone. Note
 for later: bounce and wall point today read one camera's clip per session, so a floor camera would need a further
 build before its bounces count.
+
+## 8. The `cover` command: which of another package's court points a spot sees (15 Dec)
+
+Nothing may import placement, so target mode (`services/targetmode/coverage.py`) asks it by command, in its own
+process:
+
+```
+python -m placement cover --points request.json      # or --points - to read standard input
+```
+
+The request names each placement (the `check` command's numbers, as JSON keys: `lens`, `from_forehand_wall_m`,
+`from_front_wall_m` or `behind_glass_m`, `height_m`, `yaw_deg`, `pitch_deg`, `width`, `height`, `hand`, optionally
+`hfov_deg`) and each point set, every point as [from the forehand side wall, up, from the front wall] in metres. The
+answer gives, per placement, each set's in-view flags, counts and insets (a point is in view when it is at least
+MARGIN_PX inside every edge, as every requirement here counts it) and the placement's own checks from `evaluate`
+(wall map, floor map, floor seen to, whole body, ball width). It writes no file. Every number is PREDICTED, from
+ASSUMED inputs. Report only.
+
+What target mode found with it (PREDICTED, 3 x 3 grid per target part; details in docs/frontier/TARGETMODE.md):
+- The centre back-wall spot aryan offered (0.5x at 4K, 3.20 m from either side wall, 9.60 m from the front wall,
+  2.30 m high, square, tilted 35 deg down) sees both halves of the floor to 8.84 m and the front wall to about
+  2.50 m. Each degree of extra tilt costs the top of the wall: seen to about 2.33 m at 36 deg, 2.00 m at 38 deg,
+  1.66 m at 40 deg. So target mode's named spot takes the shallow end of the 35 to 40 deg range.
+- The old backhand-corner spot (section 7's best) sees the front wall only to about 2.22 m, so the top row of
+  shotq's standard box (2.28 m) is out of view there.

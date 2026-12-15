@@ -1,0 +1,174 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "tennis",
+ "drills": [
+  {
+   "id": "tennis.serve_box",
+   "skill": "serve",
+   "title": "First serves to the box",
+   "what": "Serve 20 first serves: 10 from the deuce side, then 10 from the ad side, each aimed at the T. Every serve counts, faults included, in the order served.",
+   "reps": 20,
+   "max_reps_per_day": 60,
+   "load_unit": "serves",
+   "camera": {
+    "view": "behind the baseline, centre, phone 2 to 2.5 m high, both service boxes in shot (the serve table's set-up)",
+    "fps_min": 60,
+    "notes": [
+     "Click the box corners once per phone spot (python -m serve calibrate)."
+    ]
+   },
+   "watch": "racket wrist (optional)",
+   "kit": [
+    "phone",
+    "radar"
+   ],
+   "status": "ready",
+   "producer": "the serve table (python -m serve table), turned into a run by python -m combine from-serves",
+   "split_by": [],
+   "coachability": true,
+   "safety": [
+    "Warm up the shoulder before serving.",
+    "Stop on shoulder or elbow pain."
+   ],
+   "notes": [
+    "The pace proxy is an average over the flight from the server's feet to the bounce, not the speed off the racket.",
+    "Radar readings are typed in, so they show but rank only on a board that takes entered numbers."
+   ],
+   "measures": [
+    {
+     "id": "in_rate",
+     "name": "Serves in",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted serves the serve table calls in (lines are in; a net is a miss)",
+     "mock": {
+      "p_mean": 0.55,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "dist_to_target_m",
+     "name": "Distance from the target",
+     "unit": "m",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "median dist_to_target_m over the serves that landed",
+     "mock": {
+      "mean": 1.6,
+      "sd_between": 0.4,
+      "sd_day": 0.1,
+      "sd_rep": 0.9
+     }
+    },
+    {
+     "id": "pace_proxy_top3_mps",
+     "name": "Pace proxy (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "mean of the 3 highest ball_speed_proxy_mps",
+     "mock": {
+      "mean": 22.0,
+      "sd_between": 3.0,
+      "sd_day": 0.6,
+      "sd_rep": 1.5
+     }
+    },
+    {
+     "id": "radar_top3_mps",
+     "name": "Radar speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "radar"
+     ],
+     "how": "mean of the 3 fastest radar readings, typed in from the radar gun",
+     "mock": {
+      "mean": 42.0,
+      "sd_between": 6.0,
+      "sd_day": 1.0,
+      "sd_rep": 2.5
+     }
+    }
+   ]
+  },
+  {
+   "id": "tennis.fh_depth",
+   "skill": "forehand",
+   "title": "Deep cross-court forehands",
+   "what": "From a basket feed to the forehand, hit 20 cross-court forehands aiming beyond the service line. Every ball counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 80,
+   "load_unit": "forehands",
+   "camera": {
+    "view": "behind the baseline, centre, high, the far half of the court in shot",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "racket wrist (optional)",
+   "kit": [
+    "phone"
+   ],
+   "status": "needs_build",
+   "producer": "rally ball tracking (being built in its own thread); until then no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [
+    "feed"
+   ],
+   "coachability": true,
+   "safety": [
+    "Warm up first."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "deep_rate",
+     "name": "Deep and in",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted forehands landing in, beyond the service line",
+     "mock": {
+      "p_mean": 0.4,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "depth_spread_m",
+     "name": "Depth spread",
+     "unit": "m",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the landing depth over balls that landed in",
+     "mock": {
+      "centre": 18.0,
+      "mean": 2.2,
+      "sd_between": 0.5,
+      "sd_day": 0.2
+     }
+    }
+   ]
+  }
+ ]
+}
