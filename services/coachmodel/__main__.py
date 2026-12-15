@@ -5,7 +5,8 @@ Owner: aryan.
     python -m coachmodel bakeoff --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N]
     python -m coachmodel card --pack wall_drive --player-seed S [--weights DIR]
     python -m coachmodel tabpfn-check
-    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--resume DIR]
+    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--net-threads N]
+                             [--resume DIR]
 
 Files go only where --out or --json says (default: a new folder under data/processed/frontier/coachmodel/).
 Every number printed is MOCK: simulated players, ASSUMED constants.
@@ -72,7 +73,8 @@ def cmd_zoo(a: argparse.Namespace) -> int:
     from coachmodel import zoo
     if a.quick == a.full:
         raise P.CoachModelError("give exactly one of --quick or --full")
-    r = zoo.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs, resume=a.resume)
+    r = zoo.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs, resume=a.resume,
+                net_threads=a.net_threads)
     return 0 if r["bars"] else 1
 
 
@@ -160,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
     s.add_argument("--procs", type=int, default=4)
     s.add_argument("--resume", help="a previous zoo run folder whose models/ to reuse")
+    s.add_argument("--net-threads", type=int, default=None,
+                   help="torch threads while training networks (default --procs; trees and scoring use --procs)")
     s.set_defaults(func=cmd_zoo)
     s = sub.add_parser("tabpfn-check")
     s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)

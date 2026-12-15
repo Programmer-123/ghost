@@ -1,7 +1,8 @@
 """The architecture zoo (ZOO.md): five ideas against phase 1's NET and boosted trees, under frozen bars.
 Owner: aryan.
 
-    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--resume DIR]
+    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--net-threads N]
+                             [--resume DIR]
 
 Order: generate the worlds (phase 1's, regenerated from the same seeds, plus the validation world wall_drive_val);
 reuse phase 1's NET weights as the seed-0 NET; train every network variant with 2 seeds and the trees controls; fit
@@ -289,22 +290,35 @@ def _bar(bid: str, what: str, where: str, value: str, bar: str, status: str, add
 
 # ---- the run ---------------------------------------------------------------------------------------------------------
 class Zoo:
-    def __init__(self, mode: str, seed: int, out_dir: Path, procs: int, log, resume: Path | None):
+    def __init__(self, mode: str, seed: int, out_dir: Path, procs: int, log, resume: Path | None,
+                 net_threads: int | None = None):
         from coachmodel import net as N
         from coachmodel import zoo_net as Z
         self.N, self.Z = N, Z
         self.mode, self.seed, self.out, self.procs, self.log = mode, seed, out_dir, procs, log
+        # torch threads while TRAINING networks (default procs); trees, scoring and loops always use procs threads,
+        # so that phase 1's trees and NET predictions repeat bit for bit
+        self.net_threads = int(net_threads or procs)
         self.resume = Path(resume) if resume else None
         self.sizes = P.SIZES[mode]
         self.cfg = N.NET_DEFAULT if mode == "full" else N.NET_QUICK
         self.fit_info, self.timing, self.checks, self.departures = {}, {}, [], list(DEPARTURES)
         self.cuts = list(LEAD_CUTS) + list(OWN_CUTS)
         self.models = {}  # (name, seed) -> predictor
+        self.loaded = []  # model keys read from a cache (--resume) instead of fitted in this run
         self.val_sc, self.test_sc = {}, {}  # (name, seed, k) -> score dict
         self.inputs = {}
 
     # -- model cache: every trained model is written under <out>/models; --resume DIR reads DIR/models first --
-    def _cached(self, key: str, build):
+    def _net(self, fn):
+        """Run fn (a network or kal training) with net_threads torch threads, then go back to procs threads."""
+        self.Z.set_threads(self.net_threads)
+        try:
+            return fn()
+        finally:
+            self.Z.set_threads(self.procs)
+
+    def _cached(self, key: str, build, net: bool = False):
         for d in ([self.resume / "models"] if self.resume else []) + [self.out / "models"]:
             f = d / f"{key}.pkl"
             if f.is_file():
@@ -312,17 +326,26 @@ class Zoo:
                 if hasattr(obj, "log"):
                     obj.log = self.log
                 self.log(f"  loaded {key} from {f}")
+                meta = f.with_suffix(".json")
+                if meta.is_file():
+                    self.timing[key] = io.read_json(meta).get("seconds")
+                self.loaded.append(key)
                 if not (self.out / "models" / f"{key}.pkl").exists():
                     io.write_bytes(self.out / "models" / f"{key}.pkl", f.read_bytes())
+                    if meta.is_file():
+                        io.write_bytes(self.out / "models" / f"{key}.json", meta.read_bytes())
                 return obj, True
         t0 = time.time()
-        obj = build()
+        obj = self._net(build) if net else build()
         self.timing[key] = round(time.time() - t0, 1)
         self.log(f"  fitted {key} in {self.timing[key]:.0f} s")
         log, has = getattr(obj, "log", None), hasattr(obj, "log")
         if has:
             obj.log = None
         io.write_bytes(self.out / "models" / f"{key}.pkl", pickle.dumps(obj))
+        io.write_json(self.out / "models" / f"{key}.json", {"label": P.MOCK, "report_only": True, "key": key,
+                                                            "seconds": self.timing[key],
+                                                            "torch_threads": self.net_threads if net else self.procs})
         if has:
             obj.log = log
         return obj, False
@@ -359,13 +382,13 @@ class Zoo:
                 self.log(f"  NET seed 0: phase 1's weights from {p1}")
             else:
                 self.models[("NET", k)] = self._cached(f"NET_s{k}", lambda k=k: N.NetPredictor(self.cfg, self.log)
-                                                       .fit(self.spec, s + k))[0]
+                                                       .fit(self.spec, s + k), net=True)[0]
             self.models[("NETD", k)] = self._cached(f"NETD_s{k}", lambda k=k: N.NetDirect(self.cfg, self.log)
-                                                    .fit(self.spec, s + k))[0]
+                                                    .fit(self.spec, s + k), net=True)[0]
         for name, o in VARIANTS.items():
             for k in range(P.ZOO_SEEDS):
                 self.models[(name, k)] = self._cached(f"{name}_s{k}", lambda k=k, name=name, o=o: Z.ZooPredictor(
-                    name, Z.ZooOpts(**o), self.cfg, self.log).fit(self.spec, s + k))[0]
+                    name, Z.ZooOpts(**o), self.cfg, self.log).fit(self.spec, s + k), net=True)[0]
 
     def fit_trees(self) -> None:
         it = B.HGB_MAX_ITER if self.mode == "full" else 120
@@ -378,7 +401,8 @@ class Zoo:
         self.update_info = {}
         for k in range(P.ZOO_SEEDS):
             t0 = time.time()
-            preds, info = fit_updates("net", self.models[("NET", k)], self.spec, self.seed + k, self.Z, self.log)
+            preds, info = self._net(lambda k=k: fit_updates("net", self.models[("NET", k)], self.spec, self.seed + k,
+                                                            self.Z, self.log))
             for n, p in preds.items():
                 self.models[(n, k)] = p
             self.update_info[f"net_s{k}"] = info
@@ -388,7 +412,8 @@ class Zoo:
             self.timing[f"kal_net_s{k}"] = round(time.time() - t0, 1)
         t0 = time.time()
         oof, _ = self._cached("trees_oof", lambda: trees_oof_prior(self.models[("trees", 0)], self.spec, self.seed))
-        preds, info = fit_updates("trees", self.models[("trees", 0)], self.spec, self.seed, self.Z, self.log, oof=oof)
+        preds, info = self._net(lambda: fit_updates("trees", self.models[("trees", 0)], self.spec, self.seed, self.Z,
+                                                    self.log, oof=oof))
         for n, p in preds.items():
             self.models[(n, 0)] = p
         self.update_info["trees"] = info
@@ -442,9 +467,9 @@ class Zoo:
 
     def run(self) -> dict:
         t_start = time.time()
-        self.Z.set_threads(self.procs)
         self.data()
         t0 = time.time()
+        self.Z.set_threads(self.procs)
         self.fit_networks()
         self.fit_trees()
         self.fit_kal()
@@ -464,14 +489,14 @@ class Zoo:
                 for k in range(P.ZOO_SEEDS):
                     self.models[(f"{n}_direct", k)] = self._cached(f"{n}_direct_s{k}", lambda k=k, n=n: Z.ZooPredictor(
                         f"{n}_direct", Z.ZooOpts(**VARIANTS[n], direct=True), self.cfg, self.log).fit(
-                        self.spec, self.seed + k))[0]
+                        self.spec, self.seed + k), net=True)[0]
                 direct_names.append(f"{n}_direct")
         combo = None
         if len(validated) >= 2:
             o = {k: v for n in validated for k, v in VARIANTS[n].items()}
             for k in range(P.ZOO_SEEDS):
                 self.models[("COMBO", k)] = self._cached(f"COMBO_s{k}", lambda k=k: Z.ZooPredictor(
-                    "COMBO", Z.ZooOpts(**o), self.cfg, self.log).fit(self.spec, self.seed + k))[0]
+                    "COMBO", Z.ZooOpts(**o), self.cfg, self.log).fit(self.spec, self.seed + k), net=True)[0]
             combo = "COMBO"
         self.score_val(direct_names + ([combo] if combo else []))
         if combo:
@@ -483,8 +508,8 @@ class Zoo:
         if combo and zb3a_val["pass"]:  # COMBO wrapped by the best KAL rung, refitted on COMBO's own residuals
             rung = best_rung["net"].split("_")[0]
             for k in range(P.ZOO_SEEDS):
-                preds, self.update_info[f"combo_s{k}"] = fit_updates("COMBO", self.models[("COMBO", k)], self.spec,
-                                                                     self.seed + k, self.Z, self.log)
+                preds, self.update_info[f"combo_s{k}"] = self._net(lambda k=k: fit_updates(
+                    "COMBO", self.models[("COMBO", k)], self.spec, self.seed + k, self.Z, self.log))
                 self.models[("COMBO_kal", k)] = preds[f"{rung}_COMBO"]
             combo_kal = "COMBO_kal"
             self.score_val([combo_kal])
@@ -535,7 +560,8 @@ class Zoo:
                 "zb1": list(zb1.values()), "runtime_s": self.timing["total"], "timing_s": self.timing,
                 "fit_info": self.collect_info(), "update_info": self.update_info,
                 "cuts": [{"cut": c, "why": CUT_WHY[c]} for c in self.cuts], "checks": self.checks,
-                "departures": self.departures, "phase1_dir": str(self.phase1_dir()) if self.phase1_dir() else None}
+                "departures": self.departures, "phase1_dir": str(self.phase1_dir()) if self.phase1_dir() else None,
+                "threads": {"procs": self.procs, "net_threads": self.net_threads}, "models_loaded": self.loaded}
 
     def collect_info(self) -> dict:
         out = {}
@@ -623,7 +649,7 @@ class Zoo:
             gen = N.NetPredictor.from_bytes(io.read_bytes(p1 / "weights" / "generalist.pt"))
         else:
             gen = self._cached("generalist_NET", lambda: N.NetPredictor(self.cfg, self.log).fit(
-                data.generalist(self.sizes, self.seed, self.procs), self.seed))[0]
+                data.generalist(self.sizes, self.seed, self.procs), self.seed), net=True)[0]
         gen.log = self.log
         for sport in P.ZOO_XPERT_SPORTS:
             t0 = time.time()
@@ -634,7 +660,7 @@ class Zoo:
                 spec = N.NetPredictor.from_bytes(io.read_bytes(p1 / "weights" / f"specialist_{sport}.pt"))
             else:
                 spec = self._cached(f"specialist_{sport}_NET", lambda w=w: N.NetPredictor(self.cfg, self.log).fit(
-                    w, self.seed))[0]
+                    w, self.seed), net=True)[0]
             tr, s2, va = B.split_idx(w)
             x = B.make_inputs(tw, ctx="k0")
             b0 = float(np.abs(tw.G).mean())
@@ -652,7 +678,7 @@ class Zoo:
                 for mode in ("head", "full", "scratch"):
                     t1 = time.time()
                     p, _ = self._cached(f"xpert_{sport}_{mode}_n{n}", lambda mode=mode, n_tr=n_tr, n_s2=n_s2: Z.xpert(
-                        gen, w, n_tr, n_s2, va, mode, self.cfg, self.seed, self.log))
+                        gen, w, n_tr, n_s2, va, mode, self.cfg, self.seed, self.log), net=True)
                     rows.append(row(mode, n, p, round(time.time() - t1, 1)))
                     self.log(f"  XPERT {sport} {mode} n={n}: skill {rows[-1]['skill']:.3f}")
         return rows
@@ -858,7 +884,7 @@ def print_report(res: dict, log=print) -> None:
 
 
 def run(mode: str, seed: int = P.SEED_DEFAULT, out: Path | str | None = None, json_path: str | None = None,
-        procs: int = 4, log=print, resume: str | None = None) -> dict:
+        procs: int = 4, log=print, resume: str | None = None, net_threads: int | None = None) -> dict:
     if mode not in ("quick", "full", "tiny"):
         raise P.CoachModelError(f"unknown mode {mode!r}; use --quick or --full")
     try:
@@ -871,7 +897,7 @@ def run(mode: str, seed: int = P.SEED_DEFAULT, out: Path | str | None = None, js
         n += 1
     out_dir = io.out_path(root / f"zoo-{mode}-seed{seed}-{n}")
     log(f"coachmodel zoo ({mode}, seed {seed}); every number is MOCK; output {out_dir}")
-    res = Zoo(mode, seed, out_dir, procs, log, resume).run()
+    res = Zoo(mode, seed, out_dir, procs, log, resume, net_threads).run()
     print_report(res, log)
     path = io.write_json(out_dir / "zoo_results.json", res)
     log(f"results: {path} (runtime {res['runtime_s']:.0f} s)")
