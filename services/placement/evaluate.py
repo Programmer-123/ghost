@@ -9,6 +9,8 @@ output for a planned placement: PREDICTED, from ASSUMED inputs (lenses.ASSUMPTIO
 A requirement's margin is its spare pixels beyond MARGIN_PX: for the wall, the second best mark on the worse side;
 for the floor, the fourth best floor point; for the zone and the body, the worst point. A placement passes when
 every margin is 0 or more. Aim slack is the smallest margin turned into degrees at the lens's focal length.
+zone="forehand-half" makes the landing zone's forehand half (the middle line to the forehand wall) the requirement
+instead of the full width, for a session of forehand straight drives only; the default is the full width.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from placement.lenses import BALL_GOOD_PX, BALL_MIN_PX, LENSES, MARGIN_PX
 
 LABEL = "PREDICTED"
 FPS = (240, 60)
+ZONES = {"full": "full width", "forehand-half": "forehand half"}  # the landing zone requirement, in plain words
 
 
 class PlacementError(ValueError):
@@ -165,14 +168,23 @@ def _aim_point(cam: Camera) -> dict[str, Any]:
             "text": f"aim at the front wall {p[1]:.1f} m up, {court.W - p[0]:.1f} m from the right wall"}
 
 
+def required(zone: str) -> str:
+    """The margins() key a placement must keep at 0 or more for this landing zone requirement."""
+    if zone not in ZONES:
+        raise PlacementError(f"the landing zone requirement is one of {', '.join(ZONES)}, got {zone!r}")
+    return "all_half" if zone == "forehand-half" else "all"
+
+
 def evaluate(pl: Placement, *, player_height_m: float = court.PLAYER_HEIGHT_M,
-             margin_px: float = MARGIN_PX) -> dict[str, Any]:
+             margin_px: float = MARGIN_PX, zone: str = "full") -> dict[str, Any]:
     """Every check for one placement, as a JSON-ready record (PREDICTED; report only)."""
+    key = required(zone)
     cam = pl.cam()
     pts = sets(pl.hand, player_height_m)
     ins = {k: insets(v - cam.C, cam.R[None], cam.f, cam.width, cam.height) for k, v in pts.items()}
     mg = {k: float(v[0]) for k, v in margins(ins, margin_px).items()}
     half_ok = ins["zone_half"][0] >= margin_px
+    half_margin = float(ins["zone_half"][0].min()) - margin_px
     wall_in = [n for n, i in zip(WALL_NAMES, ins["wall"][0]) if i >= margin_px]
     floor_in = [n for n, i in zip(FLOOR_NAMES, ins["floor"][0]) if i >= margin_px]
 
@@ -196,7 +208,7 @@ def evaluate(pl: Placement, *, player_height_m: float = court.PLAYER_HEIGHT_M,
             for fps in FPS}
     verdict = "good" if ball_px >= BALL_GOOD_PX else "usable" if ball_px >= BALL_MIN_PX else "too small"
     seen = cam.floor_seen_to_z()
-    slack = math.degrees(math.atan(max(mg["all"], 0.0) / cam.f))
+    slack = math.degrees(math.atan(max(mg[key], 0.0) / cam.f))
     return {
         "label": LABEL, "report_only": True,
         "placement": {**asdict(pl), "from_forehand_wall_m": round(pl.from_forehand_m, 2),
@@ -205,7 +217,7 @@ def evaluate(pl: Placement, *, player_height_m: float = court.PLAYER_HEIGHT_M,
                       "where": pl.where, "vfov_deg": round(vfov_deg(pl.width, pl.height, pl.hfov_deg), 1),
                       "focal_px": round(cam.f, 1),
                       "lens_name": LENSES[pl.lens].name if pl.lens in LENSES else pl.lens},
-        "margin_px": _clip(mg["all"]), "passes_all": bool(mg["all"] >= 0.0), "aim_slack_deg": round(slack, 1),
+        "margin_px": _clip(mg[key]), "passes_all": bool(mg[key] >= 0.0), "aim_slack_deg": round(slack, 1),
         "wall": {"solvable": rules.wall_solvable(wall_in), "missing": rules.wall_missing(wall_in),
                  "in_frame": wall_in, "n_in_frame": len(wall_in), "self_check": len(wall_in) >= 5,
                  "margin_px": _clip(mg["wall"]), "marks": marks(WALL_NAMES, pts["wall"], ins["wall"][0])},
@@ -216,7 +228,10 @@ def evaluate(pl: Placement, *, player_height_m: float = court.PLAYER_HEIGHT_M,
                   "marks": marks(FLOOR_NAMES, pts["floor"], ins["floor"][0])},
         "zone": {"all_in_view": bool(zone_ok.all()), "n_in_view": int(zone_ok.sum()), "n_points": int(len(zone_ok)),
                  "margin_px": _clip(mg["zone"]), "forehand_half_in_view": bool(half_ok.all()),
-                 "ball_px": {"min": round(float(zone_ball.min()), 1), "max": round(float(zone_ball.max()), 1)}},
+                 "ball_px": {"min": round(float(zone_ball.min()), 1), "max": round(float(zone_ball.max()), 1)},
+                 "requirement": ZONES[zone], "n_half_in_view": int(half_ok.sum()), "n_half_points": int(len(half_ok)),
+                 "forehand_half_margin_px": _clip(half_margin),
+                 "required_in_view": bool(half_ok.all() if zone == "forehand-half" else zone_ok.all())},
         "body": {"all_in_view": bool(body_ok.all()), "n_in_view": int(body_ok.sum()), "n_points": int(len(body_ok)),
                  "margin_px": _clip(mg["body"]), "player_height_m": player_height_m,
                  "target_hidden_share": round(hidden_share(cam.C, pl.hand, player_height_m), 2)},

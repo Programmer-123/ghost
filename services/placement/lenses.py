@@ -39,7 +39,7 @@ ASSUMPTIONS: list[dict[str, str]] = [
     {"id": "A1", "what": "1x lens: 69 deg across in 16:9 video",
      "check": "Phone level on the tripod 8.00 m from the front wall, square to it, at 1x: film 2 s. The two front "
               "corners at the tin should be about {px_1x} px apart. If you count P px, use --hfov "
-              "2*atan(768/P) (degrees) instead."},
+              "2*atan({k_px}/P) (degrees) instead."},
     {"id": "A2", "what": "0.5x lens: 106 deg across in 16:9 video, with lens correction on",
      "check": "Settings > Camera > Lens Correction: on. Then the same 8.00 m test at 0.5x: about {px_05x} px between "
               "the corners. Straight court lines must look straight near the frame's edges."},
@@ -72,5 +72,35 @@ ASSUMPTIONS: list[dict[str, str]] = [
     {"id": "A13", "what": "Tripod heights 0.5 to 2.2 m, phone in landscape, no roll",
      "check": "Level the phone with the Camera app's level (Settings > Camera > Level)."},
     {"id": "A14", "what": "1920 x 1080 frames at both 240 and 60 fps",
-     "check": "Slo-mo is 1080p. At 60 fps, 4K doubles the ball's pixels: give --width 3840 --height 2160."},
+     "check": "Slo-mo is 1080p. At 60 fps, 4K doubles the ball's pixels: give --frame 3840x2160."},
 ]
+
+# Rows that replace or join ASSUMPTIONS for a court with no glass, the forehand half zone or a 4K frame.
+NO_GLASS = {"id": "A12", "what": "The back wall is solid (no glass), so the tripod stands on court, 0.25 to 1.25 m "
+                                 "in front of the back wall",
+            "check": "Tape the tripod's spot and keep its legs inside it. A ball can hit it: play straight drives "
+                     "down the forehand wall only."}
+HALF_ZONE = {"id": "A8", "what": "Drives land 5 to 9 m from the front wall on the forehand half (forehand straight "
+                                 "drives only): from the middle line to the forehand wall",
+             "check": "Watch where 10 drives bounce: they should land between the middle line and the forehand wall. "
+                      "A drive that lands on the backhand half may be out of the picture."}
+FOUR_K_05X = {"id": "A3", "what": "0.5x is available in 4K at 60 fps on your iPhone",
+              "check": "Settings > Camera > Record Video: 4K at 60 fps. Film 2 s at 0.5x and check the clip is "
+                       "3840 x 2160."}
+FOUR_K = {"id": "A14", "what": "{w} x {h}{k4} video at 60 fps (120 on some iPhones), not 240 fps Slo-mo",
+          "check": "Check the Camera app (Settings > Camera > Record Video) for 4K at 60 or 120 fps. Wall point and "
+                   "bounce work at 60 fps (as on 11 Dec); the 240 fps contact timing does not: that needs Slo-mo "
+                   "at 1080p."}
+
+
+def assumptions_for(width: int, height: int, glass: bool = True, zone: str = "full") -> list[dict[str, str]]:
+    """ASSUMPTIONS for this plan: the default rows, with A3, A8, A12 and A14 replaced to fit the mode."""
+    swap = {}
+    if not glass:
+        swap["A12"] = NO_GLASS
+    if zone == "forehand-half":
+        swap["A8"] = HALF_ZONE
+    if width > 1920:
+        swap["A3"] = FOUR_K_05X
+        swap["A14"] = {**FOUR_K, "what": FOUR_K["what"].format(w=width, h=height, k4=" (4K)" if width >= 3840 else "")}
+    return [swap.get(a["id"], a) for a in ASSUMPTIONS]

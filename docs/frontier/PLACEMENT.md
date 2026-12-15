@@ -25,7 +25,10 @@ python -m placement check --lens 1x --from-forehand-wall 0.4 --behind-glass 2.75
 `plan` writes `index.html` (one self-contained page, inline SVG) and `placement.json` (the same numbers). `check`
 prints every requirement for a placement you measured on court and exits 0 when it passes, 1 when it does not.
 Options: `--hfov 1x=64` (a measured field of view), `--hand left`, `--player-height 1.75`, `--frame 3840x2160`,
-`--max-behind 2.5` (the room behind the glass), `--lenses 1x,ipad`, `--quick` (a coarse grid).
+`--max-behind 2.5` (the room behind the glass), `--lenses 1x,ipad`, `--quick` (a coarse grid). For a court with no
+glass back wall (section 7): `--no-glass`, `--zone forehand-half`, `--wide-aim`, `--chosen 0.5x`,
+`--compare-frame 1920x1080`; `check` also takes `--zone` and `--from-backhand-wall`. Without them the plan is the
+same as before (pinned by tests/test_oncourt.py).
 
 ## 2. How it works
 
@@ -177,3 +180,48 @@ If only the forehand half of the zone mattered, the best (context only, not rank
 
 Not built: a two-camera plan, portrait frames, roll, a search over resolution (give `--frame`), and a check of a
 real first frame (mapclick does that).
+
+## 7. A court with no glass back wall (aryan's court)
+
+aryan's court has a solid back wall, so the published plan (every pass behind the glass) cannot be used. His chosen
+setup for the next session is one iPhone at 0.5x in 4K, no second camera. Run, from `services/`:
+
+```
+python -m placement plan --no-glass --zone forehand-half --frame 3840x2160 --chosen 0.5x --compare-frame 1920x1080 \
+  --out /mnt/project-files/ghost-placement/oncourt
+```
+
+What the options do (all off by default):
+- `--no-glass`: only the on-court spots (8.5, 9.0, 9.5 m from the front wall). It turns on `--wide-aim`.
+- `--wide-aim`: yaw -60 to 60 deg by 2 and pitch -55 to 10 deg by 1 (the default grid stops at 40 and -35).
+- `--zone forehand-half`: the landing zone requirement is its forehand half (5 to 9 m from the front wall, from the
+  middle line to the forehand wall: 15 of the 25 grid points), not the full width. That fits the scope, forehand
+  straight drives. The page and the JSON say so (`zone.requirement`, `grid.zone`), and say how many spots would pass
+  with the full width (none on court).
+- `--chosen 0.5x`: the page leads with that lens's best placement as "your setup", with numbered on-court steps
+  (tripod spot from the nearer side wall, height, camera settings, aim by a ball on the floor at the picture's
+  middle, the first frame check naming the tightest mark, the `check` command with the numbers, then mapclick).
+- `--compare-frame 1920x1080`: the same search at a second frame, as a context table.
+- A 4K frame swaps the ASSUMED rows A3 and A14 and states the frame rate cost: 4K is 60 fps (120 on some iPhones,
+  ASSUMED), not 240 fps Slo-mo. Wall point and bounce work at 60 fps (as on 11 Dec); the 240 fps contact timing
+  does not. `--no-glass` swaps A12 and `--zone forehand-half` swaps A8.
+
+What the search says (PREDICTED; 1350 on-court spots, 3 lenses):
+- With the full width required, no on-court spot passes at 4K or at 1080p, even with the wide aim.
+- With the forehand half, only 0.5x passes (139 of 450 0.5x spots at 4K, 132 at 1080p). No 1x or iPad spot on
+  court passes: at their closest miss the front wall's left corner (0 of 2 marks) and part of the forehand half are
+  out of frame (about 690 px short at 1x, 1055 px for the iPad, at 4K).
+- The best at 3840 x 2160: tripod 1.20 m from the left side wall (the backhand wall), 1.25 m in front of the back
+  wall, lens 2.20 m high, turned 38 deg right of square to the front wall, tilted down 36 deg (aim at the floor
+  6.1 m from the front wall, 3.3 m from the right wall). Ball 7.15 px at the wall (11 Dec: 7.4 px), 99.3 px spare
+  (3.9 deg of aim), 4 front wall marks (no out line, so no self-check), 10 floor points.
+- The best at 1920 x 1080: 1.20 m from the left wall, 0.75 m in front of the back wall, 2.20 m high, 38 deg right,
+  31 deg down. Ball 3.28 px, under the ASSUMED 4 px usable bar. So on court, 4K is what makes 0.5x usable.
+- The steeper tilt matters a little: on the default grid the best aim at that spot is pitch -35 deg, the grid's
+  edge (ball 7.08 px, 77.6 px spare). The wide grid finds -36 deg (7.15 px, 99.3 px spare). No best aim is at the
+  wide grid's edge, but the best spot is at the search's ends: the spot furthest from the back wall searched and the
+  tallest tripod (2.20 m). The page says so.
+
+Left out on purpose: the two-camera mode (a wall camera and a floor camera ranked apart). aryan chose one iPhone. Note
+for later: bounce and wall point today read one camera's clip per session, so a floor camera would need a further
+build before its bounces count.
