@@ -8,8 +8,13 @@ before the first validation run and never tuned to make a check pass):
 - Measured outcome: truth plus a session-wide wall-map error (sd WALL_MAP_UNC_M / 2 per axis, shared by every
   shot) plus per-shot noise at sd = stated uncertainty / 2 (wall) and / 2.5 (bounce, bounce's own convention),
   all times noise_scale. Stated wall_unc_m ~ U(0.015, 0.05) m, bounce unc_x ~ U(0.03, 0.10), unc_y ~ U(0.05, 0.25),
-  all times unc_scale (which so scales the noise too; 1 unless a check says otherwise).
-  The bounce is found for BOUNCE_FOUND of the shots.
+  all times unc_scale (which so scales the noise too; 1 unless a check says otherwise). bounce_noise_scale (added
+  14 Dec for L6) multiplies the bounce noise alone, so the real bounce noise can be larger than the stated.
+  The bounce is found for BOUNCE_FOUND of the shots. Each found bounce carries parts_cm in bounce's shape: the stated
+  sd split into fit, time, registration and map by the variance shares PART_SHARES (MOCK, no random draw).
+- A court test (courttest, added 14 Dec for L6): the scales bounce.courttest would write by its contract, from
+  hand-marked bounces (Metric A, image parts) and held-out floor points (Metric B, map part), each mark or click off
+  by MARK_SD_M per axis.
 - Body measures (MEASURE_SPECS): mean + sd * (noise + a block offset of sd BLOCK_SD). A planted link of size d
   shifts one measure by d within-group sds in the truly good shots (true label: the rule with no uncertainty).
   BODY_MISSING of the values are missing at random.
@@ -26,6 +31,12 @@ from typing import Any
 import numpy as np
 
 from shotq.rule import WALL_MAP_UNC_M, Outcome, Target, true_label, true_score
+
+# 14 Dec (L6): MOCK constants for the parts of a bounce's stated sd and for the simulated court test, set before L6's
+# first run and not tuned to it.
+PART_SHARES = {"fit": 0.5, "time": 0.2, "registration": 0.1, "map": 0.2}  # shares of the stated variance, per axis
+MARK_SD_M = 0.01  # ASSUMED: a person's mark of the ball's floor point (or a floor point's click) is off by this sd
+MAD_TO_SD = 0.6745  # median(abs(z)) of a standard normal: the contract's median(abs(err) / sd) / 0.6745
 
 TARGET = {"from_forehand_wall_m": 0.80, "height_m": 1.78}
 MEASURE_SPECS = {"elbow_deg": (120.0, 12.0), "shoulder_turn_deg": (35.0, 10.0), "stance_deg": (30.0, 12.0),
@@ -48,9 +59,11 @@ def session_yaml(n_blocks: int, clip: str = "MOCK") -> dict[str, Any]:
 
 def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d: float = 1.0,
          confound: bool = False, noise_scale: float = 1.0, t0: float = 2.0, spacing: float = 4.0,
-         clip: str = "MOCK.mp4", noise_seed: int = 0, unc_scale: float = 1.0) -> dict[str, Any]:
+         clip: str = "MOCK.mp4", noise_seed: int = 0, unc_scale: float = 1.0,
+         bounce_noise_scale: float = 1.0) -> dict[str, Any]:
     """A MOCK session: hit rows, bounces.json, session.yaml and the truth per shot. The truth and the body come
-    from seed; the measurement noise from (seed, noise_seed), so one truth can be measured twice."""
+    from seed; the measurement noise from (seed, noise_seed), so one truth can be measured twice.
+    bounce_noise_scale multiplies the bounce noise only (the same draws, so the stated unc stays as it was)."""
     rng = np.random.default_rng(seed)
     nrng = np.random.default_rng([seed, noise_seed, 7])
     target = Target(TARGET["from_forehand_wall_m"], TARGET["height_m"], "MOCK")
@@ -70,8 +83,8 @@ def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d
     map_err = nrng.normal(0.0, WALL_MAP_UNC_M / 2.0, 2) * noise_scale
     mwx = wx + map_err[0] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale
     mwy = wy + map_err[1] + nrng.normal(0.0, 1.0, n) * w_unc / 2.0 * noise_scale
-    mbx = bx + nrng.normal(0.0, 1.0, n) * ux / 2.5 * noise_scale
-    mby = by + nrng.normal(0.0, 1.0, n) * uy / 2.5 * noise_scale
+    mbx = bx + nrng.normal(0.0, 1.0, n) * ux / 2.5 * noise_scale * bounce_noise_scale
+    mby = by + nrng.normal(0.0, 1.0, n) * uy / 2.5 * noise_scale * bounce_noise_scale
     truth = []
     for i in range(n):
         o = Outcome(f"{SESSION}-{i + 1:03d}", wx[i], wy[i], 0.0, "MOCK", "", bx[i], by[i], 1e-9, 1e-9, "MOCK")
@@ -111,6 +124,7 @@ def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d
                         "bounce_x_m": float(mbx[i]) if found[i] else None,
                         "bounce_y_m": float(mby[i]) if found[i] else None,
                         "unc_x_m": float(ux[i]) if found[i] else None, "unc_y_m": float(uy[i]) if found[i] else None,
+                        "parts_cm": parts_cm(float(ux[i]), float(uy[i])) if found[i] else {},
                         "px": None, "label": "MOCK"})
     floor_map = {"source": "clicks", "label": "clicked floor map", "basis": "MOCK clicks", "n_floor_points": 6,
                  "why_label": "MOCK", "provenance": {"source": "MOCK session", "clicked_by": "MOCK"}}
@@ -118,6 +132,44 @@ def make(seed: int, n: int = 150, n_blocks: int = 5, plant: str | None = None, d
                                       "what": "MOCK bounces, unc = 2.5 sd per axis", "floor_map": floor_map,
                                       "bounces": bounces},
             "session": session_yaml(n_blocks), "truth": truth, "target": target}
+
+
+def parts_cm(unc_x_m: float, unc_y_m: float) -> dict[str, list[float]]:
+    """bounce's parts_cm for a stated unc (2.5 sd per axis), split by PART_SHARES: sd parts in cm, [across, along],
+    rounded to 0.01 cm as bounce rounds them."""
+    return {k: [round(100.0 * math.sqrt(f) * unc_x_m / 2.5, 2), round(100.0 * math.sqrt(f) * unc_y_m / 2.5, 2)]
+            for k, f in PART_SHARES.items()}
+
+
+def _scale(err: np.ndarray, sd: np.ndarray) -> list[float]:
+    """The contract's rule per axis: max(1.0, median(abs(err) / sd) / 0.6745)."""
+    return [max(1.0, float(np.median(np.abs(err[:, a]) / sd[:, a])) / MAD_TO_SD) for a in (0, 1)]
+
+
+def courttest(seed: int, noise_scale: float, n_marks: int = 20, n_floor: int = 4) -> dict[str, Any]:
+    """MOCK: the scales bounce.courttest would write for a session whose real bounce noise is noise_scale times the
+    stated, held out from the session it calibrates (its own seed). Metric A: n_marks bounces a person marks; the found
+    point and the mark go through the same floor map, so the map's error cancels and err = the image parts' noise
+    minus the mark's own error, scored against sqrt(fit^2 + time^2 + registration^2). Metric B: n_floor held-out floor
+    points, err = the map's noise minus the click's error, scored against the map part. Stated uncs are drawn as
+    make draws them. map_scale is None when n_floor is 0."""
+    rng = np.random.default_rng([seed, 11])
+    img_f = math.sqrt(1.0 - PART_SHARES["map"])
+    map_f = math.sqrt(PART_SHARES["map"])
+
+    def sds(k: int) -> np.ndarray:  # total stated sd per axis (across, along), as make draws the uncs
+        return np.stack([rng.uniform(0.03, 0.10, k), rng.uniform(0.05, 0.25, k)], 1) / 2.5
+
+    sd_img = sds(n_marks) * img_f
+    err = rng.standard_normal((n_marks, 2)) * sd_img * noise_scale - rng.standard_normal((n_marks, 2)) * MARK_SD_M
+    image = _scale(err, sd_img)
+    mp = None
+    if n_floor > 0:
+        sd_map = sds(n_floor) * map_f
+        ferr = rng.standard_normal((n_floor, 2)) * sd_map * noise_scale - rng.standard_normal((n_floor, 2)) * MARK_SD_M
+        mp = _scale(ferr, sd_map)
+    return {"image_scale": (image[0], image[1]), "map_scale": None if mp is None else (mp[0], mp[1]),
+            "n_scored": n_marks, "n_floor_points": n_floor, "label": "MOCK"}
 
 
 # ---- a MOCK clip whose frames say their own number ------------------------------------------------------------

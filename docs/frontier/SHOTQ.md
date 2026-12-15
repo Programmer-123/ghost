@@ -9,6 +9,9 @@ shots with their bad ones on a short list of body measures. It sits after `measu
 `measure.wall_point`'s wall points) and the bounce package (`bounces.json`, read as data, never imported), and it
 is the first step towards a ghost that is "your own best shots". It is report only: nothing in the coach, the
 measuring code, the model or the trial code imports it, and every output says `"report_only": true`.
+Since 14 Dec it can take a bounce calibration measured on court (`--bounce-calibration`, the `calibration.json` that
+`python -m bounce.courttest` writes): it widens bounce's stated uncertainties by the measured scales and never narrows
+them. shotq cannot make a calibration; it only reads one.
 
 ## 2. How it works
 
@@ -77,11 +80,51 @@ A shot's label is the worst of its inputs' labels (MOCK, then PREDICTED, then ME
   as MEASURED only when `floor_map.source` is "clicks", `floor_map.label` is "clicked floor map" (bounce's
   `floor.MEASURED_OK`) and `floor_map.provenance`'s `source` and `clicked_by` name no machine; a missing floor_map is
   PREDICTED. Unknown extra keys are ignored. `labels_how` records bounce's uncertainty convention (`what`, "unc =
-  2.5 sd per axis") and whether it was found.
+  2.5 sd per axis") and whether it was found. With `--bounce-calibration` the calibration's label joins this
+  worst-of (below).
 - Body measures: MEASURED as the hit table's measuring code wrote them (MOCK for a mock session). The contrast
   carries the outcome labels' worst label.
 - Under `--rule wall` bounces.json's times and pixels are not used, so a reel never draws a bounce whose label is not
   in the shot's label.
+
+### Bounce calibration (`--bounce-calibration`, `shotq/calibration.py`, added 14 Dec 2026)
+
+Why. The rule trusts bounce's stated uncertainty, and it cannot know when the real noise is larger (L3, below).
+Residuals cannot reveal a bias that every bounce shares: bounce's MOCK renderer had a half-pixel offset that the fit
+never showed (docs/frontier/BOUNCE.md, 14 Dec). So the only honest fix is a calibration measured on court,
+independently of the fit. `python -m bounce.courttest` makes it: Metric A compares found bounces with a person's marks
+(the image parts), Metric B compares held-out floor points with the floor map (the map part). It writes
+`calibration.json` in the fixed contract `bounce-calibration-v1` (frontier-specs/bounce-calibration-v1.md). shotq reads
+that file as data and never imports bounce.
+
+The check (any failure: a plain message and exit 2, nothing written). `schema` must be `bounce-calibration-v1`, every
+contract key must be there, `made_by` `bounce.courttest`, `report_only` true, `session` this session's name
+(session.yaml's `session` or the folder's name), `label` MEASURED, PREDICTED or MOCK, `image_scale` an object with
+finite `along` and `across` of at least 1.0, `map_scale` the same or null, the counts whole numbers with n_scored <=
+n_found <= n_visible and n_scored at least 1, `verdict.A` and `verdict.B` PASS, FAIL or NOT RUN, and `verdict.A` not
+NOT RUN (a calibration that scored no marked bounce measured nothing). `--bounce-calibration` needs `--bounces`.
+
+The maths, per found bounce and per axis (across = `unc_x_m`, along = `unc_y_m`), with bounce's `parts_cm` (sd parts in
+cm, [across, along]):
+
+    unc = 2.5 x sqrt((s_img x fit)^2 + (s_img x time)^2 + (s_img x registration)^2 + (s_map x map)^2)
+
+s_img is `image_scale` for that axis, s_map is `map_scale` (1 when null: no held-out floor point was clicked, so the map
+part stays as stated). The parts must first give back bounce's stated unc at scale 1 (within 2 mm + 2%); if they do not,
+or `parts_cm` is missing, the stated unc is multiplied by the largest scale that applies to that axis (an upper bound),
+and the shot's record says so. The result is never below the stated unc (every scale is at least 1, and the result is
+the larger of the two), so a calibration never shrinks an uncertainty; at scales of 1 it can exceed the stated unc by
+bounce's own rounding (under 1 mm). A bounce's position never moves. A stated unc that is not usable is left alone, so
+the rule still leaves that shot unlabelled.
+
+Labels. The calibration's label joins the bounce's worst-of: a PREDICTED calibration makes every bounce label that uses
+it at most PREDICTED, a MOCK one makes it MOCK. The wall label is not touched, and under the wall rule no label uses the
+calibration (the output says so).
+
+Recorded in every output: `inputs.bounce_calibration` (the file), `labels_how.bounce_calibration` (its label, scales,
+n_scored, every contract field, how many bounces were widened from `parts_cm` and how many by the largest scale, with
+a warning when any were), and per shot `bounce_unc_calibration` (stated and used unc, and how). `labels.md` says in one
+line which calibration was used, or that none was. The reel's captions print the uncertainty the rule used.
 
 ### The reel (`shotq/reel.py`)
 
@@ -123,15 +166,20 @@ block, and d after removing each block's mean. A gap of d >= 0.5 in time order o
 
 ## 3. The checks
 
-`python -m shotq.validate --synthetic` (MOCK, about 35 s on one thread). Bars written into `validate.py` before the
-first run and not changed; one bar (C2b) was added after the review and is labelled so. MOCK sessions: 150 shots
+`python -m shotq.validate --synthetic` (MOCK, about 40 s on one thread). Bars written into `validate.py` before the
+first run and not changed; one bar (C2b) was added after the review and L6's two bars after L3 failed, and each is
+labelled so. MOCK sessions: 150 shots
 in 5 blocks; outcomes and noise as in `shotq/mock.py` (noise at the stated uncertainty: sd = wall_unc_m / 2, bounce
 unc / 2.5, plus one shared wall-map error per session); planted link d = 1.0 between the truly good and truly bad
 shots (truth = the rule with no uncertainty) on `shoulder_turn_deg`. Seeds 0, 1 and 2 use disjoint sessions. Seeds 1
 and 2 were run before the review fixes; after
 them seed 0 was run once. Its label, reel and V1 rows came out the same as before, so the seed 1 and 2 values of
-those rows stand; the contrast rows (C1, C2, C2b, C3) are seed 0 with the permutation test, and the bootstrap values
-before the review are kept beside them.
+those rows stand; the contrast rows (C1, C2, C2b, C3) were seed 0 with the permutation test, and the bootstrap values
+before the review are kept beside them. On 14 Dec, with the calibration and L6 added, seeds 1 and 2 were run once
+each and seed 0 twice (before and after L6a's row gained its event counts; the same values both times). Every row
+that existed before came out exactly as recorded here (the MOCK sessions' random draws did not change; `mock.py` only
+gained bounce-only noise and `parts_cm`, neither of which the older rows use), and the contrast rows of seeds 1 and 2
+ran with the permutation test for the first time (in the table below).
 
 | Check | What | Bar | Seed 0 | Seed 1 | Seed 2 |
 |---|---|---|---|---|---|
@@ -139,9 +187,11 @@ before the review are kept beside them.
 | L2 | one truth measured twice, certain both times, opposite labels | <= 0.02 | PASS 0.0 | PASS 0.0 | PASS 0.0 |
 | L3 | share called uncertain rises with the real noise (x0.5, x1, x2) | strictly rising | **FAIL** 0.150, 0.154, 0.149 | **FAIL** 0.154, 0.153, 0.151 | **FAIL** 0.152, 0.153, 0.152 |
 | L4 | every label from a MOCK session is MOCK | True | PASS | PASS | PASS |
-| C1 | planted d = 1.0: "separates" with the right sign, share of 200 sessions | >= 0.80 | PASS 0.87 (bootstrap: 0.905) | (bootstrap: 0.905) | (bootstrap: 0.895) |
-| C2 | no link: false "separates", worst measure, share of 200 sessions | <= 0.05 | PASS 0.01 (bootstrap: 0.025) | (bootstrap: 0.03) | (bootstrap: 0.025) |
-| C2b | no link: any of the 7 measures falsely "separates" (family-wise); bar added after review, not pre-registered | <= 0.05 | PASS 0.025 (bootstrap: 0.095) | (bootstrap: 0.105) | (bootstrap: 0.10) |
+| L6a | real bounce noise x2 the stated, calibrated from a held-out simulated court test: share of the excess wrong good/bad share removed; added 14 Dec after L3 failed, not pre-registered | >= 0.75 | PASS 0.84 | PASS 1.153 | PASS 0.907 |
+| L6b | share called uncertain, calibrated, rises with the real bounce noise (x1, x2, x3); added 14 Dec after L3 failed, not pre-registered | strictly rising | PASS 0.180, 0.257, 0.325 | PASS 0.178, 0.262, 0.335 | PASS 0.165, 0.246, 0.320 |
+| C1 | planted d = 1.0: "separates" with the right sign, share of 200 sessions | >= 0.80 | PASS 0.87 (bootstrap: 0.905) | PASS 0.88 (bootstrap: 0.905) | PASS 0.885 (bootstrap: 0.895) |
+| C2 | no link: false "separates", worst measure, share of 200 sessions | <= 0.05 | PASS 0.01 (bootstrap: 0.025) | PASS 0.02 (bootstrap: 0.03) | PASS 0.015 (bootstrap: 0.025) |
+| C2b | no link: any of the 7 measures falsely "separates" (family-wise); bar added after review, not pre-registered | <= 0.05 | PASS 0.025 (bootstrap: 0.095) | PASS 0.045 (bootstrap: 0.105) | PASS 0.03 (bootstrap: 0.10) |
 | R1 | reel's 5 best all truly good and 5 worst all truly bad, share of 100 sessions | >= 0.95 | PASS 1.0 | PASS 1.0 | PASS 1.0 |
 | R2a | reel's best 5 shared with the true best 5, mean | >= 3.0 | PASS 4.37 | PASS 4.22 | PASS 4.37 |
 | R2b | reel's worst 5 shared with the true worst 5, mean | >= 3.0 | PASS 4.64 | PASS 4.6 | PASS 4.51 |
@@ -149,16 +199,17 @@ before the review are kept beside them.
 
 REPORT rows (no bar), seed 0 (seeds 1 and 2 in brackets):
 
-- L3b: wrong good/bad share when the real noise is twice the stated uncertainty: 0.0114.
-- L5: opposite certain labels on re-measurement at twice the stated noise: 0.0059.
+- L3b: wrong good/bad share when the real noise is twice the stated uncertainty: 0.0114 (0.0086, 0.01).
+- L5: opposite certain labels on re-measurement at twice the stated noise: 0.0059 (0.0034, 0.0049).
 - L3c: share called uncertain when the stated uncertainty, and the noise with it, is x0.5, x1, x2: 0.094, 0.154,
   0.264 (0.094, 0.153, 0.273; 0.096, 0.153, 0.266). Added after the first run as a PASS/FAIL row, now REPORT: it
   scales the stated uncertainty itself, so a rise is all but guaranteed (near-tautological) and is not evidence.
-- C1b: median good and bad shots labelled out of 150: 20 and 81; median detectable d at Bonferroni and 80% power:
-  0.907 (0.901, 0.905). Most shots are bad because a good shot must pass four components.
+- C1b: median good and bad shots labelled out of 150: 20 and 81 (20 and 81; 20 and 82.5); median detectable d at
+  Bonferroni and 80% power: 0.907 (0.901, 0.905). Most shots are bad because a good shot must pass four components.
 - C3: a warming ball (length rises with minutes) and a tiring body (every measure drifts 0.6 sd over the session),
-  no direct link: share of sessions with any "separates" 0.05 with the permutation test (bootstrap before the review:
-  0.13, seeds 1 and 2: 0.06, 0.13); share with a confounder warning 0.11 (0.07, 0.13).
+  no direct link: share of sessions with any "separates" 0.05 with the permutation test (0.05, 0.03; bootstrap
+  before the review: 0.13, 0.06, 0.13); share with a confounder warning 0.11 (0.07, 0.13).
+- L6c to L6e are under "L6" below.
 
 What failed and why. **L3 fails on every seed.** It asked the uncertain share to rise with the real noise while the
 stated uncertainty stays fixed, but the rule only ever sees the stated uncertainty, and the outcomes' spread (tens of
@@ -167,16 +218,84 @@ as written and FAILs (seed 0 again after the review: 0.150, 0.154, 0.149). L3c a
 to show what L3 meant; they are not pre-registered, and L3c is near-tautological (above). The honest reading of L3
 and L3b together: when the stated uncertainty is too small, the rule cannot know, and wrong labels rise (0.0004 to
 0.0114 at twice the noise). The upstream evidence says the stated uncertainties are too small (limit 6), so L3b's
-1% is the realistic figure, not L1's 0.04%.
+1% is the realistic figure, not L1's 0.04%. That is what L6 (next) addresses: the rule cannot learn the real noise
+from the data it labels, so it has to be told, by a calibration measured on court.
+
+### L6: a measured calibration (added 14 Dec 2026 after L3 failed; not pre-registered)
+
+History. L3 failed on every seed, and the reason is structural, not a tuning problem: the rule sees only the stated
+uncertainty, and residuals cannot reveal a bias every bounce shares (bounce's 14 Dec finding). So no change to the rule
+can make L3 pass, and L3 stays exactly as written and FAILs. The fix is an independent calibration measured on court
+(`--bounce-calibration`, above). L6 checks shotq's side of it on MOCK data with a known answer. L6 is new, added after
+L3 failed, and is not pre-registered with the rule; its two bars, its noise levels and every setting of the simulated
+court test were written into `validate.py` and `mock.py` and committed (commit 2427875) before L6 was ever run, and
+were not changed after.
+
+How. The same 50 MOCK sessions per seed (sessions 50 000 + seed x 1000 onwards, used by no other check) are measured
+with the real bounce noise at x0.5, x1, x2 and x3 the stated (the wall noise stays as stated). For each session a
+separate simulated court test at the same noise (`mock.courttest`, seeds 60 000 onwards, held out from the session it
+calibrates) gives the scales the way `bounce.courttest` does by its contract: 20 bounces a person marks (Metric A:
+found minus marked, both through the same floor map, so the map's error cancels; scored against sqrt(fit^2 + time^2
++ registration^2)) and 4 held-out floor points (Metric B, against the map part), each mark or click off by 1 cm per axis
+(ASSUMED), scale = max(1, median(abs(err) / sd) / 0.6745) per axis. The MOCK bounce's stated variance is split fit 50%,
+time 20%, registration 10%, map 20% (MOCK constants, `mock.PART_SHARES`). Each session is labelled without and with its
+calibration.
+
+Bars, and why these. L6a: at x2, the calibration removes at least 0.75 of the excess wrong good/bad share, measured from
+L1's level (the same sessions at x1, uncalibrated): (wrong x2 uncalibrated - wrong x2 calibrated) / (wrong x2
+uncalibrated - wrong x1). A ratio, not "equal to L1", because even a perfect calibration cannot reach L1's level: with
+twice the noise the band of shots that can be called wrongly is twice as wide. L6b: the share called uncertain, with
+the calibration, strictly rises over x1, x2, x3. Below x1 no rise is claimed: the contract floors every scale at 1 (a
+calibration only widens), so x0.5 is reported only.
+
+Results (MOCK):
+
+| Seed | L6a: wrong share x1 uncal (L1's level), x2 uncal, x2 cal; wrong / called | removed | L6b: uncertain share, cal, x1, x2, x3 |
+|---|---|---|---|
+| 0 | 0.00039, 0.0049, 0.00111; 2 / 5089, 25 / 5100, 5 / 4486 | PASS 0.84 | PASS 0.180, 0.257, 0.325 |
+| 1 | 0.00059, 0.00296, 0.00023; 3 / 5087, 15 / 5065, 1 / 4426 | PASS 1.153 | PASS 0.178, 0.262, 0.335 |
+| 2 | 0.00039, 0.00335, 0.00067; 2 / 5085, 17 / 5074, 3 / 4490 | PASS 0.907 | PASS 0.165, 0.246, 0.320 |
+
+REPORT rows, seed 0 (seeds 1 and 2 in brackets):
+
+- L6c, share called uncertain at x0.5, x1, x2, x3. Uncalibrated: 0.157, 0.157, 0.155, 0.153 (0.153, 0.152, 0.155,
+  0.156; 0.143, 0.146, 0.148, 0.147): flat, L3's problem again with the bounce noise alone. Calibrated: 0.161, 0.180,
+  0.257, 0.325 (0.158, 0.178, 0.262, 0.335; 0.147, 0.165, 0.246, 0.320).
+- L6d, wrong good/bad share at x0.5, x1, x2, x3. Uncalibrated: 0.00039, 0.00039, 0.0049, 0.01428 (0.00039, 0.00059,
+  0.00296, 0.01206; 0.00039, 0.00039, 0.00335, 0.01181). Calibrated: 0.00039, 0.0004, 0.00111, 0.00147 (0.0004,
+  0.00041, 0.00023, 0.0005; 0.00039, 0.0004, 0.00067, 0.00074).
+- L6e, median derived scales [image across, image along, map across, map along] at x0.5: 1.0, 1.0, 1.12, 1.0; x1:
+  1.13, 1.04, 1.54, 1.06; x2: 2.1, 1.95, 2.51, 2.05; x3: 3.04, 2.85, 3.32, 3.14 (seed 1 at x2: 1.92, 2.36, 2.23, 2.13;
+  seed 2 at x2: 2.0, 1.96, 2.43, 2.13).
+
+How to read it. Both bars pass on all three seeds. Read the numbers with care:
+
+- The counts are small. L6a rests on 15 to 25 wrong labels uncalibrated and 1 to 5 calibrated per seed. Pooled over the
+  three seeds: 7 / 15 261 at x1, 57 / 15 239 at x2 uncalibrated, 9 / 13 402 at x2 calibrated, so 0.94 of the excess
+  removed; with a 95% Poisson range on the 9 alone (4.1 to 17.1), 0.75 to 1.05. One seed alone could fall below 0.75 by
+  chance (seed 1's 1.153 says the calibrated share there fell below L1's level, on 1 wrong label).
+- Calibration costs labels. At x2 it called 4486 shots good or bad against 5100 without it (seed 0), and the uncertain
+  share rose from 0.155 to 0.257. At x1, where the stated uncertainty was right, it still raised the uncertain share
+  from 0.157 to 0.180 and removed no wrong labels (0.00039 to 0.0004): 20 marks give a noisy scale (median scales 1.04
+  to 1.54 at x1), the 1 cm mark error inflates the across scales, and the floor at 1 means an over-estimate is never
+  balanced by an under-estimate. On court this would shrink the good group the contrast needs (limit 2).
+- It is circular by design. The court test is simulated from the same noise model as the session it calibrates, so L6
+  shows that shotq applies a calibration correctly and that 20 marks are enough to find a 2x shortfall in this MOCK.
+  It is not evidence that a real court calibration is right. The MOCK map error is independent per shot, while a real
+  floor map's error is smooth across the floor and can be one shared bias.
 
 The contrast before and after the review. With the bootstrap interval deciding, a measure falsely separated in
 0.095 to 0.105 of null sessions (C2b, family-wise), about twice the nominal 0.05, and the held-out check added almost
 nothing. With the within-block permutation test deciding, seed 0 gives 0.025 family-wise and 0.01 for the worst
-measure, at a cost in power (C1 0.905 to 0.87, still above its pre-registered 0.80).
+measure, at a cost in power (C1 0.905 to 0.87, still above its pre-registered 0.80). Seeds 1 and 2, first run with
+the permutation test on 14 Dec: 0.045 and 0.03 family-wise (seed 1 close to its 0.05 bar), 0.02 and 0.015 for the
+worst measure, C1 0.88 and 0.885.
 
-Unit tests: 74 in `services/shotq/tests` (about 10 s on one thread), including fast versions of L1 to L4, C1,
-C2, C2b, R1, R2 and V1, the guards and the exit codes, and `test_review_fixes.py`: one or more regression tests for
-each finding of the review that was reproduced.
+Unit tests: 122 in `services/shotq/tests` (about 12 s on one thread), including fast versions of L1 to L4, L6, C1,
+C2, C2b, R1, R2 and V1, the guards and the exit codes, `test_review_fixes.py` (one or more regression tests for each
+finding of the review that was reproduced) and `test_calibration.py` (44 tests, added 14 Dec: the contract check on a
+good file and on every way a file can break it, including wrong schema, wrong session, a scale below 1 and NaN; the
+scaling maths with and without `parts_cm`; label caps; never-shrink on 400 random cases; and the command line).
 
 ## 4. Pre-registered test on court data (report only)
 
@@ -200,6 +319,12 @@ each finding of the review that was reproduced.
           --bounces <bounce out>/bounces.json --out ../data/processed/frontier/shotq/<s>
       python -m shotq reel     --session ../data/raw/sessions/<s> --hits ../data/processed/sessions/<s>/hits.parquet \
           --bounces <bounce out>/bounces.json --out ../data/processed/frontier/shotq/<s>
+
+- Bounce calibration (added 14 Dec 2026, before any court data was scored; it does not change the test above):
+  when `python -m bounce.courttest` has written a `calibration.json` for the session, run each command a second time
+  with `--bounce-calibration <courttest out>/calibration.json` into its own `--out`, and report both runs side by side.
+  The pass bar is read from the run without it, as registered; the calibrated run shows how much of the result
+  survives bounce's uncertainty as measured on court.
 
   This is report only. A "separates" is a lead for a court test of a change, never a cause and never a coaching
   instruction. Nothing it writes feeds results.json, the coach, the model or the trials.
@@ -241,23 +366,40 @@ can hardly be good.
    16 / d^2 rule warns. Pooling sessions of the same player is the next step, with the block structure kept.
 3. **Family-wise false positives: fixed in MOCK, not yet seen on court.** With the bootstrap interval deciding they
    ran at about twice nominal (C2b 0.095 to 0.105 against 0.05). The within-block permutation test now decides
-   (C2b 0.025 at seed 0, a bar added after the review), at a cost in power (C1 0.87). The MOCK blocks are
-   exchangeable within themselves; a real session whose good shots cluster in time within a block would need more.
+   (C2b 0.025, 0.045 and 0.03 at seeds 0, 1 and 2, a bar added after the review), at a cost in power (C1 0.87 to
+   0.885). The MOCK blocks are exchangeable within themselves; a real session whose good shots cluster in time
+   within a block would need more.
 4. **Confounding is shown, not removed.** With a warming ball and a tiring body and no direct link, a measure
    "separated" in 5% of MOCK sessions at seed 0 with the permutation test (6 to 13% with the bootstrap), and the
    warning fired in about 11% (C3); the two do not always coincide. Block-centred d is reported to help judge it.
 5. **The rule is one coach's choice.** The tolerances (0.50 m in height, 0.40 m in aim, 0.70 m tight, 0.60 m past the
    short line) are set from coaching sense, not fitted, and are for a straight forehand drive only. A different
    drill needs a different rule with a new id.
-6. **Stated uncertainties are trusted, and the evidence says they are too small.** The rule calls a shot only when
-   its margin clears the stated uncertainty; if the uncertainty is understated, wrong labels rise (L3b: 1.1% at
-   twice the noise, the realistic reading, against L1's 0.04% at exactly the stated noise). `wall_unc_m` leaves the
+6. **Stated uncertainties: shotq now takes a measured calibration, but it cannot make one.** The rule calls a shot
+   only when its margin clears the stated uncertainty, and it cannot tell from the data it labels when the real noise
+   is larger (L3 fails on every seed and stays FAIL); wrong labels then rise (L3b: 1.1% at twice the noise, against
+   L1's 0.04% at exactly the stated noise). `wall_unc_m` leaves the
    wall map's error out; shotq adds an ASSUMED 3 cm for a hand-clicked map and an ASSUMED 10 cm for a PREDICTED one
    (the 11 Dec stand-in's own error was 1 to 9 cm across). Bounce's unc is 2.5 sd. Bounce's review (MUST
    FIX 3) found it overconfident (median abs(error) / sd 1.7 to 2.0 along the court with the map term at 0); the
    along-court part was fixed with a frame-interval floor, and the later across-court shortfall at 120 and 240 fps
    turned out to be a half-pixel offset in bounce's MOCK renderer, not the fit (docs/frontier/BOUNCE.md, limit 7,
-   14 Dec). Neither is measured on a real clip. shotq records bounce's stated convention but cannot correct for it.
+   14 Dec). Neither is measured on a real clip. Since 14 Dec `--bounce-calibration` takes the scales that
+   `python -m bounce.courttest` measures on court and widens bounce's uncertainty by them (never narrows it); in MOCK
+   (L6) a calibration from 20 marked bounces and 4 floor points removed 0.84 to 1.15 of the excess wrong share at
+   twice the noise (pooled 0.94, on small counts). What it does not fix:
+   - shotq cannot make a calibration, and no real session has one yet. Until `bounce.courttest` has run on court
+     with a person's marks, bounce's stated uncertainty is all there is, and L3b's 1% is the realistic figure.
+   - A calibration from about 20 hits is itself noisy (L6e: median scales 1.04 to 1.54 at the stated noise), it is
+     floored at 1, and it costs labels even when the stated uncertainty was right (L6c: 0.157 to 0.180 uncertain at
+     x1, seed 0). On court that shrinks the good group the contrast needs (limit 2).
+   - The scales are one number per axis for the session. An error that grows with distance, or differs across the
+     floor (a floor map's error is smooth, not independent per shot as in the MOCK), is averaged over the marks.
+   - shotq checks the contract and the session name and trusts the file's label (MEASURED only for a person's marks
+     and a clicked floor map, by the contract). It cannot check that the bounces.json it widens used the floor map
+     the court test scored.
+   - Only bounce's uncertainty is calibrated. The wall point's (wall_unc_m plus an ASSUMED 3 or 10 cm map error) has
+     no measured calibration.
 7. **shotq cannot verify clicks.** MEASURED wall points rest on the user's `--wall-hand-clicked` statement and on
    the words in pilot_eye.yaml; a file made by a machine that names no machine would pass with that statement.
 8. Pace is not scored and spin is not used. Ball temperature is recorded but one session has one value.
@@ -269,15 +411,17 @@ can hardly be good.
 ## Commands (from services/)
 
     python -m shotq label|contrast|reel --session <raw session folder> --hits <hits.parquet> \
-        [--bounces <bounces.json>] [--rule wall|full] [--wall-hand-clicked] [--wall-predicted] [--seed 0] \
-        --out <new dir>
+        [--bounces <bounces.json>] [--bounce-calibration <calibration.json>] [--rule wall|full] \
+        [--wall-hand-clicked] [--wall-predicted] [--seed 0] --out <new dir>
     python -m shotq.validate --synthetic [--seed 0] [--json <new file>]
     python -m shotq.validate --real --session <folder> --hits <hits.parquet> [--bounces <bounces.json>] \
-        [--wall-hand-clicked] [--wall-predicted] [--json <new file>]
+        [--bounce-calibration <calibration.json>] [--wall-hand-clicked] [--wall-predicted] [--json <new file>]
     python -m pytest -q shotq/tests
 
 Exit codes: 0 done, 2 bad input (an unreadable or mismatched file, a hit table from another session, a session
-name that is not a plain folder name, a place shotq will not write), 3 not enough data (`validate --real` too).
+name that is not a plain folder name, a place shotq will not write, a bounce calibration that breaks the
+bounce-calibration-v1 contract or is for another session, `--bounce-calibration` without `--bounces`), 3 not enough
+data (`validate --real` too; it also prints Q4, the calibration used).
 `--wall-hand-clicked` is the user's statement that a person clicked the session's wall points; without it every
 wall point is PREDICTED. Outputs: `labels.json` and `labels.md`, `contrast.json` and `contrast.md`, `reel.json`,
 `reel.mp4` and one mp4 per cut; `reel.json` counts dropped frames.
