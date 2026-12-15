@@ -25,6 +25,20 @@ Mac time; caption fetching is limited by YouTube's rate limits (1 s sleep betwee
 The label is an auto-caption sentence, not checked by a person. Expect noise: a cue may describe a different
 moment from the one on screen, or the person on screen may be the coach demonstrating the right way.
 
+## The full pipeline (15 Dec, aryan: "an optimal data pipeline to extract coaching cues/footage/pro clips")
+
+1. `strokebank.youtube`: search -> subs -> moments -> clips (skeleton + 4 small stills, video deleted) -> labels.
+2. `strokebank.cuejudge run`: Claude (Sonnet 5.5, vision) reads each caption + stills and says whether the
+   sentence is coaching, whether the stills show it, who is on screen (coach demo / student / pro), whether they
+   show the fault or the fix, the stroke, body part and phase, and rewrites the cue as one plain instruction.
+   `cuejudge audit --n 200` re-judges a sample with Opus 5.5 and prints agreement, so we know how far to trust it.
+   Claude only sorts and words; it measures nothing.
+3. `strokebank.proclips`: elite footage (named pros x strokes, "slow motion" searches, surname must be in the
+   title), posed, cut into single strokes at hand-speed peaks -> pro-stroke-v1 rows.
+4. `strokebank.cueset build`: usable cue clips + pro strokes -> cueset.jsonl, split train/val/test by video.
+
+All of it: youtube_poc, commercial_ok false, never ships.
+
 ## Why a small set, and what kind (original plan)
 
 Tens of thousands of match videos would show bodies without outcomes and without the fix.

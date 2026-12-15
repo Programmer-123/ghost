@@ -294,3 +294,46 @@ def test_youtube_source_is_never_commercial():
     assert source_info(yt.SOURCE)["commercial_ok"] is False
     assert "PROOF OF CONCEPT" in yt.LABEL
     assert sum(len(v) for v in yt.QUERIES.values()) >= 250
+
+
+def test_pro_stroke_peaks_find_each_swing():
+    import numpy as np
+    from strokebank.proclips import hand_speed, stroke_peaks
+
+    t = np.arange(0, 10, 1 / 30)
+    world = np.zeros((len(t), 33, 3))
+    for c in (2.0, 5.0, 8.0):  # three quick swings of the right wrist
+        world[:, 16, 0] += 0.6 * np.tanh((t - c) / 0.08)
+    peaks = stroke_peaks(hand_speed(world, t), t)
+    assert [round(t[i]) for i in peaks] == [2, 5, 8]
+
+
+def test_pro_queries_name_players_and_strokes():
+    from strokebank.proclips import queries
+
+    qs = queries()
+    assert len(qs) > 50 and all("slow motion" in q[3] for q in qs)
+
+
+def test_cueset_split_is_by_video_and_stable():
+    from strokebank.cueset import split_of
+
+    assert split_of("abc123") == split_of("abc123")
+    splits = [split_of(f"v{i}") for i in range(2000)]
+    assert 0.1 < splits.count("test") / 2000 < 0.2 and splits.count("train") > 1300
+
+
+def test_cuejudge_prompt_has_caption_and_frames(tmp_path, monkeypatch):
+    from strokebank import cuejudge
+
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    (tmp_path / "frames").mkdir()
+    for i in range(2):
+        (tmp_path / "frames" / f"v_0_{i}.jpg").write_bytes(b"\xff\xd8fake")
+    row = {"sport": "tennis", "title": "t", "advice": "Keep your elbow up", "frames": ["v_0_0.jpg", "v_0_1.jpg"],
+           "skeleton": "v_0.npz", "advice_t": [1.0, 2.0]}
+    c = cuejudge._content(row)
+    assert "Keep your elbow up" in c[0]["text"] and sum(b["type"] == "image" for b in c) == 2
+    assert cuejudge.key_of(row) == "v_0.npz#1.0"
+    fields = cuejudge.CueJudgement.model_fields
+    assert {"usable", "frames_show", "cue", "phase"} <= set(fields)

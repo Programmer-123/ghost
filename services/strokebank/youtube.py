@@ -244,6 +244,33 @@ def windows(ms: list[dict], per_video: int) -> list[Window]:
     return ws[:per_video]
 
 
+N_KEYFRAMES = 4
+KEYFRAME_W = 384
+
+
+def _keyframes(video: Path, stem: Path, n: int = N_KEYFRAMES, width: int = KEYFRAME_W) -> list[Path]:
+    """A few small stills spread over the clip, kept (the video is not) so a vision model can check the label."""
+    import cv2
+
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    cap = cv2.VideoCapture(str(video))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    out = []
+    for i in range(n):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int((i + 0.5) * total / n) if total else 0)
+        ok, frame = cap.read()
+        if not ok:
+            continue
+        h, w = frame.shape[:2]
+        if w > width:
+            frame = cv2.resize(frame, (width, int(h * width / w)))
+        path = stem.parent / f"{stem.name}_{i}.jpg"
+        cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        out.append(path)
+    cap.release()
+    return out
+
+
 def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: str | None = None) -> int:
     from pipeline.pose import extract_raw
     import numpy as np
@@ -277,6 +304,7 @@ def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: st
                 step = max(1, int(round(fps / target_fps)))  # pose every step-th frame: about target_fps
                 kw = {"model_path": model} if model else {}
                 raw = extract_raw(str(vids[0]), max_width=1280, step=step, **kw)
+                _keyframes(vids[0], WORK / "frames" / f"{vid}_{j}")
                 np.savez_compressed(out, fps=raw["fps"], t=raw["t"] + w.t0, img=raw["img"], world=raw["world"],
                                     vis=raw["vis"], size=np.asarray(raw["size"]), window=np.asarray([w.t0, w.t1]),
                                     moments=np.asarray(w.ks))
@@ -309,8 +337,9 @@ def labels() -> int:
             if not m:
                 continue
             out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL,
-                        "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"],
+                        "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"], "title": m.get("title", ""),
                         "skeleton": npz.name, "window_s": window, "advice_t": [m["t0"], m["t1"]],
+                        "frames": sorted(p.name for p in (WORK / "frames").glob(f"{npz.stem}_*.jpg")),
                         "advice": m["text"], "tags": m["tags"], "fps": fps, "posed_share": round(posed, 3),
                         "advice_kind": "auto-caption sentence; not checked by a person"})
     _write_jsonl(WORK / "labels.jsonl", out)
