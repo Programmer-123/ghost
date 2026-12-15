@@ -4,13 +4,14 @@
 // you play, and copy the `targets:` snippet for session.yaml. No server and no network: everything stays in this
 // browser (localStorage). The numbers here are settings the player chooses, not measurements.
 
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
-import { Copy, Maximize2, Plus, Trash2, X } from "lucide-react";
-import { Segment, Segments, Tag } from "@/components/ghost/blocks";
+import { useId, useState } from "react";
+import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { look } from "../look";
+import { AimScreen, SnippetPanel, storedHook } from "./on-court";
 import { TargetWall } from "./target-wall";
 import {
   EMPTY,
@@ -30,89 +31,7 @@ import {
   type Target,
 } from "./target";
 
-// ---- what the page remembers ----------------------------------------------------------------------------------
-
-const CHANGED = "ghost:target-saved";
-let memory: string | null = null; // used when storage is blocked (a private window)
-
-function readRaw(): string | null {
-  if (memory !== null) return memory;
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function subscribe(on: () => void): () => void {
-  window.addEventListener("storage", on);
-  window.addEventListener(CHANGED, on);
-  return () => {
-    window.removeEventListener("storage", on);
-    window.removeEventListener(CHANGED, on);
-  };
-}
-
-function useSaved(): [Saved, (next: Saved) => void] {
-  const raw = useSyncExternalStore(subscribe, readRaw, () => null);
-  const saved = useMemo(() => parseSaved(raw), [raw]);
-  const set = useCallback((next: Saved) => {
-    const text = JSON.stringify(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, text);
-      memory = null;
-    } catch {
-      memory = text;
-    }
-    window.dispatchEvent(new Event(CHANGED));
-  }, []);
-  return [saved, set];
-}
-
-// ---- keeping the screen on --------------------------------------------------------------------------------------
-
-type Wake = "asking" | "on" | "refused" | "unsupported";
-
-function useWakeLock(active: boolean): Wake {
-  const supported = typeof navigator !== "undefined" && "wakeLock" in navigator;
-  const [state, setState] = useState<Exclude<Wake, "unsupported">>("asking");
-  useEffect(() => {
-    if (!active || !supported) return;
-    let lock: WakeLockSentinel | null = null;
-    let stopped = false;
-    const ask = () => {
-      navigator.wakeLock
-        .request("screen")
-        .then((l) => {
-          if (stopped) {
-            void l.release();
-            return;
-          }
-          lock = l;
-          setState("on");
-          l.addEventListener("release", () => !stopped && setState("asking"));
-        })
-        .catch(() => !stopped && setState("refused"));
-    };
-    // The browser drops the lock when the page is hidden; ask again when it comes back.
-    const again = () => document.visibilityState === "visible" && ask();
-    ask();
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      stopped = true;
-      document.removeEventListener("visibilitychange", again);
-      void lock?.release();
-    };
-  }, [active, supported]);
-  return supported ? state : "unsupported";
-}
-
-const WAKE_WORDS: Record<Wake, string> = {
-  asking: "Asking to keep the screen on…",
-  on: "The screen stays on while this is open.",
-  refused: "The browser refused to keep the screen on (low battery mode can do this). Set Auto-Lock to Never while you play.",
-  unsupported: "This browser can't keep the screen on. Set Auto-Lock to Never in Settings while you play.",
-};
+const useSaved = storedHook<Saved>(STORAGE_KEY, parseSaved);
 
 // ---- the page -----------------------------------------------------------------------------------------------------
 
@@ -121,8 +40,7 @@ const fmt = (v: number) => v.toFixed(2);
 export function TargetPage() {
   const [saved, save] = useSaved();
   const [aiming, setAiming] = useState(false);
-  const [copied, setCopied] = useState<"" | "copied" | "select">("");
-  const ids = { name: useId(), x: useId(), y: useId(), yaml: useId(), wall: useId() };
+  const ids = { name: useId(), x: useId(), y: useId(), wall: useId() };
   const t = saved.blocks[saved.current] ?? EMPTY.blocks[0];
   const yaml = toYaml(saved.blocks);
   const standard = isStandard(t);
@@ -130,7 +48,6 @@ export function TargetPage() {
   const update = (patch: Partial<Target>) => {
     const blocks = saved.blocks.map((b, i) => (i === saved.current ? onWall({ ...b, ...patch }) : b));
     save({ ...saved, blocks });
-    setCopied("");
   };
   const addBlock = () => {
     const blocks = [...saved.blocks, { ...t, name: nextName(saved.blocks) }];
@@ -141,17 +58,6 @@ export function TargetPage() {
     const blocks = saved.blocks.filter((_, i) => i !== saved.current);
     save({ ...saved, blocks, current: Math.max(0, saved.current - 1) });
   };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(yaml);
-      setCopied("copied");
-    } catch {
-      setCopied("select");
-      const el = document.getElementById(ids.yaml);
-      if (el) window.getSelection()?.selectAllChildren(el);
-    }
-  };
-
   if (aiming) return <AimView target={t} hand={saved.hand} onDone={() => setAiming(false)} />;
 
   const name = cleanName(t.name);
@@ -279,24 +185,16 @@ export function TargetPage() {
         </Button>
         {!name && <p className="text-[13px] text-destructive">Give the block a name first.</p>}
 
-        <div className="flex flex-col gap-2 border-t pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className={cn(look.label, "text-foreground")}>For session.yaml</span>
-            <Button variant="outline" onClick={copy} disabled={!yaml}>
-              <Copy aria-hidden /> Copy
-            </Button>
-          </div>
-          <pre id={ids.yaml} tabIndex={0} aria-label="The targets: snippet for session.yaml" className="max-h-64 overflow-auto border px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-foreground">
-            {yaml || "Name a block to get the snippet."}
-          </pre>
-          <p role="status" className="min-h-5 text-[13px] text-(--soft)">
-            {copied === "copied" ? "Copied. Paste it at the end of session.yaml." : copied === "select" ? "This browser won't copy for the page: the snippet is selected, copy it yourself." : ""}
-          </p>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            Paste it into the session&apos;s session.yaml, then check it with <code>python -m targetmode check</code>. The report then counts each
-            block&apos;s drives in its own zone. Nothing leaves this browser: the targets are kept on this device only.
-          </p>
-        </div>
+        <SnippetPanel
+          yaml={yaml}
+          title="For session.yaml"
+          label="The targets: snippet for session.yaml"
+          empty="Name a block to get the snippet."
+          copiedWords="Copied. Paste it at the end of session.yaml."
+        >
+          Paste it into the session&apos;s session.yaml, then check it with <code>python -m targetmode check</code>. The report then counts each
+          block&apos;s drives in its own zone. Nothing leaves this browser: the targets are kept on this device only.
+        </SnippetPanel>
       </section>
     </div>
   );
@@ -304,43 +202,9 @@ export function TargetPage() {
 
 /** The on-court view: the block's name, "Aim here" and the wall with the box, as big as the screen allows. */
 function AimView({ target, hand, onDone }: { target: Target; hand: "right" | "left"; onDone: () => void }) {
-  const wake = useWakeLock(true);
-  const titleId = useId();
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && onDone();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onDone]);
-  const name = cleanName(target.name);
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="ghost-swing fixed inset-0 z-50 flex flex-col gap-4 overflow-auto bg-black p-[max(16px,env(safe-area-inset-top))_max(16px,env(safe-area-inset-right))_max(16px,env(safe-area-inset-bottom))_max(16px,env(safe-area-inset-left))] landscape:flex-row landscape:items-center landscape:gap-8"
-    >
-      <div className="flex shrink-0 flex-col gap-3 landscape:w-[34%] landscape:max-w-md">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <span className={cn(look.label, "text-muted-foreground")}>Block</span>
-            <span className="ghost-swing-display text-[clamp(28px,6vmin,56px)] leading-none break-all text-foreground">{name}</span>
-          </div>
-          <Button variant="outline" onClick={onDone} autoFocus aria-label="Done: back to setting the target">
-            <X aria-hidden /> Done
-          </Button>
-        </div>
-        <h1 id={titleId} className="ghost-swing-display text-[clamp(52px,14vmin,140px)] leading-[0.95] text-(--ghost)">
-          Aim here
-        </h1>
-        <p className="text-[clamp(15px,2.6vmin,22px)] leading-snug text-(--soft)">{describe(target)}.</p>
-        <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground" role="status">
-          <Tag tone={wake === "on" ? "plain" : "muted"}>{wake === "on" ? "SCREEN ON" : "SCREEN MAY SLEEP"}</Tag>
-          <span>{WAKE_WORDS[wake]}</span>
-        </p>
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
-        <TargetWall target={target} hand={hand} big className="block h-auto max-h-full w-full portrait:max-h-[62svh] landscape:max-h-[88svh]" />
-      </div>
-    </div>
+    <AimScreen kicker="Block" name={cleanName(target.name)} words={`${describe(target)}.`} doneLabel="Done: back to setting the target" onDone={onDone}>
+      <TargetWall target={target} hand={hand} big className="block h-auto max-h-full w-full portrait:max-h-[62svh] landscape:max-h-[88svh]" />
+    </AimScreen>
   );
 }
