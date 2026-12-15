@@ -56,3 +56,11 @@ def test_sixty_fps_session_shows_swing_speed_and_the_left_out_reason(tmp_path: P
 def test_swing_speed_row_stays_off_when_hand_speed_is_measured():
     _, rep = make_report("mock", "P01")
     assert "roll_rate_dps" not in [m["column"] for m in rep["measured"]]
+
+
+def test_miss_distance_reason_comes_from_the_wall_point_not_an_unrelated_flag():
+    rows = [{"flags": "speed uses the taped hitting spot;wall point: court corners not in view"},
+            {"flags": "speed uses the taped hitting spot"}]
+    assert _reason_for("miss_m", rows) == "wall point: court corners not in view"
+    only = [{"flags": "speed uses the taped hitting spot"}]
+    assert "taped" not in _reason_for("miss_m", only) and "no reason naming" in _reason_for("miss_m", only)
