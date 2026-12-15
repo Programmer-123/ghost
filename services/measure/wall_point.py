@@ -83,9 +83,40 @@ How the ball is found, for one hit:
    purpose: the impact could be a frame either side. It does not include the wall mapping's own error, which
    the taped cross measures (the eval prints it). Below 240 fps one frame of motion is 15 to 30 cm, more than
    MAX_UNC_M, so the motion part is the ball's image motion over the impact time's own uncertainty
-   (impact_unc_s): for a clear turn that bends the path by TURN_DEG_MIN or more, twice the video's profile
-   half-width, never under a 240 fps frame (4.2 ms); for any other turn still one whole frame, which at 60 fps
-   leaves it "found point too uncertain".
+   (impact_unc_s): for a clear turn that bends the path by TURN_DEG_MIN or more (pinned: the video alone pins
+   it), twice the video's profile half-width, never under a 240 fps frame (4.2 ms). Any other turn is placed
+   by the sound when the clip has an offset (step 5): the same points are fitted again with the impact at the
+   sound's moment plus the offset (place_at; PLACE_SIDE, 2 points a side are enough there, since a 60 fps
+   track often has only three before the impact and the third straddles it), keeping pass 2's image speed
+   (fitted with three a side). Its time uncertainty is the clip's sound timing error (below) plus how far the
+   impact is from the sound's moment (none, unless the path can't be fitted there or that fit is too noisy,
+   when pass 2's own fit is kept and its distance from the sound's moment counts). Without an offset such a
+   turn keeps pass 2's fit and one whole frame, which at 60 fps leaves it "found point too uncertain".
+
+   The sound's own time error (below 240 fps, SoundTiming). For a turn placed at the sound's moment the error
+   is how well "sound plus offset" predicts the impact in this clip, and the clip's clear turns measure that
+   directly. Its reference turns are the clear turns of pass 1 that are pinned in both passes (a clear turn
+   that bends less, or isn't clear again in pass 2, has a video time that can be half a frame out: the MOCK
+   showed it). Each reference turn's gap (pass 1's video turn minus the sound's moment) less the median of
+   every other clear turn's gap (the offset without it) is what the sound would have been off by, had that
+   turn been weak. Exposure changes between hits, the rolling shutter's rows, sound-onset jitter and the
+   travel model's error all show in it. The claim is the largest of those n leave-one-out gaps times
+   inflation(n), plus the reference turns' own placement error (the larger of half the impact grid's step and
+   their median profile half-width), floored at 1/240 s and never over one frame. inflation(n) is the factor
+   on the largest of n errors that covers TIMED_COVER (95%) of a new one when the errors are Laplace,
+   heavier-tailed than a Gaussian: 1.96 at 5, 1.25 at 11, and 1 from 19 on, where the largest of 19 covers
+   95% of any distribution. The claim is used only with MIN_TIMED (5) reference turns or more (at 4 the
+   factor is 2.31 and at 3 it is 3.0, so the claim reaches a whole frame anyway, and the self-check has too
+   little to stand on) and only when the clip passes its own self-check: each reference turn in turn is left
+   out, its gap is predicted from the others (their median), and the others' own claim (worked out the same
+   way, without it) must cover it, for at least TIMED_COVER of the reference turns (every one, below 20).
+   Otherwise one frame, as before. measure_clip's report says which ("sound_timing", e.g. "on: 11 reference
+   turns, leave-one-out 11/11 inside 7.1 ms"), and so do the build's summary entry, the eval and --why, so the
+   first real 60 fps session checks the rule on its own clear turns. The motion part stays
+   the image speed times this time error, mapped through the homography. Before this rule such a turn kept
+   pass 2's fit, whose impact the one-frame prior let drift up to MAX_GAP_FRAMES from the sound's moment while
+   one frame was claimed: on the MOCK below (tuning seeds 11 and 12, with the jitter) 3 of the 25 points found
+   fell outside their own wall_unc_m, all of them such turns.
 
 Frame rates. rates(fps) gives the counts above for the clip's own rate (Rates; measure_clip's report and the
 build's summary print them). Within REF_TOL of 240 fps they are the tuned constants exactly (a test pins them).
@@ -107,13 +138,56 @@ floor where a count of frames is what matters:
   exposure can choose (at 240 fps the tuned 6 balls and 12 discs are already more).
 "Below 240 fps" means under REF_FPS * (1 - REF_TOL), 237.6 fps (Rates.streaks). There the long-streak rules
 (grow a blob across a line, drop a cut blob, follow a track round its turn, steps 3 and 4), the bounded turn
-profile (step 5) and the impact rule (step 6) are on. Above 242.4 fps the counts scale but those rules stay off,
-as at 240 (never checked there). Each hit's window is also checked for the camera's own rate: one over its
-median frame gap and, below 240 fps, less any frame that repeats the one before exactly; under MIN_FPS the hit
-fails with "frame rate too low here: N fps around this hit". Checked on synthetic 60 and 120 fps clips
-(measure/tests/test_wall_point_rates.py, MOCK) and by eye on one real 60 fps clip (11 Dec 2026, behind the
+profile (step 5), the impact rule and placing by the sound (step 6) are on. Above 242.4 fps the counts scale but
+those rules stay off, as at 240 (never checked there). Each hit's window is also checked for the camera's own
+rate: one over its median frame gap and, below 240 fps, less any frame that repeats the one before exactly; under
+MIN_FPS the hit fails with "frame rate too low here: N fps around this hit". Checked on synthetic 60 and 120 fps
+clips (measure/tests/test_wall_point_rates.py, MOCK) and by eye on one real 60 fps clip (11 Dec 2026, behind the
 player: 20 of 22 found, each within 3 px of the ball; its wall map was a scratch fit, so the metres are not
 checked).
+
+Weak turns timed by sound, below 240 fps: the bars, set on 15 Dec 2026 before the rule's first run and never
+moved. All MOCK: the k4 readiness renderer's on-court view (iPhone 0.5x, lens 2.2 m high, 1.2 m from the backhand
+wall, 1.25 m in front of the back wall, turned 38 deg right, 36 deg down), one clip of 24 drives per seed, the
+exposure alternating 1.0 and 0.5 of a frame by drive, wall point run as measure.build runs it, scored at 1080p
+(the 4K report found 1080p the same for wall point) and once at 4K for the headline. Realistic timing noise is
+added to the heard wall times: per hit, sound-onset jitter of sd 0.5 ms plus a 10% chance of a further 2 to 3 ms
+either way. Tuning uses seeds 11 and 12 only; every bar is scored on held-out seeds: 21 to 24 at 60 fps, 31 and
+32 at 120 fps (12 drives each), and the k4 report's own two 60 fps clips (6 and 18 drives) as reported extras.
+"Today" is the code before this rule (main at 1bd9cde) on the same clips and the same jitter.
+- W1: at 240 fps (within REF_TOL) bit-identical: the same found points, wall_unc_m and why as today's code, on
+  synthetic 240 fps clips (a test, exact equality).
+- W2 yield: wall points on at least 18 of 24 drives (75%), pooled over the held-out 60 fps seeds (today 11 of
+  24 on the k4 clips); each seed reported.
+- W3 honesty: at least 95% of the found points inside their own wall_unc_m, pooled over the held-out 60 fps
+  seeds, with the jitter; also reported without it.
+- W4: 120 fps (seeds 31 and 32): yield not lower than today's on the same clips, and coverage at least 95%.
+- W5: with the jitter 4 times larger (sd 2 ms plus a 10% chance of a further 8 to 12 ms), on the held-out 60 fps
+  seeds: the self-check turns the rule off, or the pooled coverage is still at least 95%.
+- The self-check's own bar: a clip times its weak turns by sound only when at least 95% of its clear turns (so
+  every one of them, below 20), each left out in turn, land inside the time error the others claim.
+
+Results, 15 Dec 2026, scored once on the held-out seeds with the rule frozen (MOCK; 1080p unless said; the jitter's
+seed is the clip's, 101 to 103 for the k4 clips; today's in brackets):
+- W1 met: test_wall_point_timed runs two synthetic 240 fps clips through a frozen copy of today's measure_clip and
+  the new one: every field of every hit and the report are equal. A rendered 240 fps on-court clip (seed 41, 8
+  drives, with and without the jitter) gives the same 8 hits to the bit.
+- W2 not met: with the jitter 41 of 96 drives (35), 43%: seeds 21 to 24 found 14, 8, 10 and 9 (10, 8, 10, 7);
+  without it 49 (40); at 4K with it 47 (40), 49%. 35 of the 96 fail before the uncertainty step (track too noisy
+  20, too few frames 7, no turn 4, no track 3, too far 1), so no time rule reaches 75% here; 20 more stay "found
+  point too uncertain", with claims of 7 to 12 ms. The k4 report's two clips (24 drives): 16 (10) with the
+  jitter, 15 (11) without.
+- W3 met: with the jitter 41 of 41 found points inside their own wall_unc_m (34 of 35); without it 49 of 49 (38
+  of 40); at 4K 47 of 47 (39 of 40).
+- W4 met: seeds 31 and 32 at 120 fps found 20 of 24 (20) with and without the jitter, all inside; the k4 120 fps
+  clip 7 of 9 (7). Seed 31's self-check kept the rule off (11 of 12 reference turns inside).
+- W5 met: with 4 times the jitter the self-check turned the rule off on seeds 21 and 22; on 23 and 24 it stayed on
+  (13.9 and 12.4 ms), and pooled 37 of 37 found points were inside (36 of 38), 37 found (38).
+- Below 240 fps every hit not timed by sound is today's to the bit, on every clip above. Eight hits found today
+  are now "found point too uncertain": weak turns that couldn't be placed at the sound's moment, whose pass 2
+  impact was 1.1 to 1.7 frames from it while today claimed one frame (two of them were outside today's claim).
+- The self-check counts reference turns (clear and pinned in both passes), chosen on the tuning seeds before any
+  held-out run: a stricter set than the bar's "clear turns".
 
 Wall map from autocal. measure.build maps the wall from pilot_eye.yaml's hand clicks only: autocal's map is
 PREDICTED, its sd_px is uncalibrated, and wall_unc_m leaves out a map's error, so it never reaches the hit table.
@@ -243,6 +317,9 @@ MAX_RMS_BALLS = 0.35  # a fit with residuals above this many balls is too noisy
 MAX_UNC_M = 0.15  # a found point more uncertain than this is left empty
 AMBIGUOUS_BALLS = 2.0  # a second track as good ending this far from the best makes the hit ambiguous
 TURN_DEG_MIN = 10.0  # below 240 fps, a clear turn that bends the image path less than this is placed by time
+MIN_TIMED = 5  # below 240 fps, reference turns a clip needs before its sound's own time error replaces one frame
+PLACE_SIDE = 2  # tracked points a side the path needs to be placed at the wall sound's moment (below 240 fps)
+TIMED_COVER = 0.95  # that time error covers this share; its reference turns, left out in turn, must show it too
 GROW, LOW_SIGMA = 0.4, 3.0  # below 240 fps a blob reaching the threshold is grown down to this share of it (and
 # this many noise sigmas), so a streak that crosses a painted line, where it is fainter, stays one blob
 WRONG_M = 0.10  # the eval: an auto point this far from the hand click is wrong
@@ -806,6 +883,25 @@ def fit_turn(track: list[Cand], centre: float, dt: float, search_frames: float, 
                 t_video_half=half, clear=clear, turn_f=float(turn_f), points=pts)
 
 
+def place_at(turn: Turn, t0: float) -> Turn | None:
+    """The same points' two-sided path with its impact at t0 (the wall sound's moment, module doc, step 6), or None
+    when fewer than PLACE_SIDE points fall either side or the fit fails. Only the point, its fit residual and the
+    points a side are the new fit's: the ball's image speed (v_before, v_after) and the video's own timing
+    (t_video, its profile, clear, turn_f) stay the turn's, fitted with MIN_SIDE points a side."""
+    t = np.array([c.t for c in turn.points])
+    xy = np.array([[c.x, c.y] for c in turn.points])
+    nb, na = int((t < t0).sum()), int((t >= t0).sum())
+    if nb < PLACE_SIDE or na < PLACE_SIDE:
+        return None
+    got = _fit(t, xy, t0)
+    if got is None:
+        return None
+    sol, ssr = got
+    return Turn(t0=float(t0), p0=sol[:2].copy(), v_before=turn.v_before, v_after=turn.v_after,
+                rms_px=math.sqrt(ssr / max(1, 2 * len(t) - 8)), n_before=nb, n_after=na, t_video=turn.t_video,
+                t_video_half=turn.t_video_half, clear=turn.clear, turn_f=turn.turn_f, points=turn.points)
+
+
 def best_turn(tracks: list[list[Cand]], centre: float, dt: float, search_frames: float, ball_px: float,
               prior_s: float | None = None, prior_centre: float | None = None,
               rt: Rates | None = None) -> tuple[Turn | None, str]:
@@ -857,6 +953,7 @@ class Found:
     video_frame: int | None = None  # the frame nearest the video's own turn
     gap_frames: float | None = None  # video's turn minus the sound's moment (found point's travel), frames
     clear: bool = False
+    timed: bool = False  # below 240 fps: the impact placed at the wall sound's moment, not pinned by the video
     tiles: dict[int, np.ndarray] | None = None  # frame index -> crop, for the contact sheet
     tile_origin: tuple[int, int] | None = None
 
@@ -870,26 +967,120 @@ def turn_deg(turn: Turn) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, float(a @ b) / (na * nb)))))
 
 
-def impact_unc_s(turn: Turn, dt: float, rt: Rates | None = None) -> float:
+def pinned(turn: Turn, rt: Rates | None = None) -> bool:
+    """Below the reference rate, a clear turn that bends the path by TURN_DEG_MIN or more: the video alone pins its
+    impact (module doc, step 6). Never at or above it, where every turn keeps the tuned rule."""
+    rt = rt or rates(None)
+    return bool(rt.streaks and turn.clear and turn_deg(turn) >= TURN_DEG_MIN)
+
+
+def impact_unc_s(turn: Turn, dt: float, rt: Rates | None = None, timed_s: float | None = None) -> float:
     """How far off the impact time may be, s (the motion part of wall_unc_m, module doc, step 6). At and above the
     reference rate, and for a turn that isn't clear, one frame, as tuned at 240 fps. Below it (Rates.streaks), a
     clear turn that bends the path by TURN_DEG_MIN or more is pinned where its two lines meet: twice the video's
     profile half-width (and at least the prior's pull on it), never under a 240 fps frame. A straighter one is
     placed along its path by the frame times, which a stock camera's unknown exposure moves by up to half a frame:
-    one frame, as if not clear."""
+    one frame, as if not clear. timed_s (below the reference rate, for a turn that isn't pinned): the turn was
+    placed at the wall sound's moment, and this is how far off that placement may be (SoundTiming.err_s plus how
+    far the placement is from the sound's moment); it replaces the one frame."""
     rt = rt or rates(None)
+    if rt.streaks and timed_s is not None:
+        return float(timed_s)
     if not rt.streaks or not turn.clear or turn_deg(turn) < TURN_DEG_MIN:
         return dt
     return max(2.0 * turn.t_video_half, abs(turn.t0 - turn.t_video), 1.0 / REF_FPS)
 
 
-def to_metres(turn: Turn, view: WallView, geo: Any, dt: float, rt: Rates | None = None) -> Found:
+# ---- the wall sound's own time error, from a clip's clear turns ------------------------------------------------
+
+def inflation(m: int) -> float:
+    """How much more than the largest of m errors covers a new one with chance TIMED_COVER, when the errors' sizes
+    are exponential (a Laplace error: heavier tails than a Gaussian, which needs less, 1.29 against 1.47 at m = 8):
+    the lambda that solves m! Gamma(lambda + 1) / Gamma(m + lambda + 1) = 1 - TIMED_COVER. Never below 1: from 19
+    errors on, the largest alone covers 95% of a new one whatever the errors' distribution (a new one is the
+    largest of 20 with chance 1 in 20)."""
+    if m < 1:
+        return math.inf
+    target = math.log(1.0 - TIMED_COVER)
+
+    def tail(lam: float) -> float:
+        return math.lgamma(m + 1) + math.lgamma(lam + 1) - math.lgamma(m + lam + 1) - target
+
+    lo, hi = 0.0, 64.0
+    for _ in range(80):  # tail() falls as lambda grows: bisect its root
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if tail(mid) > 0 else (lo, mid)
+    return max(1.0, 0.5 * (lo + hi))
+
+
+def _loo(gaps: np.ndarray, ref: np.ndarray) -> np.ndarray:
+    """Each reference turn's gap less the median of every other clear turn's gap (the offset without it): what the
+    sound would have been off by, had that turn been weak."""
+    return np.array([gaps[i] - float(np.median(np.delete(gaps, i))) for i in np.nonzero(ref)[0]])
+
+
+def _claim_frames(gaps: np.ndarray, ref: np.ndarray, halfs: np.ndarray) -> float:
+    """The time error claimed from a clip's clear turns (frames, before the floor and the cap): inflation(n) times
+    the largest of the n reference turns' leave-one-out gaps, plus their own placement error (the larger of half
+    the impact grid's step and their median profile half-width). gaps: every clear turn's gap (the offset is
+    their median); ref: which of them are reference turns; halfs: profile half-widths, frames."""
+    return (inflation(int(ref.sum())) * float(np.abs(_loo(gaps, ref)).max())
+            + max(0.05, float(np.median(halfs[ref]))))
+
+
+@dataclass(frozen=True)
+class SoundTiming:
+    """How well the wall sound's moment plus the clip's video-minus-sound offset places an impact the video can't
+    pin, measured on the clip's own clear turns (module doc, step 6)."""
+
+    placed: bool  # turns that aren't pinned are placed at the sound's moment (the clip has an offset)
+    on: bool  # ... and err_s comes from the clear turns (else one frame, as before)
+    err_s: float  # how far off that moment may be, s: never under a 240 fps frame nor over the clip's frame
+    n: int  # reference turns: clear turns of pass 1, pinned in both passes
+    inside: int | None  # the self-check: reference turns, each left out in turn, inside what the others claim
+    text: str
+
+
+def sound_timing(gaps: list[float], ref: list[bool], halfs_s: list[float], dt: float,
+                 offset_used: bool) -> SoundTiming:
+    """The clip's SoundTiming from its clear turns (pass 1): their gaps (video's turn minus the sound's moment,
+    frames), which of them are reference turns (pinned in both passes: their video time is trusted), and their
+    profile half-widths (s). Below the reference rate only: measure_clip never asks at 240 fps."""
+    g, r, h = np.asarray(gaps, float), np.asarray(ref, bool), np.asarray(halfs_s, float) / dt
+    n = int(r.sum())
+    if not offset_used:
+        return SoundTiming(False, False, dt, n, None, "off: no video-minus-sound offset, weak turns as fitted, "
+                                                      "one frame")
+    if n < MIN_TIMED:
+        return SoundTiming(True, False, dt, n, None, f"off: {n} reference turns, {MIN_TIMED} needed; weak turns at "
+                                                     f"the sound's moment, one frame")
+
+    def clamp(frames: float) -> float:
+        return min(dt, max(1.0 / REF_FPS, frames * dt))
+
+    loo = _loo(g, r)
+    inside = sum(bool(abs(e) * dt <= clamp(_claim_frames(np.delete(g, i), np.delete(r, i), np.delete(h, i))))
+                 for e, i in zip(loo, np.nonzero(r)[0]))
+    err = clamp(_claim_frames(g, r, h))
+    allowed = int(math.floor((1.0 - TIMED_COVER) * n + 1e-9))
+    check = f"{n} reference turns, leave-one-out {inside}/{n} inside"
+    if inside < n - allowed:
+        return SoundTiming(True, False, dt, n, inside, f"off: {check}, under {100 * TIMED_COVER:.0f}%; weak turns at "
+                                                       f"the sound's moment, one frame")
+    if err >= dt:
+        return SoundTiming(True, False, dt, n, inside, f"off: {check}, but they claim a whole frame; weak turns at "
+                                                       f"the sound's moment, one frame")
+    return SoundTiming(True, True, err, n, inside, f"on: {check} {1000 * err:.1f} ms")
+
+
+def to_metres(turn: Turn, view: WallView, geo: Any, dt: float, rt: Rates | None = None,
+              timed_s: float | None = None) -> Found:
     m = map_ball(view.wm, turn.p0, geo)
     j = jacobian(view.wm.h, turn.p0)
     smax = float(np.linalg.svd(j, compute_uv=False)[0])
     px_err_m = smax * max(PX_FLOOR, turn.rms_px)
     motion_m = (max(float(np.linalg.norm(j @ turn.v_before)), float(np.linalg.norm(j @ turn.v_after)))
-                * impact_unc_s(turn, dt, rt))
+                * impact_unc_s(turn, dt, rt, timed_s))
     unc = px_err_m + motion_m
     f = Found(ok=True, turn=turn, px_err_m=px_err_m, motion_m=motion_m, clear=turn.clear)
     if not m["on_wall"]:
@@ -1009,17 +1200,35 @@ def measure_clip(clip: Path, frames: Any, jobs: list[HitJob | None], view: WallV
             offset, offset_basis = med, f"median of {len(gaps)} clear turns"
     report.update(offset_frames=round(offset, 2), offset_ms=round(1000 * offset * dt, 2), offset_basis=offset_basis,
                   clear_turns=len(gaps), travel_ms=None)
+    for k, s in stage.items():  # pass 2
+        job = jobs[k]
+        assert job is not None
+        s["centre"] = job.t_made_s + offset * dt
+        s["turn2"], s["why2"] = best_turn(s["tracks"], s["centre"], dt, rt.max_gap, view.ball_px,
+                                          prior_s=rt.time_prior * dt, prior_centre=s["centre"], rt=rt)
+    timing = None
+    if rt.streaks:  # below the reference rate: how well the sound places a turn the video can't pin (step 6)
+        clear1 = [s for s in stage.values() if s["turn1"] is not None and s["turn1"].clear]  # the gaps' order
+        timing = sound_timing(gaps, [pinned(s["turn1"], rt) and s["turn2"] is not None and pinned(s["turn2"], rt)
+                                     for s in clear1],
+                              [s["turn1"].t_video_half for s in clear1], dt, offset_basis.startswith("median"))
+        report.update(sound_timing=timing.text, sound_timing_ms=round(1000 * timing.err_s, 2) if timing.on else None)
     for k, s in stage.items():
         job = jobs[k]
         assert job is not None
         report["travel_ms"] = round(1000 * job.travel_s, 2)
-        centre = job.t_made_s + offset * dt
-        turn, why = best_turn(s["tracks"], centre, dt, rt.max_gap, view.ball_px,
-                              prior_s=rt.time_prior * dt, prior_centre=centre, rt=rt)
+        centre, turn, why = s["centre"], s["turn2"], s["why2"]
         too_far = f"turn more than {_n(rt.max_gap)} frames from the wall sound"
         if turn is None and s["turn1"] is not None and s["turn1"].clear:
             why = too_far
-        f = Found(ok=False, why=why) if turn is None else to_metres(turn, view, geo, dt, rt)
+        timed_s = None
+        if turn is not None and timing is not None and timing.placed and not pinned(turn, rt):
+            at = place_at(turn, centre)  # the same points, the impact at the sound's moment
+            if at is not None and at.rms_px <= max(1.0, MAX_RMS_BALLS * view.ball_px):
+                turn = at
+            timed_s = timing.err_s + abs(turn.t0 - centre)
+        f = Found(ok=False, why=why) if turn is None else to_metres(turn, view, geo, dt, rt, timed_s)
+        f.timed = timed_s is not None
         far = [x for x in (turn, s["turn1"]) if x is not None and x.clear
                and abs(x.t_video - centre) > (rt.max_gap - 0.05) * dt]
         if far:  # the video's clear turn is elsewhere: the point near the sound's moment isn't the impact
@@ -1102,6 +1311,7 @@ def add_wall_points(rows: list[dict[str, Any]], session: Any, take: Any, frames:
         found, info = [Found(ok=False, why=why) for _ in todo], {}
     rep.update({k: info.get(k) for k in ("ball_px", "ball_px_basis", "travel_ms", "offset_frames", "offset_ms",
                                          "offset_basis", "clear_turns", "rates")})
+    rep.update({k: info[k] for k in ("sound_timing", "sound_timing_ms") if k in info})  # below 240 fps only
     why_failed: Counter[str] = Counter()
     for row, job, f in zip(todo, jobs, found):
         if job is None or f is None:
@@ -1387,7 +1597,8 @@ def evaluate(session_arg: str, *, out: Path | None = None, only: list[str] | Non
                 "hit_id": r.get("hit_id"), "clip": clip_name, "found": f.ok, "why": f.why or None,
                 "wall_x_m": f.wall_x_m, "wall_y_m": f.wall_y_m, "wall_unc_m": f.wall_unc_m, "miss_m": f.miss_m,
                 "px": None if f.turn is None else [round(float(v), 2) for v in f.turn.p0],
-                "clear_turn": f.clear, "t_wall_heard_s": r.get("t_wall_s"), "travel_ms": f.travel_ms,
+                "clear_turn": f.clear, "timed_by_sound": f.timed, "t_wall_heard_s": r.get("t_wall_s"),
+                "travel_ms": f.travel_ms,
                 "travel_found_ms": f.travel_found_ms, "made_frame": f.made_frame, "impact_frame": f.impact_frame,
                 "video_turn_frame": f.video_frame, "gap_frames": f.gap_frames,
                 "table_src_wall_point": r.get("src_wall_point"),
@@ -1481,6 +1692,8 @@ def format_eval(res: dict[str, Any]) -> str:
                      f"{c.get('travel_ms')} ms, video minus sound {c.get('offset_frames')} frames "
                      f"({c.get('offset_basis')}), ball {c.get('ball_px')} px ({c.get('ball_px_basis')}), "
                      f"noise {c.get('noise_grey')} grey, {c.get('seconds')} s")
+        if c.get("sound_timing"):
+            lines.append(f"    weak turns timed by sound: {c['sound_timing']}")
     if res.get("out"):
         lines.append(f"Contact sheets and eval.json: {res['out']}")
     lines.append(f"Took {res['seconds']} s. Nothing in hits.parquet, summary.json or fixes.jsonl was changed.")
@@ -1657,7 +1870,8 @@ def why(session_arg: str, *, wall_map_override: str | None = None, detect: bool 
         res["detector"] = {"hits": sum(reasons.values()), "found": reasons.get("found", 0),
                            "reasons": reasons.most_common(),
                            "clips": [{k: c.get(k) for k in ("clip", "spot", "hits", "fps", "rates", "problem",
-                                                             "mapping", "offset_basis", "ball_px", "noise_grey")}
+                                                             "mapping", "offset_basis", "sound_timing", "ball_px",
+                                                             "noise_grey")}
                                      for c in ev["clips"]],
                            "label": ev["label"]}
     res["likely"] = _likely(res)
@@ -1710,6 +1924,8 @@ def format_why(res: dict[str, Any]) -> str:
             if not c.get("problem"):
                 lines.append(f"  {c['clip']}: offset {c.get('offset_basis')}, ball {c.get('ball_px')} px, noise "
                              f"{c.get('noise_grey')} grey")
+                if c.get("sound_timing"):
+                    lines.append(f"    weak turns timed by sound: {c['sound_timing']}")
     lines.append("Most likely, in order:")
     lines += [f"  {k}. {s}" for k, s in enumerate(res["likely"], 1)] or ["  nothing found wrong"]
     if res.get("out"):
