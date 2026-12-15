@@ -215,3 +215,31 @@ def test_skill_analysis_keeps_only_the_phone_pose_ruler():
     a = _row("b1", "beginner", 2.0)
     b = dict(_row("x1", "expert", 9.0), quality={"usable": True, "ruler": "marker motion capture (not MediaPipe)"})
     assert analysis.same_ruler([a, b]) == [a]
+
+
+def test_hypotheses_are_untested_research_with_no_fitted_numbers(tmp_path):
+    from strokebank import hypotheses
+
+    res = {"low": "beginner", "high": "expert", "candidates": [
+        {"sport": "tennis", "family": "backhand", "feature": "hip_turn_range", "direction": "expert higher",
+         "median_g": 1.35, "strokes_clear": ["a", "b"], "strokes_tested": 3},
+        {"sport": "tennis", "family": "backhand", "feature": "elbow_angle_at_peak", "direction": "expert lower",
+         "median_g": -1.1, "strokes_clear": ["a", "b"], "strokes_tested": 3}]}
+    hs = hypotheses.from_skill_compare(res)
+    assert [h["change"] for h in hs] == [hypotheses.WORDS["hip_turn_range"][0], hypotheses.WORDS["elbow_angle_at_peak"][0]]
+    for h in hs:
+        assert h["status"] == "untested" and h["label"] == hypotheses.LABEL
+        assert h["evidence"]["commercial_ok"] is False
+        assert not any(k in h for k in ("threshold", "target", "value"))
+    text = hypotheses.write(hs, tmp_path).read_text()
+    assert "TO BE TESTED ON COURT" in text and "never ships" in text
+
+
+def test_nothing_outside_strokebank_imports_it():
+    import re
+
+    pkg = Path(strokebank_pkg := __import__("strokebank").__file__).resolve().parent
+    rx = re.compile(r"^\s*(from\s+strokebank\b|import\s+[^#\n]*\bstrokebank\b)", re.M)
+    users = [p for p in pkg.parent.rglob("*.py") if pkg not in p.parents and ".venv" not in p.parts
+             and rx.search(p.read_text(encoding="utf-8", errors="ignore"))]
+    assert users == []
