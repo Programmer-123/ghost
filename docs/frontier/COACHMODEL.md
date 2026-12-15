@@ -348,6 +348,7 @@ frozen in `ZOO.md` before any phase-1 or zoo result existed. Every number here i
 only. The tables are copied from `python -m coachmodel zoo --full` (seed 20261215, run directory
 `data/processed/frontier/coachmodel/zoo-full-seed20261215-2/`) and its transfer add-on (6.7); the complete file is
 `zoo_results_with_transfer.json` there, and the main run's own `zoo_results.json` lacks only the transfer rows.
+The rows the reviewer added afterwards (6.12) are in `zoo_results_with_review.json`.
 The main run took 2604 s on 4 CPUs; one specialist training (NET, seed 1) took 149 s. Rows marked (a) were
 added by the lead after the phase-1 results were known: they are REPORT rows with no bar, and they change no
 verdict.
@@ -667,7 +668,10 @@ These answer questions raised by phase 1; they are REPORT rows with no bar, mark
   positive definite; no blocks means no change; TWIN's composition matches its formula; a zero last layer of
   the pair bias changes nothing; and every option off is NET, weight for weight and output for output.
 - The coachmodel tests pass (53 tests; the 17 zoo tests take about 7 s on one thread), and so do the other
-  packages' tests that scan the whole tree (826 passed, 2 expected failures).
+  packages' tests that scan the whole tree (826 passed, 2 expected failures). The review module of 6.12
+  adds 4 tests, so the package now has 57.
+- The reviewer ran `python -m coachmodel bakeoff --quick` on the phase-1 code and on the zoo branch: bars,
+  prediction, loop, transfer and card tables are identical (16, 770, 340, 15 and 3 rows).
 - `python -m coachmodel zoo --quick --procs 1` runs in 85 s on one thread (ZOO.md asks for under 6 minutes).
 
 ### 6.10 What it shows, idea by idea
@@ -717,3 +721,80 @@ These answer questions raised by phase 1; they are REPORT rows with no bar, mark
   but not impossible.
 - Two seeds measure seed spread only roughly. The trees and their rungs have one seed.
 - Everything is simulated (**MOCK**). Nothing here has been checked on real players.
+
+### 6.12 The review, and the rows the reviewer added after the zoo results
+
+The reviewer (the lead who froze `ZOO.md`) read all the zoo code, ran the package's tests and known-answer
+checks again, compared every number in 6.3 to 6.6 with `zoo_results_with_transfer.json`, and repeated the run's
+loop rows from its cached models: all 96 came out identical. What the review found:
+
+- **Adoption.** `ZOO.md`'s rule: an idea enters the design only if it is validated, confirmed, and causes no
+  regression on the phase-1 bars NET passed (P2, P5, P7, P8 and the harm caps). Z-TWIN meets it: coverage 0.801
+  (P2), null false keeps 0.096 where NET's 0.106 had failed (P5), the trap pick kept for 0 of 466 (P7), P8 passed
+  on the warp world, and no harm cap broken. No other idea does. So TWIN enters the design, in simulation only.
+  ZK1 and ZK2 did not fire, so phase 1's K1 reading ("no custom network") no longer holds in this world: a
+  network with one extra assumption beats the tuned trees on CRPS by 7% at k0 and 8% at k3.
+- **Narrow passes.** Two of TWIN's passes sit within 10% of their thresholds. Null false keeps are 0.096 against
+  0.10: 115 of 1200 players, where 121 would fail, and the binomial 95% interval is about 0.080 to 0.114. Warp
+  coverage is 0.658 against the band's lower edge, 0.65. Kill rule K2 therefore stays as phase 1 left it: the
+  model ranks what to test, and the strict test decides what is kept.
+- **The warp world.** TWIN's CRPS lead over NET shrinks from 5.0% on wall_drive to 1.2% under the warp (0.1270
+  against 0.1286, seed means; NET's two seeds differ by 0.004 there), and its 80% ranges cover 66%, the least of
+  any method. Its lead over the trees holds (0.1270 against 0.1400, 9%). TWIN's assumption is also how ChainSim
+  builds a launch (6.11), so its lead over NET is the part of this result most likely to be an artefact.
+- **Levels.** For recreational players today's textbook-first logic (M0) still gains more than any model-ranked
+  loop (0.2293 against TWIN's 0.2110 and NETD's 0.2182). The models earn their place from club level up.
+- **A departure 6.7 does not list.** `ZOO.md` asks Z1 for "principal angles under 15 degrees". The check passes
+  on the 95th percentile of its trials (12.9 degrees); the largest angle it saw was 15.1.
+- **NETD.** The direct-head network is not pre-registered and has no bar. It ties TWIN on CRPS and beats it in
+  the loop under both keep rules, with more false keeps (0.146, or 0.051 strict). Under the warp its CRPS falls
+  behind both TWIN and NET (0.1332), though it still leads the loop (0.0651). It should go to the court-data
+  test of section 4 as a challenger; this run does not adopt it.
+
+Rows added after the zoo results were known (post hoc, **MOCK**, REPORT only: no bar, no verdict changed), by
+`python -m coachmodel zoo --add-review <run directory>` (`zoo_review.py`, 120 s). The run held no `_strict` row
+for TWIN, which is the one configuration K2 allows for it, and its intervals are per method, so they cannot say
+whether two methods differ on the same players. The command reloads the cached seed-0 models, first repeats the
+loop rows the run already holds (96 rows, all identical), then adds TWIN_strict on the three loop worlds and
+paired bootstrap differences in loop mean G (1000 resamples of the same 1200 players). It writes
+`zoo_results_with_review.json`: the run's tables untouched, the new rows under the key `review`.
+
+| world | method | mean G [95%] | keep rate | harm | rec | club | elite |
+|---|---|---|---|---|---|---|---|
+| wall_drive | TWIN_strict | 0.1286 [0.1136, 0.1438] | 0.255 | 0 | 0.1817 | 0.1823 | 0.0218 |
+| wall_drive_warp | TWIN_strict | 0.0537 [0.0453, 0.0629] | 0.151 | 0 | 0.0688 | 0.0791 | 0.0131 |
+| wall_drive_null | TWIN_strict | 0 | 0.0275 (33 of 1200) | 0 | 0 | 0 | 0 |
+
+| world | a - b (loop mean G, same players) | difference [95%] | rec | club | elite |
+|---|---|---|---|---|---|
+| wall_drive | TWIN - NET | +0.0112 [+0.0073, +0.0150] | +0.0160 | +0.0172 | +0.0006 |
+| wall_drive | TWIN - trees | +0.0110 [+0.0060, +0.0159] | +0.0259 | +0.0117 | -0.0045 |
+| wall_drive | TWIN - M0 | +0.0272 [+0.0172, +0.0368] | -0.0182 | +0.0797 | +0.0201 |
+| wall_drive | TWIN - NETD | -0.0121 [-0.0164, -0.0082] | -0.0071 | -0.0142 | -0.0151 |
+| wall_drive | TWIN_strict - NET_strict | +0.0098 [+0.0054, +0.0142] | +0.0108 | +0.0195 | -0.0010 |
+| wall_drive | TWIN_strict - trees_strict | +0.0076 [+0.0019, +0.0128] | +0.0193 | +0.0093 | -0.0060 |
+| wall_drive | TWIN_strict - M0 | +0.0153 [+0.0058, +0.0250] | -0.0475 | +0.0746 | +0.0188 |
+| wall_drive | TWIN_strict - NETD_strict | -0.0134 [-0.0185, -0.0089] | -0.0119 | -0.0122 | -0.0162 |
+| wall_drive | TWIN_strict - TWIN | -0.0119 [-0.0152, -0.0088] | -0.0293 | -0.0051 | -0.0013 |
+| wall_drive | trees - NET | +0.0002 [-0.0047, +0.0051] | -0.0099 | +0.0054 | +0.0051 |
+| wall_drive | NET - M0 | +0.0160 [+0.0067, +0.0252] | -0.0342 | +0.0626 | +0.0196 |
+| wall_drive | NET_strict - M0 | +0.0055 [-0.0040, +0.0151] | -0.0584 | +0.0552 | +0.0197 |
+| wall_drive | trees_strict - M0 | +0.0077 [-0.0014, +0.0174] | -0.0669 | +0.0653 | +0.0248 |
+| wall_drive | NETD_strict - M0 | +0.0287 [+0.0188, +0.0386] | -0.0356 | +0.0868 | +0.0350 |
+| wall_drive_warp | TWIN - NET | +0.0064 [+0.0031, +0.0096] | +0.0031 | +0.0132 | +0.0029 |
+| wall_drive_warp | TWIN - trees | +0.0047 [+0.0013, +0.0079] | +0.0071 | +0.0065 | +0.0005 |
+| wall_drive_warp | TWIN_strict - trees_strict | +0.0036 [+0.0004, +0.0068] | +0.0056 | +0.0050 | +0.0001 |
+| wall_drive_warp | TWIN_strict - M0 | +0.0095 [+0.0027, +0.0161] | -0.0058 | +0.0227 | +0.0115 |
+| wall_drive_warp | TWIN_strict - NETD_strict | -0.0031 [-0.0057, -0.0004] | -0.0008 | -0.0038 | -0.0045 |
+
+What the added rows show:
+- With the strict rule, TWIN's ranking keeps a sham change for 2.75% of null-world players, fewer than M0 (4.9%)
+  and than every other row, and harms nobody on wall_drive or under the warp. It gains 13.5% more than M0 and 6%
+  more than the trees under the same rule. The strict rule costs TWIN 8% of its gain (0.1286 against 0.1405).
+- Under the strict rule, NET's and the trees' rankings are not clearly better than M0: both intervals include 0.
+  Only TWIN's and NETD's are. So K2's configuration is clearly worth having only with one of those two.
+- TWIN's loop lead over NET and over the trees is clear on the same players in both worlds, but it is small
+  (about 0.01 own-score SD) and it comes from recreational and club players. For elite players TWIN is not ahead
+  of the trees (-0.0045, and -0.0060 strict).
+- Each interval covers the sampling of players only, with one model seed and one simulation seed. The paired
+  rows were chosen after the results were seen, so they describe this run; they are not a new test.
