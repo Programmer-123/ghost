@@ -1,0 +1,522 @@
+{
+ "pack": "cricket_batting",
+ "version": 2,
+ "sport": "cricket",
+ "status": "REPORT ONLY. Ported from seed/cricket_batting.json (spec, 15 Dec 2026); not wired into the product.",
+ "skills": [
+  {
+   "id": "front_foot_drive",
+   "name": "front-foot drive",
+   "build_first": true,
+   "events": [
+    "stance",
+    "trigger",
+    "backlift",
+    "front_foot_down",
+    "impact",
+    "follow_through"
+   ],
+   "event_types": [
+    "external_reference",
+    "impact"
+   ],
+   "note": "the seed's pack name was cricket_front_foot_drive; external references: feed release, bounce"
+  },
+  {
+   "id": "shot_selection",
+   "name": "shot selection",
+   "build_first": false,
+   "events": [
+    "feed_release",
+    "bounce",
+    "front_foot_down",
+    "impact"
+   ],
+   "event_types": [
+    "external_reference",
+    "impact"
+   ],
+   "note": "which shot against which delivery (length, line), judged by outcome; a leave has no impact"
+  }
+ ],
+ "measures": [
+  {
+   "id": "bat_speed_impact",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "bat sensor"
+   ],
+   "kit": "bat_sensor",
+   "confidence": "high",
+   "how": "or 240 fps bat-tip; watch peak as a proxy",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "stride_to_pitch",
+   "unit": "m",
+   "event": "front_foot_down",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "front foot vs bounce point",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "head_offset",
+   "unit": "m",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps, front-on"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "helmet confuses the head keypoint",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "impact_location",
+   "unit": "cm",
+   "event": "impact",
+   "sensors": [
+    "bat sensor"
+   ],
+   "kit": "bat_sensor",
+   "confidence": "medium",
+   "how": "or sound; sweet spot ~4.5x2 cm",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "early_commit",
+   "unit": "s",
+   "event": "front_foot_down",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "front foot moves before the bounce on short balls (needs the ball in frame)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "delivery_length",
+   "unit": "m",
+   "event": "bounce",
+   "sensors": [
+    "phone video, behind the feed",
+    "or the machine's length setting"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "bounce point from the batter's stumps",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "delivery_line",
+   "unit": "m",
+   "event": "bounce",
+   "sensors": [
+    "phone video, behind the feed",
+    "or the machine's line setting"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "bounce point to the off side of the middle-stump line",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "runs",
+   "unit": "count",
+   "event": "external_reference",
+   "sensors": [
+    "logged after each delivery by the player or coach"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "runs off the delivery",
+   "label": "COUNT",
+   "role": "outcome"
+  },
+  {
+   "id": "false_shot",
+   "unit": "count",
+   "event": "external_reference",
+   "sensors": [
+    "logged after each delivery by the player or coach"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "1 when beaten, edged or in the air, else 0",
+   "label": "COUNT",
+   "role": "outcome"
+  },
+  {
+   "id": "dismissed",
+   "unit": "count",
+   "event": "external_reference",
+   "sensors": [
+    "logged after each delivery by the player or coach"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "1 when out (bowled, caught, lbw), else 0",
+   "label": "COUNT",
+   "role": "outcome"
+  }
+ ],
+ "rules": [
+  {
+   "id": "bat_speed",
+   "kind": "shared",
+   "direction": "faster at impact for attacking shots",
+   "measures": [
+    "bat_speed_impact"
+   ],
+   "grade": "moderate",
+   "source": "Loughborough",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "shot": [
+     "front_foot_drive",
+     "back_foot_drive",
+     "pull",
+     "cut",
+     "sweep",
+     "flick"
+    ]
+   }
+  },
+  {
+   "id": "foot_to_pitch",
+   "kind": "shared",
+   "direction": "front foot to the pitch of the ball",
+   "measures": [
+    "stride_to_pitch"
+   ],
+   "grade": "lore",
+   "source": "coaching consensus (seed gives no source)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "head_over_line",
+   "kind": "shared",
+   "direction": "head still, over line at impact",
+   "measures": [
+    "head_offset"
+   ],
+   "grade": "weak",
+   "source": "coaching consensus (seed gives no source)",
+   "levels": [
+    "all"
+   ],
+   "note": "seed grade: weak/moderate; the lower is kept"
+  },
+  {
+   "id": "sweet_spot",
+   "kind": "shared",
+   "direction": "impact near sweet spot",
+   "measures": [
+    "impact_location"
+   ],
+   "grade": "moderate",
+   "source": "physics",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "read_length",
+   "kind": "shared",
+   "direction": "don't commit before reading length",
+   "measures": [
+    "early_commit"
+   ],
+   "grade": "moderate",
+   "source": "anticipation research",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "backlift",
+   "kind": "style",
+   "direction": "lateral backlift is style (>70% of greats); never coach straight",
+   "measures": [],
+   "grade": "style",
+   "source": "Noorbhai 2020",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "shot_choice",
+   "kind": "style",
+   "direction": "own best only: the shots that scored or stayed safe against each length and line, by outcome",
+   "measures": [],
+   "grade": "style",
+   "source": "seed level club: shot choice vs length",
+   "levels": [
+    "all"
+   ],
+   "note": "Ghost never names a textbook shot for a length; it shows what your own outcomes say"
+  }
+ ],
+ "faults": [
+  {
+   "id": "head_falling_off",
+   "symptom": "edges, in the air",
+   "measures": [
+    "head_offset"
+   ],
+   "direction": "more than own best",
+   "cue": "head over the ball",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "drop-feed drives",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "short_stride",
+   "symptom": "lofted edges",
+   "measures": [
+    "stride_to_pitch"
+   ],
+   "direction": "shorter than own best",
+   "cue": "get your front foot to the ball",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "cone-marked stride",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "pull_outside_line",
+   "symptom": "top edge",
+   "measures": [
+    "head_offset"
+   ],
+   "direction": "outside line",
+   "cue": "get inside the line",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "tennis-ball short feeds",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "hard_hands_defence",
+   "symptom": "carries to close fielders",
+   "measures": [
+    "bat_speed_impact"
+   ],
+   "direction": "too fast for defence",
+   "cue": "soft hands",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "catch-on-the-bat drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "premeditation",
+   "symptom": "caught on crease vs short ball",
+   "measures": [
+    "early_commit"
+   ],
+   "direction": "earlier than bounce",
+   "cue": "watch it out of the hand",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "mixed-length machine",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "bat restitution depends on where the ball meets the bat (bat_cor, still to calibrate)",
+   "flight": "carry is PREDICTED by the shared solver with drag only; incoming is typed in or tracked",
+   "bounce": "pitch-dependent; not modelled"
+  },
+  "coefficients": {
+   "ball_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "MCC Laws",
+    "value": null,
+    "range": [
+     0.156,
+     0.163
+    ],
+    "note": ""
+   },
+   "incoming": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "USER_INPUT",
+    "source": "the feed: typed in or tracked",
+    "value": null,
+    "range": null,
+    "note": "feed release, speed and length"
+   },
+   "time_budget_140kmh": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "published reaction-time scale (seed gives no citation)",
+    "value": 0.46,
+    "range": null,
+    "note": ""
+   },
+   "bat_cor": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "TO_CALIBRATE",
+    "source": "no published value",
+    "value": null,
+    "range": null,
+    "note": "location-dependent"
+   }
+  },
+  "notes": [
+   "the seed's carry (PREDICTED, drag only) is the flight plug-in note: a coefficient is never PREDICTED"
+  ]
+ },
+ "capture": {
+  "views": [
+   "side-on 5-8 m",
+   "front-on from behind a net"
+  ],
+  "fps_min": 240,
+  "note": "pads hide knees front-on; retests must match feed type",
+  "feed_matching": "compare like with like: the same feed type, ball, and machine speed and length setting"
+ },
+ "levels": {
+  "rec": "head over the ball or straight bat path; soft ball, drop feeds",
+  "club": "shot choice vs length, consistency",
+  "adv": "scoring options, tiny tweaks"
+ },
+ "style_inputs": [
+  {
+   "id": "hand",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "shot",
+   "choices": [
+    "front_foot_drive",
+    "front_foot_defence",
+    "back_foot_drive",
+    "back_foot_defence",
+    "pull",
+    "cut",
+    "sweep",
+    "flick",
+    "leave"
+   ],
+   "note": "the shot the player chose; picks rules (bat_speed is for attacking shots), never a target"
+  },
+  {
+   "id": "feed_type",
+   "choices": [
+    "bowler",
+    "sidearm",
+    "machine",
+    "throw_down",
+    "drop_feed"
+   ],
+   "note": "the seed's feed_type (kit manual): typed in per block; a retest must use the same feed"
+  },
+  {
+   "id": "ball",
+   "choices": [
+    "hard",
+    "soft",
+    "tennis"
+   ],
+   "note": "a hard ball shows the helmet reminder"
+  }
+ ],
+ "guards": {
+  "forbidden": [
+   {
+    "text": "remove your helmet",
+    "kind": "phrase"
+   },
+   {
+    "text": "take off your helmet",
+    "kind": "phrase"
+   },
+   {
+    "text": "take your helmet off",
+    "kind": "phrase"
+   },
+   {
+    "text": "without a helmet",
+    "kind": "phrase"
+   },
+   {
+    "text": "no helmet",
+    "kind": "phrase"
+   },
+   {
+    "text": "helmet off",
+    "kind": "phrase"
+   },
+   {
+    "text": "straighten your backlift",
+    "kind": "phrase"
+   },
+   {
+    "text": "straighter backlift",
+    "kind": "phrase"
+   },
+   {
+    "text": "straight backlift",
+    "kind": "phrase",
+    "note": "rule backlift"
+   }
+  ],
+  "load": [],
+  "quality": [],
+  "legality": [],
+  "safety": [
+   "ECB: under-18s helmet with faceguard vs hard ball, matches and practice",
+   "show the helmet reminder on any hard-ball capture",
+   "bowling machines and throw-downs: use nets and a protected operator"
+  ]
+ },
+ "notes": [
+  "feed_type was a measure (kit manual) in the seed; no kit tier is manual, so it is a style input here",
+  "shot, runs, false shot and dismissal are logged per delivery; the counts are COUNT"
+ ]
+}

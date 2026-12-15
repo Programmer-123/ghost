@@ -2,9 +2,12 @@
 
     squash_forehand_drive.json   seed/squash.json in the v2 schema
     tennis_serve.json            seed/tennis.json in the v2 schema
+    cricket_fast_bowling.json    seed/cricket_bowling.json in the v2 schema (ECB load gate, no-verdict elbow rule)
+    cricket_batting.json         seed/cricket_batting.json in the v2 schema (feed matching, shot selection)
 
-Nothing outside the strike package's own tests loads these. Every cue is unsigned (LORE or a paraphrase), so none
-is shown as advice; every candidate rule carries its tag; every coefficient its label, basis and source.
+Nothing outside the strike package's own tests loads these, except the report-only services/cricketpack. Every
+cue is unsigned (LORE or a paraphrase), so none is shown as advice; every candidate rule carries its tag; every
+coefficient its label, basis and source. The cricket specs list no candidate rules.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from pathlib import Path
 from strike.kernel.pack_v2 import PackV2, load_file
 
 DIR = Path(__file__).resolve().parent
-NAMES: tuple[str, ...] = ("squash_forehand_drive", "tennis_serve")
+NAMES: tuple[str, ...] = ("squash_forehand_drive", "tennis_serve", "cricket_fast_bowling", "cricket_batting")
 
 
 def load(name: str) -> PackV2:

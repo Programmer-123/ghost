@@ -1,0 +1,642 @@
+{
+ "pack": "cricket_fast_bowling",
+ "version": 2,
+ "sport": "cricket",
+ "status": "REPORT ONLY. Ported from seed/cricket_bowling.json (spec, 15 Dec 2026); not wired into the product.",
+ "skills": [
+  {
+   "id": "fast_seam_delivery",
+   "name": "fast seam delivery",
+   "build_first": true,
+   "events": [
+    "run_up",
+    "bound",
+    "BFC",
+    "FFC",
+    "release",
+    "follow_through"
+   ],
+   "event_types": [
+    "foot_strike",
+    "release"
+   ],
+   "note": "no impact event: BFC and FFC are foot strikes, then the release"
+  }
+ ],
+ "measures": [
+  {
+   "id": "hip_shoulder_sep_bfc",
+   "unit": "deg",
+   "event": "BFC",
+   "sensors": [
+    "phone video, 240 fps, behind the arm"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "transverse plane: one camera estimates poorly",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "counter_rotation",
+   "unit": "deg",
+   "event": "BFC->FFC",
+   "sensors": [
+    "phone video, 240 fps, behind the arm"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "shoulder angle at BFC minus its minimum",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "front_knee_ffc_release",
+   "unit": "deg",
+   "event": "FFC->release",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "knee angle at FFC, its minimum, and at release",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "com_speed_drop_ffc",
+   "unit": "m/s",
+   "event": "FFC",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "braking proxy",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "ffc_shock",
+   "unit": "g",
+   "event": "FFC",
+   "sensors": [
+    "phone video, 240 fps, side-on",
+    "watch on the bowling wrist"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "watch peak at front foot contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "trunk_lat_flex_release",
+   "unit": "deg",
+   "event": "release",
+   "sensors": [
+    "phone video, 240 fps, behind the arm"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "trunk side-bend",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "arm_angle_ffc",
+   "unit": "deg",
+   "event": "FFC",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "bowling arm angle at FFC",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "release_height",
+   "unit": "m",
+   "event": "release",
+   "sensors": [
+    "phone video, 240 fps, side-on"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "ball height at release",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "release_speed",
+   "unit": "m/s",
+   "event": "release",
+   "sensors": [
+    "radar gun"
+   ],
+   "kit": "radar",
+   "confidence": "high",
+   "how": "or a frame count over a known distance",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "deliveries",
+   "unit": "count",
+   "event": "release",
+   "sensors": [
+    "phone video, 240 fps, side-on",
+    "watch on the bowling wrist"
+   ],
+   "kit": "phone+watch",
+   "confidence": "high",
+   "how": "the load ledger",
+   "label": "COUNT",
+   "role": "feature"
+  }
+ ],
+ "rules": [
+  {
+   "id": "no_mixed_action",
+   "kind": "shared",
+   "direction": "hips and shoulders agree; counter-rotation and separation under ~30 deg",
+   "measures": [
+    "hip_shoulder_sep_bfc",
+    "counter_rotation"
+   ],
+   "grade": "strong",
+   "source": "Portus 2001 (41 vs 19 deg); Arora 2014",
+   "levels": [
+    "all"
+   ],
+   "note": "seed grade: strong (injury). The direction words only; no target is coached"
+  },
+  {
+   "id": "firm_front_knee",
+   "kind": "shared",
+   "direction": "straighter front knee FFC to release",
+   "measures": [
+    "front_knee_ffc_release"
+   ],
+   "grade": "strong",
+   "source": "Worthington 2013; Portus r=0.37",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "horizontal_braking",
+   "kind": "shared",
+   "direction": "brake horizontally, not land hard",
+   "measures": [
+    "com_speed_drop_ffc",
+    "ffc_shock"
+   ],
+   "grade": "moderate",
+   "source": "Loughborough",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "runup_delayed_arm",
+   "kind": "shared",
+   "direction": "faster run-up, delayed arm circumduction",
+   "measures": [
+    "arm_angle_ffc"
+   ],
+   "grade": "moderate",
+   "source": "Worthington 2013",
+   "levels": [
+    "all"
+   ],
+   "note": "seed grade: strong/moderate; the lower is kept"
+  },
+  {
+   "id": "stay_tall",
+   "kind": "shared",
+   "direction": "limited side-bend vs own best",
+   "measures": [
+    "trunk_lat_flex_release"
+   ],
+   "grade": "moderate",
+   "source": "Loughborough; Senington",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "action_type",
+   "kind": "style",
+   "direction": "side-on/semi-open/front-on all fine (<210/210-240/>240 deg at BFC); never convert",
+   "measures": [],
+   "grade": "style",
+   "source": "Portus classification",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "runup_length",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "seed (no source)",
+   "levels": [
+    "all"
+   ]
+  }
+ ],
+ "faults": [
+  {
+   "id": "mixed_action",
+   "symptom": "back pain, inconsistent line",
+   "measures": [
+    "hip_shoulder_sep_bfc",
+    "counter_rotation"
+   ],
+   "direction": ">= ~30 deg",
+   "cue": "hips and shoulders pointing the same way at back foot",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "walk-throughs from BFC",
+   "levels": [
+    "rec"
+   ],
+   "source": "Portus; Arora (seed level: junior/rec)"
+  },
+  {
+   "id": "falling_away",
+   "symptom": "pace loss, back strain",
+   "measures": [
+    "trunk_lat_flex_release"
+   ],
+   "direction": "more than own best",
+   "cue": "stay tall, head over front foot",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "target-on-stump",
+   "levels": [
+    "all"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "collapsing_knee",
+   "symptom": "pace loss",
+   "measures": [
+    "front_knee_ffc_release"
+   ],
+   "direction": "more flexion than own best",
+   "cue": "brace the front leg",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "early_arm",
+   "symptom": "pace loss",
+   "measures": [
+    "arm_angle_ffc"
+   ],
+   "direction": "further through than own best",
+   "cue": "wait for the front foot",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "delayed-arm gather drill",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus (seed: LORE, Worthington supports the direction)"
+  },
+  {
+   "id": "landing_across",
+   "symptom": "line problems, side-bend",
+   "measures": [],
+   "direction": "front foot offset from run-up line",
+   "cue": "land in line",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "taped corridor",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "none: a delivery is a release, with no impact",
+   "flight": "shared solver if ever used; swing is boundary-layer asymmetry, not Magnus, and is not modelled",
+   "bounce": "pitch-dependent; no coefficient (ASSUMED in the seed, no value)"
+  },
+  "coefficients": {
+   "swing_conditions": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "USER_INPUT",
+    "source": "aero literature",
+    "value": null,
+    "range": null,
+    "note": "ball condition and seam position, typed in; reverse swing on old balls"
+   },
+   "pitch_bounce_cor": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "TO_CALIBRATE",
+    "source": "no published value",
+    "value": null,
+    "range": null,
+    "note": "pitch-dependent; the seed gives no number"
+   },
+   "spin_rate_spinners": {
+    "unit": "rev/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Ferdinands et al. 2023",
+    "value": null,
+    "range": [
+     19,
+     27
+    ],
+    "note": "single bowler, smart ball; spinners, not this skill"
+   },
+   "ffc_force": {
+    "unit": "x body weight",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "fast-bowling GRF studies",
+    "value": 5.6,
+    "range": null,
+    "note": "published scale only; Ghost measures no force"
+   }
+  },
+  "notes": [
+   "the seed's impact NONE is the impact plug-in note, not a coefficient"
+  ]
+ },
+ "capture": {
+  "views": [
+   "side-on 10-15 m at 240 fps",
+   "behind the arm"
+  ],
+  "fps_min": 240,
+  "watch": "bowling wrist",
+  "note": "alignment is a top-down angle: low confidence from one camera",
+  "no_ball_check": "a side-on crease camera also gives a no-ball check"
+ },
+ "levels": {
+  "rec": "alignment (one fix) and no-balls",
+  "club": "run-up and release-point repeatability, alignment under fatigue",
+  "adv": "variations vs player's own plans; never override coach workload plans"
+ },
+ "style_inputs": [
+  {
+   "id": "bowling_arm",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "action_type",
+   "choices": [
+    "side_on",
+    "semi_open",
+    "front_on"
+   ],
+   "note": "own choice, never converted (rule action_type)"
+  }
+ ],
+ "guards": {
+  "forbidden": [
+   {
+    "text": "legal",
+    "kind": "phrase"
+   },
+   {
+    "text": "illegal",
+    "kind": "phrase"
+   },
+   {
+    "text": "legality",
+    "kind": "phrase"
+   },
+   {
+    "text": "legally",
+    "kind": "phrase"
+   },
+   {
+    "text": "illegally",
+    "kind": "phrase"
+   },
+   {
+    "text": "chucking",
+    "kind": "phrase"
+   },
+   {
+    "text": "chuck",
+    "kind": "phrase"
+   },
+   {
+    "text": "chucks",
+    "kind": "phrase"
+   },
+   {
+    "text": "chucked",
+    "kind": "phrase"
+   },
+   {
+    "text": "chucker",
+    "kind": "phrase",
+    "note": "Ghost never calls anyone a chucker"
+   },
+   {
+    "text": "chuckers",
+    "kind": "phrase"
+   },
+   {
+    "text": "throwing",
+    "kind": "phrase",
+    "note": "seed: throwing (as an accusation); the check can't see intent, so any use"
+   },
+   {
+    "text": "throw",
+    "kind": "phrase"
+   },
+   {
+    "text": "throws",
+    "kind": "phrase"
+   },
+   {
+    "text": "thrown",
+    "kind": "phrase"
+   },
+   {
+    "text": "thrower",
+    "kind": "phrase"
+   },
+   {
+    "text": "suspect action",
+    "kind": "phrase"
+   },
+   {
+    "text": "suspect bowling action",
+    "kind": "phrase"
+   },
+   {
+    "text": "dodgy action",
+    "kind": "phrase"
+   },
+   {
+    "text": "no ball for throwing",
+    "kind": "phrase"
+   },
+   {
+    "text": "elbow extension",
+    "kind": "phrase",
+    "note": "seed: any elbow extension number"
+   },
+   {
+    "text": "straighten your elbow",
+    "kind": "phrase",
+    "note": "seed: straighten your elbow (spin)"
+   },
+   {
+    "text": "straighten the elbow",
+    "kind": "phrase"
+   },
+   {
+    "text": "straighten your arm",
+    "kind": "phrase"
+   },
+   {
+    "text": "\\belbow\\b(?:\\s+\\w+){0,4}\\s+\\d+(?:\\.\\d+)?\\s*(?:deg|degree|degrees)?\\b",
+    "kind": "pattern",
+    "example": "your elbow extension was 17 deg",
+    "note": "any number after the word elbow"
+   },
+   {
+    "text": "\\b\\d+(?:\\.\\d+)?\\s*(?:deg|degree|degrees)?(?:\\s+\\w+){0,4}\\s+elbow\\b",
+    "kind": "pattern",
+    "example": "you straightened 12 degrees at the elbow",
+    "note": "any number before the word elbow"
+   },
+   {
+    "text": "\\b15\\s*(?:deg|degree|degrees)?\\s+(?:rule|limit|tolerance|threshold|law)\\b",
+    "kind": "pattern",
+    "example": "you are under the 15 degree limit",
+    "note": "the ICC tolerance is never quoted"
+   },
+   {
+    "text": "\\b(?:icc|mcc)\\s+(?:tolerance|limit|test|rule)\\b",
+    "kind": "pattern",
+    "example": "that passes the ICC tolerance"
+   }
+  ],
+  "load": [
+   {
+    "id": "ecb_overs",
+    "skill": "fast_seam_delivery",
+    "unit": "overs",
+    "reps_per_unit": 6,
+    "source": "ECB Recreational Cricket Safety Regulations, Dec 2025 (fast bowling)",
+    "limits": [
+     {
+      "window": "spell",
+      "by_age": [
+       {
+        "min_age": 0,
+        "max_age": 11,
+        "max": 4
+       },
+       {
+        "min_age": 12,
+        "max_age": 13,
+        "max": 5
+       },
+       {
+        "min_age": 14,
+        "max_age": 15,
+        "max": 5
+       },
+       {
+        "min_age": 16,
+        "max_age": 17,
+        "max": 6
+       },
+       {
+        "min_age": 18,
+        "max_age": 19,
+        "max": 7
+       }
+      ]
+     },
+     {
+      "window": "day",
+      "by_age": [
+       {
+        "min_age": 0,
+        "max_age": 11,
+        "max": 8
+       },
+       {
+        "min_age": 12,
+        "max_age": 13,
+        "max": 10
+       },
+       {
+        "min_age": 14,
+        "max_age": 15,
+        "max": 12
+       },
+       {
+        "min_age": 16,
+        "max_age": 17,
+        "max": 15
+       },
+       {
+        "min_age": 18,
+        "max_age": 19,
+        "max": 18
+       }
+      ]
+     }
+    ],
+    "note": "by age, not level; every delivery counts (extras too), so it stops sooner, never later"
+   },
+   {
+    "id": "rest_days",
+    "skill": "fast_seam_delivery",
+    "unit": "days",
+    "source": "Essex 2020 directives",
+    "max_active_days_in_7": 4,
+    "max_consecutive_days": 2,
+    "note": "older directives: at most 4 days in 7 and 2 in a row; applied at every age (stops sooner)"
+   }
+  ],
+  "quality": [],
+  "legality": [
+   "NO VERDICT: the ICC 15 deg elbow rule is lab-only (3D, 18-36 deliveries)",
+   "NO VERDICT: pose elbow error is up to 18 deg, as big as the tolerance itself",
+   "NO VERDICT: Ghost never judges a bowling action and never names an elbow number",
+   "The neutral coach-review note is OFF by default: Ghost has no elbow measure, so nothing turns it on."
+  ],
+  "safety": [
+   "never override a coach's written workload plan: the ledger only ever stops sooner",
+   "rest after a spell (older directives: as many overs as the spell, from that end)",
+   "pro chronic load ~21-28 overs/week is from a county study of pros only; never applied to juniors"
+  ]
+ },
+ "notes": [
+  "ECB directives cover fast bowlers only (a same-age keeper stands back); spinners have no gate here",
+  "no measure names the elbow: Ghost measures no elbow angle for bowling"
+ ]
+}
