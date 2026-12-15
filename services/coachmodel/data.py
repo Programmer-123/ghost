@@ -20,6 +20,7 @@ from coachmodel import sim
 from coachmodel.packs import Pack, make_named_pack, make_random_pack, prior, random_pack_seeds
 
 TRAIN_CTX = "train"
+RAW_KEYS = ("raw_w", "raw_c", "raw_miss", "raw_in")  # phase 2: the observed baseline shots in full
 
 
 @dataclass
@@ -51,6 +52,11 @@ class World:
     split: np.ndarray | None = None  # 0 stage 1, 1 stage 2, 2 validation (training worlds)
     redraws: int = 0
     stats: dict = field(default_factory=dict)
+    # phase 2 (ZOO.md 2): the 60 observed baseline shots in full, exactly what ObsShots holds (observables), float32
+    raw_w: np.ndarray | None = None  # (N, 60, 8) observed slots
+    raw_c: np.ndarray | None = None  # (N, 60) observed incoming difficulty
+    raw_miss: np.ndarray | None = None  # (N, 60, 2) miss_u, miss_v
+    raw_in: np.ndarray | None = None  # (N, 60) in flag
 
     def __len__(self) -> int:
         return len(self.level)
@@ -73,9 +79,10 @@ class World:
                                                    "mean", "sd", "opt", "R_obs", "score_sd", "G", "pts", "launch",
                                                    "body", "din", "g", "sigma_s")}
         ctx = {k: (c[idx], v[idx]) for k, (c, v) in self.ctx.items()}
+        raw = {k: getattr(self, k)[idx] for k in RAW_KEYS if getattr(self, k) is not None}
         return World(self.name, self.variant, self.packs, seeds=[self.seeds[i] for i in idx], ctx=ctx,
                      players=None if self.players is None else [self.players[i] for i in idx],
-                     split=None if self.split is None else self.split[idx], **take)
+                     split=None if self.split is None else self.split[idx], **take, **raw)
 
 
 def _contexts(pack: Pack, pl: sim.Player, pf: F.PlayerFeatures, pr, mode: str) -> dict:
@@ -107,7 +114,11 @@ def one_player(pack: Pack, seed: tuple, variant: str, level: str | None, n_mc: i
             "f_sens": pf.f_sens, "f_slots": pf.f_slots, "mean": pf.mean, "sd": pf.sd, "opt": pf.opt,
             "R_obs": pf.R_obs, "score_sd": pf.score_sd, "ctx": _contexts(pack, pl, pf, pr, mode), "G": tr.G,
             "pts": tr.pts, "launch": tr.launch, "body": tr.body, "din": tr.din, "g": tr.g, "sigma_s": tr.sigma_s,
-            "player": pl if keep else None}
+            "player": pl if keep else None,
+            # phase 2 (additive): the same observed shots in full; no random stream is touched
+            "raw_w": sh.w.astype(np.float32), "raw_c": sh.c.astype(np.float32),
+            "raw_miss": np.column_stack([sh.miss_u, sh.miss_v]).astype(np.float32),
+            "raw_in": sh.inn.astype(np.float32)}
 
 
 def _chunk(job: tuple) -> list[dict]:
@@ -138,7 +149,8 @@ def generate(name: str, packs: list[Pack], items: list[tuple], variant: str, n_m
                       for c in ctx_names},
                  G=st("G"), pts=st("pts"), launch=st("launch"), body=st("body"), din=st("din"), g=st("g"),
                  sigma_s=np.array([r["sigma_s"] for r in rows]),
-                 players=[r["player"] for r in rows] if keep else None)
+                 players=[r["player"] for r in rows] if keep else None,
+                 **{k: st(k) for k in RAW_KEYS})
 
 
 def _split(n_units: int, seed: int, code: int) -> np.ndarray:
@@ -179,4 +191,13 @@ def test_world(world_name: str, sizes: dict, seed: int, procs: int = 4) -> World
                     procs)
 
 
-__all__ = ["TRAIN_CTX", "World", "generalist", "generate", "one_player", "specialist", "test_world"]
+def validation_world(per_level: int, n_mc: int, seed: int, procs: int = 4) -> World:
+    """Phase 2 (ZOO.md 2): `wall_drive_val`, nominal, `per_level` players per level, player seeds (seed, 13, i)
+    (purpose 13 "zoo_val", disjoint from every phase-1 stream), contexts k0, k1, k3 and k1x4 as for test worlds."""
+    levels = [lv for lv in P.LEVELS for _ in range(per_level)]
+    items = [(0, (seed, P.PURPOSE["zoo_val"], i), lv) for i, lv in enumerate(levels)]
+    return generate("wall_drive_val", [make_named_pack("wall_drive")], items, "nominal", n_mc, "test", False, procs)
+
+
+__all__ = ["RAW_KEYS", "TRAIN_CTX", "World", "generalist", "generate", "one_player", "specialist", "test_world",
+           "validation_world"]

@@ -5,6 +5,10 @@ Owner: aryan.
     python -m coachmodel bakeoff --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N]
     python -m coachmodel card --pack wall_drive --player-seed S [--weights DIR]
     python -m coachmodel tabpfn-check
+    python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--net-threads N]
+                             [--resume DIR]
+    python -m coachmodel zoo --add-transfer RUN_DIR [--json PATH] [--procs N] [--net-threads N]
+    python -m coachmodel zoo --add-review RUN_DIR [--json PATH] [--procs N]
 
 Files go only where --out or --json says (default: a new folder under data/processed/frontier/coachmodel/).
 Every number printed is MOCK: simulated players, ASSUMED constants.
@@ -63,6 +67,23 @@ def cmd_bakeoff(a: argparse.Namespace) -> int:
     if a.quick == a.full:
         raise P.CoachModelError("give exactly one of --quick or --full")
     r = bakeoff.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs)
+    return 0 if r["bars"] else 1
+
+
+def cmd_zoo(a: argparse.Namespace) -> int:
+    """Phase 2, the architecture zoo (ZOO.md)."""
+    from coachmodel import zoo
+    if a.add_transfer:
+        zoo.add_transfer(a.add_transfer, procs=a.procs, net_threads=a.net_threads, json_path=a.json)
+        return 0
+    if a.add_review:
+        from coachmodel import zoo_review
+        zoo_review.add_review(a.add_review, procs=a.procs, json_path=a.json)
+        return 0
+    if a.quick == a.full:
+        raise P.CoachModelError("give exactly one of --quick or --full")
+    r = zoo.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs, resume=a.resume,
+                net_threads=a.net_threads)
     return 0 if r["bars"] else 1
 
 
@@ -142,6 +163,22 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--player-seed", type=int, required=True)
     s.add_argument("--weights")
     s.set_defaults(func=cmd_card)
+    s = sub.add_parser("zoo")
+    s.add_argument("--quick", action="store_true")
+    s.add_argument("--full", action="store_true")
+    s.add_argument("--out")
+    s.add_argument("--json")
+    s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
+    s.add_argument("--procs", type=int, default=4)
+    s.add_argument("--resume", help="a previous zoo run folder whose models/ to reuse")
+    s.add_argument("--add-transfer", metavar="RUN_DIR",
+                   help="add the generalist transfer rows of the validated variants to a finished zoo run")
+    s.add_argument("--add-review", metavar="RUN_DIR",
+                   help="add the reviewer's post-hoc rows (strict keep rule, paired differences, the phase-1 bars "
+                        "read for every model) to a finished run")
+    s.add_argument("--net-threads", type=int, default=None,
+                   help="torch threads while training networks (default --procs; trees and scoring use --procs)")
+    s.set_defaults(func=cmd_zoo)
     s = sub.add_parser("tabpfn-check")
     s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
     s.set_defaults(func=cmd_tabpfn)

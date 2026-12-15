@@ -1,12 +1,14 @@
 """python -m coachmodel.validate --synthetic: known-answer checks of the simulator, features and decision rule.
 Owner: aryan.
 
-    python -m coachmodel.validate --synthetic [--json PATH] [--results PATH]
+    python -m coachmodel.validate --synthetic [--json PATH] [--results PATH] [--zoo-results PATH] [--zoo-only]
 
 One line per check: id, what it checks, the value measured, the bar, PASS or FAIL (REPORT where there is no bar).
 Exit 1 if any check FAILs. With --results, the bar table of a bake-off results.json is printed as further rows
 (a bar that FAILed there FAILs here too). There is no --real mode: the real-data test needs instructed blocks on
 court that have not been recorded (see docs/frontier/COACHMODEL.md). Every number is MOCK. One thread, < 4 minutes.
+Phase 2 adds the architecture zoo's known-answer checks Z1 to Z8 (zoo_checks.py) and, with --zoo-results, the bar
+table of a zoo_results.json; --zoo-only runs only those.
 """
 
 from __future__ import annotations
@@ -251,10 +253,14 @@ def check_results(path: str) -> list[dict]:
     return rows
 
 
-def run(results: str | None = None) -> list[dict]:
-    rows = check_simulator() + check_features() + check_guards() + check_crps() + check_m0_null()
+def run(results: str | None = None, zoo_results: str | None = None, zoo_only: bool = False) -> list[dict]:
+    from coachmodel import zoo_checks
+    rows = [] if zoo_only else check_simulator() + check_features() + check_guards() + check_crps() + check_m0_null()
     if results:
         rows += check_results(results)
+    rows += zoo_checks.checks()
+    if zoo_results:
+        rows += zoo_checks.zoo_results_rows(zoo_results)
     return rows
 
 
@@ -263,13 +269,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--synthetic", action="store_true", help="run the known-answer checks (the only mode)")
     ap.add_argument("--json")
     ap.add_argument("--results", help="a bake-off results.json whose bar table to print")
+    ap.add_argument("--zoo-results", help="a zoo_results.json (python -m coachmodel zoo) whose bar table to print")
+    ap.add_argument("--zoo-only", action="store_true", help="skip phase 1's checks; run the zoo's checks only")
     a = ap.parse_args(argv)
     if not a.synthetic:
         print("give --synthetic (there is no --real mode: see docs/frontier/COACHMODEL.md)", file=sys.stderr)
         return 2
     t0 = time.time()
     try:
-        rows = run(a.results)
+        rows = run(a.results, a.zoo_results, a.zoo_only)
     except P.CoachModelError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -39,6 +39,11 @@ class Inputs:
     shots: np.ndarray
     priors: list[PackPrior]
     truth_G: np.ndarray | None = None  # only the ORACLE reads this
+    # phase 2 (additive): the observed baseline shots in full (World.raw_*), for the zoo's synergy and raw encoders
+    raw_w: np.ndarray | None = None
+    raw_c: np.ndarray | None = None
+    raw_miss: np.ndarray | None = None
+    raw_in: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.level)
@@ -55,10 +60,11 @@ def make_inputs(w: World, idx: np.ndarray | None = None, ctx: str | None = None,
     S = w.S_of(idx)
     query = F.query_features(w.f_slots[idx], S, w.sd[idx], w.R_obs[idx], cand, vec)
     pri = w.priors()
+    raw = {k: getattr(w, k)[idx] for k in ("raw_w", "raw_c", "raw_miss", "raw_in") if getattr(w, k, None) is not None}
     return Inputs(w.level[idx], w.f_player[idx], w.f_sens[idx], w.f_slots[idx], w.mean[idx], w.sd[idx], w.opt[idx],
                   w.R_obs[idx], w.score_sd[idx], S, np.stack([pri[i].shared for i in w.pack_idx[idx]]), cand, vec,
                   query, F.block_summaries(cand, vec), w.shots[idx], [pri[i] for i in w.pack_idx[idx]],
-                  w.G[idx] if with_truth else None)
+                  w.G[idx] if with_truth else None, **raw)
 
 
 def tab_rows(x: Inputs, cand: np.ndarray | None = None) -> np.ndarray:
