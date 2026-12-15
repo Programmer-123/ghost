@@ -10,7 +10,7 @@ block (the serves called for one target, in the order first served):
    statistics, imported from targetmode.stats (shotq contrast's, pre-registered 13 Dec 2026): Cohen's d, a
    within-block permutation p, Bonferroni over the measures with enough values, a held-out check in serve order,
    and at least MIN_PER_GROUP (8) values in each group. Below that the page says there aren't enough serves and
-   gives the minimum; page 2 shows the largest untested gap, said to be untested.
+   gives the minimum; page 2 shows the largest other gap, said to be untested or tested and not clear.
 3. The most reliable target: the highest share in the zone among blocks with at least BEST_MIN judged serves, and
    whether its gap to the next is bigger than chance (Fisher's exact test, two-sided), as report/practice.py does
    for squash.
@@ -133,7 +133,8 @@ def add(L: Any, table: dict[str, Any], P: str, seed: int = 0) -> dict[str, Any]:
         L.count(f"{p}.tested", res["measures_tested"], f"block {name}: swing measures tested", unit="n")
         b["separates"] = [_measure(L, f"{p}.sep", r, label, name, "mean", "tested: separates")
                           for r in stats.separating(res)[:2]]
-        b["leads"] = [_measure(L, f"{p}.lead", r, label, name, "median", "untested gap")
+        b["leads"] = [dict(_measure(L, f"{p}.lead", r, label, name, "median", "largest gap that is not a finding"),
+                           tested=r.get("verdict") == stats.NO_CLEAR)
                       for r in stats.leads(res, k=1)]
     return {"session": table.get("session"), "side": table.get("side"), "hand": table.get("hand"), "label": label,
             "key": P, "blocks": blocks, "no_call": no_call, "best": best(L, P, blocks)}
@@ -407,7 +408,8 @@ def detail(tp: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
             line += " The block mixes serve types, which can change the swing and the result together."
         for ld in b.get("leads") or []:
             k = ld["key"]
-            line += (f" Untested gap: {e(ld['words'])} {s.num(k + '.in')} in the zone "
+            what = "Largest gap, tested and not clear" if ld.get("tested") else "Untested gap"
+            line += (f" {what}: {e(ld['words'])} {s.num(k + '.in')} in the zone "
                      f"<span class=\"n\">({s.num(k + '.n_in')})</span> against {s.num(k + '.miss')} on misses "
                      f"<span class=\"n\">({s.num(k + '.n_miss')})</span>, medians; could be chance.")
         out.append(line + "</li>")

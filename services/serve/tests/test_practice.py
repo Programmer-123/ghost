@@ -85,6 +85,10 @@ def test_the_page_is_labelled_mock_and_draws_in_the_colour_rule(chain):
     assert "[ MOCK ]</strong> Made-up demo data" in page and page.count("Ghost&#x27;s coaching text") >= 4
     assert pr.GHOST in page and pr.YOU in page and 'fill="none"' in page  # zones cyan, dots orange, hollow unsure
     assert not re.search(r"(?i)<(script|link|img)\b", page)
+    # page 2 names a gap that was tested and is not clear as that, and one the test never ran on as untested
+    text = re.sub(r"<[^>]+>", "", page)
+    assert "Largest gap, tested and not clear: peak arm speed (watch)" in text
+    assert "Untested gap: shock at contact (watch)" in text
 
 
 def test_most_reliable_uses_fishers_exact_test():
