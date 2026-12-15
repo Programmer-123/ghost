@@ -1,7 +1,8 @@
 """Every file shotq reads or writes: session, clicks, hit table, bounces, clips and outputs. Owner: aryan.
 
 Reads (read only): the raw session folder's session.yaml and pilot_eye.yaml, a hit table (coach.hits.read_parquet),
-a bounces.json written by the bounce package (read as JSON, never imported), and the clip's frames (decoded in
+a bounces.json written by the bounce package and a calibration.json written by bounce.courttest (both read as JSON,
+bounce never imported), and the clip's frames (decoded in
 order from the start, as measure.wall_point does, so a frame number never lands a frame off) and frame clock
 (measure.pilot.default_frame_clock for a real clip; a MOCK clip's nominal rate). data/processed/trials is never
 opened.
@@ -220,6 +221,12 @@ def read_bounces(path: Path) -> dict[str, Any]:
     if not isinstance(rows, list) or not all(isinstance(r, dict) and "hit_id" in r for r in rows):
         raise ShotqIOError(f"{path}: not a bounces.json (expected a 'bounces' list of objects with hit_id)")
     return data
+
+
+def read_calibration(path: Path) -> dict[str, Any]:
+    """calibration.json from python -m bounce.courttest (contract bounce-calibration-v1), read as data; bounce is
+    never imported. shotq.calibration.check decides whether it keeps the contract."""
+    return read_json(path)
 
 
 def find_clip(folder: Path, name: str) -> Path | None:

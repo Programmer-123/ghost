@@ -13,6 +13,9 @@ same gap.
 **The map is a person's clicks. mapclick cannot verify who clicked, or that a click is on the right mark.** It only
 checks that the clicks agree with one camera and one front wall. The page, the command and every saved file say so.
 
+A second mode, `--marks bounce` (section 9), marks where the ball first touches the floor on each hit, for bounce's
+pre-registered court test (BOUNCE.md section 4).
+
 ## 2. The one command
 
 From `services/`, with `~/ghost-env` active. Use the phone spot that `session.yaml` gives (`phone: spot:`):
@@ -138,8 +141,9 @@ Labels afterwards (each reader's own rule, unchanged):
 
 ## 6. The checks (tests, synthetic court only, MOCK)
 
-`python -m pytest -q -p no:cacheprovider mapclick/tests` runs 31 tests, in about 17 s on one thread. The court in
-the tests is drawn by a known camera (`mapclick/synth.py`), never a real clip.
+`python -m pytest -q -p no:cacheprovider mapclick/tests` runs 39 tests, in about 20 s on one thread (31 for the
+map, 8 for the bounce marks of section 9). The court in the tests is drawn by a known camera (`mapclick/synth.py`),
+never a real clip.
 
 | Check | Result |
 |---|---|
@@ -164,10 +168,17 @@ the tests is drawn by a known camera (`mapclick/synth.py`), never a real clip.
 | HTTP: other origin, non-JSON, other Host; bad clicks | 403; 400 |
 | Isolation: who imports mapclick (coach, measure, pipeline, trial code named) | nobody |
 | Isolation: where mapclick imports bounce | floormap.py only |
+| Bounce marks: the page and its state | never hold bounce's pixel or floor point; the found frame only as a window |
+| Bounce marks: save; resume; another person's file; changed on disk | saved; resumed; needs `--replace`; refused |
+| Bounce marks: HTTP mark, status, held-out, undo, save; other origin, non-JSON | work; 403, 400 |
+| Bounce marks: `--marks bounce` with a real frame clock; `--by "Claude (agent)"` | work; a PREDICTED warning |
+| Bounce marks read by `python -m bounce.courttest` (a separate process) | MEASURED by its rule; A, B scored |
 
 One check by hand in headless Chrome (MOCK, 1280 x 720 drawn court; not a test): the real mouse and keyboard handlers
 placed six wall marks through the loupe 0.08 to 0.19 px from the true pixels. x, Backspace, the arrows, Enter and
-Save all worked.
+Save all worked. The same by hand for the bounce marks page (14 Dec 2026, MOCK 1280 x 720 court, two hits): a
+click in the frame aimed the loupe, a click in the loupe marked the hit, and `.`, `g`, Backspace, `x`, the arrows,
+Enter (a held-out point), `p`, `b` and Save all worked; the saved file is as section 9 says.
 
 ## 7. A decision recorded: mapclick imports bounce
 
@@ -175,7 +186,8 @@ The floor map must be checked by bounce's own fit, not a copy that could drift. 
 bounce, read only. It is the only mapclick file that does. bounce's test "nothing outside bounce imports it"
 (`bounce/tests/test_isolation.py`) now names that one file in a commented allow list (agreed by the lead, 14 Dec
 2026). Any other importer still fails it. Nothing imports mapclick, so bounce stays out of the coach, the trial
-runner and the measuring code.
+runner and the measuring code. The bounce marks of section 9 add no importer: `mapclick/marks.py` reads bounces.json
+as a file, and `bounce.courttest` reads `bounce_marks.yaml` as a file (it does not import mapclick).
 
 ## 8. Limits, most serious first
 
@@ -195,3 +207,42 @@ runner and the measuring code.
 8. shotq's broader machine words apply to the wall block's `note`, `source` and `clicked_by`. mapclick's own words
    pass both lists (a test checks this). A `--by` name that contains one of them (for example "auto", "code" or
    "fit") makes that reader say PREDICTED. The clip's name goes only where neither reader looks.
+9. Bounce marks (section 9) carry the same trust as the map: a person's clicks, unverified. A click is on a frame,
+   not between frames: a ball centre clicked on the frame before contact sits a little above the floor, which moves
+   its floor point along the court (the court test reports by how many cm per cm of height; more at 60 fps than at
+   240 fps).
+
+## 9. Bounce marks for bounce's court test (`--marks bounce`)
+
+From `services/`, after bounce has run on the session (BOUNCE.md section 4):
+
+```
+python -m mapclick <session> --spot A --video <clip> --by aryan --marks bounce \
+    --bounces ../data/processed/frontier/bounce/<session>/bounces.json
+```
+
+Without `--bounces` the hits come from the session's hit table (`--hits <hits.parquet>` to give another), and the
+page shows no found frames at all. With a bounces.json made from more than one clip, `--hits` says which hits are in
+this clip. `--apply` is refused in this mode (the marks never touch pilot_eye.yaml), and `--bounces` and `--hits`
+are refused without `--marks bounce`.
+
+The page is the map page's viewer, loupe and keys with a different list:
+- Each hit's frames run from its wall time to 1 s after (the frames bounce searches); the page opens 2 frames after
+  the wall time. Without bounces.json they start 0.03 s before the wall sound. bounce's found frame is shown only as
+  a window of 3 frames either side (`b` jumps there); its pixel and floor point never reach the page, so the marks
+  are the person's own.
+- For each hit, scrub to the first frame where the ball touches the floor, aim the loupe and click the ball's centre
+  where its streak turns (or Enter at the loupe's centre). Or press `x` not visible, `g` gathered on the racket,
+  `u` unclear. Backspace undoes, `n` and `p` move between hits, `w` goes to the hit's first frame.
+- Optional held-out floor points: click painted floor points (for example the T or a service box corner) for the
+  floor map's test (Metric B). The court test refits the map without them.
+
+Save writes only `data/processed/mapclick/<session>/bounce_marks.yaml` (schema `mapclick-bounce-marks-v1`,
+`report_only: true`, `source: hand-clicked`, `clicked_by`, `verified_by_mapclick: false`, the date, the clip, the
+frame size and fps, per hit `{status, frame, u, v}` with status visible, not_visible, gathered_on_racket, unclear or
+not_marked, and `held_out: {name: {frame, u, v}}`). A marks file already there is resumed when it is the same
+person's for the same clip and spot; anyone else's is refused unless `--replace`, and the first save over it keeps
+a backup (`bounce_marks.yaml.bak-<time>`). A file changed on disk while the page was open is not overwritten. The
+paths are guarded as for the map (no symlinks, nothing under a trials folder).
+
+Then `python -m bounce.courttest` scores it (BOUNCE.md section 4).

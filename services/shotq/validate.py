@@ -2,7 +2,7 @@
 
     python -m shotq.validate --synthetic [--seed 0] [--json <new file>]
     python -m shotq.validate --real --session <folder> --hits <hits.parquet> [--bounces <bounces.json>] \\
-        [--wall-predicted] [--json <new file>]
+        [--bounce-calibration <calibration.json>] [--wall-predicted] [--json <new file>]
 
 One line per check: id, what it checks, the value, the bar, PASS / FAIL / REPORT. Exit 1 if any check FAILs.
 The bars below were written before the first run and are not to be loosened.
@@ -16,12 +16,25 @@ uncertainty stays fixed, but the rule only ever sees the stated uncertainty, and
 centimetres) dwarfs the noise (a few centimetres), so the share barely moves. It FAILs and stays as written. L3c
 (the share rises with the stated uncertainty) and L5 were added after the first run to show what L3 meant to
 check; they are labelled as such.
+
+L6 (added 14 Dec 2026, after L3 failed on every seed; not pre-registered with the rule). The rule cannot know that the
+real noise is larger than the stated, so the fix is a calibration measured independently (bounce.courttest's
+calibration.json, --bounce-calibration). L6 makes the real bounce noise larger than the stated (the wall stays as
+stated), derives a calibration from a held-out simulated court test the way courttest does (mock.courttest:
+CAL_MARKS marked bounces and CAL_FLOOR_POINTS held-out floor points, scale = max(1, median(abs(err) / sd) / 0.6745)
+per axis), applies it, and checks that (L6a) it removes at least BAR_L6A_RECOVERED of the excess wrong good/bad
+share at twice the stated noise, measured from L1's level (the same sessions at the stated noise, uncalibrated), and
+(L6b) the share called uncertain rises with the real noise at x1, x2, x3. Its bars and settings were written and
+committed before its first run. A scale is floored at 1 (a calibration only widens), so below x1 no rise is claimed;
+x0.5 is reported. It checks shotq's side of the calibration on MOCK data with a known answer; it is not evidence that
+a court calibration is right.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -29,6 +42,7 @@ from typing import Any
 
 import numpy as np
 
+from shotq import calibration as cb
 from shotq import contrast as ct
 from shotq import io
 from shotq import mock
@@ -47,10 +61,21 @@ BAR_C2B_FAMILY = 0.05  # added after review (13 Dec): any measure falsely "separ
 LABEL_SEEDS, POWER_SEEDS, NULL_SEEDS, CONF_SEEDS, REEL_SEEDS = 50, 200, 200, 100, 100
 N_SHOTS, N_BLOCKS, PLANT, PLANT_D = 150, 5, "shoulder_turn_deg", 1.0
 
+# ---- L6: added 14 Dec 2026 after L3 failed on every seed (module doc). Not pre-registered with the rule; these bars
+# and settings were written and committed before L6's first run and are not to be loosened. ----------------------
+CAL_LEVELS = (0.5, 1.0, 2.0, 3.0)  # real bounce noise over the stated (bounce only; the wall stays as stated)
+CAL_NOISE = 2.0  # L6a: the real bounce noise is twice the stated
+CAL_RISING = (1.0, 2.0, 3.0)  # L6b's levels: a scale is floored at 1.0, so below x1 no rise is claimed
+BAR_L6A_RECOVERED = 0.75  # L6a: share of the excess wrong good/bad share (x2 uncalibrated over x1) removed, at least
+CAL_MARKS, CAL_FLOOR_POINTS = 20, 4  # the simulated court test: marked bounces (Metric A), held-out floor points (B)
+CAL_SESSION_BASE, CAL_TEST_BASE = 50_000, 60_000  # sessions and court tests that no other check uses
 
-def label_mock(m: dict[str, Any],
-               rule: str = "full") -> tuple[list[ru.ShotLabel], list[oc.HitInfo], list[ru.Outcome]]:
-    outs, infos, _ = oc.build(m["session"], m["rows"], m["bounces"], {}, True, False, ct.MEASURES)
+
+def label_mock(m: dict[str, Any], rule: str = "full",
+               calibration: cb.Calibration | None = None) -> tuple[list[ru.ShotLabel], list[oc.HitInfo],
+                                                                    list[ru.Outcome]]:
+    outs, infos, _ = oc.build(m["session"], m["rows"], m["bounces"], {}, True, False, ct.MEASURES,
+                              calibration=calibration)
     return [ru.label_shot(o, m["target"], rule, True) for o in outs], infos, outs
 
 
@@ -125,6 +150,78 @@ def check_labels(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
         _row("L5", f"one truth measured twice with noise twice the stated uncertainty: opposite certain labels "
              f"({both2} pairs)", round(flips2 / max(both2, 1), 4), "none", "REPORT"),
         _row("L4", "every label from a MOCK session is MOCK", mock_only, "True", "PASS" if mock_only else "FAIL"),
+    ]
+
+
+def mock_calibration(seed: int, level: float) -> cb.Calibration:
+    """A MOCK calibration from a simulated court test held out from the session it calibrates (mock.courttest)."""
+    t = mock.courttest(seed, level, CAL_MARKS, CAL_FLOOR_POINTS)
+    return cb.Calibration(mock.SESSION, "MOCK", t["image_scale"], t["map_scale"], t["n_scored"],
+                          "MOCK: shotq.validate's simulated court test (as bounce.courttest would, by its contract)")
+
+
+def _tally(labs: list[ru.ShotLabel], truth: list[dict[str, Any]]) -> tuple[int, int, int]:
+    """(called uncertain, called good or bad, called good or bad the wrong way) among the labelled shots."""
+    u = c = w = 0
+    for lb, t in zip(labs, truth):
+        if lb.label == ru.UNCERTAIN:
+            u += 1
+        elif lb.label in (ru.GOOD, ru.BAD):
+            c += 1
+            w += lb.label != t["true_label"]
+    return u, c, w
+
+
+def check_calibration(seed0: int, n_seeds: int) -> list[dict[str, Any]]:
+    """L6 (module doc): the same sessions at each real bounce noise level, labelled without and with a calibration
+    derived from a held-out simulated court test at that level."""
+    tally = {(lv, on): [0, 0, 0] for lv in CAL_LEVELS for on in (False, True)}
+    scales: dict[float, list[list[float]]] = {lv: [] for lv in CAL_LEVELS}
+    for lv in CAL_LEVELS:
+        for s in range(seed0, seed0 + n_seeds):
+            m = mock.make(CAL_SESSION_BASE + s, N_SHOTS, N_BLOCKS, bounce_noise_scale=lv)
+            cal = mock_calibration(CAL_TEST_BASE + s, lv)
+            scales[lv].append([*cal.image_scale, *(cal.map_scale or (np.nan, np.nan))])
+            for on in (False, True):
+                labs, _, _ = label_mock(m, calibration=cal if on else None)
+                for i, v in enumerate(_tally(labs, m["truth"])):
+                    tally[(lv, on)][i] += v
+
+    def unsure(lv: float, on: bool) -> float:
+        u, c, _ = tally[(lv, on)]
+        return u / max(u + c, 1)
+
+    def wrong(lv: float, on: bool) -> float:
+        _, c, w = tally[(lv, on)]
+        return w / max(c, 1)
+
+    ref, before, after = wrong(1.0, False), wrong(CAL_NOISE, False), wrong(CAL_NOISE, True)
+    counts = ", ".join(f"{tally[k][2]} / {tally[k][1]}" for k in ((1.0, False), (CAL_NOISE, False), (CAL_NOISE, True)))
+    recovered = (before - after) / (before - ref) if before > ref else float("nan")
+    ok_a = math.isfinite(recovered) and recovered >= BAR_L6A_RECOVERED
+    rise = [unsure(lv, True) for lv in CAL_RISING]
+    ok_b = all(a < b for a, b in zip(rise, rise[1:]))
+    med = [[round(float(np.nanmedian([r[j] for r in scales[lv]])), 2) for j in range(4)] for lv in CAL_LEVELS]
+    lv_txt = ", ".join(f"x{lv:g}" for lv in CAL_LEVELS)
+    tag = "added 14 Dec after L3 failed; not pre-registered; bar set before its first run"
+    return [
+        _row("L6a", f"real bounce noise x{CAL_NOISE:g} the stated, calibrated from a held-out simulated court test "
+             f"({CAL_MARKS} marked bounces, {CAL_FLOOR_POINTS} floor points): wrong good/bad share at x1 uncalibrated "
+             f"(L1's level), x{CAL_NOISE:g} uncalibrated, x{CAL_NOISE:g} calibrated, and the share of the excess "
+             f"removed ({n_seeds} seeds; wrong / called: {counts}; {tag})",
+             [round(ref, 5), round(before, 5), round(after, 5), round(recovered, 3)],
+             f"excess removed >= {BAR_L6A_RECOVERED}", "PASS" if ok_a else "FAIL"),
+        _row("L6b", "share called uncertain, calibrated, rises with the real bounce noise ("
+             + ", ".join(f"x{lv:g}" for lv in CAL_RISING) + f"; {tag})", [round(x, 3) for x in rise],
+             "strictly rising", "PASS" if ok_b else "FAIL"),
+        _row("L6c", f"share called uncertain at real bounce noise {lv_txt}: uncalibrated (L3's problem), calibrated",
+             [[round(unsure(lv, False), 3) for lv in CAL_LEVELS], [round(unsure(lv, True), 3) for lv in CAL_LEVELS]],
+             "none", "REPORT"),
+        _row("L6d", f"wrong good/bad share at real bounce noise {lv_txt}: uncalibrated, calibrated",
+             [[round(wrong(lv, False), 5) for lv in CAL_LEVELS], [round(wrong(lv, True), 5) for lv in CAL_LEVELS]],
+             "none", "REPORT"),
+        _row("L6e", f"median derived scales [image across, image along, map across, map along] at {lv_txt}", med,
+             "none", "REPORT"),
     ]
 
 
@@ -250,6 +347,7 @@ def synthetic(seed: int = 0, quick: bool = False, n_boot: int = ct.BOOT) -> list
     k = 0.1 if quick else 1.0
     base = seed * 1000  # --seed 1 uses sessions none of which --seed 0 used
     rows = check_labels(base, max(3, int(LABEL_SEEDS * k)))
+    rows += check_calibration(base, max(3, int(LABEL_SEEDS * k)))
     rows += check_contrast(base, max(10, int(POWER_SEEDS * k)), max(10, int(NULL_SEEDS * k)),
                            max(5, int(CONF_SEEDS * k)), n_boot)
     rows += check_reel_picks(base, max(10, int(REEL_SEEDS * k)))
@@ -259,10 +357,10 @@ def synthetic(seed: int = 0, quick: bool = False, n_boot: int = ct.BOOT) -> list
 
 
 def real(session: Path, hits: Path, bounces: Path | None, wall_predicted: bool,
-         wall_hand_clicked: bool = False) -> list[dict[str, Any]]:
+         wall_hand_clicked: bool = False, bounce_calibration: Path | None = None) -> list[dict[str, Any]]:
     from shotq import run as rn
 
-    ctx = rn.load(session, hits, bounces, wall_predicted, None, wall_hand_clicked)
+    ctx = rn.load(session, hits, bounces, wall_predicted, None, wall_hand_clicked, bounce_calibration)
     lab = rn.label_report(ctx)
     con = rn.contrast_report(ctx)
     label = lab["label"]
@@ -273,6 +371,11 @@ def real(session: Path, hits: Path, bounces: Path | None, wall_predicted: bool,
             {"id": "Q3", "what": "contrast status, good, bad, measures with enough data",
              "value": [con["status"], con["n_good"], con["n_bad"], con["measures_tested"]], "bar": "none",
              "verdict": "REPORT", "label": con["outcome_label"]}]
+    cal = ctx.note.get("bounce_calibration")
+    rows.append({"id": "Q4", "what": "bounce calibration used (added 14 Dec): file, its label, image_scale, map_scale, "
+                 "n_scored", "value": None if cal is None else [cal["source"], cal["label"], cal["image_scale"],
+                                                                cal["map_scale"], cal["n_scored"]],
+                 "bar": "none", "verdict": "REPORT", "label": label})
     return rows
 
 
@@ -291,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--session")
     ap.add_argument("--hits")
     ap.add_argument("--bounces")
+    ap.add_argument("--bounce-calibration", help="bounce.courttest's calibration.json for this session")
     ap.add_argument("--wall-predicted", action="store_true")
     ap.add_argument("--wall-hand-clicked", action="store_true")
     ap.add_argument("--json", help="a new file for the table (never over an existing one)")
@@ -304,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("--real needs --session and --hits", file=sys.stderr)
                 return 2
             rows = real(Path(a.session), Path(a.hits), Path(a.bounces) if a.bounces else None, a.wall_predicted,
-                        a.wall_hand_clicked)
+                        a.wall_hand_clicked, Path(a.bounce_calibration) if a.bounce_calibration else None)
     except io.ShotqIOError as exc:
         print(f"shotq.validate: {exc}", file=sys.stderr)
         return 2
