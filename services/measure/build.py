@@ -490,6 +490,8 @@ def skeleton_record(session_name: str, row: dict[str, Any], skeleton: dict[str, 
             "src_contact": row.get("src_contact"), "scale": round(float(skeleton["scale"]), 5),
             "scale_source": skeleton["scale_source"],
             "frames_posed": "every frame from 150 ms before contact to 100 ms after, every 4th frame outside that"}
+    if getattr(pose, "note", None):  # frames wider than 1920 px: posed on a crop around the player (measure/body.py)
+        meta["pose_input"] = pose.note
     return swing_record(str(row["hit_id"]), pose.t, np.asarray(pose.world, float) * float(skeleton["scale"]),
                         t_contact_s=row.get("t_contact_s"), sound_travel_s=skeleton["sound_travel_s"],
                         fps=skeleton["fps"], hand=skeleton["hand"], clip_frames=pose.index, px=pose.img,

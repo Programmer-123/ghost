@@ -20,6 +20,18 @@ def file_digest(path: str) -> str:
     return digest.hexdigest()
 
 
+def frame_width(path: str) -> int:
+    """The clip's frame width in pixels, 0 when it can't be read."""
+    import cv2
+
+    cap = cv2.VideoCapture(path)
+    try:
+        width = cap.get(cv2.CAP_PROP_FRAME_WIDTH) if cap.isOpened() else 0.0
+    finally:
+        cap.release()
+    return int(width) if np.isfinite(width) and width > 0 else 0
+
+
 def _validate(raw: dict) -> None:
     n = len(raw["t"])
     if (np.asarray(raw["t"]).shape != (n,) or n < 2
@@ -39,9 +51,16 @@ def extract_pair(clip_a: str, clip_b: str, model_path: str, output: Path,
     Content hashes include camera order, weights and extraction settings. No pickle
     is loaded; corrupt/stale caches are recomputed. Atomic replacement prevents a
     killed cache write from destroying the last complete extraction.
+    Clips wider than pipeline.pose.LARGE_FRAME_WIDTH are posed on a crop around the
+    player, so their identity says so ("large_frame_crop") and a cache from before the
+    crop is recomputed; up to that width the pose is what it was, and so is the identity.
     """
-    identity = json.dumps({"version": 1, "max_width": 1280,
-                           "clips": [file_digest(clip_a), file_digest(clip_b)],
+    from pipeline.pose import LARGE_FRAME_WIDTH
+
+    settings = {"version": 1, "max_width": 1280}
+    if max(frame_width(clip_a), frame_width(clip_b)) > LARGE_FRAME_WIDTH:
+        settings["large_frame_crop"] = 1
+    identity = json.dumps({**settings, "clips": [file_digest(clip_a), file_digest(clip_b)],
                            "model": file_digest(model_path)}, sort_keys=True)
     cache = output / "raw_cache.npz"
     if (output.exists() and not output.is_dir()) or (cache.exists() and not cache.is_file()):
