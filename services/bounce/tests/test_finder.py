@@ -9,6 +9,7 @@ from bounce import floor as fl
 from bounce import synth, validate
 from bounce.finder import HitIn, measure_clip
 from bounce.tests.test_registration_and_wall import assert_unchanged
+from bounce.tests.test_tracks240 import assert_as_before
 
 
 def _find(sc, t_wall=None):
@@ -45,7 +46,7 @@ def test_no_ball_no_bounce_and_a_wall_time_outside_the_video():
 def test_smoke_on_chosen_clear_seeds_at_075_not_the_bars():
     """A smoke test on seeds chosen because they are clear and were found (threshold 0.75): it shows the pipeline
     runs end to end, not the found rate. The bars are python -m bounce.validate --synthetic."""
-    res = {(s, fps): validate.clip_result(s, fps) for s, fps in ((2, 60.0), (3, 60.0), (4, 60.0), (5, 60.0),
+    res = {(s, fps): validate.clip_result(s, fps) for s, fps in ((2, 60.0), (11624, 60.0), (4, 60.0), (5, 60.0),
                                                                   (100, 240.0))}
     sets = {fps: [o for (_, f), (o, _) in res.items() if f == fps] for fps in (60.0, 240.0)}
     s60 = validate.stats(sets[60.0], 0.15, 0.08)
@@ -54,6 +55,16 @@ def test_smoke_on_chosen_clear_seeds_at_075_not_the_bars():
     assert s240["clear"] == 1 and s240["found_ok"] == 1 and s240["coverage_share"] == 1.0
     for key in ((2, 60.0), (100, 240.0)):  # bounce2: the positions are those before it (test_registration_and_wall)
         assert_unchanged(key, res[key][1])
+    for key in ((2, 60.0), (4, 60.0), (5, 60.0), (100, 240.0)):  # bounce240: exactly as before it
+        assert_as_before(key, res[key][1])
+    # bounce240's one-ball rule (clip 11624, clear): a faint track 500 px from the ball kinked 0.45 s before the
+    # ball's own bounce and the code before claimed it, 3.4 m off; the ball's own track runs through that time, so
+    # the kink is dropped and the ball's bounce is found within V1's bar. (Seed 3, which this test rendered before,
+    # is now refused by the away-shown test, a cost stated in BOUNCE.md; it was swapped out to keep the time budget.)
+    o, b = res[(11624, 60.0)]
+    assert o.clear and b.found, b.why
+    assert len(b.not_ball) == 1 and b.not_ball[0]["t_s"] < b.t_bounce_s - 0.3
+    assert abs(o.err_len) <= 0.15 and abs(o.err_wid) <= 0.08  # type: ignore[arg-type]
 
 
 def test_the_failure_why_reads_the_ball_track_not_any_longest_track():

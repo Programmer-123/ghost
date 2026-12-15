@@ -18,7 +18,8 @@ Honest failures (bounce_found false, with why): frames unreadable; no ball track
 bottom of the frame before a bounce (the bounce is below the frame: common when the phone is low and close);
 ball lost before a bounce (hidden by the player or the racket, or too faint); no kink in the ball's track; two
 ball-like tracks; bounce too uncertain; no kink comes off the front wall (every kink's incoming arc fails
-fit.from_the_wall: a racket, a second bounce or a false track; added in bounce2). The failure is read off the ball's
+fit.from_the_wall: a racket, a second bounce or a false track; added in bounce2); bounce at the frame's edge
+(EDGE_RULE, bounce240). The failure is read off the ball's
 track: the longest track that starts within RETURN_START_S of the window's start (the ball coming back off the
 wall), else the longest of all, which the why then says. "Left the bottom" needs that track to end moving down and
 near the bottom: within BOTTOM_BALLS balls plus the distance it moves in the MAX_MISS + 1 frames the linker waits
@@ -26,6 +27,15 @@ near the bottom: within BOTTOM_BALLS balls plus the distance it moves in the MAX
 
 Every kink, earliest first, goes through the fine fit and the wall rule; the first that passes is the bounce. When
 the earliest passes (nearly always) this is exactly the code before bounce2, so the bounce is unchanged.
+
+Third round (bounce240, post hoc; BOUNCE.md). At 240 fps the earliest kink was sometimes on a short, faint, nearly
+still track (a ball mark or an edge at the detector's threshold) while the ball's own track, seen from the wall's
+return, ran on elsewhere and bounced later. Three refusals, each a physical reason and none a threshold set on a clip:
+the wall rule's first test now asks that the incoming arc be shown to move away from the front wall (fit.AWAY_SHOWN);
+a kink on a fainter track while the ball's own track runs through it is not the ball's (ONE_BALL; the ball's own
+track is the longest that starts at the wall's return, as for a failure's why, and with none nothing is dropped); and
+a bounce whose ball leaves the frame within the MIN_SIDE frames the fit needs is refused (EDGE_RULE). When the
+earliest kink passes them all the bounce is exactly the code's before.
 
 Side-wall-first is not handled: a side wall's kink fails the floor bounce's physics (it does not rise after), so
 the floor bounce after it can still be found, but nothing says the ball touched the side wall.
@@ -55,6 +65,12 @@ SOUND_SPEED = 343.0
 BOTTOM_BALLS = 3.0  # a track ending this many balls from the frame's bottom left the frame
 RETURN_START_S = 0.15  # the ball's track starts this soon after the window opens (after review: hit 005's why)
 PARTS = ("fit", "time", "registration", "map")  # the uncertainty's parts (fit.py), in parts_cm's order
+# bounce240 (post hoc, BOUNCE.md third round). ONE_BALL: there is one ball. While the ball's own track (the one
+# seen from the wall's return, as for a failure's why) runs through a kink on another, fainter track, that kink is
+# not the ball's. EDGE_RULE: a bounce whose ball image (fitted centre and radius) leaves the frame within the
+# fit.MIN_SIDE frames the fit needs on each side is refused: the frame's edge cuts the fit's least window.
+ONE_BALL = True
+EDGE_RULE = True
 
 Reader = Callable[[Any, list[tuple[int, int]], int], Iterator[tuple[int, np.ndarray, np.ndarray]]]
 
@@ -87,12 +103,13 @@ class Bounce:
     tile_origin: tuple[int, int] | None = None
     time_basis: str = ""  # which set the time share: "profile" or "frame floor" (fit.py)
     off_wall: list[dict[str, Any]] = field(default_factory=list)  # kinks dropped by fit.from_the_wall, earliest first
+    not_ball: list[dict[str, Any]] = field(default_factory=list)  # kinks dropped by ONE_BALL, earliest first
     truth_fit: dict[str, Any] | None = None  # validation only: the same points refitted with the true camera
 
     def row(self) -> dict[str, Any]:
         keep = ("hit_id", "found", "why", "t_bounce_s", "frame", "px", "bounce_x_m", "bounce_y_m", "unc_x_m",
                 "unc_y_m", "parts_cm", "kink_f", "rms_px", "n_before", "n_after", "speed_in_mps", "speed_out_mps",
-                "moves_per_frame_m", "floor_sound", "t_wall_made_s", "court_xz", "time_basis", "off_wall")
+                "moves_per_frame_m", "floor_sound", "t_wall_made_s", "court_xz", "time_basis", "off_wall", "not_ball")
         return {k: getattr(self, k) for k in keep}
 
 
@@ -195,17 +212,23 @@ def one_hit(h: HitIn, made: float, fidx: np.ndarray, grey: np.ndarray, frames: A
         return base
     kinks.sort(key=lambda p: p[0].t0)
     off_wall: list[dict[str, Any]] = []  # kinks whose incoming arc cannot have come off the front wall (fit.py)
+    not_ball: list[dict[str, Any]] = []  # kinks on another track while the ball's own track is elsewhere (ONE_BALL)
+    own = _wall_return_track(tracks, times[0], dt) if ONE_BALL else None
     for i, (best, best_tr) in enumerate(kinks):
+        if own is not None and best_tr is not own and _seen_elsewhere(own, best_tr, best):
+            not_ball.append({"t_s": round(best.t0, 5), "court_xz": [round(float(v), 3) for v in best.arcs.theta[:2]],
+                             "why": "the ball's own track (seen from the wall's return) is elsewhere then"})
+            continue
         for other, tr in kinks[i + 1:]:
             if tr is best_tr or abs(other.t0 - best.t0) > 2 * dt:
                 continue
             if np.hypot(*(other.arcs.B - best.arcs.B)[[0, 2]]) > AMBIGUOUS_M and other.F >= 0.5 * best.F:
-                base.why, base.off_wall = "two ball-like tracks", off_wall
+                base.why, base.off_wall, base.not_ball = "two ball-like tracks", off_wall, not_ball
                 return base
         prior, sound = _sound_prior(h, best, cam, made, dt)
         fn = fit.fine_fit(cam, best, dt, prior)
         if fn is None:
-            if not off_wall:
+            if not (off_wall or not_ball):
                 base.why = "no kink in the ball's track"
                 return base
             continue
@@ -215,9 +238,15 @@ def one_hit(h: HitIn, made: float, fidx: np.ndarray, grey: np.ndarray, frames: A
         off_wall.append({"t_s": round(fn.arcs.t0, 5), "court_xz": [round(float(v), 3) for v in fn.arcs.theta[:2]],
                          "why": wall_why})
     else:
-        base.off_wall = off_wall
-        base.why = ("no kink comes off the front wall (a racket, a second bounce or a false track): "
-                    + (off_wall[0]["why"] if off_wall else "no fit"))
+        base.off_wall, base.not_ball = off_wall, not_ball
+        if off_wall:
+            base.why = ("no kink comes off the front wall (a racket, a second bounce or a false track): "
+                        + off_wall[0]["why"])
+        elif not_ball:
+            base.why = ("no kink in the ball's track (the kinks found are on other tracks, while the ball's own "
+                        "track from the wall's return was elsewhere)")
+        else:
+            base.why = "no kink comes off the front wall (a racket, a second bounce or a false track): no fit"
         return base
     a = fn.arcs
     px = cam.project(a.B)[0]
@@ -238,10 +267,13 @@ def one_hit(h: HitIn, made: float, fidx: np.ndarray, grey: np.ndarray, frames: A
                [round(float(a.theta[0]), 3), round(float(a.theta[1]), 3)],
                [[round(float(u), 1), round(float(v), 1)] for u, v in best.uv])
     b.time_basis = "frame floor" if np.any(fn.frame_floor > fn.band_spread) else "profile"
-    b.off_wall = off_wall
+    b.off_wall, b.not_ball = off_wall, not_ball
     if truth_cam is not None:
         b.truth_fit = _refit(truth_cam, best, dt, prior)
-    if max(unc) > MAX_UNC_M:
+    edge = _at_the_edge(cam, a, dt) if EDGE_RULE else ""
+    if edge:
+        b.found, b.why = False, f"bounce at the frame's edge ({edge})"
+    elif max(unc) > MAX_UNC_M:
         b.found, b.why = False, f"bounce too uncertain ({max(unc):.2f} m)"
     if keep_tiles:
         b.tiles, b.tile_origin = _tiles(fidx, grey, px, b.frame, ball_px)
@@ -256,6 +288,46 @@ def _left_bottom(ball: list[Any], height: int, ball_px: float) -> bool:
         return False
     vy = (ball[-1].y - ball[-3].y) / (ball[-1].k - ball[-3].k)  # pixels per frame, down positive
     return vy > 0 and height - ball[-1].y <= BOTTOM_BALLS * ball_px + vy * (MAX_MISS + 1)
+
+
+def _wall_return_track(tracks: list[list[Any]], t_start: float, dt: float) -> list[Any] | None:
+    """The ball's own track for ONE_BALL: the longest that starts within RETURN_START_S of the window's start (the
+    ball coming back off the wall, as _ball_track), or None when no track starts then (nothing is excluded)."""
+    early = [tr for tr in tracks if tr[0].t <= t_start + RETURN_START_S + 0.5 * dt]
+    return max(early, key=len) if early else None
+
+
+def _seen_elsewhere(own: list[Any], tr: list[Any], k: fit.Kink) -> bool:
+    """ONE_BALL: the ball's own track runs through the kink (it has points among the kink's own times both before and
+    after its bounce time), so the ball was elsewhere then, and the kink's track is fainter than the ball's own (the
+    more ball-like of the two is kept, as the linker keeps the darker candidate)."""
+    lo, t0, hi = float(k.t[0]), float(k.t0), float(k.t[-1])
+    if not (any(lo <= c.t < t0 for c in own) and any(t0 <= c.t <= hi for c in own)):
+        return False
+    return _dark_median(tr) < _dark_median(own)
+
+
+def _dark_median(tr: list[Any]) -> float:
+    return float(np.median([c.dark for c in tr]))
+
+
+def _at_the_edge(cam: Camera, a: fit.Arcs, dt: float) -> str:
+    """'' when the ball's image (the fitted centre, by its own radius) stays inside the frame for the fit.MIN_SIDE
+    frames each side of the bounce that the fit needs at least; else where it leaves (EDGE_RULE)."""
+    tau = np.arange(-fit.MIN_SIDE, fit.MIN_SIDE + 1) * dt
+    v = np.where((tau < 0)[:, None], a.v1[None, :], a.v2[None, :])
+    X = a.B[None, :] + v * tau[:, None] + 0.5 * fit.G[None, :] * (tau ** 2)[:, None]
+    uv = cam.project(X)
+    r = cam.f * fit.BALL_R_M / np.maximum(cam.depth(X), 0.2)
+    ok = (np.isfinite(uv).all(axis=1) & (uv[:, 0] >= r) & (uv[:, 0] <= cam.width - 1 - r) & (uv[:, 1] >= r)
+          & (uv[:, 1] <= cam.height - 1 - r))
+    if ok.all():
+        return ""
+    out = np.nonzero(~ok)[0]
+    j = int(out[np.argmin(np.abs(tau[out]))])  # the nearest the bounce
+    side = "after" if tau[j] >= 0 else "before"
+    return (f"the ball's image leaves the frame {abs(tau[j]) * 1000:.0f} ms {side} it, within the {fit.MIN_SIDE} "
+            "frames the fit needs on each side")
 
 
 def _sound_prior(h: HitIn, best: fit.Kink, cam: Camera, made: float,

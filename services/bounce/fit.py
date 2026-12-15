@@ -42,7 +42,12 @@ wall moment (drag and a side wall only slow the ball along the court, so the tru
 earlier, never later); and it must be above the floor at the wall moment (between the wall and its first bounce the
 ball is in the air). Slack: COVER_K sds of the fit, plus the wall moment's own error (the sound's travel from
 anywhere on the front wall, WALL_TIME_SLACK_S). A ball that strikes the back wall on the full before the floor fails
-the first test: such a bounce is not measured (BOUNCE.md, limits).
+the first test: such a bounce is not measured (BOUNCE.md, limits). Third round (bounce240, post hoc): the first test
+asks that the arc be SHOWN to move away from the front wall, its speed along the court above COVER_K of its own sds
+(AWAY_SHOWN). A ball off the front wall moves away from it until it bounces (drag and a side wall slow it along the
+court but never turn it round), so a true bounce is refused only when the fit cannot tell the arc's direction to
+COVER_K sds, as on a short, still or faint track, and on some 60 fps arcs, which fix the speed along the line of sight
+badly: that is its cost (BOUNCE.md).
 """
 
 from __future__ import annotations
@@ -82,6 +87,10 @@ REGISTRATION = True  # the pixel registration part (module doc). Added in the se
 REG_PX = 1.0 / math.sqrt(12.0)  # the track's common pixel shift: uniform over one pixel, per image axis. ASSUMED
 REG_STEP_PX = 0.5  # the refits move the whole track this far either way (the fit is linear in it to well under 1%)
 WALL_RULE = True  # the incoming arc must come off the front wall (module doc, from_the_wall). Post hoc
+# bounce240 (post hoc): the first test asks that the arc be SHOWN to move away from the front wall (its speed along
+# the court above COVER_K sds), not only that it be not shown to move towards it. A short, still or faint track
+# fixes that speed so loosely that the old test could not refuse it (BOUNCE.md, third round).
+AWAY_SHOWN = True
 # The wall moment is the wall sound's arrival less its travel from the session's target, but the ball may strike
 # anywhere on the front wall below the out line: by the triangle inequality the travel is then off by at most the
 # wall's diagonal (6.4 m by 4.57 m) over the speed of sound.
@@ -365,8 +374,12 @@ def from_the_wall(a: Arcs, t_wall: float, sigma2: float) -> str:
         return ""
     cov = a.cov_unit * sigma2
     v1 = a.v1
-    if float(v1[2]) < -COVER_K * math.sqrt(max(float(cov[4, 4]), 0.0)):
+    sd_vz = math.sqrt(max(float(cov[4, 4]), 0.0))
+    if float(v1[2]) < -COVER_K * sd_vz:
         return "the incoming arc moves towards the front wall (it did not come off it)"
+    if AWAY_SHOWN and float(v1[2]) <= COVER_K * sd_vz:
+        return (f"the incoming arc is not shown to move away from the front wall ({float(v1[2]):.1f} +- {sd_vz:.1f} "
+                "m/s along the court)")
     z_w = float(a.theta[1]) + float(v1[2]) * tau
     gz = np.zeros(8)
     gz[1], gz[4] = 1.0, tau
