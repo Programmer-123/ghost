@@ -147,40 +147,162 @@ def _lines(xy: np.ndarray, c: int, hand: str, tr, colour: str, width: float, das
             path, *out, head, "</g>"]
 
 
-def _panel(layers: list[tuple[np.ndarray, int, str, str, float, str]], x0: float, w: float, h: float) -> list[str]:
-    allp = np.concatenate([np.concatenate([xy[c], xy[:, ARM[hand]["wr"]]]) for xy, c, hand, *_ in layers])
-    allp = allp[np.all(np.isfinite(allp), axis=1)]
-    lo, hi = allp.min(axis=0), allp.max(axis=0)
-    span = max(float((hi - lo).max()), 1e-6)
-    s = (min(w, h) - 24) / span
-    cx, cy = (lo + hi) / 2
+# Edits that turn the body about the vertical axis: a view from above shows them; a side view hides them.
+TURN_EDITS = ("shoulder_turn", "stance_open")
+MOVED_M = 0.02  # a joint that moved more than 2 cm between the swing and its ghost is drawn as changed
 
-    def tr(p: np.ndarray) -> tuple[float, float]:
-        return x0 + w / 2 + (float(p[0]) - cx) * s, h / 2 - (float(p[1]) - cy) * s
+
+def _fix_edit(fix_id: str | None) -> str | None:
+    from physics.ghost import FIXES
+
+    return FIXES.get(fix_id or "", (None, 0))[0]
+
+
+def _fix_frame(t: np.ndarray, g: np.ndarray, c: int) -> tuple[int, np.ndarray]:
+    """The frame where the ghost differs most from the swing (a shoulder-turn fix is largest at the top of the
+    backswing and zero at contact), and how far each joint moved there."""
+    n = min(len(t), len(g))
+    d = np.linalg.norm(g[:n] - t[:n], axis=-1)  # (frames, points), metres
+    d = np.where(np.isfinite(d), d, 0.0)
+    f = int(np.argmax(d.max(axis=1))) if d.size and d.max() > 0 else c
+    return f, d[f]
+
+
+def _moment(f: int, c: int) -> str:
+    return "at contact" if f == c else ("in your backswing" if f < c else "after contact")
+
+
+def _label(x: float, y: float, text: str, colour: str, anchor: str = "start") -> str:
+    return (f'<text x="{x:.1f}" y="{y:.1f}" fill="{colour}" font-size="10" text-anchor="{anchor}" '
+            f'font-family="DM Mono, ui-monospace, monospace">{e(text)}</text>')
+
+
+def _turn_panel(P_t: np.ndarray, P_g: np.ndarray, f: int, x0: float, w: float, h: float,
+                pair: tuple[int, int], title: str, note: str) -> list[str]:
+    """Seen from above at frame f: the hips (grey, they don't move) and the line across the shoulders (or hips)
+    for your swing (orange) and the ghost (cyan), an arrow from one to the other and the change written below."""
+    e1, e2 = floor_basis(up_vector(P_t))
+    flat = lambda P: np.stack([P[f] @ e1, P[f] @ e2], axis=-1)
+    t, g = flat(P_t), flat(P_g)
+    a, b = pair
+    pts = np.array([t[a], t[b], g[a], g[b], t[L_HIP], t[R_HIP]])
+    if not np.all(np.isfinite(pts)):
+        return [_label(x0 + 8, 13, title, "#bdbdbd"), _label(x0 + w / 2, h / 2, "not enough joints seen", "#bdbdbd",
+                                                              "middle")]
+    centre = (t[L_HIP] + t[R_HIP]) / 2
+    span = max(float(np.abs(pts - centre).max()), 1e-6)
+    top, bottom = 32.0, 34.0
+    s = 0.40 * min(w, h - top - bottom) / span
+    cx, cy = x0 + w / 2, top + (h - top - bottom) / 2
+
+    def tr(p):
+        return cx + (float(p[0]) - centre[0]) * s, cy - (float(p[1]) - centre[1]) * s
 
     out = [f'<rect x="{x0 + 0.5:.1f}" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" fill="none" '
-           f'stroke="#2c2c2c"/>']
-    for xy, c, hand, colour, width, dash in layers:
-        out += _lines(xy, c, hand, tr, colour, width, dash)
+           f'stroke="#2c2c2c"/>', _label(x0 + 8, 13, title, "#bdbdbd"),
+           _label(x0 + 8, 25, "seen from above", "#7a7a7a")]
+    (x1, y1), (x2, y2) = tr(t[L_HIP]), tr(t[R_HIP])
+    out.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#666" stroke-width="2" '
+               'stroke-dasharray="3 3"/>')
+    out.append(_label(x2 + 4, y2 + 3, "hips", "#7a7a7a"))
+    for p, colour, wd in ((t, YOU, 4.0), (g, GHOST, 4.0)):
+        (x1, y1), (x2, y2) = tr(p[a]), tr(p[b])
+        out.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{colour}" '
+                   f'stroke-width="{wd}" stroke-linecap="round"/>')
+        out.append(f'<circle cx="{x2:.1f}" cy="{y2:.1f}" r="3.5" fill="{colour}"/>')
+    # arrow along a circle about the centre, from your shoulder end to the ghost's
+    c0 = tr(centre)
+    p1, p2 = tr(t[b]), tr(g[b])
+    r = float(np.hypot(p1[0] - c0[0], p1[1] - c0[1])) + 10
+    a1 = np.arctan2(p1[1] - c0[1], p1[0] - c0[0])
+    a2 = np.arctan2(p2[1] - c0[1], p2[0] - c0[0])
+    d = (a2 - a1 + np.pi) % (2 * np.pi) - np.pi
+    q1 = (c0[0] + r * np.cos(a1), c0[1] + r * np.sin(a1))
+    q2 = (c0[0] + r * np.cos(a1 + d), c0[1] + r * np.sin(a1 + d))
+    out.append(f'<path d="M{q1[0]:.1f},{q1[1]:.1f} A{r:.1f},{r:.1f} 0 0 {1 if d > 0 else 0} {q2[0]:.1f},{q2[1]:.1f}" '
+               f'fill="none" stroke="{GHOST}" stroke-width="1.5" marker-end="url(#arrow)"/>')
+    out.append(_label(x0 + w / 2, h - 12, note, GHOST, "middle"))
     return out
 
 
-def figure_svg(sk: dict[str, Any]) -> str:
-    W, H = 360.0, 200.0
-    t_xy, t_c, t_hand, basis = _pose(sk["typical"]["swing"])
-    left = []
-    if sk.get("ghost"):
-        g_xy, g_c, g_hand, _ = _pose(sk["ghost"]["swing"], basis)
-        left.append((g_xy, g_c, g_hand, GHOST, 2.2, ""))
-    left.append((t_xy, t_c, t_hand, YOU, 1.0, ""))
-    parts = [f'<svg viewBox="0 0 {W:.0f} {H:.0f}" role="img" '
-             'aria-label="Skeleton at contact: a typical shot in orange with the ghost of the fix in cyan, and the '
-             'best shot">']
+def _view_panel(layers, x0: float, w: float, h: float, title: str, extra=None) -> list[str]:
+    """One panel: its title at the top, the poses below, scaled to fit."""
+    top = 30.0
+    allp = np.concatenate([xy[f][np.all(np.isfinite(xy[f]), axis=1)] for xy, f, *_ in layers])
+    lo, hi = allp.min(axis=0), allp.max(axis=0)
+    span = max(float((hi - lo).max()), 1e-6)
+    s = (min(w, h - top) - 36) / span
+    cx, cy = (lo + hi) / 2
+
+    def tr(p: np.ndarray) -> tuple[float, float]:
+        return x0 + w / 2 + (float(p[0]) - cx) * s, top + (h - top) / 2 - (float(p[1]) - cy) * s
+
+    out = [f'<rect x="{x0 + 0.5:.1f}" y="0.5" width="{w - 1:.1f}" height="{h - 1:.1f}" fill="none" '
+           f'stroke="#2c2c2c"/>'] + [_label(x0 + 8, 13 + 12 * i, line, "#bdbdbd" if i == 0 else "#7a7a7a")
+                                      for i, line in enumerate(title.split("|"))]
+    for xy, f, hand, colour, width, opacity in layers:
+        out += _lines(xy, f, hand, tr, colour, width, opacity=opacity)
+    if extra:
+        out += extra(tr)
+    return out
+
+
+def figure_svg(sk: dict[str, Any], change: str | None = None) -> str:
+    """Two panels. Left: the fix, at the moment it changes the swing most, from the view that shows it (from
+    above for a turn, from the side otherwise): your typical shot thin in orange, the ghost thick in cyan, the
+    joints the fix moves circled, and the change written beside them. Right: your best shot at contact, from
+    the side. `change` is the ledger's shown text for the fix's size (e.g. "8.0°")."""
+    W, H = 360.0, 210.0
     half = W / 2 - 4
-    parts += _panel(left, 0, half, H)
+    t_xy, t_c, t_hand, side = _pose(sk["typical"]["swing"])
+    title, extra, layers = "", None, []
+    parts = [f'<svg viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label="Left: the fix, your typical shot in '
+             'orange and the ghost with the fix in cyan. Right: your best shot.">',
+             f'<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" '
+             f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{GHOST}"/></marker></defs>']
+    ghost = sk.get("ghost")
+    if ghost:
+        P_t = to_array(sk["typical"]["swing"])
+        P_g = to_array(ghost["swing"])
+        f, moved = _fix_frame(P_t, P_g, t_c)
+        edit = _fix_edit(ghost.get("fix"))
+        if edit in TURN_EDITS:
+            pair = (L_SH, R_SH) if edit == "shoulder_turn" else (L_HIP, R_HIP)
+            what = "shoulder turn" if edit == "shoulder_turn" else "stance change"
+            turn_panel = _turn_panel(P_t, P_g, f, 0, half, H, pair, "The fix, " + _moment(f, t_c),
+                                     f"{change or ''} {'more ' if edit == 'shoulder_turn' else ''}{what}".strip())
+        else:
+            turn_panel = None
+            g_v = np.stack([P_g @ side[0], P_g @ side[1]], axis=-1)
+            title = f"The fix, {_moment(f, t_c)}|seen from the side"
+
+            def extra(tr, f=f, moved=moved, g_v=g_v):
+                out = []
+                for j in np.flatnonzero(moved > MOVED_M):
+                    if j < g_v.shape[1] and np.all(np.isfinite(g_v[f, j])):
+                        x, y = tr(g_v[f, j])
+                        out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="none" stroke="{GHOST}" '
+                                   f'stroke-width="1.4"/>')
+                if out and change:
+                    out.append(_label(half / 2, H - 12, change + " change at the circled joints", GHOST, "middle"))
+                return out
+            layers = [(t_xy, f, t_hand, YOU, 1.0, 0.55), (g_v, f, t_hand, GHOST, 2.2, 0.95)]
+        if float(np.max(moved)) <= MOVED_M:
+            parts += [f'<rect x="0.5" y="0.5" width="{half - 1:.1f}" height="{H - 1:.1f}" fill="none" '
+                      f'stroke="#2c2c2c"/>', _label(8, 13, "The fix", "#bdbdbd"),
+                      _label(half / 2, H / 2, "no joint moves: this fix", "#bdbdbd", "middle"),
+                      _label(half / 2, H / 2 + 14, "shows only in the ball", "#bdbdbd", "middle")]
+        elif turn_panel is not None:
+            parts += turn_panel
+        else:
+            parts += _view_panel(layers, 0, half, H, title, extra)
+    else:
+        parts += _view_panel([(t_xy, t_c, t_hand, YOU, 1.0, 1.0)], 0, half, H,
+                             "Your typical shot, at contact|seen from the side")
     if sk.get("best"):
         b_xy, b_c, b_hand, _ = _pose(sk["best"]["swing"])
-        parts += _panel([(b_xy, b_c, b_hand, YOU, 1.0, "3 2")], W / 2 + 4, half, H)
+        parts += _view_panel([(b_xy, b_c, b_hand, YOU, 1.2, 1.0)], W / 2 + 4, half, H,
+                             "Your best shot, at contact|seen from the side")
     parts.append("</svg>")
     return "\n".join(parts)
 
@@ -243,13 +365,13 @@ def render(rep: dict[str, Any]) -> str:
     w("</div>")
     sk = rep["skeleton"]
     w("<figure>")
-    w('<h2>Your swing at contact</h2>')
+    w('<h2>Your swing and the fix</h2>')
     if sk.get("typical"):
-        w(figure_svg(sk))
-        w('<div class="key"><span class="k-you">typical shot</span>'
-          + ('<span class="k-ghost">ghost: the fix ' + tag(N["fix.size"]["label"]) + "</span>"
+        w(figure_svg(sk, N["fix.size"]["shown"] if sk.get("ghost") and "fix.size" in N else None))
+        w('<div class="key"><span class="k-you">orange: your typical shot</span>'
+          + ('<span class="k-ghost">cyan: the ghost with the fix ' + tag(N["fix.size"]["label"]) + "</span>"
              if sk.get("ghost") else "")
-          + ('<span class="k-best">best shot</span>' if sk.get("best") else "") + "</div>")
+          + ('<span class="soft">right: your best shot</span>' if sk.get("best") else "") + "</div>")
         w(f'<figcaption class="soft">Skeletons {tag(sk["label"])}'
           + (f' {e(sk["ghost_why"])}.' if sk.get("ghost_why") else "") + "</figcaption>")
     else:
