@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+<title>Teachloop study: SIMULATED ROBOT TASK</title>
+<!--
+  Teachloop study page. Owner: aryan.
+  One self-contained file: no external assets, no network (the policy above blocks it). Open it straight from disk.
+  The physics lives in the script block with id "teachloop-physics". It is a line-for-line port of
+  services/teachloop/task.py (step, _push, wrap, success) and is checked against it by
+  services/teachloop/tests/test_page_parity.py (node) and by `python -m teachloop page-check` (browser console).
+  Every task setting (dt, steps, sizes, tolerances) comes from the session file, which Python writes from params.py,
+  so there is one source of truth for the numbers.
+  Data: the page keeps progress in this browser's localStorage (actions only) so a reload does not lose a block,
+  and downloads JSON files when a block ends. Nothing is ever sent anywhere.
+-->
+<style>
+  :root {
+    --bg: #0f1114; --panel: #171a1f; --line: #2a2f37; --text: #e9ecf1; --muted: #a4acb8;
+    --player: #FF8A3D; --ghost: #5BE7F0; --ok: #7ad69a; --warn: #f2c14e; --radius: 10px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .banner { background: #2b1c10; color: var(--player); text-align: center; font-weight: 700;
+            letter-spacing: 0.12em; padding: 6px 12px; font-size: 13px; border-bottom: 1px solid #4a2e17; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 22px; margin: 4px 0 12px; }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  button, .filebtn { font: inherit; font-weight: 600; color: var(--bg); background: var(--text); border: 0;
+           border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+  button.secondary, .filebtn.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible, .filebtn:focus-within, canvas:focus-visible, input:focus-visible {
+    outline: 3px solid var(--ghost); outline-offset: 2px; }
+  .filebtn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .filebtn { position: relative; display: inline-block; }
+  .stat { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; flex: 1; min-width: 120px; }
+  .progress > div { height: 100%; background: var(--player); width: 0; }
+  .cue { border: 2px solid var(--ghost); color: var(--text); border-radius: var(--radius); padding: 22px;
+         font-size: 22px; line-height: 1.4; margin: 10px 0 16px; }
+  .cue .who { color: var(--ghost); font-size: 13px; font-weight: 700; letter-spacing: 0.1em; display: block;
+              margin-bottom: 6px; }
+  .error { color: #ff9b9b; }
+  .ok { color: var(--ok); }
+  .notice { border-left: 3px solid var(--warn); padding: 6px 12px; margin: 10px 0; color: var(--muted); }
+  canvas { width: 100%; display: block; background: #12151a; border: 1px solid var(--line);
+           border-radius: var(--radius); touch-action: none; cursor: crosshair; }
+  kbd { background: #23272e; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 14px; }
+  .hidden { display: none !important; }
+  .fade { transition: opacity 200ms ease; }
+  @media (prefers-reduced-motion: reduce) { .fade, .progress > div { transition: none !important; } }
+  @media (max-width: 600px) { .cue { font-size: 19px; } h1 { font-size: 19px; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">SIMULATED ROBOT TASK: you are teaching a simulated robot, not a real one</div>
+<main>
+  <div id="live" class="sr-only" aria-live="polite" style="position:absolute;left:-9999px"></div>
+
+  <!-- 1. load the session file -->
+  <section id="screen-load" class="panel" aria-labelledby="h-load">
+    <h1 id="h-load">Teachloop study: push the box to the goal</h1>
+    <p>Experimenter: load the <code>session.json</code> that <code>python -m teachloop session new</code> wrote.</p>
+    <div class="row">
+      <label class="filebtn">Load session file<input id="session-file" type="file" accept=".json,application/json"></label>
+    </div>
+    <p id="load-error" class="error" role="alert"></p>
+    <div id="resume" class="hidden notice">
+      <p id="resume-text"></p>
+      <div class="row">
+        <button id="resume-yes">Resume</button>
+        <button id="resume-no" class="secondary">Start again (discard saved progress)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. instructions -->
+  <section id="screen-intro" class="panel hidden" aria-labelledby="h-intro">
+    <h1 id="h-intro">Hello <span id="intro-code"></span></h1>
+    <p>You will push a box (the grey square) to the goal (the dashed square) with a round pusher (orange).
+       A simulated robot will later learn from how you do it. Try to do it well and the same way you would
+       want a robot to learn it.</p>
+    <p><strong>Mouse or trackpad:</strong> press and hold on the table, then drag. The pusher follows your pointer
+       (it has a top speed). Let go and it stops.</p>
+    <p><strong>Keyboard:</strong> click the table or press <kbd>Tab</kbd> to it, then hold the arrow keys (or
+       <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>). Hold <kbd>Shift</kbd> to move slowly.
+       <kbd>Enter</kbd> ends an attempt early.</p>
+    <p>Each attempt lasts up to <span id="intro-seconds"></span> seconds and starts when you first move.
+       There are <span id="intro-blocks"></span> blocks of <span id="intro-n"></span> attempts, with a break
+       between blocks. You will not see how well the robot learns until the end of the study.</p>
+    <div class="row"><button id="intro-start">Start block 1</button></div>
+  </section>
+
+  <!-- 3. the task -->
+  <section id="screen-task" class="hidden" aria-labelledby="h-task">
+    <div class="row spread" style="margin-bottom:10px">
+      <h2 id="h-task" style="margin:0">Block <span id="t-block" class="stat"></span> of <span id="t-blocks"></span>:
+        attempt <span id="t-attempt" class="stat"></span> of <span id="t-n"></span></h2>
+      <div class="row" style="flex:1;max-width:360px">
+        <span class="muted" style="font-size:14px">time</span>
+        <div class="progress" aria-hidden="true"><div id="t-time"></div></div>
+      </div>
+    </div>
+    <canvas id="table" tabindex="0" width="960" height="540"
+            aria-label="Pushing table. Arrow keys move the pusher; Enter ends the attempt."
+            aria-describedby="t-status"></canvas>
+    <div class="row spread" style="margin-top:12px">
+      <p id="t-status" class="muted" style="margin:0">Press on the table and drag, or use the arrow keys, to start.</p>
+      <div class="row">
+        <button id="t-done" class="secondary" disabled>End attempt</button>
+        <button id="t-next" class="hidden">Next attempt</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. between blocks -->
+  <section id="screen-break" class="panel hidden" aria-labelledby="h-break">
+    <h1 id="h-break">Block <span id="b-done"></span> done</h1>
+    <p id="b-saved" class="muted"></p>
+    <div class="row" style="margin-bottom:14px"><button id="b-download" class="secondary">Download block file again</button></div>
+    <div id="b-plain">
+      <h2>Short break</h2>
+      <p>Take a short break. Press the button when you are ready.</p>
+    </div>
+    <div id="b-cue" class="hidden">
+      <div id="b-cue-wait">
+        <p class="notice">Experimenter: run <code>python -m teachloop session cue</code> with the block file that was
+           just downloaded, then load the <code>cue.json</code> it writes.</p>
+        <label class="filebtn">Load cue file<input id="cue-file" type="file" accept=".json,application/json"></label>
+        <p id="cue-error" class="error" role="alert"></p>
+      </div>
+      <div id="b-cue-show" class="hidden">
+        <div class="cue" role="note"><span class="who">GHOST'S TIP FOR THE NEXT BLOCK</span><span id="cue-text"></span></div>
+      </div>
+    </div>
+    <div class="row"><button id="b-start">Start block</button></div>
+  </section>
+
+  <!-- 5. the end -->
+  <section id="screen-end" class="panel hidden" aria-labelledby="h-end">
+    <h1 id="h-end">Thank you, that is the end of the study</h1>
+    <p id="e-saved" class="muted"></p>
+    <div class="row">
+      <button id="e-download">Download all demonstrations again</button>
+      <button id="e-clear" class="secondary">Clear saved progress from this browser</button>
+    </div>
+    <p id="e-clear-msg" class="muted"></p>
+  </section>
+</main>
+
+<script id="teachloop-physics">
+/* The planar pushing physics, ported line for line from services/teachloop/task.py (one episode at a time).
+   Keep the operation order identical to the numpy code: the parity test compares final poses to 1e-9 m. */
+var TeachPhysics = (function () {
+  "use strict";
+  var PI = Math.PI, TWO_PI = 2 * Math.PI;
+
+  function wrap(a) {  // numpy's (a + pi) % (2 pi) - pi: a floor modulo, not JavaScript's truncating %
+    var r = (a + PI) % TWO_PI;
+    if (r !== 0 && r < 0) r += TWO_PI;
+    return r - PI;
+  }
+
+  function clip(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+  function push(pusher, box, p) {  // task._push: the box displacement that clears the overlap
+    var h = p.half_size, rp = p.pusher_radius;
+    var c = Math.cos(box[2]), s = Math.sin(box[2]);
+    var vx = pusher[0] - box[0], vy = pusher[1] - box[1];
+    var q = [c * vx + s * vy, (-s) * vx + c * vy];  // to_local
+    var closest = [clip(q[0], -h, h), clip(q[1], -h, h)];
+    var gx = q[0] - closest[0], gy = q[1] - closest[1];
+    var dist = Math.sqrt(gx * gx + gy * gy);
+    var inside = dist < 1e-12;
+    var normal = [0, 0];
+    if (dist > 1e-12) { var dd = Math.max(dist, 1e-12); normal = [gx / dd, gy / dd]; }
+    var depth = rp - dist;
+    if (inside) {  // centre inside the box: push out through the nearest face
+      var face = (Math.abs(q[1]) / h > Math.abs(q[0]) / h) ? 1 : 0;  // argmax keeps the first on a tie
+      var nIn = [0, 0];
+      nIn[face] = q[face] > 0 ? 1 : (q[face] < 0 ? -1 : 0);
+      normal = nIn;
+      depth = rp + h - Math.abs(q[face]);
+      closest = [q[0], q[1]];
+      closest[face] = h * nIn[face];
+    }
+    var touching = depth > 0;
+    var u = [-normal[0], -normal[1]];
+    var m = closest[0] * u[1] - closest[1] * u[0];
+    var c2 = p.limit_c * p.limit_c;
+    var k = touching ? depth / (1.0 + m * m / c2) : 0.0;
+    var lx = k * u[0], ly = k * u[1];
+    return [c * lx + (-s) * ly, s * lx + c * ly, k * m / c2];  // to_world, and the turn
+  }
+
+  function step(state, action, p) {
+    /* One control step. state: {pusher: [x, y], box: [x, y, heading], motion: [3]}; action: [vx, vy] (m/s). */
+    var speed = Math.sqrt(action[0] * action[0] + action[1] * action[1]);
+    var scale = Math.min(1.0, p.v_max / Math.max(speed, 1e-12));
+    var a = [action[0] * scale, action[1] * scale];
+    var box = [state.box[0] + p.coast * state.motion[0], state.box[1] + p.coast * state.motion[1],
+               state.box[2] + p.coast * state.motion[2]];
+    var pusher = [state.pusher[0] + a[0] * p.dt, state.pusher[1] + a[1] * p.dt];
+    for (var i = 0; i < 2; i++) {  // a second pass clears the overlap the first pass's turn can leave
+      var d = push(pusher, box, p);
+      box = [box[0] + d[0], box[1] + d[1], box[2] + d[2]];
+    }
+    box[2] = wrap(box[2]);
+    return {pusher: pusher, box: box,
+            motion: [box[0] - state.box[0], box[1] - state.box[1], box[2] - state.box[2]]};
+  }
+
+  function fromStart(start) {  // start: [pusher x, y, box x, y, heading]
+    return {pusher: [start[0], start[1]], box: [start[2], start[3], start[4]], motion: [0, 0, 0]};
+  }
+
+  function stateArray(st) { return [st.pusher[0], st.pusher[1], st.box[0], st.box[1], st.box[2]]; }
+
+  function errors(box, p) {
+    var dx = box[0] - p.goal[0], dy = box[1] - p.goal[1];
+    return {pos: Math.sqrt(dx * dx + dy * dy), ang: Math.abs(wrap(box[2] - p.goal[2]))};
+  }
+
+  function success(box, p) { var e = errors(box, p); return e.pos <= p.tol_pos && e.ang <= p.tol_angle; }
+
+  function replay(p, start, actions) {
+    /* Run recorded actions from a start: {states (state before each action), finalBox}. */
+    var st = fromStart(start), states = [];
+    for (var t = 0; t < actions.length; t++) { states.push(stateArray(st)); st = step(st, actions[t], p); }
+    return {states: states, finalBox: st.box.slice()};
+  }
+
+  function segments(segs) {  // [[vx, vy, n], ...] to a flat list of actions (the scripted pushes of page-check)
+    var out = [];
+    segs.forEach(function (sg) { for (var i = 0; i < sg[2]; i++) out.push([sg[0], sg[1]]); });
+    return out;
+  }
+
+  return {VERSION: "teachloop-physics-v1", wrap: wrap, step: step, fromStart: fromStart, stateArray: stateArray,
+          errors: errors, success: success, replay: replay, segments: segments};
+})();
+if (typeof module !== "undefined") { module.exports = TeachPhysics; }
+</script>
+
+<script id="teachloop-page">
+(function () {
+  "use strict";
+  var P = TeachPhysics;
+  var KEY_SPEED = 0.20, KEY_SLOW = 0.05;  // m/s for the keyboard alternative
+  var VIEW = {xmin: -0.30, xmax: 0.48, ymin: -0.22, ymax: 0.22};
+
+  var session = null;   // the loaded session file
+  var task = null;      // session.task: every physics setting
+  var data = null;      // {blocks: [{block, cued, cue_seal_hash, cue_id, attempts: [...]}]}
+  var cue = null;       // the loaded cue file for the next block
+  var cur = null;       // the running attempt
+
+  function $(id) { return document.getElementById(id); }
+  function show(id) {
+    ["screen-load", "screen-intro", "screen-task", "screen-break", "screen-end"].forEach(function (s) {
+      $(s).classList.toggle("hidden", s !== id);
+    });
+  }
+  function say(text) { $("live").textContent = text; }
+  function storeKey() { return "teachloop:" + session.session_id; }
+
+  // ---------- loading ----------
+  function readFile(input, cb) {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try { cb(JSON.parse(String(r.result))); } catch (e) { cb(null, "That file is not valid JSON."); }
+      input.value = "";
+    };
+    r.readAsText(f);
+  }
+
+  $("session-file").addEventListener("change", function () {
+    readFile(this, function (obj, err) {
+      $("load-error").textContent = "";
+      if (err) { $("load-error").textContent = err; return; }
+      var problem = checkSession(obj);
+      if (problem) { $("load-error").textContent = problem; return; }
+      session = obj; task = obj.task;
+      var saved = loadProgress();
+      if (saved) {
+        var b = saved.blocks.length ? saved.blocks[saved.blocks.length - 1] : null;
+        $("resume-text").textContent = "Saved progress found for " + session.participant + ": block " +
+          (b ? b.block : 1) + ", " + (b ? b.attempts.length : 0) + " attempts done.";
+        $("resume").classList.remove("hidden");
+        $("resume-yes").focus();
+      } else {
+        startIntro();
+      }
+    });
+  });
+
+  function checkSession(s) {
+    if (!s || s.schema !== "teachloop-session-v1") return "This is not a teachloop session file (schema teachloop-session-v1).";
+    var need = ["dt", "steps", "half_size", "limit_c", "pusher_radius", "v_max", "coast", "goal", "tol_pos", "tol_angle"];
+    for (var i = 0; i < need.length; i++) if (!(need[i] in (s.task || {}))) return "The session file misses task." + need[i] + ".";
+    if (!Array.isArray(s.starts) || s.starts.length !== s.blocks) return "The session file's start states do not match its blocks.";
+    for (var j = 0; j < s.starts.length; j++) if (s.starts[j].length !== s.demos_per_block) return "Block " + (j + 1) + " has the wrong number of start states.";
+    if (s.cue_before !== 2 && s.cue_before !== 3) return "The session file's cue_before must be 2 or 3.";
+    return "";
+  }
+
+  $("resume-yes").addEventListener("click", function () {
+    var saved = loadProgress();
+    data = {blocks: saved.blocks.map(function (b) {
+      return {block: b.block, cued: b.cued, cue_id: b.cue_id, cue_seal_hash: b.cue_seal_hash,
+              attempts: b.attempts.map(rebuild)};
+    })};
+    var last = data.blocks[data.blocks.length - 1];
+    if (last.attempts.length >= session.demos_per_block) {
+      if (last.block >= session.blocks) { finishStudy(); } else { openBreak(last.block); }
+    } else { openTask(); }
+  });
+  $("resume-no").addEventListener("click", function () { clearProgress(); $("resume").classList.add("hidden"); startIntro(); });
+
+  function rebuild(a) {  // a saved attempt keeps only actions; the states are replayed with the same physics
+    var r = P.replay(task, a.start, a.actions);
+    return {index: a.index, label: "MEASURED", start: a.start, started_at: a.started_at, ended_at: a.ended_at,
+            input: a.input, done_at_step: a.done_at_step, states: r.states, actions: a.actions,
+            final_box: r.finalBox, in_goal: P.success(r.finalBox, task)};
+  }
+
+  function saveProgress() {
+    try {
+      var slim = {session_id: session.session_id, blocks: data.blocks.map(function (b) {
+        return {block: b.block, cued: b.cued, cue_id: b.cue_id, cue_seal_hash: b.cue_seal_hash,
+                attempts: b.attempts.map(function (a) {
+                  return {index: a.index, start: a.start, started_at: a.started_at, ended_at: a.ended_at,
+                          input: a.input, done_at_step: a.done_at_step, actions: a.actions};
+                })};
+      })};
+      localStorage.setItem(storeKey(), JSON.stringify(slim));
+      return true;
+    } catch (e) { return false; }
+  }
+  function loadProgress() {
+    try {
+      var raw = localStorage.getItem(storeKey());
+      var obj = raw ? JSON.parse(raw) : null;
+      return obj && obj.session_id === session.session_id && obj.blocks && obj.blocks.length ? obj : null;
+    } catch (e) { return null; }
+  }
+  function clearProgress() { try { localStorage.removeItem(storeKey()); } catch (e) { /* nothing saved */ } }
+
+  function startIntro() {
+    data = {blocks: []};
+    $("intro-code").textContent = session.participant;
+    $("intro-seconds").textContent = String(Math.round(task.steps * task.dt));
+    $("intro-blocks").textContent = String(session.blocks);
+    $("intro-n").textContent = String(session.demos_per_block);
+    show("screen-intro");
+    $("intro-start").focus();
+  }
+  $("intro-start").addEventListener("click", function () { beginBlock(1, null); });
+
+  // ---------- blocks ----------
+  function beginBlock(k, cueObj) {
+    data.blocks.push({block: k, cued: !!cueObj, cue_id: cueObj ? cueObj.cue_id : null,
+                      cue_seal_hash: cueObj ? cueObj.seal_hash : null, attempts: []});
+    saveProgress();
+    openTask();
+  }
+  function curBlock() { return data.blocks[data.blocks.length - 1]; }
+
+  function openTask() {
+    show("screen-task");
+    $("t-blocks").textContent = String(session.blocks);
+    $("t-n").textContent = String(session.demos_per_block);
+    newAttempt();
+  }
+
+  function newAttempt() {
+    var b = curBlock();
+    var idx = b.attempts.length;
+    var start = session.starts[b.block - 1][idx];
+    cur = {index: idx, start: start, st: P.fromStart(start), t: 0, states: [], actions: [], running: false,
+           finished: false, started_at: null, ended_at: null, used: {}, done_at_step: null,
+           target: null, keys: {}, acc: 0, last: null};
+    $("t-block").textContent = String(b.block);
+    $("t-attempt").textContent = String(idx + 1);
+    $("t-time").style.width = "0%";
+    $("t-done").disabled = true;
+    $("t-next").classList.add("hidden");
+    $("t-status").textContent = "Press on the table and drag, or use the arrow keys, to start.";
+    say("Block " + b.block + ", attempt " + (idx + 1) + " of " + session.demos_per_block + ". Ready.");
+    draw();
+    $("table").focus();
+  }
+
+  function startRunning(kind) {
+    if (cur.running || cur.finished) return;
+    cur.running = true;
+    cur.used[kind] = true;
+    cur.started_at = new Date().toISOString();
+    $("t-done").disabled = false;
+    $("t-status").textContent = "Push the box onto the goal.";
+    requestAnimationFrame(frame);
+  }
+
+  function inputAction() {
+    if (cur.target) {  // follow the pointer: the speed cap in step() limits it to v_max
+      cur.used.mouse = true;
+      return [(cur.target[0] - cur.st.pusher[0]) / task.dt, (cur.target[1] - cur.st.pusher[1]) / task.dt];
+    }
+    var k = cur.keys, dx = 0, dy = 0;
+    if (k.ArrowLeft || k.a) dx -= 1;
+    if (k.ArrowRight || k.d) dx += 1;
+    if (k.ArrowUp || k.w) dy += 1;
+    if (k.ArrowDown || k.s) dy -= 1;
+    if (!dx && !dy) return [0, 0];
+    cur.used.keyboard = true;
+    var n = Math.sqrt(dx * dx + dy * dy), v = k.Shift ? KEY_SLOW : KEY_SPEED;
+    return [dx / n * v, dy / n * v];
+  }
+
+  function tick(action) {  // record the state before the action, then step: the same order as demonstrators.py
+    cur.states.push(P.stateArray(cur.st));
+    cur.actions.push(action);
+    cur.st = P.step(cur.st, action, task);
+    cur.t += 1;
+  }
+
+  function frame(ts) {
+    if (!cur || !cur.running) return;
+    if (cur.last === null) cur.last = ts;
+    cur.acc += Math.min(ts - cur.last, 250);
+    cur.last = ts;
+    var stepMs = task.dt * 1000;
+    while (cur.acc >= stepMs && cur.running) {
+      tick(inputAction());
+      cur.acc -= stepMs;
+      if (cur.t >= task.steps) finishAttempt(null);
+    }
+    $("t-time").style.width = (100 * cur.t / task.steps).toFixed(1) + "%";
+    draw();
+    if (cur.running) requestAnimationFrame(frame);
+  }
+
+  function finishAttempt(earlyAt) {
+    if (!cur.running) return;
+    cur.running = false;
+    if (earlyAt !== null) {  // the rest of the attempt runs at once with the pusher still (the box may coast)
+      cur.done_at_step = earlyAt;
+      while (cur.t < task.steps) tick([0, 0]);
+    }
+    cur.finished = true;
+    cur.ended_at = new Date().toISOString();
+    var box = cur.st.box.slice();
+    var kinds = Object.keys(cur.used);
+    var att = {index: cur.index, label: "MEASURED", start: cur.start, started_at: cur.started_at,
+               ended_at: cur.ended_at, input: kinds.length > 1 ? "mixed" : (kinds[0] || "none"),
+               done_at_step: cur.done_at_step, states: cur.states, actions: cur.actions, final_box: box,
+               in_goal: P.success(box, task)};
+    curBlock().attempts.push(att);
+    var saved = saveProgress();
+    $("t-time").style.width = "100%";
+    $("t-done").disabled = true;
+    var msg = att.in_goal ? "The box is on the goal." : "The box is not on the goal.";
+    if (!saved) msg += " (Could not save progress in this browser: do not reload the page.)";
+    $("t-status").textContent = msg;
+    say("Attempt " + (cur.index + 1) + " recorded. " + msg);
+    draw();
+    var b = curBlock();
+    if (b.attempts.length >= session.demos_per_block) {
+      setTimeout(function () { endBlock(); }, 600);
+    } else {
+      $("t-next").classList.remove("hidden");
+      $("t-next").focus();
+    }
+  }
+
+  $("t-done").addEventListener("click", function () { if (cur && cur.running) finishAttempt(cur.t); });
+  $("t-next").addEventListener("click", function () { newAttempt(); });
+
+  function endBlock() {
+    var b = curBlock();
+    var name = session.participant + "-block" + b.block + ".json";
+    download(name, demosDoc([b], false));
+    if (b.block >= session.blocks) { finishStudy(); return; }
+    $("b-saved").textContent = "Saved to your Downloads folder as " + name + ".";
+    openBreak(b.block);
+  }
+
+  function openBreak(done) {
+    cue = null;
+    var next = done + 1;
+    $("b-done").textContent = String(done);
+    var cued = next === session.cue_before;
+    $("b-plain").classList.toggle("hidden", cued);
+    $("b-cue").classList.toggle("hidden", !cued);
+    $("b-cue-wait").classList.remove("hidden");
+    $("b-cue-show").classList.add("hidden");
+    $("cue-error").textContent = "";
+    $("b-start").textContent = "Start block " + next;
+    $("b-start").disabled = cued;
+    show("screen-break");
+    say("Block " + done + " done. " + (cued ? "Waiting for the experimenter." : "Short break."));
+    (cued ? $("cue-file") : $("b-start")).focus();
+  }
+
+  $("b-download").addEventListener("click", function () {
+    var b = curBlock();
+    download(session.participant + "-block" + b.block + ".json", demosDoc([b], false));
+  });
+
+  $("cue-file").addEventListener("change", function () {
+    readFile(this, function (obj, err) {
+      $("cue-error").textContent = "";
+      var next = curBlock().block + 1;
+      if (err) { $("cue-error").textContent = err; return; }
+      if (!obj || obj.schema !== "teachloop-cue-v1") { $("cue-error").textContent = "This is not a cue file (schema teachloop-cue-v1)."; return; }
+      if (obj.session_id !== session.session_id) { $("cue-error").textContent = "This cue file is for another session."; return; }
+      if (obj.before_block !== next) { $("cue-error").textContent = "This cue is for block " + obj.before_block + ", not block " + next + "."; return; }
+      cue = obj;
+      $("cue-text").textContent = obj.text;
+      $("b-cue-wait").classList.add("hidden");
+      $("b-cue-show").classList.remove("hidden");
+      $("b-start").disabled = false;
+      say("Ghost's tip for the next block: " + obj.text);
+      $("b-start").focus();
+    });
+  });
+
+  $("b-start").addEventListener("click", function () {
+    var next = curBlock().block + 1;
+    if (next === session.cue_before && !cue) return;
+    beginBlock(next, next === session.cue_before ? cue : null);
+  });
+
+  function finishStudy() {
+    var name = session.participant + "-all.json";
+    download(name, demosDoc(data.blocks, true));
+    $("e-saved").textContent = "All demonstrations saved to your Downloads folder as " + name +
+      ". Give the laptop back to the experimenter.";
+    show("screen-end");
+    say("The study is complete. Thank you.");
+    $("e-download").focus();
+  }
+  $("e-download").addEventListener("click", function () { download(session.participant + "-all.json", demosDoc(data.blocks, true)); });
+  $("e-clear").addEventListener("click", function () {
+    clearProgress();
+    $("e-clear-msg").textContent = "Saved progress cleared from this browser. The downloaded files are kept.";
+  });
+
+  function demosDoc(blocks, complete) {
+    return {schema: "teachloop-demos-v1", label: "MEASURED",
+            note: "Real human demonstrations on a SIMULATED robot task. Participant code only, no names.",
+            participant: session.participant, session_id: session.session_id, task: session.task_name,
+            physics: P.VERSION, dt: task.dt, steps: task.steps, complete: complete, blocks: blocks};
+  }
+
+  function download(name, obj) {
+    var blob = new Blob([JSON.stringify(obj)], {type: "application/json"});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+  }
+
+  // ---------- input ----------
+  var canvas = $("table");
+  function toWorld(ev) {
+    var r = canvas.getBoundingClientRect();
+    var fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    return [VIEW.xmin + fx * (VIEW.xmax - VIEW.xmin), VIEW.ymax - fy * (VIEW.ymax - VIEW.ymin)];
+  }
+  canvas.addEventListener("pointerdown", function (ev) {
+    if (!cur || cur.finished) return;
+    canvas.setPointerCapture(ev.pointerId);
+    cur.target = toWorld(ev);
+    startRunning("mouse");
+    ev.preventDefault();
+  });
+  canvas.addEventListener("pointermove", function (ev) { if (cur && cur.target) cur.target = toWorld(ev); });
+  function release() { if (cur) cur.target = null; }
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("lostpointercapture", release);
+
+  var MOVE_KEYS = {ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, a: 1, d: 1, w: 1, s: 1};
+  canvas.addEventListener("keydown", function (ev) {
+    if (!cur) return;
+    var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    if (key === "Shift") { cur.keys.Shift = true; return; }
+    if (MOVE_KEYS[key]) {
+      ev.preventDefault();
+      if (cur.finished) return;
+      cur.keys[key] = true;
+      startRunning("keyboard");
+    } else if (key === "Enter") {
+      ev.preventDefault();
+      if (cur.running) finishAttempt(cur.t);
+      else if (cur.finished && !$("t-next").classList.contains("hidden")) newAttempt();
+    }
+  });
+  canvas.addEventListener("keyup", function (ev) {
+    if (!cur) return;
+    var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    delete cur.keys[key];
+  });
+  canvas.addEventListener("blur", function () { if (cur) cur.keys = {}; });
+
+  // ---------- drawing ----------
+  function draw() {
+    if (!task || !cur) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = canvas.clientWidth || 960;
+    var cssH = cssW * (VIEW.ymax - VIEW.ymin) / (VIEW.xmax - VIEW.xmin);
+    canvas.style.height = cssH + "px";
+    if (canvas.width !== Math.round(cssW * dpr)) { canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr); }
+    var ctx = canvas.getContext("2d");
+    var sc = canvas.width / (VIEW.xmax - VIEW.xmin);
+    function X(x) { return (x - VIEW.xmin) * sc; }
+    function Y(y) { return (VIEW.ymax - y) * sc; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // grid every 5 cm
+    ctx.strokeStyle = "#1d2229"; ctx.lineWidth = 1;
+    for (var gx = -0.30; gx <= 0.48; gx += 0.05) { ctx.beginPath(); ctx.moveTo(X(gx), 0); ctx.lineTo(X(gx), canvas.height); ctx.stroke(); }
+    for (var gy = -0.20; gy <= 0.21; gy += 0.05) { ctx.beginPath(); ctx.moveTo(0, Y(gy)); ctx.lineTo(canvas.width, Y(gy)); ctx.stroke(); }
+    var h = task.half_size, g = task.goal;
+    // goal: the box outline where it should end, plus the position tolerance
+    ctx.save(); ctx.translate(X(g[0]), Y(g[1])); ctx.rotate(-g[2]);
+    ctx.setLineDash([6 * dpr, 5 * dpr]); ctx.strokeStyle = "#8b95a3"; ctx.lineWidth = 2 * dpr;
+    ctx.strokeRect(-h * sc, -h * sc, 2 * h * sc, 2 * h * sc); ctx.restore();
+    ctx.beginPath(); ctx.arc(X(g[0]), Y(g[1]), task.tol_pos * sc, 0, 2 * Math.PI);
+    ctx.fillStyle = "rgba(139,149,163,0.35)"; ctx.fill();
+    // box
+    var b = cur.st.box, inGoal = P.success(b, task);
+    ctx.save(); ctx.translate(X(b[0]), Y(b[1])); ctx.rotate(-b[2]);
+    ctx.fillStyle = inGoal ? "#5d7a68" : "#4a515c"; ctx.strokeStyle = "#c9cfd8"; ctx.lineWidth = 1.5 * dpr;
+    ctx.fillRect(-h * sc, -h * sc, 2 * h * sc, 2 * h * sc); ctx.strokeRect(-h * sc, -h * sc, 2 * h * sc, 2 * h * sc);
+    ctx.beginPath(); ctx.moveTo(h * sc * 0.4, 0); ctx.lineTo(h * sc * 0.9, 0); ctx.strokeStyle = "#e9ecf1"; ctx.stroke();
+    ctx.restore();
+    // pointer target
+    if (cur.target) {
+      ctx.beginPath(); ctx.arc(X(cur.target[0]), Y(cur.target[1]), 4 * dpr, 0, 2 * Math.PI);
+      ctx.strokeStyle = "rgba(255,138,61,0.6)"; ctx.lineWidth = 1.5 * dpr; ctx.stroke();
+    }
+    // pusher (orange: what the person did)
+    var p = cur.st.pusher;
+    ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), task.pusher_radius * sc, 0, 2 * Math.PI);
+    ctx.fillStyle = "#FF8A3D"; ctx.fill();
+    ctx.fillStyle = "#a4acb8"; ctx.font = (12 * dpr) + "px system-ui, sans-serif";
+    ctx.fillText("goal", X(g[0]) - 12 * dpr, Y(g[1] + h) - 8 * dpr);
+    ctx.fillText("SIMULATED ROBOT TASK", 10 * dpr, canvas.height - 10 * dpr);
+  }
+  window.addEventListener("resize", draw);
+})();
+</script>
+</body>
+</html>
