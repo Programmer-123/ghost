@@ -1,10 +1,15 @@
-"""Command line: python -m report build | coach. Owner: aryan.
+"""Command line: python -m report session | build | coach. Owner: aryan.
+
+    python -m report session <processed session folder> --player P07 [--consent <record.json>] [--out <dir>]
+        (the one command for the night: checks the folder, runs shotq if needed, builds, prints a checklist;
+        see report/session.py and docs/frontier/REPORT.md)
 
     python -m report build <session folder | hits.parquet | hits JSON | mock> --player P01 --out <dir>
         [--player-id player1] [--fix-on worst|all|block:<name>] [--coach-run public/agent-runs/<run>.json]
     python -m report coach <session folder> [<session folder> ...] --out <dir> [--players P01,P02,...]
 
-Exit codes: 0 written, 2 bad input, 3 the page failed its own number check (nothing written).
+Exit codes: 0 written, 2 bad input (or a missing input, or no consent record), 3 the page failed its own number
+check (nothing written).
 """
 
 from __future__ import annotations
@@ -15,7 +20,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from report import check, coach_page, inputs, page
+from report import check, coach_page, consent, inputs, page
+from report import session as session_cmd
 from report.build import BuildError, build
 
 EXIT_OK, EXIT_INPUT, EXIT_CHECK = 0, 2, 3
@@ -65,8 +71,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("sources", nargs="+")
     c.add_argument("--players", default=None, help="comma-separated codes, one per session, in order")
     c.add_argument("--out", required=True)
+    session_cmd.add_parser(sub)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "session":
+            code, text = session_cmd.run(a)
+            print(text)
+            return code
         if a.cmd == "build":
             text, data = make_report(a.source, a.player, a.player_id, a.fix_on, a.coach_run)
             write(Path(a.out), text, data, "report")
@@ -76,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
             summ = coach_page.summarise(a.sources, a.players.split(",") if a.players else None)
             write(Path(a.out), coach_page.render(summ), summ, "coach")
             print(f"report coach: {len(summ['pupils'])} pupils -> {a.out}")
+    except (session_cmd.Stop, consent.ConsentError) as exc:
+        print(f"report: stopped. {exc}", file=sys.stderr)
+        return EXIT_INPUT
     except inputs.InputError as exc:
         print(f"report: {exc}", file=sys.stderr)
         return EXIT_INPUT

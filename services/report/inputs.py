@@ -86,11 +86,13 @@ def mock_swing_for(row: dict[str, Any]) -> dict[str, Any]:
     return s
 
 
-def _attach(session: Session, folder: Path) -> None:
+def attach_shotq(session: Session, folder: Path) -> None:
+    """shotq's labels.json and contrast.json from folder (or its shotq/), each only when this session's and when
+    the session does not hold one already."""
     lab = _first(folder, ("shotq/labels.json", "labels.json"))
     con = _first(folder, ("shotq/contrast.json", "contrast.json"))
     for path, attr in ((lab, "shotq_labels"), (con, "shotq_contrast")):
-        if path is None:
+        if path is None or getattr(session, attr) is not None:
             continue
         data = _json(path)
         if data is None:
@@ -99,6 +101,10 @@ def _attach(session: Session, folder: Path) -> None:
             session.notes.append(f"{path.name}: for session {data.get('session')!r}, not this one, not used")
         else:
             setattr(session, attr, data)
+
+
+def _attach(session: Session, folder: Path) -> None:
+    attach_shotq(session, folder)
     b = _first(folder, ("bounces.json", "bounce/bounces.json"))
     if b is not None:
         session.bounces = _json(b)
@@ -109,8 +115,41 @@ def _attach(session: Session, folder: Path) -> None:
         session.swing_for = _swing_reader(folder)
 
 
-def load(source: str, player_id: str | None = None) -> Session:
-    """The session behind a source (see the module docstring)."""
+def _mark_mock(table: HitTable, folder: Path, raw_yaml: Path | None = None) -> None:
+    """A processed session folder is MOCK when its rows' flags say MOCK, measure.build's summary.json is labelled
+    MOCK, or session.yaml says mock: true (shotq's rule, shotq.outcomes.is_mock): its numbers are then MOCK."""
+    summ = _json(folder / "summary.json") or {}
+    raw: dict[str, Any] = {}
+    if raw_yaml is not None and raw_yaml.is_file():
+        import yaml
+
+        try:
+            loaded = yaml.safe_load(raw_yaml.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            loaded = None
+        raw = loaded if isinstance(loaded, dict) else {}
+    if (any("MOCK" in str(r.get("flags") or "") for r in table.rows) or str(summ.get("label") or "").upper() == "MOCK"
+            or bool(raw.get("mock"))):
+        table.mock = True
+        table.geometry_label = "MOCK"
+
+
+def _with_raw_geometry(table: HitTable, raw_yaml: Path) -> None:
+    """The court facts from a given raw session.yaml, when coach.hits found none under data/raw/sessions."""
+    if table.geometry_label != "ASSUMED" or not raw_yaml.is_file():
+        return
+    from acoustic.geometry import load_geometry
+
+    try:
+        table.geometry = load_geometry(raw_yaml)
+    except (OSError, ValueError) as exc:
+        raise InputError(f"{raw_yaml}: cannot read the court facts ({exc})") from exc
+    table.geometry_label = "MEASURED"
+
+
+def load(source: str, player_id: str | None = None, raw_folder: Path | None = None) -> Session:
+    """The session behind a source (see the module docstring). raw_folder: the raw session folder holding
+    session.yaml, when it is not data/raw/sessions/<session> (the court facts are then read from it)."""
     if source == "mock":
         table = load_mock(player=player_id)
         sess = Session(table=table, folder=None, skeleton_label="MOCK")
@@ -149,6 +188,13 @@ def load(source: str, player_id: str | None = None) -> Session:
                              "or the word mock")
     except HitTableError as exc:
         raise InputError(str(exc)) from exc
+    if (folder / "hits.parquet").is_file() and not table.mock:
+        from coach.hits import RAW_SESSIONS
+
+        raw_yaml = (raw_folder if raw_folder is not None else RAW_SESSIONS / table.session) / "session.yaml"
+        if raw_folder is not None:
+            _with_raw_geometry(table, raw_yaml)
+        _mark_mock(table, folder, raw_yaml)
     sess = Session(table=table, folder=folder, skeleton_label="MOCK" if table.mock else "MEASURED")
     _attach(sess, folder)
     return sess
