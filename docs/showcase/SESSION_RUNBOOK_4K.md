@@ -19,7 +19,9 @@ per step. The Mac will be faster or slower; the order and the checks are what ca
    40), so on #150's MOCK session hand speed was measured for 1 of 26 drives, 0 were clean and the report stopped.
    Since `feat/handspeed-60`, below about 81 fps the window is +- 1.75 frames: +- 29.2 ms at 60 fps, 3 or 4 frames
    at every contact (120 and 240 fps are unchanged, bit for bit). Step 5 prints it under each 60 fps clip, and
-   summary.json keeps it as `body.hand_speed_window_ms`. The same MOCK 60 fps session on that branch: hand speed
+   summary.json keeps it as `body.hand_speed_window_ms`; each such drive's `flags` ends with `wrist pace reads low
+   against 240 fps: fitted over +-29.2 ms`, a note that never stops a drive being clean (no row at 120 or 240 fps
+   has it). The same MOCK 60 fps session on that branch: hand speed
    measured for 26 of 26 drives, 5 clean (the other 21 for wall points and shoulder turns, step 5), and the report
    was written (step 13). Before the session, know two things:
    - a 60 fps hand speed reads **lower** than a full-rate one, so don't put the two side by side as one number.
@@ -189,7 +191,8 @@ Check, before going on:
   drive is out. MOCK at 60 fps with `feat/handspeed-60`: `wall_y_m empty: 14`, `wall_x_m empty: 14`,
   `src_wall_point failed: 14`, `shoulder_turn_deg empty: 12`, `stance_deg empty: 1` (before it, also
   `hand_speed_mps empty: 25`). The "Top reasons" list counts every flag; `speed uses the taped hitting spot` heads
-  it and stops nothing.
+  it and stops nothing, and at 60 fps `wrist pace reads low against 240 fps` is in it for every drive with a hand
+  speed (MOCK: 26), the note from item 1, which stops nothing either.
 
 ## 6. Find the bounces
 
@@ -339,6 +342,7 @@ Times on a shared 4-core Linux box, one thread; peak is the process's peak memor
 | 5+13 | the same, hand-speed window cut in a scratch copy | 0 | 274 s + 28 s | 1.2 GB, 392 MB | 5 clean; report.html written |
 | 5 | measure.build, `feat/handspeed-60` (+- 29.2 ms window) | 0 | 325 s | 1.3 GB | 26 hits, 5 clean (hand speed 26 of 26, wall points 12 of 26) |
 | 13 | report session, `feat/handspeed-60` | 0 | 28 s | 392 MB | report.html written |
+| 5+13 | the same two, with the per-row note | 0 | 277 s + 30 s | not taken | note on 26 of 26 drives, only `flags` changed, 5 clean; report.json the same |
 | 5 | measure.build, one 16 s 120 fps clip, 3 drives | 0 | 52 s | 1.05 GB | 3 of 3 clean, every body number |
 | 6 | bounce, the same 120 fps clip | 0 | 108 s | 3.6 GB | found 2 of 3 |
 
