@@ -17,7 +17,10 @@ The bars were written here before the first full run and are never moved to fit 
       which a calibrated normal puts at 0.67), and how often the frame floor sets the time share and how often the
       chi^2 profile's band alone would have given 0 (R{fps}f). Added in the second review round (bounce2): R{fps}e
       now includes the pixel registration part, R{fps}g scores fit + time alone (the old R{fps}e, same positions),
-      and R{fps}w counts kinks dropped by the wall rule (fit.from_the_wall) and how many were true bounces.
+      and R{fps}w counts kinks dropped by the wall rule (fit.from_the_wall) and how many were true bounces. Added in
+      the third round (bounce240): R{fps}n counts kinks dropped by the one-ball rule (finder.ONE_BALL) and how many
+      were true bounces, and bounces refused at the frame's edge (finder.EDGE_RULE) in clear clips and in clips
+      whose bounce is outside the frame.
 
 "Clear" is decided from the simulation's truth only (synth.py), never from the finder. Length is along the court
 (z, from the front wall), width across it. Each clip has its own seed: seed x 1000 + fps x 10 + clip number.
@@ -70,6 +73,9 @@ class Outcome:
     truth_sd_old: tuple[float, float] | None = None  # its fit + time sd alone (the parts before bounce2), m
     off_wall_n: int = 0  # kinks dropped by fit.from_the_wall in this clip
     off_wall_true: int = 0  # of them, within 15 cm along and 8 cm across of the true bounce (a true bounce dropped)
+    not_ball_n: int = 0  # kinks dropped by finder.ONE_BALL in this clip (bounce240)
+    not_ball_true: int = 0  # of them, near the true bounce as off_wall_true
+    at_edge: bool = False  # the bounce was refused by finder.EDGE_RULE (bounce240)
 
 
 def run_clip(seed: int, fps: float) -> Outcome:
@@ -97,11 +103,15 @@ def clip_result(seed: int, fps: float) -> tuple[Outcome, Bounce]:
                    float(np.hypot(tf["fit_sd"][0], tf["time_sd"][0])))
         tsd = (float(np.hypot(tsd_old[0], tf["reg_sd"][1])), float(np.hypot(tsd_old[1], tf["reg_sd"][0])))
     band = b.parts_cm.get("time_band") if b.found else None
-    near = [k for k in b.off_wall if abs(k["court_xz"][1] - sc.bounce_xz[1]) <= 0.15
-            and abs(k["court_xz"][0] - sc.bounce_xz[0]) <= 0.08]
+
+    def near(kinks: list[dict[str, Any]]) -> int:
+        return len([k for k in kinks if abs(k["court_xz"][1] - sc.bounce_xz[1]) <= 0.15
+                    and abs(k["court_xz"][0] - sc.bounce_xz[0]) <= 0.08])
+
     return Outcome(fps, seed, sc.clear, sc.why, b.found, b.why, el, ew, b.unc_y_m, b.unc_x_m, b.floor_sound, zone,
                    b.time_basis, bool(band is not None and max(band) == 0.0), te, tsd, tsd_old, len(b.off_wall),
-                   len(near)), b
+                   near(b.off_wall), len(b.not_ball), near(b.not_ball),
+                   b.why.startswith("bounce at the frame's edge")), b
 
 
 def run_set(fps: int, n: int, seed: int) -> list[Outcome]:
@@ -183,6 +193,10 @@ def rows_for(sets: dict[int, list[Outcome]]) -> list[dict[str, Any]]:
             "/ in clips with the bounce outside the frame",
             f"{sum(o.off_wall_n for o in clear)} ({sum(o.off_wall_true for o in clear)}) / "
             f"{sum(o.off_wall_n for o in outside)}", "none", "REPORT")
+        add(f"R{fps}n", f"{fps} fps: kinks dropped as not the ball's (one ball) in clear clips (of them true bounces); "
+            "bounces refused at the frame's edge in clear clips / with the bounce outside the frame",
+            f"{sum(o.not_ball_n for o in clear)} ({sum(o.not_ball_true for o in clear)}); "
+            f"{sum(o.at_edge for o in clear)} / {sum(o.at_edge for o in outside)}", "none", "REPORT")
     hidden = [o for s in sets.values() for o in s if o.why_not_clear.startswith("ball hidden")]
     hid_ok = [o for o in hidden if o.found and o.err_len is not None and abs(o.err_len) <= o.unc_len
               and abs(o.err_wid) <= o.unc_wid]  # type: ignore[operator]

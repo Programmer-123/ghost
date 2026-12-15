@@ -42,8 +42,11 @@ def assert_unchanged(key: tuple[int, float], b) -> None:
 
 
 def test_bounce_position_is_unchanged_at_120_fps():
+    from bounce.tests.test_tracks240 import assert_as_before
+
     _, b = _run(1, 120.0)
     assert_unchanged((1, 120.0), b)
+    assert_as_before((1, 120.0), b)  # and exactly as before bounce240
 
 
 def test_registration_part_is_the_floor_shift_of_a_common_pixel_shift():
