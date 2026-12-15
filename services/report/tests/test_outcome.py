@@ -208,7 +208,7 @@ def test_frames_from_another_clip_or_past_its_end_say_why(tmp_path):
 def test_without_a_video_the_page_has_only_the_skeletons(mock_report):
     text, data = mock_report
     assert "<img " not in text and data["stills"] is None
-    assert "Give your clip" in _page1(text)
+    assert "Send Ghost your video" in _page1(text)
 
 
 def test_the_build_command_takes_a_video(tmp_path):

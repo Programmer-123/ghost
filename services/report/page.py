@@ -448,7 +448,7 @@ def _best_line(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     b, a = N.get(f"{col}.best"), N.get(f"{col}.all")
     if not col or not b or not a or b["value"] == a["value"]:
         return ""
-    who = "best drives" if rep["best_worst"]["basis"] != "shotq" else "best drives (shotq&rsquo;s good ones)"
+    who = "best drives" if rep["best_worst"]["basis"] != "shotq" else "best drives (the ones Ghost rated good)"
     return (f"<li>In your {who}, your {e(rep['fix'].get('column_words', ''))} was {num(N, f'{col}.best', False)}, "
             f"against {num(N, f'{col}.all')} over all your drives.</li>")
 
@@ -544,7 +544,7 @@ def see_it(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
         whys = [s.get("why") for _, s in shots if s.get("why")] + ([st["why"]] if st.get("why") else [])
         out.append(f'<p class="soft">No frames from your clip: {e("; ".join(dict.fromkeys(whys)))}.</p>')
     else:
-        out.append('<p class="soft">Give your clip (<em>--video</em>) to see these two drives as you played them.'
+        out.append('<p class="soft">Send Ghost your video with the session to see these two drives as you played them.'
                    "</p>")
     out.append("</div></section>")
     return "\n".join(out)
