@@ -7,6 +7,7 @@ Owner: aryan.
     python -m coachmodel tabpfn-check
     python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--net-threads N]
                              [--resume DIR]
+    python -m coachmodel zoo --add-transfer RUN_DIR [--json PATH] [--procs N] [--net-threads N]
 
 Files go only where --out or --json says (default: a new folder under data/processed/frontier/coachmodel/).
 Every number printed is MOCK: simulated players, ASSUMED constants.
@@ -71,6 +72,9 @@ def cmd_bakeoff(a: argparse.Namespace) -> int:
 def cmd_zoo(a: argparse.Namespace) -> int:
     """Phase 2, the architecture zoo (ZOO.md)."""
     from coachmodel import zoo
+    if a.add_transfer:
+        zoo.add_transfer(a.add_transfer, procs=a.procs, net_threads=a.net_threads, json_path=a.json)
+        return 0
     if a.quick == a.full:
         raise P.CoachModelError("give exactly one of --quick or --full")
     r = zoo.run("quick" if a.quick else "full", a.seed, a.out, a.json, a.procs, resume=a.resume,
@@ -162,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--seed", type=int, default=P.SEED_DEFAULT)
     s.add_argument("--procs", type=int, default=4)
     s.add_argument("--resume", help="a previous zoo run folder whose models/ to reuse")
+    s.add_argument("--add-transfer", metavar="RUN_DIR",
+                   help="add the generalist transfer rows of the validated variants to a finished zoo run")
     s.add_argument("--net-threads", type=int, default=None,
                    help="torch threads while training networks (default --procs; trees and scoring use --procs)")
     s.set_defaults(func=cmd_zoo)

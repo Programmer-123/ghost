@@ -3,6 +3,7 @@ Owner: aryan.
 
     python -m coachmodel zoo --quick|--full [--out DIR] [--json PATH] [--seed S] [--procs N] [--net-threads N]
                              [--resume DIR]
+    python -m coachmodel zoo --add-transfer RUN_DIR [--json PATH] [--procs N] [--net-threads N]
 
 Order: generate the worlds (phase 1's, regenerated from the same seeds, plus the validation world wall_drive_val);
 reuse phase 1's NET weights as the seed-0 NET; train every network variant with 2 seeds and the trees controls; fit
@@ -906,5 +907,82 @@ def run(mode: str, seed: int = P.SEED_DEFAULT, out: Path | str | None = None, js
     return res
 
 
-__all__ = ["Kal", "PriorCache", "TreesSyn", "Zoo", "conj_only", "fit_updates", "print_report", "run",
-           "trees_oof_prior"]
+TRANSFER_CUT = "generalist transfer rows of validated variants"
+
+
+def add_transfer(run_dir: Path | str, names: list[str] | None = None, procs: int = 4, net_threads: int | None = None,
+                 log=print, json_path: str | None = None) -> dict:
+    """ZOO.md 5's REPORT rows "the generalist transfer skill (P6 table) of each validated variant", added to a
+    finished zoo run. Each variant is trained on phase 1's generalist world (random packs) and on the specialist
+    worlds of the three named sports, both seeds, and scored once at k = 0 on each sport's test world; the
+    wall_drive specialists are the run's own (cached) models. The rows go into the run's zoo_results.json."""
+    run_dir = Path(run_dir)
+    res = io.read_json(run_dir / "zoo_results.json")
+    names = list(res["validated"] if names is None else names)
+    z = Zoo(res["mode"], res["seed"], run_dir, procs, log, None, net_threads)
+    Z = z.Z
+    Z.set_threads(procs)
+    t0 = time.time()
+    rows = []
+    opts = {n: VARIANTS.get(n) or {k: v for m in res["validated"] for k, v in VARIANTS[m].items()} for n in names}
+    gen_w = data.generalist(z.sizes, z.seed, procs) if names else None
+    tests, specs = {}, {}
+    for n in names:
+        for k in range(P.ZOO_SEEDS):
+            gen = z._cached(f"{n}_generalist_s{k}", lambda n=n, k=k: Z.ZooPredictor(
+                f"{n}_generalist", Z.ZooOpts(**opts[n]), z.cfg, log).fit(gen_w, z.seed + k), net=True)[0]
+            for sport in P.NAMED_PACKS:
+                if sport not in tests:
+                    tests[sport] = data.test_world(sport, z.sizes, z.seed, procs)
+                key = f"{n}_s{k}" if sport == "wall_drive" else f"{n}_{sport}_s{k}"
+                if sport not in specs and sport != "wall_drive":
+                    specs[sport] = data.specialist(sport, z.sizes, z.seed, procs)
+                w = specs.get(sport)
+                spec = z._cached(key, lambda n=n, k=k, w=w: Z.ZooPredictor(
+                    n, Z.ZooOpts(**opts[n]), z.cfg, log).fit(w, z.seed + k), net=True)[0]
+                tw = tests[sport]
+                x = B.make_inputs(tw, ctx="k0")
+                out = {}
+                for regime, pred in (("specialist", spec), ("generalist", gen)):
+                    mu, sd = pred.predict(x)
+                    out[regime] = _find(BK._pred_rows(sport, regime, n, "k0", mu, sd, tw, x), subset="all")
+                sk_s, sk_g = out["specialist"]["skill"], out["generalist"]["skill"]
+                rows.append({"sport": sport, "method": n, "seed": k, "skill_specialist": sk_s, "skill_generalist": sk_g,
+                             "crps_specialist": out["specialist"]["crps"], "crps_generalist": out["generalist"]["crps"],
+                             "coverage80_generalist": out["generalist"]["coverage80"], "ratio": _ratio(sk_g, sk_s)})
+                log(f"  transfer {n} seed {k} {sport}: generalist skill {sk_g:.3f}, specialist {sk_s:.3f}")
+    for n in names:
+        for sport in P.NAMED_PACKS:
+            g = [r for r in rows if r["method"] == n and r["sport"] == sport and r["seed"] != "mean"]
+            m = {key: float(np.mean([r[key] for r in g])) for key in g[0] if isinstance(g[0][key], float)}
+            m["ratio"] = _ratio(m["skill_generalist"], m["skill_specialist"])
+            rows.append(dict(g[0], **m, seed="mean"))
+        tr = {r["sport"]: r for r in rows if r["method"] == n and r["seed"] == "mean"}
+        good = [sp for sp, r in tr.items() if r["skill_generalist"] >= P.BAR_P6_SKILL_RATIO * r["skill_specialist"]]
+        res["bars"].append(_bar(f"R-P6-{n}", f"{n}: generalist skill against specialist skill (P6 table)",
+                                "three named sports, k=0, seed means",
+                                "; ".join(f"{sp} gen {r['skill_generalist']:.3f} spec {r['skill_specialist']:.3f}"
+                                          for sp, r in tr.items()) + f"; P6's reading would be "
+                                f"{_ps(len(good) >= P.BAR_P6_MIN_SPORTS)} ({len(good)} of 3 at >= 0.80)",
+                                "- (REPORT; P6 is a phase-1 bar for NET)", "REPORT"))
+    if res.get("phase1_dir"):
+        p1 = io.read_json(Path(res["phase1_dir"]) / "results.json")
+        rows += [dict(r, method="NET (phase 1)", seed=0) for r in p1["transfer"] if r["method"] == "NET"]
+    secs = round(time.time() - t0, 1)
+    res["transfer"] = rows
+    res["cuts"] = [c for c in res["cuts"] if c["cut"] != TRANSFER_CUT]
+    res["departures"].append(
+        "the generalist transfer rows were listed as cut before the full run (with two or more validated variants "
+        "they would have passed the time budget); once the run showed one validated variant they were restored by "
+        "`zoo --add-transfer`, after the main run and with its cached models")
+    res["timing_s"]["transfer"] = secs
+    res["runtime_s_with_transfer"] = round(res["runtime_s"] + secs, 1)
+    path = io.write_json(run_dir / "zoo_results.json", res)
+    log(f"transfer rows added to {path} ({secs:.0f} s)")
+    if json_path:
+        log(f"results copy: {io.write_json(json_path, res)}")
+    return res
+
+
+__all__ = ["Kal", "PriorCache", "TRANSFER_CUT", "TreesSyn", "Zoo", "add_transfer", "conj_only", "fit_updates",
+           "print_report", "run", "trees_oof_prior"]
