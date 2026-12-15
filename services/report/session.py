@@ -89,12 +89,13 @@ def _shotq(argv: list[str]) -> tuple[int, str]:
 
 def run_shotq(raw: Path, hits: Path, out: Path, bounces: Path | None, wall_hand_clicked: bool,
               have: set[str], ck: Checklist) -> None:
-    """shotq label and contrast into out (each only when its file is not there yet), by shotq's command line."""
+    """shotq label and contrast into out (each only when no file newer than the hit table is there), by shotq's
+    command line. A file older than hits.parquet was made before a rebuild, so shotq runs again over it."""
     for command, name in (("label", "labels.json"), ("contrast", "contrast.json")):
         if command in have:
             ck.add("found", f"shotq {command}", "already in the session folder, not run again")
             continue
-        if (out / name).is_file():
+        if (out / name).is_file() and (out / name).stat().st_mtime >= hits.stat().st_mtime:
             ck.add("found", f"shotq {command}", f"{out / name} from an earlier run, not run again")
             continue
         argv = [command, "--session", str(raw), "--hits", str(hits), "--out", str(out)]
@@ -132,8 +133,13 @@ def check_folder(folder: Path, sess: inputs.Session, no_skeleton: bool) -> tuple
     if len(clean) < FIX_MIN_HITS:
         from collections import Counter
 
-        top = Counter(f.strip() for r in all_drives for f in str(r.get("flags") or "").split(";")
-                      if f.strip() and f.strip() != "MOCK").most_common(1)
+        because = (sess.summary or {}).get("not_clean_because") if isinstance(sess.summary, dict) else None
+        if isinstance(because, list) and because and isinstance(because[0], (list, tuple)) and because[0]:
+            top = [(str(because[0][0]), 0)]  # measure.build's clean rule: what actually stops a hit being clean
+        else:  # older summary.json: the flags of the drives that are not clean only
+            top = Counter(f.strip() for r in all_drives if not r.get("clean")
+                          for f in str(r.get("flags") or "").split(";")
+                          if f.strip() and f.strip() != "MOCK").most_common(1)
         why = f' The most common reason a drive is not clean: "{top[0][0]}".' if top else ""
         raise Stop(f"Only {len(clean)} of {len(all_drives)} drives for {t.player} are clean and the report needs at "
                    f"least {FIX_MIN_HITS}: fix the reason below (often the front-wall corners or the watch) and "
@@ -209,7 +215,7 @@ def run(a: Any) -> tuple[int, str]:
         ck.add("skipped", "shotq", f"no session.yaml in {raw} (shotq reads the raw session folder; give --raw)")
     else:
         run_shotq(raw, folder / "hits.parquet", shotq_out, bounces, a.wall_hand_clicked, have, ck)
-    inputs.attach_shotq(sess, shotq_out)
+    inputs.attach_shotq(sess, shotq_out, (folder / "hits.parquet").stat().st_mtime)
     if bounces is not None and sess.bounces is None:
         sess.bounces = inputs._json(bounces)
     for note in sess.notes:
