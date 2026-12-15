@@ -119,6 +119,14 @@ FEATURE_COLUMNS: tuple[str, ...] = (
 # Outcomes the model predicts.
 OUTCOME_COLUMNS: tuple[str, ...] = ("speed_launch_mps", "wall_y_m", "wall_x_m")
 
+# Features a session leaves out on purpose at its frame rate, with the reason measure.build puts in every such row's
+# flags. Below about 81 fps (a 4K60 session) measure/body.py does not measure hand_speed_mps: on aryan's own 240 fps
+# swings cut to 60 fps (python -m measure.check_speed60, MEASURED) the 60 fps number was typically 22% off, with no
+# steady bias to correct. Such a row can still be clean (measure/build.py is_clean), and the watch's turn rate at
+# contact (roll_rate_dps, still required) is the swing-speed number. Whatever reads clean rows leaves a left-out
+# feature out of that session's feature set and says so (coach/hits.py left_out); it never fills it in.
+LEFT_OUT: dict[str, str] = {"hand_speed_mps": "hand speed not measured below 81 fps (60 fps is too coarse for it)"}
+
 
 # Columns whose unit is not in a name suffix.
 NAMED_UNITS = {"fps_real": "fps", "minutes_since_warmup": "min"}
