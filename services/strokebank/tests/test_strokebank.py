@@ -337,3 +337,23 @@ def test_cuejudge_prompt_has_caption_and_frames(tmp_path, monkeypatch):
     assert cuejudge.key_of(row) == "v_0.npz#1.0"
     fields = cuejudge.CueJudgement.model_fields
     assert {"usable", "frames_show", "cue", "phase"} <= set(fields)
+
+
+def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
+    import json
+    from strokebank import cuejudge
+
+    rows = [{"skeleton": f"v_{i}.npz", "advice_t": [1.0, 2.0], "sport": "tennis", "advice": "Keep it", "frames": []}
+            for i in range(5)]
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
+    (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    (tmp_path / "judged.jsonl").write_text("\n".join(json.dumps(x) for x in [
+        {"key": "v_0.npz#1.0", "caption_is_coaching": True, "cue": ""},
+        {"key": "v_1.npz#1.0", "caption_is_coaching": True, "cue": "Keep it"}]))
+    seen = []
+    monkeypatch.setattr(cuejudge, "_client", lambda: None)
+    monkeypatch.setattr(cuejudge, "judge_one", lambda c, r, m: seen.append(cuejudge.key_of(r)) or (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(cuejudge, "stats", lambda: 0)
+    cuejudge.run(None, "m", max_total=3)
+    assert seen == ["v_0.npz#1.0", "v_2.npz#1.0"]  # empty cue redone; cap 3 leaves room for 2 more

@@ -26,7 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from strokebank.youtube import LABEL, WORK, _read_jsonl
+from strokebank.youtube import LABEL, WORK, _read_jsonl, _write_jsonl
 
 MODEL = "claude-sonnet-5-5"  # cheap enough for tens of thousands of clips; audit with Opus
 AUDIT_MODEL = "claude-opus-5-5"
@@ -50,8 +50,9 @@ class CueJudgement(BaseModel):
     stroke: str = Field(description="Short stroke name, e.g. 'forehand', 'driver swing', 'cover drive', 'jab'")
     body_part: str = Field(description="Main body part the cue is about, e.g. 'elbow', 'hips', 'front foot'")
     phase: Phase
-    cue: str = Field(description="The coach's instruction rewritten as one plain imperative sentence, at most 14 words, "
-                                 "no numbers, keeping the coach's meaning")
+    cue: str = Field(description="Always filled: the coach's instruction rewritten as one plain "
+                     "imperative sentence, at most 14 words, no numbers, keeping the coach's meaning, even when "
+                     "usable is false")
     fault: str = Field(description="The fault the cue corrects, in at most 8 words, or '' if none")
     level_hint: Literal["beginner", "intermediate", "advanced", "any", "unclear"] = Field(
         description="Which players the cue is aimed at, from the words and the person on screen")
@@ -63,7 +64,8 @@ SYSTEM = """You sort coaching clips for a sports-technique research dataset.
 You get one sentence from a coaching video's automatic captions, the video title, the sport it was found under,
 and up to four stills spread across the ~10 seconds around that sentence.
 Decide what the sentence is about, whether the stills show it, who is on screen, and whether they are showing the
-fault or the fix. Then rewrite the coach's instruction as one plain imperative sentence.
+fault or the fix. Then rewrite the coach's instruction as one plain imperative sentence in the cue field. Always fill cue,
+even when the stills do not show it or usable is false.
 Judge only from the sentence and the stills. Do not invent technique the coach did not say. Never add numbers.
 If the stills do not show a person doing the stroke, set usable to false."""
 
@@ -114,10 +116,22 @@ def _append(path, row: dict) -> None:
         f.write(json.dumps(row) + "\n")
 
 
-def run(limit: int | None, model: str) -> int:
+def _needs_redo(r: dict) -> bool:
+    """Early rows came back with an empty cue; judge those again."""
+    return r.get("caption_is_coaching", False) and not (r.get("cue") or "").strip()
+
+
+def run(limit: int | None, model: str, max_total: int | None = None) -> int:
     labels = _read_jsonl(WORK / "labels.jsonl")
-    done = {r["key"] for r in _read_jsonl(OUT)}
-    todo = [r for r in labels if key_of(r) not in done][:limit]
+    judged = _read_jsonl(OUT)
+    redo = {r["key"] for r in judged if _needs_redo(r)}
+    if redo:  # drop them so the rerun's row is the only one
+        _write_jsonl(OUT, [r for r in judged if r["key"] not in redo])
+    done = {r["key"] for r in judged} - redo
+    todo = [r for r in labels if key_of(r) not in done]
+    if max_total is not None:  # spending cap: never judge more than max_total clips in all
+        todo = todo[:max(0, max_total - len(done))]
+    todo = todo[:limit]
     print(f"{len(done)} already judged, {len(todo)} to go with {model}", flush=True)
     client = _client()
     for i, row in enumerate(todo, 1):
@@ -178,10 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--n", type=int, default=200)
+    ap.add_argument("--max-total", type=int, help="spending cap: most clips ever judged")
     a = ap.parse_args(argv)
     print(LABEL)
     if a.step == "run":
-        return run(a.limit, a.model)
+        return run(a.limit, a.model, a.max_total)
     if a.step == "audit":
         return audit(a.n)
     return stats()
