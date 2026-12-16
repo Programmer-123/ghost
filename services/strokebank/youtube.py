@@ -1,0 +1,382 @@
+"""YouTube coaching clips -> skeletons + the coach's own words as labels. PROOF OF CONCEPT, research only.
+
+aryan, 15 Dec 2026: "scrape the internet, YouTube ... for coaching advice tied to clips ... I just want proof of
+concept ... we'll cross the legal hurdles when they arise". Downloading from YouTube breaks YouTube's terms of
+service; aryan accepted that risk. So every row here is tagged source youtube_poc, commercial_ok = False, and
+nothing from it (rows, skeletons, transcripts, or any model trained on them) may ship. Runs on aryan's Mac only
+(YouTube is blocked from the cloud). Videos are deleted once their skeleton is made; no clip is re-shown.
+
+Stages (from services/, on the Mac, with `pip install yt-dlp` once):
+
+    python -m strokebank.youtube search  [--per-query 40] [--sports golf tennis ...]
+        yt-dlp search -> candidates.jsonl (id, title, channel, duration). No video downloaded.
+    python -m strokebank.youtube subs    [--limit N]
+        auto-captions (English) for each candidate -> subs/<id>.vtt. No video downloaded.
+    python -m strokebank.youtube moments
+        captions -> advice moments: sentences that name a body part or stroke part AND give a directive
+        ("try", "keep", "don't", "too early", ...). -> moments.jsonl (video, t0, t1, text, tags).
+    python -m strokebank.youtube clips   [--limit N] [--per-video 6]
+        downloads ONLY the few seconds around each moment (<= 720p), runs Ghost's pose code, deletes the video.
+        -> pose/<id>_<k>.npz
+    python -m strokebank.youtube labels
+        -> labels.jsonl: advice-clip-v1 rows (skeleton file, advice text, tags, timing, source link).
+    python -m strokebank.youtube status
+
+Everything goes to data/processed/strokebank/youtube_poc/ (git-ignored); transient video to data/raw/youtube_poc/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from strokebank.rows import OUT_ROOT, REPO
+
+SOURCE = "youtube_poc"
+SCHEMA = "advice-clip-v1"
+WORK = OUT_ROOT / SOURCE
+RAW = REPO / "data" / "raw" / SOURCE
+LABEL = "RESEARCH / PROOF OF CONCEPT ONLY: YouTube terms risk accepted by aryan; never ships"
+
+STROKES = {
+    "tennis": ["tennis forehand", "tennis backhand", "tennis two handed backhand", "tennis one handed backhand",
+               "tennis serve", "tennis volley", "tennis slice backhand", "tennis return of serve"],
+    "golf": ["golf swing", "golf driver swing", "golf iron swing", "golf downswing", "golf backswing",
+             "golf chipping", "golf pitch shot", "golf bunker shot"],
+    "cricket": ["cricket cover drive", "cricket pull shot", "cricket forward defence", "cricket batting stance",
+                "fast bowling action", "spin bowling action", "cricket sweep shot", "cricket straight drive"],
+    "boxing": ["boxing jab", "boxing cross", "boxing hook", "boxing uppercut", "boxing footwork",
+               "boxing slip and roll", "boxing combination", "boxing guard"],
+    "squash": ["squash forehand drive", "squash backhand drive", "squash boast", "squash volley",
+               "squash serve", "squash drop shot"],
+    "badminton": ["badminton smash", "badminton clear", "badminton drop shot", "badminton net shot",
+                  "badminton backhand", "badminton footwork"],
+    "baseball": ["baseball swing", "pitching mechanics", "softball swing"],
+}
+TEMPLATES = ["{s} lesson", "{s} common mistakes fix", "{s} technique correction coach",
+             "{s} before and after lesson", "{s} drill for beginners", "{s} swing analysis"]
+QUERIES = {sport: [t.format(s=s) for s in strokes for t in TEMPLATES] for sport, strokes in STROKES.items()}
+MAX_DURATION_S = 30 * 60
+MIN_DURATION_S = 30
+
+BODY = re.compile(r"\b(hips?|shoulders?|elbows?|wrists?|knees?|feet|foot|heels?|toes?|weight|head|chest|arms?|"
+                  r"hands?|legs?|core|torso|spine|grip|racket|racquet|club ?face|face|bat|backswing|downswing|"
+                  r"follow[- ]?through|takeaway|stance|contact|swing|turn|rotat\w*|load|transfer|balance|"
+                  r"guard|chin|jab|cross|hook|stride|release|lag|posture|extension)\b", re.I)
+DIRECTIVE = re.compile(r"\b(try|keep|don'?t|do not|make sure|instead|need to|needs to|you want|want to|should|"
+                        r"focus|the fix|fix (this|that|it)|the problem|mistake|fault|notice|see how|watch how|"
+                        r"too (much|early|late|far|high|low|soon|quick|fast|open|closed)|not enough|more|less|"
+                        r"stop|avoid|better|earlier|later|drill)\b", re.I)
+TAGS = {
+    "too_early": r"\btoo (early|soon|quick)\b", "too_late": r"\b(too late|late)\b",
+    "too_much": r"\btoo (much|far|big)\b", "not_enough": r"\bnot enough\b|\bmore\b",
+    "open": r"\bopen\b", "closed": r"\bclosed\b|\bshut\b", "balance": r"\bbalance|\bfalling\b",
+    "sequence": r"\bsequenc|\bfirst\b.*\bthen\b|\bstart(s)? with\b", "rotation": r"\brotat|\bturn",
+    "weight_transfer": r"\bweight|\btransfer|\bshift", "contact_point": r"\bcontact|\bin front\b",
+    "grip": r"\bgrip", "posture": r"\bposture|\bspine|\bbend", "head": r"\bhead\b|\beyes?\b",
+    "arm": r"\belbow|\barm|\bwrist", "legs": r"\bknee|\bleg|\bfeet|\bfoot|\bhip",
+}
+PAD_S = 3.0
+MAX_CLIP_S = 10.0
+
+
+def _ytdlp() -> list[str]:
+    # --sleep-requests keeps the request rate polite so YouTube does not block the Mac's address
+    return [sys.executable, "-m", "yt_dlp", "--no-progress", "--no-warnings", "--sleep-requests", "1"]
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w") as f:
+        for r in rows:
+            f.write(json.dumps(r, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+
+
+# ---------------------------------------------------------------- search
+def search(sports: list[str], per_query: int) -> int:
+    seen = {r["id"]: r for r in _read_jsonl(WORK / "candidates.jsonl")}
+    for sport in sports:
+        for q in QUERIES[sport]:
+            cmd = _ytdlp() + ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{q}"]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            n = 0
+            for line in res.stdout.splitlines():
+                try:
+                    info = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                vid, dur = info.get("id"), info.get("duration") or 0
+                if not vid or vid in seen or not (MIN_DURATION_S <= dur <= MAX_DURATION_S):
+                    continue
+                seen[vid] = {"id": vid, "sport": sport, "query": q, "title": info.get("title", ""),
+                             "channel": info.get("channel") or info.get("uploader") or "",
+                             "duration": dur, "url": f"https://www.youtube.com/watch?v={vid}"}
+                n += 1
+            print(f"{sport}: '{q}' +{n}", flush=True)
+            _write_jsonl(WORK / "candidates.jsonl", list(seen.values()))
+    print(f"{len(seen)} candidates")
+    return 0
+
+
+# ---------------------------------------------------------------- captions
+def subs(limit: int | None) -> int:
+    d = WORK / "subs"
+    d.mkdir(parents=True, exist_ok=True)
+    todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not (d / f"{c['id']}.vtt").exists()
+            and not (d / f"{c['id']}.none").exists()][:limit]
+    for i, c in enumerate(todo, 1):
+        cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en",
+                          "--sub-format", "vtt", "-o", str(d / "%(id)s.%(ext)s"), c["url"]]
+        subprocess.run(cmd, capture_output=True, text=True)
+        got = sorted(d.glob(f"{c['id']}*.vtt"))
+        if got:
+            os.replace(got[0], d / f"{c['id']}.vtt")
+            for extra in got[1:]:
+                extra.unlink(missing_ok=True)
+        else:
+            (d / f"{c['id']}.none").touch()
+        if i % 25 == 0:
+            print(f"  {i}/{len(todo)}", flush=True)
+    print(f"captions: {len(list(d.glob('*.vtt')))} videos")
+    return 0
+
+
+TS = re.compile(r"(\d+):(\d\d):(\d\d)\.(\d\d\d)\s+-->\s+(\d+):(\d\d):(\d\d)\.(\d\d\d)")
+TAG = re.compile(r"<[^>]+>")
+
+
+def _secs(h, m, s, ms) -> float:
+    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+
+
+def parse_vtt(text: str) -> list[tuple[float, float, str]]:
+    """Cues as (start, end, text), with YouTube's rolling duplicate lines removed."""
+    cues, last = [], ""
+    blocks = re.split(r"\n\s*\n", text.replace("\r", ""))
+    for b in blocks:
+        m = TS.search(b)
+        if not m:
+            continue
+        t0, t1 = _secs(*m.groups()[:4]), _secs(*m.groups()[4:])
+        lines = [TAG.sub("", ln).strip() for ln in b[m.end():].split("\n")]
+        lines = [ln for ln in lines if ln and ln != last]
+        for ln in lines:
+            if cues and ln == cues[-1][2]:
+                continue
+            cues.append((t0, t1, ln))
+            last = ln
+    return cues
+
+
+def sentences(cues: list[tuple[float, float, str]], max_s: float = 10.0) -> list[tuple[float, float, str]]:
+    """Join cues into sentence-ish chunks: break at . ? ! or after max_s seconds."""
+    out, buf, t0, t1 = [], [], None, None
+    for a, b, txt in cues:
+        if t0 is None:
+            t0 = a
+        buf.append(txt)
+        t1 = b
+        if re.search(r"[.?!]$", txt) or (t1 - t0) >= max_s:
+            out.append((t0, t1, " ".join(buf)))
+            buf, t0 = [], None
+    if buf:
+        out.append((t0, t1, " ".join(buf)))
+    return out
+
+
+def is_advice(text: str) -> bool:
+    return bool(BODY.search(text) and DIRECTIVE.search(text)) and len(text.split()) >= 5
+
+
+def tags_of(text: str) -> list[str]:
+    return sorted(k for k, rx in TAGS.items() if re.search(rx, text, re.I))
+
+
+def moments() -> int:
+    cands = {c["id"]: c for c in _read_jsonl(WORK / "candidates.jsonl")}
+    out = []
+    for vtt in sorted((WORK / "subs").glob("*.vtt")):
+        c = cands.get(vtt.stem)
+        if not c:
+            continue
+        for k, (t0, t1, txt) in enumerate(x for x in sentences(parse_vtt(vtt.read_text(errors="ignore")))
+                                          if is_advice(x[2])):
+            out.append({"video": c["id"], "sport": c["sport"], "k": k, "t0": round(t0, 2), "t1": round(t1, 2),
+                        "text": txt, "tags": tags_of(txt), "url": c["url"], "channel": c["channel"],
+                        "title": c["title"]})
+    _write_jsonl(WORK / "moments.jsonl", out)
+    print(f"{len(out)} advice moments in {len({m['video'] for m in out})} videos")
+    return 0
+
+
+# ---------------------------------------------------------------- clips + pose
+@dataclass
+class Window:
+    t0: float
+    t1: float
+    ks: list[int]
+
+
+def windows(ms: list[dict], per_video: int) -> list[Window]:
+    """Merge each advice moment's padded window with its neighbours; keep the first per_video."""
+    ws: list[Window] = []
+    for m in sorted(ms, key=lambda m: m["t0"]):
+        a, b = max(0.0, m["t0"] - PAD_S), min(m["t1"] + PAD_S, m["t0"] - PAD_S + MAX_CLIP_S)
+        if ws and a <= ws[-1].t1 and b - ws[-1].t0 <= MAX_CLIP_S:
+            ws[-1].t1 = max(ws[-1].t1, b)
+            ws[-1].ks.append(m["k"])
+        else:
+            ws.append(Window(a, b, [m["k"]]))
+    return ws[:per_video]
+
+
+N_KEYFRAMES = 4
+KEYFRAME_W = 384
+
+
+def _keyframes(video: Path, stem: Path, n: int = N_KEYFRAMES, width: int = KEYFRAME_W) -> list[Path]:
+    """A few small stills spread over the clip, kept (the video is not) so a vision model can check the label."""
+    import cv2
+
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    cap = cv2.VideoCapture(str(video))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    out = []
+    for i in range(n):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int((i + 0.5) * total / n) if total else 0)
+        ok, frame = cap.read()
+        if not ok:
+            continue
+        h, w = frame.shape[:2]
+        if w > width:
+            frame = cv2.resize(frame, (width, int(h * width / w)))
+        path = stem.parent / f"{stem.name}_{i}.jpg"
+        cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        out.append(path)
+    cap.release()
+    return out
+
+
+def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: str | None = None) -> int:
+    from pipeline.pose import extract_raw
+    import numpy as np
+
+    pose_dir = WORK / "pose"
+    pose_dir.mkdir(parents=True, exist_ok=True)
+    RAW.mkdir(parents=True, exist_ok=True)
+    by_vid: dict[str, list[dict]] = {}
+    for m in _read_jsonl(WORK / "moments.jsonl"):
+        by_vid.setdefault(m["video"], []).append(m)
+    done = 0
+    for vid, ms in list(by_vid.items())[:limit]:
+        for j, w in enumerate(windows(ms, per_video)):
+            out = pose_dir / f"{vid}_{j}.npz"
+            if out.exists():
+                continue
+            stem = RAW / f"{vid}_{j}"
+            cmd = _ytdlp() + ["-f", "bv*[height<=720][ext=mp4]/bv*[height<=720]/b[height<=720]",
+                              "--download-sections", f"*{w.t0:.2f}-{w.t1:.2f}", "--force-keyframes-at-cuts",
+                              "-o", str(stem) + ".%(ext)s", f"https://www.youtube.com/watch?v={vid}"]
+            subprocess.run(cmd, capture_output=True, text=True)
+            vids = [p for p in RAW.glob(f"{vid}_{j}.*") if p.suffix in (".mp4", ".webm", ".mkv")]
+            if not vids:
+                continue
+            try:
+                import cv2
+
+                cap = cv2.VideoCapture(str(vids[0]))
+                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+                cap.release()
+                step = max(1, int(round(fps / target_fps)))  # pose every step-th frame: about target_fps
+                kw = {"model_path": model} if model else {}
+                raw = extract_raw(str(vids[0]), max_width=1280, step=step, **kw)
+                _keyframes(vids[0], WORK / "frames" / f"{vid}_{j}")
+                np.savez_compressed(out, fps=raw["fps"], t=raw["t"] + w.t0, img=raw["img"], world=raw["world"],
+                                    vis=raw["vis"], size=np.asarray(raw["size"]), window=np.asarray([w.t0, w.t1]),
+                                    moments=np.asarray(w.ks))
+                done += 1
+            except Exception as exc:  # one bad clip must not stop the run
+                print(f"  {vid}_{j}: {exc}", file=sys.stderr)
+            finally:
+                for p in RAW.glob(f"{vid}_{j}.*"):
+                    p.unlink(missing_ok=True)  # the video never stays
+        print(f"  {vid}: {len(list(pose_dir.glob(f'{vid}_*.npz')))} clips", flush=True)
+    print(f"{done} new skeleton clips")
+    return 0
+
+
+# ---------------------------------------------------------------- labels
+def labels() -> int:
+    import numpy as np
+
+    ms = {(m["video"], m["k"]): m for m in _read_jsonl(WORK / "moments.jsonl")}
+    out = []
+    for npz in sorted((WORK / "pose").glob("*.npz")):
+        vid, j = npz.stem.rsplit("_", 1)
+        with np.load(npz) as z:
+            posed = float(np.isfinite(z["world"][:, 0, 0]).mean()) if len(z["world"]) else 0.0
+            window = [float(x) for x in z["window"]]
+            ks = [int(k) for k in z["moments"]]
+            fps = float(z["fps"])
+        for k in ks:
+            m = ms.get((vid, k))
+            if not m:
+                continue
+            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL,
+                        "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"], "title": m.get("title", ""),
+                        "skeleton": npz.name, "window_s": window, "advice_t": [m["t0"], m["t1"]],
+                        "frames": sorted(p.name for p in (WORK / "frames").glob(f"{npz.stem}_*.jpg")),
+                        "advice": m["text"], "tags": m["tags"], "fps": fps, "posed_share": round(posed, 3),
+                        "advice_kind": "auto-caption sentence; not checked by a person"})
+    _write_jsonl(WORK / "labels.jsonl", out)
+    print(f"{len(out)} labelled advice clips from {len({r['video'] for r in out})} videos")
+    return 0
+
+
+def status() -> int:
+    for name in ("candidates.jsonl", "moments.jsonl", "labels.jsonl"):
+        print(f"{name}: {len(_read_jsonl(WORK / name))}")
+    print(f"captions: {len(list((WORK / 'subs').glob('*.vtt')))}, skeleton clips: {len(list((WORK / 'pose').glob('*.npz')))}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m strokebank.youtube")
+    ap.add_argument("step", choices=("search", "subs", "moments", "clips", "labels", "status"))
+    ap.add_argument("--sports", nargs="*", default=list(QUERIES))
+    ap.add_argument("--per-query", type=int, default=40)
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--per-video", type=int, default=6)
+    ap.add_argument("--fps", type=float, default=15.0, help="pose rate for clips (frames per second posed)")
+    ap.add_argument("--model", help="pose model file (default: Ghost's heavy model; full is about 2x faster)")
+    a = ap.parse_args(argv)
+    print(LABEL)
+    if a.step == "search":
+        return search(a.sports, a.per_query)
+    if a.step == "subs":
+        return subs(a.limit)
+    if a.step == "moments":
+        return moments()
+    if a.step == "clips":
+        return clips(a.limit, a.per_video, a.fps, a.model)
+    if a.step == "labels":
+        return labels()
+    return status()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

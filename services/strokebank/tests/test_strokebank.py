@@ -243,3 +243,117 @@ def test_nothing_outside_strokebank_imports_it():
     users = [p for p in pkg.parent.rglob("*.py") if pkg not in p.parents and ".venv" not in p.parts
              and rx.search(p.read_text(encoding="utf-8", errors="ignore"))]
     assert users == []
+
+
+# ---------------------------------------------------------------- YouTube proof of concept
+VTT = """WEBVTT
+Kind: captions
+
+00:00:01.000 --> 00:00:03.000
+so today we're going to
+
+00:00:03.000 --> 00:00:05.500
+so today we're going to
+<00:00:03.500><c>talk about the forehand.</c>
+
+00:00:06.000 --> 00:00:09.000
+Keep your elbow away from your body
+
+00:00:09.000 --> 00:00:10.000
+at contact.
+"""
+
+
+def test_youtube_vtt_dedupes_rolling_lines_and_finds_advice():
+    from strokebank import youtube as yt
+
+    cues = yt.parse_vtt(VTT)
+    texts = [c[2] for c in cues]
+    assert texts.count("so today we're going to") == 1
+    sents = yt.sentences(cues)
+    advice = [s for s in sents if yt.is_advice(s[2])]
+    assert len(advice) == 1 and "elbow" in advice[0][2] and advice[0][0] == 6.0
+    assert not yt.is_advice("talk about the forehand.")  # names a stroke part, but no directive
+    assert "elbow" in yt.tags_of(advice[0][2]) or yt.tags_of(advice[0][2])
+
+
+def test_youtube_windows_merge_and_cap():
+    from strokebank import youtube as yt
+
+    ms = [{"t0": 10.0, "t1": 12.0, "k": 0}, {"t0": 13.0, "t1": 14.0, "k": 1}, {"t0": 60.0, "t1": 61.0, "k": 2}]
+    ws = yt.windows(ms, per_video=6)
+    assert len(ws) == 2 and ws[0].ks == [0, 1]
+    assert all(w.t1 - w.t0 <= yt.MAX_CLIP_S + 1e-9 for w in ws)
+    assert len(yt.windows(ms, per_video=1)) == 1
+
+
+def test_youtube_source_is_never_commercial():
+    from strokebank import youtube as yt
+    from strokebank.sources import source_info
+
+    assert source_info(yt.SOURCE)["commercial_ok"] is False
+    assert "PROOF OF CONCEPT" in yt.LABEL
+    assert sum(len(v) for v in yt.QUERIES.values()) >= 250
+
+
+def test_pro_stroke_peaks_find_each_swing():
+    import numpy as np
+    from strokebank.proclips import hand_speed, stroke_peaks
+
+    t = np.arange(0, 10, 1 / 30)
+    world = np.zeros((len(t), 33, 3))
+    for c in (2.0, 5.0, 8.0):  # three quick swings of the right wrist
+        world[:, 16, 0] += 0.6 * np.tanh((t - c) / 0.08)
+    peaks = stroke_peaks(hand_speed(world, t), t)
+    assert [round(t[i]) for i in peaks] == [2, 5, 8]
+
+
+def test_pro_queries_name_players_and_strokes():
+    from strokebank.proclips import queries
+
+    qs = queries()
+    assert len(qs) > 50 and all("slow motion" in q[3] for q in qs)
+
+
+def test_cueset_split_is_by_video_and_stable():
+    from strokebank.cueset import split_of
+
+    assert split_of("abc123") == split_of("abc123")
+    splits = [split_of(f"v{i}") for i in range(2000)]
+    assert 0.1 < splits.count("test") / 2000 < 0.2 and splits.count("train") > 1300
+
+
+def test_cuejudge_prompt_has_caption_and_frames(tmp_path, monkeypatch):
+    from strokebank import cuejudge
+
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    (tmp_path / "frames").mkdir()
+    for i in range(2):
+        (tmp_path / "frames" / f"v_0_{i}.jpg").write_bytes(b"\xff\xd8fake")
+    row = {"sport": "tennis", "title": "t", "advice": "Keep your elbow up", "frames": ["v_0_0.jpg", "v_0_1.jpg"],
+           "skeleton": "v_0.npz", "advice_t": [1.0, 2.0]}
+    c = cuejudge._content(row)
+    assert "Keep your elbow up" in c[0]["text"] and sum(b["type"] == "image" for b in c) == 2
+    assert cuejudge.key_of(row) == "v_0.npz#1.0"
+    fields = cuejudge.CueJudgement.model_fields
+    assert {"usable", "frames_show", "cue", "phase", "scope", "applies_to", "conditions"} <= set(fields)
+
+
+def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
+    import json
+    from strokebank import cuejudge
+
+    rows = [{"skeleton": f"v_{i}.npz", "advice_t": [1.0, 2.0], "sport": "tennis", "advice": "Keep it", "frames": []}
+            for i in range(5)]
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
+    (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    (tmp_path / "judged.jsonl").write_text("\n".join(json.dumps(x) for x in [
+        {"key": "v_0.npz#1.0", "caption_is_coaching": True, "cue": "", "scope": "shot_specific"},
+        {"key": "v_1.npz#1.0", "caption_is_coaching": True, "cue": "Keep it", "scope": "shot_specific"}]))
+    seen = []
+    monkeypatch.setattr(cuejudge, "_client", lambda: None)
+    monkeypatch.setattr(cuejudge, "judge_one", lambda c, r, m: seen.append(cuejudge.key_of(r)) or (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(cuejudge, "stats", lambda: 0)
+    cuejudge.run(None, "m", max_total=3)
+    assert seen == ["v_0.npz#1.0", "v_2.npz#1.0"]  # empty cue redone; cap 3 leaves room for 2 more
