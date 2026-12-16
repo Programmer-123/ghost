@@ -33,7 +33,8 @@ def build() -> int:
             continue
         rows.append({"schema": SCHEMA, "kind": "cue", "split": split_of(lab["video"]), "commercial_ok": False,
                      "label": LABEL, "sport": j["sport"], "stroke": j["stroke"], "body_part": j["body_part"],
-                     "phase": j["phase"], "cue": j["cue"], "fault": j["fault"], "frames_show": j["frames_show"],
+                     "phase": j["phase"], "cue": j["cue"], "scope": j["scope"],
+                     "applies_to": j["applies_to"], "conditions": j["conditions"], "fault": j["fault"], "frames_show": j["frames_show"],
                      "on_screen": j["on_screen"], "level_hint": j["level_hint"], "confidence": j["confidence"],
                      "raw_caption": lab["advice"], "skeleton": lab["skeleton"], "window_s": lab["window_s"],
                      "video": lab["video"], "url": lab["url"]})
@@ -44,7 +45,7 @@ def build() -> int:
                      "video": p["video"], "url": p["url"]})
     _write_jsonl(WORK / "cueset.jsonl", rows)
     summary: dict = {"label": LABEL, "rows": len(rows), "by": {}}
-    for f in ("kind", "sport", "split", "frames_show", "phase"):
+    for f in ("kind", "sport", "split", "frames_show", "phase", "scope"):
         c: dict[str, int] = {}
         for r in rows:
             c[str(r.get(f, "-"))] = c.get(str(r.get(f, "-")), 0) + 1

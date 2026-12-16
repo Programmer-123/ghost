@@ -336,7 +336,7 @@ def test_cuejudge_prompt_has_caption_and_frames(tmp_path, monkeypatch):
     assert "Keep your elbow up" in c[0]["text"] and sum(b["type"] == "image" for b in c) == 2
     assert cuejudge.key_of(row) == "v_0.npz#1.0"
     fields = cuejudge.CueJudgement.model_fields
-    assert {"usable", "frames_show", "cue", "phase"} <= set(fields)
+    assert {"usable", "frames_show", "cue", "phase", "scope", "applies_to", "conditions"} <= set(fields)
 
 
 def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
@@ -349,8 +349,8 @@ def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
     monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
     (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
     (tmp_path / "judged.jsonl").write_text("\n".join(json.dumps(x) for x in [
-        {"key": "v_0.npz#1.0", "caption_is_coaching": True, "cue": ""},
-        {"key": "v_1.npz#1.0", "caption_is_coaching": True, "cue": "Keep it"}]))
+        {"key": "v_0.npz#1.0", "caption_is_coaching": True, "cue": "", "scope": "shot_specific"},
+        {"key": "v_1.npz#1.0", "caption_is_coaching": True, "cue": "Keep it", "scope": "shot_specific"}]))
     seen = []
     monkeypatch.setattr(cuejudge, "_client", lambda: None)
     monkeypatch.setattr(cuejudge, "judge_one", lambda c, r, m: seen.append(cuejudge.key_of(r)) or (_ for _ in ()).throw(RuntimeError("x")))

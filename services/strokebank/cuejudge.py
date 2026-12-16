@@ -48,6 +48,15 @@ class CueJudgement(BaseModel):
         description="Whether the person on screen is doing the thing the cue warns against, the corrected version, both")
     sport: Literal["tennis", "golf", "cricket", "boxing", "squash", "badminton", "baseball", "softball", "other"]
     stroke: str = Field(description="Short stroke name, e.g. 'forehand', 'driver swing', 'cover drive', 'jab'")
+    scope: Literal["shot_specific", "stroke_general", "sport_general"] = Field(
+        description="How widely the cue applies: only to particular shots or situations (e.g. 'play it late, in line "
+                    "with the back hip' is for certain cricket shots, not all batting), to every stroke of this type, "
+                    "or to the whole sport")
+    applies_to: str = Field(description="The exact shot, stroke variant or situation the cue is for, e.g. 'cut and "
+                                        "late cut to a short wide ball', 'kick serve', 'drop shot from the back'; "
+                                        "the stroke name again if scope is stroke_general")
+    conditions: str = Field(description="When the cue holds, in at most 12 words (ball, position, grip, surface, "
+                                        "player level as stated), or '' if the coach gives none")
     body_part: str = Field(description="Main body part the cue is about, e.g. 'elbow', 'hips', 'front foot'")
     phase: Phase
     cue: str = Field(description="Always filled: the coach's instruction rewritten as one plain "
@@ -67,6 +76,8 @@ Decide what the sentence is about, whether the stills show it, who is on screen,
 fault or the fix. Then rewrite the coach's instruction as one plain imperative sentence in the cue field. Always fill cue,
 even when the stills do not show it or usable is false.
 Judge only from the sentence and the stills. Do not invent technique the coach did not say. Never add numbers.
+Coaching cues are bound to context. Record exactly which shot or situation the coach means, and never mark a cue
+as general unless the coach clearly means it for every stroke of that type.
 If the stills do not show a person doing the stroke, set usable to false."""
 
 
@@ -117,7 +128,9 @@ def _append(path, row: dict) -> None:
 
 
 def _needs_redo(r: dict) -> bool:
-    """Early rows came back with an empty cue; judge those again."""
+    """Judge again: rows from before the context fields existed, and coaching rows with an empty cue."""
+    if "scope" not in r:
+        return True
     return r.get("caption_is_coaching", False) and not (r.get("cue") or "").strip()
 
 
