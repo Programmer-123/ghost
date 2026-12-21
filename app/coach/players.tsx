@@ -10,6 +10,7 @@ import { look } from "../ghost/look";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, needsYou, rate, sortPlans, stateOf, type Plan, type State, type Store } from "./plan";
+import { headline, totalOf } from "./record";
 import { STATE_WORDS, lineFor, shotWords, who } from "./words";
 
 const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
@@ -47,6 +48,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const plans = sortPlans(store.plans, now);
   const waiting = plans.filter((p) => needsYou(stateOf(p, now))).length;
   const made = plans.some((p) => p.sample);
+  const total = totalOf(store.plans, now);
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex max-w-[860px] flex-col gap-8">
@@ -64,6 +66,23 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} />
           ))}
         </div>
+        {total.rows.length > 0 && (
+          <section className="flex flex-col">
+            <span className="flex items-baseline gap-2.5 pb-3">
+              <Label>Your results</Label>
+              {total.mock && <Tag tone="mock">MOCK</Tag>}
+            </span>
+            <RowLink href="#/record">
+              <span className="flex items-center justify-between gap-4">
+                <span className={cn(DISPLAY, "min-w-0 text-[25px] leading-[1.15] text-balance")}>{headline(total)}</span>
+                <span className={cn(look.value, "shrink-0 text-right text-[19px] leading-none")}>
+                  <span className="text-muted-foreground">{total.before} → </span>
+                  <span className="text-(--you)">{total.after}%</span>
+                </span>
+              </span>
+            </RowLink>
+          </section>
+        )}
         {made && (
           <div className="flex flex-col items-start gap-3">
             <MadeUp className="w-full" />

@@ -31,6 +31,19 @@ export function samplePlans(now: number, coach = ""): Plan[] {
     };
   });
 }
+/** Made-up results for the page that adds them all up: more fall short here than a coach would like, as they do. */
+const PAIRS: [player: string, shot: string, first: number, again: number][] = [
+  ["Maya", "backhand straight drive", 14, 25], ["Josh", "first serve", 18, 20], ["Ben", "backhand", 11, 21], ["Lena", "7-iron", 9, 13], ["Omar", "forehand drop", 16, 14],
+  ["Ruth", "second serve", 21, 30], ["Kit", "backhand", 12, 17], ["Ana", "lob", 8, 19], ["Will", "forehand", 23, 22],
+];
+export const SAMPLE_RECORD: Plan[] = PAIRS.map(([player, shot, first, again], i) => {
+  const at = Date.UTC(2026, 10, 2 + 3 * i, 10);
+  return {
+    id: `sampler${i}`, made: at, coach: "Sam", player, hand: "right", aim: { on: "words", shot, target: "The coach's box" }, fix: null, cue: "Made up.", drill: "", gap: START_GAP, other: "",
+    counts: [{ at, kind: "first", hit: first, of: 40 }, { at: at + 14 * DAY_MS, kind: "retest", hit: again, of: 40 }],
+    sample: true,
+  };
+});
 /** The made-up player whose number moved: the page's opening picture. */
 export const SAMPLE_RESULT = "sample03";
 /** A real frame for a coach to draw on when they look round, as a path from the page, which is found at /coach and on

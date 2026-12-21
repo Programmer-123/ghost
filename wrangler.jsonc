@@ -1,0 +1,8 @@
+{
+  // Ghost's public site on Cloudflare: plain files, no server code. Cloudflare runs "node site/build.mjs" first, set in
+  // its own build settings (site/README.md). Once there is a web address, add it here and in site/address.json:
+  //   "routes": [{ "pattern": "example.co.uk", "custom_domain": true }],
+  "name": "ghost",
+  "compatibility_date": "2026-12-21",
+  "assets": { "directory": "./out/coach" }
+}
