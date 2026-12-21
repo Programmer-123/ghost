@@ -3,12 +3,12 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState } from "react";
-import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Pencil, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { TEST_BALLS, encode, stateOf, type Plan } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, stateOf, type Plan } from "./plan";
 import { useLink } from "./use-page";
 import { NEXT_WORDS, STATE_WORDS, VERDICT_WORDS, lineFor, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
@@ -40,7 +40,24 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
       <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-10">
           <section aria-label="What to do next" className="flex flex-col gap-5">
-            {state === "start" && (
+            {state === "fix" && (
+              <>
+                <Next title={`What's the one fix for ${who(plan)}?`}>{lineFor(plan, now)}. Open their video, stop on the moment that matters, and draw on it.</Next>
+                <LinkButton href={`${here}/reply`} className="h-14">
+                  Open their video
+                </LinkButton>
+                <LinkButton variant="outline" href={`${here}/edit`}>
+                  Just write it
+                </LinkButton>
+              </>
+            )}
+            {state === "start" && plan.remote && (
+              <>
+                <Next title={`Send ${who(plan)} the link.`}>It shows them how to film, and counts their first {TEST_BALLS}. Both come back to you.</Next>
+                <SendBox text={nudge(plan, now, url)} label={`Send it to ${who(plan)}`} />
+              </>
+            )}
+            {state === "start" && !plan.remote && (
               <>
                 <Next title={`Count the first ${TEST_BALLS} together.`}>You tap In or Out for each ball. It gives you both a number to move.</Next>
                 <LinkButton href={`${here}/count/first`} className="h-14">
@@ -57,10 +74,16 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
             {state === "retest" && (
               <>
                 <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, {TEST_BALLS} balls.</Next>
-                <LinkButton href={`${here}/count/retest`} className="h-14">
-                  Count {TEST_BALLS} now
-                </LinkButton>
-                <SendBox text={nudge(plan, now, url)} label="Book it in" quiet />
+                {plan.remote ? (
+                  <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
+                ) : (
+                  <>
+                    <LinkButton href={`${here}/count/retest`} className="h-14">
+                      Count {TEST_BALLS} now
+                    </LinkButton>
+                    <SendBox text={nudge(plan, now, url)} label="Book it in" quiet />
+                  </>
+                )}
               </>
             )}
             {o && (state === "waiting" || state === "done") && (
@@ -89,7 +112,7 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
         </div>
 
         <section className="flex min-w-0 flex-col gap-5">
-          <Label>What {who(plan)} is working on</Label>
+          <Label>{plan.cue ? `What ${who(plan)} is working on` : "What they're aiming at"}</Label>
           <Cue plan={plan} />
           <Aim plan={plan} className="max-w-[520px]" />
           <PlanWords plan={plan} />
@@ -97,15 +120,25 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
       </div>
 
       <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t pt-4">
-        {state !== "start" && state !== "retest" && state !== "done" && (
-          <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
-            Count 20 with them
+        {plan.cue && !plan.ended && (
+          <LinkButton variant="ghost" href={`${here}/reply`} className="px-0!">
+            <Video aria-hidden /> Reply to a video
           </LinkButton>
         )}
-        {state !== "start" && state !== "retest" && state !== "done" && (
-          <LinkButton variant="ghost" href={`${here}/count/retest`} className="px-0!">
-            {retestName(plan)} early
+        {plan.remote && (state === "start" || state === "retest") && (
+          <LinkButton variant="ghost" href={`${here}/count/${state === "start" ? "first" : "retest"}`} className="px-0!">
+            Count {TEST_BALLS} with them
           </LinkButton>
+        )}
+        {(state === "practising" || state === "quiet" || state === "waiting") && (
+          <>
+            <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
+              Count {PRACTICE_BALLS} with them
+            </LinkButton>
+            <LinkButton variant="ghost" href={`${here}/count/retest`} className="px-0!">
+              {retestName(plan)} early
+            </LinkButton>
+          </>
         )}
         <LinkButton variant="ghost" href={`${here}/edit`} className="px-0!">
           <Pencil aria-hidden /> Change the words

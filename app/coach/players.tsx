@@ -11,7 +11,7 @@ import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { firstOf, lastOf, needsYou, rate, sortPlans, stateOf, type Plan, type State, type Store } from "./plan";
 import { STATE_WORDS, lineFor, shotWords, who } from "./words";
 
-const TONE: Record<State, Tone> = { retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
+const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
 export function PlayerRow({ plan, now, href }: { plan: Plan; now: number; href?: string }) {

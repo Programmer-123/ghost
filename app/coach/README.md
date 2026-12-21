@@ -2,9 +2,11 @@
 
 One fix for one player, counted before and after. This is the page a coach is shown.
 
-1. **At the end of a lesson** the coach picks a shot, says what counts as In, writes one cue, and counts the first 40 balls.
+1. **At the end of a lesson** the coach picks a shot, says what counts as In, writes one cue, and counts the first 40 balls. **Or from anywhere:** the player gets a link that asks them to film 10 swings and count 40, and the coach answers the video.
 2. **Between lessons** the player opens the coach's link, counts 20 balls twice a week, and sends the number back.
 3. **Two weeks later** they count the same 40 again. The result page and picture show the first count beside the re-test. The same gap again gives a second check, to see if it stuck.
+
+**Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
 
 Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis, golf and any other sport use the coach's own words, such as "Within 10 yards of the flag".
 
@@ -12,11 +14,14 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 - Every number is **COUNTED BY HAND** and labelled so. Nothing here is measured by a camera and no angle or speed is shown.
 - "Up by more than luck usually gives" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
-- The four sample players are made up. They are tagged MOCK wherever they show, including on a shared result and its picture.
+- What a coach draws on a frame is the coach's own opinion. Ghost measures nothing in the video and says nothing about it.
+- The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.
 
 ## How it works with no server
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. There is no login, no cookie and no tracking.
+
+A player's video is sent in the coach's own chat with them, never through this page. The page plays it from the coach's phone, copies the one frame they pick, and keeps that frame in the phone's own storage (IndexedDB) until the player is removed. The site's security policy blocks it from sending anything anywhere.
 
 | File | Job |
 |---|---|
@@ -25,7 +30,10 @@ A plan and its counts travel inside the link, after the `#`, which a browser nev
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side |
 | `player-link.tsx`, `count.tsx` | The player's side, and the counter both use |
-| `result.tsx`, `picture.ts` | The before and after, as a page and a 1080 by 1350 picture |
+| `reply.tsx`, `stage.tsx`, `fix-fields.tsx` | Answering a video: find the frame, draw on it, say the one thing |
+| `frame.ts` | The sums behind zooming, dragging, stepping and drawing |
+| `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
+| `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
 
 ## Running it
 
@@ -36,5 +44,5 @@ A plan and its counts travel inside the link, after the `#`, which a browser nev
 Tests, from the repo root:
 
 ```
-JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test app/coach/plan.test.ts
+JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test app/coach/*.test.ts
 ```
