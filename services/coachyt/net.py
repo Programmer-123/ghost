@@ -41,7 +41,7 @@ def velocity(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     v[:, 1:] = (x[:, 1:] - x[:, :-1]) * FPS
     ok = torch.zeros_like(mask)
     ok[:, 1:] = mask[:, 1:] & mask[:, :-1]
-    ok = ok & (v.norm(dim=-1).mean(-1) <= JUMP_TORSO * FPS)
+    ok = ok & (v.norm(dim=-1).median(-1).values <= JUMP_TORSO * FPS)
     return v * ok[..., None, None]
 
 

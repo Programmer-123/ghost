@@ -17,12 +17,15 @@ JOINTS = (0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28, 29, 3
 AT = {j: k for k, j in enumerate(JOINTS)}
 MIRROR = np.array([AT[j if j == 0 else (j + 1 if j % 2 else j - 1)] for j in JOINTS])  # left joints are odd numbers
 FPS, FRAMES = 15.0, 150
-MAX_GAP_S, JUMP_TORSO, MIN_PIECE, MIN_FRAMES = 0.4, 0.35, 6, 24
+MAX_GAP_S, JUMP_TORSO, MIN_PIECE, MIN_FRAMES = 0.4, 0.25, 6, 24
 
 
 def _pieces(p: np.ndarray, t: np.ndarray, torso: float) -> list[tuple[int, int]]:
-    """Index ranges [a, b) of valid frames with no jump and no long gap inside."""
-    step = np.linalg.norm(np.diff(p, axis=0), axis=2).mean(1) / torso
+    """Index ranges [a, b) of valid frames with no jump and no long gap inside.
+
+    At a cut the whole body jumps, so the middle joint is what counts. In a fast swing only the arms move that far.
+    """
+    step = np.median(np.linalg.norm(np.diff(p, axis=0), axis=2), 1) / torso
     cut = np.flatnonzero((step > JUMP_TORSO) | (np.diff(t) > MAX_GAP_S)) + 1
     edges = [0, *cut.tolist(), len(p)]
     return [(a, b) for a, b in zip(edges, edges[1:]) if b - a >= MIN_PIECE]
@@ -74,7 +77,7 @@ def velocity(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
     v[..., 1:, :, :] = (x[..., 1:, :, :] - x[..., :-1, :, :]) * FPS
     ok = np.zeros(mask.shape, bool)
     ok[..., 1:] = mask[..., 1:] & mask[..., :-1]
-    ok &= np.linalg.norm(v, axis=-1).mean(-1) <= JUMP_TORSO * FPS
+    ok &= np.median(np.linalg.norm(v, axis=-1), -1) <= JUMP_TORSO * FPS
     return v * ok[..., None, None]
 
 

@@ -38,6 +38,14 @@ def test_a_cut_starts_a_new_piece_and_is_not_a_movement():
     assert np.abs(pack.velocity(x, m)).max() < 0.05  # the jump itself never counts as speed
 
 
+def test_a_fast_swing_is_not_mistaken_for_a_cut():
+    w = _still(60)
+    arm = [12 + 2, 16, 18, 20, 22, 13, 15, 17, 19, 21]
+    w[30:, arm] += (1.2, -0.9, 0.0)  # both arms move 1.5 m between two frames, the rest of the body stays put
+    x, m = pack.pack_clip(_pose(w, fps=15.0))
+    assert m.sum() == 60 and np.abs(pack.velocity(x, m)).max() > 20
+
+
 def test_long_gaps_stay_masked_and_too_little_movement_is_dropped():
     w = _still(150)
     w[45:90] = np.nan
