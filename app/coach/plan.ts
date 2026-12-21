@@ -353,7 +353,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** When a copy was last saved. */ copied?: number };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -373,6 +373,7 @@ export function parseStore(raw: string | null): Store {
     coach: clean(o.coach, LIMITS.coach),
     plans: plans.filter((p, i) => plans.findIndex((q) => q.id === p.id) === i),
     open: typeof open.id === "string" && kind && typeof open.marks === "string" && /^[io]{1,40}$/.test(open.marks) ? { id: open.id, kind, marks: open.marks, ...(open.other === true ? { other: true as const } : {}) } : null,
+    ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
   };
 }
 

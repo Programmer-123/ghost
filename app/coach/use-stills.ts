@@ -3,7 +3,7 @@
 // The kept swing pictures as React sees them: read from this browser's database when a screen opens, and a picture
 // made from them, ready to send, whenever something it shows changes.
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { getStill, putStill, type Slot, type Still } from "./stills";
 
 type Kept = Still | null | undefined;
@@ -20,13 +20,24 @@ export function useStill(id: string, slot: Slot): [Kept, Dispatch<SetStateAction
   return [still, setStill];
 }
 
-/** Keeps a picture as it is changed, once the finger has rested, so a phone that reloads the page loses nothing. */
+/** Keeps a picture as it is changed, once the finger has rested or the screen is left, so a phone that reloads the
+ *  page loses nothing. */
 export function useKeptAs(id: string, slot: Slot, still: Kept) {
+  const owed = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!still) return;
-    const timer = window.setTimeout(() => void putStill(id, slot, still), 300);
+    const keep = () => {
+      owed.current = null;
+      void putStill(id, slot, still);
+    };
+    owed.current = keep;
+    const timer = window.setTimeout(keep, 300);
     return () => window.clearTimeout(timer);
   }, [id, slot, still]);
+  useEffect(() => {
+    if (still === null) owed.current = null; // dropped on purpose
+  }, [still]);
+  useEffect(() => () => owed.current?.(), []);
 }
 
 /** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
