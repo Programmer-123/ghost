@@ -62,7 +62,8 @@ export const getStill = (id: string, slot: Slot): Promise<Still | null> =>
     return { ...row, image };
   });
 
-export const putStill = (id: string, slot: Slot, still: Still): Promise<void> =>
+/** False when this browser wouldn't keep it, so it only lasts until the page is closed. */
+export const putStill = (id: string, slot: Slot, still: Still): Promise<boolean> =>
   inTurn(async () => {
     const k = key(id, slot);
     try {
@@ -71,8 +72,10 @@ export const putStill = (id: string, slot: Slot, still: Still): Promise<void> =>
       const row: Row = { ...still, image };
       await ask("readwrite", (s) => s.put(row, k));
       spare.delete(k);
+      return true;
     } catch {
       spare.set(k, still);
+      return false;
     }
   });
 

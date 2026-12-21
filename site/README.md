@@ -1,0 +1,56 @@
+# site
+
+Ghost's public website: the coach page at its own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
+
+| File | Job |
+|---|---|
+| `address.json` | The old address, the new one, and whether the move has happened |
+| `build.mjs` | Builds `out/coach/` for the new address, or `out/old/` for the old one with `--old` |
+| `pages.mjs`, `site.css` | Turns the words into plain pages, in the coach page's look |
+| `legal/*.md` | The words of the terms and the privacy notice. A draft: no solicitor has read them |
+| `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
+| `move/receive.ts` | The new address's `/move/`: takes it in |
+| `move/saved.ts` | What is saved, and how two browsers' worth are joined. No page, so it has tests |
+| `check.mjs` | Plays the whole move in a browser, with made-up players |
+
+Nothing under `app/coach` is changed by any of this. `build.mjs` runs the coach page's own build, then adds the pages beside it and one line of links under it.
+
+## The seller's details
+
+UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them. With only some of them the build stops.
+
+## Hosting on Cloudflare
+
+`wrangler.jsonc` says what to serve: plain files, no server code. In Cloudflare, make a Worker called `ghost` from this repository and set:
+
+| Setting | Value |
+|---|---|
+| Build command | `node site/build.mjs` |
+| Deploy command | `npx wrangler deploy` (already there) |
+| Production branch | `main` |
+| Build variables | the seller's details above |
+
+Cloudflare builds with Node 24. The site has been built with Node 22 here.
+
+## Moving, in order
+
+1. The web address is bought at Cloudflare. Put it in `address.json` as `"new": "https://example.co.uk/"` and in `wrangler.jsonc` as a route. Leave `moved` as `false`. The build stops if the two don't agree.
+2. Check the new address: the page, a link made on it, the terms, and that `/move/` says there is nothing to bring.
+3. Set `moved` to `true`. The "Coach site" workflow then replaces the old page with the one that sends people on.
+4. Keep the old address answering for good, because players keep links in their chats. If this repository goes private on a free GitHub account, Pages stops and the old address goes dead. Before that, put `out/old/` in a folder called `ghost` in a public repository called `programmer-123.github.io`, which answers at the same address.
+
+## How a coach's players get across
+
+A browser keeps saved things apart for each address, so a new address starts empty. When the old page finds players or counts, one tap opens `/move/` in a new tab, and the two pages talk inside the browser. Nothing goes to a server. The new page listens to the old address only, reads what comes with the same checks as "Bring back a copy", saves it, reads it back, and only then says it's done. The old browser's copy is never deleted. If the new tab is blocked, the coach can save the copy as a file, and a player's link carries their counts by itself.
+
+## Checks
+
+```
+JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site/move/*.test.ts
+```
+
+```
+node site/check.mjs
+```
+
+The second needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.
