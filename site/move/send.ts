@@ -49,6 +49,7 @@ function bring() {
   if (!opened) return stuck();
   show("Bringing them across.", `Keep this page open until ${HOST} says it has them.`);
   const text = copy();
+  text.catch(() => {}); // heard below, once the new page is ready
   const late = window.setTimeout(() => finish(false), WAIT_MS);
   const finish = (ok: boolean) => {
     window.clearTimeout(late);
@@ -63,7 +64,9 @@ function bring() {
     if (e.origin !== NEW_ORIGIN || e.source !== opened) return;
     if (e.data?.ghost === "brought") return finish(e.data.ok === true);
     if (e.data?.ghost !== "ready") return;
-    const all: HandOver = { ghost: "hand-over", copy: await text, mine: JSON.stringify(saved.mine), hash: hash() };
+    const made = await text.catch(() => null);
+    if (made === null) return finish(false);
+    const all: HandOver = { ghost: "hand-over", copy: made, mine: JSON.stringify(saved.mine), hash: hash() };
     opened.postMessage(all, NEW_ORIGIN);
   };
   window.addEventListener("message", hear);

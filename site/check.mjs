@@ -158,6 +158,19 @@ await check("a blocked window loses nothing, and offers the copy", async ({ page
   assert.equal(await at(page, "ghost.coach.moved.v1"), null);
 }, { [PLANS]: two });
 
+for (const [what, breaks] of [
+  ["a picture the new address can't keep is never called done", () => location.port === "4602" && (indexedDB.open = () => { throw new Error("no room"); })],
+  ["a copy that can't be made says so at once", () => location.port === "4601" && (window.btoa = () => { throw new Error("broken"); })],
+]) {
+  await check(what, async ({ context, page }) => {
+    await context.addInitScript(breaks);
+    await page.goto(OLD);
+    await page.getByRole("button", { name: "Bring my players" }).click();
+    await page.getByRole("heading", { name: "That didn't work." }).waitFor();
+    assert.equal(await at(page, "ghost.coach.moved.v1"), null);
+  }, { [PLANS]: two }, true);
+}
+
 await check("the new page ignores a hand-over from anywhere else", async ({ context, page }) => {
   const stranger = createServer((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(BLANK)).listen(4603, "127.0.0.1");
   await page.goto("http://localhost:4603/");

@@ -18,10 +18,11 @@ async function keep(all: HandOver): Promise<boolean> {
   const copy = await readCopy(new Blob([String(all.copy)]));
   if (!copy) return false;
   const mine = parseStore(String(all.mine));
-  for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
+  let pictures = true;
+  for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot)) && !(await putStill(id, slot, still))) pictures = false;
   if (copy.store.plans.length) window.localStorage.setItem(PLANS_KEY, JSON.stringify(addPlayers(parseStore(get(PLANS_KEY)), copy.store)));
   if (mine.plans.length) window.localStorage.setItem(MINE_KEY, JSON.stringify(addMine(parseStore(get(MINE_KEY)), mine)));
-  return allHere(parseStore(get(PLANS_KEY)), copy.store) && allHere(parseStore(get(MINE_KEY)), mine);
+  return pictures && allHere(parseStore(get(PLANS_KEY)), copy.store) && allHere(parseStore(get(MINE_KEY)), mine);
 }
 
 const home = () => el("a", { href: "../", className: "button" }, "Open Ghost");
