@@ -38,7 +38,7 @@ def build() -> int:
                      "applies_to": j["applies_to"], "conditions": j["conditions"], "fault": j["fault"],
                      "frames_show": j["frames_show"],
                      "on_screen": j["on_screen"], "level_hint": j["level_hint"], "confidence": j["confidence"],
-                     "judged_by": j["model"], "both_models_agree": j["agreed"],
+                     "lane": lab.get("lane", "coach"), "judged_by": j["model"], "both_models_agree": j["agreed"],
                      "raw_caption": lab["advice"], "skeleton": lab["skeleton"], "window_s": lab["window_s"],
                      "video": lab["video"], "url": lab["url"]})
     for p in _read_jsonl(PRO_WORK / "labels.jsonl"):
@@ -48,7 +48,7 @@ def build() -> int:
                      "video": p["video"], "url": p["url"]})
     _write_jsonl(WORK / "cueset.jsonl", rows)
     summary: dict = {"label": LABEL, **PROVENANCE, "rows": len(rows), "by": {}}
-    for f in ("kind", "sport", "split", "frames_show", "phase", "scope"):
+    for f in ("kind", "sport", "split", "lane", "on_screen", "frames_show", "phase", "scope"):
         c: dict[str, int] = {}
         for r in rows:
             c[str(r.get(f, "-"))] = c.get(str(r.get(f, "-")), 0) + 1

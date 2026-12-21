@@ -45,6 +45,14 @@ anything built on it can be found and taken out. This replaces every "research o
    for, which drill to offer, or what to ask a coach. `audit` checks the grouping blind.
 5. `strokebank.cueset build`: usable cues + pro strokes in one training file, split by video.
 
+6. `strokebank.learners`: a second search for videos with a real learner on screen (lessons, swing reviews, viewer
+   submissions). Of the first run's usable cues only 169 showed a learner and 75 of those a clear fault or fix; the
+   rest are mostly coaches acting it out. It checks three moments spread over each video, Claude says who is on
+   screen, and only videos with a learner are mined deeper (20 moments). It stops at 1,000 learner clips that show a
+   fault or fix. Rows carry `lane: learner`. Videos whose titles say they are about children are left out. "Learner
+   on screen" is Claude's reading of four stills, so a person checks a sample before it is called a test on real
+   players.
+
 First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 10,000 checked, 7,015 usable, 12,860
 pro strokes. The second run uses 564 searches.
 

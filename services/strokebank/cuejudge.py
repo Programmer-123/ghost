@@ -167,25 +167,27 @@ def best_judgements() -> dict[str, dict]:
 
 
 def plan_todo(labels: list[dict]) -> list[dict]:
-    """What Opus looks at next: clips the first pass kept, then clips nobody has judged, then the ones it dropped;
-    within each, the sports Ghost coaches first."""
+    """What Opus looks at next: videos from the learner search, then clips the first pass kept, then clips nobody has
+    judged, then the ones it dropped; within each, the sports Ghost coaches first."""
     first = {r["key"]: r for r in _read_jsonl(OUT)}
     done = {r["key"] for r in _read_jsonl(PLAN_OUT)}
     rank = {s: i for i, s in enumerate(SPORT_ORDER)}
 
-    def order(r: dict) -> tuple[int, int]:
+    def order(r: dict) -> tuple[bool, int, int]:
         f = first.get(key_of(r))
-        return (1 if f is None else 0 if f["usable"] else 2, rank.get(r["sport"], len(rank)))
+        return (r.get("lane") != "learner", 1 if f is None else 0 if f["usable"] else 2,
+                rank.get(r["sport"], len(rank)))
 
     return sorted((r for r in labels if key_of(r) not in done), key=order)
 
 
-def plan(limit: int | None, model: str, effort: str, workers: int) -> int:
+def plan_rows(todo: list[dict], model: str, effort: str, workers: int) -> tuple[int, str]:
+    """Judge these label rows on the plan, saving each batch as it lands. Returns how many, and why it stopped
+    early ('' if it did not)."""
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
     from strokebank.planclaude import PlanLimit
 
-    todo = plan_todo(_read_jsonl(WORK / "labels.jsonl"))[:limit]
     print(f"{len(todo)} clips for {model} at {effort} effort, {workers} at a time", flush=True)
     batches = iter([todo[i:i + CLI_BATCH] for i in range(0, len(todo), CLI_BATCH)])
     n, fails, total, stop = 0, 0, {"in": 0, "out": 0, "list_price_usd": 0.0}, ""
@@ -224,6 +226,11 @@ def plan(limit: int | None, model: str, effort: str, workers: int) -> int:
           f"on the plan so not billed)")
     if stop:
         print(stop, flush=True)
+    return n, stop
+
+
+def plan(limit: int | None, model: str, effort: str, workers: int) -> int:
+    _, stop = plan_rows(plan_todo(_read_jsonl(WORK / "labels.jsonl"))[:limit], model, effort, workers)
     plan_stats()
     return 3 if stop else 0
 

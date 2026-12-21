@@ -602,3 +602,126 @@ def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
     rows = cueset._read_jsonl(tmp_path / "cueset.jsonl")
     assert [r["kind"] for r in rows] == ["cue", "pro"]
     assert all(r["derived_from"] == "youtube_poc" and r["product_use"] == "coaching_model_only_no_media" for r in rows)
+
+
+# ---------------------------------------------------------------- the learner search
+def test_learner_titles_and_children_left_out():
+    from strokebank import learners as ln
+
+    for t in ("Fixing a student's backhand", "Reacting to your golf swings", "Tennis lesson with a 3.5 player",
+              "20 handicap golf swing fixed", "Squash forehand before and after", "Full tennis lesson"):
+        assert ln.LEARNER_TITLE.search(t), t
+    for t in ("Fix your forehand in 5 minutes", "Transform your serve", "Federer forehand slow motion"):
+        assert not ln.LEARNER_TITLE.search(t), t
+    for t in ("Kids tennis lesson", "U12 cricket batting", "11 year old golf swing", "Junior squash session",
+              "High school pitcher lesson"):
+        assert not ln.for_adults(t), t
+    for t in ("70 year old golfer lesson", "My 2 year tennis progress", "Lesson with a 45-year-old beginner"):
+        assert ln.for_adults(t), t
+    assert sum(len(ln.queries(s)) for s in __import__("strokebank.youtube", fromlist=["x"]).STROKES) >= 200
+
+
+def _learner_bank(tmp_path, monkeypatch, videos):
+    """videos: id -> (title, number of advice moments, who is on screen). Download, pose and Claude are faked."""
+    import numpy as np
+
+    from strokebank import cuejudge, learners as ln, youtube as yt
+
+    _bank(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    monkeypatch.setattr(yt, "RAW", tmp_path / "raw")
+    (tmp_path / "pose").mkdir()
+    (tmp_path / "subs").mkdir()
+    yt._write_jsonl(tmp_path / ln.CANDS, [{"id": v, "sport": "squash", "title": t, "url": "u", "channel": "c"}
+                                          for v, (t, _, _) in videos.items()])
+
+    def captions(c, stop_when_blocked=False):
+        n = videos[c["id"]][1]
+        (tmp_path / "subs" / f"{c['id']}.vtt").write_text("WEBVTT\n\n" + "\n\n".join(
+            f"00:{i // 2:02d}:{30 * (i % 2):02d}.000 --> 00:{i // 2:02d}:{30 * (i % 2) + 4:02d}.000\n"
+            f"Keep your elbow up number {i}." for i in range(n)))
+
+    def clip(vid, j, w, fps, model, raw_dir=None, stop_when_blocked=False):
+        made.append((vid, j))
+        with (tmp_path / "pose" / f"{vid}_{j}.npz").open("wb") as f:
+            np.savez(f, world=np.zeros((3, 33, 3)), window=[w.t0, w.t1], moments=w.ks, fps=15.0)
+        return True
+
+    def ask(rows, model, effort):
+        return ({cuejudge.key_of(r): {k: v for k, v in _judged("x", on_screen=videos[r["video"]][2]).items()
+                                      if k not in ("key", "model")} for r in rows},
+                {"in": 1, "out": 1, "list_price_usd": 0.0})
+
+    made: list = []
+    monkeypatch.setattr(yt, "fetch_captions", captions)
+    monkeypatch.setattr(yt, "make_clip", clip)
+    monkeypatch.setattr(cuejudge, "judge_batch_plan", ask)
+    return made
+
+
+def _collect(**kw):
+    from strokebank import learners as ln
+
+    return ln.collect(**{**dict(target=1000, chunk=60, probe=3, deep=20, model="m", effort="medium", workers=1,
+                                fps=15.0, pose_model=None, sleep=lambda s: None), **kw})
+
+
+def test_learner_search_probes_every_video_and_digs_only_where_a_learner_is_seen(tmp_path, monkeypatch):
+    from strokebank import cuejudge, youtube as yt
+
+    made = _learner_bank(tmp_path, monkeypatch, {
+        "learn-er_1": ("Lesson with a club player", 40, "student"), "coach1": ("Lesson tips", 40, "coach_demo"),
+        "kid1": ("Kids lesson with a coach", 40, "student"), "quiet1": ("Lesson with an amateur", 0, "student")})
+    assert _collect() == 0
+    assert sum(v == "coach1" for v, _ in made) == 3
+    deep = [j for v, j in made if v == "learn-er_1"]
+    assert 20 <= len(deep) <= 23 and len(set(deep)) == len(deep) and max(deep) > 30  # spread over the whole video
+    assert not any(v in ("kid1", "quiet1") for v, _ in made)
+    from strokebank import learners as ln
+    assert ln.hits(cuejudge.best_judgements()) == len(deep)
+
+    n = len(made)
+    assert _collect() == 0 and len(made) == n  # a second run finds nothing left to do
+    yt.labels()  # the main job's labels step picks the learner clips up
+    rows = yt._read_jsonl(tmp_path / "labels.jsonl")
+    assert len(rows) == n and {r["lane"] for r in rows} == {"learner"}
+    assert all(r["derived_from"] == "youtube_poc" for r in rows)
+
+
+def test_learner_search_stops_at_the_target(tmp_path, monkeypatch):
+    made = _learner_bank(tmp_path, monkeypatch, {f"v{i}": ("Lesson with an amateur", 40, "student") for i in range(9)})
+    assert _collect(target=10, chunk=12) == 0
+    assert len(made) == 12
+
+
+def test_learner_search_waits_when_youtube_says_slow_down_and_gives_up_politely(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    _learner_bank(tmp_path, monkeypatch, {"v1": ("Lesson with an amateur", 40, "student")})
+    monkeypatch.setattr(yt, "make_clip", lambda *a, **k: (_ for _ in ()).throw(yt.Blocked("HTTP Error 429")))
+    waits: list = []
+    assert _collect(sleep=waits.append) == 4
+    assert waits == [1800, 3600, 7200, 14400]
+    assert not (tmp_path / "learner_failed.jsonl").exists()  # a block is not the video's fault
+
+
+def test_learner_search_survives_the_plan_limit_and_a_silent_answer(tmp_path, monkeypatch):
+    from strokebank import cuejudge
+    from strokebank.planclaude import PlanLimit
+
+    made = _learner_bank(tmp_path, monkeypatch, {"v1": ("Lesson with an amateur", 40, "student")})
+    ask, calls = cuejudge.judge_batch_plan, []
+
+    def limited(rows, model, effort):
+        calls.append(1)
+        if len(calls) <= 2:
+            raise PlanLimit("resets later")
+        return ask(rows, model, effort)
+
+    waits: list = []
+    monkeypatch.setattr(cuejudge, "judge_batch_plan", limited)
+    assert _collect(sleep=waits.append) == 0
+    assert waits == [1800] and len(made) >= 20
+    monkeypatch.setattr(cuejudge, "judge_batch_plan", lambda *a: ({}, {"in": 0, "out": 0, "list_price_usd": 0.0}))
+    (tmp_path / "judged_opus.jsonl").unlink()
+    assert _collect() == 0  # Claude never answers: let go after three tries, no endless loop

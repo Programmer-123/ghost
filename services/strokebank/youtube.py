@@ -100,7 +100,7 @@ def _ytdlp() -> list[str]:
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")  # two jobs may write the same file; the last whole one wins
     with tmp.open("w") as f:
         for r in rows:
             f.write(json.dumps(r, sort_keys=True) + "\n")
@@ -148,22 +148,43 @@ def search(sports: list[str], per_query: int) -> int:
 
 
 # ---------------------------------------------------------------- captions
-def subs(limit: int | None) -> int:
+class Blocked(RuntimeError):
+    """YouTube asked this address to slow down, or the Mac is offline. Stop and wait; never work around it."""
+
+
+BLOCKED = re.compile(r"not a bot|HTTP Error 429|Too Many Requests|Failed to resolve|Network is unreachable|"
+                     r"Connection (refused|reset|aborted)|nodename nor servname|timed out", re.I)
+
+
+def has_captions_answer(vid: str) -> bool:
+    d = WORK / "subs"
+    return (d / f"{vid}.vtt").exists() or (d / f"{vid}.none").exists()
+
+
+def fetch_captions(c: dict, stop_when_blocked: bool = False) -> bool:
+    """English captions for one video -> subs/<id>.vtt, or an empty <id>.none so it is not asked for again."""
     d = WORK / "subs"
     d.mkdir(parents=True, exist_ok=True)
-    todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not (d / f"{c['id']}.vtt").exists()
-            and not (d / f"{c['id']}.none").exists()][:limit]
+    cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en",
+                      "--sub-format", "vtt", "-o", str(d / "%(id)s.%(ext)s"), c["url"]]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    got = sorted(d.glob(f"{c['id']}*.vtt"))
+    if got:
+        os.replace(got[0], d / f"{c['id']}.vtt")
+        for extra in got[1:]:
+            extra.unlink(missing_ok=True)
+        return True
+    if stop_when_blocked and BLOCKED.search(res.stderr or ""):
+        raise Blocked(res.stderr.strip()[-200:])
+    (d / f"{c['id']}.none").touch()
+    return False
+
+
+def subs(limit: int | None) -> int:
+    d = WORK / "subs"
+    todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not has_captions_answer(c["id"])][:limit]
     for i, c in enumerate(todo, 1):
-        cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en",
-                          "--sub-format", "vtt", "-o", str(d / "%(id)s.%(ext)s"), c["url"]]
-        subprocess.run(cmd, capture_output=True, text=True)
-        got = sorted(d.glob(f"{c['id']}*.vtt"))
-        if got:
-            os.replace(got[0], d / f"{c['id']}.vtt")
-            for extra in got[1:]:
-                extra.unlink(missing_ok=True)
-        else:
-            (d / f"{c['id']}.none").touch()
+        fetch_captions(c)
         if i % 25 == 0:
             print(f"  {i}/{len(todo)}", flush=True)
     print(f"captions: {len(list(d.glob('*.vtt')))} videos")
@@ -221,18 +242,24 @@ def tags_of(text: str) -> list[str]:
     return sorted(k for k, rx in TAGS.items() if re.search(rx, text, re.I))
 
 
+def moments_of(c: dict) -> list[dict]:
+    """The advice moments in one captioned video. k numbers them, and labels point at k, so the rule that picks
+    them must stay the same for every job that reads the same captions."""
+    vtt = WORK / "subs" / f"{c['id']}.vtt"
+    if not vtt.exists():
+        return []
+    said = (x for x in sentences(parse_vtt(vtt.read_text(errors="ignore"))) if is_advice(x[2]))
+    return [{"video": c["id"], "sport": c["sport"], "k": k, "t0": round(t0, 2), "t1": round(t1, 2), "text": txt,
+             "tags": tags_of(txt), "url": c["url"], "channel": c["channel"], "title": c["title"]}
+            for k, (t0, t1, txt) in enumerate(said)]
+
+
 def moments() -> int:
     cands = {c["id"]: c for c in _read_jsonl(WORK / "candidates.jsonl")}
     out = []
     for vtt in sorted((WORK / "subs").glob("*.vtt")):
-        c = cands.get(vtt.stem)
-        if not c:
-            continue
-        for k, (t0, t1, txt) in enumerate(x for x in sentences(parse_vtt(vtt.read_text(errors="ignore")))
-                                          if is_advice(x[2])):
-            out.append({"video": c["id"], "sport": c["sport"], "k": k, "t0": round(t0, 2), "t1": round(t1, 2),
-                        "text": txt, "tags": tags_of(txt), "url": c["url"], "channel": c["channel"],
-                        "title": c["title"]})
+        if vtt.stem in cands:
+            out += moments_of(cands[vtt.stem])
     _write_jsonl(WORK / "moments.jsonl", out)
     print(f"{len(out)} advice moments in {len({m['video'] for m in out})} videos")
     return 0
@@ -246,8 +273,8 @@ class Window:
     ks: list[int]
 
 
-def windows(ms: list[dict], per_video: int) -> list[Window]:
-    """Merge each advice moment's padded window with its neighbours; keep the first per_video."""
+def windows(ms: list[dict], per_video: int | None) -> list[Window]:
+    """Merge each advice moment's padded window with its neighbours; keep the first per_video (None: all)."""
     ws: list[Window] = []
     for m in sorted(ms, key=lambda m: m["t0"]):
         a, b = max(0.0, m["t0"] - PAD_S), min(m["t1"] + PAD_S, m["t0"] - PAD_S + MAX_CLIP_S)
@@ -286,77 +313,95 @@ def _keyframes(video: Path, stem: Path, n: int = N_KEYFRAMES, width: int = KEYFR
     return out
 
 
-def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: str | None = None) -> int:
-    from pipeline.pose import extract_raw
+def make_clip(vid: str, j: int, w: Window, target_fps: float = 15.0, model: str | None = None,
+              raw_dir: Path | None = None, stop_when_blocked: bool = False) -> bool:
+    """One window of one video -> skeleton + stills. The video is deleted whatever happens. False if it failed."""
+    import cv2
     import numpy as np
 
+    from pipeline.pose import extract_raw
+
+    raw_dir = raw_dir or RAW
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (WORK / "pose").mkdir(parents=True, exist_ok=True)
+    stem = raw_dir / f"{vid}_{j}"
+    cmd = _ytdlp() + ["-f", "bv*[height<=720][ext=mp4]/bv*[height<=720]/b[height<=720]",
+                      "--download-sections", f"*{w.t0:.2f}-{w.t1:.2f}", "--force-keyframes-at-cuts",
+                      "-o", str(stem) + ".%(ext)s", f"https://www.youtube.com/watch?v={vid}"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        vids = [p for p in raw_dir.glob(f"{vid}_{j}.*") if p.suffix in (".mp4", ".webm", ".mkv")]
+        if not vids:
+            if stop_when_blocked and BLOCKED.search(res.stderr or ""):
+                raise Blocked(res.stderr.strip()[-200:])
+            return False
+        cap = cv2.VideoCapture(str(vids[0]))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        cap.release()
+        step = max(1, int(round(fps / target_fps)))  # pose every step-th frame: about target_fps
+        kw = {"model_path": model} if model else {}
+        raw = extract_raw(str(vids[0]), max_width=1280, step=step, **kw)
+        _keyframes(vids[0], WORK / "frames" / f"{vid}_{j}")
+        part = WORK / "pose" / f"{vid}_{j}.part"  # other jobs read this folder: they must never see half a file
+        with part.open("wb") as f:
+            np.savez_compressed(f, fps=raw["fps"], t=raw["t"] + w.t0, img=raw["img"], world=raw["world"],
+                                vis=raw["vis"], size=np.asarray(raw["size"]), window=np.asarray([w.t0, w.t1]),
+                                moments=np.asarray(w.ks))
+        os.replace(part, WORK / "pose" / f"{vid}_{j}.npz")
+        return True
+    except Blocked:
+        raise
+    except Exception as exc:  # one bad clip must not stop the run
+        print(f"  {vid}_{j}: {exc}", file=sys.stderr)
+        return False
+    finally:
+        for p in raw_dir.glob(f"{vid}_{j}.*"):
+            p.unlink(missing_ok=True)  # the video never stays
+
+
+def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: str | None = None) -> int:
     pose_dir = WORK / "pose"
-    pose_dir.mkdir(parents=True, exist_ok=True)
-    RAW.mkdir(parents=True, exist_ok=True)
     by_vid: dict[str, list[dict]] = {}
     for m in _read_jsonl(WORK / "moments.jsonl"):
         by_vid.setdefault(m["video"], []).append(m)
     done = 0
     for vid, ms in list(by_vid.items())[:limit]:
         for j, w in enumerate(windows(ms, per_video)):
-            out = pose_dir / f"{vid}_{j}.npz"
-            if out.exists():
-                continue
-            stem = RAW / f"{vid}_{j}"
-            cmd = _ytdlp() + ["-f", "bv*[height<=720][ext=mp4]/bv*[height<=720]/b[height<=720]",
-                              "--download-sections", f"*{w.t0:.2f}-{w.t1:.2f}", "--force-keyframes-at-cuts",
-                              "-o", str(stem) + ".%(ext)s", f"https://www.youtube.com/watch?v={vid}"]
-            subprocess.run(cmd, capture_output=True, text=True)
-            vids = [p for p in RAW.glob(f"{vid}_{j}.*") if p.suffix in (".mp4", ".webm", ".mkv")]
-            if not vids:
-                continue
-            try:
-                import cv2
-
-                cap = cv2.VideoCapture(str(vids[0]))
-                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-                cap.release()
-                step = max(1, int(round(fps / target_fps)))  # pose every step-th frame: about target_fps
-                kw = {"model_path": model} if model else {}
-                raw = extract_raw(str(vids[0]), max_width=1280, step=step, **kw)
-                _keyframes(vids[0], WORK / "frames" / f"{vid}_{j}")
-                np.savez_compressed(out, fps=raw["fps"], t=raw["t"] + w.t0, img=raw["img"], world=raw["world"],
-                                    vis=raw["vis"], size=np.asarray(raw["size"]), window=np.asarray([w.t0, w.t1]),
-                                    moments=np.asarray(w.ks))
-                done += 1
-            except Exception as exc:  # one bad clip must not stop the run
-                print(f"  {vid}_{j}: {exc}", file=sys.stderr)
-            finally:
-                for p in RAW.glob(f"{vid}_{j}.*"):
-                    p.unlink(missing_ok=True)  # the video never stays
+            if not (pose_dir / f"{vid}_{j}.npz").exists():
+                done += make_clip(vid, j, w, target_fps, model)
         print(f"  {vid}: {len(list(pose_dir.glob(f'{vid}_*.npz')))} clips", flush=True)
     print(f"{done} new skeleton clips")
     return 0
 
 
 # ---------------------------------------------------------------- labels
-def labels() -> int:
+def label_rows(npz: Path, ms: dict[tuple[str, int], dict], lane: str = "coach") -> list[dict]:
+    """One row per advice sentence in this clip. lane: which search found the video (coach videos or learners)."""
     import numpy as np
 
-    ms = {(m["video"], m["k"]): m for m in _read_jsonl(WORK / "moments.jsonl")}
+    vid, _ = npz.stem.rsplit("_", 1)
+    with np.load(npz) as z:
+        posed = float(np.isfinite(z["world"][:, 0, 0]).mean()) if len(z["world"]) else 0.0
+        window = [float(x) for x in z["window"]]
+        ks = [int(k) for k in z["moments"]]
+        fps = float(z["fps"])
+    stills = [f"{npz.stem}_{i}.jpg" for i in range(N_KEYFRAMES)]
+    stills = [f for f in stills if (WORK / "frames" / f).exists()]
+    return [{"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL, **PROVENANCE, "lane": lane,
+             "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"], "title": m.get("title", ""),
+             "skeleton": npz.name, "window_s": window, "advice_t": [m["t0"], m["t1"]], "frames": stills,
+             "advice": m["text"], "tags": m["tags"], "fps": fps, "posed_share": round(posed, 3),
+             "advice_kind": "auto-caption sentence; not checked by a person"}
+            for m in (ms.get((vid, k)) for k in ks) if m]
+
+
+def labels() -> int:
+    learner = _read_jsonl(WORK / "learner_moments.jsonl")  # strokebank.learners: same clips folder, own search
+    ms = {(m["video"], m["k"]): m for m in learner + _read_jsonl(WORK / "moments.jsonl")}
+    lane = {m["video"]: "learner" for m in learner}
     out = []
     for npz in sorted((WORK / "pose").glob("*.npz")):
-        vid, j = npz.stem.rsplit("_", 1)
-        with np.load(npz) as z:
-            posed = float(np.isfinite(z["world"][:, 0, 0]).mean()) if len(z["world"]) else 0.0
-            window = [float(x) for x in z["window"]]
-            ks = [int(k) for k in z["moments"]]
-            fps = float(z["fps"])
-        for k in ks:
-            m = ms.get((vid, k))
-            if not m:
-                continue
-            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL, **PROVENANCE,
-                        "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"], "title": m.get("title", ""),
-                        "skeleton": npz.name, "window_s": window, "advice_t": [m["t0"], m["t1"]],
-                        "frames": sorted(p.name for p in (WORK / "frames").glob(f"{npz.stem}_*.jpg")),
-                        "advice": m["text"], "tags": m["tags"], "fps": fps, "posed_share": round(posed, 3),
-                        "advice_kind": "auto-caption sentence; not checked by a person"})
+        out += label_rows(npz, ms, lane.get(npz.stem.rsplit("_", 1)[0], "coach"))
     _write_jsonl(WORK / "labels.jsonl", out)
     print(f"{len(out)} labelled advice clips from {len({r['video'] for r in out})} videos")
     return 0
