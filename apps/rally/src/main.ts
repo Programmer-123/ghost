@@ -25,6 +25,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 const num = (n: number) => Math.round(n).toLocaleString("en-GB");
 const box = (() => { try { const k = "ghost-rally:test"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } })();
 
+/** Shown inside another page, as a private copy is: links to friends and saved files don't work there, so aren't offered. */
+const inside = self !== top;
+
 type Stage = "home" | "trouble" | "frame" | "raise" | "warm" | "count" | "play" | "end";
 interface Go { rally: Rally; start: number; ghost: Take; motion: Playback | null; rec: Recorder; shots: Take["shots"]; flights: Vec[][]; sweeps: Vec[][]; ghostAt: number; paused: number | null; bounced: Ball | null; missedEarly: number; missed: number; sides: number[] }
 
@@ -336,8 +339,8 @@ function endScreen() {
     el("div", { class: "row" },
       el("button", { type: "button", class: "main", onclick: again }, "Go again"),
       el("button", { type: "button", onclick: nextPlayer }, "Next player"),
-      sofa ? null : el("button", { type: "button", onclick: () => sendGhost(share, take) }, "Send your ghost"),
-      el("button", { type: "button", onclick: () => void savePicture(take, g) }, "Save the picture")),
+      inside || sofa ? null : el("button", { type: "button", onclick: () => sendGhost(share, take) }, "Send your ghost"),
+      inside ? null : el("button", { type: "button", onclick: () => void savePicture(take, g) }, "Save the picture")),
     share,
     el("div", { class: "row" }, el("button", { type: "button", class: "quiet", onclick: () => { lastPlayer = null; sofa = false; home(); } }, "Back to the start")),
   );

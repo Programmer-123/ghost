@@ -58,7 +58,9 @@ export class Eyes {
       const [wasm, model] = await Promise.all([bytes(F.wasm, tell(0)), bytes(F.model, tell(1))]);
       this.files = { wasm: URL.createObjectURL(new Blob([wasm], { type: "application/wasm" })), model };
     }
-    await this.start(this.cpuOnly ? "CPU" : "GPU").catch(() => this.start("CPU"));
+    const best = this.cpuOnly ? "CPU" : "GPU", go = () => this.start(best).catch(() => this.start("CPU"));
+    // Some hosts don't let a page read back what it has just downloaded; then the tracker fetches its own copy.
+    await go().catch(() => { this.files!.wasm = F.wasm; return go(); });
     this.progress = 1; this.onProgress(1);
   }
   private async start(delegate: "GPU" | "CPU") {
