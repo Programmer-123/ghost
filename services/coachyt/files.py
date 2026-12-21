@@ -20,7 +20,7 @@ import numpy as np
 
 PROVENANCE = {"derived_from": "youtube_poc", "product_use": "coaching_model_only_no_media"}
 JUDGED_FIELDS = ("sport", "stroke", "body_part", "phase", "frames_show", "on_screen", "scope", "level_hint",
-                 "confidence", "caption_matches_frames", "usable")
+                 "confidence", "caption_matches_frames", "usable", "cue")  # cue: used in memory only, never written
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -84,8 +84,14 @@ def channel_groups(labels: list[dict], candidates: list[dict]) -> dict[str, str]
 
 
 def load_rows(root: Path, usable_only: bool = True) -> list[dict]:
-    """Labels joined to their checks, in a fixed order. Each row gets `group` (see channel_groups)."""
-    judged = {r["key"]: r for r in read_jsonl(root / "judged.jsonl")}
+    """Labels joined to their checks, in a fixed order. Each row gets `group` (see channel_groups).
+
+    Where the second, stronger model has looked at the clip too, its answer is the label, and `agreed` says whether
+    the two looks gave the same fault-or-fix answer and the same usable answer (None when only one model looked).
+    """
+    first = {r["key"]: r for r in read_jsonl(root / "judged.jsonl")}
+    second = {r["key"]: r for r in read_jsonl(root / "judged_opus.jsonl")}
+    judged = {**first, **second}
     labels = read_jsonl(root / "labels.jsonl")
     group = channel_groups(labels, read_jsonl(root / "candidates.jsonl"))
     rows = []
@@ -93,7 +99,9 @@ def load_rows(root: Path, usable_only: bool = True) -> list[dict]:
         j = judged.get(key_of(lab))
         if j is None or (usable_only and not j.get("usable")):
             continue
-        rows.append({"key": key_of(lab), "skeleton": lab["skeleton"], "video": str(lab["video"]),
+        a, b = first.get(key_of(lab)), second.get(key_of(lab))
+        same = None if a is None or b is None else all(a.get(f) == b.get(f) for f in ("usable", "frames_show"))
+        rows.append({"key": key_of(lab), "agreed": same, "skeleton": lab["skeleton"], "video": str(lab["video"]),
                      "group": group[str(lab["video"])], "advice_t": [float(x) for x in lab["advice_t"]],
                      "searched_sport": lab.get("sport", ""), **{f: j.get(f) for f in JUDGED_FIELDS}})
     rows.sort(key=lambda r: hashlib.sha1(r["key"].encode()).hexdigest())  # stable, and not grouped by video
