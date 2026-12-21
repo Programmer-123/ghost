@@ -3,7 +3,7 @@
 // (the same phone, started twice) must be told apart from clips that do, so a line-up only counts when enough separate
 // sounds agree on it and no other line-up comes close. Sound takes 3 ms to travel a metre, well inside one picture.
 //
-// Plain sums, so line-up.test.ts can run it.
+// Plain sums, so film.test.ts can run it.
 
 import { RISE_HZ, middle, type Heard, type Impact } from "./impacts";
 
@@ -63,7 +63,11 @@ export function fft(re: Float64Array, im: Float64Array, back = false) {
       }
     }
   }
-  if (back) for (let i = 0; i < n; i += 1) re[i] /= n;
+  if (!back) return;
+  for (let i = 0; i < n; i += 1) {
+    re[i] /= n;
+    im[i] /= n;
+  }
 }
 
 /** How well b matches a when b's first step sits at a's step `lag`, for every lag from -(b.length-1) to a.length-1. */
@@ -139,38 +143,61 @@ function settle(a: readonly Impact[], b: readonly Impact[], rough: number): { sh
   return { shift: at, kept: pairs(a, b, at, 0.015) };
 }
 
-/** Where clip B sits on clip A's clock. */
-export function lineUp(a: Heard, b: Heard): LineUp {
-  const none: LineUp = { shift: 0, rate: 1, same: 0, scatter: Infinity, rival: 1, sure: false };
-  if (!a.rise.length || !b.rise.length) return none;
+type Try = { shift: number; kept: Pair[]; same: number };
+/** The best few places clip B could sit on clip A's clock, most separate sounds in agreement first. */
+function tries(a: Heard, b: Heard): Try[] {
+  if (!a.rise.length || !b.rise.length) return [];
   const c = slide(a.rise, b.rise);
   const [ia, ib] = [clear(a), clear(b)];
-  // The best few places to slide to, then judge each by the separate sounds that agree.
   const apart = Math.round(0.06 * RISE_HZ);
-  const tried: { shift: number; kept: Pair[]; same: number }[] = [];
-  const work = Float64Array.from(c);
+  const out: Try[] = [];
   for (let n = 0; n < 12; n += 1) {
     let at = 0;
-    for (let i = 1; i < work.length; i += 1) if (work[i] > work[at]) at = i;
-    if (work[at] <= 0) break;
-    const rough = (at - (b.rise.length - 1)) / RISE_HZ + a.start - b.start;
-    const s = settle(ia, ib, rough);
-    if (!tried.some((t) => Math.abs(t.shift - s.shift) < SAME_S)) tried.push({ ...s, same: moments(s.kept) });
-    work.fill(0, Math.max(0, at - apart), at + apart + 1);
+    for (let i = 1; i < c.length; i += 1) if (c[i] > c[at]) at = i;
+    if (c[at] <= 0) break;
+    const s = settle(ia, ib, (at - (b.rise.length - 1)) / RISE_HZ + a.start - b.start);
+    if (!out.some((t) => Math.abs(t.shift - s.shift) < SAME_S)) out.push({ ...s, same: moments(s.kept) });
+    c.fill(0, Math.max(0, at - apart), at + apart + 1);
   }
-  const weight = (t: { kept: Pair[] }) => t.kept.reduce((sum, p) => sum + p.weight, 0);
-  tried.sort((x, y) => y.same - x.same || weight(y) - weight(x));
+  const weight = (t: Try) => t.kept.reduce((sum, p) => sum + p.weight, 0);
+  return out.filter((t) => t.same > 0).sort((x, y) => y.same - x.same || weight(y) - weight(x));
+}
+
+const NONE: LineUp = { shift: 0, rate: 1, same: 0, scatter: Infinity, rival: 1, sure: false };
+
+/** Where clip B sits on clip A's clock. */
+export function lineUp(a: Heard, b: Heard): LineUp {
+  const tried = tries(a, b);
   const best = tried[0];
-  if (!best || best.same === 0) return none;
+  return best ? judged(a, b, best, tried.filter((t) => Math.abs(t.shift - best.shift) > ECHO_S)[0], SCATTER_S) : NONE;
+}
+
+/** A ball's wall comes this long after its hit, s, and about as long after every hit when somebody drives steadily. */
+const WALL_S = 0.5;
+const WATCH_SCATTER_S = 0.012; // it is felt once every 10 ms at best
+/**
+ * Where a watch's knocks sit on a clip's clock. The wrist feels the hit and never the wall, so the knocks can slide onto
+ * the walls nearly as well as onto the hits. The hits come first, so the earliest good place within that reach is it.
+ */
+export function lineUpWatch(clip: Heard, watch: Heard): LineUp {
+  const tried = tries(clip, watch);
+  const top = tried[0];
+  if (!top) return NONE;
+  const near = tried.filter((t) => Math.abs(t.shift - top.shift) <= WALL_S && t.same >= 0.7 * top.same);
+  const best = near.reduce((x, y) => (y.shift < x.shift ? y : x), top);
+  return judged(clip, watch, best, tried.filter((t) => Math.abs(t.shift - best.shift) > WALL_S)[0], WATCH_SCATTER_S);
+}
+
+function judged(a: Heard, b: Heard, best: Try, next: Try | undefined, loosest: number): LineUp {
   const { shift, rate, scatter } = line(best.kept, best.shift);
-  const rival = (tried.find((t) => Math.abs(t.shift - best.shift) > ECHO_S)?.same ?? 0) / best.same;
-  // Of the clear sounds both phones were running for, enough must be heard by both. Two unrelated clips full of balls
-  // match a few by chance.
+  const rival = (next?.same ?? 0) / best.same;
+  // Of the clear sounds both were running for, enough must be heard by both. Two unrelated clips full of balls match a
+  // few by chance.
   const [from, to] = [Math.max(a.start, b.start * rate + shift), Math.min(a.start + a.seconds, (b.start + b.seconds) * rate + shift)];
   const during = (list: readonly Impact[], s: number, r: number) => moments(list.filter((x) => x.sharp >= 15 && x.t * r + s >= from && x.t * r + s <= to).map((x) => ({ a: x.t, b: x.t, weight: 1 })));
-  const chances = Math.min(during(ia, 0, 1), during(ib, shift, rate));
+  const chances = Math.min(during(a.impacts, 0, 1), during(b.impacts, shift, rate));
   const share = chances ? best.same / chances : 0;
-  return { shift, rate, same: best.same, scatter, rival, sure: best.same >= MIN_SAME && rival <= RIVAL && scatter <= SCATTER_S && share >= 0.5 };
+  return { shift, rate, same: best.same, scatter, rival, sure: best.same >= MIN_SAME && rival <= RIVAL && scatter <= loosest && share >= 0.5 };
 }
 
 /** A line through the matched sounds. Two phones' clocks run apart by a few ms in five minutes, so on a long clip with

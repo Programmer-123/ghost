@@ -4,6 +4,7 @@
 //   JITI_JSX=1 node --import jiti/register scripts/film-check.mts line-up <clip> <clip> ...
 //   JITI_JSX=1 node --import jiti/register scripts/film-check.mts shots <clip> <times.json> [apart seconds]
 //   JITI_JSX=1 node --import jiti/register scripts/film-check.mts sounds <clip>
+//   JITI_JSX=1 node --import jiti/register scripts/film-check.mts watch <clip> <Sensor Logger .zip or .csv>
 //
 // times.json is a list of true hit times in seconds on the clip's sound clock. Needs ffmpeg.
 
@@ -12,7 +13,8 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { momentsOf, shotsIn } from "../app/film/hits";
 import { RATE, impactsIn, middle } from "../app/film/impacts";
-import { lineUp, sortTakes } from "../app/film/line-up";
+import { lineUp, lineUpWatch, sortTakes } from "../app/film/line-up";
+import { asHeard, openWatch } from "../app/film/watch";
 
 function listen(path: string) {
   const got = spawnSync("ffmpeg", ["-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { maxBuffer: 2 ** 31 - 1 });
@@ -50,7 +52,20 @@ if (what === "line-up") {
   console.log("  true hits' loudness against the loudest tenth, dB:", truth.map((t) => { const m = moments.filter((x) => Math.abs(x.t - t) <= 0.04).sort((a, b) => b.loud - a.loud)[0]; return m ? Math.round(m.loud - level) : "none"; }).join(" "));
 } else if (what === "sounds") {
   console.log(listen(rest[0]).impacts.map((i) => `${i.t.toFixed(2)}/${i.sharp.toFixed(0)}/${i.loud.toFixed(0)}`).join(" "));
+} else if (what === "watch") {
+  const heard = listen(rest[0]);
+  const w = await openWatch(new File([readFileSync(rest[1])], basename(rest[1])));
+  if (!w) throw new Error("no watch recording in that file");
+  console.log(`  watch: ${w.seconds.toFixed(1)} s, ${w.hz.toFixed(1)} a second, ${w.knocks.length} knocks, ${w.turning ? "has" : "no"} turning speed, starts ${new Date(w.from).toISOString()}`);
+  const l = lineUpWatch(heard, asHeard(w));
+  console.log(`  ${l.sure ? "LINED UP" : "not sure"}: clip starts at ${new Date(w.from - l.shift * 1000).toISOString()} by the watch, ${l.same} knocks heard, scatter ${(l.scatter * 1000).toFixed(1)} ms, next best ${l.rival.toFixed(2)}`);
+  for (const k of w.knocks) {
+    const t = ((k.at - w.from) / 1000) * l.rate + l.shift;
+    if (t < 0 || t > heard.seconds) continue;
+    const near = heard.impacts.reduce((best, x) => (Math.abs(x.t - t) < Math.abs(best) ? x.t - t : best), Infinity);
+    console.log(`  knock at ${t.toFixed(2)} s: nearest sound ${(near * 1000).toFixed(0)} ms away, ${k.turn === null ? "" : `${Math.round(k.turn)} deg/s, `}${k.pull.toFixed(1)} g`);
+  }
 } else {
-  console.error("Say line-up, shots or sounds.");
+  console.error("Say line-up, shots, sounds or watch.");
   process.exit(2);
 }

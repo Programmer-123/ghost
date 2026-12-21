@@ -1,7 +1,7 @@
 // Finding sharp sounds (a ball on strings, a club, a wall, a clap) in a clip, the same way services/acoustic/onsets.py
 // does on the measuring side: keep the band a ball's crack sits in, and look for places where the next 3 ms are far
 // louder than the 20 ms before. Then the exact sample is picked where the sound stops looking like background.
-// Plain sums on plain arrays, so impacts.test.ts can run it.
+// Plain sums on plain arrays, so film.test.ts can run it.
 
 /** The rate the sound is brought down to before it is read. Twice the band's top, with room to spare. */
 export const RATE = 24_000;

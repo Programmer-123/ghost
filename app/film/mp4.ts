@@ -4,7 +4,7 @@
 // with their own small headers (ADTS), which every browser can decode in pieces.
 //
 // iPhones write a second, spatial sound track that browsers can't read, beside the ordinary one; this takes the
-// ordinary one. No React and no browser calls but Blob, so mp4.test.ts can run it.
+// ordinary one. No React and no browser calls but Blob, so film.test.ts can run it.
 
 export type VideoTrack = {
   /** As shown, after the phone's rotation is applied. */

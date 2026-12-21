@@ -64,3 +64,28 @@ export const truth = (a: Phone, b: Phone) => ({
   shift: ((b.from - a.from) + ((a.metres ?? 3) - (b.metres ?? 3)) / 343) * (1 + (a.ppm ?? 0) / 1e6),
   rate: (1 + (a.ppm ?? 0) / 1e6) / (1 + (b.ppm ?? 0) / 1e6),
 });
+
+/** A Sensor Logger file for the same balls: the hits only, which are every third sound of `practice`. `gyro` off
+ *  writes the plain accelerometer file it saves when Wrist Motion isn't switched on. MOCK, in the real layout. */
+export function wristFile(hits: readonly number[], { from, seconds, epoch, gyro = true, turn = () => 900 }: { from: number; seconds: number; epoch: number; gyro?: boolean; turn?: (i: number) => number }, r: () => number): string {
+  const hz = 99.4;
+  const rows = [gyro ? "time,seconds_elapsed,rotationRateX,rotationRateY,rotationRateZ,gravityX,gravityY,gravityZ,accelerationX,accelerationY,accelerationZ" : "time,seconds_elapsed,z,y,x"];
+  const late = r() / hz;
+  for (let i = 0; i < seconds * hz; i += 1) {
+    const s = late + i / hz;
+    const now = from + s;
+    let [spin, pull, knock] = [0.4 * bell(r), 0.03 * bell(r), 0];
+    hits.forEach((h, k) => {
+      const d = now - h;
+      if (d > -0.6 && d < 0.5) {
+        const swing = Math.exp(-((d + 0.05) ** 2) / 0.008);
+        spin += (turn(k) * Math.PI * swing) / 180;
+        pull += 9 * swing;
+      }
+      if (d >= 0 && d < 0.03) knock += 22 * Math.exp(-d / 0.008);
+    });
+    const time = `${Math.round((epoch + s) * 1000)}000000`;
+    rows.push(gyro ? [time, s, spin, 0.1 * bell(r), 0.1 * bell(r), 0, 0, -1, pull + knock, 0.02 * bell(r), 0.02 * bell(r)].join(",") : [time, s, 1 + 0.02 * bell(r), 0.02 * bell(r), pull + knock].join(","));
+  }
+  return rows.join("\n");
+}

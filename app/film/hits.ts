@@ -3,7 +3,7 @@
 // behind the court the front wall can be louder than the racket. This finds where to look. It never decides In or Out,
 // and it can't tell whose shot it was.
 //
-// Plain sums, so hits.test.ts can run it.
+// Plain sums, so film.test.ts can run it.
 
 import { type Heard } from "./impacts";
 import { onTake, type Take } from "./line-up";
@@ -40,7 +40,11 @@ export type Finding = {
   /** dB below a typical loud shot that still counts. More finds more, and more that aren't shots. */
   reach: number;
 };
-export const REACH = { least: 6, usual: 14, most: 34, step: 4 } as const;
+/**
+ * The usual reach found all 47 drives in a 9 minute clip whose drives were marked by eye, with 12 stops that weren't
+ * drives (scripts/film-check.mts). 14 found the same 47 with 50. Rallies and soft shots need more, so it can be turned up.
+ */
+export const REACH = { least: 6, usual: 10, most: 34, step: 4 } as const;
 
 /** The moment of each shot, in order. */
 export function shotsIn(moments: readonly Moment[], { apart, reach }: Finding): Moment[] {
