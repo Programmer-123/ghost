@@ -10,8 +10,12 @@ Claude only reads and sorts here; it measures nothing. No number from the skelet
     python -m strokebank.cuejudge run   [--limit N] [--model claude-sonnet-5-5]
     python -m strokebank.cuejudge audit [--n 200]  # re-judge a random sample with Opus to measure agreement
     python -m strokebank.cuejudge stats
+    python -m strokebank.cuejudge plan  [--limit N] [--effort medium] [--workers 2]
+        Opus on every clip through the signed-in Claude plan, no API credit -> judged_opus.jsonl. Its answer wins
+        over the first pass wherever both exist (best_judgements).
+    python -m strokebank.cuejudge efforts [--n 48]   # does more thinking change the answers?
 
-Needs ANTHROPIC_API_KEY in .env.local at the repo root. Output: judged.jsonl (resumes; one row per label).
+`run` and `audit` need ANTHROPIC_API_KEY in .env.local at the repo root and spend API credit. Output: judged.jsonl (resumes; one row per label).
 """
 
 from __future__ import annotations
@@ -26,12 +30,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from strokebank.planclaude import OPUS
 from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl, _write_jsonl
 
 MODEL = "claude-sonnet-5-5"  # cheap enough for tens of thousands of clips; audit with Opus
 AUDIT_MODEL = "claude-opus-5-5"
 OUT = WORK / "judged.jsonl"
 AUDIT_OUT = WORK / "judged_audit.jsonl"
+PLAN_OUT = WORK / "judged_opus.jsonl"
 
 Phase = Literal["stance", "preparation", "backswing", "forward_swing", "contact", "follow_through",
                 "footwork", "recovery", "whole_stroke", "not_a_stroke"]
@@ -114,76 +120,152 @@ def judge_one(client, row: dict, model: str) -> CueJudgement:
     raise RuntimeError("Claude kept rate limiting; stopping so the run can resume later")
 
 
-# ---------------------------------------------------------------- Claude Code CLI backend (subscription usage)
+# ---------------------------------------------------------------- the plan backend: Opus on every clip
 CLI_BATCH = 8
+SPORT_ORDER = ("squash", "tennis", "badminton", "cricket", "golf", "boxing", "baseball", "softball")
 
 
-def _cli_prompt(rows: list[dict]) -> str:
-    schema = json.dumps(CueJudgement.model_json_schema())
-    parts = [SYSTEM, "", f"Judge each of the {len(rows)} clips below. Use the Read tool to look at every still.",
-             "Answer with ONLY a JSON array, one object per clip in the same order, each with a \"key\" field "
-             "(copied exactly) plus every field of this JSON schema:", schema, ""]
-    for r in rows:
-        frames = [str(WORK / "frames" / f) for f in r.get("frames", []) if (WORK / "frames" / f).exists()]
-        parts += [f"key: {key_of(r)}", f"sport searched: {r['sport']}", f"video title: {r.get('title', '')}",
-                  f"caption sentence: \"{r['advice']}\"", "stills: " + ", ".join(frames), ""]
-    return "\n".join(parts)
+class PlanJudgement(CueJudgement):
+    clip: int = Field(description="The clip number this judgement is for")
 
 
-def _parse_cli(text: str, rows: list[dict]) -> dict[str, CueJudgement]:
-    a, b = text.find("["), text.rfind("]")
-    if a < 0 or b < a:
-        return {}
-    try:
-        items = json.loads(text[a:b + 1])
-    except json.JSONDecodeError:
-        return {}
-    keys, out = {key_of(r) for r in rows}, {}
-    for it in items if isinstance(items, list) else []:
-        k = it.pop("key", None) if isinstance(it, dict) else None
-        if k in keys:
-            try:
-                out[k] = CueJudgement.model_validate(it)
-            except Exception:
-                pass
+class PlanBatch(BaseModel):
+    clips: list[PlanJudgement] = Field(description="One judgement per clip, in order")
+
+
+def plan_content(rows: list[dict]) -> list[dict]:
+    """Several clips in one question: each clip's words, then its stills, numbered from 0."""
+    out: list[dict] = [{"type": "text", "text": f"Judge each of these {len(rows)} clips on its own."}]
+    for i, r in enumerate(rows):
+        head, *stills = _content(r)
+        out.append({"type": "text", "text": f"--- clip {i} ---\n{head['text']}"})
+        out += stills
     return out
 
 
-def cli_text(prompt: str, model: str, extra: list[str] | None = None, timeout: int = 900) -> str:
-    """One `claude -p` call on the signed-in plan (API key stripped from its environment); returns the answer text."""
-    import os
-    import subprocess
+def judge_batch_plan(rows: list[dict], model: str, effort: str) -> tuple[dict[str, dict], dict]:
+    from strokebank.planclaude import ask
 
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    res = subprocess.run(["claude", "-p", prompt, "--output-format", "json", "--model", model] + (extra or []),
-                         capture_output=True, text=True, timeout=timeout, env=env)
-    try:
-        out = json.loads(res.stdout)
-    except json.JSONDecodeError:
-        out = {"result": res.stdout}
-    if res.returncode != 0 and not out.get("result"):
-        raise RuntimeError(f"claude -p failed: {res.stderr[-300:]}")
-    return out.get("result", "")
+    got, use = ask(plan_content(rows), PlanBatch, SYSTEM, model, effort)
+    out: dict[str, dict] = {}
+    for j in got.clips:  # a clip number we did not send, or a repeat, is dropped, never guessed
+        if 0 <= j.clip < len(rows) and key_of(rows[j.clip]) not in out:
+            out[key_of(rows[j.clip])] = j.model_dump(exclude={"clip"})
+    return out, use
 
 
-def judge_batch_cli(rows: list[dict], model: str) -> dict[str, CueJudgement]:
-    """One `claude -p` call (the signed-in Claude Code plan, not API credit) for a batch of clips."""
-    import subprocess
+def best_judgements() -> dict[str, dict]:
+    """One judgement per clip: Opus on the plan when there is one, else the first pass. `agreed` says whether both
+    models called the clip usable (None when only one has looked)."""
+    first = {r["key"]: r for r in _read_jsonl(OUT) if "scope" in r}
+    second = {r["key"]: r for r in _read_jsonl(PLAN_OUT)}
+    out = {}
+    for k in first.keys() | second.keys():
+        a, b = first.get(k), second.get(k)
+        out[k] = {**(b or a), "agreed": (a["usable"] and b["usable"]) if a and b else None}
+    return out
 
-    cmd = ["claude", "-p", _cli_prompt(rows), "--output-format", "json", "--model", model,
-           "--allowedTools", "Read", "--add-dir", str(WORK / "frames"), "--max-turns", str(4 * len(rows) + 4)]
-    import os
 
-    # Without an API key in its environment, claude -p uses the signed-in plan, never API credit.
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env)
-    try:
-        text = json.loads(res.stdout).get("result", "")
-    except json.JSONDecodeError:
-        text = res.stdout
-    if res.returncode != 0 and not text:
-        raise RuntimeError(f"claude -p failed: {res.stderr[-300:]}")
-    return _parse_cli(text, rows)
+def plan_todo(labels: list[dict]) -> list[dict]:
+    """What Opus looks at next: clips the first pass kept, then clips nobody has judged, then the ones it dropped;
+    within each, the sports Ghost coaches first."""
+    first = {r["key"]: r for r in _read_jsonl(OUT)}
+    done = {r["key"] for r in _read_jsonl(PLAN_OUT)}
+    rank = {s: i for i, s in enumerate(SPORT_ORDER)}
+
+    def order(r: dict) -> tuple[int, int]:
+        f = first.get(key_of(r))
+        return (1 if f is None else 0 if f["usable"] else 2, rank.get(r["sport"], len(rank)))
+
+    return sorted((r for r in labels if key_of(r) not in done), key=order)
+
+
+def plan(limit: int | None, model: str, effort: str, workers: int) -> int:
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    from strokebank.planclaude import PlanLimit
+
+    todo = plan_todo(_read_jsonl(WORK / "labels.jsonl"))[:limit]
+    print(f"{len(todo)} clips for {model} at {effort} effort, {workers} at a time", flush=True)
+    batches = iter([todo[i:i + CLI_BATCH] for i in range(0, len(todo), CLI_BATCH)])
+    n, fails, total, stop = 0, 0, {"in": 0, "out": 0, "list_price_usd": 0.0}, ""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        def fill(running: set) -> set:
+            while not stop and len(running) < workers and (b := next(batches, None)) is not None:
+                running.add(pool.submit(judge_batch_plan, b, model, effort))
+            return running
+
+        running = fill(set())
+        while running:
+            finished, running = wait(running, return_when=FIRST_COMPLETED)
+            for f in finished:
+                try:
+                    got, use = f.result()
+                except PlanLimit as exc:
+                    stop = f"STOPPED on the plan's limit or login: {exc}"
+                    continue
+                except Exception as exc:  # one bad batch must not stop the run; it is simply not done yet
+                    print(f"  batch failed: {str(exc)[:200]}", file=sys.stderr, flush=True)
+                    fails += 1
+                    if fails >= 5:
+                        stop = "STOPPED after 5 failed batches in a row"
+                    continue
+                fails = 0
+                for k, j in got.items():
+                    _append(PLAN_OUT, {"key": k, "model": f"plan:{model}", "effort": effort, "label": LABEL,
+                                       "commercial_ok": False, **PROVENANCE, **j})
+                n += len(got)
+                for k in total:
+                    total[k] += use[k]
+                if (n // CLI_BATCH) % 10 == 0:
+                    print(f"  {n}/{len(todo)}  {total['in']:,} in, {total['out']:,} out", flush=True)
+            running = fill(running)
+    print(f"{n} judged; tokens {total['in']:,} in, {total['out']:,} out (${total['list_price_usd']:.2f} at list price, "
+          f"on the plan so not billed)")
+    if stop:
+        print(stop, flush=True)
+    plan_stats()
+    return 3 if stop else 0
+
+
+FIELDS = ("usable", "caption_matches_frames", "frames_show", "on_screen", "phase", "scope")
+
+
+def agreement(pairs: list[tuple[dict, dict]]) -> dict[str, float]:
+    return {f: sum(a.get(f) == b.get(f) for a, b in pairs) / len(pairs) for f in FIELDS} if pairs else {}
+
+
+def plan_stats() -> int:
+    first = {r["key"]: r for r in _read_jsonl(OUT) if "scope" in r}
+    second = {r["key"]: r for r in _read_jsonl(PLAN_OUT)}
+    both = [(first[k], second[k]) for k in first.keys() & second.keys()]
+    print(f"Opus has judged {len(second)}, {sum(r['usable'] for r in second.values())} usable; "
+          f"{len(both)} also judged by the first pass")
+    if both:
+        kept = [p for p in both if p[0]["usable"]]
+        print("  same answer: " + ", ".join(f"{f} {v:.0%}" for f, v in agreement(both).items()))
+        if kept:
+            print(f"  of {len(kept)} the first pass kept, Opus keeps {sum(b['usable'] for _, b in kept) / len(kept):.0%}")
+    return 0
+
+
+def efforts(n: int, model: str) -> int:
+    """Does more thinking change the answers? The same clips at medium and xhigh effort, and twice at medium."""
+    labels = _read_jsonl(WORK / "labels.jsonl")
+    random.Random(1).shuffle(labels)
+    runs: dict[str, dict[str, dict]] = {}
+    for name, effort in (("medium", "medium"), ("medium again", "medium"), ("xhigh", "xhigh")):
+        runs[name], use = {}, {"in": 0, "out": 0}
+        for i in range(0, n, CLI_BATCH):
+            got, u = judge_batch_plan(labels[i:min(i + CLI_BATCH, n)], model, effort)
+            runs[name].update(got)
+            use = {k: use[k] + u[k] for k in use}
+        print(f"{name}: {len(runs[name])} clips, {use['in']:,} in, {use['out']:,} out", flush=True)
+    for other in ("medium again", "xhigh"):
+        keys = runs["medium"].keys() & runs[other].keys()
+        got = agreement([(runs["medium"][k], runs[other][k]) for k in keys])
+        print(f"medium vs {other} on {len(keys)}: " + ", ".join(f"{f} {v:.0%}" for f, v in got.items()))
+    return 0
 
 
 def _client():
@@ -206,7 +288,7 @@ def _needs_redo(r: dict) -> bool:
     return r.get("caption_is_coaching", False) and not (r.get("cue") or "").strip()
 
 
-def run(limit: int | None, model: str, max_total: int | None = None, backend: str = "api") -> int:
+def run(limit: int | None, model: str, max_total: int | None = None) -> int:
     labels = _read_jsonl(WORK / "labels.jsonl")
     judged = _read_jsonl(OUT)
     redo = {r["key"] for r in judged if _needs_redo(r)}
@@ -217,25 +299,7 @@ def run(limit: int | None, model: str, max_total: int | None = None, backend: st
     if max_total is not None:  # spending cap: never judge more than max_total clips in all
         todo = todo[:max(0, max_total - len(done))]
     todo = todo[:limit]
-    print(f"{len(done)} already judged, {len(todo)} to go with {model} ({backend})", flush=True)
-    if backend == "cli":
-        fails = 0
-        for i in range(0, len(todo), CLI_BATCH):
-            batch = todo[i:i + CLI_BATCH]
-            try:
-                got = judge_batch_cli(batch, model)
-            except Exception as exc:
-                print(f"  batch {i}: {exc}", file=sys.stderr)
-                got = {}
-            fails = fails + 1 if not got else 0
-            if fails >= 5:
-                print("5 empty batches in a row (usage limit?); stopping so the run can resume later", flush=True)
-                break
-            for k, j in got.items():
-                _append(OUT, {"key": k, "model": f"cli:{model}", "label": LABEL, "commercial_ok": False, **PROVENANCE,
-                              **j.model_dump()})
-            print(f"  {min(i + CLI_BATCH, len(todo))}/{len(todo)} (+{len(got)})", flush=True)
-        return stats()
+    print(f"{len(done)} already judged, {len(todo)} to go with {model} on API credit", flush=True)
     client = _client()
     for i, row in enumerate(todo, 1):
         try:
@@ -291,17 +355,23 @@ def stats() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.cuejudge")
-    ap.add_argument("step", choices=("run", "audit", "stats"))
+    ap.add_argument("step", choices=("run", "audit", "stats", "plan", "plan-stats", "efforts"))
     ap.add_argument("--limit", type=int)
-    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--model", help=f"default: {MODEL} for run (API credit), {OPUS} for plan and efforts")
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--max-total", type=int, help="spending cap: most clips ever judged")
-    ap.add_argument("--backend", choices=("api", "cli"), default="api",
-                    help="api = Anthropic API credit; cli = the Mac's signed-in Claude Code plan (claude -p)")
+    ap.add_argument("--effort", default="medium", help="plan only")
+    ap.add_argument("--workers", type=int, default=2, help="plan only: questions in flight at once")
     a = ap.parse_args(argv)
     print(LABEL)
     if a.step == "run":
-        return run(a.limit, a.model, a.max_total, a.backend)
+        return run(a.limit, a.model or MODEL, a.max_total)
+    if a.step == "plan":
+        return plan(a.limit, a.model or OPUS, a.effort, a.workers)
+    if a.step == "plan-stats":
+        return plan_stats()
+    if a.step == "efforts":
+        return efforts(a.n, a.model or OPUS)
     if a.step == "audit":
         return audit(a.n)
     return stats()

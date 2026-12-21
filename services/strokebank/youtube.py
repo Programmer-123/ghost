@@ -110,7 +110,15 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 def _read_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    lines = [x for x in path.read_text().splitlines() if x.strip()]
+    rows = []
+    for i, x in enumerate(lines):
+        try:
+            rows.append(json.loads(x))
+        except json.JSONDecodeError:
+            if i != len(lines) - 1:  # only the last line may be half written, by a run still appending to it
+                raise
+    return rows
 
 
 # ---------------------------------------------------------------- search

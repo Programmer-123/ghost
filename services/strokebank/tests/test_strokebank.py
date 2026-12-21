@@ -359,47 +359,246 @@ def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
     assert seen == ["v_0.npz#1.0", "v_2.npz#1.0"]  # empty cue redone; cap 3 leaves room for 2 more
 
 
-def test_cuejudge_cli_parses_batch_answer():
-    import json
+def _judged(key, **kw):
+    return {"key": key, "caption_is_coaching": True, "caption_matches_frames": "yes", "on_screen": "coach_demo",
+            "frames_show": "fix", "sport": "squash", "stroke": "Forehand drive", "scope": "stroke_general",
+            "applies_to": "forehand drive", "conditions": "", "body_part": "racket", "phase": "preparation",
+            "cue": "Get the racket back early", "fault": "late preparation", "level_hint": "any", "usable": True,
+            "confidence": "high", "model": "claude-sonnet-5-5", **kw}
+
+
+def _bank(tmp_path, monkeypatch, judged, plan=()):
+    """A tiny YouTube bank on disk: one label per judged key 'v<video>_0.npz#<t>', channel = video number mod 3."""
+    from strokebank import cuejudge, cuelibrary, cueset, proclips
+
+    labels = []
+    for j in judged:
+        skel, t = j["key"].split("#")
+        vid = skel[:-len("_0.npz")]
+        labels.append({"skeleton": skel, "advice_t": [float(t), float(t) + 1], "video": vid, "advice": j["cue"],
+                       "channel": f"ch{int(vid[1:]) % 3}", "sport": j["sport"], "frames": [], "window_s": [0, 1],
+                       "url": f"https://www.youtube.com/watch?v={vid}"})
+    for name, rows in (("labels.jsonl", labels), ("judged.jsonl", judged), ("judged_opus.jsonl", plan)):
+        (tmp_path / name).write_text("\n".join(map(json.dumps, rows)))
+    for m in (cuejudge, cuelibrary, cueset):
+        monkeypatch.setattr(m, "WORK", tmp_path)
+    monkeypatch.setattr(proclips, "PRO_WORK", tmp_path / "pro")
+    monkeypatch.setattr(cueset, "PRO_WORK", tmp_path / "pro")
+    monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
+    monkeypatch.setattr(cuejudge, "PLAN_OUT", tmp_path / "judged_opus.jsonl")
+    monkeypatch.setattr(cuelibrary, "APPROVALS", tmp_path / "cue_approvals.json")
+    return labels
+
+
+def _draft(members, **kw):
+    from strokebank.cuelibrary import CardDraft
+
+    return CardDraft(**{**dict(fault="late preparation", fix="Get the racket back early", scope="stroke_general",
+                               applies_to="forehand drive", conditions="", levels=["any"], phase="preparation",
+                               body_part="racket", disagreement=""), **kw}, members=members)
+
+
+def test_plan_claude_never_carries_the_api_key_and_reads_the_checked_answer(monkeypatch):
+    from strokebank import planclaude as pc
+    from strokebank.cuelibrary import PairVerdicts
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "secret")
+    assert not set(pc.KEYS) & set(pc.child_env()) and "PATH" in pc.child_env()
+    ok = {"type": "result", "is_error": False, "result": "", "total_cost_usd": 0.02,
+          "structured_output": {"pairs": [{"pair": 0, "verdict": "same"}]},
+          "usage": {"input_tokens": 2, "cache_creation_input_tokens": 100, "output_tokens": 9}}
+    got, use = pc.parse_result('{"type":"system"}\n' + json.dumps(ok), "", PairVerdicts)
+    assert got.pairs[0].verdict == "same" and use == {"in": 102, "out": 9, "list_price_usd": 0.02}
+    with pytest.raises(pc.PlanLimit):
+        pc.parse_result(json.dumps({"type": "result", "is_error": True, "api_error_status": 429}), "", PairVerdicts)
+    with pytest.raises(RuntimeError, match="no checked answer"):
+        pc.parse_result(json.dumps({**ok, "structured_output": None}), "", PairVerdicts)
+    with pytest.raises(RuntimeError, match="no result"):
+        pc.parse_result("", "boom", PairVerdicts)
+
+
+def test_plan_order_is_kept_clips_first_then_new_then_dropped(tmp_path, monkeypatch):
     from strokebank import cuejudge
 
-    rows = [{"skeleton": "a.npz", "advice_t": [1.0, 2.0], "sport": "tennis", "advice": "x", "frames": []},
-            {"skeleton": "b.npz", "advice_t": [3.0, 4.0], "sport": "tennis", "advice": "y", "frames": []}]
-    good = {"caption_is_coaching": True, "caption_matches_frames": "yes", "on_screen": "coach_demo",
-            "frames_show": "fix", "sport": "tennis", "stroke": "volley", "scope": "shot_specific",
-            "applies_to": "forehand volley", "conditions": "", "body_part": "wrist", "phase": "contact",
-            "cue": "Keep the wrist firm", "fault": "floppy wrist", "level_hint": "any", "usable": True,
-            "confidence": "high"}
-    text = "Here you go:\n" + json.dumps([{"key": "a.npz#1.0", **good}, {"key": "zzz", **good},
-                                          {"key": "b.npz#3.0", "usable": True}])
-    got = cuejudge._parse_cli(text, rows)
-    assert list(got) == ["a.npz#1.0"] and got["a.npz#1.0"].cue == "Keep the wrist firm"
-    assert "a.npz#1.0" in cuejudge._cli_prompt(rows)
+    judged = [_judged("v1_0.npz#1.0", usable=False), _judged("v2_0.npz#1.0", sport="golf"),
+              _judged("v3_0.npz#1.0"), _judged("v4_0.npz#1.0"), _judged("v5_0.npz#1.0")]
+    labels = _bank(tmp_path, monkeypatch, judged, plan=[_judged("v5_0.npz#1.0")])
+    (tmp_path / "judged.jsonl").write_text("\n".join(json.dumps(j) for j in judged[:3]))
+    assert [r["video"] for r in cuejudge.plan_todo(labels)] == ["v3", "v2", "v4", "v1"]  # v5 is done
 
 
-def test_cuelibrary_counts_support_itself_and_drops_thin_cards(tmp_path, monkeypatch):
-    import json
-    from strokebank import cuejudge, cuelibrary
+def test_plan_run_saves_what_came_back_and_stops_at_the_limit(tmp_path, monkeypatch):
+    from strokebank import cuejudge
+    from strokebank.planclaude import PlanLimit
 
-    labels, judged = [], []
-    for i in range(4):
-        lab = {"skeleton": f"v{i}_0.npz", "advice_t": [1.0, 2.0], "video": f"v{i}", "channel": f"ch{i % 2}"}
-        labels.append(lab)
-        judged.append({"key": cuejudge.key_of(lab), "usable": True, "scope": "shot_specific", "sport": "cricket",
-                       "stroke": "Cut shot", "cue": "Play it late", "fault": "early", "applies_to": "cut",
-                       "conditions": "", "level_hint": "any", "phase": "contact", "body_part": "hands",
-                       "frames_show": "fix" if i else "fault"})
-    monkeypatch.setattr(cuelibrary, "WORK", tmp_path)
-    monkeypatch.setattr(cuelibrary, "JUDGED", tmp_path / "judged.jsonl")
-    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
-    (tmp_path / "judged.jsonl").write_text("\n".join(map(json.dumps, judged)))
-    card = dict(fault="early", fix="Play it late", scope="shot_specific", applies_to="cut", conditions="",
-                levels=["any"], phase="contact", body_part="hands", disagreement="")
-    monkeypatch.setattr(cuelibrary, "_ask", lambda text, b, m: cuelibrary.Cards(cards=[
-        cuelibrary.Card(members=[0, 1, 2, 99], **card), cuelibrary.Card(members=[3], **card)]))
-    cuelibrary.build("api", "m", min_support=2)
-    out = json.loads((tmp_path / "cuelibrary.json").read_text())
-    assert len(out["cards"]) == 1 and out["dropped_low_support"] == 1
-    c = out["cards"][0]
-    assert c["support"] == {"clips": 3, "coaches": 2, "videos": 3, "shows_fix": 2}  # id 99 ignored
-    assert c["product_use"] == "coaching_model_only_no_media" and "not advice to quote" in c["label"]
+    labels = _bank(tmp_path, monkeypatch, [_judged(f"v{i}_0.npz#1.0") for i in range(20)])
+    calls = []
+
+    def fake(rows, model, effort):
+        calls.append(len(rows))
+        if len(calls) == 2:
+            raise PlanLimit("resets at 21:00")
+        return ({cuejudge.key_of(r): {k: v for k, v in _judged("x").items() if k not in ("key", "model")}
+                 for r in rows}, {"in": 10, "out": 5, "list_price_usd": 0.1})
+
+    monkeypatch.setattr(cuejudge, "judge_batch_plan", fake)
+    assert cuejudge.plan(None, "m", "medium", workers=1) == 3
+    assert calls == [8, 8] and len(cuejudge.plan_todo(labels)) == 12
+    assert all(r["derived_from"] == "youtube_poc" for r in cuejudge._read_jsonl(tmp_path / "judged_opus.jsonl"))
+
+
+def test_plan_answers_for_clips_we_did_not_send_are_dropped(monkeypatch):
+    from strokebank import cuejudge, planclaude
+
+    rows = [{"skeleton": f"v{i}_0.npz", "advice_t": [1.0, 2.0], "sport": "squash", "advice": "x", "frames": []}
+            for i in range(2)]
+    j = {k: v for k, v in _judged("x").items() if k not in ("key", "model")}
+    batch = cuejudge.PlanBatch(clips=[{**j, "clip": 1}, {**j, "clip": 1, "cue": "again"}, {**j, "clip": 7}])
+    monkeypatch.setattr(planclaude, "ask", lambda *a: (batch, {}))
+    got, _ = cuejudge.judge_batch_plan(rows, "m", "medium")
+    assert list(got) == ["v1_0.npz#1.0"] and got["v1_0.npz#1.0"]["cue"] == "Get the racket back early"
+
+
+def test_opus_answer_wins_and_agreement_is_kept(tmp_path, monkeypatch):
+    from strokebank import cuejudge
+
+    first = [_judged("v1_0.npz#1.0"), _judged("v2_0.npz#1.0"), _judged("v3_0.npz#1.0", usable=False)]
+    _bank(tmp_path, monkeypatch, first, plan=[_judged("v1_0.npz#1.0", cue="Opus words"),
+                                              _judged("v2_0.npz#1.0", usable=False)])
+    best = cuejudge.best_judgements()
+    assert best["v1_0.npz#1.0"]["cue"] == "Opus words" and best["v1_0.npz#1.0"]["agreed"] is True
+    assert best["v2_0.npz#1.0"]["usable"] is False and best["v2_0.npz#1.0"]["agreed"] is False
+    assert best["v3_0.npz#1.0"]["agreed"] is None
+
+
+def test_half_written_last_line_is_skipped_but_a_broken_middle_is_not(tmp_path):
+    from strokebank.youtube import _read_jsonl
+
+    p = tmp_path / "x.jsonl"
+    p.write_text('{"a": 1}\n{"a": ')
+    assert _read_jsonl(p) == [{"a": 1}]
+    p.write_text('{"a": \n{"a": 1}\n')
+    with pytest.raises(ValueError):
+        _read_jsonl(p)
+
+
+def test_a_cue_backs_one_card_only():
+    from strokebank.cuelibrary import chunks, each_once
+
+    assert each_once([[0, 1, 9], [1, 2]], 4) == ([[0, 1], [2]], [3])
+    parts = chunks(list(range(250)), 120)
+    assert [len(p) for p in parts] == [83, 83, 84] and sum(parts, []) == list(range(250))
+
+
+def test_cuelibrary_builds_merges_and_counts_in_code(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl
+
+    monkeypatch.setattr(cl, "GROUP_CHUNK", 3)
+    judged = [_judged(f"v{i}_0.npz#1.0", stroke="Forehand drive" if i % 2 else "straight drive (forehand)")
+              for i in range(6)]
+    judged += [_judged("v7_0.npz#1.0", cue="Bend your knees", fault="", body_part="knees", phase="stance")]
+    _bank(tmp_path, monkeypatch, judged)
+    asked = []
+
+    def ask(system, text, out):
+        asked.append(system)
+        if out is cl.Families:
+            return cl.Families(families=[cl.Family(stroke="Forehand Drive", names=[0, 1])])
+        ids = [int(x.split(" | ")[0]) for x in text.splitlines()[2:]]
+        same = [i for i in ids if "Get the racket back early" in text.splitlines()[2 + i]]
+        return cl.CardDrafts(cards=[_draft(same)] if same else [])  # the knees cue is never claimed
+
+    assert cl.build(["squash", "tennis"], 2, ask) == 0
+    doc = json.loads((tmp_path / "cuelibrary.json").read_text())
+    every = json.loads((tmp_path / "cuelibrary_all.json").read_text())["cards"]
+    assert [c["support"] for c in doc["cards"]] == [
+        {"channels": 3, "videos": 6, "clips": 6, "clips_showing_the_fix": 6}]
+    assert doc["cards"][0]["stroke"] == "forehand drive" and doc["product_use"] == "coaching_model_only_no_media"
+    assert {c["fix"] for c in every} == {"Get the racket back early", "Bend your knees"}  # nothing is lost
+    text = (tmp_path / "cuelibrary.json").read_text() + (tmp_path / "CUELIBRARY.md").read_text()
+    assert not any(x in text for x in ("youtube.com", ".npz", "v1_0", "ch1"))
+    assert len(json.loads((tmp_path / "cuelibrary_members.json").read_text())[doc["cards"][0]["id"]]) == 6
+
+
+def test_a_card_is_no_more_general_than_its_cues():
+    from strokebank.cuelibrary import scope_of
+
+    s, g, w = ({"scope": x} for x in ("shot_specific", "stroke_general", "sport_general"))
+    assert scope_of("stroke_general", [g, g, s]) == "stroke_general"
+    assert scope_of("stroke_general", [g, s]) == "shot_specific"
+    assert scope_of("sport_general", [w, g, g]) == "stroke_general"
+    assert scope_of("shot_specific", [w, w]) == "shot_specific"  # Claude may narrow a card, never widen it
+
+
+def test_card_says_when_no_coach_named_the_fault():
+    from strokebank import cuelibrary as cl
+
+    m = {**_judged("v1_0.npz#1.0", fault=""), "video": "v1", "channel": "a", "skeleton": "v1_0.npz"}
+    c = cl.finish("squash", "drive", cl.card_from(_draft([0], fix="Bend your knees.", conditions="on the T"), [m]))
+    assert c["fault_from"] == "inferred"
+    assert cl.line(c) == ("- **Bend your knees.** Likely fault: late preparation. For: forehand drive (on the T); "
+                          "stroke general. Said by 1 channel in 1 video.")
+    assert cl.finish("squash", "drive", cl.card_from(_draft([0]), [{**m, "fault": "late"}]))["fault_from"] == "coaches"
+
+
+def test_plan_limit_words_stop_the_run():
+    from strokebank import planclaude as pc
+    from strokebank.cuelibrary import PairVerdicts
+
+    def answer(text):
+        return json.dumps({"type": "result", "is_error": True, "result": text})
+
+    for text in ("You've hit your limit, resets 9pm", "Claude usage limit reached", "Please run /login"):
+        with pytest.raises(pc.PlanLimit):
+            pc.parse_result(answer(text), "", PairVerdicts)
+    with pytest.raises(RuntimeError) as e:
+        pc.parse_result(answer("image exceeds the size limit"), "", PairVerdicts)
+    assert not isinstance(e.value, pc.PlanLimit)
+
+
+def test_players_see_only_approved_wording(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl
+
+    _bank(tmp_path, monkeypatch, [_judged(f"v{i}_0.npz#1.0") for i in range(3)])
+
+    def ask(system, text, out):
+        if out is cl.Families:
+            return cl.Families(families=[cl.Family(stroke="forehand drive", names=[0])])
+        return cl.CardDrafts(cards=[_draft([0, 1, 2])])
+
+    cl.build(["squash"], 2, ask)
+    card = cl.load_cards(for_player=False)[0]
+    assert card["status"] == "candidate" and cl.load_cards(for_player=True) == []
+    assert cl.approve([card["id"]], "a coach") == 0
+    assert [c["id"] for c in cl.load_cards(for_player=True)] == [card["id"]]
+    doc = json.loads((tmp_path / "cuelibrary.json").read_text())
+    doc["cards"][0]["fix"] = "Get the racket back late"
+    assert cl.card_id("squash", "forehand drive", doc["cards"][0]) != card["id"]  # new words need a new approval
+
+
+def test_library_answers_are_cached_so_a_stopped_build_resumes(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl, planclaude
+
+    monkeypatch.setattr(cl, "WORK", tmp_path)
+    calls = []
+    monkeypatch.setattr(planclaude, "ask", lambda text, out, *a: calls.append(text) or (
+        cl.PairVerdicts(pairs=[]), {"in": 1, "out": 1, "list_price_usd": 0.0}))
+    cl.Asker()("sys", "q", cl.PairVerdicts)
+    cl.Asker()("sys", "q", cl.PairVerdicts)
+    cl.Asker(effort="medium")("sys", "q", cl.PairVerdicts)
+    assert calls == ["q", "q"]
+
+
+def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
+    from strokebank import cueset
+
+    _bank(tmp_path, monkeypatch, [_judged("v1_0.npz#1.0"), _judged("v2_0.npz#1.0", usable=False)])
+    (tmp_path / "pro").mkdir()
+    (tmp_path / "pro" / "labels.jsonl").write_text(json.dumps(
+        {"video": "p", "sport": "squash", "stroke": "forehand", "player": "A", "skeleton": "p.npz",
+         "window_s": [0, 1], "url": "u"}))
+    cueset.build()
+    rows = cueset._read_jsonl(tmp_path / "cueset.jsonl")
+    assert [r["kind"] for r in rows] == ["cue", "pro"]
+    assert all(r["derived_from"] == "youtube_poc" and r["product_use"] == "coaching_model_only_no_media" for r in rows)
