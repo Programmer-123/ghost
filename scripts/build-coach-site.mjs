@@ -1,0 +1,114 @@
+// Builds the coach page (/coach) as a plain static site, so a coach or a player can open it with no server of ours:
+//
+//   npm run build:coach                 # writes out/coach/ (index.html, one script, one stylesheet, the fonts)
+//   npm run build:coach -- --single     # writes out/coach.html, everything in one file, to look at. It says on the
+//                                       # page that it is a preview, because a link made in it has no address to open.
+//
+// COACH_SITE_URL, when set, is the address the site will live at; link previews need it for their picture. The page's
+// own security policy lets it load nothing from anywhere else and send nothing anywhere, which is what the page tells
+// a coach. The Next.js app serves the same components at /coach; this only packs them without it.
+
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build, transform } from "esbuild";
+import { compile } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = path.join(ROOT, "out");
+const SITE = path.join(OUT, "coach");
+const single = process.argv.includes("--single");
+const FONTS = [
+  ["ghost-body", "sora-latin.woff2", "100 800", "normal"],
+  ["ghost-mono", "dm-mono-latin-400.woff2", "400", "normal"],
+  ["ghost-mono", "dm-mono-latin-500.woff2", "500", "normal"],
+  ["ghost-serif", "instrument-serif-latin-400-italic.woff2", "400", "italic"],
+];
+const TITLE = "Ghost for coaches";
+const ABOUT = "One fix, counted before and after.";
+const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
+const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
+
+const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
+const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
+
+async function script() {
+  const made = await build({
+    stdin: {
+      contents: 'import { createRoot } from "react-dom/client"; import { CoachApp } from "@/app/coach/coach-app"; createRoot(document.getElementById("page")).render(<CoachApp />);',
+      resolveDir: ROOT,
+      loader: "tsx",
+    },
+    bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"], jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' }, legalComments: "none", logLevel: "warning",
+    metafile: true,
+  });
+  const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
+  if (next.length) throw new Error(`the coach page pulls in Next.js (${next[0]}), so it can't stand alone`);
+  return made.outputFiles[0].text;
+}
+
+/** The app's stylesheets, with only the utility classes these files use. */
+async function styles() {
+  const css = (await Promise.all(["app/globals.css", "components/ghost/ghost.css", "components/layout/site-shell.css", "app/ghost/swing-view.css"].map((f) => read(f)))).join("\n");
+  const scanner = new Scanner({
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/ghost/target", "*.tsx"], ["app/ghost", "look.ts"], ["components/ui", "{button,input}.tsx"], ["components/ghost", "blocks.tsx"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+  });
+  const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
+  const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
+    const src = single ? `data:font/woff2;base64,${(await readFile(font(file))).toString("base64")}` : `fonts/${file}`;
+    return `@font-face{font-family:"${family}";src:url("${src}") format("woff2");font-weight:${weight};font-style:${style};font-display:swap}`;
+  }));
+  const vars = ':root{--ghost-body:"ghost-body";--ghost-mono:"ghost-mono";--ghost-serif:"ghost-serif"}html,body{background:#000}noscript{display:block;padding:24px;color:#edeff5}';
+  const made = await transform(`${faces.join("")}${vars}${tailwind.build(scanner.scan())}`, { loader: "css", minify: true, target: ["safari15", "chrome111"], logLevel: "error" });
+  return made.code;
+}
+
+const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+function page({ head, tail }) {
+  const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
+  const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}
+<meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">
+<title>${escape(TITLE)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
+<meta name="description" content="${escape(ABOUT)}">
+${meta.map(([k, v]) => `<meta property="${k}" content="${escape(v)}">`).join("\n")}
+${url ? '<meta name="twitter:card" content="summary_large_image">\n' : ""}${head}
+</head>
+<body>
+${single ? `<p style="margin:0;padding:12px 20px;border-bottom:1px solid #2a2e38;color:#8a92a3;font:400 13px/1.5 ghost-body,sans-serif">${escape(PREVIEW)}</p>\n` : ""}<div id="page"></div>
+<noscript><p>Ghost needs JavaScript to count your balls.</p></noscript>
+${tail}
+</body>
+</html>
+`;
+}
+
+const [js, css] = await Promise.all([script(), styles()]);
+await mkdir(OUT, { recursive: true });
+if (single) {
+  const file = path.join(OUT, "coach.html");
+  await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${js.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
+  console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((js.length + css.length) / 1024)} KB)`);
+} else {
+  await rm(SITE, { recursive: true, force: true });
+  await mkdir(path.join(SITE, "fonts"), { recursive: true });
+  // A new name for each build of the script and styles, so a phone never mixes an old one with a new page.
+  const tag = Date.now().toString(36);
+  await Promise.all([
+    writeFile(path.join(SITE, `coach-${tag}.js`), js),
+    writeFile(path.join(SITE, `coach-${tag}.css`), css),
+    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script src="coach-${tag}.js"></script>` })),
+    cp(path.join(ROOT, "app/favicon.ico"), path.join(SITE, "favicon.ico")),
+    cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
+    ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
+  ]);
+  console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.length / 1024)} KB, styles ${Math.round(css.length / 1024)} KB)`);
+}

@@ -1,0 +1,60 @@
+name: Coach site
+
+# Puts the coach page (/coach) on GitHub Pages. It only works once Pages is switched on for this repository:
+# Settings > Pages > Source > GitHub Actions. GitHub doesn't allow a business to run on Pages, so the site has to move
+# to its own address before anyone pays for it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/coach/**
+      - app/ghost/target/**
+      - app/ghost/look.ts
+      - app/ghost/swing-view.css
+      - app/globals.css
+      - components/ghost/**
+      - components/layout/site-shell.css
+      - components/ui/**
+      - public/coach/**
+      - public/ghost/fonts/**
+      - scripts/build-coach-site.mjs
+      - package-lock.json
+      - .github/workflows/coach-site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: coach-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: pages
+        uses: actions/configure-pages@v6
+      - run: npm run build:coach
+        env:
+          COACH_SITE_URL: ${{ steps.pages.outputs.base_url }}/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: out/coach
+      - id: deploy
+        uses: actions/deploy-pages@v5

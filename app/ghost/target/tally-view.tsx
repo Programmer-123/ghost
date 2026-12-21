@@ -13,7 +13,7 @@ import { YOU_COLOUR } from "../colours";
 import { CHANGE_WORDS, changeOf, inOf, percent, type Round } from "./tally";
 
 /** In and Out, and how far through the set they are. */
-export function TallyBar({ round, goal, question, onMark, onUndo, onStop }: { round?: Round; goal: number; question: string; onMark: (hit: boolean) => void; onUndo: () => void; onStop: () => void }) {
+export function TallyBar({ round, goal, question, how = "Your partner taps", onMark, onUndo, onStop }: { round?: Round; goal: number; question: string; /** Who taps, or how. */ how?: string; onMark: (hit: boolean) => void; onUndo: () => void; onStop: () => void }) {
   const n = round?.marks.length ?? 0;
   return (
     <div className="flex w-full shrink-0 flex-col gap-2.5 [touch-action:manipulation]">
@@ -38,7 +38,9 @@ export function TallyBar({ round, goal, question, onMark, onUndo, onStop }: { ro
           </>
         ) : (
           <p className="text-[15px] leading-snug">
-            {question} <span className="text-(--soft)">Your partner taps, {goal} balls.</span>
+            {question} <span className="text-(--soft)">
+              {how}, {goal} balls.
+            </span>
           </p>
         )}
       </div>

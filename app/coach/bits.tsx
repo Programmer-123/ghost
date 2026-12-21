@@ -1,0 +1,273 @@
+"use client";
+
+// The pieces the coach screens share: a count drawn big, the before and after, the chart of every count, the plan as
+// the player sees it, and the box that sends a message. Orange is what the player did, cyan is the target and the fix.
+// Every count here was tapped in by a person, and says so.
+
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { ArrowRight, Check, Copy, Send } from "lucide-react";
+import { MockNote, Tag } from "@/components/ghost/blocks";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { look } from "../ghost/look";
+import { YOU_COLOUR } from "../ghost/colours";
+import { CourtView } from "../ghost/target/court-view";
+import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, type Count, type Plan } from "./plan";
+import { useCanShare } from "./use-page";
+import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
+
+export const DISPLAY = "ghost-swing-display";
+
+/** A link that looks like a button. */
+export function LinkButton({ variant = "default", className, ...props }: ComponentProps<"a"> & { variant?: "default" | "outline" | "ghost" }) {
+  return <a {...props} data-slot="button" data-variant={variant} className={cn(buttonVariants({ variant }), className)} />;
+}
+
+export function Label({ className, ...props }: ComponentProps<"span">) {
+  return <span {...props} className={cn(look.label, "text-muted-foreground", className)} />;
+}
+
+export const MadeUp = ({ className }: { className?: string }) => <MockNote className={className}>Made-up player and made-up counts, to show you the page.</MockNote>;
+
+// ---- counts -------------------------------------------------------------------------------------------------------
+
+/** A square for each ball, the ones that went in filled. The order they were hit in isn't kept. */
+function Balls({ count, dim }: { count: Count; dim?: boolean }) {
+  return (
+    <span aria-hidden className="grid w-full max-w-60 grid-cols-10 gap-[3px] sm:gap-1">
+      {Array.from({ length: count.of }, (_, i) => (
+        <span key={i} className="aspect-square border" style={{ borderColor: YOU_COLOUR, background: i < count.hit ? YOU_COLOUR : "none", opacity: (i < count.hit ? 1 : 0.4) * (dim ? 0.5 : 1) }} />
+      ))}
+    </span>
+  );
+}
+
+/** One count, big. */
+export function Big({ count, label, when, dim = false }: { count: Count; label: string; when?: string; dim?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label>{label}</Label>
+      <span className="grid items-baseline" style={{ color: dim ? undefined : YOU_COLOUR, opacity: dim ? 0.6 : 1 }}>
+        {/* Holds the full height, so a smaller 100 still lines up with the count beside it. */}
+        <span aria-hidden="true" className={cn(DISPLAY, "invisible col-start-1 row-start-1 text-[clamp(56px,17vw,96px)]")}>
+          0<span className="text-[0.5em]">%</span>
+        </span>
+        <span className={cn(DISPLAY, "col-start-1 row-start-1", count.hit === count.of ? "text-[clamp(46px,14vw,84px)]" : "text-[clamp(56px,17vw,96px)]")}>
+          {rate(count)}
+          <span className="text-[0.5em]">%</span>
+        </span>
+      </span>
+      <span className={cn(look.value, "text-[14px] text-(--soft)")}>
+        {count.hit} of {count.of} in
+      </span>
+      <Balls count={count} dim={dim} />
+      {when && <Label className="pt-1">{when}</Label>}
+    </div>
+  );
+}
+
+/** The first count beside the newest re-test. `dates` off leaves the calendar out, for the made-up player. */
+export function BeforeAfter({ plan, dates = true }: { plan: Plan; dates?: boolean }) {
+  const o = outcome(plan);
+  if (!o) return null;
+  return (
+    <div className="grid grid-cols-2 gap-6 sm:gap-10">
+      <Big count={o.before} label="First count" when={dates ? day(o.before.at) : undefined} dim />
+      <Big count={o.after} label={dates ? retestName(plan, retestsOf(plan).length - 1) : "2 weeks later"} when={dates ? day(o.after.at) : undefined} />
+    </div>
+  );
+}
+
+const CHART = { w: 360, h: 176, left: 34, right: 14, top: 14, bottom: 26 };
+
+/** Every count over time. Tap or point at one to read it; the rows under it say the same in words. */
+export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
+  const [on, setOn] = useState<number | null>(null);
+  const counts = plan.counts.filter((c) => !c.other);
+  const first = firstOf(plan);
+  if (!first || counts.length < 2) return null;
+  const due = nextRetest(plan);
+  const [from, to] = [counts[0].at, Math.max(due ?? 0, counts[counts.length - 1].at, Math.min(now, due ?? now))];
+  const X = (at: number) => CHART.left + ((at - from) / Math.max(1, to - from)) * (CHART.w - CHART.left - CHART.right - 8) + 4;
+  const Y = (pct: number) => CHART.top + (1 - pct / 100) * (CHART.h - CHART.top - CHART.bottom);
+  const path = counts.map((c, i) => `${i ? "L" : "M"}${X(c.at).toFixed(1)} ${Y(rate(c)).toFixed(1)}`).join("");
+  const seen = on === null ? null : counts[on];
+  const mono = { fontFamily: "var(--ghost-mono), ui-monospace, monospace", fontSize: 10, letterSpacing: "0.08em" };
+  return (
+    <figure className="flex w-full max-w-[600px] flex-col gap-1">
+      <figcaption className="flex min-h-5 items-baseline justify-between gap-3">
+        <Label>Balls in, %</Label>
+        <span aria-live="polite" className={cn(look.value, "text-[12.5px] text-(--soft)")}>
+          {seen && `${KIND_WORDS[seen.kind]}, ${day(seen.at)}: ${seen.hit} of ${seen.of}`}
+        </span>
+      </figcaption>
+      <svg viewBox={`0 0 ${CHART.w} ${CHART.h}`} className="block h-auto w-full" role="img" aria-label={`Counts over time: ${counts.map((c) => `${day(c.at)} ${rate(c)}%`).join(", ")}.`} onPointerLeave={() => setOn(null)}>
+        {[0, 50, 100].map((v) => (
+          <g key={v}>
+            <line x1={CHART.left} x2={CHART.w - CHART.right} y1={Y(v)} y2={Y(v)} stroke="var(--line)" />
+            <text x={CHART.left - 8} y={Y(v) + 3.5} textAnchor="end" fill="var(--muted-foreground)" {...mono}>
+              {v}
+            </text>
+          </g>
+        ))}
+        {due !== null && (
+          <g>
+            <line x1={X(due)} x2={X(due)} y1={CHART.top} y2={Y(0)} stroke="var(--ghost)" strokeDasharray="2 4" />
+            <text x={X(due)} y={CHART.h - 8} textAnchor="end" fill="var(--soft)" {...mono}>
+              {`${retestName(plan).toUpperCase()} ${day(due).toUpperCase()}`}
+            </text>
+          </g>
+        )}
+        <text x={CHART.left} y={CHART.h - 8} fill="var(--soft)" {...mono}>
+          {day(from).toUpperCase()}
+        </text>
+        <path d={path} fill="none" stroke={YOU_COLOUR} strokeWidth={1.5} strokeLinejoin="round" opacity={0.75} />
+        {counts.map((c, i) => {
+          const test = c.kind !== "practice";
+          // Under the point when a count just beside it sits higher, so the two don't run together.
+          const under = counts.some((o, j) => j !== i && Math.abs(X(o.at) - X(c.at)) < 34 && rate(o) > rate(c));
+          return (
+            <g key={i} onPointerEnter={() => setOn(i)} onClick={() => setOn(i)}>
+              <circle cx={X(c.at)} cy={Y(rate(c))} r={16} fill="transparent" />
+              <circle cx={X(c.at)} cy={Y(rate(c))} r={(test ? 5 : 3.5) + (on === i ? 1.5 : 0)} fill={test ? YOU_COLOUR : "#000"} stroke={test ? "#000" : YOU_COLOUR} strokeWidth={test ? 2 : 1.5} />
+              {test && (
+                <text x={X(c.at)} y={Y(rate(c)) + (under ? 19 : -11)} textAnchor={i === 0 ? "start" : "middle"} fill="var(--foreground)" {...mono} fontSize={12}>
+                  {rate(c)}%
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}
+
+/** Every count in words, newest first. */
+export function CountRows({ plan }: { plan: Plan }) {
+  const rows = [...plan.counts].reverse();
+  if (rows.length === 0) return null;
+  let tests = retestsOf(plan).length;
+  return (
+    <ul className="flex flex-col">
+      {rows.map((c, i) => {
+        const name = c.kind === "retest" && !c.other ? retestName(plan, --tests) : KIND_WORDS[c.kind];
+        return (
+          <li key={i} className="flex items-baseline justify-between gap-3 border-t py-2.5 text-[14px] last:border-b">
+            <span className="min-w-0">
+              {name}
+              <span className="text-(--soft)">
+                {c.other && ` · ${plan.other || "other shot"}`} · {day(c.at)}
+              </span>
+            </span>
+            <span className={cn(look.value, "shrink-0")}>
+              <span style={{ color: YOU_COLOUR }}>{rate(c)}%</span> <span className="text-(--soft)">{`${c.hit}/${c.of}`}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export const ByHand = () => <Tag>COUNTED BY HAND</Tag>;
+
+// ---- the plan -----------------------------------------------------------------------------------------------------
+
+/** The coach's words to the player. */
+export function Cue({ plan, className }: { plan: Plan; className?: string }) {
+  return plan.cue ? <p className={cn("ghost-voice text-[clamp(30px,8vw,48px)] leading-[1.08] text-balance", className)}>{plan.cue}</p> : null;
+}
+
+/** Where to aim: the court with its box, or the coach's own words for another sport. */
+export function Aim({ plan, big = false, className }: { plan: Pick<Plan, "aim" | "hand">; big?: boolean; className?: string }) {
+  if (plan.aim.on === "words") {
+    return (
+      <div className={cn("ghost-hud relative flex w-full flex-col justify-center gap-3 p-6", className)}>
+        <Label>Target</Label>
+        <p className={cn(DISPLAY, "text-[clamp(28px,7vw,48px)] leading-[1.1] text-balance text-(--ghost)")}>{plan.aim.target}</p>
+      </div>
+    );
+  }
+  return <CourtView target={targetOf(plan.aim)} hand={courtSide(plan.hand, plan.aim.stroke)} landOnly big={big} className={cn("block h-auto w-full", className)} />;
+}
+
+/** The shot, the target and the drill, under the cue. */
+export function PlanWords({ plan }: { plan: Plan }) {
+  const tape = tapeWords(plan);
+  const rows: [string, ReactNode][] = [
+    ["Shot", capital(shotWords(plan))],
+    // In another sport the target is written out big above this.
+    ...(tape ? ([["Target", <>{targetWords(plan)}. <span className="block pt-1 text-(--soft)">{tape}</span></>]] as [string, ReactNode][]) : []),
+    ...(plan.drill ? ([["Drill", plan.drill]] as [string, ReactNode][]) : []),
+  ];
+  return (
+    <dl className="flex flex-col">
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
+          <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+          <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// ---- sending ------------------------------------------------------------------------------------------------------
+
+/** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. */
+export function SendBox({ text, label, quiet = false }: { text: string; label: string; quiet?: boolean }) {
+  const canShare = useCanShare();
+  const id = useId();
+  const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
+  const how = copied?.text === text ? copied : null;
+  const [words, url] = text.split(/ (?=https?:\/\/\S+$)/);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied({ text, ok: true });
+    } catch {
+      setCopied({ text, ok: false });
+      const el = document.getElementById(id);
+      if (el) window.getSelection()?.selectAllChildren(el);
+    }
+  };
+  const share = () => navigator.share({ text }).catch(() => {}); // closing the share sheet isn't an error
+  return (
+    <div className="flex flex-col gap-3">
+      <p id={id} className="border-l border-(--line-strong) pl-4 text-[15px] leading-relaxed text-(--soft)">
+        {words}
+        {url && <span className="block truncate text-[12.5px] text-muted-foreground">{url}</span>}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {canShare ? (
+          <Button variant={quiet ? "outline" : "default"} onClick={share} className="max-sm:flex-1">
+            <Send aria-hidden /> {label}
+          </Button>
+        ) : (
+          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
+            <Send aria-hidden /> WhatsApp
+          </LinkButton>
+        )}
+        <Button variant="outline" onClick={copy}>
+          {how?.ok ? <Check aria-hidden /> : <Copy aria-hidden />} {how?.ok ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      {how && !how.ok && (
+        <p role="status" className="text-[13px] text-(--soft)">
+          This browser won&apos;t copy for the page. The message is selected: copy it yourself.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One row that opens something. */
+export function RowLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  return (
+    <a href={href} className={cn("group flex min-h-[76px] items-center gap-4 border-t py-4 transition-colors last:border-b hover:bg-(--accent)", className)}>
+      <span className="min-w-0 flex-1">{children}</span>
+      <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+    </a>
+  );
+}
