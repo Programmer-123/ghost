@@ -243,6 +243,8 @@ export type Side = "before" | "after";
 export type Route =
   | { to: "home" }
   | { to: "players" }
+  /** Every re-test added up. */
+  | { to: "record" }
   /** A new plan; `from` = the player's last plan (the next fix), `edit` = the plan being reworded. */
   | { to: "new"; from?: string; edit?: string }
   /** `news` = how many counts have just come in from their link. */
@@ -260,6 +262,7 @@ export function parseRoute(hash: string): Route {
   if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "players") return { to: "players" };
+  if (a === "record") return { to: "record" };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };

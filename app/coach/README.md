@@ -8,6 +8,8 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
 
+**Your results:** every fix that has been counted again goes into one total, up or down, with how many were never re-tested. From three re-tests there is a picture to post, with no names on it. It says how many rose by more than luck usually gives, and never why.
+
 Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis, golf and any other sport use the coach's own words, such as "Within 10 yards of the flag".
 
 ## What it says, and doesn't
@@ -35,6 +37,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, and bringing one back |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
+| `record.ts`, `record-page.tsx`, `record-picture.ts` | Every re-test added up, as a page and a picture to post |
 
 ## Running it
 

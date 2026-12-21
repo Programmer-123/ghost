@@ -10,12 +10,16 @@ import { cn } from "@/lib/utils";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
+import { LINE_WORDS, headline, totalOf, whoWords } from "./record";
+import { Slopes } from "./record-page";
 import { EXAMPLE_REPLY, SAMPLE_RESULT, samplePlans } from "./sample";
 import { VERDICT_WORDS, outcome, shotWords } from "./words";
 
 const NOW = 1_800_000_000_000; // any fixed time will do: the made-up players only show days ago
 const PLANS = samplePlans(NOW);
 const PROOF = planOf({ coach: "", plans: PLANS, open: null }, SAMPLE_RESULT)!;
+
+const TOTAL = totalOf(PLANS, NOW);
 
 const STEPS: [string, string][] = [
   ["Set the one fix", `In a lesson, or from a video they send you. Draw on the frame, add one cue, and count their first ${TEST_BALLS} balls.`],
@@ -83,6 +87,21 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
           <div className="border-t pt-5">
             <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
           </div>
+        </figure>
+      </section>
+
+      <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+        <div className="flex flex-col gap-3">
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Show new players the total.</h2>
+          <p className="text-[15.5px] leading-relaxed text-(--soft)">Everyone who counts again goes into one picture to post, up or down. No names on it.</p>
+        </div>
+        <figure className="ghost-hud relative flex flex-col gap-8 p-6 sm:p-9">
+          <figcaption className="flex items-start justify-between gap-4">
+            <span className={cn(DISPLAY, "text-[30px] leading-[1.05] text-balance")}>{headline(TOTAL)}</span>
+            <Tag tone="mock">MOCK</Tag>
+          </figcaption>
+          <Slopes total={TOTAL} />
+          <p className="border-t pt-5 text-[15px] leading-relaxed text-(--soft)">{LINE_WORDS} {whoWords(TOTAL)}</p>
         </figure>
       </section>
 
