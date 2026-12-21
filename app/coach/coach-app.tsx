@@ -15,6 +15,7 @@ import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
+import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
 import { EMPTY_STORE, TEST_BALLS, decode, dropPlan, encode, gained, lastOf, merge, needsYou, parseRoute, planOf, putPlan, sameAim, stateOf, type Count, type Kind, type Plan, type Store } from "./plan";
@@ -105,6 +106,7 @@ export function CoachApp() {
       );
     }
     if (store.plans.length === 0) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {

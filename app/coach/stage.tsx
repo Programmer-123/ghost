@@ -203,15 +203,15 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
   const primed = useRef(false);
   const scrubId = useId();
 
-  const choose = (file: File | undefined) => {
+  const choose = (file: File | undefined, at: View = WHOLE) => {
     if (!file) return;
     video.current?.pause();
     primed.current = false;
     step.current = STEP_S;
     want.current = null;
-    setClip({ file, photo: file.type.startsWith("image/"), at: 0, view: WHOLE });
+    setClip({ file, photo: file.type.startsWith("image/"), at: 0, view: at });
     setSize(null);
-    setView(WHOLE);
+    setView(at);
     setTrouble(null);
     setTime(0);
     setLong(0);
@@ -230,7 +230,8 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
       return new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.95));
     }).catch(() => null);
     setBusy(false);
-    if (made) choose(new File([made], "example.jpg", { type: "image/jpeg" }));
+    // It opens close enough to see the player from head to feet, as a coach would frame it.
+    if (made) choose(new File([made], "example.jpg", { type: "image/jpeg" }), zoomAt(WHOLE, { w: canvas.width, h: canvas.height }, 1.35 ** 2));
     else setTrouble("The example didn't load. Check your signal and try again.");
   };
   const cant = () => {
