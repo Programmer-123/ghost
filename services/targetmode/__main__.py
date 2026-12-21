@@ -9,6 +9,9 @@
         writes the MOCK two-block session (targetmode/mock.py) under <folder>: processed/ and raw/
     python -m targetmode mock --out <folder> --shots
         writes the MOCK five-shot session (targetmode/shotmock.py) instead
+    python -m targetmode pace [--write]
+        prints how high to aim for each landing depth at each pace (targetmode/pace.py, PREDICTED); --write puts the
+        table where the web page reads it (app/ghost/target/pace.json)
 
 Reads only session.yaml; writes nothing for check.
 """
@@ -21,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from targetmode import coverage, mock, shotmock
+from targetmode import coverage, mock, pace, shotmock
 from targetmode.shots import SHOTS
 from targetmode.targets import Plan, TargetError, check_lines, plan
 
@@ -96,7 +99,17 @@ def main(argv: list[str] | None = None) -> int:
     m = sub.add_parser("mock", help="write the MOCK two-block session (or, with --shots, the five-shot one)")
     m.add_argument("--out", required=True, help="a new folder")
     m.add_argument("--shots", action="store_true", help="the MOCK session with a shot type per block")
+    pc = sub.add_parser("pace", help="print how high to aim for each landing depth at each pace (PREDICTED)")
+    pc.add_argument("--write", action="store_true", help="write the web page's copy (app/ghost/target/pace.json)")
     a = ap.parse_args(argv)
+    if a.cmd == "pace":
+        text = pace.as_json(pace.table())
+        if a.write:
+            pace.WEB_TABLE.write_text(text, encoding="utf-8")
+            print(f"wrote {pace.WEB_TABLE}")
+        else:
+            print(text, end="")
+        return 0
     if a.cmd == "check":
         code, text = check(Path(a.folder).expanduser())
         print(text, file=sys.stdout if code == 0 else sys.stderr)

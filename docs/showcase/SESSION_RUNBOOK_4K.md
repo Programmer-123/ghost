@@ -137,7 +137,7 @@ targets:
 ```
 
 `half_width_m` (default 0.40) and `half_height_m` (default 0.50) are optional; the web page /ghost/target draws the
-box on the court and writes this snippet for you. Then check it reads the way you meant:
+box on the court and writes this snippet for you (under For developers). Then check it reads the way you meant:
 
 ```
 python -m targetmode check ../data/raw/sessions/2026-12-20-data1
