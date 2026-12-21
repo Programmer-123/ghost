@@ -25,19 +25,28 @@ Mac time; caption fetching is limited by YouTube's rate limits (1 s sleep betwee
 The label is an auto-caption sentence, not checked by a person. Expect noise: a cue may describe a different
 moment from the one on screen, or the person on screen may be the coach demonstrating the right way.
 
-## The full pipeline (15 Dec, aryan: "an optimal data pipeline to extract coaching cues/footage/pro clips")
+## How it runs now (21 Dec)
 
-1. `strokebank.youtube`: search -> subs -> moments -> clips (skeleton + 4 small stills, video deleted) -> labels.
-2. `strokebank.cuejudge run`: Claude (Sonnet 5.5, vision) reads each caption + stills and says whether the
-   sentence is coaching, whether the stills show it, who is on screen (coach demo / student / pro), whether they
-   show the fault or the fix, the stroke, body part and phase, and rewrites the cue as one plain instruction.
-   `cuejudge audit --n 200` re-judges a sample with Opus 5.5 and prints agreement, so we know how far to trust it.
-   Claude only sorts and words; it measures nothing.
-3. `strokebank.proclips`: elite footage (named pros x strokes, "slow motion" searches, surname must be in the
-   title), posed, cut into single strokes at hand-speed peaks -> pro-stroke-v1 rows.
-4. `strokebank.cueset build`: usable cue clips + pro strokes -> cueset.jsonl, split train/val/test by video.
+**What it may be used for** (aryan, 21 Dec 22:33: "feel free to make them used in the product in terms of
+coaching/improving our coaching model just dont use them in the product like showing those videos"). What is learned
+from the clips may improve Ghost's coaching and its coaching model. No video, still, link or channel name is shown in
+the product. Every row carries `derived_from: youtube_poc` and `product_use: coaching_model_only_no_media`, so
+anything built on it can be found and taken out. This replaces every "research only, never ships" below.
 
-All of it: youtube_poc, commercial_ok false, never ships.
+1. `strokebank.youtube`: search, captions, advice moments, clips (skeleton + 4 small stills, video deleted), labels.
+2. `strokebank.cuejudge`: is the sentence coaching, do the stills show it, who is on screen, fault or fix, which shot,
+   when it applies, and the instruction in plain words. `run` is the first pass (Sonnet, API credit). `plan` is Opus
+   5.6 on every clip through the signed-in Claude plan, no API credit; its answer wins and `agreed` records whether
+   both models called the clip usable. On 200 clips the two agreed on usable for 79% and on fault or fix for 73%.
+3. `strokebank.proclips`: elite slow-motion footage cut into single strokes at hand-speed peaks.
+4. `strokebank.cuelibrary`: the usable cues grouped into cards: fault, fix, which shot, when, and how many separate
+   channels say it. Claude sorts and words; code does all the counting. A card's words are shown to a player only
+   after a person approves that exact wording (`cuelibrary approve`); until then a card may only guide what to look
+   for, which drill to offer, or what to ask a coach. `audit` checks the grouping blind.
+5. `strokebank.cueset build`: usable cues + pro strokes in one training file, split by video.
+
+First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 10,000 checked, 7,015 usable, 12,860
+pro strokes. The second run uses 564 searches.
 
 ## Why a small set, and what kind (original plan)
 
