@@ -11,9 +11,6 @@ import { dayNumber, longDate, shortDate, Store } from "./store";
 import { framing, raisedHand, SwingFinder, type Body, type Hand, type Point, type Reading } from "./swing";
 import { cleanName, houseTake, pack, scoreAt, unpack, type Take } from "./take";
 
-/** Set by the build. A preview copy has no address of its own, so it offers no links to friends. */
-declare const RALLY_PREVIEW: boolean;
-
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 type Kid = Node | string | null | false;
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -55,7 +52,6 @@ function setStage(next: Stage) {
   stage = next; since = performance.now(); hold = null; holdShut = since + 700; steady = 0;
   document.body.dataset.stage = next;
   document.body.dataset.view = next === "home" || next === "end" || next === "trouble" ? "split" : "full";
-  $("camera").hidden = next !== "frame";
   $("hud").hidden = next !== "play"; $("stop").hidden = next === "home" || next === "trouble" || next === "end";
   $("panel").hidden = document.body.dataset.view === "full";
   if (next !== "count") $("big").textContent = "";
@@ -340,8 +336,8 @@ function endScreen() {
     el("div", { class: "row" },
       el("button", { type: "button", class: "main", onclick: again }, "Go again"),
       el("button", { type: "button", onclick: nextPlayer }, "Next player"),
-      RALLY_PREVIEW || sofa ? null : el("button", { type: "button", onclick: () => sendGhost(share, take) }, "Send your ghost"),
-      RALLY_PREVIEW ? null : el("button", { type: "button", onclick: () => void savePicture(take, g) }, "Save the picture")),
+      sofa ? null : el("button", { type: "button", onclick: () => sendGhost(share, take) }, "Send your ghost"),
+      el("button", { type: "button", onclick: () => void savePicture(take, g) }, "Save the picture")),
     share,
     el("div", { class: "row" }, el("button", { type: "button", class: "quiet", onclick: () => { lastPlayer = null; sofa = false; home(); } }, "Back to the start")),
   );

@@ -9,6 +9,8 @@ p, h1, h2 { text-wrap: pretty; }
 #court, #camera { position: fixed; inset: 0; width: 100%; height: 100%; }
 #court { touch-action: manipulation; }
 #camera { object-fit: contain; transform: scaleX(-1); filter: grayscale(1) brightness(.55); }
+/* Out of sight, but still on the page: Safari stops feeding pictures to a video that isn't shown. */
+body:not([data-stage="frame"]) #camera { width: 2px; height: 2px; inset: auto auto 0 0; opacity: .01; }
 [data-stage="frame"] #court { z-index: 1; }
 [data-stage="frame"] #call { background: linear-gradient(#000 62%, transparent); padding-bottom: 60px; }
 

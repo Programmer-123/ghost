@@ -1,8 +1,6 @@
 // Builds Ghost Rally (apps/rally), the camera game, as a plain static site with no server:
 //
 //   npm run build:rally                 # writes out/play/. RALLY_SITE_URL is its address, for link previews.
-//   npm run build:rally -- --preview    # writes out/play-preview/, to look at privately. It has no address to share,
-//                                       # so it offers no links to friends and no saved pictures.
 //   npm run build:rally -- --test       # writes out/play-test/, the same page with a made-up player the browser
 //                                       # test can stand in front of the camera (apps/rally/play.mjs).
 //
@@ -18,9 +16,8 @@ import { fileURLToPath } from "node:url";
 import { build, transform } from "esbuild";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const preview = process.argv.includes("--preview");
 const test = process.argv.includes("--test");
-const OUT = path.join(ROOT, "out", preview ? "play-preview" : test ? "play-test" : "play");
+const OUT = path.join(ROOT, "out", test ? "play-test" : "play");
 const SRC = path.join(ROOT, "apps/rally/src");
 const TRACKER = path.join(ROOT, "node_modules/@mediapipe/tasks-vision");
 const MODEL = {
@@ -30,7 +27,6 @@ const MODEL = {
 const FONTS = [["ghost-body", "sora-latin.woff2", "100 800"], ["ghost-mono", "dm-mono-latin-400.woff2", "400"], ["ghost-mono", "dm-mono-latin-500.woff2", "500"]];
 const TITLE = "Ghost Rally";
 const ABOUT = "Swing at your camera, smash the wall, race your ghost. One minute a round.";
-const SEARCH = "A game played by swinging an empty hand in front of a laptop or phone camera. A black, line-drawn squash court; the player breaks tiles on the front wall by swinging as the ball arrives, for sixty seconds, against a cyan ghost of an earlier round.";
 
 const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -58,7 +54,7 @@ const files = {
 };
 const js = (await build({
   ...(test ? { stdin: { contents: 'export * from "./main"; export * from "./actor";', resolveDir: SRC, loader: "ts" }, globalName: "Rally" } : { entryPoints: [path.join(SRC, "main.ts")] }), bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
-  define: { RALLY_FILES: JSON.stringify(files), RALLY_PREVIEW: String(preview) }, legalComments: "none", logLevel: "warning",
+  define: { RALLY_FILES: JSON.stringify(files) }, legalComments: "none", logLevel: "warning",
 })).outputFiles[0].text;
 const faces = FONTS.map(([family, file, weight]) => `@font-face{font-family:"${family}";src:url("fonts/${file}") format("woff2");font-weight:${weight};font-display:swap}`).join("");
 const css = (await transform(faces + (await readFile(path.join(SRC, "style.css"), "utf8")), { loader: "css", minify: true, target: ["safari15", "chrome111"] })).code;
@@ -67,12 +63,12 @@ const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">${preview ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}
-<meta name="viewport" content="width=device-width, initial-scale=1${preview ? "" : ", viewport-fit=cover"}">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#000000">
 <title>${TITLE}</title>
-<meta name="claude:search" content="${escape(SEARCH)}">
 <meta name="description" content="${escape(ABOUT)}">
 <meta property="og:title" content="${TITLE}">
 <meta property="og:description" content="${escape(ABOUT)}">

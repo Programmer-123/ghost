@@ -93,7 +93,9 @@ export class Eyes {
     const read = (now: number, meta?: Meta) => {
       if (run !== this.running) return;
       const taken = meta?.captureTime, t = taken && now - taken > 0 && now - taken < 400 ? taken : now - USUAL_DELAY_MS;
-      if (this.tracker && video.videoWidth && t > last) {
+      // Where a picture takes a while to read, thirty a second is plenty; the rest of the time belongs to the drawing.
+      const enough = this.cost > 8 && t - last < 28;
+      if (this.tracker && video.videoWidth && t > last && !enough) {
         const before = performance.now(); let points: Point[] | null = null;
         try { points = this.tracker.detectForVideo(video, this.next()).landmarks[0] ?? null; failed = 0; }
         catch { if (++failed === 5 && !this.slow) { this.slow = true; void this.start("CPU").catch(() => {}); } }
