@@ -172,6 +172,15 @@ export function lineUp(a: Heard, b: Heard): LineUp {
   return best ? judged(a, b, best, tried.filter((t) => Math.abs(t.shift - best.shift) > ECHO_S)[0], SCATTER_S) : NONE;
 }
 
+const known = new WeakMap<Heard, WeakMap<Heard, LineUp>>();
+/** lineUp, worked out once for each pair of clips: the page asks again whenever another clip comes in. */
+export function paired(a: Heard, b: Heard): LineUp {
+  const of = known.get(a) ?? new WeakMap<Heard, LineUp>();
+  const l = of.get(b) ?? lineUp(a, b);
+  known.set(a, of.set(b, l));
+  return l;
+}
+
 /** A ball's wall comes this long after its hit, s, and about as long after every hit when somebody drives steadily. */
 const WALL_S = 0.5;
 const WATCH_SCATTER_S = 0.012; // it is felt once every 10 ms at best
@@ -233,7 +242,7 @@ export type Take = { clips: Placed[] };
  *  clip already in the take they match best, so two phones too far apart to hear each other's sounds still meet. */
 export function sortTakes(heard: readonly Heard[]): Take[] {
   const links = new Map<string, LineUp>();
-  heard.forEach((a, i) => heard.forEach((b, j) => i < j && links.set(`${i},${j}`, lineUp(a, b))));
+  heard.forEach((a, i) => heard.forEach((b, j) => i < j && links.set(`${i},${j}`, paired(a, b))));
   const link = (i: number, j: number): LineUp => {
     const l = links.get(i < j ? `${i},${j}` : `${j},${i}`)!;
     return i < j ? l : { ...l, rate: 1 / l.rate, shift: -l.shift / l.rate };
