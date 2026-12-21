@@ -24,9 +24,9 @@ const MODEL = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
   sha256: "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
 };
-const FONTS = [["ghost-body", "sora-latin.woff2", "100 800"], ["ghost-mono", "dm-mono-latin-400.woff2", "400"], ["ghost-mono", "dm-mono-latin-500.woff2", "500"]];
+const FONTS = [["ghost-body", "sora-latin.woff2", "100 800"], ["ghost-mono", "dm-mono-latin-400.woff2", "400"], ["ghost-mono", "dm-mono-latin-500.woff2", "500"], ["ghost-voice", "instrument-serif-latin-400-italic.woff2", "400"]];
 const TITLE = "Ghost Rally";
-const ABOUT = "Swing at your camera, smash the wall, race your ghost. One minute a round.";
+const ABOUT = "A squash rally in front of your camera, where the better swing wins the point. No racket needed.";
 
 const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -98,6 +98,6 @@ await Promise.all([
   cp(path.join(TRACKER, "NOTICE"), path.join(OUT, "tracker/NOTICE.txt")),
   cp(path.join(ROOT, "app/favicon.ico"), path.join(OUT, "favicon.ico")),
   cp(path.join(ROOT, "apps/rally/preview.png"), path.join(OUT, "preview.png")),
-  ...[...FONTS.map(([, f]) => f), "sora-OFL.txt", "dm-mono-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(OUT, "fonts", f))),
+  ...[...FONTS.map(([, f]) => f), "sora-OFL.txt", "dm-mono-OFL.txt", "instrument-serif-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(OUT, "fonts", f))),
 ]);
 console.log(`wrote ${path.relative(ROOT, OUT)}/ (game ${Math.round(js.length / 1024)} KB, tracker ${((files.wasmBytes + files.modelBytes) / 1e6).toFixed(1)} MB before compression)`);
