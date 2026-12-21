@@ -1,7 +1,8 @@
 // Builds the coach page (/coach) as a plain static site, so a coach or a player can open it with no server of ours:
 //
 //   npm run build:coach                 # writes out/coach/ (index.html, one script, one stylesheet, the fonts)
-//   npm run build:coach -- --single     # writes out/coach.html, everything in one file, to look at or pass round
+//   npm run build:coach -- --single     # writes out/coach.html, everything in one file, to look at. It says on the
+//                                       # page that it is a preview, because a link made in it has no address to open.
 //
 // COACH_SITE_URL, when set, is the address the site will live at; link previews need it for their picture. The page's
 // own security policy lets it load nothing from anywhere else and send nothing anywhere, which is what the page tells
@@ -26,6 +27,8 @@ const FONTS = [
 ];
 const TITLE = "Ghost for coaches";
 const ABOUT = "One fix, counted before and after.";
+const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
+const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
 
 const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
@@ -66,22 +69,21 @@ const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/
 function page({ head, tail }) {
   const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
   const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
-  const policy = `default-src 'none'; script-src ${single ? "'unsafe-inline'" : "'self'"}; style-src ${single ? "'unsafe-inline'" : "'self'"}; font-src ${single ? "data:" : "'self'"}; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'`;
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${policy}">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}
+<meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#000000">
-<title>${escape(TITLE)}</title>
+<title>${escape(TITLE)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
 <meta name="description" content="${escape(ABOUT)}">
 ${meta.map(([k, v]) => `<meta property="${k}" content="${escape(v)}">`).join("\n")}
 ${url ? '<meta name="twitter:card" content="summary_large_image">\n' : ""}${head}
 </head>
 <body>
-<div id="page"></div>
+${single ? `<p style="margin:0;padding:12px 20px;border-bottom:1px solid #2a2e38;color:#8a92a3;font:400 13px/1.5 ghost-body,sans-serif">${escape(PREVIEW)}</p>\n` : ""}<div id="page"></div>
 <noscript><p>Ghost needs JavaScript to count your balls.</p></noscript>
 ${tail}
 </body>
