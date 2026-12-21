@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
+import { KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, needsYou, rate, sortPlans, stateOf, type Plan, type State, type Store } from "./plan";
 import { STATE_WORDS, lineFor, shotWords, who } from "./words";
 
-const TONE: Record<State, Tone> = { retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
+const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
 export function PlayerRow({ plan, now, href }: { plan: Plan; now: number; href?: string }) {
@@ -42,7 +43,7 @@ export function PlayerRow({ plan, now, href }: { plan: Plan; now: number; href?:
   return href ? <RowLink href={href}>{inside}</RowLink> : <div className="border-t py-4 last:border-b">{inside}</div>;
 }
 
-export function Players({ store, now, onClearSamples }: { store: Store; now: number; onClearSamples: () => void }) {
+export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
   const plans = sortPlans(store.plans, now);
   const waiting = plans.filter((p) => needsYou(stateOf(p, now))).length;
   const made = plans.some((p) => p.sample);
@@ -71,11 +72,7 @@ export function Players({ store, now, onClearSamples }: { store: Store; now: num
             </Button>
           </div>
         )}
-        {!made && plans.length > 0 && (
-          <p className="text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
-            Your players are kept in this browser only. The last link you sent or were sent holds a full copy, so opening it on a new phone brings that player back.
-          </p>
-        )}
+        {!made && plans.length > 0 && <KeepCopy store={store} onStore={onStore} />}
       </div>
     </div>
   );
