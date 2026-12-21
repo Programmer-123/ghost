@@ -1,6 +1,6 @@
 // Builds Ghost Rally (apps/rally), the camera game, as a plain static site with no server:
 //
-//   npm run build:rally                 # writes out/play/
+//   npm run build:rally                 # writes out/play/. RALLY_SITE_URL is its address, for link previews.
 //   npm run build:rally -- --preview    # writes out/play-preview/, to look at privately. It has no address to share,
 //                                       # so it offers no links to friends and no saved pictures.
 //   npm run build:rally -- --test       # writes out/play-test/, the same page with a made-up player the browser
@@ -76,7 +76,7 @@ const html = `<!DOCTYPE html>
 <meta name="description" content="${escape(ABOUT)}">
 <meta property="og:title" content="${TITLE}">
 <meta property="og:description" content="${escape(ABOUT)}">
-<meta property="og:type" content="website">${url ? `\n<meta property="og:url" content="${escape(url)}">` : ""}
+<meta property="og:type" content="website">${url ? `\n<meta property="og:url" content="${escape(url)}">\n<meta property="og:image" content="${escape(url)}preview.png">\n<meta name="twitter:card" content="summary_large_image">` : ""}
 <link rel="icon" href="favicon.ico">
 <link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="rally-${tag}.css">
@@ -101,6 +101,7 @@ await Promise.all([
   cp(path.join(TRACKER, "LICENSE"), path.join(OUT, "tracker/LICENSE.txt")),
   cp(path.join(TRACKER, "NOTICE"), path.join(OUT, "tracker/NOTICE.txt")),
   cp(path.join(ROOT, "app/favicon.ico"), path.join(OUT, "favicon.ico")),
+  cp(path.join(ROOT, "apps/rally/preview.png"), path.join(OUT, "preview.png")),
   ...[...FONTS.map(([, f]) => f), "sora-OFL.txt", "dm-mono-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(OUT, "fonts", f))),
 ]);
 console.log(`wrote ${path.relative(ROOT, OUT)}/ (game ${Math.round(js.length / 1024)} KB, tracker ${((files.wasmBytes + files.modelBytes) / 1e6).toFixed(1)} MB before compression)`);
