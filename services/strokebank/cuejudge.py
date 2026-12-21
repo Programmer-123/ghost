@@ -1,4 +1,4 @@
-"""Check YouTube coaching-cue labels with a vision model. PROOF OF CONCEPT, research only.
+"""Check YouTube coaching-cue labels with a vision model. YouTube-derived: coaching model use only, no media shown.
 
 The raw label from strokebank.youtube is one auto-caption sentence, and it is noisy: the sentence may not be about
 what is on screen, and the person on screen may be showing the fault, the fix, or neither. This stage shows Claude
@@ -26,7 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from strokebank.youtube import LABEL, WORK, _read_jsonl, _write_jsonl
+from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl, _write_jsonl
 
 MODEL = "claude-sonnet-5-5"  # cheap enough for tens of thousands of clips; audit with Opus
 AUDIT_MODEL = "claude-opus-5-5"
@@ -114,6 +114,57 @@ def judge_one(client, row: dict, model: str) -> CueJudgement:
     raise RuntimeError("Claude kept rate limiting; stopping so the run can resume later")
 
 
+# ---------------------------------------------------------------- Claude Code CLI backend (subscription usage)
+CLI_BATCH = 8
+
+
+def _cli_prompt(rows: list[dict]) -> str:
+    schema = json.dumps(CueJudgement.model_json_schema())
+    parts = [SYSTEM, "", f"Judge each of the {len(rows)} clips below. Use the Read tool to look at every still.",
+             "Answer with ONLY a JSON array, one object per clip in the same order, each with a \"key\" field "
+             "(copied exactly) plus every field of this JSON schema:", schema, ""]
+    for r in rows:
+        frames = [str(WORK / "frames" / f) for f in r.get("frames", []) if (WORK / "frames" / f).exists()]
+        parts += [f"key: {key_of(r)}", f"sport searched: {r['sport']}", f"video title: {r.get('title', '')}",
+                  f"caption sentence: \"{r['advice']}\"", "stills: " + ", ".join(frames), ""]
+    return "\n".join(parts)
+
+
+def _parse_cli(text: str, rows: list[dict]) -> dict[str, CueJudgement]:
+    a, b = text.find("["), text.rfind("]")
+    if a < 0 or b < a:
+        return {}
+    try:
+        items = json.loads(text[a:b + 1])
+    except json.JSONDecodeError:
+        return {}
+    keys, out = {key_of(r) for r in rows}, {}
+    for it in items if isinstance(items, list) else []:
+        k = it.pop("key", None) if isinstance(it, dict) else None
+        if k in keys:
+            try:
+                out[k] = CueJudgement.model_validate(it)
+            except Exception:
+                pass
+    return out
+
+
+def judge_batch_cli(rows: list[dict], model: str) -> dict[str, CueJudgement]:
+    """One `claude -p` call (the signed-in Claude Code plan, not API credit) for a batch of clips."""
+    import subprocess
+
+    cmd = ["claude", "-p", _cli_prompt(rows), "--output-format", "json", "--model", model,
+           "--allowedTools", "Read", "--add-dir", str(WORK / "frames"), "--max-turns", str(4 * len(rows) + 4)]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    try:
+        text = json.loads(res.stdout).get("result", "")
+    except json.JSONDecodeError:
+        text = res.stdout
+    if res.returncode != 0 and not text:
+        raise RuntimeError(f"claude -p failed: {res.stderr[-300:]}")
+    return _parse_cli(text, rows)
+
+
 def _client():
     import anthropic
 
@@ -134,7 +185,7 @@ def _needs_redo(r: dict) -> bool:
     return r.get("caption_is_coaching", False) and not (r.get("cue") or "").strip()
 
 
-def run(limit: int | None, model: str, max_total: int | None = None) -> int:
+def run(limit: int | None, model: str, max_total: int | None = None, backend: str = "api") -> int:
     labels = _read_jsonl(WORK / "labels.jsonl")
     judged = _read_jsonl(OUT)
     redo = {r["key"] for r in judged if _needs_redo(r)}
@@ -145,7 +196,25 @@ def run(limit: int | None, model: str, max_total: int | None = None) -> int:
     if max_total is not None:  # spending cap: never judge more than max_total clips in all
         todo = todo[:max(0, max_total - len(done))]
     todo = todo[:limit]
-    print(f"{len(done)} already judged, {len(todo)} to go with {model}", flush=True)
+    print(f"{len(done)} already judged, {len(todo)} to go with {model} ({backend})", flush=True)
+    if backend == "cli":
+        fails = 0
+        for i in range(0, len(todo), CLI_BATCH):
+            batch = todo[i:i + CLI_BATCH]
+            try:
+                got = judge_batch_cli(batch, model)
+            except Exception as exc:
+                print(f"  batch {i}: {exc}", file=sys.stderr)
+                got = {}
+            fails = fails + 1 if not got else 0
+            if fails >= 5:
+                print("5 empty batches in a row (usage limit?); stopping so the run can resume later", flush=True)
+                break
+            for k, j in got.items():
+                _append(OUT, {"key": k, "model": f"cli:{model}", "label": LABEL, "commercial_ok": False, **PROVENANCE,
+                              **j.model_dump()})
+            print(f"  {min(i + CLI_BATCH, len(todo))}/{len(todo)} (+{len(got)})", flush=True)
+        return stats()
     client = _client()
     for i, row in enumerate(todo, 1):
         try:
@@ -153,7 +222,7 @@ def run(limit: int | None, model: str, max_total: int | None = None) -> int:
         except Exception as exc:  # one bad row must not stop the run
             print(f"  {key_of(row)}: {exc}", file=sys.stderr)
             continue
-        _append(OUT, {"key": key_of(row), "model": model, "label": LABEL, "commercial_ok": False,
+        _append(OUT, {"key": key_of(row), "model": model, "label": LABEL, "commercial_ok": False, **PROVENANCE,
                       **j.model_dump()})
         if i % 50 == 0:
             print(f"  {i}/{len(todo)}", flush=True)
@@ -206,10 +275,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--max-total", type=int, help="spending cap: most clips ever judged")
+    ap.add_argument("--backend", choices=("api", "cli"), default="api",
+                    help="api = Anthropic API credit; cli = the Mac's signed-in Claude Code plan (claude -p)")
     a = ap.parse_args(argv)
     print(LABEL)
     if a.step == "run":
-        return run(a.limit, a.model, a.max_total)
+        return run(a.limit, a.model, a.max_total, a.backend)
     if a.step == "audit":
         return audit(a.n)
     return stats()

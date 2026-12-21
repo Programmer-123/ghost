@@ -61,7 +61,7 @@
      "what": "broadcast frames with labelled ball positions; TrackNet ball-tracking models", "skill_levels": "pros",
      "outcome": "ball position", "status": "to check; candidate training data for Ghost's ball tracking"},
     {"id": "youtube_poc", "name": "YouTube coaching videos (auto-captions + skeletons), proof of concept", "sport": "multi",
-     "url": "https://www.youtube.com", "licence": "YouTube standard licence; downloading breaks YouTube's terms of service (risk accepted by aryan, 15 Dec 2026); research and proof of concept only",
+     "url": "https://www.youtube.com", "licence": "YouTube standard licence; downloading breaks YouTube's terms of service (risk accepted by aryan, 15 Dec 2026); aryan 21 Dec 2026: learnings may train/improve Ghost's coaching model; videos and stills never shown in the product; all derived rows tagged product_use coaching_model_only_no_media",
      "commercial_ok": false, "licence_checked": true,
      "what": "coaching videos found by search; English captions; only the seconds around each spoken coaching cue are fetched and posed, then the video is deleted",
      "skill_levels": "mixed (coaches and students; level unknown)", "outcome": "none; the label is the coach's own words",

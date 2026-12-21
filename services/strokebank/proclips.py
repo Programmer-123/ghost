@@ -1,8 +1,8 @@
-"""Pro footage from YouTube -> skeletons cut into single strokes. PROOF OF CONCEPT, research only.
+"""Pro footage from YouTube -> skeletons cut into single strokes. YouTube-derived: coaching model use only, no media shown.
 
 The cue clips (strokebank.youtube) say what coaches tell people to change. This stage collects the other end:
 how top players actually move, so a "fix" can be checked against real elite strokes and not only a textbook.
-Same rules as strokebank.youtube: source youtube_poc, commercial_ok false, never ships, video deleted after pose,
+Same rules as strokebank.youtube: source youtube_poc, commercial_ok false (licence), coaching-model use only, no media shown, video deleted after pose,
 Mac only. Uses public practice / slow-motion footage found by search on the player's name and stroke.
 
     python -m strokebank.proclips search [--per-query 8]
@@ -21,7 +21,7 @@ import sys
 
 import numpy as np
 
-from strokebank.youtube import LABEL, RAW, SOURCE, WORK, _keyframes, _read_jsonl, _write_jsonl, _ytdlp
+from strokebank.youtube import LABEL, PROVENANCE, RAW, SOURCE, WORK, _keyframes, _read_jsonl, _write_jsonl, _ytdlp
 
 PRO_WORK = WORK / "pro"
 SCHEMA = "pro-stroke-v1"
@@ -152,7 +152,7 @@ def labels() -> int:
             peaks = stroke_peaks(hand_speed(world, t), t)
             fps = float(z["fps"])
         for k, i in enumerate(peaks):
-            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL,
+            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL, **PROVENANCE,
                         "sport": c["sport"], "player": c["player"], "stroke": c["stroke"], "level": "elite",
                         "video": c["id"], "url": c["url"], "title": c["title"], "skeleton": npz.name, "k": k,
                         "peak_t": round(float(t[i]), 3),

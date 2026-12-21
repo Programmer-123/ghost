@@ -1,4 +1,4 @@
-"""Join cue clips, Claude's judgements and pro strokes into one training set. PROOF OF CONCEPT, research only.
+"""Join cue clips, Claude's judgements and pro strokes into one training set. YouTube-derived: coaching model use only, no media shown.
 
     python -m strokebank.cueset build   -> data/processed/strokebank/youtube_poc/cueset.jsonl + cueset_summary.json
 
@@ -12,7 +12,7 @@ import argparse
 import hashlib
 import json
 
-from strokebank.youtube import LABEL, WORK, _read_jsonl, _write_jsonl
+from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl, _write_jsonl
 from strokebank.cuejudge import OUT as JUDGED, key_of
 from strokebank.proclips import PRO_WORK
 

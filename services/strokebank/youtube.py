@@ -3,7 +3,8 @@
 aryan, 15 Dec 2026: "scrape the internet, YouTube ... for coaching advice tied to clips ... I just want proof of
 concept ... we'll cross the legal hurdles when they arise". Downloading from YouTube breaks YouTube's terms of
 service; aryan accepted that risk. So every row here is tagged source youtube_poc, commercial_ok = False, and
-nothing from it (rows, skeletons, transcripts, or any model trained on them) may ship. Runs on aryan's Mac only
+(update 21 Dec 2026) what is learned from it may improve Ghost's coaching and coaching model, but the videos and
+stills are never shown in the product, and everything derived from it carries PROVENANCE so it can be removed later. Runs on aryan's Mac only
 (YouTube is blocked from the cloud). Videos are deleted once their skeleton is made; no clip is re-shown.
 
 Stages (from services/, on the Mac, with `pip install yt-dlp` once):
@@ -42,7 +43,10 @@ SOURCE = "youtube_poc"
 SCHEMA = "advice-clip-v1"
 WORK = OUT_ROOT / SOURCE
 RAW = REPO / "data" / "raw" / SOURCE
-LABEL = "RESEARCH / PROOF OF CONCEPT ONLY: YouTube terms risk accepted by aryan; never ships"
+LABEL = ("YOUTUBE-DERIVED: may train and improve Ghost's coaching model; the videos and stills are never shown in "
+         "the product (aryan, 21 Dec 2026); YouTube terms risk accepted by aryan")
+# Every row, judgement and model that draws on this data carries this tag, so it can be separated out later.
+PROVENANCE = {"derived_from": "youtube_poc", "product_use": "coaching_model_only_no_media"}
 
 STROKES = {
     "tennis": ["tennis forehand", "tennis backhand", "tennis two handed backhand", "tennis one handed backhand",
@@ -60,7 +64,10 @@ STROKES = {
     "baseball": ["baseball swing", "pitching mechanics", "softball swing"],
 }
 TEMPLATES = ["{s} lesson", "{s} common mistakes fix", "{s} technique correction coach",
-             "{s} before and after lesson", "{s} drill for beginners", "{s} swing analysis"]
+             "{s} before and after lesson", "{s} drill for beginners", "{s} swing analysis",
+             # 21 Dec: the first 282 searches stopped at ~5,000 unique videos; these widen the net
+             "how to {s}", "{s} tips", "{s} biggest mistake", "{s} coaching session", "{s} breakdown explained",
+             "fix your {s}"]
 QUERIES = {sport: [t.format(s=s) for s in strokes for t in TEMPLATES] for sport, strokes in STROKES.items()}
 MAX_DURATION_S = 30 * 60
 MIN_DURATION_S = 30
@@ -336,7 +343,7 @@ def labels() -> int:
             m = ms.get((vid, k))
             if not m:
                 continue
-            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL,
+            out.append({"schema": SCHEMA, "source": SOURCE, "commercial_ok": False, "label": LABEL, **PROVENANCE,
                         "sport": m["sport"], "video": vid, "url": m["url"], "channel": m["channel"], "title": m.get("title", ""),
                         "skeleton": npz.name, "window_s": window, "advice_t": [m["t0"], m["t1"]],
                         "frames": sorted(p.name for p in (WORK / "frames").glob(f"{npz.stem}_*.jpg")),

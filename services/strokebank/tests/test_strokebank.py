@@ -292,7 +292,7 @@ def test_youtube_source_is_never_commercial():
     from strokebank.sources import source_info
 
     assert source_info(yt.SOURCE)["commercial_ok"] is False
-    assert "PROOF OF CONCEPT" in yt.LABEL
+    assert "never shown" in yt.LABEL and yt.PROVENANCE["product_use"] == "coaching_model_only_no_media"
     assert sum(len(v) for v in yt.QUERIES.values()) >= 250
 
 
@@ -357,3 +357,21 @@ def test_cuejudge_redoes_empty_cues_and_caps_spend(tmp_path, monkeypatch):
     monkeypatch.setattr(cuejudge, "stats", lambda: 0)
     cuejudge.run(None, "m", max_total=3)
     assert seen == ["v_0.npz#1.0", "v_2.npz#1.0"]  # empty cue redone; cap 3 leaves room for 2 more
+
+
+def test_cuejudge_cli_parses_batch_answer():
+    import json
+    from strokebank import cuejudge
+
+    rows = [{"skeleton": "a.npz", "advice_t": [1.0, 2.0], "sport": "tennis", "advice": "x", "frames": []},
+            {"skeleton": "b.npz", "advice_t": [3.0, 4.0], "sport": "tennis", "advice": "y", "frames": []}]
+    good = {"caption_is_coaching": True, "caption_matches_frames": "yes", "on_screen": "coach_demo",
+            "frames_show": "fix", "sport": "tennis", "stroke": "volley", "scope": "shot_specific",
+            "applies_to": "forehand volley", "conditions": "", "body_part": "wrist", "phase": "contact",
+            "cue": "Keep the wrist firm", "fault": "floppy wrist", "level_hint": "any", "usable": True,
+            "confidence": "high"}
+    text = "Here you go:\n" + json.dumps([{"key": "a.npz#1.0", **good}, {"key": "zzz", **good},
+                                          {"key": "b.npz#3.0", "usable": True}])
+    got = cuejudge._parse_cli(text, rows)
+    assert list(got) == ["a.npz#1.0"] and got["a.npz#1.0"].cue == "Keep the wrist firm"
+    assert "a.npz#1.0" in cuejudge._cli_prompt(rows)
