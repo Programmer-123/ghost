@@ -17,6 +17,8 @@ import { INK_WORDS } from "./words";
 const [W, H] = WINDOW;
 /** Long side of the frame that is kept: sharp on a phone when zoomed in, small enough to keep. */
 const KEPT_PX = 1600;
+/** How long to wait on a video that hasn't answered before carrying on without it. */
+const SLOW_MS = 1500;
 
 const urls = new WeakMap<Blob, string>();
 /** An address the page can show a file at. One for each file, for as long as the page is open. */
@@ -196,7 +198,8 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
   const image = useRef<HTMLImageElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const step = useRef(STEP_S);
-  const want = useRef<number | null>(null); // where the scrubber got to while the video was still seeking
+  const want = useRef<number | null>(null); // where the scrubber got to while the video was still starting or seeking
+  const asked = useRef(0); // when the last seek began
   const primed = useRef(false);
   const scrubId = useId();
 
@@ -238,24 +241,36 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
     if (!v.videoWidth) return cant(); // sound only: a video format this browser doesn't know
     setSize({ w: v.videoWidth, h: v.videoHeight });
     setLong(Number.isFinite(v.duration) ? v.duration : 0);
-    // An iPhone shows nothing, and copies nothing, until a video has been played once.
-    v.play().then(() => v.pause()).catch(() => {}).finally(() => {
-      v.currentTime = clip?.at ?? 0;
+    // An iPhone shows nothing, and copies nothing, until a video has been played once. A seek that comes before that
+    // is done waits for it, or the two trip over each other.
+    const begin = () => {
+      if (primed.current || video.current !== v) return;
       primed.current = true;
-    });
+      v.pause();
+      move(v, want.current ?? clip?.at ?? 0);
+    };
+    v.play().catch(() => {}).finally(begin);
+    window.setTimeout(begin, SLOW_MS); // a phone that never answers
+  };
+  const move = (v: HTMLVideoElement, to: number) => {
+    want.current = null;
+    asked.current = performance.now();
+    v.currentTime = to;
   };
   const seek = (to: number) => {
     const v = video.current;
     if (!v) return;
-    v.pause();
     setTime(to);
-    if (v.seeking) want.current = to;
-    else v.currentTime = to;
+    if (!primed.current) {
+      want.current = to;
+      return;
+    }
+    v.pause();
+    if (v.seeking && performance.now() - asked.current < SLOW_MS) want.current = to;
+    else move(v, to);
   };
   const seeked = (v: HTMLVideoElement) => {
-    if (want.current === null) return;
-    v.currentTime = want.current;
-    want.current = null;
+    if (primed.current && want.current !== null) move(v, want.current);
   };
   // While it plays: the time under the scrubber, and how far apart its frames are, for the step buttons.
   const follow = (v: HTMLVideoElement) => {
@@ -273,7 +288,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
   };
   const toggle = () => {
     const v = video.current;
-    if (!v) return;
+    if (!v || !primed.current) return;
     if (!v.paused) return v.pause();
     v.playbackRate = slow ? 0.25 : 1;
     v.play().catch(cant);
@@ -288,7 +303,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
     setBusy(true);
     if (shown instanceof HTMLVideoElement) {
       shown.pause();
-      if (shown.seeking) await new Promise((done) => shown.addEventListener("seeked", done, { once: true }));
+      for (const end = performance.now() + SLOW_MS; shown.seeking && performance.now() < end; ) await new Promise((done) => window.setTimeout(done, 30));
     }
     const k = Math.min(1, KEPT_PX / Math.max(size.w, size.h));
     const canvas = document.createElement("canvas");
@@ -365,7 +380,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
             onPlay={(e) => follow(e.currentTarget)}
             onPause={() => setPlaying(false)}
             onSeeked={(e) => seeked(e.currentTarget)}
-            onTimeUpdate={(e) => !e.currentTarget.paused && setTime(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => primed.current && !e.currentTarget.paused && setTime(e.currentTarget.currentTime)}
             className="pointer-events-none absolute max-w-none"
             style={spot(view, whole)}
           />
