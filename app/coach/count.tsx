@@ -68,7 +68,10 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after }:
       <div className="mx-auto flex min-h-full w-full max-w-[640px] flex-col gap-4 p-[max(16px,env(safe-area-inset-top))_max(20px,env(safe-area-inset-right))_max(16px,env(safe-area-inset-bottom))_max(20px,env(safe-area-inset-left))]">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
-            <Label>{plan.player ? `${name} · ${plan.player}` : name}</Label>
+            <span className="flex flex-wrap items-baseline gap-x-2.5">
+              <Label>{plan.player ? `${name} · ${plan.player}` : name}</Label>
+              {plan.sample && <Tag tone="mock">MOCK</Tag>}
+            </span>
             <h1 id={titleId} className={cn(DISPLAY, "text-[clamp(27px,7.4vw,40px)] leading-[1.05] text-balance wrap-anywhere")}>
               {other ? capital(plan.other) : capital(shotWords(plan))}
             </h1>

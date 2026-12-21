@@ -21,7 +21,10 @@ export function PlayerRow({ plan, now, href }: { plan: Plan; now: number; href?:
   const inside = (
     <span className="flex items-center justify-between gap-4">
       <span className="flex min-w-0 flex-col gap-1.5">
-        <span className={cn(DISPLAY, "truncate text-[25px] leading-none")}>{who(plan)}</span>
+        <span className="flex items-baseline gap-2.5">
+          <span className={cn(DISPLAY, "min-w-0 truncate text-[25px] leading-[1.15]")}>{who(plan)}</span>
+          {plan.sample && <Tag tone="mock">MOCK</Tag>}
+        </span>
         <span className="truncate text-[13.5px] text-(--soft)">{shotWords(plan)}</span>
         <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
           <Tag tone={TONE[state]}>{STATE_WORDS[state]}</Tag>
@@ -46,33 +49,33 @@ export function Players({ store, now, onClearSamples }: { store: Store; now: num
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex max-w-[860px] flex-col gap-8">
-      <header className="flex flex-wrap items-end justify-between gap-5">
-        <div className="flex flex-col gap-2">
-          <Label>{plans.length === 1 ? "1 player" : `${plans.length} players`}</Label>
-          <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex flex-col gap-2">
+            <Label>{plans.length === 1 ? "1 player" : `${plans.length} players`}</Label>
+            <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
+          </div>
+          <LinkButton href="#/new" className="h-14 px-6! max-sm:w-full">
+            <Plus aria-hidden /> Set up a player
+          </LinkButton>
+        </header>
+        <div className="flex flex-col">
+          {plans.map((p) => (
+            <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} />
+          ))}
         </div>
-        <LinkButton href="#/new" className="h-14 px-6! max-sm:w-full">
-          <Plus aria-hidden /> Set up a player
-        </LinkButton>
-      </header>
-      <div className="flex flex-col">
-        {plans.map((p) => (
-          <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} />
-        ))}
-      </div>
-      {made && (
-        <div className="flex flex-col items-start gap-3">
-          <MadeUp className="w-full" />
-          <Button variant="ghost" onClick={onClearSamples} className="px-0!">
-            Clear them
-          </Button>
-        </div>
-      )}
-      {!made && plans.length > 0 && (
-        <p className="text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
-          Your players are kept in this browser only. The last link you sent or were sent holds a full copy, so opening it on a new phone brings that player back.
-        </p>
-      )}
+        {made && (
+          <div className="flex flex-col items-start gap-3">
+            <MadeUp className="w-full" />
+            <Button variant="ghost" onClick={onClearSamples} className="px-0!">
+              Clear them
+            </Button>
+          </div>
+        )}
+        {!made && plans.length > 0 && (
+          <p className="text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
+            Your players are kept in this browser only. The last link you sent or were sent holds a full copy, so opening it on a new phone brings that player back.
+          </p>
+        )}
       </div>
     </div>
   );
