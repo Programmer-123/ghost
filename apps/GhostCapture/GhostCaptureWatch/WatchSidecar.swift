@@ -23,6 +23,7 @@ struct WatchSidecar: Codable {
     var sessionType: String  // what kept the app running with the wrist down
     var motion: MotionInfo
     var clock: WatchClockInfo
+    var buzz: BuzzLog?  // only for a buzz test or buzz check (BuzzCore.swift); the key is left out otherwise
 }
 
 struct MotionInfo: Codable {
