@@ -66,6 +66,22 @@ def test_strangers_and_short_lists_are_refused():
     assert not join.match(a[:3], b[:3]).ok
 
 
+def test_whole_seconds_from_a_ready_made_radar_are_enough():
+    rng = core.rng_for("test", 43)
+    t = np.cumsum(rng.uniform(2.5, 7.0, 40))
+    m = join.match(list(np.floor(t + 1.8e9 + 0.37)), list(t + 33.2 + rng.normal(0, 0.008, 40)))
+    assert m.ok and len(m.pairs) >= 37 and all(i == j for i, j in m.pairs)
+
+
+@pytest.mark.parametrize("a,b", [("1/9/2027 10:15:30 AM", "1/9/2027, 10:15:34 AM"),
+                                 ("21/12/26 9:00:00", "21/12/26 9:00:04"),
+                                 ("10:15:30", "10:15:34"), ("2027-01-09T10:15:30.5", "2027-01-09T10:15:34.5")])
+def test_times_as_spreadsheets_write_them(a, b):
+    assert join._when(b) - join._when(a) == pytest.approx(4.0)
+    with pytest.raises(core.KitError):
+        join._when("half past ten")
+
+
 # ---- the report --------------------------------------------------------------------------------------------------
 
 def test_fisher_by_hand():

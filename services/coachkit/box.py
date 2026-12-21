@@ -19,6 +19,7 @@ from .parts import Ball, Radar, Stand
 from .store import Store
 
 RETRY_S = 3.0
+LEARN_FROM = 3  # hits whose ball the radar really saw, before the ear settles on how loud a hit is here
 LOST_MAX = 3  # this many broken readings in a row and the radar is started again
 
 
@@ -52,6 +53,7 @@ class Box:
         self.state = "starting"
         self.trouble = ""
         self.lost = 0
+        self.loud: list[float] = []
         self.clock = time.monotonic
 
     def one_hit(self, heard_unix: float, loud_db: float) -> dict:
@@ -71,6 +73,10 @@ class Box:
         row = self.store.add(r.speed, r.sd, r.why, t_unix=heard_unix - self.late_s, iq=iq,
                              extra={"score": round(r.score, 1), "snr_db": None if r.snr_db is None else
                                     round(r.snr_db, 1), "loud_db": round(loud_db, 1), "ball": self.ball.name})
+        if r.speed is not None and len(self.loud) < LEARN_FROM:
+            self.loud.append(loud_db)
+            if len(self.loud) == LEARN_FROM:
+                self.ear.learn(self.loud)
         return row
 
     def run(self) -> None:

@@ -255,6 +255,7 @@ def test_hits_go_from_sound_to_the_notebook(tmp_path):
     got = [(r["speed_mps"], v) for r, v in zip(st.rows, truth) if r["speed_mps"] is not None]
     assert len(got) >= 2 and all(abs(a / b - 1) < 0.03 for a, b in got)
     assert {r["label"] for r in st.rows} == {core.MOCK}
+    assert unit.ear.floor_db == (min(unit.loud) - 10.0 if len(got) == 3 else -45.0)  # learnt from real hits only
     snap = unit.snapshot()
     assert snap["verdict"] == "" and snap["state"] == "ready"
 

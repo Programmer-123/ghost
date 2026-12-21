@@ -134,7 +134,8 @@ What to take from it:
 
 - **The ball's echo and the board's true sensitivity decide everything.** Between the maker's two claims the box goes from
   93% of tennis balls to none. No software closes that gap; one evening with a real board and a real ball does.
-- **Golf would pass either way** (88% on the worse claim), so a good golf result must not be read as a tennis result.
+- **Golf nearly passes even on the worse claim** (88%), where not one tennis ball is read. So a good golf result must not
+  be read as a tennis result.
 - **The box belongs 1.5 to 2.5 m behind the hit, straight behind it.** 0.6 m to the side costs a third of the balls, 1 m
   costs most of them. A cone for the player and one for the box is part of the kit.
 - **A 10.6 GHz board would be the better tennis radar** (99% tidy, 87% messy) because the ball is brighter there and the
@@ -155,12 +156,18 @@ to ask for, and a coach has to be told that "not shown" is not "didn't work".
 
 1. Whether this board sees a tennis ball far enough. Test one, before anything else is built.
 2. Everything about the real board in use: start-up, trigger delay, overload when a racket swings close to it.
-3. The landing side. `rallytrack` has no real result yet. In its simulation the half nearest the phone is about 96% within
+3. The landing side. The phone's 1x lens, 5.5 m behind the baseline, cuts off the deep corners nearest it. The 0.5x lens
+   sees the whole landing end, and in 4K at 60 frames a second the ball is as big as in 1080p on the 1x lens (PREDICTED,
+   `python -m rallytrack place --lens 0.5x --frame 3840x2160 --aim-y 8`), but the simulated figures below are for the 1x
+   lens. `rallytrack` has no real result yet. In its simulation the half nearest the phone is about 96% within
    30 cm with a clean picture and 78% with a poor one; the far half drops to 37%. So the phone goes behind the end where
    the balls **land**. Until that is proven on film, the coach's own marks carry the report.
-4. Padel through or beside glass: glass reflects the radar, and nothing here simulates it.
-5. The sound trigger on a real court, and the sound card's own delay (ASSUMED 6 ms, `trigger.CARD_S`).
-6. The setup files in `services/coachkit/setup/` have never run on a Raspberry Pi.
+4. Padel. By arithmetic (24 GHz through a flat sheet, ASSUMED glass) a 10 to 12 mm glass wall takes 4 to 5 dB there and
+   back, about what separates 93% of balls from 60%, and its reflections are not simulated. Tennis first.
+5. The case. The same arithmetic gives about 2 dB lost through a 2 mm plastic lid, so the lid needs an opening with a thin
+   film over it.
+6. The sound trigger on a real court, and the sound card's own delay (ASSUMED 6 ms, `trigger.CARD_S`).
+7. The setup files in `services/coachkit/setup/` have never run on a Raspberry Pi.
 
 ## 7. Try it
 

@@ -2,9 +2,10 @@
 
 The box and the phone have separate clocks, and either can miss a hit or hear one the other did not. What they share
 is the pattern of gaps between hits. `match` slides one list over the other, takes the shift that lines up the most
-hits, lets one clock run slightly fast, and pairs hits that then fall within 60 ms. It refuses when a second shift
-fits nearly as well, which is what a ball machine firing every three seconds gives: then it needs both clocks set
-(the box takes the time from the coach's phone) or one deliberate uneven gap.
+hits, lets one clock run slightly fast, and pairs hits that then fall within 60 ms, or within about half a second
+when one list only has whole seconds, as a ready-made radar's spreadsheet does. It refuses when a second shift fits
+nearly as well, which is what a ball machine firing every three seconds gives: then it needs both clocks set (the box
+takes the time from the coach's phone) or one deliberate uneven gap.
 
 The phone's rows come from `python -m rallytrack run <session> --json <file>` with the phone behind the end where the
 balls land, so the hits are at the far end of its picture. This package reads that file and does not import rallytrack.
@@ -16,7 +17,7 @@ import csv
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ SLOPE_MAX = 2e-4  # one clock may gain at most 0.2 ms a second on the other
 LEAD = 3  # the best shift must line up at least this many hits more than any other ...
 LEAD_SHARE = 0.15  # ... and this share of the hits it lines up
 MIN_PAIRS = 5
+WHOLE_S = 0.55  # when one side's times are whole seconds, as a ready-made radar's spreadsheet may give them
 
 
 @dataclass
@@ -79,7 +81,8 @@ def match(radar_s: list[float], phone_s: list[float], clocks_within_s: float | N
         diff = diff[np.abs(diff + base_b - base_a) <= clocks_within_s]
         if not len(diff):
             return Match([], 0.0, 0.0, 0, "the two clocks do not agree: match by rhythm instead")
-    loose = NEAR_S + SLOPE_MAX * max(a[-1], b[-1]) / 2.0
+    fine = WHOLE_S if any(np.all(x == np.round(x)) for x in (a0, b0)) else NEAR_S
+    loose = fine + SLOPE_MAX * max(a[-1], b[-1]) / 2.0
     cand = np.unique(np.round(diff / 0.02) * 0.02)
     order = np.sort(diff)
     votes = np.searchsorted(order, cand + loose, "right") - np.searchsorted(order, cand - loose, "left")
@@ -89,7 +92,7 @@ def match(radar_s: list[float], phone_s: list[float], clocks_within_s: float | N
         if any(abs(shift - t[1]) < 0.5 * loose for t in tried):
             continue
         near, pr = loose, []
-        for near in (loose, max(NEAR_S, loose / 3.0), NEAR_S, NEAR_S):
+        for near in (loose, max(fine, loose / 3.0), fine, fine):
             pr = _pairs(a, b, shift, slope, near)
             if len(pr) < 3:
                 break
@@ -103,7 +106,7 @@ def match(radar_s: list[float], phone_s: list[float], clocks_within_s: float | N
             break
     tried.sort(key=lambda t: (-t[0], t[3]))
     n, shift, slope, _, pr = tried[0]
-    second = max((t[0] for t in tried[1:] if abs(t[1] - shift) > 2 * NEAR_S), default=0)
+    second = max((t[0] for t in tried[1:] if abs(t[1] - shift) > 2 * fine), default=0)
     why = ""
     if n < MIN_PAIRS:
         why = "the two lists of hits do not line up anywhere"
@@ -132,14 +135,22 @@ def phone_rows(path: str | Path, end: str = "far") -> list[dict[str, Any]]:
 
 
 def _when(text: str) -> float:
+    """Seconds. Only the gaps between hits are used, so a day and month the wrong way round do no harm."""
     try:
         return float(text)
     except ValueError:
         pass
+    for shape in ("%m/%d/%Y", "%d/%m/%Y", "%m/%d/%y", "%d/%m/%y", ""):
+        for clock in ("%H:%M:%S", "%I:%M:%S %p"):
+            try:
+                return datetime.strptime(" ".join(text.replace(",", " ").split()), f"{shape} {clock}".strip()) \
+                    .replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:
+                continue
     try:
         return datetime.fromisoformat(text.strip()).timestamp()
     except ValueError as exc:
-        raise core.KitError(f"{text!r} is not a time: use seconds or 2027-01-09T10:15:30.5") from exc
+        raise core.KitError(f"{text!r} is not a time: use seconds, 2027-01-09T10:15:30.5 or 9/1/2027 10:15:30") from exc
 
 
 def radar_rows(path: str | Path, time_col: str | None = None, speed_col: str | None = None,

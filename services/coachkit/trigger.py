@@ -1,9 +1,10 @@
 """Hearing the hit: the crack of a ball on strings near the box starts a radar read-out. Owner: aryan.
 
 The microphone stream is cut into 2 ms steps. A hit is a step whose sharp part (the change from one sample to the
-next, which drops wind and voices) jumps well above the last second and above the level learned from two or three
-test hits. Then the ear is shut for a moment, so one hit gives one trigger. A hit on the next court, or at the far
-end, is quieter; if one still gets through, the radar sees no ball leaving and the shot is logged as a no read.
+next, which drops wind and voices) jumps well above the last second, and above the level learned from the first three
+hits whose ball the radar saw. Then the ear is shut for a moment, so one hit gives one trigger. A hit on the next
+court, or at the far end, is quieter; if one still gets through, the radar sees no ball leaving and the shot is
+logged as a no read.
 
 Sound is late: 2.9 ms for every metre from the hit to the box, plus the time the sound card holds on to it.
 """
