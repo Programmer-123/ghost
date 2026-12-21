@@ -4,6 +4,7 @@
 // before and after), how it works, and a way to look round with made-up players. Every count shown here is made up and
 // says so. The picture is the page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
+import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
@@ -22,7 +23,7 @@ const STEPS: [string, string][] = [
   ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the before and after to the player, or to a parent.`],
 ];
 
-export function Home({ onLookRound }: { onLookRound: () => void }) {
+export function Home({ onLookRound, bringBack }: { onLookRound: () => void; bringBack: ReactNode }) {
   const means = outcome(PROOF)!.means;
   return (
     <div className="flex flex-col">
@@ -109,6 +110,10 @@ export function Home({ onLookRound }: { onLookRound: () => void }) {
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player
           </LinkButton>
+        </div>
+        <div className="mt-8 flex flex-col gap-4 border-t pt-7">
+          <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">Had players here before? Open the last link one of them sent you, or the copy you saved.</p>
+          {bringBack}
         </div>
       </section>
     </div>

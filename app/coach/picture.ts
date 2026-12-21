@@ -219,9 +219,9 @@ export async function fileOf(canvas: HTMLCanvasElement | null, name: string, pho
   return blob && new File([blob], `${name}.${photo ? "jpg" : "png"}`, { type });
 }
 
-/** Opens the phone's share sheet with the picture, or saves it where there isn't one. */
+/** Opens a phone's share sheet with the file. A laptop saves it instead, ready to drop into a chat. */
 export async function sendFile(file: File): Promise<void> {
-  if (navigator.canShare?.({ files: [file] })) {
+  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file] }).catch(() => {}); // closing the share sheet isn't an error
     return;
   }
