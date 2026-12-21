@@ -5,7 +5,7 @@
 import { FLOOR } from "../ghost/target/target";
 import { shotOf } from "../ghost/target/shots";
 import { depthWords, floorSize } from "../ghost/target/words";
-import { DAY_MS, PRACTICE_BALLS, RETESTS, TEST_BALLS, daysSince, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, stateOf, verdict, type Count, type Kind, type Plan, type State, type Verdict } from "./plan";
+import { PRACTICE_BALLS, RETESTS, TEST_BALLS, daysBetween, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, stateOf, verdict, type Count, type Kind, type Plan, type State, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -37,12 +37,12 @@ export const coachName = (p: Plan) => p.coach || "your coach";
 
 export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 export function ago(at: number, now: number): string {
-  const d = daysSince(at, now);
-  return d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  const d = daysBetween(at, now);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
 }
 function until(at: number, now: number): string {
-  const d = Math.ceil((at - now) / DAY_MS - 0.01); // a count made this minute is due in exactly two weeks, not a day more
-  return d <= 0 ? "now" : d === 1 ? "tomorrow" : `in ${d} days`;
+  const d = daysBetween(now, at);
+  return d <= 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`;
 }
 
 export const KIND_WORDS: Record<Kind, string> = { first: "First count", practice: "Practice", retest: "Re-test" };
@@ -57,7 +57,7 @@ export function lineFor(p: Plan, now: number): string {
   const last = lastOf(p);
   const due = nextRetest(p);
   if (s === "start") return `Count the first ${TEST_BALLS} together`;
-  if (s === "retest") return `${retestName(p)} was due ${due !== null && now - due < DAY_MS ? "today" : due !== null ? day(due) : ""}`.trim();
+  if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
   if (s === "quiet") return `Last count ${last ? ago(last.at, now) : "never"}`;
   if (s === "practising") return `Last count ${last ? ago(last.at, now) : ""}, re-test ${due === null ? "" : until(due, now)}`;
   if (s === "waiting") return `Second check ${due === null ? "" : until(due, now)}, to see if it stuck`;

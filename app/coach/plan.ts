@@ -121,16 +121,19 @@ export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.
 export const STATES = ["retest", "quiet", "start", "practising", "waiting", "done"] as const;
 export type State = (typeof STATES)[number];
 
-export const daysSince = (at: number, now: number) => Math.max(0, Math.floor((now - at) / DAY_MS));
+const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+/** Whole days from one time to another by the calendar, so last night is yesterday and a re-test is due from the
+ *  morning of its day. Rounded, because the clocks changing makes one day 23 or 25 hours long. */
+export const daysBetween = (from: number, to: number) => Math.round((midnight(to) - midnight(from)) / DAY_MS);
 
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
   const due = nextRetest(p);
   if (due === null) return "done";
-  if (now >= due) return "retest";
+  if (daysBetween(now, due) <= 0) return "retest";
   if (retestOf(p)) return "waiting";
-  return daysSince(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
+  return daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
 }
 
 export const needsYou = (s: State) => s === "retest" || s === "quiet";

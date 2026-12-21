@@ -42,6 +42,16 @@ test("a player moves from the first count to the re-test to the second check", (
   assert.equal(nextRetest(plan({ gap: 4, counts: [count(0, "first", 14)] })), day(28));
 });
 
+test("days are counted by the calendar, not in blocks of 24 hours", () => {
+  const time = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+  const evening = { ...golf, counts: [{ at: time(1, 19), kind: "first" as const, hit: 9, of: 40 }] };
+  assert.equal(lineFor(evening, time(2, 8)), "Last count yesterday, re-test in 13 days");
+  assert.equal(stateOf(evening, time(14, 23)), "quiet");
+  assert.equal(stateOf(evening, time(15, 7)), "retest", "due from the morning of its day, though the first count was at 7 pm");
+  assert.equal(lineFor(evening, time(15, 7)), "Re-test is due today");
+  assert.equal(lineFor(evening, time(16, 7)), "Re-test was due 15 Dec");
+});
+
 test("whoever needs the coach comes first", () => {
   const p = (id: string, ...counts: Count[]) => plan({ id, counts });
   const list = [p("going", count(-2, "first", 10)), p("quiet", count(-9, "first", 10)), p("start"), p("due1", count(-15, "first", 10)), p("later", count(-15, "first", 10), count(-1, "retest", 12))];
@@ -162,7 +172,7 @@ test("the words say what the plan says, in any sport", () => {
   assert.equal(targetWords(golf), "Within 10 yards of the flag");
   const due = { ...golf, counts: [count(0, "first", 9)] };
   assert.equal(nudge(due, day(14), "u"), "Hi Zoë, your first 7-iron count was 9 of 40. It's time to count again and see if it moved. When are you next free?");
-  assert.equal(lineFor(due, day(14)), "Re-test was due today");
+  assert.equal(lineFor(due, day(14)), "Re-test is due today");
   assert.equal(lineFor(due, day(0)), "Last count today, re-test in 14 days");
   assert.match(lineFor(due, day(16)), /^Re-test was due \d+ \w+$/);
   assert.equal(planMessage(golf, "u"), 'Hi Zoë, here\'s your one thing to work on: "Finish tall." Count 20 balls twice a week and send me the number. u');
