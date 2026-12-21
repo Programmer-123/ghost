@@ -57,8 +57,8 @@ those.
 5. Carry on until about 215 hits, over as many blocks as you like. After each block, say roughly how many buzzes you
    felt. It isn't used in the comparison, but if you felt none the test means nothing.
 
-A block named T01 to T99 never buzzes, because that is a trial. Name buzz blocks `buzz`, never `normal`: a normal block
-is what the coach compares you with.
+Name the blocks `buzz`. A trial block (T01 to T99) or a block whose name starts with `normal` never buzzes: the coach
+is judged on the first and compares you with the second.
 
 **Then**, from `services/`:
 

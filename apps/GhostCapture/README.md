@@ -126,7 +126,7 @@ A switch at the bottom of the watch app's screen, **off every time the app start
 - **Arm** first and allow Health. Without the workout the watch can't buzz with your wrist down, so it records without buzzes and says so.
 - While recording, the orange line says "Learning your swing: 5 of 8", then "Buzz test: 34 swings".
 - **Buzz check, arm still** is the half-minute bench recording. It stops by itself.
-- Trial blocks (T01 to T99) never buzz.
+- Trial blocks (T01 to T99) and blocks whose name starts with "normal" never buzz.
 
 ### Bench test: can the pings replace the claps?
 

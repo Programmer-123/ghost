@@ -144,6 +144,9 @@ final class WatchRecorder: ObservableObject {
         if block.range(of: "^T[0-9]{2}$", options: .regularExpression) != nil {
             return (nil, "No buzzes: \(block) is a trial.")
         }
+        if block.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("normal") {
+            return (nil, "No buzzes: \(block) is your baseline.")  // services/coach/baseline.py goes by the name
+        }
         // watchOS drops haptics with the wrist down unless a workout runs.
         guard keeper is WorkoutKeeper else { return (nil, "No buzzes: tap Arm first and allow Health.") }
         return (BuzzRunner(haptic: buzzHaptic, pose: buzzPose?.pose, poseFrom: buzzPose?.from, uptimeZero: uptimeZero), nil)
