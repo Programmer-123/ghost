@@ -27,10 +27,11 @@ const FONTS = [
 ];
 const TITLE = "Ghost for coaches";
 const ABOUT = "One fix, counted before and after.";
-const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
+const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
 const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
 
 const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
+const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
 
 async function script() {
@@ -69,7 +70,7 @@ const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/
 function page({ head, tail }) {
   const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
   const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
-  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'";
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -95,8 +96,10 @@ const [js, css] = await Promise.all([script(), styles()]);
 await mkdir(OUT, { recursive: true });
 if (single) {
   const file = path.join(OUT, "coach.html");
-  await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${js.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
-  console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((js.length + css.length) / 1024)} KB)`);
+  let whole = js;
+  for (const p of PICTURES) whole = whole.replaceAll(p, `data:image/jpeg;base64,${(await readFile(path.join(ROOT, "public", p))).toString("base64")}`);
+  await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
+  console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
@@ -107,6 +110,7 @@ if (single) {
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
     writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script src="coach-${tag}.js"></script>` })),
     cp(path.join(ROOT, "app/favicon.ico"), path.join(SITE, "favicon.ico")),
+    ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
   ]);

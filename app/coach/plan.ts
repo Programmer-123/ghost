@@ -56,13 +56,15 @@ export type Plan = {
   aim: CourtAim | WordsAim;
   /** The fix picked from the list, or none when the coach only wrote their own words. */
   fix: FixId | null;
-  /** The coach's own words to the player. */
+  /** The coach's own words to the player. "" until the coach has seen the video, when they chose to wait for it. */
   cue: string;
   drill: string;
   gap: Gap;
   /** A shot the coach isn't teaching, counted at the first count and the re-tests to compare with. "" = don't. */
   other: string;
   counts: Count[];
+  /** They film and count on their own, first time and re-test, and the coach answers from the video. */
+  remote?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
   /** Made-up player, for showing people the page. */
@@ -118,7 +120,7 @@ export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.
 // ---- where a player is --------------------------------------------------------------------------------------------
 
 /** What a player needs from the coach, most pressing first (the list is sorted in this order). */
-export const STATES = ["retest", "quiet", "start", "practising", "waiting", "done"] as const;
+export const STATES = ["fix", "retest", "quiet", "start", "practising", "waiting", "done"] as const;
 export type State = (typeof STATES)[number];
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -129,6 +131,7 @@ export const daysBetween = (from: number, to: number) => Math.round((midnight(to
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
+  if (!p.cue) return "fix"; // their count is in, and the coach still owes them the one thing to work on
   const due = nextRetest(p);
   if (due === null) return "done";
   if (daysBetween(now, due) <= 0) return "retest";
@@ -136,7 +139,16 @@ export function stateOf(p: Plan, now: number): State {
   return daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
 }
 
-export const needsYou = (s: State) => s === "retest" || s === "quiet";
+export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "quiet";
+
+/** What the player counts next on their own phone, or null when there is nothing for them to count yet. */
+export function theirNext(p: Plan, now: number): Kind | null {
+  const s = stateOf(p, now);
+  if (!p.remote) return "practice"; // the coach is there for the first count and the re-test
+  if (s === "start") return "first";
+  if (s === "fix") return null;
+  return s === "retest" ? "retest" : "practice";
+}
 
 export function sortPlans(plans: readonly Plan[], now: number): Plan[] {
   const rank = (p: Plan) => STATES.indexOf(stateOf(p, now));
@@ -194,7 +206,7 @@ export function encode(p: Plan): string {
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
-  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0);
+  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0);
   return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts]));
 }
 
@@ -220,9 +232,12 @@ export function decode(code: string): Plan | null {
       const [at, k, hit, of, o] = Array.isArray(c) ? (c as unknown[]) : [];
       return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1 };
     }),
-    sample: bit(2), ended: bit(4),
+    sample: bit(2), ended: bit(4), remote: bit(8),
   });
 }
+
+/** Which half of the before and after a swing picture belongs to. */
+export type Side = "before" | "after";
 
 /** What is after "#" in the address: a screen of the coach's page, or a link somebody sent. */
 export type Route =
@@ -232,8 +247,10 @@ export type Route =
   | { to: "new"; from?: string; edit?: string }
   /** `news` = how many counts have just come in from their link. */
   | { to: "player"; id: string; news: number }
-  /** The before and after, with the buttons that send it. */
-  | { to: "card"; id: string }
+  /** The before and after, with the buttons that send it; `pick` = choosing one of its two swing pictures. */
+  | { to: "card"; id: string; pick?: Side }
+  /** Drawing on a frame of their video. */
+  | { to: "reply"; id: string }
   | { to: "count"; id: string; kind: Kind; other: boolean }
   | { to: "plan" | "counts" | "result"; code: string };
 
@@ -245,7 +262,8 @@ export function parseRoute(hash: string): Route {
   if (a === "players") return { to: "players" };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
-  if (a === "p" && b && c === "result") return { to: "card", id: b };
+  if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
+  if (a === "p" && b && c === "reply") return { to: "reply", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
   return { to: "home" };
@@ -321,6 +339,7 @@ export function readPlan(v: unknown): Plan | null {
     gap: GAPS.find((w) => w === o.gap) ?? START_GAP,
     other: clean(o.other, LIMITS.shot),
     counts: [],
+    ...(o.remote === true ? { remote: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
   };

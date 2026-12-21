@@ -1,14 +1,15 @@
 "use client";
 
-// What a coach sees before they have a player: what the page gives them (the before and after), how it works, and a
-// way to look round with made-up players. Everything shown as a result here is made up and says so.
+// What a coach sees before they have a player: the two things the page gives them (a picture to send back, and the
+// before and after), how it works, and a way to look round with made-up players. Every count shown here is made up and
+// says so. The picture is the page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
 import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
-import { SAMPLE_RESULT, samplePlans } from "./sample";
+import { EXAMPLE_REPLY, SAMPLE_RESULT, samplePlans } from "./sample";
 import { VERDICT_WORDS, outcome, shotWords } from "./words";
 
 const NOW = 1_800_000_000_000; // any fixed time will do: the made-up players only show days ago
@@ -16,9 +17,9 @@ const PLANS = samplePlans(NOW);
 const PROOF = planOf({ coach: "", plans: PLANS, open: null }, SAMPLE_RESULT)!;
 
 const STEPS: [string, string][] = [
-  ["At the end of a lesson", `Pick the shot, the target and the one fix. Count their first ${TEST_BALLS} balls together.`],
-  ["Between lessons", `They open your link, count ${PRACTICE_BALLS} balls twice a week and send you the number. No app and no login.`],
-  ["Two weeks later", `Count ${TEST_BALLS} again. Send the before and after to the player, or to a parent.`],
+  ["Set the one fix", `In a lesson, or from a video they send you. Draw on the frame, add one cue, and count their first ${TEST_BALLS} balls.`],
+  ["They practise it", `They open your link, count ${PRACTICE_BALLS} balls twice a week and send you the number. No app and no login.`],
+  ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the before and after to the player, or to a parent.`],
 ];
 
 export function Home({ onLookRound }: { onLookRound: () => void }) {
@@ -29,7 +30,7 @@ export function Home({ onLookRound }: { onLookRound: () => void }) {
         <div className="flex flex-col gap-6">
           <h1 className={cn(DISPLAY, "text-[clamp(46px,13.4vw,60px)] leading-[1.0] text-balance lg:text-[clamp(60px,6vw,88px)]")}>Show your players it&apos;s working.</h1>
           <p className="max-w-[30em] text-[17px] leading-relaxed text-pretty text-(--soft)">
-            Set one fix at the end of a lesson. Two weeks later, count again. You both see if the number moved.
+            Set one fix, in a lesson or from their video. Two weeks later, count again. You both see if the number moved.
           </p>
           <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
             <LinkButton href="#/new" className="h-14 px-7!">
@@ -40,19 +41,12 @@ export function Home({ onLookRound }: { onLookRound: () => void }) {
             </LinkButton>
           </div>
         </div>
-        <figure className="ghost-hud relative flex flex-col gap-7 p-6 sm:p-9">
-          <figcaption className="flex items-start justify-between gap-4">
-            <span className="flex flex-col gap-1.5">
-              <span className={cn(DISPLAY, "text-[30px] leading-none")}>{PROOF.player}</span>
-              <Label>{shotWords(PROOF)}</Label>
-            </span>
-            <Tag tone="mock">MOCK</Tag>
+        <figure className="relative w-full max-w-[420px] border lg:w-[min(100%,calc((100svh-130px)*0.62))] lg:max-w-none lg:justify-self-end">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
+          <img src={EXAMPLE_REPLY} width={900} height={1380} alt="A squash player at contact with nearly straight legs. An orange line marks the leg, a cyan arrow points down, and the words under it say: Bend your knees. Get down to it." className="h-auto w-full" />
+          <figcaption className="absolute top-3 left-3 bg-black px-2.5 py-1.5">
+            <Tag>EXAMPLE REPLY</Tag>
           </figcaption>
-          <BeforeAfter plan={PROOF} dates={false} />
-          <p className="text-[15px] leading-relaxed text-(--soft)">{VERDICT_WORDS[means]}</p>
-          <div className="border-t pt-5">
-            <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
-          </div>
         </figure>
       </section>
 
@@ -70,10 +64,31 @@ export function Home({ onLookRound }: { onLookRound: () => void }) {
         </ol>
       </section>
 
+      <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+        <div className="flex flex-col gap-3">
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then show them the number.</h2>
+          <p className="text-[15.5px] leading-relaxed text-(--soft)">Send it as a picture, with their swing before and after beside the count.</p>
+        </div>
+        <figure className="ghost-hud relative flex flex-col gap-7 p-6 sm:p-9">
+          <figcaption className="flex items-start justify-between gap-4">
+            <span className="flex flex-col gap-1.5">
+              <span className={cn(DISPLAY, "text-[30px] leading-none")}>{PROOF.player}</span>
+              <Label>{shotWords(PROOF)}</Label>
+            </span>
+            <Tag tone="mock">MOCK</Tag>
+          </figcaption>
+          <BeforeAfter plan={PROOF} dates={false} />
+          <p className="text-[15px] leading-relaxed text-(--soft)">{VERDICT_WORDS[means]}</p>
+          <div className="border-t pt-5">
+            <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
+          </div>
+        </figure>
+      </section>
+
       <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20">
         <div className="flex flex-col gap-3">
           <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>See who needs you this week.</h2>
-          <p className="text-[15.5px] leading-relaxed text-(--soft)">Who is due a re-test, who has gone quiet, and who is putting the work in.</p>
+          <p className="text-[15.5px] leading-relaxed text-(--soft)">Who has sent you a video, who is due a re-test, and who has gone quiet.</p>
         </div>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col">
@@ -89,7 +104,7 @@ export function Home({ onLookRound }: { onLookRound: () => void }) {
         <div className="flex flex-col gap-3 border-t pt-7">
           <ByHand />
           <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">
-            You and your player tap in every ball yourselves, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other: there is no account and nothing is uploaded.
+            You and your player tap in every ball yourselves, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
           </p>
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player

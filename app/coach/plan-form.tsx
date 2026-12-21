@@ -5,18 +5,17 @@
 // a player's next fix, and rewords one that is already being practised (its shot and target are then fixed, because
 // the counts so far were taken at them).
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { SHOTS } from "../ghost/target/shots";
-import { Aim, DISPLAY, Label, LinkButton } from "./bits";
-import { FIXES, fixOf, type FixId } from "./fixes";
+import { Aim, DISPLAY, LinkButton } from "./bits";
+import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { GAPS, LIMITS, SIZE_IDS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan, type Size } from "./plan";
-import { capital, tapeWords } from "./words";
+import { FILM_SWINGS, capital, tapeWords } from "./words";
 
-const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
 const SPORTS = ["squash", "tennis", "golf", "other"] as const;
 type Sport = (typeof SPORTS)[number];
 
@@ -47,7 +46,7 @@ function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     sport: words ? "other" : "squash", stroke: court?.stroke ?? "forehand", shot: court?.shot ?? "straight-drive", size: court?.size ?? "standard",
     ownShot: words?.shot ?? "", ownTarget: words?.target ?? "",
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "",
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", remote: p?.remote ?? false,
   };
 }
 const aimOf = (d: Draft): Plan["aim"] =>
@@ -65,16 +64,12 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
   };
   const locked = Boolean(from && !next && from.counts.length > 0);
   const aim = aimOf(d);
-  const pick = (id: FixId) => {
-    const f = fixOf(id);
-    if (f) set({ fix: id, cue: f.cue, drill: f.drill });
-  };
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     const player = clean(d.player, LIMITS.name);
     const cue = clean(d.cue, LIMITS.cue);
-    const gap = !player ? ids.player : aim.on === "words" && !aim.shot ? ids.shot : aim.on === "words" && !aim.target ? ids.target : !cue ? ids.cue : null;
+    const gap = !player ? ids.player : aim.on === "words" && !aim.shot ? ids.shot : aim.on === "words" && !aim.target ? ids.target : !cue && !d.remote ? ids.cue : null;
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
     const reword = from && !next;
@@ -91,16 +86,12 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       gap: d.gap,
       other: clean(d.other, LIMITS.shot),
       counts: reword ? from.counts : from ? carryOver(from, aim) : [],
+      ...(d.remote ? { remote: true } : {}),
       ...(from?.sample ? { sample: true } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
-  const need = (id: string, words: string) =>
-    missing === id && (
-      <span id={`${id}-need`} role="alert" className="text-[13.5px] text-destructive">
-        {words}
-      </span>
-    );
+  const need = (id: string, words: string) => needWords(missing, id, words);
 
   const name = clean(d.player, LIMITS.name);
   const tape = tapeWords({ aim });
@@ -185,30 +176,22 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
+          <Part title="Their first count">
+            <Segments aria-label="How the first count is done" className="[&>*]:flex-1">
+              <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
+                With you
+              </Segment>
+              <Segment pressed={Boolean(d.remote)} onClick={() => set({ remote: true })}>
+                On video
+              </Segment>
+            </Segments>
+            <p className="text-[14px] leading-relaxed text-(--soft)">
+              {d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court.`}
+            </p>
+          </Part>
+
           <Part title="The one fix">
-            {d.sport === "squash" && (
-              <div role="group" aria-label="Fixes to start from" className="flex flex-col border">
-                {FIXES.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={d.fix === f.id}
-                    onClick={() => pick(f.id)}
-                    className="flex min-h-12 items-center justify-between gap-3 border-t px-3.5 py-2.5 text-left text-[15px] text-(--soft) transition-colors first:border-t-0 hover:text-foreground aria-pressed:bg-(--accent) aria-pressed:text-foreground"
-                  >
-                    {f.title}
-                    <span aria-hidden className={cn("size-2 shrink-0 border", d.fix === f.id ? "border-(--ghost) bg-(--ghost)" : "border-(--line-strong)")} />
-                  </button>
-                ))}
-              </div>
-            )}
-            <Field id={ids.cue} label="What you'll say to them">
-              <textarea id={ids.cue} rows={2} value={d.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className="ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug!" onChange={(e) => set({ cue: e.target.value })} {...gone(ids.cue)} />
-              {need(ids.cue, d.sport === "squash" ? "Pick a fix, or write your own cue." : "Write the one thing to work on.")}
-            </Field>
-            <Field id={ids.drill} label="How to practise it (optional)">
-              <textarea id={ids.drill} rows={3} value={d.drill} maxLength={LIMITS.drill} className="ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug!" onChange={(e) => set({ drill: e.target.value })} />
-            </Field>
+            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote} />
           </Part>
 
           <Part title="Count again in">
@@ -249,25 +232,5 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
         </LinkButton>
       </div>
     </form>
-  );
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex min-w-0 flex-col gap-3.5">
-      <h2 className="text-[21px] leading-tight">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Field({ id, label, className, children }: { id: string; label: string; className?: string; children: ReactNode }) {
-  return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
-      <label htmlFor={id}>
-        <Label>{label}</Label>
-      </label>
-      {children}
-    </div>
   );
 }

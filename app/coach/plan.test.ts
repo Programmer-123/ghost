@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { SHOT_IDS } from "../ghost/target/target";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
-  DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, nextRetest, otherOf, parseRoute, parseStore,
-  planOf, putPlan, readPlan, retestOf, sortPlans, stateOf, targetOf, verdict, type Count, type Kind, type Plan,
+  DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
+  planOf, putPlan, readPlan, retestOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan,
 } from "./plan";
 import { samplePlans } from "./sample";
 import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, targetWords } from "./words";
@@ -66,9 +66,25 @@ test("a change is only called one when luck rarely gives it", () => {
   assert.equal(v(14, 14), "level");
 });
 
+test("a player on their own films and counts first, and the coach answers before they practise", () => {
+  const p = { ...golf, remote: true, cue: "", drill: "", counts: [] as Count[] };
+  assert.deepEqual([stateOf(p, day(0)), theirNext(p, day(0)), needsYou(stateOf(p, day(0)))], ["start", "first", false]);
+  assert.match(nudge(p, day(0), "u"), /^Hi Zoë, film yourself hitting your 7-iron 10 times, then count 40 at the target, and send me both\./);
+  const sent = { ...p, counts: [count(0, "first", 9)] };
+  assert.deepEqual([stateOf(sent, day(1)), theirNext(sent, day(1)), needsYou(stateOf(sent, day(1)))], ["fix", null, true]);
+  assert.equal(lineFor(sent, day(1)), "Their first count came yesterday");
+  assert.equal(countMessage(sent, sent.counts[0], "u"), "Zoë: 9 of 40 in, 7-iron. My video is on its way. u");
+  const set = { ...sent, cue: "Finish tall." };
+  assert.deepEqual([stateOf(set, day(1)), theirNext(set, day(1))], ["practising", "practice"]);
+  assert.deepEqual([stateOf(set, day(14)), theirNext(set, day(14))], ["retest", "retest"]);
+  assert.match(nudge(set, day(14), "u"), /Film 10 from the same spot first/);
+  // A player whose coach counts with them is only ever asked for practice.
+  assert.deepEqual([theirNext(plan(), day(0)), theirNext({ ...golf, counts: [count(0, "first", 9)] }, day(14))], ["practice", "practice"]);
+});
+
 test("a plan survives its link, whole", () => {
   const p = plan({ other: "forehand drop", counts: [count(0, "first", 14), { ...count(0, "first", 20), other: true }, count(3, "practice", 0), count(14, "retest", 40), { ...count(14, "retest", 21), other: true }] });
-  for (const x of [p, golf, { ...p, sample: true, ended: true }, ...samplePlans(day(40))]) {
+  for (const x of [p, golf, { ...p, sample: true, ended: true }, { ...golf, remote: true, cue: "", drill: "" }, ...samplePlans(day(40))]) {
     assert.deepEqual(decode(encode(x)), x);
     assert.match(encode(x), /^[\w-]+$/);
   }
@@ -125,6 +141,9 @@ test("the address picks the screen", () => {
   assert.deepEqual(to("#/p/abcd1234/new/2"), { to: "player", id: "abcd1234", news: 2 });
   assert.deepEqual(to("#/p/abcd1234/new/x"), { to: "player", id: "abcd1234", news: 0 });
   assert.deepEqual(to("#/p/abcd1234/result"), { to: "card", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/result/after"), { to: "card", id: "abcd1234", pick: "after" });
+  assert.deepEqual(to("#/p/abcd1234/result/x"), { to: "card", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/reply"), { to: "reply", id: "abcd1234" });
   assert.deepEqual(to("#/p/abcd1234/edit"), { to: "new", edit: "abcd1234" });
   assert.deepEqual(to("#/p/abcd1234/count/retest/other"), { to: "count", id: "abcd1234", kind: "retest", other: true });
   assert.deepEqual(to("#/p/abcd1234/count/zz"), { to: "count", id: "abcd1234", kind: "practice", other: false });
@@ -151,8 +170,8 @@ test("the first real player clears the made-up ones away", () => {
 test("the made-up players show one of each thing the page is for", () => {
   const now = day(40);
   const states = samplePlans(now).map((p) => stateOf(p, now));
-  assert.deepEqual(states, ["retest", "quiet", "waiting", "waiting"]);
-  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, "up", "level"]);
+  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "waiting"]);
+  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, undefined, "up", "level"]);
   assert.ok(samplePlans(now).every((p) => p.sample));
 });
 
