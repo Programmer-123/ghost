@@ -19,7 +19,7 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 ## How it works with no server
 
-A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. There is no login, no cookie and no tracking.
+A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures, as one file. There is no login, no cookie and no tracking.
 
 A player's video is sent in the coach's own chat with them, never through this page. The page plays it from the coach's phone, copies the one frame they pick, and keeps that frame in the phone's own storage (IndexedDB) until the player is removed. The site's security policy blocks it from sending anything anywhere.
 
@@ -33,6 +33,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `reply.tsx`, `stage.tsx`, `fix-fields.tsx` | Answering a video: find the frame, draw on it, say the one thing |
 | `frame.ts` | The sums behind zooming, dragging, stepping and drawing |
 | `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
+| `copy.ts`, `keep-copy.tsx` | Saving every player as one file, and bringing one back |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
 
 ## Running it

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Home } from "./home";
 import { CountScreen } from "./count";
 import { LinkButton, SendBox } from "./bits";
+import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink } from "./player-link";
 import { PlayerScreen } from "./player";
@@ -103,8 +104,8 @@ export function CoachApp() {
         />
       );
     }
-    if (store.plans.length === 0) return <Home onLookRound={lookRound} />;
-    return <Players store={store} now={now} onClearSamples={clearSamples} />;
+    if (store.plans.length === 0) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {
     void dropStills(store.plans.filter((p) => p.sample).map((p) => p.id));

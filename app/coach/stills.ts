@@ -37,21 +37,42 @@ async function ask<T>(mode: IDBTransactionMode, what: (s: IDBObjectStore) => IDB
   });
 }
 
-export async function getStill(id: string, slot: Slot): Promise<Still | null> {
-  const k = key(id, slot);
-  return spare.get(k) ?? ((await ask<Still | undefined>("readonly", (s) => s.get(k)).catch(() => undefined)) || null);
-}
+let last: Promise<unknown> = Promise.resolve();
+/** One at a time and in order, so a picture that was dropped can't come back from a save still on its way. */
+const inTurn = <T,>(job: () => Promise<T>): Promise<T> => {
+  const mine = last.then(job);
+  last = mine.catch(() => {});
+  return mine;
+};
 
-export async function putStill(id: string, slot: Slot, still: Still): Promise<void> {
-  const k = key(id, slot);
-  await ask("readwrite", (s) => s.put(still, k)).then(() => spare.delete(k), () => spare.set(k, still));
-}
+/** As it is kept: the picture's bytes, because Safari has lost track of a Blob in a database before now. */
+type Row = Omit<Still, "image"> & { image: ArrayBuffer | Blob };
 
-export async function dropStill(id: string, slot: Slot): Promise<void> {
-  const k = key(id, slot);
-  spare.delete(k);
-  await ask("readwrite", (s) => s.delete(k)).catch(() => {});
-}
+export const getStill = (id: string, slot: Slot): Promise<Still | null> =>
+  inTurn(async () => {
+    const k = key(id, slot);
+    const row = spare.get(k) ?? (await ask<Row | undefined>("readonly", (s) => s.get(k)).catch(() => undefined));
+    return row ? { ...row, image: row.image instanceof Blob ? row.image : new Blob([row.image], { type: "image/jpeg" }) } : null;
+  });
+
+export const putStill = (id: string, slot: Slot, still: Still): Promise<void> =>
+  inTurn(async () => {
+    const k = key(id, slot);
+    try {
+      const row: Row = { ...still, image: await still.image.arrayBuffer() };
+      await ask("readwrite", (s) => s.put(row, k));
+      spare.delete(k);
+    } catch {
+      spare.set(k, still);
+    }
+  });
+
+export const dropStill = (id: string, slot: Slot): Promise<void> =>
+  inTurn(async () => {
+    const k = key(id, slot);
+    spare.delete(k);
+    await ask("readwrite", (s) => s.delete(k)).catch(() => {});
+  });
 
 /** Everything kept for these players, gone. */
 export const dropStills = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => SLOTS.map((slot) => dropStill(id, slot))));
