@@ -1,6 +1,8 @@
 """Command line for coachyt. Owner: aryan.
 
     python -m coachyt inventory --data <youtube_poc folder> [--out file.json]
+    python -m coachyt pack --data <youtube_poc folder> --work <own folder>
+    python -m coachyt test --data <youtube_poc folder> --work <own folder> [--no-network] [--shuffle] [--device mps]
 """
 
 from __future__ import annotations
@@ -29,15 +31,42 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument("--data", required=True)
     inv.add_argument("--sample", type=int, default=400)
     inv.add_argument("--out")
+    for name, text in (("pack", "skeletons to arrays, once"), ("test", "the frozen test on unseen channels")):
+        q = sub.add_parser(name, help=text)
+        q.add_argument("--data", required=True)
+        q.add_argument("--work", required=True)
+    q.add_argument("--no-network", action="store_true")
+    q.add_argument("--shuffle", action="store_true", help="control: every clip gets someone else's movement")
+    q.add_argument("--device", default="auto")
+    q.add_argument("--copies", type=int, default=3)
+    q.add_argument("--epochs", type=int, default=30)
+    q.add_argument("--practice", type=int, default=15)
     a = ap.parse_args(argv)
     root = Path(a.data).expanduser()
     if not (root / "labels.jsonl").exists() or not (root / "judged.jsonl").exists():
         print(f"no labels.jsonl and judged.jsonl in {root}", file=sys.stderr)
         return 2
-    if a.out and root.resolve() in Path(a.out).expanduser().resolve().parents:
-        print("refusing to write inside the dataset folder", file=sys.stderr)
-        return 2
-    emit(inventory(root, a.sample), a.out)
+    target = a.out if a.cmd == "inventory" else a.work
+    if target:
+        t = Path(target).expanduser().resolve()
+        if root.resolve() == t or root.resolve() in t.parents:
+            print("refusing to write inside the dataset folder", file=sys.stderr)
+            return 2
+    if a.cmd == "inventory":
+        emit(inventory(root, a.sample), a.out)
+        return 0
+    from coachyt import run
+
+    work, say = Path(a.work).expanduser(), lambda *x: print(*x, file=sys.stderr, flush=True)
+    if a.cmd == "pack":
+        emit(run.pack_all(root, work, say), None)
+        return 0
+    cfg = None
+    if not a.no_network:
+        from coachyt import net
+
+        cfg = net.Config(copies=a.copies, epochs=a.epochs, practice_epochs=a.practice)
+    emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say), None)
     return 0
 
 

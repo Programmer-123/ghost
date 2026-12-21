@@ -62,6 +62,17 @@ NAMES = tuple(f"{s}_{q}" for s in _ZERO for q in ("p10", "p50", "p90", "rate95",
     "posed_share", "peak_hand_speed", "busy_ratio")
 
 
+def busy_right(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """The clips with the busier hand on the right: mirrored where the left wrist is the faster one."""
+    out = x.copy()
+    for i, (a, m) in enumerate(zip(x, mask)):
+        if m.any():
+            v = np.linalg.norm(velocity(a.astype(np.float32), m)[:, [AT[15], AT[16]]], axis=2)[m]
+            if np.percentile(v[:, 0], 95) > np.percentile(v[:, 1], 95):
+                out[i] = mirrored(a)
+    return out
+
+
 def clip_features(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
     out = np.full(len(NAMES), np.nan, np.float32)
     if mask.sum() < 8:
