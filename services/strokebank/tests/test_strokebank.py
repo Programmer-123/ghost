@@ -375,3 +375,31 @@ def test_cuejudge_cli_parses_batch_answer():
     got = cuejudge._parse_cli(text, rows)
     assert list(got) == ["a.npz#1.0"] and got["a.npz#1.0"].cue == "Keep the wrist firm"
     assert "a.npz#1.0" in cuejudge._cli_prompt(rows)
+
+
+def test_cuelibrary_counts_support_itself_and_drops_thin_cards(tmp_path, monkeypatch):
+    import json
+    from strokebank import cuejudge, cuelibrary
+
+    labels, judged = [], []
+    for i in range(4):
+        lab = {"skeleton": f"v{i}_0.npz", "advice_t": [1.0, 2.0], "video": f"v{i}", "channel": f"ch{i % 2}"}
+        labels.append(lab)
+        judged.append({"key": cuejudge.key_of(lab), "usable": True, "scope": "shot_specific", "sport": "cricket",
+                       "stroke": "Cut shot", "cue": "Play it late", "fault": "early", "applies_to": "cut",
+                       "conditions": "", "level_hint": "any", "phase": "contact", "body_part": "hands",
+                       "frames_show": "fix" if i else "fault"})
+    monkeypatch.setattr(cuelibrary, "WORK", tmp_path)
+    monkeypatch.setattr(cuelibrary, "JUDGED", tmp_path / "judged.jsonl")
+    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
+    (tmp_path / "judged.jsonl").write_text("\n".join(map(json.dumps, judged)))
+    card = dict(fault="early", fix="Play it late", scope="shot_specific", applies_to="cut", conditions="",
+                levels=["any"], phase="contact", body_part="hands", disagreement="")
+    monkeypatch.setattr(cuelibrary, "_ask", lambda text, b, m: cuelibrary.Cards(cards=[
+        cuelibrary.Card(members=[0, 1, 2, 99], **card), cuelibrary.Card(members=[3], **card)]))
+    cuelibrary.build("api", "m", min_support=2)
+    out = json.loads((tmp_path / "cuelibrary.json").read_text())
+    assert len(out["cards"]) == 1 and out["dropped_low_support"] == 1
+    c = out["cards"][0]
+    assert c["support"] == {"clips": 3, "coaches": 2, "videos": 3, "shows_fix": 2}  # id 99 ignored
+    assert c["product_use"] == "coaching_model_only_no_media" and "not advice to quote" in c["label"]

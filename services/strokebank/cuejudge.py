@@ -149,13 +149,34 @@ def _parse_cli(text: str, rows: list[dict]) -> dict[str, CueJudgement]:
     return out
 
 
+def cli_text(prompt: str, model: str, extra: list[str] | None = None, timeout: int = 900) -> str:
+    """One `claude -p` call on the signed-in plan (API key stripped from its environment); returns the answer text."""
+    import os
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    res = subprocess.run(["claude", "-p", prompt, "--output-format", "json", "--model", model] + (extra or []),
+                         capture_output=True, text=True, timeout=timeout, env=env)
+    try:
+        out = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        out = {"result": res.stdout}
+    if res.returncode != 0 and not out.get("result"):
+        raise RuntimeError(f"claude -p failed: {res.stderr[-300:]}")
+    return out.get("result", "")
+
+
 def judge_batch_cli(rows: list[dict], model: str) -> dict[str, CueJudgement]:
     """One `claude -p` call (the signed-in Claude Code plan, not API credit) for a batch of clips."""
     import subprocess
 
     cmd = ["claude", "-p", _cli_prompt(rows), "--output-format", "json", "--model", model,
            "--allowedTools", "Read", "--add-dir", str(WORK / "frames"), "--max-turns", str(4 * len(rows) + 4)]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    import os
+
+    # Without an API key in its environment, claude -p uses the signed-in plan, never API credit.
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env)
     try:
         text = json.loads(res.stdout).get("result", "")
     except json.JSONDecodeError:
