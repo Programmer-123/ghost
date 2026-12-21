@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { GHOST_COLOUR } from "../colours";
 import { FLOOR, STEP_M, WALL, drawnBox, drawnFloor, partsOf, type Part, type Target } from "./target";
-import { landWords, wallWords } from "./words";
+import { depthWords, landWords, wallWords } from "./words";
 
 const EYE = { back_m: 40, up_m: 11 }; // the picture's viewpoint, from the front wall and above the floor
 const SCALE = 3000;
@@ -43,10 +43,12 @@ type Props = {
   onFloor?: (x_m: number, z_m: number) => void;
   /** The on-court view: heavier lines and bigger names. */
   big?: boolean;
+  /** Leaves the wall box out, for a target that is only where the ball lands (the coach page). */
+  landOnly?: boolean;
   className?: string;
 };
 
-export function CourtView({ target, hand, onWall, onFloor, big = false, className }: Props) {
+export function CourtView({ target, hand, onWall, onFloor, big = false, landOnly = false, className }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const handles = useRef<Partial<Record<Part, SVGGElement | null>>>({});
   // The part being dragged, and how far from its centre the finger took hold, so the box doesn't jump.
@@ -69,7 +71,7 @@ export function CourtView({ target, hand, onWall, onFloor, big = false, classNam
   const box = drawnBox(target);
   // The whole wall, or only its lower part. Held still during a drag, so the picture doesn't resize under the finger.
   const [held, setHeld] = useState<boolean | null>(null);
-  const tall = held ?? box.top_m > LOW_M - 0.3;
+  const tall = held ?? (!landOnly && box.top_m > LOW_M - 0.3);
   const wallRing: [number, number][] = [
     project(X(box.left_m), box.top_m, 0),
     project(X(box.right_m), box.top_m, 0),
@@ -157,7 +159,7 @@ export function CourtView({ target, hand, onWall, onFloor, big = false, classNam
     return [project(a, 0, n), project(b, 0, n), project(b, 0, m), project(a, 0, m)];
   };
   const tin = [project(0, WALL.tin_m, 0), project(W, WALL.tin_m, 0), project(W, 0, 0), project(0, 0, 0)] as [number, number][];
-  const words = `Hit the wall ${wallWords(target)}.${f ? ` Land it ${landWords(f)}.` : ""}`;
+  const words = landOnly && f ? `Land it ${depthWords(f.z_m)}.` : `Hit the wall ${wallWords(target)}.${f ? ` Land it ${landWords(f)}.` : ""}`;
   const name = (pts: [number, number][], text: string) => {
     // Beside the box, on the court's middle side, so it never runs off the picture.
     const mid = (pts[0][0] + pts[1][0]) / 2;
@@ -220,7 +222,7 @@ export function CourtView({ target, hand, onWall, onFloor, big = false, classNam
           TIN
         </text>
       </g>
-      {drawn("wall", wallRing, "HIT")}
+      {!landOnly && drawn("wall", wallRing, "HIT")}
       {f && drawn("floor", floorRing, "LAND")}
     </svg>
   );
