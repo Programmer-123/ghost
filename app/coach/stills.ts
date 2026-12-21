@@ -32,6 +32,7 @@ async function ask<T>(mode: IDBTransactionMode, what: (s: IDBObjectStore) => IDB
   return new Promise((done, fail) => {
     const t = db.transaction("stills", mode);
     const r = what(t.objectStore("stills"));
+    if (mode === "readwrite") t.commit?.(); // or a page that closes now takes the save with it
     t.oncomplete = () => done(r.result);
     t.onerror = t.onabort = () => fail(t.error);
   });
@@ -47,19 +48,27 @@ const inTurn = <T,>(job: () => Promise<T>): Promise<T> => {
 
 /** As it is kept: the picture's bytes, because Safari has lost track of a Blob in a database before now. */
 type Row = Omit<Still, "image"> & { image: ArrayBuffer | Blob };
+/** The bytes of pictures already read, so saving a new line on one has nothing to wait for. */
+const bytes = new WeakMap<Blob, ArrayBuffer>();
 
 export const getStill = (id: string, slot: Slot): Promise<Still | null> =>
   inTurn(async () => {
     const k = key(id, slot);
     const row = spare.get(k) ?? (await ask<Row | undefined>("readonly", (s) => s.get(k)).catch(() => undefined));
-    return row ? { ...row, image: row.image instanceof Blob ? row.image : new Blob([row.image], { type: "image/jpeg" }) } : null;
+    if (!row) return null;
+    if (row.image instanceof Blob) return { ...row, image: row.image };
+    const image = new Blob([row.image], { type: "image/jpeg" });
+    bytes.set(image, row.image);
+    return { ...row, image };
   });
 
 export const putStill = (id: string, slot: Slot, still: Still): Promise<void> =>
   inTurn(async () => {
     const k = key(id, slot);
     try {
-      const row: Row = { ...still, image: await still.image.arrayBuffer() };
+      const image = bytes.get(still.image) ?? (await still.image.arrayBuffer());
+      bytes.set(still.image, image);
+      const row: Row = { ...still, image };
       await ask("readwrite", (s) => s.put(row, k));
       spare.delete(k);
     } catch {
