@@ -55,6 +55,8 @@ def rcs(radii: list[float], eps: list[complex], f_hz: float) -> float:
             p, pp, c, cp = _rb(n, x + 0j)
             ab.append((pp - q * p) / ((pp - 1j * cp) - q * (p - 1j * c)))
         total += (-1) ** n * (2 * n + 1) * (ab[0] - ab[1])
+    if not np.isfinite(total):
+        raise core.KitError("rcs: these layers are too lossy (like metal) for this sum")
     return float((core.C0 / f_hz) ** 2 / (4.0 * math.pi) * abs(total) ** 2)
 
 

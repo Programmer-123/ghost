@@ -22,6 +22,10 @@ class KitError(ValueError):
     """Something coachkit can't use, with what went wrong and what to do about it (the command line exits 2)."""
 
 
+class LostShot(KitError):
+    """One reading was broken on its way in. The box writes the hit down as not read and carries on."""
+
+
 # ---- seeds: three families that never meet ------------------------------------------------------------------------
 DEV_BASE, TEST_BASE, VALIDATE_BASE = 51_221, 6_161, 20_261_221
 

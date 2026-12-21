@@ -8,13 +8,13 @@ samples of each channel really came back.
 The UK rule matters here. The board powers up at 24.125 GHz, transmitting, and the guide's list of settings it can
 remember does not include the frequency. A plain Doppler radar may only use 24.150 to 24.250 GHz in the UK. So `start`
 first turns the transmitter off, then moves the frequency, waits, reads it back, and turns the transmitter on only
-when the answer is inside the band. The moment between power-up and that first command is not covered by this code:
-COACHKIT.md says what to do about it.
+when the answer is inside the band. power.py keeps the moment between power-up and that first command short.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from collections.abc import Callable
@@ -27,6 +27,7 @@ from .parts import Radar, uk_ok
 from .port import Port
 
 SETTLE_S = 12.0  # the guide says 5 to 10 seconds "or longer" for a frequency change
+APPEAR_S = 10.0  # longest wait for the board to show up after its power comes on
 READ_S = 4.0  # longest wait for one reading
 UK_STEP = 2  # T=2 is the board's highest step
 RATES = {1_000: "SI", 5_000: "SV", 10_000: "SX", 20_000: "S2", 50_000: "SL", 100_000: "SC"}
@@ -36,11 +37,11 @@ class Ops243:
     """A board on a serial port. `label` is what its numbers may be called."""
 
     def __init__(self, path: str, radar: Radar, label: str = core.MEASURED, settle_s: float = SETTLE_S,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, power: Callable[[bool], None] | None = None) -> None:
         if radar.pre % 128 or not 0 <= radar.pre <= 4096 or radar.n != 4096:
             raise core.KitError("the board gives 4096 samples, with the part before the trigger in steps of 128")
         self.path, self.radar, self.label = path, radar, label
-        self.settle_s, self.sleep = settle_s, sleep
+        self.settle_s, self.sleep, self.power = settle_s, sleep, power
         self.port: Port | None = None
         self.about: dict[str, str] = {}
 
@@ -64,8 +65,14 @@ class Ops243:
     # ---- the four things the box needs -----------------------------------------------------------------------------
 
     def start(self) -> None:
-        """Open the port, transmitter off, settings, UK frequency, check, transmitter on."""
+        """Power, port, transmitter off, settings, UK frequency, check, transmitter on."""
         self.close()
+        if self.power is not None:
+            self.sleep(0.5)
+            self.power(True)
+            end = time.monotonic() + APPEAR_S
+            while not os.path.exists(self.path) and time.monotonic() < end:
+                time.sleep(0.02)
         self.port = Port(self.path)
         self._send("PI")
         self.port.drain(0.2)
@@ -119,9 +126,9 @@ class Ops243:
             try:
                 x = np.asarray(json.loads(ln)[m.group(1)], float)
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
-                raise core.KitError("the radar sent a broken reading: one shot is lost") from exc
+                raise core.LostShot("the radar sent a broken reading: one shot is lost") from exc
             if x.shape != (self.radar.n,) or not np.all(np.isfinite(x)):
-                raise core.KitError(f"the radar sent {x.size} samples, not {self.radar.n}: one shot is lost")
+                raise core.LostShot(f"the radar sent {x.size} samples, not {self.radar.n}: one shot is lost")
             got[m.group(1)] = x
         return got["I"] + 1j * got["Q"]
 
@@ -132,4 +139,7 @@ class Ops243:
             except core.KitError:
                 pass
             self.port.close()
+            self.port = None
+        if self.power is not None:
+            self.power(False)
             self.port = None

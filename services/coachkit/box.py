@@ -1,5 +1,5 @@
-"""The box itself: hear a hit, fetch the radar's last fifth of a second, work out the speed, write it down. Owner:
-aryan.
+"""The box itself: hear a hit, fetch the radar's last fifth of a second, work out the speed, write it down.
+Owner: aryan.
 
 One thread runs the loop below; page.py serves the coach's phone from another. Any fault that a coach could fix is
 shown on the page in words, and the loop tries again; the box never shows an old number as if it were new.
@@ -19,6 +19,7 @@ from .parts import Ball, Radar, Stand
 from .store import Store
 
 RETRY_S = 3.0
+LOST_MAX = 3  # this many broken readings in a row and the radar is started again
 
 
 class Board(Protocol):
@@ -50,11 +51,22 @@ class Box:
         self.stop = threading.Event()
         self.state = "starting"
         self.trouble = ""
+        self.lost = 0
+        self.clock = time.monotonic
 
     def one_hit(self, heard_unix: float, loud_db: float) -> dict:
         """The trigger has just fired: fetch, read, write."""
         self.state = "reading"
-        iq = self.board.fetch()
+        try:
+            iq = self.board.fetch()
+        except core.LostShot as exc:
+            self.lost += 1
+            row = self.store.add(None, None, str(exc), t_unix=heard_unix - self.late_s)
+            if self.lost >= LOST_MAX:
+                self.lost = 0
+                raise core.KitError(f"{LOST_MAX} broken readings in a row: check the radar's USB cable") from exc
+            return row
+        self.lost = 0
         r = speed.read(iq, self.board.radar, self.ball, self.stand, outbound=self.outbound, late_s=self.late_s)
         row = self.store.add(r.speed, r.sd, r.why, t_unix=heard_unix - self.late_s, iq=iq,
                              extra={"score": round(r.score, 1), "snr_db": None if r.snr_db is None else
@@ -76,11 +88,11 @@ class Box:
                     heard = self.ear.feed(block)
                     skip = max(0, skip - len(block))
                     if heard and not skip:
-                        t0 = time.monotonic()
+                        t0 = self.clock()
                         self.one_hit(time.time(), heard[-1][1])
                         self.board.arm()
                         self.state = "ready"
-                        skip = int((time.monotonic() - t0) * trigger.RATE)
+                        skip = int((self.clock() - t0) * trigger.RATE)
                 return
             except core.KitError as exc:
                 self.trouble, self.state = str(exc), "stopped"

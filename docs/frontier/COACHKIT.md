@@ -85,6 +85,109 @@ about is where the box will be used.
 Report rows with no bar: the board going by its maker's worse claim, four ball loudnesses, five distances, three
 side offsets, a 10.587 GHz board, and how often a real improvement shows up with 20, 40 and 80 balls.
 
-## 5. Results
+## 5. Results of the registered run (seed set 0, 21 Dec 2026, run once, 22 seconds)
 
-Not run yet.
+**9 of 10 bars pass. M1, the messy court, fails, as expected.** All MOCK.
+
+| Bar | Status | Result | Pass | Count |
+|---|---|---|---|---|
+| T1 | PASS | 93.3% | at least 90% | 300 |
+| T2 | PASS | 0.0% | at most 2% | 280 |
+| T3 | PASS | 100.0% | at least 90% | 280 |
+| T4 | PASS | 0.0% | at most 2% | 200 |
+| G1 | PASS | 99.5% | at least 90% | 200 |
+| M1 | **FAIL** | 59.0% | at least 90% | 300 |
+| M2 | PASS | 4.8% | at most 5% | 186 |
+| J1 | PASS | 100.0% | at least 95% | 2032 |
+| J2 | PASS | 0.0% | at most 1% | 4015 |
+| R1 | PASS | 2.5% | at most 5% | 1000 |
+
+What the failure means: when the wind, the trigger, the racket and a neighbour are all bad at once, the box reads about
+six balls in ten instead of nine. Most of the rest are honest "no read"s, but about one shown speed in twenty is wrong by
+more than 3%. M2 passes with almost nothing to spare.
+
+### Report rows (100 shots each unless the bar says otherwise)
+
+"A plain speed gun" is the fastest line in the same samples, which is what a hand-held gun shows.
+
+| Setting | Read | Within 3% | Wrong, of reads | A plain speed gun within 3% |
+|---|---|---|---|---|
+| tennis, tidy world, the board as its car claim says, middle ball | 93% | 93% | 0.0% | 75% |
+| golf bay, the board as its person claim says | 88% | 88% | 0.0% | 79% |
+| tennis, the board as its person claim says, middle ball | 0% | 0% | 0.0% | 0% |
+| tennis, car claim, a ball of -25 dB | 98% | 98% | 0.0% | 73% |
+| tennis, car claim, a ball of -31 dB | 98% | 98% | 0.0% | 78% |
+| tennis, car claim, a ball of -39 dB | 61% | 61% | 0.0% | 53% |
+| tennis, car claim, a ball of -43 dB | 10% | 10% | 0.0% | 7% |
+| tennis, car claim, middle ball, box 1.5 m behind | 93% | 93% | 0.0% | 65% |
+| tennis, car claim, middle ball, box 2.0 m behind | 94% | 94% | 0.0% | 66% |
+| tennis, car claim, middle ball, box 3.0 m behind | 84% | 84% | 0.0% | 75% |
+| tennis, car claim, middle ball, box 3.5 m behind | 78% | 78% | 0.0% | 73% |
+| tennis, car claim, middle ball, box 4.5 m behind | 25% | 25% | 0.0% | 24% |
+| tennis, car claim, middle ball, box 0.3 m to the side of the hit | 87% | 87% | 0.0% | 63% |
+| tennis, car claim, middle ball, box 0.6 m to the side of the hit | 62% | 62% | 0.0% | 28% |
+| tennis, car claim, middle ball, box 1.0 m to the side of the hit | 22% | 22% | 0.0% | 1% |
+| tennis, a 10.587 GHz board, a dim ball there (-28 dB) | 99% | 99% | 0.0% | 82% |
+| tennis, messy world, a 10.587 GHz board, a dim ball there (-28 dB) | 89% | 87% | 2.2% | 53% |
+
+What to take from it:
+
+- **The ball's echo and the board's true sensitivity decide everything.** Between the maker's two claims the box goes from
+  93% of tennis balls to none. No software closes that gap; one evening with a real board and a real ball does.
+- **Golf would pass either way** (88% on the worse claim), so a good golf result must not be read as a tennis result.
+- **The box belongs 1.5 to 2.5 m behind the hit, straight behind it.** 0.6 m to the side costs a third of the balls, 1 m
+  costs most of them. A cone for the player and one for the box is part of the kit.
+- **A 10.6 GHz board would be the better tennis radar** (99% tidy, 87% messy) because the ball is brighter there and the
+  beam wider. No UK shop was found with one in stock.
+- The matching refused 1 of 80 sessions rather than guess.
+
+### How often a real improvement shows up (PREDICTED, exact sums)
+
+| True change in balls on target | 20 balls each | 40 balls each | 80 balls each |
+|---|---|---|---|
+| 35 to 55% | 23% | 46% | 77% |
+| 35 to 65% | 45% | 80% | 98% |
+
+So with 20 balls before and 20 after, a real improvement is missed more often than it is shown. Forty each is the least
+to ask for, and a coach has to be told that "not shown" is not "didn't work".
+
+## 6. What is not known
+
+1. Whether this board sees a tennis ball far enough. Test one, before anything else is built.
+2. Everything about the real board in use: start-up, trigger delay, overload when a racket swings close to it.
+3. The landing side. `rallytrack` has no real result yet. In its simulation the half nearest the phone is about 96% within
+   30 cm with a clean picture and 78% with a poor one; the far half drops to 37%. So the phone goes behind the end where
+   the balls **land**. Until that is proven on film, the coach's own marks carry the report.
+4. Padel through or beside glass: glass reflects the radar, and nothing here simulates it.
+5. The sound trigger on a real court, and the sound card's own delay (ASSUMED 6 ms, `trigger.CARD_S`).
+6. The setup files in `services/coachkit/setup/` have never run on a Raspberry Pi.
+
+## 7. Try it
+
+From `services/` with the Python environment on:
+
+```
+python -m coachkit run --mock                 # the whole box with a pretend radar: http://localhost:8080
+```
+```
+python -m coachkit visible                    # can this radar see this ball? (PREDICTED)
+```
+```
+python -m coachkit validate --synthetic       # the bars above, about 25 seconds
+```
+```
+python -m coachkit report --radar shots.jsonl --phone run.json --target deep
+```
+
+`report` also takes the spreadsheet a ready-made radar saves (`--time-col`, `--speed-col`, `--units`), so the report can
+be tried on court before any box is built.
+
+## 8. The first tests with a real board, in order
+
+1. **Bench, 10 minutes.** Plug it into a laptop: does it answer, and does `?F` say 24.150 to 24.250 GHz after `T=2`? If not,
+   it stays off until the maker has a setting that does.
+2. **Can it see the ball? One evening.** Roll and throw a tennis ball away from it from 1, 2, 3, 4 and 5 m, twenty times
+   each. It has to hold the ball to at least 4.5 m. If it can't, stop: try a 10.6 GHz board or a ready-made radar.
+3. **Is the speed right?** 50 golf balls and 50 tennis balls beside a Trackman or another trusted radar. Both need 45 of 50
+   within 3%. Tennis is the one that counts.
+4. **Court, an hour.** 40 balls from a cone. At least 36 read, and the coach sets it up in under 3 minutes.

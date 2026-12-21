@@ -1,5 +1,5 @@
-"""Did the coaching work? The share of balls in the target, before against after, with the speed beside it. Owner:
-aryan.
+"""Did the coaching work? The share of balls in the target, before against after, with the speed beside it.
+Owner: aryan.
 
 More balls in the target at a lower speed is not an improvement the coach was paid for, so the two are always read
 together. The words are the coach page's: "more than luck" is Fisher's exact test at 5%, one sided, and a rise does

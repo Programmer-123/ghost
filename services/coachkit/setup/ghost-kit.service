@@ -1,0 +1,16 @@
+[Unit]
+Description=Ghost coach's kit: ball speed box
+After=sound.target NetworkManager.service
+
+[Service]
+User=ghostkit
+EnvironmentFile=-/etc/default/ghost-kit
+ExecStart=/opt/ghost-kit/start.sh
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ghost-kit
+
+[Install]
+WantedBy=multi-user.target

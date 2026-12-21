@@ -33,6 +33,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--session", help="the folder this session is written to")
     r.add_argument("--port", default="/dev/ttyACM0", help="the radar's serial device")
     r.add_argument("--mic", default="default", help="the ALSA name of the microphone (arecord -L lists them)")
+    r.add_argument("--power-pin", type=int, help="the GPIO pin that works the radar's power switch")
     r.add_argument("--ball", default="tennis", choices=("tennis", "padel", "golf"))
     r.add_argument("--behind", type=float, default=2.5, help="metres from the box to where the ball is hit")
     r.add_argument("--host", default="0.0.0.0", help="who may open the page (default: anyone on the box's Wi-Fi)")
@@ -79,7 +80,7 @@ def _pretend(every_s: tuple[float, float], hits: int, rng: np.random.Generator) 
 def _run(a: argparse.Namespace) -> int:
     from dataclasses import replace
 
-    from . import box, fakeradar, ops243, page, parts, scene, trigger
+    from . import box, fakeradar, ops243, page, parts, power, scene, trigger
     from .store import Store
 
     ball = parts.BALLS[a.ball]
@@ -87,7 +88,7 @@ def _run(a: argparse.Namespace) -> int:
     stand = replace(parts.GOLF_STAND if a.ball == "golf" else parts.TENNIS_STAND, behind_m=a.behind)
     fake = None
     if a.mock:
-        rng = np.random.default_rng()
+        rng = core.rng_for("dev", int(time.time()))
         world = scene.GOLFBAY if a.ball == "golf" else scene.VERDICT
         folder = a.session or f"../data/processed/coachkit/mock-{int(time.time())}"
         fake = fakeradar.FakeBoard(fakeradar.shots(radar, stand, ball, world, rng, [], rcs_dbsm=-31.0))
@@ -97,7 +98,7 @@ def _run(a: argparse.Namespace) -> int:
         if not a.session:
             raise core.KitError("say where to keep this session: --session FOLDER")
         folder = a.session
-        board = ops243.Ops243(a.port, radar)
+        board = ops243.Ops243(a.port, radar, power=None if a.power_pin is None else power.pi_pin(a.power_pin))
         sound, late = trigger.microphone(a.mic), None
     store = Store(folder, board.label, {"ball": a.ball, "behind_m": a.behind, "radar": radar.name})
     unit = box.Box(board, sound, store, ball, stand, late_s=late)
