@@ -31,8 +31,8 @@ npm run build:rally
 npx serve out/play
 ```
 
-Browsers only allow the camera on `https` or `localhost`. `out/play/` is a plain static site; the "Coach site" workflow puts
-it on GitHub Pages under `/play/`. Adding `?cpu` to the address turns off the graphics chip, in case the tracker misbehaves
+Browsers only allow the camera on `https` or `localhost`. `out/play/` is a plain static site that any https
+address can serve; nothing publishes it yet. Adding `?cpu` to the address turns off the graphics chip, in case the tracker misbehaves
 on it.
 
 | File | What it does |
