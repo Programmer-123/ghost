@@ -14,6 +14,7 @@ on:
       - app/ghost/swing-view.css
       - app/globals.css
       - components/ghost/**
+      - components/layout/site-shell.css
       - components/ui/**
       - public/coach/**
       - public/ghost/fonts/**
