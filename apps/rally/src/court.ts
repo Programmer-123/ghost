@@ -1,104 +1,80 @@
 /**
- * Draws the court in the Ghost look (components/ghost/DESIGN.md): black, fine lines, light as the only decoration.
- * Orange is what you did, cyan is the ghost, white is everything else. It draws what it is told and decides nothing.
- * Lines are a little heavier than on Ghost's pages, because you read this from two or three metres away.
+ * Draws the rally in the Ghost look (components/ghost/DESIGN.md): black, fine lines, light as the only decoration.
+ * Orange is what you did, cyan is the guide and the fix, white is everything else. It draws what it is told and decides
+ * nothing. You look in through the glass side wall, the front wall on your front hand's side. Lines are heavier than on
+ * Ghost's pages, because you read this from three metres away.
  */
-import { BONES, JOINTS, wristOf, type Figure } from "./figure";
-import { COURT, TILE, ballAt, tileCentre, type Ball, type Rally, type Spot, type Tile } from "./rally";
+import { BONES, JOINTS, racketOf, wristOf, type Figure } from "./figure";
+import { ballAt, COURT, MEET, PARTS, secondBounce, THEM, YOU as SPOT, type Flight, type Match, type Part, type Vec } from "./match";
+import { GUIDE, guideAt } from "./shape";
 import type { Hand, Point } from "./swing";
 
 export const YOU = "255,138,61", GHOST = "91,231,240", WHITE = "237,239,245";
 const rgba = (c: string, a: number) => `rgba(${c},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
-const CAMERA = { z: 9.9, y: 1.75 };
-/** Where the top of the front wall sits, as a share of the screen's height. */
-const TOP = { tall: 0.27, wide: 0.155 };
+/** Where the camera stands: this far outside the glass, this high (m). */
+const EYE = { x: 3.9, y: 1.75, back: 7 };
 /** A torso length on court, and the height of the shoulders (m). */
-const TORSO = 0.5, SHOULDER = 1.45;
-export interface Vec { x: number; y: number; z: number }
+const TORSO = 0.5, SHOULDER = 1.4;
+/** The guide's three places, from the middle of your shoulders: hand up, the hit, the finish. */
+export const PLACES: Record<Part, { u: number; v: number }> = { up: { u: -0.67, v: 0 }, front: { u: 0.29, v: -0.97 }, through: { u: 0.55, v: -0.14 } };
 
 export interface Scene {
-  t: number;
-  rally: Rally | null;
-  hand: Hand;
+  t: number; match: Match | null; hand: Hand;
   you: Figure | null;
-  /** Recent places of your hand on court, oldest first. */
-  trail: { t: number; at: Vec }[];
-  ghost: Figure | null;
-  /** 0 to 1: how much of the ball cue to show. */
-  cue: number;
-  /** On the opening page the computer plays alone, so everything of "yours" is drawn in the ghost's colour. */
+  /** The other player's body, and whether to draw them at all. */
+  them: Figure | null;
+  /** Ms since the perfect hit for the cyan guide arm, or null to leave it out, and how strongly to show each place. */
+  guide: number | null; hints: Record<Part, number>;
+  /** What this swing has done so far: true, false, or null for not yet. */
+  lit: Record<Part, boolean | null>;
+  /** On the opening page nobody is playing, so the player is drawn as the guide. */
   demo?: boolean;
 }
+export interface Path { points: { u: number; v: number }[]; clean: boolean }
 
-interface Shard { x: number; y: number; vx: number; vy: number; a: number; va: number; len: number; born: number }
-interface Trail { points: Vec[]; colour: string; born: number; life: number; width: number }
-interface Ring { at: Vec; colour: string; born: number; big: number }
-interface Word { text: string; at: Vec; colour: string; born: number; size: number }
-
-/** Where a joint of yours stands on court, or of the ghost's, which plays beside you on your other side. */
-export const onCourt = (x: number, y: number, ghostAt = 0): Vec => ({ x: x * TORSO - ghostAt, y: SHOULDER - y * TORSO, z: ghostAt ? COURT.player - 0.9 : COURT.player });
+interface Ring { at: Vec; colour: string; born: number; big: number; flat: boolean }
 
 export class Court {
   private g: CanvasRenderingContext2D;
-  w = 0; h = 0; private f = 1; private cx = 0; private cy = 0; private line = 1; private dpr = 1;
-  private shards: Shard[] = []; private trails: Trail[] = []; private rings: Ring[] = []; private words: Word[] = [];
-  private bump: { at: Spot; born: number } | null = null;
-  private mine = YOU;
+  w = 0; h = 0; private f = 1; private cx = 0; private cy = 0; private line = 1; private dpr = 1; private dir = 1; private eye = EYE.x;
+  private rings: Ring[] = []; private hand: { t: number; at: Vec; tip: Vec }[] = [];
   calm = false;
-  /** How far to your side the ghost stands (m): closer on a tall screen, where there is less room. */
-  apart = 1.75;
 
   constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext("2d")!; this.resize(); }
 
   resize() {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.fit(this.canvas.clientWidth || innerWidth, this.canvas.clientHeight || innerHeight);
-    this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
+    this.dpr = Math.min(2, window.devicePixelRatio || 1); this.w = this.canvas.clientWidth || innerWidth; this.h = this.canvas.clientHeight || innerHeight;
+    this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr); this.fit();
   }
-  private fit(w: number, h: number) {
-    this.w = w; this.h = h;
-    const tall = h > w; this.apart = tall ? 1.2 : 1.75;
-    this.f = Math.min((w * (tall ? 0.94 : 0.62) * CAMERA.z) / COURT.width, (h * 0.56 * CAMERA.z) / COURT.top);
-    this.cx = w / 2; this.cy = h * (tall ? TOP.tall : TOP.wide) + ((COURT.top - CAMERA.y) * this.f) / CAMERA.z;
-    this.line = Math.max(1, Math.min(w, h) / 560);
+  private fit() {
+    const near = EYE.back + SPOT.z, narrow = this.w / this.h < 1.25, wide = narrow ? 6.4 : 7.5; this.eye = narrow ? 4.45 : EYE.x;
+    // As big as fits: the near part of the court across the screen, and a player with a hand up below the scores.
+    this.f = Math.min((this.w / wide) * near, ((this.h * 0.58) / 2.35) * near);
+    this.cx = this.w * 0.5; this.cy = this.h * 0.845 - (EYE.y * this.f) / near; this.line = Math.max(1.2, Math.min(this.w, this.h * 1.5) / 640);
   }
-
-  project(p: Vec) { const s = this.f / Math.max(0.3, CAMERA.z - p.z); return { x: this.cx + p.x * s, y: this.cy + (CAMERA.y - p.y) * s, s }; }
+  /** The front wall is on the left for a right-hander, and on the right for a left-hander. */
+  face(hand: Hand) { this.dir = hand === "right" ? 1 : -1; }
+  project(p: Vec) { const s = this.f / (EYE.back + p.z); return { x: this.cx + (p.x - this.eye) * this.dir * s, y: this.cy + (EYE.y - p.y) * s, s }; }
+  /** A joint of yours, or the other player's, on court. */
+  private onCourt(x: number, y: number, at: { x: number; z: number }): Vec { return { x: at.x + x * this.dir * TORSO, y: SHOULDER - y * TORSO, z: at.z }; }
+  private place(u: number, v: number): Vec { return { x: SPOT.x - u * TORSO, y: SHOULDER + v * TORSO, z: SPOT.z }; }
 
   // ---- Things that happen ----
-  shot(points: Vec[], who: "you" | "ghost", power = false, now = performance.now()) { this.trails.push({ points, colour: who === "you" ? YOU : GHOST, born: now, life: who === "you" ? 1100 : 900, width: power ? 3 : who === "you" ? 1.8 : 1.2 }); }
-  impact(at: Spot, who: "you" | "ghost", big = 1, now = performance.now()) { this.rings.push({ at: { ...at, z: 0 }, colour: who === "you" ? YOU : GHOST, born: now, big }); if (who === "you") this.bump = { at, born: now }; }
-  say(text: string, at: Vec, colour = WHITE, size = 1, now = performance.now()) { this.words.push({ text, at, colour, born: now, size }); }
-  smash(tile: Tile, from: Spot, now = performance.now()) {
-    if (this.calm) return;
-    const c = tileCentre(tile), hw = TILE.w * 0.45, hh = TILE.h * 0.45;
-    const edges = [[0, -hh, hw, 0], [0, hh, hw, 0], [-hw, 0, hh, Math.PI / 2], [hw, 0, hh, Math.PI / 2]];
-    for (const [ex, ey, half, a] of edges) for (const k of [-0.5, 0.5]) {
-      const x = c.x + ex + Math.cos(a) * half * k, y = c.y + ey + Math.sin(a) * half * k, dx = x - from.x, dy = y - from.y, d = Math.hypot(dx, dy) + 0.2;
-      this.shards.push({ x, y, vx: (dx / d) * (1.6 + Math.random() * 1.6), vy: (dy / d) * (1.4 + Math.random() * 1.6) + 1, a, va: (Math.random() - 0.5) * 9, len: half * 0.95, born: now });
-    }
-  }
-  /** The swing's exact time came in just after the ball left: bend its trail to where it is really going. */
-  bend(points: Vec[]) { const t = this.trails.findLast((x) => x.colour === YOU); if (t) t.points = points; }
-  clearEffects() { this.shards = []; this.trails = []; this.rings = []; this.words = []; }
+  impact(at: Vec, who: "you" | "them", big = 1, now = performance.now(), flat = false) { this.rings.push({ at, colour: who === "you" ? YOU : WHITE, born: now, big, flat }); }
+  clear() { this.rings = []; this.hand = []; }
 
   // ---- Drawing ----
+  blank() { const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, this.w, this.h); g.lineCap = "round"; g.lineJoin = "round"; }
   draw(scene: Scene, now = performance.now()) {
-    const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, this.w, this.h);
-    g.lineCap = "round"; g.lineJoin = "round";
-    this.mine = scene.demo ? GHOST : YOU;
-    this.room();
-    if (scene.rally) this.tiles(scene.rally, now);
-    this.effects(now);
-    if (scene.ghost) this.figure(scene.ghost, GHOST, 0.62, scene.hand === "right" ? this.apart : -this.apart, scene.hand);
-    const ball = scene.rally?.ball;
-    if (ball && scene.cue > 0 && ball.phase === "in") this.cue(ball, scene.t, scene.cue);
-    if (scene.you) this.figure(scene.you, this.mine, 0.95, 0, scene.hand);
-    this.handTrail(scene.trail, now);
-    if (ball) this.ball(ball, scene.t);
+    this.face(scene.hand); this.blank(); const m = scene.match, f = m?.flight ?? null;
+    this.room(m?.short ?? false); this.effects(now);
+    if (scene.them && m) this.figure(scene.them, WHITE, 0.5, { x: m.them.x, z: THEM.z }, scene.hand);
+    if (f && f.by === "you") this.path(f, scene.t, scene.demo ? GHOST : YOU);
+    if (f) this.ball(f, scene.t, scene.demo ? GHOST : YOU);
+    if (m && !scene.demo) this.places(scene, m);
+    if (scene.guide !== null && !scene.demo) this.arm(scene.guide, 0.75 * Math.max(...PARTS.map((p) => scene.hints[p])));
+    if (scene.you) { this.follow(scene.you, scene.hand, now, scene.demo ? GHOST : YOU); this.figure(scene.you, scene.demo ? GHOST : YOU, 1, SPOT, scene.hand); }
   }
-
-  blank() { const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, this.w, this.h); }
 
   /** Over the camera picture, while you find your place: your body as the game sees it. */
   outline(points: Point[] | null, aspect: number, hand: Hand) {
@@ -110,121 +86,106 @@ export class Court {
     at.forEach((p, i) => { if (!p.on) return; g.beginPath(); g.arc(p.x, p.y, this.line * (i === wristOf(hand) ? 4.4 : 2.6), 0, Math.PI * 2); g.fillStyle = "#000"; g.fill(); this.stroke(YOU, 1, 1); });
   }
 
-  private path(points: Vec[], close = false) { const g = this.g; g.beginPath(); points.forEach((p, i) => { const q = this.project(p); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); if (close) g.closePath(); }
+  private trace(points: Vec[]) { const g = this.g; g.beginPath(); points.forEach((p, i) => { const q = this.project(p); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); }
   private stroke(c: string, a: number, w = 1) { this.g.strokeStyle = rgba(c, a); this.g.lineWidth = this.line * w; this.g.stroke(); }
+  private ring(at: Vec, r: number, c: string, a: number, w = 1, flat = false) { const q = this.project(at); this.g.beginPath(); this.g.ellipse(q.x, q.y, q.s * r, q.s * r * (flat ? 0.26 : 1), 0, 0, Math.PI * 2); this.stroke(c, a, w); }
 
-  private room() {
-    const W = COURT.width / 2, D = COURT.depth - 0.5, lines: [Vec[], number][] = [
-      [[{ x: -W, y: 0, z: D }, { x: -W, y: 0, z: 0 }, { x: W, y: 0, z: 0 }, { x: W, y: 0, z: D }], 0.34],
-      [[{ x: -W, y: 0, z: 0 }, { x: -W, y: COURT.top, z: 0 }, { x: W, y: COURT.top, z: 0 }, { x: W, y: 0, z: 0 }], 0.34],
-      [[{ x: -W, y: COURT.top, z: 0 }, { x: -W, y: 2.13, z: D }], 0.2], [[{ x: W, y: COURT.top, z: 0 }, { x: W, y: 2.13, z: D }], 0.2],
-      [[{ x: -W, y: COURT.tin, z: 0 }, { x: W, y: COURT.tin, z: 0 }], 0.34],
-      [[{ x: -W, y: 0, z: 5.49 }, { x: W, y: 0, z: 5.49 }], 0.16], [[{ x: 0, y: 0, z: 5.49 }, { x: 0, y: 0, z: D }], 0.16],
+  private room(open: boolean) {
+    const L = COURT.long, W = COURT.wide, T = COURT.top, B = COURT.back, S = COURT.short, g = this.g, wall = (y: number): Vec[] => [{ x: 0, y, z: 0 }, { x: 0, y, z: W }];
+    const lines: [Vec[], number][] = [
+      [[{ x: 0, y: 0, z: 0 }, { x: L, y: 0, z: 0 }, { x: L, y: 0, z: W }, { x: 0, y: 0, z: W }, { x: 0, y: 0, z: 0 }], 0.34],
+      [[{ x: 0, y: 0, z: W }, { x: 0, y: T, z: W }, { x: L, y: B, z: W }, { x: L, y: 0, z: W }], 0.2], [[{ x: 0, y: 0, z: 0 }, { x: 0, y: T, z: 0 }], 0.34],
+      [wall(T), 0.34], [wall(COURT.service), 0.24], [wall(COURT.tin), 0.4],
+      [[{ x: S, y: 0, z: 0 }, { x: S, y: 0, z: W }], 0.2], [[{ x: S, y: 0, z: W / 2 }, { x: L, y: 0, z: W / 2 }], 0.2],
     ];
-    for (const [p, a] of lines) { this.path(p); this.stroke(WHITE, a, 0.8); }
-  }
-
-  private tiles(rally: Rally, now: number) {
-    const g = this.g, wave = this.bump && !this.calm ? (now - this.bump.born) / 380 : 2;
-    for (const tile of rally.tiles) {
-      if (!tile.left) continue;
-      const c = tileCentre(tile), lit = tile === rally.bonus;
-      // A hit pushes a small wave through the wall.
-      let push = 0;
-      if (wave < 1 && this.bump) { const d = Math.hypot(c.x - this.bump.at.x, c.y - this.bump.at.y); push = 0.1 * Math.sin(Math.PI * Math.max(0, Math.min(1, wave * 1.8 - d / 5))) * (1 - wave); }
-      const box = (inset: number) => { const w = TILE.w / 2 - inset, h = TILE.h / 2 - inset, z = -push * 6; this.path([{ x: c.x - w, y: c.y - h, z }, { x: c.x + w, y: c.y - h, z }, { x: c.x + w, y: c.y + h, z }, { x: c.x - w, y: c.y + h, z }], true); };
-      box(0.045);
-      g.fillStyle = rgba(WHITE, lit ? 0.86 : tile.hard && tile.left === 2 ? 0.17 : 0.07); g.fill(); this.stroke(WHITE, lit ? 1 : 0.7, 1);
-      if (tile.hard) {
-        if (tile.left === 2) { box(0.13); this.stroke(lit ? "0,0,0" : WHITE, 0.7, 1); }
-        else { this.path([{ x: c.x - 0.36, y: c.y + 0.12, z: 0 }, { x: c.x - 0.08, y: c.y - 0.08, z: 0 }, { x: c.x + 0.06, y: c.y + 0.14, z: 0 }, { x: c.x + 0.36, y: c.y - 0.16, z: 0 }]); this.stroke(lit ? "0,0,0" : WHITE, 0.7, 1); }
-      }
-      if (lit) { for (const [dx, dy] of [[0.13, 0], [0, 0.13]]) { this.path([{ x: c.x - dx, y: c.y - dy, z: 0 }, { x: c.x + dx, y: c.y + dy, z: 0 }]); this.stroke("0,0,0", 0.9, 1.4); } }
-    }
+    for (const [p, a] of lines) { this.trace(p); this.stroke(WHITE, a, 0.8); }
+    // The tin, the one part of the front wall you must miss.
+    this.trace([{ x: 0, y: 0, z: 0 }, { x: 0, y: COURT.tin, z: 0 }, { x: 0, y: COURT.tin, z: W }, { x: 0, y: 0, z: W }]); g.fillStyle = rgba(WHITE, 0.07); g.fill();
+    // Room at the front: where a ball stopped short would die.
+    if (open) { this.trace([{ x: 0, y: 0, z: 2.6 }, { x: 2.2, y: 0, z: 2.6 }, { x: 2.2, y: 0, z: W }, { x: 0, y: 0, z: W }]); g.closePath(); g.fillStyle = rgba(GHOST, 0.12); g.fill(); this.stroke(GHOST, 0.8, 1); }
   }
 
   private effects(now: number) {
-    const g = this.g;
-    this.trails = this.trails.filter((t) => now - t.born < t.life);
-    for (const t of this.trails) {
-      const u = (now - t.born) / t.life, head = Math.min(1, u * 3.2), n = t.points.length, upto = Math.max(1, Math.ceil(head * (n - 1)));
-      for (let i = 1; i <= upto; i++) { this.path([t.points[i - 1], t.points[i]]); this.stroke(t.colour, (0.25 + 0.75 * (i / n)) * (1 - u) ** 1.2, t.width); }
-    }
-    this.rings = this.rings.filter((r) => now - r.born < 620);
-    for (const r of this.rings) { const u = (now - r.born) / 620, q = this.project(r.at); g.beginPath(); g.arc(q.x, q.y, q.s * r.big * (0.1 + 0.75 * (1 - (1 - u) ** 2.4)), 0, Math.PI * 2); this.stroke(r.colour, 1 - u, 1.4); }
-    this.shards = this.shards.filter((s) => now - s.born < 850);
-    for (const s of this.shards) {
-      const dt = (now - s.born) / 1000, x = s.x + s.vx * dt, y = s.y + s.vy * dt - 4.9 * dt * dt, a = s.a + s.va * dt, dx = Math.cos(a) * s.len / 2, dy = Math.sin(a) * s.len / 2, z = dt * 1.8;
-      this.path([{ x: x - dx, y: y - dy, z }, { x: x + dx, y: y + dy, z }]); this.stroke(WHITE, 1 - dt / 0.85, 1.1);
-    }
-    this.words = this.words.filter((w) => now - w.born < 1000);
-    g.textAlign = "center"; g.textBaseline = "middle";
-    for (const w of this.words) {
-      const u = (now - w.born) / 1000, q = this.project(w.at), size = Math.max(15, this.h * 0.034 * w.size);
-      g.font = `500 ${size}px ghost-mono, ui-monospace, monospace`; g.fillStyle = rgba(w.colour, u < 0.6 ? 1 : (1 - u) / 0.4); g.fillText(w.text, q.x, q.y - size * (0.4 + u * 0.9));
-    }
+    this.rings = this.rings.filter((r) => now - r.born < 560);
+    for (const r of this.rings) { const u = (now - r.born) / 560; this.ring(r.at, r.big * (0.08 + 0.5 * (1 - (1 - u) ** 2.4)), r.colour, 1 - u, 1.4, r.flat); }
+  }
+  /** Your shot leaves its line behind until the other player answers. */
+  private path(f: Flight, t: number, colour: string) {
+    const to = Math.min(t, f.dead ? secondBounce(f) : f.met), pts: Vec[] = []; for (let at = f.start; at < to; at += 30) pts.push(ballAt(f, at)); pts.push(ballAt(f, to));
+    if (pts.length > 1) { this.trace(pts); this.stroke(colour, 0.5, 1.1); }
   }
 
-  private cue(ball: Ball, t: number, strength: number) {
-    const left = ball.end - t, total = Math.min(1000, (ball.end - ball.start) * 0.62), g = this.g;
-    const q = this.project({ ...ball.to, z: COURT.player }), rest = 0.13 * q.s;
-    if (left > total || left < -230) return;
-    const u = Math.max(0, left / total), near = 1 - u;
-    g.beginPath(); g.arc(q.x, q.y, rest, 0, Math.PI * 2); this.stroke(WHITE, 0.55 * strength, 1);
-    if (left >= 0) { g.beginPath(); g.arc(q.x, q.y, rest + u * 0.85 * q.s, 0, Math.PI * 2); this.stroke(WHITE, (0.2 + 0.8 * near ** 1.5) * strength, 1.2 + near * 1.6); }
-    else { g.beginPath(); g.arc(q.x, q.y, rest, 0, Math.PI * 2); this.stroke(WHITE, (1 + left / 230) * strength, 2.8); }
+  private ball(f: Flight, t: number, mine: string) {
+    const g = this.g, end = secondBounce(f), fade = t > end ? 1 - (t - end) / 500 : 1; if (fade <= 0) return;
+    const at = ballAt(f, t), q = this.project(at), c = f.by === "you" ? mine : WHITE;
+    for (let i = 1; i <= 8; i++) { const b = t - i * 14; if (b < f.start) break; const p = this.project(ballAt(f, b)); g.beginPath(); g.arc(p.x, p.y, p.s * 0.085 * (1 - i / 10), 0, Math.PI * 2); g.fillStyle = rgba(c, 0.22 * (1 - i / 9) * fade); g.fill(); }
+    const s = this.project({ ...at, y: 0 }); g.beginPath(); g.ellipse(s.x, s.y, s.s * 0.12, s.s * 0.032, 0, 0, Math.PI * 2); this.stroke(WHITE, 0.35 * fade, 0.8);
+    g.beginPath(); g.arc(q.x, q.y, Math.max(4, q.s * 0.088), 0, Math.PI * 2); g.fillStyle = rgba(c, fade); g.fill();
   }
 
-  private ball(ball: Ball, t: number) {
-    const g = this.g, late = ball.phase === "in" ? t - ball.end : 0; if (late > 520) return;
-    const at = ballAt(ball, t), q = this.project(at), fade = late > 230 ? 1 - (late - 230) / 290 : 1, c = ball.phase === "out" ? this.mine : WHITE;
-    for (let i = 1; i <= 7; i++) {
-      const b = t - i * 16; if (b < ball.start) break;
-      const p = this.project(ballAt(ball, b)); g.beginPath(); g.arc(p.x, p.y, p.s * 0.07 * (1 - i / 9), 0, Math.PI * 2); g.fillStyle = rgba(c, 0.2 * (1 - i / 8) * fade); g.fill();
+  /** The three places, as rings: cyan while they are still to do, orange once your hand has been there. */
+  private places(scene: Scene, m: Match) {
+    const f = m.incoming, t = scene.t;
+    for (const p of PARTS) {
+      const done = scene.lit[p], at = p === "front" ? MEET : this.place(PLACES[p].u, PLACES[p].v), show = scene.hints[p];
+      if (p === "through" && m.short) continue;
+      if (done) { this.ring(at, 0.17, YOU, 0.95, 2); continue; }
+      if (show > 0.03 && (f || !m.flight || p === "through")) this.ring(at, 0.17, GHOST, show * (done === false ? 0.35 : 0.9), 1.4);
     }
-    if (ball.phase === "in") { const s = this.project({ x: at.x, y: 0, z: at.z }); g.beginPath(); g.ellipse(s.x, s.y, s.s * 0.1, s.s * 0.03, 0, 0, Math.PI * 2); this.stroke(WHITE, 0.3 * fade, 0.8); }
-    g.beginPath(); g.arc(q.x, q.y, Math.max(3, q.s * (ball.power ? 0.095 : 0.07)), 0, Math.PI * 2); g.fillStyle = rgba(ball.power ? "255,255,255" : c, fade); g.fill();
-    if (ball.power) { g.beginPath(); g.arc(q.x, q.y, q.s * 0.17, 0, Math.PI * 2); this.stroke(this.mine, 0.9, 1.4); }
+    if (!f) return;
+    // The ring that closes on the hitting place as the ball gets there.
+    const left = f.met - t, total = 900; if (left > total || left < -200) return; const u = Math.max(0, left / total);
+    this.ring(MEET, 0.17 + 0.75 * u, WHITE, (0.15 + 0.85 * (1 - u) ** 1.4) * (left < 0 ? 1 + left / 200 : 1), 1.2 + 1.6 * (1 - u));
   }
 
-  figure(f: Figure, colour: string, alpha: number, ghostAt: number, hand: Hand) {
-    const g = this.g, at = f.map((p) => this.project(onCourt(p.x, p.y, ghostAt)));
-    for (const [a, b] of BONES) {
-      if (!f[a].on || !f[b].on) continue;
-      g.beginPath(); g.moveTo(at[a].x, at[a].y); g.lineTo(at[b].x, at[b].y); this.stroke(colour, alpha * (a > 6 ? 0.55 : 0.85), 1.1);
-    }
+  /** The guide: one cyan arm and racket making the swing at the perfect time, over your own shoulders. */
+  private arm(since: number, a: number) {
+    if (since < -1000 || since > 700 || a <= 0.03) return; const e = guideAt(since), fade = Math.min(1, (since + 1000) / 250, (700 - since) / 250) * a, s = this.dir === 1 ? -1 : 1;
+    const shoulder = this.place(-0.08 - e.u * 0.1, 0), elbow = this.place(e.eu, e.ev), wrist = this.place(e.u, e.v), f = [[0, 0], [0, 0], [0, 0], [e.eu * s, -e.ev], [e.eu * s, -e.ev], [e.u * s, -e.v], [e.u * s, -e.v]].map(([x, y]) => ({ x, y, on: true }));
+    this.trace([shoulder, elbow, wrist]); this.stroke(GHOST, fade, 1.5); this.racket(f, SPOT, this.dir === 1 ? "right" : "left", GHOST, fade);
+  }
+
+  private racket(f: Figure, at: { x: number; z: number }, hand: Hand, colour: string, a: number) {
+    const w = f[wristOf(hand)], r = racketOf(f, hand), g = this.g, from = this.project(this.onCourt(w.x, w.y, at)), throat = this.project(this.onCourt(w.x + r.dx * 0.66, w.y + r.dy * 0.66, at)), head = this.project(this.onCourt(w.x + r.dx * 0.94, w.y + r.dy * 0.94, at));
+    g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(throat.x, throat.y); this.stroke(colour, a * 0.8, 1.1);
+    g.beginPath(); g.ellipse(head.x, head.y, head.s * 0.145, head.s * 0.1, Math.atan2(head.y - from.y, head.x - from.x), 0, Math.PI * 2); this.stroke(colour, a * 0.9, 1.1);
+  }
+
+  private figure(f: Figure, colour: string, alpha: number, where: { x: number; z: number }, hand: Hand) {
+    const g = this.g, at = f.map((p) => this.project(this.onCourt(p.x, p.y, where))), wrist = wristOf(hand);
+    for (const [a, b] of BONES) { if (!f[a].on || !f[b].on) continue; g.beginPath(); g.moveTo(at[a].x, at[a].y); g.lineTo(at[b].x, at[b].y); this.stroke(colour, alpha * (a > 6 ? 0.6 : 0.9), a > 6 ? 1.1 : 1.5); }
+    if (f[wrist].on) this.racket(f, where, hand, colour, alpha);
     f.forEach((p, i) => {
       if (!p.on) return; const q = at[i];
-      if (i === 0) { g.beginPath(); g.ellipse(q.x, q.y, q.s * 0.095, q.s * 0.125, 0, 0, Math.PI * 2); g.fillStyle = "#000"; g.fill(); this.stroke(colour, alpha, 1.1); return; }
-      const wrist = i === wristOf(hand);
-      g.beginPath(); g.arc(q.x, q.y, this.line * (wrist ? 4.4 : 2.2), 0, Math.PI * 2); g.fillStyle = wrist ? rgba(colour, alpha) : "#000"; g.fill(); this.stroke(colour, alpha, 0.9);
+      if (i === 0) { g.beginPath(); g.ellipse(q.x, q.y, q.s * 0.095, q.s * 0.125, 0, 0, Math.PI * 2); g.fillStyle = "#000"; g.fill(); this.stroke(colour, alpha, 1.4); return; }
+      g.beginPath(); g.arc(q.x, q.y, this.line * (i === wrist ? 3.6 : 2.1), 0, Math.PI * 2); g.fillStyle = i === wrist ? rgba(colour, alpha) : "#000"; g.fill(); this.stroke(colour, alpha, 1);
     });
   }
 
-  private handTrail(trail: Scene["trail"], now: number) {
-    const life = 520, pts = trail.filter((p) => now - p.t < life); if (pts.length < 3) return;
-    // Join the camera's samples with curves; the light is brightest at the hand.
-    for (let i = 1; i < pts.length - 1; i++) {
-      const a = this.project(pts[i - 1].at), b = this.project(pts[i].at), c = this.project(pts[i + 1].at), g = this.g, u = 1 - (now - pts[i].t) / life;
-      g.beginPath(); g.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2); g.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2); this.stroke(this.mine, u ** 1.3, 0.8 + 2.6 * u);
+  /** The light your hand leaves behind it. */
+  private follow(f: Figure, hand: Hand, now: number, colour: string) {
+    const w = f[wristOf(hand)], r = racketOf(f, hand), life = 420; if (w.on) this.hand.push({ t: now, at: this.onCourt(w.x, w.y, SPOT), tip: this.onCourt(r.x, r.y, SPOT) });
+    while (this.hand.length && now - this.hand[0].t > life) this.hand.shift();
+    for (const [key, width] of [["at", 2.6], ["tip", 1.2]] as const) for (let i = 1; i < this.hand.length - 1; i++) {
+      const a = this.project(this.hand[i - 1][key]), b = this.project(this.hand[i][key]), c = this.project(this.hand[i + 1][key]), g = this.g, u = 1 - (now - this.hand[i].t) / life;
+      g.beginPath(); g.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2); g.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2); this.stroke(colour, u ** 1.4 * (key === "at" ? 1 : 0.6), width * (0.3 + 0.7 * u));
     }
   }
 
-  exposureHere(shots: Vec[][], sweeps: Vec[][], ghost: Vec[][], share: number) { this.exposure(this.g, this.w, this.h, shots, sweeps, ghost, share, this.h > this.w ? TOP.tall : TOP.wide); }
-  /** The whole round as one long exposure: every shot and every sweep of the hand, on one frame. */
-  exposure(g: CanvasRenderingContext2D, w: number, h: number, shots: Vec[][], sweeps: Vec[][], ghost: Vec[][], share = 1, top = 0.13) {
-    const keep = [this.g, this.w, this.h, this.f, this.cx, this.cy, this.line] as const;
-    this.g = g; this.fit(w, h); this.cy += (top - (h > w ? TOP.tall : TOP.wide)) * h; g.lineCap = "round"; g.lineJoin = "round";
-    this.room();
-    const some = <T,>(list: T[]) => list.slice(0, Math.ceil(list.length * share));
-    for (const p of some(ghost)) { this.path(p); this.stroke(GHOST, 0.24, 0.9); }
-    for (const p of some(sweeps)) { this.path(p); this.stroke(YOU, 0.16, 0.8); }
-    for (const p of some(shots)) { this.path(p); this.stroke(YOU, 0.62, 1.1); const q = this.project(p[p.length - 1]); g.beginPath(); g.arc(q.x, q.y, this.line * 3, 0, Math.PI * 2); this.stroke(YOU, 0.9, 1); }
-    [this.g, this.w, this.h, this.f, this.cx, this.cy, this.line] = keep;
+  /** Every swing as one long exposure, over the guide's path: what you did and what to do, on one picture. */
+  exposure(paths: Path[], hand: Hand, share = 1, fix: Part | null = null, whose = "Your") {
+    this.blank(); const g = this.g, s = Math.min(this.w / 3.1, this.h / 2.5), d = hand === "right" ? -1 : 1, X = (u: number) => this.w / 2 + (u - 0.05) * d * s, Y = (v: number) => this.h * 0.5 - (v + 0.3) * s, some = paths.slice(0, Math.ceil(paths.length * share));
+    const run = (pts: { u: number; v: number }[]) => { g.beginPath(); pts.forEach((p, i) => { if (!i) g.moveTo(X(p.u), Y(p.v)); else if (i < pts.length - 1) g.quadraticCurveTo(X(p.u), Y(p.v), (X(p.u) + X(pts[i + 1].u)) / 2, (Y(p.v) + Y(pts[i + 1].v)) / 2); else g.lineTo(X(p.u), Y(p.v)); }); };
+    // A standing body, so the paths have somewhere to be.
+    g.beginPath(); g.ellipse(X(0), Y(0.46), s * 0.17, s * 0.23, 0, 0, Math.PI * 2); this.stroke(WHITE, 0.3, 0.9);
+    g.beginPath(); g.moveTo(X(-0.3), Y(0)); g.lineTo(X(0.3), Y(0)); g.lineTo(X(0.18), Y(-1)); g.lineTo(X(-0.18), Y(-1)); g.closePath(); this.stroke(WHITE, 0.3, 0.9);
+    for (const p of some) { run(p.points); this.stroke(YOU, p.clean ? 0.62 : 0.34, 1.3); }
+    run(GUIDE.filter((k) => k[0] >= -250 && k[0] <= 330).flatMap((k, i, all) => (i < all.length - 1 ? [0, 0.34, 0.67].map((w) => guideAt(k[0] + (all[i + 1][0] - k[0]) * w)) : [guideAt(k[0])]))); this.stroke(GHOST, 1, 2);
+    const size = Math.max(12, Math.min(20, this.w / 42)); g.font = `500 ${size}px ghost-mono, ui-monospace, monospace`; g.textBaseline = "middle";
+    for (const [p, name] of [["up", "HAND UP"], ["front", "IN FRONT"], ["through", "THROUGH"]] as const) {
+      const { u, v } = PLACES[p], left = (u < 0) === (d === 1), below = p === "front"; g.beginPath(); g.arc(X(u), Y(v), s * 0.1, 0, Math.PI * 2); this.stroke(GHOST, 1, fix === p ? 3 : 1.4);
+      g.fillStyle = rgba(GHOST, fix === null || fix === p ? 1 : 0.6); g.textAlign = below ? "center" : left ? "right" : "left"; g.fillText(name, X(u) + (below ? 0 : left ? -1 : 1) * s * 0.16, Y(v) + (below ? s * 0.22 : 0));
+    }
+    const y = this.h * 0.5 + s * 1.12; g.textAlign = "center"; if (paths.length) { g.fillStyle = rgba(YOU, 1); g.fillText(`${whose} ${paths.length} swings`.toUpperCase(), this.w / 2, y); } g.fillStyle = rgba(GHOST, 1); g.fillText("THE GUIDE SWING", this.w / 2, y + size * 1.6);
   }
-}
-
-/** The points of a shot's flight, for its trail. */
-export function flight(from: Vec, to: Spot, steps = 14): Vec[] {
-  return Array.from({ length: steps + 1 }, (_, i) => { const v = i / steps; return { x: from.x + (to.x - from.x) * v, y: from.y + (to.y - from.y) * v + 0.7 * v * (1 - v), z: from.z * (1 - v) }; });
 }

@@ -1,19 +1,15 @@
 /**
- * What the game remembers, in this browser only: your best rounds, which days you played, and your settings. Everything
- * works without it (a private window, blocked storage), it just forgets.
+ * What the game remembers, in this browser only: which days you played, who you have beaten, your best in the week's
+ * twelve, and how late your camera is. Everything works without it (a private window, blocked storage), it just forgets.
  */
-import { isPace, type Take } from "./take";
-import type { PaceId } from "./rally";
+import { levelOf, type LevelId } from "./match";
 
 const KEY = "ghost-rally:1";
-interface Saved { days: string[]; rounds: number; pace: PaceId; name: string; learned: boolean; sound: boolean; best: Record<string, Take>; top: number }
-const FRESH: Saved = { days: [], rounds: 0, pace: "gentle", name: "", learned: false, sound: true, best: {}, top: 0 };
+interface Saved { days: string[]; games: number; level: LevelId; beaten: string[]; weeks: Record<string, number>; offset: number; sound: boolean }
 
 export function dayNumber(d = new Date()) { return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000); }
-export const dateOf = (day: number) => new Date(day * 86_400_000);
-export const shortDate = (day: number) => dateOf(day).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-export const longDate = (day: number) => dateOf(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const iso = (day: number) => dateOf(day).toISOString().slice(0, 10);
+export const shortDate = (day: number) => new Date(day * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const iso = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
 const dayOf = (s: string) => Math.floor(Date.parse(`${s}T00:00:00Z`) / 86_400_000);
 
 export class Store {
@@ -21,45 +17,28 @@ export class Store {
   constructor(private box: Pick<Storage, "getItem" | "setItem"> | null) {
     let read: Partial<Saved> = {};
     try { read = JSON.parse(box?.getItem(KEY) ?? "{}") ?? {}; } catch { /* start fresh */ }
+    const list = (v: unknown, ok: RegExp) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ok.test(x)) : []), num = (v: unknown, or: number) => (typeof v === "number" && Number.isFinite(v) ? v : or);
     this.data = {
-      ...FRESH, ...read,
-      days: Array.isArray(read.days) ? read.days.filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)) : [],
-      pace: isPace(read.pace) ? read.pace : "gentle",
-      best: read.best && typeof read.best === "object" ? read.best : {},
+      days: list(read.days, /^\d{4}-\d\d-\d\d$/), games: num(read.games, 0), level: levelOf(read.level).id, beaten: list(read.beaten, /^[a-z]+$/), offset: Math.max(-40, Math.min(320, num(read.offset, 40))), sound: read.sound !== false,
+      weeks: Object.fromEntries(Object.entries(read.weeks && typeof read.weeks === "object" ? read.weeks : {}).filter(([k, v]) => /^\d+$/.test(k) && typeof v === "number").slice(-60)),
     };
   }
-  save() {
-    try { this.box?.setItem(KEY, JSON.stringify(this.data)); }
-    catch { // Full: the body recordings are the only big thing here, so let those go first.
-      for (const t of Object.values(this.data.best)) delete t.motion;
-      try { this.box?.setItem(KEY, JSON.stringify(this.data)); } catch { /* play on without saving */ }
-    }
-  }
-  /** Your own best on this wall and pace, or else your best from the last day you played this pace. */
-  mine(day: number, pace: PaceId): Take | null {
-    const own = Object.values(this.data.best).filter((t) => t.pace === pace && t.day <= day && Array.isArray(t.shots));
-    return own.sort((a, b) => b.day - a.day)[0] ?? null;
-  }
-  /** Record a finished round. True when it is your best on that wall. */
-  finish(take: Take, today = dayNumber()): boolean {
-    const d = this.data, key = `${take.day}:${take.pace}`, was = d.best[key], better = !was || take.score > was.score;
-    if (!d.days.includes(iso(today))) d.days.push(iso(today));
-    d.rounds++; d.top = Math.max(d.top, take.score);
-    if (better && take.score > 0) d.best[key] = take;
-    // Bodies are kept for the newest four walls, scores for the newest forty.
-    Object.entries(d.best).sort((a, b) => b[1].day - a[1].day).forEach(([k, t], i) => { if (i >= 40) delete d.best[k]; else if (i >= 4) delete t.motion; });
-    this.save();
-    return better && take.score > 0;
-  }
+  save() { try { this.box?.setItem(KEY, JSON.stringify(this.data)); } catch { /* play on without saving */ } }
+  /** A game was finished today. */
+  played(today = dayNumber()) { const d = this.data; if (!d.days.includes(iso(today))) d.days.push(iso(today)); d.games++; this.save(); }
+  beat(id: LevelId) { if (!this.data.beaten.includes(id)) this.data.beaten.push(id); this.save(); }
+  best(week: number): number | null { return this.data.weeks[week] ?? null; }
+  /** True when it is your best this week. */
+  week(week: number, points: number) { const was = this.best(week); if (was !== null && points <= was) return false; this.data.weeks[week] = points; this.save(); return true; }
   /** Plain words for "did they come back?", to send to whoever is testing the game. */
   report(): string | null {
-    const days = [...this.data.days].sort(); if (!days.length) return null;
+    const days = [...this.data.days].sort(), n = this.data.games; if (!days.length) return null;
     const later = days.length - 1, first = dayOf(days[0]), week = days.filter((d) => dayOf(d) - first >= 7).length;
     return [
       `Ghost Rally: first played ${shortDate(first)}.`,
       later ? `Came back on ${later} other day${later === 1 ? "" : "s"}: ${days.slice(1).map((d) => shortDate(dayOf(d))).join(", ")}.` : "Not played on another day yet.",
       `A week or more after the first go: ${week ? `yes, ${week} day${week === 1 ? "" : "s"}` : "not yet"}.`,
-      `${this.data.rounds} round${this.data.rounds === 1 ? "" : "s"}, best ${this.data.top.toLocaleString("en-GB")}.`,
+      `${n} game${n === 1 ? "" : "s"}.`,
     ].join(" ");
   }
 }
