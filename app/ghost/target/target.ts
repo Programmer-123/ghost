@@ -7,6 +7,11 @@
 // Shot types (15 Dec): a block may name a squash shot (shots.ts) and set a front-wall box, a floor landing zone for
 // the first bounce, or both. Such a block's snippet entry is targetmode's shot form (shot:, wall:, floor:), and the
 // snippet then starts with the session's camera_spot:. A block with no shot writes exactly the old entry.
+//
+// Player page (21 Dec): a new set is a shot judged by where it lands (the floor zone); its wall box is a guide that
+// follows the pace (pace.ts) until the player moves it.
+
+import { PACE_IDS, type PaceId } from "./pace";
 
 /** The front wall in metres (services/physics/ball.py; the service line from acoustic/geometry.py). */
 export const WALL = { width_m: 6.4, tin_m: 0.48, service_line_m: 1.78, out_line_m: 4.57, tin_clear_m: 0.15 } as const;
@@ -42,6 +47,10 @@ export type Target = {
   shot?: ShotId;
   parts?: Part[];
   floor?: Floor;
+  /** How hard the player means to hit it (pace.ts): it moves the drives' wall box. Page only, not in the snippet. */
+  pace?: PaceId;
+  /** The player moved the wall box themselves, so pace and the landing zone no longer move it. */
+  aimed?: boolean;
 } & Box;
 
 export type Preset = { id: string; title: string; detail: string; x_m: number; y_m: number };
@@ -53,7 +62,8 @@ export const PRESETS: readonly Preset[] = [
   { id: "low", title: "Low and hard", detail: "0.6 m above the tin, 0.5 m from the side wall", x_m: 0.5, y_m: 1.08 },
 ] as const;
 
-export const STORAGE_KEY = "ghost.target.v1";
+/** v2 since the player page (21 Dec): the page starts on a straight drive, not on what the old test page kept. */
+export const STORAGE_KEY = "ghost.target.v2";
 export const NAME_MAX = 24;
 /** Arrow keys move the target this far; with Shift, five times as far. */
 export const STEP_M = 0.05;
@@ -205,7 +215,7 @@ export function spotOf(s: Saved): SpotId {
   return s.spot ?? "centre-back-wall";
 }
 
-function readShot(r: Record<string, unknown>): Pick<Target, "shot" | "parts" | "floor"> {
+function readShot(r: Record<string, unknown>): Pick<Target, "shot" | "parts" | "floor" | "pace" | "aimed"> {
   const shot = SHOT_IDS.find((id) => id === r.shot);
   if (!shot) return {};
   const f = typeof r.floor === "object" && r.floor !== null ? (r.floor as Record<string, unknown>) : null;
@@ -214,7 +224,14 @@ function readShot(r: Record<string, unknown>): Pick<Target, "shot" | "parts" | "
       ? onFloor({ x_m: f.x_m, z_m: f.z_m, half_width_m: f.half_width_m, half_length_m: f.half_length_m })
       : undefined;
   const parts = Array.isArray(r.parts) ? r.parts.filter((p): p is Part => p === "wall" || (p === "floor" && Boolean(floor))) : [];
-  return { shot, parts: parts.length > 0 ? [...new Set(parts)] : ["wall"], ...(floor ? { floor } : {}) };
+  const pace = PACE_IDS.find((id) => id === r.pace);
+  return {
+    shot,
+    parts: parts.length > 0 ? [...new Set(parts)] : ["wall"],
+    ...(floor ? { floor } : {}),
+    ...(pace ? { pace } : {}),
+    ...(r.aimed === true ? { aimed: true } : {}),
+  };
 }
 
 function isNum(v: unknown): v is number {

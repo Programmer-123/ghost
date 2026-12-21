@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHOTS, SPOTS, cover, floorPoints, inView, presetSeen, spotOfId, wallPoints, withShot } from "./shots";
+import { SHOTS, SPOTS, cover, floorPoints, inView, presetSeen, spotOfId, wallPoints, withParts, withShot } from "./shots";
 import { STANDARD_BOX, parseSaved, partsOf, spotOf, toYaml, type Target } from "./target";
 
 const plain: Target = { name: "deep", x_m: 0.4, y_m: 2.28, ...STANDARD_BOX };
@@ -19,7 +19,7 @@ test("a block with no shot writes exactly the old entry, and no camera_spot", ()
 });
 
 test("a shot block writes targetmode's shot form after camera_spot", () => {
-  const cross = withShot({ ...plain, name: "cross" }, "cross-court-drive");
+  const cross = withParts(withShot({ ...plain, name: "cross" }, "cross-court-drive"), ["wall", "floor"]);
   const drop = withShot({ ...plain, name: "drop" }, "drop");
   assert.deepEqual(partsOf(drop), ["floor"]);
   assert.equal(
@@ -39,7 +39,7 @@ test("old remembered state loads as before; a shot block and the spot are read b
   const old = parseSaved(JSON.stringify({ blocks: [plain], current: 0, hand: "right" }));
   assert.equal(old.blocks[0].shot, undefined);
   assert.equal(spotOf(old), "centre-back-wall");
-  const lob = withShot({ ...plain, name: "lob" }, "lob");
+  const lob = withParts(withShot({ ...plain, name: "lob" }, "lob"), ["wall", "floor"]);
   const s = parseSaved(JSON.stringify({ blocks: [lob, { ...plain, shot: "smash" }], spot: "backhand-corner", hand: "left" }));
   assert.equal(s.blocks[0].shot, "lob");
   assert.deepEqual(s.blocks[0].parts, ["wall", "floor"]);

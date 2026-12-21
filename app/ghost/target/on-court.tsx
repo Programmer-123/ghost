@@ -104,18 +104,22 @@ type AimProps = {
   /** The small label over the name ("Block", "You call"). */
   kicker: string;
   /** The block's name, big. */
-  name: string;
+  name?: string;
+  /** The biggest words on the screen. */
+  title?: string;
   /** Where to aim, in words. */
   words: ReactNode;
   /** Names the Done button for screen readers. */
   doneLabel: string;
   onDone: () => void;
+  /** A button under Done, such as the next set. */
+  action?: ReactNode;
   /** The diagram, as big as the screen allows. */
   children: ReactNode;
 };
 
 /** The on-court view: the block's name, "Aim here", where in words, whether the screen stays on, and the diagram. */
-export function AimScreen({ kicker, name, words, doneLabel, onDone, children }: AimProps) {
+export function AimScreen({ kicker, name, title = "Aim here", words, doneLabel, onDone, action, children }: AimProps) {
   const wake = useWakeLock(true);
   const titleId = useId();
   useEffect(() => {
@@ -134,14 +138,17 @@ export function AimScreen({ kicker, name, words, doneLabel, onDone, children }: 
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <span className={cn(look.label, "text-muted-foreground")}>{kicker}</span>
-            <span className="ghost-swing-display text-[clamp(28px,6vmin,56px)] leading-none break-all text-foreground">{name}</span>
+            {name && <span className="ghost-swing-display text-[clamp(28px,6vmin,56px)] leading-none wrap-anywhere text-foreground">{name}</span>}
           </div>
-          <Button variant="outline" onClick={onDone} autoFocus aria-label={doneLabel}>
-            <X aria-hidden /> Done
-          </Button>
+          <div className="flex shrink-0 flex-col items-stretch gap-2">
+            <Button variant="outline" onClick={onDone} autoFocus aria-label={doneLabel}>
+              <X aria-hidden /> Done
+            </Button>
+            {action}
+          </div>
         </div>
         <h1 id={titleId} className="ghost-swing-display text-[clamp(52px,14vmin,140px)] leading-[0.95] text-(--ghost)">
-          Aim here
+          {title}
         </h1>
         <p className="text-[clamp(15px,2.6vmin,22px)] leading-snug text-(--soft)">{words}</p>
         <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground" role="status">
@@ -149,7 +156,7 @@ export function AimScreen({ kicker, name, words, doneLabel, onDone, children }: 
           <span>{WAKE_WORDS[wake]}</span>
         </p>
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center landscape:self-stretch">{children}</div>
     </div>
   );
 }

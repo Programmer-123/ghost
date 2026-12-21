@@ -19,7 +19,7 @@ export function SportSwitch({ current }: { current: (typeof SPORTS)[number]["id"
           key={s.id}
           href={s.href}
           aria-current={s.id === current ? "page" : undefined}
-          className={cn("ghost-segment hover:text-foreground", s.id === current && "z-1 border-foreground text-foreground")}
+          className={cn("ghost-segment hover:text-foreground max-sm:px-2.5!", s.id === current && "z-1 border-foreground text-foreground")}
         >
           {s.title}
         </Link>

@@ -10,7 +10,8 @@
 //   itself; this copy only lets the page grey out a zone before the session. Every verdict here is PREDICTED.
 // The two spots' wall map and floor map can both be solved (placement's own check, copied as `maps`).
 
-import { FLOOR, drawnBox, drawnFloor, type Floor, type Part, type ShotId, type SpotId, type Target } from "./target";
+import { aimFor, type PaceId } from "./pace";
+import { EMPTY, FLOOR, drawnBox, drawnFloor, onFloor, onWall, parseSaved, type Floor, type Part, type Saved, type ShotId, type SpotId, type Target } from "./target";
 
 export type Shot = {
   id: ShotId;
@@ -20,7 +21,7 @@ export type Shot = {
   wall: readonly [number, number, number, number];
   /** The preset floor zone: across, from the front wall, half width, half length (metres). */
   floor: readonly [number, number, number, number];
-  /** The parts a new block of this shot starts with. */
+  /** The parts a new block of this shot starts with: where it lands. The wall box is then only a guide. */
   parts: readonly Part[];
   /** Where the preset aims, in words a player can find on court. */
   about: string;
@@ -34,18 +35,18 @@ const FH_DRIVE_RULES = "The squash spec's forehand drive faults apply (fh_drive)
 const NO_RULES = "No shot-specific rules yet: the squash spec covers the forehand drive only.";
 
 export const SHOTS: readonly Shot[] = [
-  { id: "straight-drive", words: "straight drive", wall: [0.8, 1.78, 0.4, 0.5], floor: [0.5, 7.2, 0.5, 1.0], parts: ["wall", "floor"],
+  { id: "straight-drive", words: "straight drive", wall: [0.8, 1.78, 0.4, 0.5], floor: [0.5, 7.2, 0.5, 1.0], parts: ["floor"],
     about: "Service line, 0.8 m from the side wall; first bounce along the side wall, 6.2 to 8.2 m back", rules: FH_DRIVE_RULES },
-  { id: "cross-court-drive", words: "cross-court drive", wall: [3.6, 1.9, 0.5, 0.5], floor: [5.6, 7.2, 0.8, 1.0], parts: ["wall", "floor"],
+  { id: "cross-court-drive", words: "cross-court drive", wall: [3.6, 1.9, 0.5, 0.5], floor: [5.6, 7.2, 0.8, 1.0], parts: ["floor"],
     about: "Just past the middle, 1.9 m high; first bounce on the far side, 6.2 to 8.2 m back", rules: FH_DRIVE_RULES },
   { id: "drop", words: "drop", wall: [0.6, 0.8, 0.4, 0.3], floor: [0.5, 1.0, 0.5, 0.7], parts: ["floor"],
     about: "Just above the tin near the side wall; first bounce within 1.7 m of the front wall", rules: NO_RULES },
-  { id: "boast", words: "boast", wall: [5.4, 0.9, 0.5, 0.35], floor: [5.6, 1.8, 0.8, 1.0], parts: ["wall", "floor"],
+  { id: "boast", words: "boast", wall: [5.4, 0.9, 0.5, 0.35], floor: [5.6, 1.8, 0.8, 1.0], parts: ["floor"],
     about: "Off your side wall onto the front wall 1 m from the far wall; first bounce in the far front corner", rules: NO_RULES,
     sideWall: true },
-  { id: "lob", words: "lob", wall: [1.0, 3.6, 0.5, 0.5], floor: [0.6, 9.0, 0.6, 0.75], parts: ["wall", "floor"],
+  { id: "lob", words: "lob", wall: [1.0, 3.6, 0.5, 0.5], floor: [0.6, 9.0, 0.6, 0.75], parts: ["floor"],
     about: "High on the front wall, 3.6 m up; first bounce in the back corner", rules: NO_RULES },
-  { id: "volley-drive", words: "volley drive", wall: [0.8, 1.78, 0.4, 0.5], floor: [0.5, 7.2, 0.5, 1.0], parts: ["wall", "floor"],
+  { id: "volley-drive", words: "volley drive", wall: [0.8, 1.78, 0.4, 0.5], floor: [0.5, 7.2, 0.5, 1.0], parts: ["floor"],
     about: "As the straight drive, hit before the bounce", rules: NO_RULES },
   { id: "volley-drop", words: "volley drop", wall: [0.6, 0.8, 0.4, 0.3], floor: [0.5, 1.0, 0.5, 0.7], parts: ["floor"],
     about: "As the drop, hit before the bounce", rules: NO_RULES },
@@ -55,13 +56,39 @@ export function shotOf(id: ShotId | undefined): Shot | undefined {
   return SHOTS.find((s) => s.id === id);
 }
 
-/** A block set to a shot's presets: its box, its floor zone and its starting parts. */
+/** A block set to a shot's presets: its box (a drive's follows the block's pace), its floor zone, its starting parts. */
 export function withShot(t: Target, id: ShotId): Target {
   const s = shotOf(id);
   if (!s) return t;
   const [x_m, y_m, half_width_m, half_height_m] = s.wall;
   const [fx, fz, fw, fl] = s.floor;
-  return { ...t, shot: id, parts: [...s.parts], x_m, y_m, half_width_m, half_height_m, floor: { x_m: fx, z_m: fz, half_width_m: fw, half_length_m: fl } };
+  const floor = { x_m: fx, z_m: fz, half_width_m: fw, half_length_m: fl };
+  return follow({ ...t, shot: id, parts: [...s.parts], x_m, y_m, half_width_m, half_height_m, floor, aimed: undefined });
+}
+
+/** The wall box kept where this pace lands in the floor zone, unless the player has moved the box or it counts too. */
+export function follow(t: Target): Target {
+  if (t.aimed || !t.floor || !t.pace || t.parts?.includes("wall")) return t;
+  const g = aimFor(t.shot, t.pace, t.floor);
+  return g ? onWall({ ...t, y_m: g.y_m, half_height_m: g.half_height_m }) : t;
+}
+
+export const withPace = (t: Target, pace: PaceId): Target => follow({ ...t, pace, aimed: undefined });
+/** The floor zone moved or resized; the wall box follows it. */
+export const withFloor = (t: Target, patch: Partial<Floor>): Target => (t.floor ? follow({ ...t, floor: onFloor({ ...t.floor, ...patch }) }) : t);
+/** The wall box moved or resized by the player: it stays there. */
+export const withWall = (t: Target, patch: Partial<Pick<Target, "x_m" | "y_m" | "half_width_m" | "half_height_m">>): Target => onWall({ ...t, ...patch, aimed: true });
+
+/** Which parts count. When the wall box becomes a guide again it goes back to following the pace. */
+export const withParts = (t: Target, parts: Part[]): Target => follow({ ...t, parts });
+
+/** What a player who has never opened the page sees: one set of straight drives, judged by where they land. */
+export const START: Saved = { ...EMPTY, blocks: [withShot({ ...EMPTY.blocks[0], pace: "medium" }, "straight-drive")] };
+
+/** The remembered sets, or START when there are none that can be read. */
+export function parsePlayer(raw: string | null): Saved {
+  const s = parseSaved(raw);
+  return s === EMPTY ? START : s;
 }
 
 // ---- the camera spots ---------------------------------------------------------------------------------------------

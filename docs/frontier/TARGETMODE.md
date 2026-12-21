@@ -160,12 +160,32 @@ no `shot:` gives exactly the old report (`report/tests/test_practice.py`, unchan
 
 ## 6. The web page
 
-`/ghost/target` (squash) gains a shot picker (the default, "Drive, front-wall box only", is the old target), the
-shot's preset and rules with their ASSUMED tag, target parts with "Back to the preset", a top-down floor diagram
-(tap, drag or arrow keys; Shift moves five times further), and a camera spot picker. A part the chosen spot cannot
-see is greyed and dashed with the reason, tagged PREDICTED. The aim view shows the wall and the floor zone
-together. The session.yaml snippet writes the shot form and `camera_spot:` only when a block has a shot; old saved
-targets load and write exactly as before. The tennis serve page is unchanged.
+`/ghost/target` is made for a player on a phone, with nobody explaining it (21 Dec 2026):
+
+- **The first screen**: the shot, how hard (easy, medium, hard, for the drives), one picture of the court with a box to
+  hit on the wall and a box to land in on the floor, and a Start button that is always in reach. Drag a box, tap, or
+  use the arrow keys (Shift moves five times further).
+- **What counts**: every shot starts judged by where its first bounce lands, the floor box. The wall box is then an
+  outline: a guide, not part of the target. "Change the target" can make the wall box, or both, count instead.
+- **How hard moves the wall box**: a harder ball comes back further, so it is aimed lower. `targetmode/pace.py` works
+  out the height for each pace and landing depth with the repo's ball flight (PREDICTED, from ASSUMED speeds of 110,
+  130 and 160 km/h and an ASSUMED contact spot). The straight drive to 7.0 m is about 1.8, 1.4 and 1.05 m high. The
+  order is safe; the heights are not exact (a livelier wall lowers them by about a quarter), so the player can move the
+  box. `python -m targetmode pace --write` writes the page's copy and a test keeps the two the same.
+- **The count is by hand**: the on-court screen has two big buttons, In and Out, for a partner. A set is 40 balls (or
+  10 or 20). At the end its hit rate sits next to the last set at the same target (same shot, pace, hand and counted
+  box), and the page says whether the gap is more than luck usually gives (Fisher's exact test, 5%). Every such
+  number is labelled COUNTED BY HAND. Results stay in that browser (`app/ghost/target/tally.ts`); a set that is cut
+  off by a locked phone carries on where it stopped.
+- **For developers** holds what only a filmed session needs: the block's name, the filming camera's spot and what it
+  can see, and the session.yaml snippet, which has the parts that count and never the guide box.
+
+The page used to remember its targets under another key, so targets saved before 21 Dec are not carried over.
+
+To open it on a phone from the Mac, on the same Wi-Fi or hotspot: `npm run dev:phone`, then
+`https://<the Mac's address>:3000/ghost/target`. It runs over https because a phone keeps its screen on only for a
+secure page; the phone warns once about the certificate. `next.config.ts` lets private addresses load the
+development page; without that the page shows but its buttons do nothing.
 
 The page's coverage is a TypeScript copy of placement's pinhole model with placement's map verdicts copied in for
 the two named spots; `app/ghost/target/shots.test.ts` pins its counts to the table above.
@@ -183,6 +203,10 @@ the camera sees 0 of 9 points of the front-wall box and 2 of 9 of the floor zone
 
 ## 8. Limits
 
+- No real session has a measured front-wall point or first bounce yet, so no real block has been scored by camera.
+  Until one is, the hand count is the only score a player gets.
+- "Dying at the back wall" (the second bounce) is not measured, and the camera spots don't see the last metre of floor.
+- The hand count is only as good as the person tapping. Mark the box's corners on the floor first.
 - Every preset and both named spots are ASSUMED. The coverage table is a model of a planned spot, not a test on
   court. A tripod a few degrees steeper than 35 deg loses the top of the drives' boxes.
 - A part counts as in view only when all 9 grid points are. A zone mostly in view is still not scored.
