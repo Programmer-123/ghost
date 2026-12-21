@@ -2,7 +2,8 @@ name: Coach site
 
 # Puts the coach page (/coach) on GitHub Pages. It only works once Pages is switched on for this repository:
 # Settings > Pages > Source > GitHub Actions. GitHub doesn't allow a business to run on Pages, so the site has to move
-# to its own address before anyone pays for it.
+# to its own address before anyone pays for it. Once "moved" is true in site/address.json, this puts the page that sends
+# everyone on to the new address here instead (site/README.md).
 
 on:
   push:
@@ -19,6 +20,7 @@ on:
       - public/coach/**
       - public/ghost/fonts/**
       - scripts/build-coach-site.mjs
+      - site/**
       - package-lock.json
       - .github/workflows/coach-site.yml
   workflow_dispatch:
@@ -50,11 +52,16 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - id: pages
         uses: actions/configure-pages@v6
-      - run: npm run build:coach
+      - id: address
+        run: echo "moved=$(node -p 'require("./site/address.json").moved === true')" >> "$GITHUB_OUTPUT"
+      - if: steps.address.outputs.moved != 'true'
+        run: npm run build:coach
         env:
           COACH_SITE_URL: ${{ steps.pages.outputs.base_url }}/
+      - if: steps.address.outputs.moved == 'true'
+        run: node site/build.mjs --old
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: out/coach
+          path: ${{ steps.address.outputs.moved == 'true' && 'out/old' || 'out/coach' }}
       - id: deploy
         uses: actions/deploy-pages@v5
