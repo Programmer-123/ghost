@@ -31,7 +31,7 @@ A plan and its counts travel inside the link, after the `#`, which a browser nev
 
 `npm run dev`, then http://localhost:3000/coach.
 
-`npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does.
+`npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does.
 
 Tests, from the repo root:
 
