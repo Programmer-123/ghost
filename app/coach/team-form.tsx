@@ -70,7 +70,7 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
               ))}
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">{ASKS[d.ask][1]}</p>
-            {d.ask === "fix" && <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} tucked />}
+            {d.ask === "fix" && <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} tucked />}
           </Part>
           <Part title="Count again in">
             <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">
