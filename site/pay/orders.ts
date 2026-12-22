@@ -2,6 +2,7 @@
 // was bought, and whether it's paid, is always asked for again.
 
 const ORDERS_KEY = "regroove.orders.v1";
+const PAID_KEY = "regroove.paid.v1";
 const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
 export type Order = {
@@ -57,6 +58,25 @@ export function saveKeys(keys: string[]): boolean {
   } catch {
     return false;
   }
+}
+
+/** Until when this browser's coach has paid, as Stripe last said, so the coach page needn't ask each time it's opened. */
+export function readPaid(): number {
+  try {
+    return Number(window.localStorage.getItem(PAID_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+export function savePaid(until: number) {
+  try {
+    window.localStorage.setItem(PAID_KEY, String(until));
+  } catch {}
+}
+export function forgetPaid() {
+  try {
+    window.localStorage.removeItem(PAID_KEY);
+  } catch {}
 }
 
 /** Asks the server, and always gets an answer: silence for 45 seconds is "down". */

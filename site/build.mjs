@@ -17,7 +17,7 @@ import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
 import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 import { PAY_LINKS, payPages } from "./pay/pages.mjs";
-import { inWords, onSale, paidBy, settingsFrom } from "./pay/rules.mjs";
+import { inWords, onSale, paidBy, pounds, settingsFrom } from "./pay/rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -43,6 +43,12 @@ async function script(file, define) {
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
+/** What the players page tells a coach with more players than the free ones, or "" while they can't pay. */
+function asking(offers) {
+  const prices = offers.mode === "live" ? onSale(offers).filter((o) => o.for === "coach" && !o.link) : [];
+  return prices.length ? JSON.stringify({ free: offers.freePlayers, prices: prices.map((o) => `${pounds(o.pence)}${o.every ? ` a ${o.every}` : ""}`) }) : "";
+}
+
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
@@ -52,7 +58,7 @@ async function newSite() {
   if (offers.mode === "live" && !onSale(offers).length) console.warn("payments are live and nothing has a price, so nothing can be bought");
   const more = offers.mode === "live" ? PAY_LINKS : [];
   if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_ASK: asking(offers) } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 

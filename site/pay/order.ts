@@ -2,7 +2,7 @@
 // new card, with the order's key in the address. It's taken out at once, so it isn't in a screenshot or a shared link.
 
 import { el } from "../move/bits";
-import { ask, goToStripe, isKey, readKeys, saveKeys, withKey, type Order, type Why } from "./orders";
+import { ask, forgetPaid, goToStripe, isKey, readKeys, saveKeys, withKey, type Order, type Why } from "./orders";
 import { pounds } from "./rules.mjs";
 
 const page = document.getElementById("page")!;
@@ -90,6 +90,7 @@ function block(o: Order, first: boolean): HTMLElement {
     b.textContent = "One moment";
     const got = await ask<Order>(what, { key: o.key, ...more });
     if (got.ok) {
+      forgetPaid(); // the coach page asks again
       justPaid = null;
       justCancelled = what === "cancel" || what === "back" ? o.key : null;
       justMoved = what === "change" ? o.key : null;
