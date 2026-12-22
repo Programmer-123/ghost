@@ -88,6 +88,7 @@ def prepare(root: Path, work: Path) -> tuple[list[dict], dict, dict]:
          "body": np.array([_code(r["body_group"], vocab.BODY_GROUPS) for r in rows]),
          "phase": np.array([_code(r["phase"], PHASES) for r in rows]),
          "fault": np.array([{"fault": 1, "fix": 0}.get(r["frames_show"], -1) for r in rows]),
+         "video": np.unique([r["video"] for r in rows], return_inverse=True)[1],
          "w": folds.row_weights(rows)}
     seen, pool = set(), []
     for r in every:  # each clip once, labelled or not
@@ -109,7 +110,7 @@ def _place(d: dict) -> np.ndarray:
 
 
 def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, cfg, dev, feats: np.ndarray,
-                 rounds: int, log, use_words: bool = True) -> dict:
+                 rounds: int, log, use_words: bool = True, named: np.ndarray | None = None) -> dict:
     """Every model's answers for fold k, and which one the held-back channels pick for each task."""
     groups = [r["group"] for r in rows]
     test, train = f == k, f != k
@@ -142,6 +143,8 @@ def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, 
             model, held["words"] = simple.tuned("linear", blind, y, w, a, v, n)
             res["words"] = model.predict(blind[test], n)
         moving = feats if task == "sport" else np.c_[feats, where if task != "fault" else about]
+        if task == "fault" and named is not None:
+            moving = np.c_[moving, named]
         for kind in ("linear", "trees"):
             model, held[kind] = simple.tuned(kind, moving, y, w, a, v, n, rounds)
             res[kind] = model.predict(moving[test], n)
@@ -305,11 +308,12 @@ def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000)
 
 
 def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rounds: int = 200, shuffle: bool = False,
-         times: int = 1000, log=print, use_words: bool = True) -> dict:
+         times: int = 1000, log=print, use_words: bool = True, look_at_part: bool = False, tag: str = "") -> dict:
     """Run the frozen test. shuffle=True gives every clip someone else's movement: the gains must then vanish.
 
     use_words=False hides the cue sentence from every method. It was added after the first result, to see what the
     movement alone says about fault or fix, so its numbers are a lead to follow, never a passed bar.
+    look_at_part=True gives the simple models the named part's own columns for the fault question.
     """
     t0 = time.time()
     rows, d, extra = prepare(root, work)
@@ -317,6 +321,8 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
         perm = np.random.default_rng(3).permutation(len(rows))
         d["x"], d["mask"] = d["x"][perm], d["mask"][perm]
     feats = features.table(d["x"], d["mask"])
+    named = np.stack([features.named_part(a, m, vocab.BODY_GROUPS[b]) for a, m, b in zip(d["x"], d["mask"], d["body"])]
+                     ) if look_at_part else None
     f = folds.assign([r["group"] for r in rows], [bool(v) for v in d["fault"] == 1], k)
     dev = None
     if cfg is not None:
@@ -328,12 +334,12 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
     log(f"{len(rows)} rows, {len(set(r['group'] for r in rows))} channels, fold sizes {np.bincount(f).tolist()}")
     parts = []
     for i in range(k):
-        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log, use_words))
+        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log, use_words, named))
         log(f"fold {i} done at {time.time() - t0:.0f} s; picked {parts[-1]['picked']}")
     p, picked = gather(parts, len(rows))
     s = scores(rows, d, p, f, times)
     out = {"what": "coachyt first test on unseen channels", **files.PROVENANCE, "report_only": True,
-           "shuffled_control": shuffle, "cue_words_used": use_words, "rows": len(rows),
+           "shuffled_control": shuffle, "cue_words_used": use_words, "looked_at_part": look_at_part, "rows": len(rows),
            "channels": len({r["group"] for r in rows}),
            "dropped": extra["dropped"], "unlabelled_pieces": len(extra["x"]), "scores": s, "picked": picked,
            "bars": score.BARS, "verdict": score.verdict(s), "seconds": round(time.time() - t0)}
@@ -341,7 +347,7 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
         import dataclasses
 
         out["network"] = dataclasses.asdict(cfg) | {"device": str(dev)}
-    name = ("shuffled" if shuffle else "results") + ("" if use_words else "_no_words")
+    name = ("shuffled" if shuffle else "results") + ("" if use_words else "_no_words") + (f"_{tag}" if tag else "")
     np.savez(work / f"{name}_answers.npz", fold=f, **{f"{t}_{m}": q.astype(np.float32) for t, v in p.items()
                                                        for m, q in v.items()})
     (work / f"{name}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")

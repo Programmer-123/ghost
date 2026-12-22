@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from coachyt import features, fixture, files, folds, pack, score, simple
+from coachyt import features, fixture, files, folds, pack, score, simple, vocab
 
 
 def _pose(world: np.ndarray, fps: float = 30.0) -> dict:
@@ -63,6 +63,18 @@ def test_mirroring_twice_changes_nothing_and_a_left_hander_measures_the_same_as_
     assert np.allclose(a, b, atol=0.02, equal_nan=True) and len(a) == len(features.NAMES)
     both = features.busy_right(np.stack([x, features.mirrored(x)]), np.stack([m, m]))
     assert np.allclose(both[0], both[1])
+
+
+def test_the_named_part_is_measured_in_the_same_columns_for_left_and_right_handers():
+    assert set(vocab.PART_JOINTS) == set(vocab.BODY_GROUPS)
+    assert all(j in pack.JOINTS for js in vocab.PART_JOINTS.values() for j in js)
+    x, m = pack.pack_clip(_pose(fixture._clip(np.random.default_rng(1), "arms", False, 1, 1.0, 150), fps=15.0))
+    for g in vocab.BODY_GROUPS:
+        a, b = features.named_part(x, m, g), features.named_part(features.mirrored(x), m, g)
+        assert a.shape == (28,) and np.isfinite(a).all() and np.allclose(a, b, atol=0.02)
+    head, feet = features.named_part(x, m, "head"), features.named_part(x, m, "feet")
+    assert head[8] > 1 > -1 > feet[8]  # middle height: the head is above the hips, the feet below
+    assert np.isnan(features.named_part(x, np.zeros_like(m), "head")).all()
 
 
 def test_joint_angles_are_right():

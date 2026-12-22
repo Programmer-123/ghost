@@ -44,11 +44,13 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--copies", type=int, default=3)
     q.add_argument("--epochs", type=int, default=30)
     q.add_argument("--practice", type=int, default=15)
+    q.add_argument("--named", action="store_true", help="the fault question looks straight at the named body part")
+    q.add_argument("--pairs", type=float, default=0.0, help="weight of ranking a fault above a fix from its own video")
+    q.add_argument("--tag", default="", help="added to the result's file name")
     q = sub.add_parser("rescore", help="score saved answers again, for a question added later")
     q.add_argument("--data", required=True)
     q.add_argument("--work", required=True)
-    q.add_argument("--name", default="results",
-                   choices=("results", "results_no_words", "shuffled", "shuffled_no_words"))
+    q.add_argument("--name", default="results", help="the result file's name without .json")
     a = ap.parse_args(argv)
     root = Path(a.data).expanduser()
     if not (root / "labels.jsonl").exists() or not (root / "judged.jsonl").exists():
@@ -76,8 +78,10 @@ def main(argv: list[str] | None = None) -> int:
     if not a.no_network:
         from coachyt import net
 
-        cfg = net.Config(copies=a.copies, epochs=a.epochs, practice_epochs=a.practice)
-    emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say, use_words=not a.no_words), None)
+        cfg = net.Config(copies=a.copies, epochs=a.epochs, practice_epochs=a.practice, named=a.named,
+                         pairs=a.pairs)
+    emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say, use_words=not a.no_words,
+                  look_at_part=a.named, tag=a.tag), None)
     return 0
 
 

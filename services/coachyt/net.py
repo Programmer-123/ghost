@@ -16,6 +16,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from coachyt import vocab
 from coachyt.pack import FPS, FRAMES, JOINTS, JUMP_TORSO, MIRROR
 
 TASKS = ("sport", "body", "phase", "fault")
@@ -33,6 +34,8 @@ class Config:
     decay: float = 0.05
     practice_epochs: int = 15  # filling in hidden movement, no labels
     copies: int = 3
+    named: bool = False  # the fault question looks straight at the named body part, at the moment it needs
+    pairs: float = 0.0  # weight of "of two clips from one video, the fault scores above the fix"
 
 
 def velocity(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -101,6 +104,14 @@ class CoachNet(nn.Module):
         self.sport, self.family = nn.Embedding(sizes["sport"], 16), nn.Embedding(sizes["family"], 16)
         self.about_body, self.about_phase = nn.Embedding(sizes["body"], 16), nn.Embedding(sizes["phase"], 16)
         self.words = nn.Linear(words, 32)
+        self.named = cfg.named
+        if cfg.named:
+            on = torch.tensor([[float(j in vocab.PART_JOINTS[b]) for j in JOINTS] for b in vocab.BODY_GROUPS])
+            self.register_buffer("on", on / on.sum(1, keepdim=True).clamp(min=1))
+            self.part = nn.Sequential(nn.Conv1d(14, 48, 5, 2, 2), nn.BatchNorm1d(48), nn.GELU(),
+                                      nn.Dropout(cfg.drop / 2), nn.Conv1d(48, w, 5, 2, 2), nn.BatchNorm1d(w),
+                                      nn.GELU())
+            self.aim = nn.Linear(64, w)  # the question itself (stroke, body part, phase) says where in time to look
 
         def head(extra: int, n: int) -> nn.Module:
             return nn.Sequential(nn.LayerNorm(w + extra), nn.Dropout(cfg.drop), nn.Linear(w + extra, 64), nn.GELU(),
@@ -117,12 +128,25 @@ class CoachNet(nn.Module):
         strongest = z.masked_fill(~seen[..., None], -1e4).amax(1)[:, None].expand_as(looked)
         s, b, p, f = F.gelu(self.join(torch.cat([looked, strongest], -1))).unbind(1)
         place = torch.cat([self.sport(ctx["sport"]), self.family(ctx["family"])], -1)
-        about = torch.cat([self.about_body(ctx["body"]), self.about_phase(ctx["phase"]),
-                           self.words(ctx["words"])], -1)
+        asked = torch.cat([self.about_body(ctx["body"]), self.about_phase(ctx["phase"])], -1)
+        if self.named:
+            f = f + self._named(x, mask, seen, ctx["body"], torch.cat([place, asked], -1))
+        about = torch.cat([asked, self.words(ctx["words"])], -1)
         return {"sport": self.heads["sport"](s),
                 "body": self.heads["body"](torch.cat([b, place], -1)) + ctx["log_body"],
                 "phase": self.heads["phase"](torch.cat([p, place], -1)) + ctx["log_phase"],
                 "fault": self.heads["fault"](torch.cat([f, place, about], -1))}
+
+    def _named(self, x, mask, seen, body, question) -> torch.Tensor:
+        """The named part's own path: where it is, how it moves, and how wide its joints spread around their middle."""
+        on = self.on[body][:, None, :, None]
+        v = velocity(x, mask) / 5
+        mid, vel = (x * on).sum(2), (v * on).sum(2)
+        parts = [mid, vel, ((x - mid[:, :, None]).abs() * on).sum(2), (v.norm(dim=-1, keepdim=True) * on).sum(2),
+                 x[:, :, :1].mean(2), mask[..., None].to(x)]
+        z = self.part((torch.cat(parts, -1) * mask[..., None]).transpose(1, 2)).transpose(1, 2)
+        look = torch.einsum("bd,btd->bt", self.aim(question), z) / math.sqrt(z.shape[-1])
+        return torch.einsum("bt,btd->bd", look.masked_fill(~seen, -1e4).softmax(-1), z)
 
 
 def device_of(name: str) -> torch.device:
@@ -190,11 +214,21 @@ def _answers(net: CoachNet, d: dict, idx: np.ndarray, dev: torch.device) -> dict
     return {t: np.concatenate(v) for t, v in out.items()}
 
 
+def _twins(video: np.ndarray, fault: np.ndarray, fit: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(fix rows, fault rows) of every video on the training side that has both."""
+    by: dict[int, tuple[list, list]] = {}
+    for i in fit:
+        if fault[i] >= 0:
+            by.setdefault(int(video[i]), ([], []))[fault[i]].append(i)
+    return [(np.array(a), np.array(b)) for a, b in by.values() if a and b]
+
+
 def train(d: dict, fit: np.ndarray, val: np.ndarray, test: np.ndarray, sizes: dict[str, int], start: dict | None,
           cfg: Config, dev: torch.device, seed: int, log=print) -> tuple[dict, dict, dict]:
     """Train one copy. For each task the epoch with the best held-back loss is kept.
 
-    d holds x, mask, sport, family, body, phase, fault (0 fix, 1 fault, -1 neither), words, log_body, log_phase, w.
+    d holds x, mask, sport, family, body, phase, fault (0 fix, 1 fault, -1 neither), words, log_body, log_phase, w,
+    and `video` (a number per video) when cfg.pairs is used.
     Returns (held-back answers, test answers, best epoch per task).
     """
     torch.manual_seed(seed)
@@ -209,16 +243,24 @@ def train(d: dict, fit: np.ndarray, val: np.ndarray, test: np.ndarray, sizes: di
     best = {t: (np.inf, 0, None, None) for t in TASKS}
     share = {"sport": 0.2, "body": 1.0, "phase": 0.5, "fault": 1.5}
     truth = {t: d[t] for t in TASKS}
+    twins = _twins(d["video"], d["fault"], fit) if cfg.pairs else []
     for epoch in range(1, cfg.epochs + 1):
         net.train()
         order = rng.permutation(fit)
         for i in range(0, max(1, len(order) - cfg.batch + 1), cfg.batch):
-            j = np.sort(order[i:i + cfg.batch])
+            j, n = np.sort(order[i:i + cfg.batch]), 0
+            if len(twins) >= 8:
+                drawn = [twins[k] for k in rng.integers(0, len(twins), cfg.batch // 6)]
+                j, n = np.r_[j, [rng.choice(b) for _, b in drawn], [rng.choice(a) for a, _ in drawn]], len(drawn)
             x = torch.from_numpy(d["x"][j].astype(np.float32)).to(dev)
             x, m = augment(x, torch.from_numpy(d["mask"][j]).to(dev))
             out = net(x, m, _ctx(d, j, dev))
             w = torch.from_numpy(d["w"][j]).to(dev)
             loss = 0.0
+            if n:  # the last 2n clips are n faults and then n fixes, each from the fault's own video
+                w[-2 * n:] = 0  # they count here only, or the videos with most clips would weigh double
+                gap = (out["fault"][:, 1] - out["fault"][:, 0])[-2 * n:]
+                loss = cfg.pairs * F.softplus(gap[n:] - gap[:n]).mean()
             for t in TASKS:
                 y = torch.from_numpy(truth[t][j]).long().to(dev)
                 use = w * (y >= 0)

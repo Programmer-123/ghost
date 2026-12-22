@@ -20,6 +20,12 @@ BODY_WORDS: dict[str, str] = {
     "whole": r"body|whole body|full body|balance|weight|posture|center of (?:gravity|mass)|bodyweight",
 }
 BODY_GROUPS = tuple(BODY_WORDS)
+# The joints that carry each group in a skeleton. The implement has none, so the hands that hold it stand in.
+PART_JOINTS: dict[str, tuple[int, ...]] = {
+    "head": (0, 7, 8), "shoulders": (11, 12), "trunk": (11, 12, 23, 24), "hips": (23, 24), "arms": (13, 14),
+    "hands": (15, 16, 19, 20), "legs": (25, 26), "feet": (27, 28, 29, 30, 31, 32), "implement": (15, 16, 19, 20),
+    "whole": (0, 11, 12, 23, 24, 25, 26, 27, 28),
+}
 _BODY = {g: re.compile(rf"\b(?:{w})\b") for g, w in BODY_WORDS.items()}
 # "racket head" and "club face" are the implement, not the head or face of the player
 _IMPLEMENT_END = re.compile(r"\b(?:racket|racquet|club|bat) ?(?:head|face)\b")

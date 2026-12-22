@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from coachyt.pack import AT, FPS, JOINTS, MIRROR, velocity
+from coachyt.vocab import PART_JOINTS
 
 
 def _angle(a, b, c):
@@ -94,6 +95,26 @@ def clip_features(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
         vals += list(np.percentile(speed[mask, k], (50, 95)))
     vals += [mask.mean(), speed[peak, AT[16]], max(left, right) / max(min(left, right), 0.1)]
     out[:] = vals
+    return out
+
+
+def named_part(x: np.ndarray, mask: np.ndarray, group: str) -> np.ndarray:
+    """The part the coach named, whichever it is, in the same columns: where it is against the hips, how wide its
+    joints spread, and its speed. Read low, middle and high over the clip and at the hand's fastest moment."""
+    out = np.full(7 * 4, np.nan, np.float32)
+    if mask.sum() < 8:
+        return out
+    x = x.astype(np.float32)
+    speed = np.linalg.norm(velocity(x, mask), axis=2)
+    if np.percentile(speed[mask, AT[15]], 95) > np.percentile(speed[mask, AT[16]], 95):
+        x, speed = mirrored(x), speed[:, MIRROR]
+    at = [AT[j] for j in PART_JOINTS[group]]
+    mid = x[:, at].mean(1)
+    cols = np.c_[mid, np.abs(x[:, at] - mid[:, None]).mean(1), speed[:, at].mean(1)]
+    peak = int(np.argmax(np.where(mask, speed[:, AT[16]], -1)))
+    near = np.zeros(len(mask), bool)
+    near[max(0, peak - 1):peak + 2] = True
+    out[:] = np.r_[np.percentile(cols[mask], (10, 50, 90), axis=0).ravel(), cols[near & mask].mean(0)]
     return out
 
 
