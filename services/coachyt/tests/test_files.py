@@ -104,7 +104,7 @@ def test_blind_answers_join_unless_the_picture_was_marked_and_new_channels_are_f
     _write(new / "judged.jsonl", judged)
     _write(new / "judged_opus.jsonl", [{**judged[0], "key": files.key_of(r), "usable": True, "on_screen": "student",
                                         "frames_show": "fault"} for r in late])
-    ff = [r for r in files.load_rows(new) if r["lane"] == ""][:3]
+    ff = [r for r in files.load_rows(new) if r["lane"] == "" and r["on_screen"] != "student"][:3]
     other = {"fault": "fix", "fix": "fault"}
     _write(new / "judged_blind.jsonl", [{"key": ff[0]["key"], "answer": ff[0]["frames_show"], "marked": False},
                                         {"key": ff[1]["key"], "answer": other[ff[1]["frames_show"]], "marked": False},
