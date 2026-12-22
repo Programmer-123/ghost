@@ -8,16 +8,16 @@ import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink, SendBox } from "../coach/bits";
-import type { Store } from "../coach/plan";
+import { TEST_BALLS, type Store } from "../coach/plan";
 import { PickUp } from "./front";
 import { HEADING, LEAD, TITLE, WORDS, WRAP } from "./look";
 import { pageHref, pageUrl } from "./pages";
 import { Pages, useBase } from "./share";
 
 const HOW: [string, string][] = [
-  ["Film", "One shot, over and over, at a target. Any phone, leant on a bag, with the sound on."],
-  ["Mark", `${BRAND} finds the hits by their sound. You say In or Out.`],
-  ["Look", "Your count, and one that went in beside one that didn't."],
+  ["Pick", "One shot, one target, and one thing to work on if you have one."],
+  ["Count", `${TEST_BALLS} balls, In or Out. Tap as you go, or film it: ${BRAND} finds the hits by their sound, and you mark them after.`],
+  ["Again", `Two weeks later, the same ${TEST_BALLS}. See if it moved, or if it's probably luck.`],
 ];
 
 export function Play({ mine }: { mine: Store }) {
@@ -28,10 +28,13 @@ export function Play({ mine }: { mine: Store }) {
       <section className={cn(WRAP, "grid gap-10 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
         <div className="flex min-w-0 flex-col gap-6">
           <h1 className={TITLE}>Make your practice count.</h1>
-          <p className={LEAD}>Most practice feels useful. Film one shot, mark what went in, and you have a number to beat next time.</p>
+          <p className={LEAD}>Most practice feels useful. Count one shot now and again in two weeks, and see if it moved.</p>
           <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
-            <LinkButton href="#/film" className="h-14 px-7!">
-              Count a video
+            <LinkButton href="#/my-shot" className="h-14 px-7!">
+              Pick my shot
+            </LinkButton>
+            <LinkButton variant="outline" href="#/film" className="h-14 px-7!">
+              Just count a video
             </LinkButton>
           </div>
         </div>

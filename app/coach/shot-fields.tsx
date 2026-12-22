@@ -117,7 +117,7 @@ export function ShotFields({ d, onShot, onSport, hand, onHand, ids, missing }: P
           </Field>
           <Field id={ids.target} label="What counts as in">
             <Input id={ids.target} value={d.ownTarget} maxLength={LIMITS.aim} autoComplete="off" placeholder="Where it has to finish" className={FIELD} onChange={(e) => onShot({ ownTarget: e.target.value })} {...gone(ids.target)} />
-            {need(ids.target, "Say what counts, so you both judge it the same way.")}
+            {need(ids.target, "Say what counts as in, so every ball is judged the same way.")}
           </Field>
         </>
       )}

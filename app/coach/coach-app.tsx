@@ -9,6 +9,7 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Front } from "../front/front";
 import type { PageId } from "../front/pages";
+import { MyShot } from "../front/my-shot";
 import { Play } from "../front/play";
 import { Teams } from "../front/teams";
 import { BRAND } from "./brand";
@@ -25,14 +26,14 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, coached, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
-import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
+import { VERDICT_WORDS, askWords, coachName, countMessage, outcome, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
@@ -80,7 +81,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to !== "counts" || !opened || read.current === route.code) return;
     read.current = route.code;
     const known = planOf(store, opened.id);
-    const next = known ? merge(known, opened) : opened;
+    const next = known ? merge(known, opened) : coached(opened, store.coach);
     setStore(takeIn(store, next));
     if (next.team) return swap(`/team/${next.team.id}/new/${next.id}`);
     swap(`/p/${next.id}/new/${known ? gained(known, next) : next.counts.length}`);
@@ -108,6 +109,13 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "my-shot") {
+      const start = (p: Plan) => {
+        setMine(putPlan(mine, p));
+        go(`plan=${encode(p)}`);
+      };
+      return <MyShot onStart={start} />;
+    }
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
@@ -307,6 +315,17 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
             Now {TEST_BALLS} {plan.other}
           </Button>
+        );
+      }
+      if (plan.solo) {
+        const o = kind === "retest" ? outcome(p) : null;
+        return (
+          <>
+            {o && <p className="text-[17px] leading-relaxed text-pretty">{VERDICT_WORDS[o.means]}</p>}
+            <Button onClick={leave} className="h-14">
+              Done
+            </Button>
+          </>
         );
       }
       return last ? (

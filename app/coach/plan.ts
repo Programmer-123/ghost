@@ -68,6 +68,8 @@ export type Plan = {
   remote?: boolean;
   /** Set up for a whole team, with one fix for everyone or only a count, so their coach isn't waiting for a video. */
   noVideo?: boolean;
+  /** A player set it for themselves, so nobody is waiting for a count or a video. */
+  solo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
   /** Made-up player, for showing people the page. */
@@ -235,7 +237,7 @@ export function encode(p: Plan): string {
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
-  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
+  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0) + (p.solo ? 32 : 0);
   return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])]));
 }
 
@@ -261,7 +263,7 @@ export function decode(code: string): Plan | null {
       const [at, k, hit, of, o] = Array.isArray(c) ? (c as unknown[]) : [];
       return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1 };
     }),
-    sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
+    sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), solo: bit(32), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
   });
 }
 
@@ -278,6 +280,8 @@ export type Route =
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
   | { to: "film" }
+  /** A player setting their own shot and target, with no coach. */
+  | { to: "my-shot" }
   /** Setting a team up, or changing the one with this `id`. */
   | { to: "new-team"; id?: string }
   /** A captain's team; `from` = the player whose count has just come in from their link. */
@@ -307,6 +311,7 @@ export function parseRoute(hash: string): Route {
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "my-shot") return { to: "my-shot" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
@@ -347,6 +352,9 @@ const newestFirst = (plans: readonly Plan[]) => [...plans].sort((a, b) => b.made
  *  player whose coach has given them a next fix has a plan for each, and it is the newest they carry on with. */
 export const joinedBefore = (s: Store, t: Team) =>
   newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter((p, i, all) => all.findIndex((o) => sameName(o.player, p.player)) === i);
+
+/** What a player set for themselves, on the phone of a coach they sent it to: now the coach owes them the one fix. */
+export const coached = (p: Plan, coach: string): Plan => (p.solo ? { ...p, coach, solo: undefined, noVideo: undefined } : p);
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
 
@@ -471,7 +479,7 @@ export function readPlan(v: unknown): Plan | null {
     other: clean(o.other, LIMITS.shot),
     counts: [],
     ...(o.remote === true ? { remote: true } : {}),
-    ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
+    ...(o.remote === true && o.noVideo === true ? { noVideo: true, ...(o.solo === true ? { solo: true } : {}) } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
     ...(team ? { team } : {}),

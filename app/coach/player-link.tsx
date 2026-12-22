@@ -4,15 +4,17 @@
 // their own starts one step earlier, with how to film the swings their coach will answer. Their counts are kept on
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
-import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ghost/controls";
+import { useId, useState } from "react";
+import { Summary, Tag } from "@/components/ghost/blocks";
+import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
-import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { FIELD, Field } from "./fix-fields";
+import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { useLink } from "./use-page";
-import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, countWords, day, retestName } from "./words";
+import { FILM_SWINGS, FILM_WORDS, VERDICT_WORDS, askMessage, capital, coachName, countMessage, countWords, day, outcome, ownMessage, retestName, shotWords } from "./words";
 
 type Props = {
   /** The plan with this phone's own counts in it. */
@@ -39,7 +41,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
-      ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you send it.`]
+      ? [`Count ${TEST_BALLS}.`, plan.solo ? "How many go in? That's the number to beat." : `How many go in? ${capital(coach)} gets the number when you send it.`]
       : next === "retest"
         ? [`Count ${TEST_BALLS} again.`, "Same shot, same target. See if it moved."]
         : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
@@ -54,8 +56,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-4">
             <Label>
-              {plan.player ? `${plan.player}, from ` : "From "}
-              {coach}
+              {plan.solo ? `Your ${shotWords(plan)}` : `${plan.player ? `${plan.player}, from ` : "From "}${coach}`}
             </Label>
             {plan.cue ? (
               <>
@@ -68,7 +69,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
-          {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
+          {plan.solo && <Moved plan={plan} />}
+          {!plan.solo && latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
               {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>Send it to {coach}.</h2>}
               <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
@@ -79,6 +81,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
           {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
           <Aim plan={plan} />
           <PlanWords plan={plan} />
+          {plan.solo && latest && <AskCoach plan={plan} />}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           {next && (
@@ -102,6 +105,13 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
               <ByHand />
             </section>
           )}
+          {plan.solo && waiting > 0 && (
+            <section className="flex flex-col gap-4">
+              <h2 className="text-[21px] leading-tight">Don&apos;t lose it.</h2>
+              <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">An iPhone forgets a page you haven&apos;t opened for a week. Send yourself this link: it has your counts in it.</p>
+              <SendBox text={ownMessage(plan, link("plan", encode(plan)))} label="Send it to myself" />
+            </section>
+          )}
           <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
         </div>
       </div>
@@ -118,6 +128,42 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
         </div>
       )}
     </>
+  );
+}
+
+/** A player on their own has nobody to send them the result, so it's here. */
+function Moved({ plan }: { plan: Plan }) {
+  const o = outcome(plan);
+  if (!o) return null;
+  return (
+    <section aria-label="Before and after" className="flex flex-col gap-5 border-t pt-6">
+      <BeforeAfter plan={plan} />
+      <p className="text-[16.5px] leading-relaxed text-pretty">{VERDICT_WORDS[o.means]}</p>
+      <LinkButton variant="outline" href={`#result=${encode(plan)}`} className="self-start">
+        See it on one card
+      </LinkButton>
+    </section>
+  );
+}
+
+/** From a player's own count to a coach's list: the link opens the count, and the coach can take them on from there. */
+function AskCoach({ plan }: { plan: Plan }) {
+  const link = useLink();
+  const id = useId();
+  const [name, setName] = useState(plan.player);
+  const player = clean(name, LIMITS.name);
+  const last = lastOf(plan);
+  if (!last) return null;
+  return (
+    <details className="border-t">
+      <Summary>Ask a coach what to fix</Summary>
+      <div className="flex flex-col gap-4 pt-1 pb-4">
+        <Field id={id} label="Your first name">
+          <Input id={id} value={name} maxLength={LIMITS.name} autoComplete="given-name" autoCapitalize="words" className={FIELD} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {player && <SendBox text={askMessage({ ...plan, player }, last, link("counts", encode({ ...plan, player })))} label="Send it to a coach" />}
+      </div>
+    </details>
   );
 }
 

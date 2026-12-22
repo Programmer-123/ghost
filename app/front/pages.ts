@@ -35,7 +35,7 @@ export const PAGES: Record<PageId, Card> = {
   play: {
     path: "play/",
     title: "Regroove for players",
-    about: "Film one shot, mark what went in, and you have a number to beat next time. On your phone, with no app and no login.",
+    about: "Count one shot now and again in two weeks, and see if it moved. On your phone, with no app and no login.",
     picture: "preview-play.png",
     art: "Make your|practice|*count.*",
   },

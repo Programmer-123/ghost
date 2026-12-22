@@ -8,8 +8,8 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink } from "../coach/bits";
-import { TEST_BALLS, encode, type Store } from "../coach/plan";
-import { capital, coachName, shotWords } from "../coach/words";
+import { TEST_BALLS, encode, lastOf, nextRetest, type Plan, type Store } from "../coach/plan";
+import { capital, coachName, day, shotWords } from "../coach/words";
 import { HEADING, LEAD, TITLE, WRAP } from "./look";
 import { pageHref, type PageId } from "./pages";
 import { Pages, Send } from "./share";
@@ -17,7 +17,7 @@ import { Try } from "./try-it";
 
 const DOORS: [PageId, string, string][] = [
   ["coach", "I coach", "Show your players if it's working."],
-  ["play", "I play", "See if your practice is paying off."],
+  ["play", "I play", "Count one shot now, and again in two weeks."],
   ["team", "I run a team", "One link, and everyone counts."],
 ];
 
@@ -30,6 +30,13 @@ const ASKED: [string, string][] = [
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 
+/** Where a plan came from or, when it's their own, where it's got to. */
+function standing(p: Plan): string {
+  if (!p.solo) return `from ${p.team ? p.team.name : coachName(p)}`;
+  const [last, due] = [lastOf(p), nextRetest(p)];
+  return last ? `${last.hit} of ${last.of}${due === null ? "" : `, count again ${day(due)}`}` : "not counted yet";
+}
+
 /** A player's own plans on this phone, so the plain address takes them back to it. */
 export function PickUp({ mine }: { mine: Store }) {
   const plans = mine.plans.filter((p) => !p.ended).slice(-3).reverse();
@@ -40,7 +47,7 @@ export function PickUp({ mine }: { mine: Store }) {
         {plans.map((p) => (
           <RowLink key={p.id} href={`#plan=${encode(p)}`} className="min-h-14! py-2.5!">
             <span className="text-[16px]">
-              {capital(shotWords(p))} <span className="text-(--soft)">from {p.team ? p.team.name : coachName(p)}</span>
+              {capital(shotWords(p))} <span className="text-(--soft)">{standing(p)}</span>
             </span>
           </RowLink>
         ))}

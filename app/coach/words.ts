@@ -156,6 +156,14 @@ export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry o
 export const countMessage = (p: Plan, c: Count, url: string) =>
   `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
 
+/** A player to themselves: the link that brings their counts back, and when to count again. */
+export function ownMessage(p: Plan, url: string): string {
+  const [last, due] = [lastOf(p), nextRetest(p)];
+  return `My ${shotWords(p)}${last ? `: ${of(last)} in` : ""}.${due === null ? "" : ` Count ${TEST_BALLS} again around ${day(due)}.`} ${url}`;
+}
+/** A player to a coach who has never heard of this: their count, and what they'd like. */
+export const askMessage = (p: Plan, c: Count, url: string) => `${p.player ? `${p.player} here. ` : ""}I got ${of(c)} in, ${shotWords(p)}. Could you give me one thing to work on? This opens my count: ${url}`;
+
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {
   const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it
