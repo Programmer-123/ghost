@@ -109,6 +109,7 @@ function stepWords(s: Step | null): string {
 const TROUBLE: Record<ClipError["why"], string> = {
   tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
   video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
+  black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Load the page again and retry, or try it in another browser.",
   "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
 };
 
@@ -339,7 +340,7 @@ function HowItWorks() {
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
         <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
-        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos.</p>
+        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
