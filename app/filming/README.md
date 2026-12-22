@@ -1,5 +1,34 @@
 # Filming a swing so it can be read
 
+- `#/filming` (or `#/filming/squash/right/backhand`): where the phone goes for that sport, hand and shot, and what it should see.
+- The player's page (`app/coach/player-link.tsx`) shows the spot for their own shot.
+
+| File | What it does |
+|---|---|
+| `spots.ts` | One spot for each sport, hand and shot. One, not a choice: the second video has to be filmed from the same place. |
+| `where.tsx` | The court from above, and a frame with a head line and a feet line. No drawn player. |
+| `level.ts` | Whether the phone was tipped between two videos. |
+
+The spot is side on because that is where the lean and the front knee can be read. On a squash court that is by the other side wall, since the near one is too close. From there the racket arm is behind the body at the hit, so the elbow can't be read. Golf's is "Face on", as in the ball counter (`app/film/kit.tsx`).
+
+## What was tested
+
+aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) and three other clips were spoiled one way at a time and read again with the body check's tracker.
+
+| Spoiled by | What happened | So the page says |
+|---|---|---|
+| Standing further away | Head to feet at 0.17 of the picture's longer side: at most 1 picture in 100 lost. At 0.14 to 0.15, 15 to 35 lost. At 0.10 to 0.13, 54 to 91. Smaller, nobody found. | 4 or 5 big steps, 1x, about half the height of a sideways picture. |
+| Somebody else in the picture | The tracker follows the nearer one. A front knee of 40° read as 10° and as 7°, called as real changes. | Nobody else in the picture. |
+| Feet or head out of the picture | No knee without the feet, and fewer readings of everything without the head. Nothing made up. | Head and feet lines, both inside the frame. |
+| Phone tipped | Lean wrong by the same number of degrees. | Stand it up straight. |
+| Slow motion | Hits not found by their sound. | Normal video, sound on. |
+| Dim to 6% of the light, blur, a slow shutter, haze, a hand-held phone | At most 3 pictures in 100 lost, and no false change. | Nothing. |
+| Next court's noise, a quiet or muffled recording | Same hits found. | Nothing. |
+
+The steps come from an iPhone's 1x lens (about 39° up and down in a sideways video): at 5 m it sees 3.5 m, so somebody 1.8 m tall fills half of it.
+
+**Not tested:** any player but aryan, tennis, golf, a real iPhone, a phone on the floor tilted up at the player (worked out, not filmed: it bends the lean by a few degrees near the picture's edges, so the frame has the player in the middle), and whether people follow the picture.
+
 ## Was the phone tipped between two videos? (`level.ts`)
 
 A lean is measured against the picture's own upright. Lean the phone over and the lean moves by the same amount. On aryan's side-on forehands (clip 5382, 15 hits), tipping the picture gave this:
