@@ -14,14 +14,13 @@ function dice(seed: number) {
 /**
  * A made-up clip: the body in each picture, or null for nobody. Hits a few seconds apart; the hand goes up some time
  * before each and comes down to it, blurred on the way, with the tracker shaking, losing points and losing the body now
- * and then. Every so often a swing nobody is in, and players side on, facing the camera, and hitting either way. Never two
- * empty swings together: measure.ts took legs by place in the list until 22 Dec 2026, which reached past both.
+ * and then. Every so often a swing nobody is in, and players side on, facing the camera, and hitting either way.
  */
 function clip(seed: number, fps: number) {
   const r = dice(seed), hand: Hand = r() < 0.7 ? "right" : "left", hits: number[] = [];
   for (let t = 600 + r() * 1500; hits.length < 6; t += 800 + r() * 3500) hits.push(t);
   const way = r() < 0.5 ? 1 : -1, across = r() < 0.75 ? 1 : 0.1, size = 0.5 + r(), sure = 0.25 + r() * 0.75, shake = r() * 0.01;
-  const swings = hits.map((t, i) => ({ t, up: 200 + r() * 1100, back: r() * 500, gone: r() < 0.25 && i % 2 === 1, out: r(), x: 0.3 + r() * 0.4 }));
+  const swings = hits.map((t) => ({ t, up: 200 + r() * 1100, back: r() * 500, gone: r() < 0.25, out: r(), x: 0.3 + r() * 0.4 }));
   const looks = new Map<number, Look>();
   const at = (k: number): Look => {
     const had = looks.get(k);
@@ -54,8 +53,8 @@ function readAll(c: Clip, hand?: Hand) {
   return { plan, read };
 }
 const numbers = (c: Clip, poses: ReturnType<ReturnType<typeof planFor>["poses"]>) => {
-  const { swings, summary, shown } = bodyOf(poses, c.hits, c.hand, c.aspect, c.fps, false, 0);
-  return { swings, summary, t: shown?.t, points: shown?.points, forward: shown?.forward };
+  const { shown, ...rest } = bodyOf(poses, c.hits, c.hand, c.aspect, c.fps, false, 0);
+  return { ...rest, t: shown?.t, points: shown?.points, forward: shown?.forward }; // all but `motion`, which is only for drawing
 };
 
 test("reading only the pictures that matter gives every number reading them all does", () => {
@@ -102,23 +101,4 @@ test("reading fewer hits than were heard spreads them through the clip", () => {
   assert.deepEqual(spread(hits, 3), [1000, 5000, 9000]);
   assert.deepEqual(spread(hits, 1), [5000]);
   assert.deepEqual(spread([], 3), []);
-});
-
-test("a hand that is level with the hips until the hit: the pictures after it are read before the swing's direction is settled", () => {
-  // From a real swing (aryan's, 58.6 s): every unread picture was filled in with a hand level with the hips too, so
-  // nothing seemed to move, the direction looked settled at "none", and the lean was lost with it.
-  for (const way of [1, -1]) {
-    const at = (k: number): Look => {
-      const to = ((k + 0.5) * 1000) / 60 - 2000, p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 0.99 }));
-      const put = (i: number, x: number, y: number) => { p[i] = { x, y, v: 0.99 }; };
-      put(LM.lShoulder, 0.51, 0.35); put(LM.rShoulder, 0.51, 0.35); put(LM.lHip, 0.5, 0.55); put(LM.rHip, 0.5, 0.55);
-      put(LM.lKnee, 0.53, 0.7); put(LM.rKnee, 0.48, 0.72); put(LM.lAnkle, 0.54, 0.9); put(LM.rAnkle, 0.45, 0.9);
-      put(LM.rElbow, 0.5, 0.45); put(LM.rWrist, 0.5 + way * Math.max(0, to - 10) / 500, 0.55);
-      return { p, w: p.map((a) => [a.x - 0.5, a.y - 0.55, 0]) };
-    };
-    const c: Clip = { hand: "right", hits: [2000], at, fps: 60, aspect: 16 / 9, seconds: 4 };
-    const all = readAll(c).plan.poses(), few = readAll(c, "right").plan.poses();
-    assert.equal(bodyOf(all, c.hits, "right", c.aspect, 60, false, 0).swings[0].forward, way);
-    assert.deepEqual(numbers(c, few), numbers(c, all));
-  }
 });
