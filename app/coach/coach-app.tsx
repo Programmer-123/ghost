@@ -23,7 +23,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, verdict, filmsToo, keepOpen, keepsFor, refresh, tapped, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, verdict, filmsToo, keepOpen, keepsFor, refresh, tapped, dropPlayer, FILM_KEY, plansOf, wasRemoved, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -38,7 +38,7 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
-const clearKept = (gone: readonly Plan[]) => {
+const dropKept = (gone: readonly Plan[]) => {
   const ids = gone.map((p) => p.id);
   void dropStills(ids);
   void dropBodies(ids);
@@ -101,7 +101,7 @@ export function CoachApp() {
 
   const screen = () => {
     if (hash === null) return null;
-    if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
+    if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
@@ -125,7 +125,7 @@ export function CoachApp() {
     if (route.to === "new-team") {
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
-        clearKept(store.plans.filter((p) => p.sample));
+        dropKept(store.plans.filter((p) => p.sample));
         setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
         go(`/team/${t.id}`);
       };
@@ -134,7 +134,7 @@ export function CoachApp() {
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
       const drop = () => {
-        clearKept(membersOf(store, team.id));
+        dropKept(membersOf(store, team.id));
         setStore(dropTeam(store, team.id));
         go("/players");
       };
@@ -156,7 +156,7 @@ export function CoachApp() {
             const closed = same ? putPlan(store, { ...from, ended: true }) : store;
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && putStill(p.id, "before", s));
-            if (!p.sample) clearKept(store.plans.filter((o) => o.sample));
+            if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
             setStore({ ...putPlan(closed, p), coach: p.coach || store.coach });
             go(`/p/${p.id}`);
           }}
@@ -192,8 +192,9 @@ export function CoachApp() {
           now={now}
           news={route.to === "player" ? route.news : 0}
           onDrop={() => {
-            setStore(dropPlan(store, plan.id));
-            clearKept([plan]);
+            const all = plansOf(store, plan);
+            setStore(all.reduce<Store>((s, p) => dropPlan(s, p.id), store));
+            dropKept(all);
             go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />
@@ -204,7 +205,7 @@ export function CoachApp() {
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {
-    clearKept(store.plans.filter((p) => p.sample));
+    dropKept(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
   };
   const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, plans: samplePlans(Date.now(), store.coach) });
