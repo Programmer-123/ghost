@@ -3,7 +3,7 @@
 // Counting a set on court: the cue, where to aim, and two big buttons for whoever is tapping. Each ball is kept as it
 // is tapped, so a locked phone or a reload loses nothing.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Undo2, X } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
-import { addCount, ballsFor, countOf, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { addCount, ballsFor, countOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { NotKept } from "./not-kept";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
 type Props = {
@@ -33,6 +34,18 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const titleId = useId();
   const wake = useWakeLock(true);
   const [ended, setEnded] = useState<Made | null>(made ?? null);
+  const [stopping, setStopping] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  // The count fills the screen, so nothing behind it can be reached, and a screen reader starts at what is counted.
+  useEffect(() => {
+    const header = document.querySelector("header");
+    header?.setAttribute("inert", "");
+    return () => {
+      header?.removeAttribute("inert");
+      document.querySelector("main")?.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => title.current?.focus({ preventScroll: true }), [ended]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onLeave();
     window.addEventListener("keydown", onKey);
@@ -42,15 +55,16 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const plan = planOf(store, id);
   if (!plan) return null;
   const goal = ballsFor(kind);
-  const mine = store.open?.id === id && store.open.kind === kind && Boolean(store.open.other) === other;
-  const marks = mine && store.open ? store.open.marks : "";
-  const keep = (next: string): Store => ({ ...store, open: next ? { id, kind, marks: next, ...(other ? { other: true as const } : {}) } : null });
+  const set = { id, kind, ...(other ? { other: true as const } : {}) };
+  const marks = marksIn(store, set);
+  const keep = (next: string, s: Store = store): Store => keepOpen(s, { ...set, marks: next });
 
   const finish = (all: string) => {
     if (!all) return;
     const count = countOf(all, kind, other);
-    onStore({ ...putPlan(store, addCount(plan, count)), open: null });
+    onStore(keep("", putPlan(store, addCount(plan, count))));
     setEnded({ marks: all, count });
+    setStopping(false);
   };
   const tap = (hit: boolean) => {
     const next = marks + (hit ? "i" : "o");
@@ -60,7 +74,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const undoLast = () => {
     if (!ended) return onStore(keep(marks.slice(0, -1)));
     const counts = plan.counts.filter((c) => !(c.at === ended.count.at && c.kind === kind && Boolean(c.other) === other));
-    onStore({ ...putPlan(store, { ...plan, counts }), open: keep(ended.marks.slice(0, -1)).open });
+    onStore(keep(ended.marks.slice(0, -1), putPlan(store, { ...plan, counts })));
     setEnded(null);
   };
 
@@ -76,7 +90,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
               <Label>{plan.player ? `${name} · ${plan.player}` : name}</Label>
               {plan.sample && <Tag tone="mock">MOCK</Tag>}
             </span>
-            <h1 id={titleId} className={cn(DISPLAY, "text-[clamp(27px,7.4vw,40px)] leading-[1.05] text-balance wrap-anywhere")}>
+            <h1 id={titleId} ref={title} tabIndex={-1} className={cn(DISPLAY, "outline-none text-[clamp(27px,7.4vw,40px)] leading-[1.05] text-balance wrap-anywhere")}>
               {other ? capital(plan.other) : capital(shotWords(plan))}
             </h1>
           </div>
@@ -84,10 +98,11 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
             <X aria-hidden />
           </Button>
         </div>
+        <NotKept />
 
         {ended ? (
-          <div role="status" className="flex flex-1 flex-col justify-between gap-8 pt-4">
-            <div className="flex flex-col gap-5">
+          <div className="flex flex-1 flex-col justify-between gap-8 pt-4">
+            <div role="status" className="flex flex-col gap-5">
               <Big count={ended.count} label={`${who(plan)}, just now`} />
               <ByHand />
             </div>
@@ -102,20 +117,40 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
           <>
             {plan.cue && !other && <p className="ghost-voice text-[clamp(22px,6vw,32px)] leading-[1.15] text-(--ghost)">{plan.cue}</p>}
             <div className="flex min-h-0 flex-1 flex-col items-stretch justify-center">
-              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">You aren&apos;t coaching this one, so it shows what changes without the fix. Aim it as they usually would, and agree what counts as in.</p> : <Aim plan={plan} big />}
+              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">This one is only to compare with: it shows what changes without the fix. Hit it the usual way, and agree what counts as in before you start.</p> : <Aim plan={plan} big />}
             </div>
             <p className="flex justify-center">
               <Tag tone="muted">{wake === "on" ? "SCREEN STAYS ON" : "SCREEN MAY SLEEP"}</Tag>
             </p>
-            <TallyBar
-              round={marks ? { at: 0, target: "", goal: 40, marks, done: false } : undefined}
-              goal={goal}
-              question={other ? "Did it go in?" : askWords(plan)}
-              how="Tap after each one"
-              onMark={tap}
-              onUndo={undoLast}
-              onStop={() => finish(marks)}
-            />
+            {/* On a small phone the cue and the court can be taller than the screen. In and Out never leave it. */}
+            <div className="sticky bottom-0 -mb-[max(16px,env(safe-area-inset-bottom))] bg-black pt-1 pb-[max(16px,env(safe-area-inset-bottom))]">
+              {stopping ? (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
+                    <p className="text-[15px]">
+                      Stop at {marks.length} of {goal}?
+                    </p>
+                    <Button variant="ghost" onClick={() => finish(marks)} className="-mr-2.5 px-2.5! text-[12px]! text-foreground!">
+                      Yes, finish
+                    </Button>
+                  </div>
+                  {/* Where In and Out were, so a tap for the next ball only carries on. */}
+                  <Button autoFocus onClick={() => setStopping(false)} className="h-[clamp(72px,13svh,112px)] text-[16px]!">
+                    Keep counting
+                  </Button>
+                </div>
+              ) : (
+                <TallyBar
+                  round={marks ? { at: 0, target: "", goal: 40, marks, done: false } : undefined}
+                  goal={goal}
+                  question={other ? "Did it go in?" : askWords(plan)}
+                  how="Tap after each one"
+                  onMark={tap}
+                  onUndo={undoLast}
+                  onStop={() => setStopping(true)}
+                />
+              )}
+            </div>
           </>
         )}
       </div>

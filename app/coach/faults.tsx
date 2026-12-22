@@ -1,7 +1,7 @@
 "use client";
 
 // "What do you see?": the faults a coach might spot in this shot, one tap each. Picking one fills in something to say
-// and, where there is one, a drill, both theirs to reword. It folds away once something is picked, so what they'll
+// and how to practise it, both theirs to reword. It folds away once something is picked, so what they'll
 // say is right there under their thumb.
 
 import { useEffect, useMemo, useRef, useState } from "react";

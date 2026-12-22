@@ -36,7 +36,9 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     setMissing(null);
   };
   const locked = Boolean(from && !next && from.counts.length > 0);
+  const noVideo = Boolean(d.remote && from && !next && from.noVideo);
   const aim = aimOf(d);
+  const carried = from && next ? carryOver(from, aim)[0] : undefined;
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -62,7 +64,11 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       ...(d.remote ? { remote: true } : {}),
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
-      ...(d.remote && reword && from.noVideo ? { noVideo: true } : {}),
+      ...(noVideo ? { noVideo: true } : {}),
+      // New words are all that changed: a finished fix stays finished, and a count taken out stays out.
+      ...(reword && from.ended ? { ended: true } : {}),
+      ...(reword && from.nameOff ? { nameOff: true } : {}),
+      ...(reword && from.out ? { out: from.out } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
@@ -92,22 +98,22 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
-          <Part title="Their first count">
-            <Segments aria-label="How the first count is done" className="[&>*]:flex-1">
+          <Part title={carried ? "How they count" : "Their first count"}>
+            <Segments aria-label={carried ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
               <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
                 With you
               </Segment>
               <Segment pressed={Boolean(d.remote)} onClick={() => set({ remote: true })}>
-                On video
+                {from && !next && from.noVideo ? "On their own" : "On video"}
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court.`}
+              {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
             </p>
           </Part>
 
           <Part title="The one fix">
-            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote} />
+            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
           </Part>
 
           <Part title="Count again in">
@@ -140,10 +146,10 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       </div>
 
       <div className="sticky bottom-0 z-10 -mx-(--ghost-gutter) mt-auto flex gap-2.5 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-        <Button type="submit" className="h-14 flex-1 text-[12px]! sm:max-w-sm">
-          {name ? `Save ${capital(name)}` : "Save"}
+        <Button type="submit" className="h-14 min-w-0 flex-1 text-[12px]! sm:max-w-sm">
+          <span className="truncate">{name ? `Save ${capital(name)}` : "Save"}</span>
         </Button>
-        <LinkButton variant="outline" href={from ? `#/p/${from.id}` : "#/players"} className="h-14">
+        <LinkButton variant="outline" href={from ? `#/p/${from.id}` : "#/players"} className="h-14 shrink-0">
           Cancel
         </LinkButton>
       </div>

@@ -6,12 +6,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Label } from "./bits";
-import type { Card } from "./cues";
+import { isFeed, type Card } from "./cues";
 import { Faults, useCards } from "./faults";
 import { LIMITS, type Plan } from "./plan";
 
 export const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
-const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug!";
+const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! aria-invalid:border-destructive!";
 
 export function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -63,28 +63,36 @@ export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optio
   const choose = (c: Card) => {
     setLast(c);
     // A drill that came with another card goes with it. One the coach typed stays, unless this card brings its own.
-    const theirs = !cards?.some((o) => o.drill && o.drill === fix.drill);
-    onFix({ fix: c.fix, cue: c.cue, drill: c.drill || (theirs ? fix.drill : "") });
+    const typed = Boolean(fix.drill.trim()) && !isFeed(fix.drill) && !cards?.some((o) => o.drill === fix.drill);
+    onFix({ fix: c.fix, cue: c.cue, drill: c.drill || (typed ? fix.drill : c.feed) });
   };
   // Another shot: words picked for the last one, and not touched since, go with it.
   const stale = Boolean(last && cards?.length && !cards.some((c) => c.id === last.id) && fix.cue === last.cue);
   useEffect(() => {
-    if (stale && last) onFix({ fix: null, cue: "", ...(last.drill && fix.drill === last.drill ? { drill: "" } : {}) });
+    if (stale && last) onFix({ fix: null, cue: "", ...(isFeed(fix.drill) || fix.drill === last.drill ? { drill: "" } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the shot changes under it
   }, [stale]);
+  // A card that fits every shot stays, but the balls to hit are the new shot's.
+  const feed = chosen?.feed && fix.cue === chosen.cue && isFeed(fix.drill) && fix.drill !== chosen.feed ? chosen.feed : "";
+  useEffect(() => {
+    if (feed) onFix({ drill: feed });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the shot changes under it
+  }, [feed]);
   return (
     <>
       {optional && <p className="text-[14px] leading-relaxed text-(--soft)">Leave this empty to decide once you&apos;ve seen their video.</p>}
       {cards && cards.length > 0 && <Faults cards={cards} chosen={chosen} onPick={choose} tucked={tucked || Boolean(fix.cue)} />}
       <Field id={ids.cue} label="What you'll say to them">
-        <textarea id={ids.cue} rows={2} value={fix.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className={AREA} onChange={(e) => onFix({ cue: e.target.value })} {...(missing === ids.cue ? { "aria-invalid": true, "aria-describedby": `${ids.cue}-need` } : {})} />
+        <textarea id={ids.cue} rows={rowsFor(fix.cue, 2)} value={fix.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className={AREA} onChange={(e) => onFix({ cue: e.target.value })} {...(missing === ids.cue ? { "aria-invalid": true, "aria-describedby": `${ids.cue}-need` } : {})} />
         {needWords(missing, ids.cue, "Write the one thing to work on.")}
         {chosen?.when && fix.cue === chosen.cue && <span className="text-[14px] leading-relaxed text-(--soft)">When it fits: {lower(chosen.when)}</span>}
       </Field>
       <Field id={ids.drill} label="How to practise it (optional)">
-        <textarea id={ids.drill} rows={3} value={fix.drill} maxLength={LIMITS.drill} className={AREA} onChange={(e) => onFix({ drill: e.target.value })} />
+        <textarea id={ids.drill} rows={rowsFor(fix.drill, 3)} value={fix.drill} maxLength={LIMITS.drill} className={AREA} onChange={(e) => onFix({ drill: e.target.value })} />
       </Field>
     </>
   );
 }
+/** Tall enough to read what a card put there: about 26 letters fit on a line of a phone. */
+const rowsFor = (words: string, least: number) => Math.min(7, Math.max(least, Math.ceil(words.length / 26)));
 const lower = (s: string) => `${s[0].toLowerCase()}${s.slice(1)}${/[.!?]$/.test(s) ? "" : "."}`;

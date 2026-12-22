@@ -1,23 +1,24 @@
 # site
 
-The public website, which customers know as Regroove (Ghost is the project and the code): the coach page at its own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
+The public website, which customers know as Regroove (Ghost is the project and the code): the front page, a page each for coaches, players and teams, and the coach's and player's screens, at their own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
 
 | File | Job |
 |---|---|
 | `address.json` | The old address, the new one, and whether the move has happened |
 | `build.mjs` | Builds `out/coach/` for the new address, or `out/old/` for the old one with `--old` |
 | `pages.mjs`, `site.css` | Turns the words into plain pages, in the coach page's look |
+| `headers.mjs` | What is sent beside each file: the page's security policy, and which files a phone may keep |
 | `legal/*.md` | The words of the terms and the privacy notice. A draft: no solicitor has read them |
 | `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
 | `move/receive.ts` | The new address's `/move/`: takes it in |
 | `move/saved.ts` | What is saved, and how two browsers' worth are joined. No page, so it has tests |
 | `check.mjs` | Plays the whole move in a browser, with made-up players |
 
-Nothing under `app/coach` is changed by any of this. `build.mjs` runs the coach page's own build, then adds the pages beside it and one line of links under it.
+Nothing under `app/coach` or `app/front` is changed by any of this. `build.mjs` runs their own build, then adds the pages beside them and one line of links under each. A wrong address gets `404.html` (`not_found_handling` in `wrangler.jsonc`).
 
 ## The seller's details
 
-UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them. With only some of them the build stops.
+UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request. With only some of them the build stops.
 
 ## Hosting on Cloudflare
 
@@ -52,7 +53,7 @@ JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site
 ```
 
 ```
-node --test site/front-door.test.mjs
+node --test site/*.test.mjs
 ```
 
 ```
