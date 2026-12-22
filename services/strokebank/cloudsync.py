@@ -7,8 +7,9 @@ only the text files and a few small stills per clip, so it can run in the cloud 
 On the Mac, plain Python 3 is enough (this file needs nothing else from the repo):
 
     python3 cloudsync.py pack WORK PACKS [--loop SECONDS]
-        gzips each text file that changed and tars the stills Claude still has to look at in parts of about 8 MB, the
-        ones needed first at the front. manifest.jsonl lists every part with its sha256. Runs again safely.
+        gzips each text file that changed, tars the captions, and tars the stills Claude still has to look at in parts
+        of about 8 MB, the ones needed first at the front. manifest.jsonl lists every part with its sha256. Runs again
+        safely.
 
 In the cloud, once the parts have been copied over:
 
@@ -30,6 +31,8 @@ import time
 from pathlib import Path
 
 PART = 8_000_000
+CAPTIONS = 400  # videos in one part
+PRO, PRO_PACK = "pro/labels.jsonl", "text_pro_labels.jsonl.gz"  # which professional played each reference stroke
 SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball")
 # files both machines may add answers to: joined by key, never replaced
 JOINED = ("judged_opus.jsonl", "blind_pairs.jsonl", "judged_blind.jsonl", "judged_blind_control.jsonl",
@@ -59,11 +62,28 @@ def _put(packs: Path, name: str, data: bytes, **more) -> None:
 def pack_text(work: Path, packs: Path) -> None:
     seen = {r["file"]: r.get("src") for r in _rows(packs / "manifest.jsonl")}
     files = [p for p in work.iterdir() if p.is_file() and p.suffix in (".jsonl", ".json", ".md")]
-    for p in sorted(files, key=lambda p: p.stat().st_size):
+    named = [(f"text_{p.name}.gz", p) for p in sorted(files, key=lambda p: p.stat().st_size)]
+    if (work / PRO).exists():
+        named.append((PRO_PACK, work / PRO))
+    for name, p in named:
         raw = p.read_bytes()
         src = hashlib.sha256(raw).hexdigest()
-        if seen.get(f"text_{p.name}.gz") != src:
-            _put(packs, f"text_{p.name}.gz", gzip.compress(raw, 9, mtime=0), src=src)
+        if seen.get(name) != src:
+            _put(packs, name, gzip.compress(raw, 9, mtime=0), src=src)
+
+
+def pack_captions(work: Path, packs: Path) -> None:
+    packed_file = packs / "packed_captions.txt"
+    packed = set(packed_file.read_text().split("\n")) if packed_file.exists() else set()
+    todo = [p for p in sorted((work / "subs").glob("*.vtt")) if p.name not in packed]
+    for i in range(0, len(todo), CAPTIONS):
+        part, buf = todo[i:i + CAPTIONS], io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for p in part:
+                tar.add(p, arcname=p.name, recursive=False)
+        _put(packs, f"captions_{len(list(packs.glob('captions_*.tar.gz'))):04d}.tar.gz", buf.getvalue(), videos=len(part))
+        with packed_file.open("a") as f:
+            f.write("\n".join(p.name for p in part) + "\n")
 
 
 def wanted(work: Path) -> dict[int, list[str]]:
@@ -126,6 +146,7 @@ def pack(work: Path, packs: Path, loop: int = 0) -> int:
     while True:
         try:
             pack_text(work, packs)
+            pack_captions(work, packs)
             pack_stills(work, packs)
             print("pass done", time.strftime("%Y-%m-%d %H:%M:%S"), flush=True)
         except OSError as exc:  # a full disk or a file being swapped must not end the loop
@@ -164,14 +185,17 @@ def unpack(packs: Path, work: Path) -> int:
         if hashlib.sha256(data).hexdigest() != rec["sha256"]:
             broken.append(name)
             continue
-        if name.startswith("stills_"):
+        if name.endswith(".tar") or name.endswith(".tar.gz"):
+            folder, ends = ("frames", ".jpg") if name.startswith("stills_") else ("subs", ".vtt")
+            (work / folder).mkdir(exist_ok=True)
             with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-                for m in tar:
-                    if m.isfile() and Path(m.name).name == m.name and m.name.endswith(".jpg"):
-                        (work / "frames" / m.name).write_bytes(tar.extractfile(m).read())
-            print(f"{name}: {rec['stills']} stills")
+                files = [m for m in tar if m.isfile() and Path(m.name).name == m.name and m.name.endswith(ends)]
+                for m in files:
+                    (work / folder / m.name).write_bytes(tar.extractfile(m).read())
+            print(f"{name}: {len(files)} files")
         else:
-            target = work / Path(name.removeprefix("text_").removesuffix(".gz")).name
+            target = work / (PRO if name == PRO_PACK else Path(name.removeprefix("text_").removesuffix(".gz")).name)
+            target.parent.mkdir(exist_ok=True)
             raw = gzip.decompress(data)
             if target.name in JOINED:
                 theirs = work / f"{target.name}.mac"

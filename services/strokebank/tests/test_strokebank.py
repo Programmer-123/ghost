@@ -906,6 +906,9 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
             (mac / "frames" / f).write_bytes(f.encode())
     (mac / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
     (mac / "judged.jsonl").write_text("\n".join(json.dumps(j) for j in judged if j["key"] != "v3_0.npz#1.0"))
+    for f, text in (("subs/v0.vtt", "WEBVTT"), ("subs/v9.none", ""), ("pro/labels.jsonl", '{"player": "A"}')):
+        (mac / f).parent.mkdir(exist_ok=True)
+        (mac / f).write_text(text)
     want = {t: sorted({f[:2] for f in fs}) for t, fs in cloudsync.wanted(mac).items()}
     assert want == {1: ["v0"], 4: ["v2"], 5: ["v3"], 6: ["v4"]}  # v1 is judged and not needed again
 
@@ -915,6 +918,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p6.tar")
     cloudsync.pack(mac, packs)
     assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
+    assert [p.name for p in packs.glob("captions_*")] == ["captions_0000.tar.gz"]
 
     cloud.mkdir()
     here = _judged("v2_0.npz#1.0", cue="Judged in the cloud")
@@ -936,6 +940,8 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     late.write_bytes(held)
     assert cloudsync.unpack(packs, cloud) == 0
     assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"] if r["video"] != "v1"}
+    assert [p.name for p in (cloud / "subs").iterdir()] == ["v0.vtt"]
+    assert (cloud / "pro" / "labels.jsonl").read_text() == '{"player": "A"}'
     rows = {r["key"]: r for r in cuejudge._read_jsonl(cloud / "judged_opus.jsonl")}
     assert len(rows) == 3 and rows["v2_0.npz#1.0"]["cue"] == "Judged in the cloud"
 
