@@ -91,6 +91,21 @@ async function device(name, { wide = false, passkeys = true, on = browser } = {}
     has: (names) => page.waitForFunction((want) => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join() === want, names),
     /** The page is looked at again, which is when it asks what the others have done. */
     look: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+    /** The phone is locked, and picked up again. */
+    lock: () => page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
+    unlock: () => page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
+    /** A newer release of the site is ready (site/offline/page.ts), and somebody comes back to the page. */
+    update: () => page.evaluate(() => {
+      window.before = true;
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { regroove: "kept", id: "0123456789abcdef" } }));
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
     wipe: async () => {
       await page.goto(`${HOME}preview.png`);
       await page.evaluate(async () => {
@@ -135,8 +150,19 @@ try {
   await phone.shot("4-spare-key");
   const spare = await phone.page.locator("main p", { hasText: "#key=" }).last().textContent();
   await phone.tap("Copy");
+  const updates = await phone.page.locator("meta[name=regroove-release]").count(); // the whole site, and not only the coach page
+  if (updates) {
+    await phone.update();
+    await phone.page.waitForTimeout(500);
+    assert.ok(await phone.page.evaluate(() => window.before), "a newer release took a spare key off the screen before it was kept");
+  }
   await phone.tap("I've kept it");
   await phone.sees("All saved.");
+  if (updates) {
+    await phone.look();
+    await phone.page.waitForFunction(() => !window.before);
+    await phone.sees("All saved.");
+  }
   await phone.top("Saved");
   await phone.page.waitForTimeout(400);
   await phone.shot("5-saved");
@@ -206,6 +232,19 @@ try {
     });
   }
   step("a count on one and new words on the other both reach both");
+
+  await phone.open("#/p/player02/report");
+  await phone.page.getByLabel("Your note").fill("Great length on the last ten");
+  await phone.lock();
+  const arrived = () => laptop.page.evaluate(() => localStorage.getItem("ghost.coach.plans.v1").includes("Great length on the last ten"));
+  for (let i = 0; i < 25 && !(await arrived()); i += 1) {
+    await laptop.look();
+    await laptop.page.waitForTimeout(200);
+  }
+  await phone.unlock();
+  await laptop.open("#/p/player02");
+  await laptop.sees("Great length on the last ten");
+  step("a lesson report is on the laptop too, even when the phone was locked straight after the last word");
 
   server.down = true;
   await phone.open("#/p/player03/edit");

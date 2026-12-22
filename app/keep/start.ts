@@ -42,7 +42,9 @@ export function start(): Engine {
   });
   const change = () => {
     e.touch();
-    if (e.status().signed) soon(SETTLE_MS);
+    if (!e.status().signed) return;
+    if (shown()) soon(SETTLE_MS);
+    else void e.sync({ last: true }); // written as the phone was locked, and there may be no later
   };
 
   let before = said();

@@ -45,9 +45,22 @@ function wordsFor(e: unknown): string {
   return tappedWords(why ?? (navigator.onLine ? "later" : "offline"));
 }
 
+/** Marks <html> with data-hold, so a newer release waits instead of reloading this away (site/offline/page.ts): a key
+ *  that is shown once, or a passkey made and not used yet, is only on this page. */
+let holding = 0;
+function useHold(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const count = (by: number) => document.documentElement.toggleAttribute("data-hold", (holding += by) > 0);
+    count(1);
+    return () => void count(-1);
+  }, [on]);
+}
+
 /** One thing at a time, with what is happening and what went wrong. */
 function useDoing() {
   const [doing, setDoing] = useState("");
+  useHold(Boolean(doing));
   const [trouble, setTrouble] = useState("");
   const run = async (what: string, work: (e: Engine) => Promise<void>) => {
     setDoing(what);
@@ -121,6 +134,7 @@ function PrivateLink({ link, save, onTaken }: { link: string; /** The name of a 
   const canShare = useCanShare();
   const [copied, setCopied] = useState<boolean | null>(null);
   const box = useRef<HTMLParagraphElement>(null);
+  useHold(true);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -181,6 +195,7 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time, 
   const [able, setAble] = useState(true);
   const [again, setAgain] = useState<Bytes | null>(null); // a passkey that needs one more tap to give its secret
   const [empty, setEmpty] = useState(false);
+  useHold(Boolean(again));
   const made = useRef<Bytes | null>(null); // so that trying again doesn't make a second passkey
   useEffect(() => {
     void canPasskey().then(setAble);
