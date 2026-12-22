@@ -399,7 +399,6 @@ def cue_rows(captions: bool = True) -> list[dict]:
 # ---------------------------------------------------------------- steps
 def build(sports: list[str], min_channels: int, ask: Callable) -> int:
     rows, cards, members, stopped = cue_rows(), [], {}, []
-    old = _load("cuelibrary_all.json")
     saving = threading.Lock()
 
     def one_sport(sport: str) -> None:
@@ -427,7 +426,8 @@ def build(sports: list[str], min_channels: int, ask: Callable) -> int:
                 print(f"{sport}/{stroke}: {len(cues)} cues -> {len(mine_made)} cards, "
                       f"{sum(support(c['members'])['channels'] >= min_channels for c in mine_made)} said by "
                       f"{min_channels}+ channels", flush=True)
-            _save(cards, old, members, min_channels, rows)
+            # read again each time: another build may have saved its sports meanwhile
+            _save(cards, _load("cuelibrary_all.json"), members, min_channels, rows)
 
     together(ask, one_sport, sports)
     if isinstance(ask, Asker):

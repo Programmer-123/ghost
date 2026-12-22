@@ -71,10 +71,25 @@ MORE_STROKES = {
                  "softball pitching", "softball hitting", "softball windmill pitch", "slow pitch softball swing"],
     "padel": ["padel footwork", "padel backhand volley", "padel chiquita", "padel grip", "padel defence", "padel double glass",
               "padel positioning at the net", "padel slice"]}
+# how players get to the ball and back: aryan, 22 Dec, "footwork and efficient movement is a huge part of the game"
+MOVING = {
+    "squash": ["squash split step", "squash movement patterns", "squash lunge technique",
+               "squash moving to the back corners", "squash moving to the front court"],
+    "tennis": ["tennis movement patterns", "tennis recovery step", "tennis crossover step", "tennis adjustment steps",
+               "tennis return footwork"],
+    "golf": ["golf footwork", "golf foot pressure", "golf ground force"],
+    "badminton": ["badminton six corner footwork", "badminton chasse step", "badminton scissor kick footwork",
+                  "badminton rear court footwork", "badminton front court footwork"],
+    "cricket": ["cricket front foot movement", "cricket back foot movement", "cricket trigger movement",
+                "cricket running between the wickets"],
+    "boxing": ["boxing angles footwork", "boxing step in step out", "boxing ring movement", "boxing lateral movement"],
+    "baseball": ["baseball infield footwork", "catcher footwork", "baseball outfield drop step", "baseball first step"],
+    "padel": ["padel split step", "padel movement patterns"]}
 MORE_WAYS = ["{s} technique", "{s} drills", "{s} masterclass", "improve your {s}", "{s} for intermediate players",
              "{s} in slow motion explained", "{s} coach explains", "stop doing this {s}"]
 QUERIES = {sport: [t.format(s=s) for t in yt.TEMPLATES[:1] + MORE_WAYS + yt.TEMPLATES[1:] for s in more]
-           + [t.format(s=s) for t in MORE_WAYS for s in yt.STROKES[sport]] for sport, more in MORE_STROKES.items()}
+           + [t.format(s=s) for t in MORE_WAYS for s in yt.STROKES[sport]]
+           for sport, more in ((sport, MOVING[sport] + more) for sport, more in MORE_STROKES.items())}
 
 TEACHES = re.compile(r"\b(how to|tips?|tutorials?|drills?|techniques?|lessons?|learn|fix(es|ing)?|improve|mistakes?|"
                      r"mechanics|basics|fundamentals|secrets?|master(class)?|coach(ing|es)?|practice|exercises?|explained|"

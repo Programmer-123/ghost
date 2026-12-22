@@ -7,8 +7,9 @@ Claude (Opus, on the signed-in plan) answers in our own words with the rough tim
 * has a text written again once, and drops the row if it is still wrong, when it shares 8 words in a row with the
   captions, is too long, names the channel or has a number the coach never said. A dose like that is just left empty.
 
-Full captions (subs/<id>.vtt) are used when they are on this machine, else the video's advice moments. One row per
-video in drills_read.jsonl; a video first read from its moments is read again once its captions arrive.
+Full captions (subs/<id>.vtt, or an open collection's, strokebank.opentalk) are used when they are here, else the
+video's advice moments. One row per video in drills_read.jsonl; a video first read from its moments is read again once
+its captions arrive.
 """
 
 from __future__ import annotations
@@ -158,16 +159,19 @@ def lines_of(bits: list[tuple[float, str]]) -> list[tuple[int, str]]:
 
 
 def videos() -> dict[str, dict]:
-    """Every video with words on this machine: id, sport, title, channel, source (subs or moments), and its moments.
+    """Every video with words on this machine: id, sport, title, channel, source (subs, open or moments), and its words.
     Videos whose titles say they are about children are left out."""
     said: dict[str, list[dict]] = defaultdict(list)
     for m in _read_jsonl(WORK / "learner_moments.jsonl") + _read_jsonl(WORK / "moments.jsonl"):
         said[m["video"]].append(m)
     full = {p.stem for p in (WORK / "subs").glob("*.vtt")}
     cands = {c["id"]: c for f in ("learner_candidates.jsonl", "candidates.jsonl") for c in _read_jsonl(WORK / f)}
-    return {i: {"id": i, "sport": c["sport"], "title": c["title"], "channel": c.get("channel") or "",
+    ours = {i: {"id": i, "sport": c["sport"], "title": c["title"], "channel": c.get("channel") or "",
                 "source": "subs" if i in full else "moments", "moments": said.get(i, [])}
             for i, c in cands.items() if (i in full or i in said) and for_adults(c["title"])}
+    return ours | {r["id"]: {**{k: r[k] for k in ("id", "sport", "title", "channel")}, "source": "open",
+                             "moments": [{"t0": t, "text": x} for t, x in r["lines"]]}
+                   for r in _read_jsonl(WORK / "open_videos.jsonl") if r["id"] not in full}
 
 
 def lines_in(v: dict) -> list[tuple[int, str]]:
@@ -183,7 +187,7 @@ def to_read(sports: list[str], spread: bool = False) -> list[dict]:
     done, turn, out = best_reads(), Counter(), []
     for v in sorted(videos().values(), key=lambda v: hashlib.sha1(v["id"].encode()).digest()):
         was = done.get(v["id"])
-        if v["sport"] in sports and (not was or was["source"] == "moments" and v["source"] == "subs"
+        if v["sport"] in sports and (not was or was["source"] == "moments" and v["source"] != "moments"
                                      or was["prompt"] < PROMPT_VERSION and was["drills"]):
             lines = lines_in(v)
             n = sum(len(x.split()) for _, x in lines)
@@ -198,7 +202,7 @@ def best_reads() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for r in _read_jsonl(WORK / READ):
         old = out.get(r["video"])
-        if not old or (r["source"] == "subs", r["prompt"]) >= (old["source"] == "subs", old["prompt"]):
+        if not old or (r["source"] != "moments", r["prompt"]) >= (old["source"] != "moments", old["prompt"]):
             out[r["video"]] = r
     return out
 
@@ -309,7 +313,7 @@ def read_question(vs: list[dict], model: str, effort: str) -> tuple[dict[str, di
         text = [f"Captions of {len(vs)} video{'s' if len(vs) > 1 else ''}. Sport searched: {vs[0]['sport']}."]
         for i, v in enumerate(vs):
             text.append(f"\n=== video {i}: {v['title']} ===\n"
-                        + ("(only some moments of it; the words between are missing)\n" * (v["source"] != "subs"))
+                        + ("(only some moments of it; the words between are missing)\n" * (v["source"] == "moments"))
                         + "\n".join(f"[{t}] {x}" for t, x in part or v["lines"]))
         seen = set()
         for g in ask("\n".join(text), VideoReads, READ_SYSTEM).videos:
@@ -347,7 +351,7 @@ def read(limit: int | None, model: str, effort: str, workers: int, sports: list[
     while not stop:
         vs = to_read(sports, spread=bool(limit))[:limit]
         qs, before = questions(vs), len(saved)
-        print(f"{len(vs)} videos ({sum(v['source'] == 'subs' for v in vs)} with full captions, "
+        print(f"{len(vs)} videos ({sum(v['source'] != 'moments' for v in vs)} with full captions, "
               f"{sum(v['n'] for v in vs):,} words) in {len(qs)} questions to {model} at {effort} effort, {workers} at "
               "a time; progress counts questions", flush=True)
         _, stop = in_batches(qs, ask_batch, save, workers, 1)
@@ -361,7 +365,7 @@ def read_stats() -> None:
     rows = list(best_reads().values())
     drills, cues = ([x for r in rows for x in r[k]] for k in ("drills", "cues"))
     why = sum((Counter(r["dropped"]) for r in rows), Counter())
-    print(f"{len(rows)} videos read, {sum(r['source'] == 'subs' for r in rows)} from full captions: {len(drills)} "
+    print(f"{len(rows)} videos read, {sum(r['source'] != 'moments' for r in rows)} from full captions: {len(drills)} "
           f"drills ({sum(d['clear'] for d in drills)} clear) in {sum(bool(r['drills']) for r in rows)} videos, "
           f"{len(cues)} cues; dropped: {dict(why)}")
 
