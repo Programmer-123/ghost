@@ -302,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--hand", action="append", type=int, help="the live hand count of IN for each set (R4)")
     p = sub.add_parser("pixels", help="DIAGNOSTIC: the finder's kink pixels on a clip with no box (no metres)")
     p.add_argument("--clip", required=True)
-    p.add_argument("--hits", required=True, help="hits.parquet (or .csv / .json) with hit_id, clip, t_wall_s")
+    p.add_argument("--hits", required=True, help="a hits.parquet with hit_id, clip and t_wall_s")
     p.add_argument("--out", required=True)
     p.add_argument("--phone", nargs=3, type=float, metavar=("FH", "FRONT", "H"),
                    help="phone position, m (default 1.0 8.2 1.3: the 11 Dec back spot)")

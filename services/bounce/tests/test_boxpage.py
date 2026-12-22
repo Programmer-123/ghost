@@ -196,3 +196,29 @@ def test_count_refusals_and_mock_label(tmp_path):
     with pytest.raises(bxc.CountError, match="never overwrites"):
         bxc.count(clip, box, tmp_path / "o4", size_fn=size, clock_fn=lambda _p: clock)
     assert "MOCK:" in (tmp_path / "o4" / "count.txt").read_text()
+
+
+def test_pixels_diagnostic_on_mock_frames(tmp_path):
+    """pixels: an ASSUMED camera, no box, no metres, labelled DIAGNOSTIC; on MOCK frames it finds the kinks."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    import pyarrow as pa
+
+    bs = bx.make_set(41, bx.TIDY, bx.RECOMMENDED, n_balls=2)
+    tmp = tmp_path / "one.avi"
+    out = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"FFV1"), 240.0, (1920, 1080), isColor=False)
+    if not out.isOpened():
+        pytest.skip("this OpenCV can't write FFV1")
+    out.write(np.zeros((1080, 1920), np.uint8))
+    out.release()
+    clip = tmp_path / "IMG_0001.MOV"
+    os.replace(tmp, clip)
+    hits = tmp_path / "hits.parquet"
+    pq.write_table(pa.Table.from_pylist([{"hit_id": f"h{b.k + 1}", "clip": clip.name, "t_wall_s": float(b.t_wall)}
+                                         for b in bs.balls]), hits)
+    clock = bx.set_clock(bs)
+    rep = bxc.pixels(clip, hits, tmp_path / "px", phone=(3.2, 3.2, 1.7), aim_at=(0.5, 7.89),
+                     reader=bx.set_reader(bx.Renderer(bs), clock), clock_fn=lambda _p: clock)
+    assert rep["label"] == "DIAGNOSTIC" and rep["report_only"] and rep["camera"]["ASSUMED"] and rep["hits"] == 2
+    assert rep["found"] >= 1 and all(r["kink_px"] for r in rep["rows"] if r["found"])
+    text = (tmp_path / "px" / "pixels.txt").read_text()
+    assert "DIAGNOSTIC" in text and "MEASURED" not in text and "x_m" not in json.dumps(rep["rows"])
