@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { EMPTY_STORE, addCount, dropCount, dropPlayer, encode, parseRoute, planOf, putPlan, type Count, type Plan, type Store } from "../coach/plan";
 import { setStep } from "../coach/practice";
 import { samplePlans } from "../coach/sample";
-import { fromIcon, iconCode, liveOf, pasted, readIcon } from "./carry";
+import { fromIcon, iconCode, keepPasted, liveOf, pasted, readIcon } from "./carry";
 
 const NOW = 1_800_000_000_000, DAY = 86_400_000;
 const made = samplePlans(NOW);
@@ -73,4 +73,19 @@ test("a pasted message opens the link in it", () => {
   assert.equal(pasted(`https://getregroove.com/#plan=old1 and now https://getregroove.com/#plan=${code}.`), `plan=${code}`); // the newest
   assert.equal(pasted(`#team%3D${code}`), `team%3D${code}`);
   for (const no of ["", "hello", "https://getregroove.com/", "https://example.com/#top", "https://getregroove.com/#/players"]) assert.equal(pasted(no), null, no);
+});
+
+test("a pasted plan is kept before a ball is counted, and changes nothing else", () => {
+  const a = plan(0, "aaaa1111", { counts: [count(NOW)] }), b = plan(1, "bbbb2222");
+  const link = (p: Plan) => pasted(`Here it is: https://getregroove.com/plan/#plan=${encode(p)}`)!;
+  const both = keepPasted(store(a), link(b));
+  assert.deepEqual(liveOf(both).map((p) => p.id), ["bbbb2222", "aaaa1111"]);
+  // Pasted again with the coach's new words: those come in, and this phone's counts stay.
+  const newer = planOf(keepPasted(both, link({ ...a, counts: [], cue: "Elbow high" })), a.id)!;
+  assert.equal(newer.cue, "Elbow high");
+  assert.equal(newer.counts.length, 1);
+  // Somebody who took themselves off, and has pasted their link since, wants to be back.
+  const gone = dropPlayer(both, planOf(both, b.id)!);
+  assert.equal(liveOf(keepPasted(gone, link(b))).length, 2);
+  for (const other of [`counts=${encode(b)}`, `result=${encode(b)}`, `team=${encode(b)}`, "plan=nonsense"]) assert.equal(keepPasted(both, other), both, other);
 });

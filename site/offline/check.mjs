@@ -527,7 +527,7 @@ const CHECKS = {
     const tab = await phone.tab();
     await tab.open(`${s.url}blank`);
     await tab.run(empty);
-    await tab.open(s.url);
+    await tab.open(`${s.url}#/app`); // where a coach's icon was made
     await see(tab, "It starts empty");
     await tab.run(() => (window.copied = "Hello from Sam"));
     await tab.run(press, "Paste a link");
@@ -535,6 +535,9 @@ const CHECKS = {
     await tab.run((m) => (window.copied = m), `Coach Sam: here it is. ${s.url}plan/#plan=${encode(maya)}`);
     await tab.run(press, "Paste a link");
     await see(tab, "Reach up");
+    await tab.open(s.url); // the next day, by the icon, without having counted a ball
+    await see(tab, "Your practice");
+    await see(tab, "From Coach Sam");
     // A phone that won't hand over what was copied gives a box to paste it in.
     await tab.run((k, v) => localStorage.setItem(k, JSON.stringify(v)), PLANS, { coach: "Coach Sam", plans: [maya], open: null });
     await tab.open(s.url);

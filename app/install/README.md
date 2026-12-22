@@ -14,11 +14,14 @@ Apple has no button, so `#/app` gives the steps. Three things are different, and
 |---|---|
 | The Home Screen version has **its own storage**. It can't see what Safari saved | A player's icon is made from `#icon=…`, an address that holds their plans and counts. A coach saves a copy first and brings it back in the new one |
 | **Links tapped in a chat open in Safari**, not in it | It has a **Paste a link** button, which takes the whole message |
+| **Deleting the icon deletes what it kept** ("Deleting this bookmark will also delete its data") | The coach's copy says so, and a player's counts are with the coach once they're sent |
 | It has to be **opened once with a signal** before it works without one | The last step says so |
 
 There's no manifest on Apple's devices (`../front/boot.ts`), because with one the icon would open the front page and not the address it was made from. Both were tried in Apple's iPhone simulator (iOS 27.2, 22 December 2026): without a manifest the icon opened the whole address, all 600 characters after the `#`, and with one it lost them.
 
-The icon opens the same address every day. So each time, `fromIcon` puts what it holds with what's already there: nothing is added twice, anyone who took themselves off stays off, and the coach's newer words win over the icon's old ones.
+A coach's icon is made from `#/app` itself, so opened from an icon that address goes straight to their players (`../front/boot.ts`). A plan is kept as soon as it's pasted, because the chat's link never opens in here.
+
+A player's icon opens the same address every day. So each time, `fromIcon` puts what it holds with what's already there: nothing is added twice, anyone who took themselves off stays off, and the coach's newer words win over the icon's old ones.
 
 | File | Job |
 |---|---|

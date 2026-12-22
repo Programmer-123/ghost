@@ -6,25 +6,35 @@
 import { useId, useState } from "react";
 import { ClipboardPaste } from "lucide-react";
 import { Button, Input } from "@/components/ghost/controls";
-import { go } from "../coach/use-page";
-import { pasted } from "./carry";
+import { go, useMine } from "../coach/use-page";
+import { keepPasted, pasted } from "./carry";
+import { useApple } from "./phone";
 
 export function PasteLink({ label = "Paste a link you were sent", quiet = true }: { label?: string; quiet?: boolean }) {
   const id = useId();
   const [typing, setTyping] = useState(false); // the phone wouldn't hand over what was copied, so they paste it themselves
   const [none, setNone] = useState(false);
+  const [asking, setAsking] = useState(false); // an iPhone puts a small Paste by the button, and waits for a tap on it
+  const apple = useApple();
+  const [mine, setMine] = useMine();
   const open = (text: string) => {
     const to = pasted(text);
     setNone(!to);
-    if (to) go(to);
+    if (!to) return;
+    // The chat's link never opens here, so a plan that wasn't kept now would be gone the next time.
+    const next = keepPasted(mine, to);
+    if (next !== mine) setMine(next);
+    go(to);
   };
   const read = async () => {
+    setNone(false);
+    setAsking(apple);
     try {
       open(await navigator.clipboard.readText());
     } catch {
       setTyping(true);
-      setNone(false);
     }
+    setAsking(false);
   };
   return (
     <div className="flex flex-col gap-2.5">
@@ -41,6 +51,7 @@ export function PasteLink({ label = "Paste a link you were sent", quiet = true }
         </Button>
       )}
       <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
+        {asking && "Now tap the small Paste that has come up."}
         {none && "There's no Regroove link in that. Hold down on the message in your chat, tap Copy, and try again."}
       </p>
     </div>

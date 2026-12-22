@@ -9,7 +9,7 @@ import { Button } from "@/components/ghost/controls";
 import { getBody, putBody, type Side } from "../swing/store";
 import { BRAND_FILE } from "./brand";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
-import { useInside } from "../install/phone";
+import { useApple, useInside } from "../install/phone";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
 import { SLOTS, getStill, putStill } from "./stills";
@@ -97,7 +97,7 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
 
 /** `brief` is the button alone, for a screen that has said what it's for. */
 export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: boolean }) {
-  const inside = useInside();
+  const [inside, apple] = [useInside(), useApple()];
   const [made, setMade] = useState<{ of: Store["plans"]; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
   const file = made?.of === store.plans ? made.file : null; // a player changed since then needs a new one
@@ -135,7 +135,7 @@ export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: bo
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          {inside ? "Your players are kept on this phone only." : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
+          {inside ? `Your players are kept on this phone only${apple ? ", and deleting the icon deletes them" : ""}.` : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">

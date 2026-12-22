@@ -2,7 +2,7 @@
 // opens the address it was made from. So the screen that shows how to add it holds their plans and counts in its own
 // address, after "#", where they stay on the phone. The links people send each other come in here too, by paste.
 
-import { decode, encode, gained, merge, planOf, putPlan, wasRemoved, type Plan, type Store } from "../coach/plan";
+import { decode, encode, gained, merge, parseRoute, planOf, putPlan, refresh, wasRemoved, type Plan, type Store } from "../coach/plan";
 
 const MOST = 3; // as many as the front page lists, and the address stays short enough to open
 
@@ -31,3 +31,13 @@ export const fromIcon = (mine: Store, brought: readonly Plan[]): Store =>
 
 /** The last link of ours in a pasted message, as the address after "#", or null when there isn't one. */
 export const pasted = (text: string): string | null => [...text.matchAll(/#((?:plan|counts|result|team)(?:=|%3[dD])[\w-]+)/g)].at(-1)?.[1] ?? null;
+
+/** A pasted plan put with theirs, as `#plan=` shows it: the coach's latest words, with this phone's counts. Anything
+ *  else pasted leaves the store as it was, because its own screen asks first. */
+export function keepPasted(mine: Store, to: string): Store {
+  const route = parseRoute(`#${to}`);
+  const plan = route.to === "plan" ? decode(route.code) : null;
+  if (!plan) return mine;
+  const known = planOf(mine, plan.id);
+  return putPlan(mine, known ? refresh(known, plan) : plan);
+}

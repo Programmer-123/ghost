@@ -22,7 +22,10 @@ if (page.dataset.at !== "front" && (hash.length > 1 || page.dataset.at === "link
   window.history.replaceState(null, "", document.baseURI.replace(/#.*$/, "") + hash);
   page.dataset.at = "front";
 }
-if (hash.length > 1 || (page.dataset.at === "front" && (hasPlayers() || isInside()))) page.classList.add("wait");
+// An iPhone's icon opens the address it was made from, which for a coach is the screen that shows how to make one.
+const made = isInside() && hash === "#/app";
+if (made) window.history.replaceState(null, "", document.baseURI.replace(/#.*$/, ""));
+if ((hash.length > 1 && !made) || (page.dataset.at === "front" && (hasPlayers() || isInside()))) page.classList.add("wait");
 
 // What the browser needs to offer a Home Screen icon. Not on an iPhone: with a manifest the icon opens the front page,
 // and without one it opens the address it was made from, which is how a player's counts get into it (../install/carry).
