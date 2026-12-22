@@ -155,7 +155,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings, at normal speed and not in slow motion. From the side gives the front knee. From behind, on their racket arm&apos;s side, gives the elbow instead. Up to {12} hits are measured.
         </p>
       )}
       {kept && !busy && !kept.body.view && kept.body.swings.length > 0 && <p className="text-[15px] leading-relaxed text-(--soft)">Open this video again to compare it. It was read before the page checked where a video was filmed from.</p>}
@@ -453,8 +453,9 @@ function HowItWorks() {
         <p>A knee is only read where the thigh and the shin both lie across the picture, near enough, and it holds still either side of the hit. It is the bend as this camera sees it, not the true angle: a leg turned a little towards the camera looks straighter than it is. Which leg is in front comes from the way the hit goes across the picture. When the pictures don&apos;t show it plainly the page asks you, and when the hit goes towards or away from the camera there is no knee number. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
         <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
         <p>Body lean is how far the shoulders are from straight above the hips in the picture, whichever way. From the side that is mostly leaning into the shot, and from behind mostly bending over the ball: one camera can&apos;t split the two. It is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video before the two are compared. When it can&apos;t be told, the lean must change by {metric("bodyLean").floor}° before it&apos;s called, instead of {metric("bodyLean").level}°.</p>
+        <p>Elbow from the body is the angle at the shoulder between the upper arm and the side of the body. It is only read when the video is filmed from behind them, on their racket arm&apos;s side. From the side the body hides that arm. So a video from the side gives the knee, and one from behind gives the elbow. Both give the lean.</p>
         <p>Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
-        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
+        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
     </details>

@@ -148,8 +148,12 @@ export function showBy(id: MetricId, by: number): string {
 }
 /** True when it went from one side to the other, by numbers a coach can see. */
 export const crossed = (c: Change) => metric(c.id).across !== undefined && c.before * c.after < 0 && Math.min(Math.abs(c.before), Math.abs(c.after)) >= 0.5;
-/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. */
-export const moved = (c: Change) => (crossed(c) ? show(c.id, c.by) : showBy(c.id, c.by));
+/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. In degrees it
+ *  is the gap between the two numbers as they are shown, so nobody reads 48° to 50° as +3°. */
+export function moved(c: Change): string {
+  const by = metric(c.id).unit === "deg" ? Math.round(c.after) - Math.round(c.before) : c.by;
+  return crossed(c) ? show(c.id, by) : showBy(c.id, by);
+}
 /** Why a change isn't called, as the page says it beside the numbers. */
 export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   view: "not compared: filmed from different angles",
