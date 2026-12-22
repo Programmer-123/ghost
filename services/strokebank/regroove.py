@@ -8,7 +8,9 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
 code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
 looks for two entries that would tell a coach opposite things. Last, two readings that see only the entry, as a coach
-will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks an entry, and may edit it, is the
+will, say whether they would tell a player that; what one calls wrong or both object to is left out. Then `coaches`
+is counted again: a card also holds near misses, so only channels whose own words ask for the change this entry asks
+for count, and an entry with fewer than two is left out. The coach who picks an entry, and may edit it, is the
 person who approves its words for a player. `body` names the numbers of the page's swing check that should move if the
 player does the cue, and which way, so the page can say whether the body really changed; only what two readings agree on.
 
@@ -87,6 +89,15 @@ class Looks(BaseModel):
     entries: list[Look]
 
 
+class Backing(BaseModel):
+    entry: int
+    same: list[int] = Field(description="Numbers of the coaches' lines that ask for the same change; often not all")
+
+
+class Backings(BaseModel):
+    entries: list[Backing]
+
+
 class Moves(BaseModel):
     number: Literal["knee", "lean", "ahead", "armAway", "ready"]
     way: Literal["more", "less"]
@@ -131,6 +142,11 @@ wrong: it is false, it would make that fault or the shot worse, it could hurt th
 unclear: a club player would not know what to do, or the cue has nothing to do with the fault.
 Coaches differ, so a style you would not choose is still good. Answer for every entry once."""
 
+BACKING_SYSTEM = """Each entry is a cue a coach may give a player, followed by numbered lines: what single coaches said,
+in our words, with the shot and the fault. For each entry list the lines that really teach it: a player who did what
+that coach says would make the same change, for a shot the entry is for. Leave out a line about the same body part that
+asks for something else, one that is only near it in subject, and one for another shot. Be strict: the count is shown to
+people as "taught by this many coaches". Answer for every entry once."""
 BODY_SYSTEM = """Each entry is a coach's cue for {sport}. A phone filming the player from the side can read five numbers
 at the moment of the hit. Say which of them must change if the player does exactly what the cue says, and which way.
 knee: how much the front knee is bent. more = more bent.
@@ -230,6 +246,25 @@ def second_look(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
     return [{**e, "doubts": [d[i] for d in said if d[i]]} for i, e in enumerate(entries)]
 
 
+def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """Sets `coaches` to the channels that teach exactly this entry, most first."""
+    members = json.loads((cl.WORK / "cuelibrary_members.json").read_text())
+    cues = {r["key"]: r for r in cl.cue_rows()} if entries else {}
+
+    def count(part: list[dict]) -> list[dict]:
+        mine = [[cues[k] for k in members.get(e["from"], []) if k in cues] for e in part]
+        text = f"Sport: {sport}.\n\n" + "\n\n".join(
+            f"entry {i} | {', '.join(e['shots'])} | {e['side']} | {e['fault']} | {e['cue']} | {e['when'] or '-'}\n"
+            + "\n".join(f"  {n}: [{c['applies_to']}] {c['cue']} (fault: {c['fault'] or '-'})" for n, c in enumerate(m))
+            for i, (e, m) in enumerate(zip(part, mine)))
+        got = {b.entry: set(b.same) for b in ask(BACKING_SYSTEM, text, Backings).entries}
+        return [{**e, "coaches": len({c["channel"] or c["video"] for n, c in enumerate(m) if n in got.get(i, ())})}
+                for i, (e, m) in enumerate(zip(part, mine))]
+
+    done = [e for part in cl.together(ask, count, cl.chunks(entries, 8)) for e in part]
+    return sorted(done, key=lambda e: -e["coaches"])
+
+
 def body_numbers(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
     """Adds `body`: the swing check's numbers the cue should move, kept only when two readings say the same."""
     if not entries:
@@ -297,7 +332,7 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
                      **{f: getattr(e, f) for f in ("fault", "shots", "words", "side", "cue", "when")}}
                     for i, e in sorted(got.items())]
             seen = second_look(settle_clashes(rows, sport, ask), sport, ask)
-            return sport, cards, body_numbers(seen, sport, ask)
+            return sport, cards, body_numbers(count_coaches(seen, sport, ask), sport, ask)
         except PlanLimit as exc:
             print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
             return None
@@ -317,7 +352,8 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
             was = person.get(ids[r["from"]])
             if was and was["verdict"] != "wrong":
                 rows.append({**r, **was["entry"], "checked": True})
-            elif not was and len(r["doubts"]) < 2 and not any(d.startswith("wrong") for d in r["doubts"]):
+            elif not was and r["coaches"] >= 2 and len(r["doubts"]) < 2 and not any(
+                    d.startswith("wrong") for d in r["doubts"]):
                 rows.append({**r, "checked": False})
         out_too = {r["from"] for r in seen} - {r["from"] for r in rows}
         doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "doubts": r["doubts"],
@@ -331,8 +367,10 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
         from_file.write_text(json.dumps(came, indent=0))
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {len(out_too)} left out after the second look or "
-              f"by a person, {sum(bool(r['doubts']) for r in rows)} kept with a doubt", flush=True)
+        few = sum(r["coaches"] < 2 for r in seen if r["from"] in out_too)
+        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {few} left out because fewer than two coaches "
+              f"teach exactly that, {len(out_too) - few} after the second look or by a person, "
+              f"{sum(bool(r['doubts']) for r in rows)} kept with a doubt", flush=True)
     path.write_text(json.dumps(doubted, indent=1, ensure_ascii=False))
     return 0 if all(done) else 3
 
