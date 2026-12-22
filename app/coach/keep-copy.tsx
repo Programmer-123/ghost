@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BRAND_FILE } from "./brand";
 import { bring, readCopy, writeCopy, type Owned } from "./copy";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
@@ -27,7 +28,7 @@ async function makeCopy(store: Store): Promise<File> {
     }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept)], `ghost-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
@@ -51,7 +52,7 @@ export function BringBack({ store, onStore }: Props) {
       </Button>
       {trouble && (
         <p role="alert" className="text-[14px] leading-relaxed">
-          That file isn&apos;t a copy of your players. Look for one called ghost-players.
+          That file isn&apos;t a copy of your players. Look for one with players in its name.
         </p>
       )}
     </div>

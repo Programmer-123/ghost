@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { BRAND } from "./brand";
 import { Home } from "./home";
 import { CountScreen } from "./count";
 import { LinkButton, SendBox } from "./bits";
@@ -118,8 +119,8 @@ export function CoachApp() {
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
       <header className="mx-auto flex h-16 w-full max-w-[1240px] shrink-0 items-center justify-between gap-4 px-(--ghost-gutter)">
-        <a href="#" className="site-brand" aria-label="Ghost for coaches">
-          GHOST
+        <a href="#" className="site-brand" aria-label={`${BRAND} for coaches`}>
+          {BRAND.toUpperCase()}
         </a>
         {nav && (
           <a href="#/players" className="ghost-inlineLink">
