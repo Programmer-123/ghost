@@ -17,6 +17,7 @@
 // No browser calls, so contact.test.ts can run it.
 
 import { LM, median, torsoOf, type Hand, type Pose } from "./measure";
+import { spread } from "./pictures";
 
 /** One sharp sound: `t` ms on the clip's clock, `loud` and `sharp` in dB as app/film/impacts.ts gives them. */
 export type Sound = { t: number; loud: number; sharp: number };
@@ -59,18 +60,18 @@ const APART_DB = 6;
 /** Pictures with a body in them that it takes to say anything, of the 14 looked at. */
 const LEAST = 8;
 
-/** Why a hit was refused. */
+/**
+ * Why a hit was refused. `still`: the player's hand wasn't swinging at it. `unheard`: the racket's own sound couldn't be
+ * told from the wall's. `unseen`: the player wasn't in the picture. `twice`: a swing already measured. `mark`: the hand
+ * comes through at some other moment than the one marked.
+ */
 export type NoContact = "still" | "unheard" | "unseen" | "twice" | "mark";
-export const NO_CONTACT: Record<NoContact, string> = {
-  still: "the player's hand wasn't swinging at this sound (a slowed-down video reads this way too)",
-  unheard: "the racket's own sound couldn't be told from the wall's",
-  unseen: "the player's hand wasn't in the picture",
-  twice: "this is a swing already measured",
-  mark: "the hand doesn't come through at the moment marked",
-};
-
-/** `heard` is the sound that was picked at first, `t` the racket's own sound, ms. */
-export type Settled = { heard: number; t: number } | { heard: number; why: NoContact };
+export type Refused = { /** The sound that was picked at first, ms. */ heard: number; why: NoContact };
+/**
+ * `t` is the racket's own sound, ms. `others` when somebody else was in the pictures: whose hand is swinging can't be
+ * said then, so nothing was settled, and it's for alone.ts to leave the swing out and count it.
+ */
+export type Settled = { heard: number; t: number; others?: true } | Refused;
 
 /** The sounds that could be the racket for a hit picked at `heard`, earliest first. `all` in time order. */
 export function soundsRound(all: readonly Sound[], heard: number): Sound[] {
@@ -152,13 +153,17 @@ export function handSays(poses: readonly Pose[], sound: number, hand: Hand, aspe
   return end.t < sound - earliest ? "after" : "racket";
 }
 
-/** The body at a moment, ms, or null when nobody is in the picture. Keep what it reads: the same moments are asked for again. */
-export type PoseAt = (ms: number) => Promise<Pose | null>;
+/**
+ * The body at a moment, ms, null when nobody is in the picture, or "others" when somebody else is too. Keep what it
+ * reads: the same moments are asked for again.
+ */
+export type PoseAt = (ms: number) => Promise<Pose | null | "others">;
 
-async function posesRound(t: number, poseAt: PoseAt): Promise<Pose[]> {
+async function posesRound(t: number, poseAt: PoseAt): Promise<Pose[] | "others"> {
   const poses: Pose[] = [];
   for (const ms of lookAt(t)) {
     const pose = await poseAt(ms);
+    if (pose === "others") return pose;
     if (pose && pose.t > (poses[poses.length - 1]?.t ?? -Infinity)) poses.push(pose);
   }
   return poses;
@@ -172,7 +177,9 @@ export async function settle(all: readonly Sound[], heard: number, { hand, aspec
   const said = new Set<Said>();
   for (const s of soundsRound(all, heard)) {
     const earliest = wallAfter(s, all) ? EARLIEST.wallAfter : EARLIEST.alone;
-    const what = handSays(await posesRound(seenAt(s.t, fps), poseAt), s.t, hand, aspect, earliest);
+    const poses = await posesRound(seenAt(s.t, fps), poseAt);
+    if (poses === "others") return { heard, t: s.t, others: true };
+    const what = handSays(poses, s.t, hand, aspect, earliest);
     if (what === "racket") return { heard, t: s.t };
     said.add(what);
   }
@@ -185,8 +192,12 @@ export async function settle(all: readonly Sound[], heard: number, { hand, aspec
  * other moment. A hand that never moves fast isn't a reason, because a slowed-down video looks the same.
  */
 export async function settleMark(mark: number, { hand, aspect, poseAt }: Film): Promise<Settled> {
-  const at = async (t: number) => handSays(await posesRound(t, poseAt), t, hand, aspect, EARLIEST.wallAfter); // no wall to be fooled by
+  const at = async (t: number) => {
+    const poses = await posesRound(t, poseAt);
+    return poses === "others" ? poses : handSays(poses, t, hand, aspect, EARLIEST.wallAfter); // no wall to be fooled by
+  };
   const what = await at(mark);
+  if (what === "others") return { heard: mark, t: mark, others: true };
   if (what === "racket") return { heard: mark, t: mark };
   if (what === "unseen") return { heard: mark, why: "unseen" };
   // Nothing fast at the mark: is there a swing just after it, or just before?
@@ -194,32 +205,57 @@ export async function settleMark(mark: number, { hand, aspect, poseAt }: Film): 
   return near.every((w) => w === "still" || w === "unseen") ? { heard: mark, t: mark } : { heard: mark, why: "mark" };
 }
 
-/** `most` of them, spread through the clip, then the rest: what to try, in order, so a refused hit is made up for. */
-function spread<T>(xs: readonly T[], most: number): T[] {
-  if (xs.length <= most) return [...xs];
-  const first = new Set(Array.from({ length: most }, (_, i) => Math.round((i * (xs.length - 1)) / Math.max(1, most - 1))));
-  return [...xs.filter((_, i) => first.has(i)), ...xs.filter((_, i) => !first.has(i))];
-}
-
 /**
- * Every hit in a clip. `heard` is what the sound alone picked (shotsIn), in ms. `hits` are the moments to measure the
- * body at (seenAt). Stops once `most` have been settled. Both lists come back in time order.
+ * The hits in a clip, at most `most` of them, spread through it. `heard` is what the sound alone picked (shotsIn), ms, or
+ * the coach's own marks when there are no sounds to go by. `hits` are the moments to measure the body at. One that is
+ * refused is made up for by the nearest one not tried yet. Both lists come back in time order. `onTry` is told how many
+ * have been tried, and how many there are likely to be.
  */
-export async function contacts(all: readonly Sound[], heard: readonly number[], film: Film, most = Infinity): Promise<{ hits: number[]; refused: { heard: number; why: NoContact }[] }> {
-  const hits: number[] = [], refused: { heard: number; why: NoContact }[] = [];
-  for (const h of spread(heard, most)) {
-    if (hits.length >= most) break;
-    const got = await settle(all, h, film);
-    if ("why" in got) refused.push(got);
-    else if (hits.some((t) => Math.abs(t - got.t) < ROUND_MS / 2)) refused.push({ heard: h, why: "twice" });
-    else hits.push(got.t);
+export async function contacts(all: readonly Sound[], heard: readonly number[], film: Film, most = Infinity, onTry: (nth: number, of: number) => void = () => {}): Promise<{ hits: number[]; refused: Refused[] }> {
+  const got: { i: number; t: number; others?: true }[] = [], refused: Refused[] = [], left = new Set(heard.keys());
+  let wanted = spread([...heard.keys()], Math.min(most, heard.length));
+  while (wanted.length) {
+    for (const [n, near] of wanted.entries()) {
+      let found = false;
+      while (!found && left.size) {
+        const i = [...left].reduce((a, b) => (Math.abs(b - near) < Math.abs(a - near) ? b : a)), h = heard[i];
+        left.delete(i);
+        const nth = heard.length - left.size;
+        onTry(nth, Math.min(heard.length, nth + wanted.length - n - 1));
+        const s = await (all.length ? settle(all, h, film) : settleMark(h, film));
+        if ("why" in s) refused.push(s);
+        else if (got.some((x) => Math.abs(x.t - s.t) < ROUND_MS / 2)) refused.push({ heard: h, why: "twice" });
+        else {
+          got.push({ i, ...s });
+          found = true;
+        }
+      }
+    }
+    const lone = wallsAlone(all, got.flatMap((x) => (x.others ? [] : [x.t]))), walls = got.filter((x) => lone.includes(x.t));
+    for (const x of walls) refused.push({ heard: got.splice(got.indexOf(x), 1)[0].t, why: "unheard" });
+    wanted = walls.map((x) => x.i);
   }
-  const lone = wallsAlone(all, hits);
-  refused.push(...lone.map((t) => ({ heard: t, why: "unheard" as const })));
   return {
-    hits: hits.filter((t) => !lone.includes(t)).sort((a, b) => a - b).map((t) => seenAt(t, film.fps)),
+    hits: got.map((x) => (all.length ? seenAt(x.t, film.fps) : x.t)).sort((a, b) => a - b),
     refused: refused.sort((a, b) => a.heard - b.heard),
   };
+}
+
+/** One line for the coach on the sounds left out, or null when there were none. A swing heard twice isn't one. */
+export function refusedWords(refused: readonly Refused[]): string | null {
+  const words = [
+    ["still", "wasn't this player's hit", "weren't this player's hit"],
+    ["unheard", "couldn't be told from the ball hitting the wall"],
+    ["unseen", "came with the player out of the picture"],
+  ] as const;
+  const parts = words.flatMap(([why, single, several = single]) => {
+    const n = refused.filter((r) => r.why === why).length;
+    return n ? [{ n, says: n === 1 ? single : several }] : [];
+  });
+  const n = parts.reduce((sum, p) => sum + p.n, 0), sounds = n === 1 ? "1 sound" : `${n} sounds`;
+  if (!n) return null;
+  if (parts.length === 1) return `${sounds} ${parts[0].says} and ${n === 1 ? "was" : "were"} left out.`;
+  return `${sounds} were left out: ${parts.map((p) => `${p.n} ${p.says}`).join(", ")}.`;
 }
 
 /**

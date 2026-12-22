@@ -5,7 +5,7 @@
 // no footage of them yet.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LOOK, NO_CONTACT, SOUND_MS_PER_M, burstEnd, contacts, handSays, lookAt, seenAt, settle, settleMark, soundsRound, wallsAlone, type Film, type Sound } from "./contact";
+import { LOOK, SOUND_MS_PER_M, burstEnd, contacts, handSays, lookAt, refusedWords, seenAt, settle, settleMark, soundsRound, wallsAlone, type Film, type NoContact, type Sound } from "./contact";
 import { LM, type Pose, type Spot } from "./measure";
 
 const TORSO = 0.25;
@@ -25,10 +25,12 @@ type Made = {
   jumps?: number[];
   /** Nobody in the picture from this moment on. */
   gone?: number;
+  /** Somebody else in the picture as well between these two moments. */
+  others?: [number, number];
 };
 
 /** A right-hander whose hand is fast for 200 ms up to each hit, then slows down. Counts the pictures it's asked for. */
-function filmed({ hits = [], through = 11, idle = 1, running = 0, fps = 60, jumps = [], gone = Infinity }: Made): Film & { read: Set<number> } {
+function filmed({ hits = [], through = 11, idle = 1, running = 0, fps = 60, jumps = [], gone = Infinity, others = [0, 0] }: Made): Film & { read: Set<number> } {
   const frame = 1000 / fps, read = new Set<number>();
   const gone_ = (t: number) => (idle * t + hits.reduce((sum, h) => sum + (through - idle) * Math.max(0, Math.min(200, t - (h - 200))), 0)) / 1000;
   return {
@@ -39,6 +41,7 @@ function filmed({ hits = [], through = 11, idle = 1, running = 0, fps = 60, jump
       // The camera takes a picture at the start of its time on screen; the page dates it by the middle.
       const taken = k * frame, x = 0.5 + (running * TORSO * taken) / 1000;
       if (taken >= gone) return null;
+      if (taken >= others[0] && taken < others[1]) return "others";
       const p: Spot[] = Array.from({ length: 33 }, () => ({ x, y: 0.5, v: 0.9 }));
       for (const i of [LM.lShoulder, LM.rShoulder]) p[i] = { x, y: 0.3, v: 0.9 };
       for (const i of [LM.lHip, LM.rHip]) p[i] = { x, y: 0.3 + TORSO, v: 0.9 };
@@ -47,7 +50,7 @@ function filmed({ hits = [], through = 11, idle = 1, running = 0, fps = 60, jump
     },
   };
 }
-const posesOf = async (film: Film, t: number) => (await Promise.all(lookAt(t).map(film.poseAt))).filter((p): p is Pose => !!p);
+const posesOf = async (film: Film, t: number) => (await Promise.all(lookAt(t).map(film.poseAt))).filter((p): p is Pose => !!p && p !== "others");
 
 const sound = (t: number, loud: number): Sound => ({ t, loud, sharp: 15 });
 /** Strings heard at the phone, and the wall `after` ms later. */
@@ -113,7 +116,6 @@ test("the tracker jumping for one picture isn't a swing, and doesn't hide one", 
 test("nobody in the picture is said, not guessed", async () => {
   const all = drive(2000);
   assert.deepEqual(await settle(all, all[0].t, filmed({ hits: [2000], gone: 0 })), { heard: all[0].t, why: "unseen" });
-  assert.ok(Object.values(NO_CONTACT).every((words) => words.length > 10));
 });
 
 test("two noises too close to be strings and a wall are one hit: the clearer one", () => {
@@ -143,6 +145,43 @@ test("a refused hit is made up for by another, and both lists come back in time 
   const none = await contacts(all, heard, filmed({}));
   assert.equal(none.hits.length, 0);
   assert.equal(none.refused.length, 5);
+});
+
+test("the few hits asked for are real ones, spread through the clip", async () => {
+  // Twenty sounds, and every third one a clap: among them 7, 13 and 19, the first, second and last picked by spread.
+  const at = Array.from({ length: 20 }, (_, i) => 2000 + i * 3000), real = at.filter((_, i) => i % 3 !== 1);
+  const all = at.flatMap((t) => drive(t)), film = filmed({ hits: real }), tries: [number, number][] = [];
+  const { hits, refused } = await contacts(all, at.map((t) => t + LATE), film, 4, (nth, of) => tries.push([nth, of]));
+  assert.equal(hits.length, 4);
+  for (const h of hits) assert.ok(real.some((t) => Math.abs(seenAt(t + LATE, 60) - h) < 1));
+  for (const [i, want] of [0, 1 / 3, 2 / 3, 1].entries()) near(hits[i], at[0] + want * (at[19] - at[0]), 6500);
+  assert.equal(tries.length, 4 + refused.length);
+  assert.ok(tries.every(([nth, of], i) => nth === i + 1 && of >= nth && of <= 20));
+});
+
+test("somebody else in the picture isn't a refused sound: the swing goes on to alone.ts, after one look", async () => {
+  const at = [2000, 5000, 8000], all = at.flatMap((t) => drive(t)), heard = at.map((t) => t + LATE);
+  // The tracker is following whoever isn't swinging at 5000. That says nothing about whose hit it was.
+  const film = filmed({ hits: [2000, 8000], others: [4000, 6000] }), got = await contacts(all, heard, film);
+  assert.deepEqual(got, { hits: heard.map((t) => seenAt(t, 60)), refused: [] });
+  assert.equal([...film.read].filter((k) => k > 3000 * 0.06 && k < 7000 * 0.06).length, 1);
+});
+
+test("with no sounds to go by, the coach's marks are settled instead and kept where they were put", async () => {
+  const film = filmed({ hits: [2000] });
+  assert.deepEqual(await contacts([], [1990], film), { hits: [1990], refused: [] });
+  assert.deepEqual(await contacts([], [2200], film), { hits: [], refused: [{ heard: 2200, why: "mark" }] });
+  assert.deepEqual(await contacts([], [], film), { hits: [], refused: [] });
+});
+
+test("the coach is told what was left out in one line, and nothing when nothing was", () => {
+  const said = (...whys: NoContact[]) => refusedWords(whys.map((why, i) => ({ heard: i, why })));
+  assert.equal(said(), null);
+  assert.equal(said("twice"), null);
+  assert.equal(said("still"), "1 sound wasn't this player's hit and was left out.");
+  assert.equal(said("still", "still", "still", "twice"), "3 sounds weren't this player's hit and were left out.");
+  assert.equal(said("unheard", "unheard"), "2 sounds couldn't be told from the ball hitting the wall and were left out.");
+  assert.equal(said("still", "unseen", "still"), "3 sounds were left out: 2 weren't this player's hit, 1 came with the player out of the picture.");
 });
 
 test("the pictures looked at are ones the tracker reads round the hit anyway", async () => {
@@ -177,6 +216,7 @@ test("a mark made by hand is kept beside the hit and sent back when the swing is
   for (const mark of [1960, 2000, 2030]) assert.deepEqual(await settleMark(mark, film), { heard: mark, t: mark });
   for (const mark of [1800, 2150, 2200]) assert.deepEqual(await settleMark(mark, film), { heard: mark, why: "mark" });
   assert.deepEqual(await settleMark(2000, filmed({ gone: 0 })), { heard: 2000, why: "unseen" });
+  assert.deepEqual(await settleMark(2000, filmed({ others: [0, 9000] })), { heard: 2000, t: 2000, others: true });
 });
 
 test("a slowed-down video: the sound is refused, and the coach's own mark is kept", async () => {
