@@ -23,6 +23,7 @@ const count = (ago: number, kind: Kind, hit: number, of = kind === "practice" ? 
 const plan = (over: Partial<Plan> = {}): Plan => ({ id: "p1", made: stamp(NOW - 40 * DAY_MS), coach: "Sam", player: "Zoë", hand: "right", aim: { on: "court", stroke: "backhand", shot: "drop", size: "standard" }, fix: null, cue: "Racket up early.", drill: "", gap: 2, other: "", counts: [], ...over });
 const store = (...plans: Plan[]): Store => ({ ...EMPTY_STORE, coach: "Sam", plans });
 const why = (p: Plan, now = NOW) => whyOf(p, now, store(p));
+const told = (p: Plan, about: Ask, at: number) => tell(store(p), p.id, about, at).plans[0];
 const full = (now = NOW) => parseStore(JSON.stringify(fullPhone(now)[PLANS_KEY]));
 
 test("25 players across three sports each land where they should, wherever the phone is", () => everywhere((zone) => {
@@ -96,26 +97,26 @@ test("praise says only what was counted", () => {
 test("nobody is nudged twice, and they come back if nothing happens", () => {
   const quiet = plan({ gap: 4, counts: [count(9, "first", 14)] });
   assert.equal(why(quiet), "quiet");
-  const told = tell(quiet, "quiet", NOW);
-  assert.equal(messaged(told, "quiet", NOW), true);
-  assert.equal(weekOf(store(told), NOW).left.length, 0);
-  assert.equal(weekOf(store(told), NOW).told.length, 1);
-  assert.deepEqual([waitingOn(store(quiet), NOW).length, waitingOn(store(told), NOW).length], [1, 0]);
-  assert.equal(messaged(told, "quiet", NOW + 6 * DAY_MS), true);
-  assert.equal(messaged(told, "quiet", NOW + 7 * DAY_MS), false, "a week later, with nothing back, they're on the list again");
-  assert.deepEqual(untell(told), { ...quiet, told: undefined });
-  assert.equal(whyOf(addCount(told, { at: stamp(NOW + DAY_MS), kind: "practice", hit: 9, of: 20 }), NOW + DAY_MS, store()), null, "a count puts them back on track");
+  const asked = told(quiet, "quiet", NOW);
+  assert.equal(messaged(asked, "quiet", NOW), true);
+  assert.equal(weekOf(store(asked), NOW).left.length, 0);
+  assert.equal(weekOf(store(asked), NOW).told.length, 1);
+  assert.deepEqual([waitingOn(store(quiet), NOW).length, waitingOn(store(asked), NOW).length], [1, 0]);
+  assert.equal(messaged(asked, "quiet", NOW + 6 * DAY_MS), true);
+  assert.equal(messaged(asked, "quiet", NOW + 7 * DAY_MS), false, "a week later, with nothing back, they're on the list again");
+  assert.deepEqual(untell(store(asked), quiet.id), store({ ...quiet, told: undefined }));
+  assert.equal(whyOf(addCount(asked, { at: stamp(NOW + DAY_MS), kind: "practice", hit: 9, of: 20 }), NOW + DAY_MS, store()), null, "a count puts them back on track");
 });
 
 test("a message holds for what's less pressing, and never for what's more", () => {
   const p = plan({ counts: [count(14, "first", 14)] });
-  const at = (about: Ask, w: Why, ago = 1) => messaged(tell(p, about, NOW - ago * DAY_MS), w, NOW);
+  const at = (about: Ask, w: Why, ago = 1) => messaged(told(p, about, NOW - ago * DAY_MS), w, NOW);
   assert.equal(at("quiet", "retest"), false, "asked how it's going on Friday, and the re-test is due today");
   assert.equal(at("retest", "quiet"), true, "asked to re-test, so they aren't also told it's gone quiet");
   assert.equal(at("praise", "quiet"), false);
   assert.equal(at("praise", "retest"), false);
   assert.equal(at("start", "next"), true);
-  assert.equal(messaged(tell(plan({ counts: [count(14, "first", 14), count(0, "practice", 9)] }), "retest", NOW - DAY_MS), "quiet", NOW), false, "they answered it");
+  assert.equal(messaged(told(plan({ counts: [count(14, "first", 14), count(0, "practice", 9)] }), "retest", NOW - DAY_MS), "quiet", NOW), false, "they answered it");
   for (const w of WHYS) assert.equal(messaged(p, w, NOW), false, "nobody has been messaged");
   for (const w of ["fix", "look"] as const) assert.equal(at("quiet", w), false, "what's the coach's to do isn't done by a message");
 });
@@ -123,8 +124,8 @@ test("a message holds for what's less pressing, and never for what's more", () =
 test("how a re-test went is told once, by a message or by a lesson written up since", () => {
   const p = plan({ counts: [count(15, "first", 14), count(2, "retest", 25)] });
   assert.equal(why(p), "result");
-  assert.equal(messaged(tell(p, "result", NOW - DAY_MS), "result", NOW), true);
-  assert.equal(messaged(tell(p, "result", NOW - 5 * DAY_MS), "result", NOW), false, "that was about an earlier one");
+  assert.equal(messaged(told(p, "result", NOW - DAY_MS), "result", NOW), true);
+  assert.equal(messaged(told(p, "result", NOW - 5 * DAY_MS), "result", NOW), false, "that was about an earlier one");
   assert.equal(why({ ...p, lessons: [{ at: NOW - DAY_MS, note: "", next: "", when: "" }] }), null);
   assert.equal(why({ ...p, lessons: [{ at: NOW - 9 * DAY_MS, note: "", next: "", when: "" }] }), "result");
   assert.equal(why(p, NOW + 7 * DAY_MS), "soon", "after a week it's old news, and the second check is days away");
@@ -180,9 +181,9 @@ test("a team with two or more to ask is one line and one message", () => {
   assert.equal(teamLine(w.left[0].team!), "2 re-tests due, 1 with no first count");
   assert.equal(w.due, 2);
   assert.equal(waitingOn(s, NOW).length, 2);
-  const told = { ...s, teams: [tell(team, "retest", NOW)] };
-  assert.equal(waitingOn(told, NOW).length, 0, "one message in the team's chat asked them all");
-  assert.equal(weekOf(told, NOW).told.length, 1);
+  const asked = tell(s, team.id, "retest", NOW);
+  assert.equal(waitingOn(asked, NOW).length, 0, "one message in the team's chat asked them all");
+  assert.equal(weekOf(asked, NOW).told.length, 1);
   assert.equal(weekOf({ ...s, plans: [them[0]] }, NOW).left[0].team, undefined, "one on their own is messaged on their own");
 });
 

@@ -8,7 +8,7 @@
 import { QUIET_DAYS, daysBetween, justCounts, lastOf, needsYou, nextRetest, peopleOf, practiceOf, rate, retestOf, retestsOf, stateOf, teamsOf, theirs, type Ask, type Count, type Plan, type SayId, type Store, type Team, type Told } from "./plan";
 import { FEWEST_BALLS, asSet, practiceNow } from "./practice";
 import { coachWhy, countedHow } from "./practice-words";
-import { ago, againMessage, lineFor, nudge, outcome, praiseMessage, resultNote, retestName, shotWords, whatNext, type Own } from "./words";
+import { ago, againMessage, lineFor, nudge, outcome, praiseMessage, quietMessage, resultNote, retestName, shotWords, whatNext, type Own } from "./words";
 
 export const WEEK = 7;
 /** Days a player can take over their first count before it's worth a word. */
@@ -55,9 +55,13 @@ export function messaged(p: Plan, why: Why, now: number): boolean {
   return about >= 0 && about < WHYS.indexOf(why) && t.at >= (lastOf(p)?.at ?? 0);
 }
 
-/** A plan or a team, noted as messaged, or put back as it was. */
-export const tell = <P extends Plan>(p: P, about: Ask, at: number): P => ({ ...p, told: { at, about } });
-export const untell = <P extends Plan>(p: P): P => ({ ...p, told: undefined });
+const note = (s: Store, id: string, told?: Told): Store => {
+  const put = <P extends Plan>(p: P): P => (p.id === id ? { ...p, told } : p);
+  return { ...s, plans: s.plans.map(put), ...(s.teams ? { teams: s.teams.map(put) } : {}) };
+};
+/** This player, or this team, has been messaged. And back as it was, for a message that never went. */
+export const tell = (s: Store, id: string, about: Ask, at: number): Store => note(s, id, { at, about });
+export const untell = (s: Store, id: string): Store => note(s, id);
 
 // ---- one message for a team -------------------------------------------------------------------------------------------
 
@@ -90,9 +94,9 @@ export function newsOf(p: Plan, now: number): News | null {
   // Only counts at the coach's own target can be set side by side, and a few balls can come out at anything.
   const fair = p.counts.filter((c) => !c.other && asSet(c) && c.of >= FEWEST_BALLS);
   const best = lately.filter((c) => fair.includes(c) && fair.length > 1 && fair.every((o) => o === c || o.hit * c.of < c.hit * o.of))[0];
-  if (best) return { at: last.at, best: true, line: `Best count yet, ${best.hit} of ${best.of} ${ago(best.at, now)}`, did: `${said(best)} is your best yet, ${rate(best)}% in` };
+  if (best) return { at: last.at, best: true, line: `Best count yet. ${best.hit}\u00a0of\u00a0${best.of}, ${ago(best.at, now)}`, did: `${said(best)} is your best yet, ${rate(best)}% in` };
   if (lately.length > 1) return { at: last.at, best: false, line: `${lately.length} counts in the last week`, did: `that's ${lately.length} counts in the last week, the last one ${said(last)}` };
-  return { at: last.at, best: false, line: `Counted ${ago(last.at, now)}, ${last.hit} of ${last.of}`, did: `your count is in, ${said(last)}` };
+  return { at: last.at, best: false, line: `${last.hit}\u00a0of\u00a0${last.of}, ${ago(last.at, now)}`, did: `your count is in, ${said(last)}` };
 }
 /** They've been told about it, and nothing has come in since. */
 const praised = (p: Plan, news: News) => p.told?.about === "praise" && p.told.at >= news.at;
@@ -184,6 +188,12 @@ export function whyLine(p: Plan, why: Why, now: number): string {
   if (why === "result" && o) return `${retestName(p, retestsOf(p).length - 1)} in ${ago(o.after.at, now)}. ${MEANS[o.means]}`;
   return why === "look" && at ? coachWhy(p, at).replace(/\.$/, "") : lineFor(p, now);
 }
+/** Their first count and their last at the coach's own target, as shares, for the end of a line. */
+export function numbersOf(p: Plan): { first: number; last: number | null } | null {
+  const counts = p.counts.filter((c) => !c.other && asSet(c));
+  const [first, last] = [counts.find((c) => c.kind === "first"), lastOf({ ...p, counts })];
+  return first ? { first: rate(first), last: last && last !== first ? rate(last) : null } : null;
+}
 /** The same for a team with several to ask. */
 export function teamLine({ due, start }: { due: number; start: number }): string {
   return [due && `${due} ${due === 1 ? "re-test" : "re-tests"} due`, start && `${start} with no first count`].filter(Boolean).join(", ");
@@ -194,7 +204,8 @@ export function messageFor(p: Plan, why: Why, now: number, url: string, own: Own
   if (why === "fix" || why === "look") return null;
   if (why === "result") return resultNote(p, now, url, own);
   if (why === "next") return whatNext(p, own);
-  return why === "soon" ? againMessage(p, url, own) : nudge(p, now, url, own);
+  if (why === "quiet") return quietMessage(p, url, own);
+  return why === "start" ? nudge(p, now, url, own) : againMessage(p, url, own);
 }
 export const praiseFor = (p: Plan, news: News, own: Own = {}) => praiseMessage(p, news.did, own);
 

@@ -570,6 +570,8 @@ test("when a player was last messaged, and the coach's own wording, are kept on 
 test("the week has an address of its own, and so does its wording", () => {
   assert.deepEqual(parseRoute("#/week"), { to: "week", words: false });
   assert.deepEqual(parseRoute("#/week/words"), { to: "week", words: true });
+  assert.deepEqual(parseRoute("#/week/words/praise"), { to: "week", words: true, say: "praise" });
+  assert.deepEqual(parseRoute("#/week/words/constructor"), { to: "week", words: true });
 });
 
 test("a finished fix knows the one after it, and that one knows the ones before", () => {
@@ -584,5 +586,10 @@ test("a finished fix knows the one after it, and that one knows the ones before"
   // Two players called Zoë on the same shot, or none with a name: nobody can say whose it is.
   assert.equal(nextFix({ ...s, plans: [old, next, plan({ id: "twin0001", made: day(-10) })] }, old), undefined);
   assert.equal(nextFix({ ...s, plans: [{ ...old, player: "" }, { ...next, player: "" }] }, { ...old, player: "" }), undefined);
+  // On the player's own phone no plan says it has finished, and every one of them is theirs.
+  const mine: Store = { ...EMPTY_STORE, plans: [{ ...old, ended: undefined }, next, plan({ id: "new00002", made: day(-1) })] };
+  assert.equal(nextFix(mine, mine.plans[0], true)?.id, "new00002");
+  assert.deepEqual(fixesBefore(mine, mine.plans[2], true).map((p) => p.id), [next.id, old.id]);
+  assert.equal(nextFix(mine, mine.plans[2], true), undefined);
   assert.equal(nextFix({ ...s, plans: [old, { ...next, aim: { ...golf.aim } }] }, old), undefined, "a fix on another shot is another thing");
 });

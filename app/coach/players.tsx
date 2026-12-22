@@ -14,6 +14,7 @@ import { CopyDue, KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Count, type Plan, type State, type Store } from "./plan";
 import { asSet } from "./practice";
 import { headline, totalOf } from "./record";
+import { waitingOn, weekLine, weekOf } from "./week";
 import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
 /** More players than this and there is a box to find one with. */
@@ -71,12 +72,14 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const teams = teamsOf(store);
   const [find, setFind] = useState("");
   const plans = sortPlans(store.plans.filter((p) => !p.team), now); // a team's players are listed in it
-  const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
+  const need = new Set(waitingOn(store, now)); // less anyone who has been messaged about it
+  const waiting = need.size;
   const wanted = find.toLowerCase().split(/\s+/).filter(Boolean);
   const found = plans.filter((p) => wanted.every((w) => `${who(p)} ${shotWords(p)}`.toLowerCase().includes(w)));
   const is = (p: Plan) => stateOf(p, now);
   const groups: [string, Plan[]][] = [
-    ["Needs you", found.filter((p) => needsYou(is(p)))],
+    ["Needs you", found.filter((p) => need.has(p))],
+    ["Messaged", found.filter((p) => needsYou(is(p)) && !need.has(p))],
     ["Still to start", found.filter((p) => is(p) === "start")],
     ["On track", found.filter((p) => is(p) === "practising" || is(p) === "waiting")],
   ];
@@ -102,20 +105,28 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           </div>
         </header>
         <CopyDue store={store} now={now} />
+        {players > 0 && (
+          <RowLink href="#/week">
+            <span className="flex flex-col gap-1.5">
+              <span className={cn(DISPLAY, "text-[25px] leading-[1.15]")}>This week</span>
+              <span className="text-[14px] leading-snug text-(--soft)">{weekLine(weekOf(store, now))}</span>
+            </span>
+          </RowLink>
+        )}
         {teams.length > 0 && (
           <div className="flex flex-col">
             {teams.map((t) => {
               const members = membersOf(store, t.id);
               const people = peopleOf(members);
-              const need = members.filter((p) => needsYou(stateOf(p, now))).length;
+              const ask = members.filter((p) => need.has(p)).length;
               return (
                 <RowLink key={t.id} href={`#/team/${t.id}`}>
                   <span className="flex min-w-0 flex-col gap-1.5">
                     <span className={cn(DISPLAY, "truncate text-[25px] leading-[1.15]")}>{t.team.name}</span>
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(t)}</span>
                     <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
-                      <Tag tone={need ? "plain" : "muted"}>Team</Tag>
-                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
+                      <Tag tone={ask ? "plain" : "muted"}>Team</Tag>
+                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${ask ? `, ${ask} ${ask === 1 ? "needs" : "need"} you` : ""}`}
                     </span>
                   </span>
                 </RowLink>

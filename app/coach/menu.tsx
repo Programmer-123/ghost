@@ -20,6 +20,8 @@ type Props = {
   players: boolean;
   /** How many of them need the coach. */
   waiting: number;
+  /** How many are left on "This week", which has the good news to pass on in it too. */
+  week: number;
   /** Where that is worth saying in the header: not on the list, which says it itself. */
   due: boolean;
   mine: Store;
@@ -30,7 +32,7 @@ type Props = {
 const need = (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`;
 
 /** Stays in reach on a long page. Tapping the name when it has nowhere to go still goes to the top. */
-export function Header({ players, waiting, due, mine, seen }: Props) {
+export function Header({ players, waiting, week, due, mine, seen }: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
@@ -52,12 +54,12 @@ export function Header({ players, waiting, due, mine, seen }: Props) {
           </button>
         </nav>
       </div>
-      {open && <Menu players={players} waiting={waiting} mine={mine} seen={seen} onClose={close} />}
+      {open && <Menu players={players} waiting={waiting} week={week} mine={mine} seen={seen} onClose={close} />}
     </header>
   );
 }
 
-function Menu({ players, waiting, mine, seen, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
+function Menu({ players, waiting, week, mine, seen, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
   const title = useId();
   // The browser's own dialog: it keeps the keyboard inside, and gives it back to the button when it closes.
   const show = useCallback((box: HTMLDialogElement | null) => {
@@ -79,6 +81,7 @@ function Menu({ players, waiting, mine, seen, onClose }: Omit<Props, "due"> & { 
         <nav aria-label="Everything" onClick={(e) => (e.target as Element).closest("a") && onClose()} className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2 lg:gap-x-20">
           {players && (
             <Group title="Coaching">
+              <Line href="#/week" more={week > 0 ? `${week} to get back to` : undefined}>This week</Line>
               <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
               <Line href="#/new">Set up a player</Line>
               <Line href="#/new-team">Set up a team</Line>

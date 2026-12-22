@@ -13,7 +13,7 @@ export type Values = Partial<Record<Blank, string>>;
 
 type Say = { title: string; when: string; ours: string; blanks: readonly Blank[] };
 export const SAYS: Record<SayId, Say> = {
-  quiet: { title: "When it's gone quiet", when: "No count for a week or more", ours: "Hi [name], how's the [shot] going?", blanks: ["name", "shot", "last count"] },
+  quiet: { title: "When it's gone quiet", when: "No count for over a week", ours: "Hi [name], how's the [shot] going?", blanks: ["name", "shot", "last count"] },
   retest: { title: "Time to count again", when: "Their re-test is due", ours: "Hi [name], your first [shot] count was [first count]. It's time to count again and see if it moved.", blanks: ["name", "shot", "first count"] },
   // What went well is a count, worked out from theirs, so the praise can't say more than the numbers do.
   praise: { title: "When it's going well", when: "A good count, or a re-test that went up", ours: "Hi [name], [what went well]. Keep it going.", blanks: ["name", "what went well"] },

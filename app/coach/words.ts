@@ -6,7 +6,7 @@ import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Says, type SayId, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Says, type SayId, type Store, type Team, type Verdict } from "./plan";
 import { SAYS, fill, joinUp, type Values } from "./says";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -135,6 +135,9 @@ export const planMessage = (p: Plan, url: string) =>
 
 /** What is the coach's own in a message: their wording, and the page a player books on, when they have given them. */
 export type Own = { says?: Says; book?: string };
+/** The page a player books on, from a coach's details or a plan's, wherever those are kept. */
+export const bookOf = (from: { by?: { book?: string } }): string | undefined => (from.by?.book?.startsWith("https://") ? from.by.book : undefined);
+export const ownOf = (s: Store): Own => ({ says: s.says, book: bookOf(s as { by?: { book?: string } }) });
 /** Their wording, filled in for this player. One that comes to nothing is as good as none, so ours stands in. */
 function say(p: Plan, id: SayId, own: Own, more: Values = {}): string {
   const [first, last] = [firstOf(p), lastOf(p)];
@@ -151,9 +154,11 @@ export function nudge(p: Plan, now: number, url: string, own: Own = {}): string 
   if (s === "start" && p.remote) return `${hi(p)}count ${TEST_BALLS} of your ${shotWords(p)} at the target and send me the number. ${url}`;
   if (s === "start") return `${hi(p)}let's find a time to count your first ${TEST_BALLS} on your ${shotWords(p)}. ${meet(own)}`;
   if (s === "retest") return againMessage(p, url, own);
-  if (s === "quiet") return joinUp(say(p, "quiet", own), `Next time you're on, count ${PRACTICE_BALLS} balls and send me the number. ${url}`);
+  if (s === "quiet") return quietMessage(p, url, own);
   return planMessage(p, url);
 }
+/** Coach to player: no count for a while. */
+export const quietMessage = (p: Plan, url: string, own: Own = {}) => joinUp(say(p, "quiet", own), `Next time you're on, count ${PRACTICE_BALLS} balls and send me the number. ${url}`);
 /** Coach to player: time for the re-test, or nearly. */
 export function againMessage(p: Plan, url: string, own: Own = {}): string {
   const alone = filmsToo(p) ? `Film ${FILM_SWINGS} from the same spot first, then count ${TEST_BALLS}, and send me both. ${url}` : `Count ${TEST_BALLS} and send me the number. ${url}`;
@@ -169,7 +174,7 @@ export function resultNote(p: Plan, now: number, url: string, own: Own = {}): st
   if (o.means === "up") return joinUp(praiseMessage(p, `your ${shotWords(p)} went from ${of(o.before)} to ${of(o.after)}`, own), p.remote ? "I'll send you the next thing to work on." : own.book ? `Let's start on the next thing. ${meet(own)}` : "When are you next free to start on the next thing?");
   const due = nextRetest(p);
   const counts = `${hi(p)}your ${shotWords(p)} re-test is in: ${of(o.before)} the first time, ${of(o.after)} this time.`;
-  const again = due === null ? "" : `We count again around ${day(Math.max(due, now))}. `;
+  const again = due === null ? "" : `${p.remote ? "Count" : "We count"} again around ${day(Math.max(due, now))}. `;
   if (o.means === "level" && due !== null) return `${counts} That's too close to call, so ${p.cue ? "keep going with the same cue" : "keep going"}. ${again}${url}`;
   if (o.means === "short") return `${counts} That's too few balls to compare. ${p.remote ? `Count all ${TEST_BALLS} next time. ${again}${url}` : `Let's count a full ${TEST_BALLS}. ${meet(own)}`}`;
   return `${counts} ${o.means === "level" ? "That's too close to call. " : ""}Let's look at it together. ${p.remote ? "Send me a video when you're next on." : meet(own)}`;
@@ -178,6 +183,23 @@ export function resultNote(p: Plan, now: number, url: string, own: Own = {}): st
 export function whatNext(p: Plan, own: Own = {}): string {
   const o = outcome(p);
   return `${hi(p)}that's both checks done on your ${shotWords(p)}${o ? `: ${of(o.before)} at the start, ${of(o.after)} now` : ""}. What do you want to work on next?${p.remote ? "" : ` ${meet(own)}`}`;
+}
+
+/** What a player does about a re-test, on their own page. */
+export function ownNext(p: Plan, means: Verdict, now: number): string {
+  const coach = coachName(p);
+  const due = nextRetest(p);
+  if (means === "up") return `Ask ${coach} what to work on next.`;
+  if (means === "short") return `Count all ${TEST_BALLS} next time, so the two can be compared.`;
+  if (means === "down") return `Talk it through with ${coach} before you change anything.`;
+  return due === null ? `Ask ${coach} whether to keep going or try something else.` : `Keep going. ${p.remote ? "Count" : `You and ${coach} count`} again around ${day(Math.max(due, now))}.`;
+}
+/** Player to coach: how their re-test went, asking for what comes next. One they counted themselves goes with it. */
+export function lessonMessage(p: Plan, url: string): string {
+  const o = outcome(p);
+  const ask = p.remote ? "What should I work on next?" : "When are you next free for a lesson?";
+  const counts = o ? ` my ${shotWords(p)} was ${of(o.before)} at first, and ${of(o.after)} in the re-test.` : "";
+  return `${p.coach ? `Hi ${p.coach},` : "Hi,"}${counts} ${ask}${p.player ? ` ${p.player}` : ""}${p.remote ? ` ${url}` : ""}`;
 }
 
 /** Coach to player, or to a parent: the result. */

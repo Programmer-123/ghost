@@ -244,8 +244,12 @@ export function PlanWords({ plan }: { plan: Plan }) {
 
 // ---- sending ------------------------------------------------------------------------------------------------------
 
+const WHATSAPP = (text: string) => `https://wa.me/?text=${encodeURIComponent(whole(text))}`;
+
+type Send = { text: string; /** They picked somewhere to send it, or copied it. Whether it was sent, no page can know. */ onSent?: () => void };
+
 /** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. */
-export function SendBox({ text, label, quiet = false }: { text: string; label: string; quiet?: boolean }) {
+export function SendBox({ text, label, quiet = false, onSent }: Send & { label: string; quiet?: boolean }) {
   const canShare = useCanShare();
   const id = useId();
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
@@ -255,13 +259,14 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
     try {
       await navigator.clipboard.writeText(text);
       setCopied({ text, ok: true });
+      onSent?.();
     } catch {
       setCopied({ text, ok: false });
       const el = document.getElementById(id);
       if (el) window.getSelection()?.selectAllChildren(el);
     }
   };
-  const share = () => navigator.share({ text }).catch(() => {}); // closing the share sheet isn't an error
+  const share = () => navigator.share({ text }).then(onSent, () => {}); // closing the share sheet isn't an error
   return (
     <div className="flex flex-col gap-3">
       <p id={id} className="border-l border-(--line-strong) pl-4 text-[15px] leading-relaxed text-(--soft)">
@@ -274,7 +279,7 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
             <Send aria-hidden /> {label}
           </Button>
         ) : (
-          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(whole(text))}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
+          <LinkButton variant={quiet ? "outline" : "default"} href={WHATSAPP(text)} target="_blank" rel="noreferrer" onClick={onSent} className="max-sm:flex-1">
             <Send aria-hidden /> WhatsApp
           </LinkButton>
         )}
@@ -288,6 +293,27 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
         </p>
       )}
     </div>
+  );
+}
+
+/** The same in a row of a list: one button, with who it's for said to a screen reader. The message isn't shown first,
+ *  because WhatsApp and the share sheet both show it before it goes. */
+export function SendButton({ text, who, variant = "outline", onSent, children }: Send & { who: string; variant?: Variant; onSent: () => void; children: ReactNode }) {
+  const canShare = useCanShare();
+  const [stuck, setStuck] = useState(false);
+  const pad = variant === "ghost" ? "px-0!" : "px-4!";
+  const label = <>{children}<span className="sr-only"> {who}</span></>;
+  // The row moves once it's sent, so it waits for the tap that opens the chat to finish with the link.
+  const done = () => window.setTimeout(onSent);
+  if (canShare) return <Button variant={variant} data-send onClick={() => navigator.share({ text }).then(done, () => {})} className={pad}>{label}</Button>;
+  const copy = () => navigator.clipboard.writeText(text).then(done, () => setStuck(true));
+  return (
+    <span className="flex">
+      <LinkButton variant={variant} data-send href={WHATSAPP(text)} target="_blank" rel="noreferrer" onClick={done} className={pad}>{label}</LinkButton>
+      <Button variant={variant === "ghost" ? "ghost" : "outline"} onClick={copy} disabled={stuck} aria-label={stuck ? "This browser won't copy for the page" : `Copy the message for ${who}`} className={cn("w-11 p-0!", variant !== "ghost" && "border-l-0!")}>
+        <Copy aria-hidden />
+      </Button>
+    </span>
   );
 }
 

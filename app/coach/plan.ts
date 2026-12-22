@@ -352,8 +352,8 @@ export type Route =
   /** A page for someone new (app/front), whoever is on this phone. */
   | { to: "page"; page: PageId }
   | { to: "players" }
-  /** Who needs a message this week; `words` = the coach's own wording of them. */
-  | { to: "week"; words: boolean }
+  /** Who needs a message this week; `words` = the coach's own wording of them, open at `say`. */
+  | { to: "week"; words: boolean; say?: SayId }
   /** Every re-test added up. */
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
@@ -388,7 +388,10 @@ export function parseRoute(hash: string): Route {
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
-  if (a === "week") return { to: "week", words: b === "words" };
+  if (a === "week") {
+    const say = b === "words" ? SAY_IDS.find((id) => id === c) : undefined;
+    return { to: "week", words: b === "words", ...(say ? { say } : {}) };
+  }
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
   if (a === "gone") return { to: "gone" };
@@ -694,13 +697,14 @@ export const plansOf = (s: Store, p: Plan) =>
 export const theirs = (s: Store, p: Plan) =>
   s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
 /** The fix they moved on to from this one, on the same shot, when this phone has it. With two players of one name both
- *  still going, nobody can say whose it is, and there is none. */
-export function nextFix(s: Store, p: Plan): Plan | undefined {
-  const since = theirs(s, p).filter((o) => o.made > p.made && !o.ended && sameAim(o.aim, p.aim));
-  return since.length === 1 ? since[0] : undefined;
+ *  still going, nobody can say whose it is, and there is none. On the player's own phone (`own`) nothing says a fix is
+ *  finished but the one after it, and they are all theirs, so it is the newest. */
+export function nextFix(s: Store, p: Plan, own = false): Plan | undefined {
+  const since = newestFirst(theirs(s, p).filter((o) => o.made > p.made && !o.ended && sameAim(o.aim, p.aim)));
+  return own || since.length === 1 ? since[0] : undefined;
 }
 /** The fixes they finished before this one, on the same shot, the newest first. */
-export const fixesBefore = (s: Store, p: Plan) => newestFirst(plansOf(s, p).filter((o) => o.id !== p.id && o.made < p.made));
+export const fixesBefore = (s: Store, p: Plan, own = false) => newestFirst((own ? theirs(s, p).filter((o) => sameAim(o.aim, p.aim)) : plansOf(s, p)).filter((o) => o.id !== p.id && o.made < p.made));
 export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
 
