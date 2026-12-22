@@ -1296,6 +1296,17 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert rg.main(["checked", str(answers), "--by", "A Person"]) == 1
 
 
+def test_one_shot_has_one_name():
+    from strokebank import regroove as rg
+
+    rows = [{"shots": s, "words": ["w"], "checked": c} for s, c in (
+        (["chip shot"], False), (["chip", "pitch"], False), (["chip"], False), (["chip shot"], True), (["full swing"], False),
+        (["chip", "chip shot"], False))]
+    assert [(r["shots"], r["words"]) for r in rg.one_name(rows)] == [
+        (["chip"], ["w", "chip shot"]), (["chip", "pitch"], ["w"]), (["chip"], ["w"]), (["chip shot"], ["w"]),
+        (["full swing"], ["w"]), (["chip"], ["w", "chip shot"])]
+
+
 def test_no_two_entries_show_a_coach_the_same_fault():
     from strokebank import regroove as rg
 
