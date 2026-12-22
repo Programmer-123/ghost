@@ -64,6 +64,13 @@ it. InstantHMR assumes an ordinary phone lens unless told; the cut picture is a 
 focal length (its result with the assumed lens is reported too). The long lens also flattens perspective, which a
 phone at 4 m would not.
 
+**How each reader is read (also settled before any video was opened).** The coach says which hand the player uses, so
+every reader is told the arm. Nothing else is told: each works out the hand's direction from its own points one picture
+either side, and the front leg from that, as the live code does. The flat reader keeps the live seen, wobble and
+picture-plane rules. The 3D readers take the middle of the three pictures' values. A fifth reader, (E), is the average
+of B and C. The agreement limit for D is the one of 5, 8, 10, 12, 15 or 20 degrees with the smallest nine-in-ten error
+on the development people that still reads 60%.
+
 **Pass marks, on held-out people.** A number passes for a reader only if ALL hold:
 
 1. *Right:* the error against the true 3D is at most 5 degrees in the middle case and at most 12 for nine in ten.
@@ -75,7 +82,7 @@ phone at 4 m would not.
 5. *Beats what is live:* its nine-in-ten error is at least 25% below reader A's.
 
 The 95% interval over people (resampling whole people) is reported beside each mark. A pass must hold at the point
-estimate; if the interval crosses the mark it is called "passes, not certain". Six numbers and three readers are 18
+estimate; if the interval crosses the mark it is called "passes, not certain". Six numbers and four 3D readers are 24
 chances, so a single lone pass near its mark is reported as weak.
 
 **What a pass allows.** Showing that number from the camera angles tested, for before-and-after comparisons, labelled

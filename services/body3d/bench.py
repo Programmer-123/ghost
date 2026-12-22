@@ -17,15 +17,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .angles import I, J, in_plane, joint_angles, lean, separation, tilt
+from .angles import I, J
 from .viewpoint import moments
 
 CAMS = ("left", "mid", "right")
 HELD_OUT = ("14ce", "5ff4", "b3c1", "c9f8", "fb7c")
 FPS = 50
 FILL = 0.45
-UP = np.array([0.0, -1.0, 0.0])
-NUMBERS = ("knee", "elbow", "arm_away", "tilt", "lean", "separation")
 
 
 def camera(folder: Path, who: str, cam: str) -> tuple[np.ndarray, np.ndarray]:
@@ -74,7 +72,7 @@ def cut(folder: Path, work: Path, people: list[str] | None = None) -> None:
                         uv = cp[3] @ k.T
                         side = dict(picks)[i]
                         meta = {"who": who, "clip": clip, "frame": i, "cam": cam, "arm": side, "focal": k[0, 0] * s,
-                                "true": cp[3].tolist(), "hand": (cp[6] - cp[0])[I[f"{side}_wrist"]].tolist(),
+                                "true": cp[3].tolist(), "up": (-e[:3, 1]).tolist(), "hand": (cp[6] - cp[0])[I[f"{side}_wrist"]].tolist(),
                                 "uv": ((uv[:, :2] / uv[:, 2:] - [x0, y0]) * s).tolist()}
                         (work / "cut" / f"{who}-{clip}-{i}-{cam}.json").write_text(json.dumps(meta))
                 f += 1
@@ -108,16 +106,6 @@ def read(work: Path, models: Path, part: int, parts: int) -> None:
             one["ih_lens"] = {k: v.tolist() for k, v in ih(rgb, box).items()}
             m["got"][str(d)] = one
         to.write_text(json.dumps(m))
-
-
-def numbers(p: np.ndarray, hand: np.ndarray, front: np.ndarray, arm: np.ndarray) -> dict[str, np.ndarray]:
-    """Every number for bodies (N, 12, 3) in camera axes; the hand's level direction, the front leg and arm are given."""
-    v = {s: joint_angles(p, s) for s in "lr"}
-    pick = lambda name, side: np.where(side == "l", v["l"][name], v["r"][name])
-    f = hand * [1, 0, 1]
-    f = f / np.maximum(np.linalg.norm(f, axis=-1, keepdims=True), 1e-9)
-    return {"knee": pick("knee", front), "elbow": pick("elbow", arm), "arm_away": pick("arm_away", arm),
-            "tilt": tilt(p, UP), "lean": lean(p, f, UP), "separation": separation(p, UP)}
 
 
 def main() -> None:

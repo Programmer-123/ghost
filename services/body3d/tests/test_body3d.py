@@ -59,3 +59,50 @@ def test_separation_and_tilt():
     assert abs(separation(p, UP)[0]) == pytest.approx(30, abs=1e-6)
     assert tilt(p, UP)[0] == pytest.approx(0, abs=1e-6)
     assert lean(person(lean_deg=12)["p"], np.array([[0, 0, 1.0]]), UP)[0] == pytest.approx(12, abs=1e-6)
+
+
+def fake(work, noise: float, squash: float = 1.0, seed=0):
+    """Read files as bench.read writes them, for bodies whose truth is known."""
+    import json
+
+    rng = np.random.default_rng(seed)
+    (work / "read").mkdir()
+    for w in ("aaaa", "bbbb", "14ce", "5ff4"):
+        for k in range(25):
+            d = person(knee=rng.uniform(5, 80), lean_deg=rng.uniform(-5, 40))
+            d["p"][0, 4:6] += rng.normal(0, 0.1, (2, 3))
+            for cam, az in (("left", 60), ("mid", 95), ("right", 130)):
+                p = stand(d["p"], d["f"], az, height=1.0)[0]
+                go = np.array([np.sin(np.radians(az)), 0, np.cos(np.radians(az))]) * 0.2
+                got = {}
+                for s in (-1, 0, 1):
+                    r = p + rng.normal(0, noise, p.shape)
+                    r[5] = r[5] + go * s
+                    r[:, 2] = (r[:, 2] - p[:, 2].mean()) * squash
+                    pic = p[:, :2] / p[:, 2:] * 900
+                    pic[5] += go[:2] * s * 250
+                    got[str(s)] = {"mp": {"uv": pic.tolist(), "p": r.tolist(), "seen": [1.0] * 12}, "ih": {"p": r.tolist()}, "ih_lens": {"p": r.tolist()}}
+                m = {"who": w, "clip": "1", "frame": k, "cam": cam, "arm": "r", "true": p.tolist(), "hand": go.tolist(), "up": [0, -1, 0], "got": got}
+                (work / "read" / f"{w}-1-{k}-{cam}.json").write_text(json.dumps(m))
+
+
+def test_a_good_reader_passes_and_a_flattened_one_fails(tmp_path):
+    from body3d.score import evaluate, table
+
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    good.mkdir(), bad.mkdir()
+    fake(good, 0.004), fake(bad, 0.004, squash=0.2)
+    g = evaluate(table(good, ("14ce", "5ff4")), True, boots=5)["numbers"]["knee"]["C InstantHMR"]
+    b = evaluate(table(bad, ("14ce", "5ff4")), True, boots=5)["numbers"]["knee"]["C InstantHMR"]
+    assert g["p90"] < 5 and g["views"] < 6 and 0.95 < g["slope"] < 1.05
+    assert b["p90"] > g["p90"] * 2 and not b["PASS"]
+
+
+def test_offsets_never_come_from_the_held_out_people(tmp_path):
+    from body3d.score import evaluate, table
+
+    fake(tmp_path, 0.002)
+    d = table(tmp_path, ("14ce", "5ff4"))
+    d["C"]["knee"] = d["C"]["knee"] + np.where(d["held"], 30.0, 0.0)
+    r = evaluate(d, True, boots=5)["numbers"]["knee"]["C InstantHMR"]
+    assert r["median"] > 25
