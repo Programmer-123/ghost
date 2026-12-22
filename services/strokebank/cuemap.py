@@ -252,16 +252,56 @@ def channel_sets(cards: list[dict]) -> dict[str, set[str]]:
     return {c["id"]: {who[k] for k in members.get(c["id"], []) if k in who} for c in cards}
 
 
+def count(cards: list[dict], channels: dict[str, set[str]]) -> int:
+    return len(set().union(*(channels[c["id"]] for c in cards)))
+
+
+def fault_rows(rows: list[dict], sport_packs: list[dict], strokes: list[dict],
+               channels: dict[str, set[str]]) -> list[dict]:
+    """Who backs each pack fault. A card asking for what the fault calls wrong is counted against it, never for it."""
+
+    def most_said(cs: list[dict]) -> list[dict]:  # rows come sorted, so the best-backed wording is first
+        return [{"card": c["id"], "fix": c["fix"], "channels": c["channels"],
+                 "only_for": c["applies_to"] if c["scope"] == "shot_specific" else ""} for c in cs]
+
+    out = []
+    for p in sport_packs:
+        for f in p["faults"]:
+            hits = [(r, m) for r in rows for m in r["ghost"] if (m["pack"], m["fault"]) == (p["pack"], f["id"])]
+            back, against = (list({r["id"]: r for r, m in hits if m["side"] == side}.values())
+                             for side in ("fixes", "opposes"))
+            ways = {(x["id"], x["direction"]) for _, m in hits if m["side"] == "fixes" for x in m["measures"]}
+            out.append({
+                "pack": p["pack"], "fault": f["id"], "direction": f["direction"], "measures": f["measures"],
+                "pack_cue": f["cue"], "pack_cue_status": f["cue_status"], "signed_off_by": f["signed_off_by"],
+                "asked": any(s["pack"] == p["pack"] and f["id"] in s["faults"] for s in strokes),
+                "channels": count(back, channels), "best": most_said(back),
+                "channels_against": count(against, channels), "against": most_said(against),
+                "disagreement": [r["disagreement"] for r in back if r["disagreement"]],
+                "coaches_disagree": bool(against) or any(r["disagreement"] for r in back)
+                or any((m, "down") in ways for m, d in ways if d == "up")})
+    return sorted(out, key=lambda f: (-f["channels"], f["pack"], f["fault"]))
+
+
+def gap_rows(rows: list[dict], faults: list[dict], channels: dict[str, set[str]]) -> list[dict]:
+    """What coaches talk about that Ghost has no stroke, no measure or no fault for, most channels first."""
+    out = [{"needs": "measure", "what": f"{f['fault']}: {f['direction']}", "in_pack_as_fault": True,
+            "channels": f["channels"], "cards": [b["card"] for b in f["best"]]}
+           for f in faults if f["best"] and not f["measures"]]
+    for name in sorted({r["stroke"] for r in rows if r["verdict"] == "no_stroke"}):
+        cs = [r for r in rows if r["stroke"] == name and r["verdict"] == "no_stroke"]
+        out.append({"needs": "stroke", "what": name, "channels": count(cs, channels), "cards": [r["id"] for r in cs]})
+    for r in rows:
+        if r["verdict"] == "none" or (r["verdict"] == "measure" and all(m["fault_settled"] for m in r["ghost"])):
+            out.append({"needs": "measure" if r["verdict"] == "none" else "fault", "what": r["fix"],
+                        "stroke": r["stroke"], "channels": r["channels"], "cards": [r["id"]],
+                        "measures": sorted({x["id"] for m in r["ghost"] for x in m["measures"]}),
+                        "movement": any(m["movement"] for m in r["ghost"])})
+    return sorted(out, key=lambda g: (-g["channels"], g["what"]))
+
+
 def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: dict[str, set[str]],
               ask: Callable) -> dict:
-    def count(cs: list[dict]) -> int:
-        return len(set().union(*(channels[c["id"]] for c in cs)))
-
-    def most_said(cs: list[dict]) -> list[dict]:
-        return [{"card": c["id"], "fix": c["fix"], "channels": count([c]),
-                 "only_for": c["applies_to"] if c["scope"] == "shot_specific" else ""}
-                for c in sorted(cs, key=lambda c: (-count([c]), c["id"]))]
-
     strokes = strokes_of(sport_packs)
     fit = fit_strokes(sport, cards, strokes, ask)
     found: dict[str, list[dict]] = {c["id"]: [] for c in cards}
@@ -270,9 +310,10 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
         mine = [c for c in cards if c["scope"] == "sport_general" or i in (fit[c["stroke"]] or [])]
         (a, ra), (b, rb) = (read(s, mine, r, ask) for r in (1, 2))
         for c in mine:
-            got = agree(a.get(c["id"]), b.get(c["id"]))
-            named = any(x and (x["fault"] or x["moves"]) for x in (a.get(c["id"]), b.get(c["id"])))
-            tally.update(asked=1, same_answer=int(got.pop("same")), matches_named=int(named),
+            x, y = a.get(c["id"]), b.get(c["id"])
+            got = agree(x, y)
+            tally.update(asked=1, same_answer=int(got.pop("same")),
+                         matches_named=int(any(r and (r["fault"] or r["moves"]) for r in (x, y))),
                          matches_kept=int(got["verdict"] in ("fault", "measure")))
             moves = [{"id": m, "direction": d, "kit": s["measures"][m]["kit"]} for m, d in got.pop("moves").items()]
             found[c["id"]].append({"pack": s["pack"], "stroke": s["id"], **got, "measures": moves})
@@ -280,50 +321,21 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
         print(f"{sport}/{s['name']}: {len(mine)} cards read twice", flush=True)
 
     rows = []
-    for c in sorted(cards, key=lambda c: (-count([c]), c["id"])):
+    for c in cards:
         said = {m["verdict"] for m in found[c["id"]]}
         verdict = next((v for v in ("fault", "measure", "unsure", "none") if v in said),
                        "unsure" if fit[c["stroke"]] is None else "no_stroke")
         rows.append({**{k: c[k] for k in ("id", "stroke", "fix", "scope", "applies_to", "disagreement", "status")},
-                     "channels": count([c]), "verdict": verdict, "ghost": found[c["id"]]})
-
-    faults, gaps = [], []
-    for p in sport_packs:
-        for f in p["faults"]:
-            hits = [(r, m) for r in rows for m in r["ghost"] if (m["pack"], m["fault"]) == (p["pack"], f["id"])]
-            back = list({r["id"]: r for r, m in hits if m["side"] == "fixes"}.values())
-            against = list({r["id"]: r for r, m in hits if m["side"] == "opposes"}.values())
-            ways = {(x["id"], x["direction"]) for _, m in hits if m["side"] == "fixes" for x in m["measures"]}
-            faults.append({
-                "pack": p["pack"], "fault": f["id"], "direction": f["direction"], "measures": f["measures"],
-                "pack_cue": f["cue"], "pack_cue_status": f["cue_status"], "signed_off_by": f["signed_off_by"],
-                "asked": any(s["pack"] == p["pack"] and f["id"] in s["faults"] for s in strokes),
-                "channels": count(back), "best": most_said(back),
-                "channels_against": count(against), "against": most_said(against),
-                "disagreement": [r["disagreement"] for r in back if r["disagreement"]],
-                "coaches_disagree": bool(against) or any(r["disagreement"] for r in back)
-                or any((m, "down") in ways for m, d in ways if d == "up")})
-            if back and not f["measures"]:
-                gaps.append({"needs": "measure", "what": f"{f['id']}: {f['direction']}", "in_pack_as_fault": True,
-                             "channels": count(back), "cards": [r["id"] for r in back]})
-    for name in sorted({r["stroke"] for r in rows if r["verdict"] == "no_stroke"}):
-        cs = [r for r in rows if r["stroke"] == name and r["verdict"] == "no_stroke"]
-        gaps.append({"needs": "stroke", "what": name, "channels": count(cs), "cards": [r["id"] for r in cs]})
-    for r in rows:
-        if r["verdict"] == "none" or (r["verdict"] == "measure" and all(m["fault_settled"] for m in r["ghost"])):
-            gaps.append({"needs": "measure" if r["verdict"] == "none" else "fault", "what": r["fix"],
-                         "stroke": r["stroke"], "channels": r["channels"], "cards": [r["id"]],
-                         "measures": sorted({x["id"] for m in r["ghost"] for x in m["measures"]}),
-                         "movement": any(m["movement"] for m in r["ghost"])})
-    verdicts = Counter(r["verdict"] for r in rows)
+                     "channels": count([c], channels), "verdict": verdict, "ghost": found[c["id"]]})
+    rows.sort(key=lambda r: (-r["channels"], r["id"]))
+    faults, verdicts = fault_rows(rows, sport_packs, strokes, channels), Counter(r["verdict"] for r in rows)
     return {"packs": [p["pack"] for p in sport_packs],
             "stats": {"cards": len(rows),
                       **{v: verdicts[v] for v in ("fault", "measure", "none", "no_stroke", "unsure")},
                       **{k: tally[k] for k in ("asked", "same_answer", "matches_named", "matches_kept", "refused")}},
             "stroke_names": {n: None if fit[n] is None else [strokes[i]["id"] for i in fit[n]] for n in sorted(fit)},
             "left_to_the_player": sorted({r["id"] for p in sport_packs for r in p["rules"] if r["kind"] == "style"}),
-            "faults": sorted(faults, key=lambda f: (-f["channels"], f["pack"], f["fault"])),
-            "gaps": sorted(gaps, key=lambda g: (-g["channels"], g["what"])), "cards": rows}
+            "faults": faults, "gaps": gap_rows(rows, faults, channels), "cards": rows}
 
 
 # ---------------------------------------------------------------- steps
@@ -347,8 +359,7 @@ def build(sports: list[str], ask: Callable) -> int:
         for sport in sports:
             mine = [c for c in cards if c["sport"] == sport]
             if mine and sport not in have:
-                doc["no_pack"][sport] = {"cards": len(mine),
-                                         "channels": len(set().union(*(channels[c["id"]] for c in mine)))}
+                doc["no_pack"][sport] = {"cards": len(mine), "channels": count(mine, channels)}
             elif mine:  # a sport goes in whole or not at all
                 doc["sports"][sport] = map_sport(sport, mine, have[sport], channels, ask)
             (WORK / "cuemap.json").write_text(json.dumps(doc, indent=1))
@@ -418,10 +429,13 @@ def markdown(doc: dict) -> str:
             out += [f"The packs leave these to the player on purpose: {', '.join(d['left_to_the_player'])}.", ""]
         listing("To do: Ghost has the measure but no fault", todo["fault"])
         listing("Nothing to measure: where to look, feelings, images, tactics", todo["nothing"])
-        listing("For a person to settle: only one reading said it", [
+        open_names = [n for n, s in d["stroke_names"].items() if s is None]
+        listing("For a person to settle: the readings disagreed", [
+            f"- Is \"{n}\" a stroke Ghost films? {_n(sum(r['stroke'] == n for r in d['cards']), 'card')}"
+            for n in open_names] + [
             f"- {r['fix']} ({r['id']}, {_n(r['channels'], 'channel')}): "
             + ("; ".join(x for m in r["ghost"] for x in m["one_reading_only"]) or "no clear answer")
-            for r in d["cards"] if any(m["one_reading_only"] for m in r["ghost"]) or r["verdict"] == "unsure"])
+            for r in d["cards"] if any(m["one_reading_only"] or m["verdict"] == "unsure" for m in r["ghost"])])
     if doc["no_pack"]:
         out += ["## Sports without a pack", "", *summary({"sports": {}, "no_pack": doc["no_pack"]}).splitlines(), ""]
     return "\n".join(out)

@@ -159,6 +159,21 @@ def test_the_to_do_list_is_ranked_by_channels(tmp_path, monkeypatch):
     assert "backswing_size" in d["left_to_the_player"]
 
 
+def test_a_stroke_name_the_readings_disagree_on_is_left_to_a_person(tmp_path, monkeypatch):
+    _library(tmp_path, monkeypatch, {i: ([v], {"stroke": "straight drive"}) for i, v in (("a", 1), ("b", 2))})
+    fake = _claude(lambda fix, r: pytest.fail("no card may be asked about"))
+
+    def ask(system, text, out):
+        got = fake(system, text, out)
+        got.names[0].strokes = [0] if "Reading 1" in text else []
+        return got
+
+    assert cuemap.build(["squash"], ask) == 0
+    d = json.loads((tmp_path / "cuemap.json").read_text())["sports"]["squash"]
+    assert [c["verdict"] for c in d["cards"]] == ["unsure", "unsure"] and d["gaps"] == []
+    assert "Is \"straight drive\" a stroke Ghost films? 2 cards" in (tmp_path / "CUEMAP.md").read_text()
+
+
 def test_a_fault_the_pack_cannot_measure_yet_is_on_the_to_do_list(tmp_path, monkeypatch):
     _library(tmp_path, monkeypatch, {"slide": ([1, 2], {"sport": "golf", "stroke": "forehand"}),
                                      "pitch": ([1], {"sport": "baseball"})})
