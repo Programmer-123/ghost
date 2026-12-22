@@ -96,13 +96,15 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
               ))}
             </Group>
           )}
-          <Group title="On your own">
+          <Group title="Practise">
             <Line href="#/my-shot">Pick your own shot</Line>
-            <Line href="#/film">Count a video</Line>
-            <Line href="#/swing">Compare two swings</Line>
-            <Line href="#/shots">Find the backhands in a video</Line>
             <Line href="#/ghosting">Ghosting, called out loud</Line>
             <Line href="#/live">Live cues while you swing</Line>
+          </Group>
+          <Group title="From a video">
+            <Line href="#/film">Count a video</Line>
+            <Line href="#/shots">Find the backhands</Line>
+            <Line href="#/swing">Compare two swings</Line>
             <Line href="#/filming">Where to put the phone</Line>
           </Group>
           <Group title={BRAND}>

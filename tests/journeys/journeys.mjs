@@ -141,7 +141,7 @@ export const JOURNEYS = {
     await coach.open("#/players");
     const player = await coach.page.getByRole("link", { name: /Maya/ }).first().getAttribute("href");
     const team = await coach.page.getByRole("link", { name: /Imperial seconds/ }).first().getAttribute("href");
-    for (const to of ["#/players", player, `${player}/reply`, `${player}/report`, `${player}/result`, `${player}/swing`, `${player}/edit`, team, "#/record", "#/new", "#/new-team", "#/film", "#/swing", "#/ghosting", "coach/", "play/", "team/", "#/about"]) {
+    for (const to of ["#/players", "#/my-shot", "#/ghosting", "#/live", "#/shots", "#/filming", "#/app", player, `${player}/reply`, `${player}/report`, `${player}/result`, `${player}/swing`, `${player}/edit`, team, "#/record", "#/new", "#/new-team", "#/film", "#/swing", "#/ghosting", "coach/", "play/", "team/", "#/about"]) {
       await coach.open(to);
       await front(coach);
     }

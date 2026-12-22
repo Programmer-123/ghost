@@ -10,6 +10,7 @@ import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghos
 import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { Back } from "../coach/menu";
 import { DISPLAY, Label, LinkButton, SendBox } from "../coach/bits";
 import { ago } from "../coach/words";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
@@ -29,7 +30,7 @@ type Finished = { result: Result; checks: boolean[]; fps: number; took: number; 
 
 const Testing = () => <Tag className="self-start">NEW · BEING TESTED</Tag>;
 
-export function LiveApp({ linked: link }: { linked?: Setup }) {
+export function LiveApp({ linked: link, back }: { linked?: Setup; /** Where setting one up goes back to. */ back: { href: string; label: string } }) {
   const [linked] = useState(link); // read once: the page above may draw again in the middle of a practice
   const [memory, setMemory] = useMemory();
   const [draft, setDraft] = useState<Setup | null>(null);
@@ -65,7 +66,7 @@ export function LiveApp({ linked: link }: { linked?: Setup }) {
     );
   }
   if (step === "setup") {
-    return <SetUp setup={setup} onSetup={(s) => { setDraft(s); setMemory({ ...memory, setup: s }); }} onNext={() => setStep("place")} past={memory.past.length > 0} onForget={() => { setDraft(null); setMemory({ setup: null, past: [] }); }} />;
+    return <SetUp back={back} setup={setup} onSetup={(s) => { setDraft(s); setMemory({ ...memory, setup: s }); }} onNext={() => setStep("place")} past={memory.past.length > 0} onForget={() => { setDraft(null); setMemory({ setup: null, past: [] }); }} />;
   }
   return (
     <Place
@@ -93,13 +94,13 @@ const Says = ({ children, className }: { children: ReactNode; className?: string
 
 // ---- what to listen for -------------------------------------------------------------------------------------------
 
-function SetUp({ setup, onSetup, onNext, past, onForget }: { setup: Setup; onSetup: (s: Setup) => void; onNext: () => void; past: boolean; onForget: () => void }) {
+function SetUp({ back, setup, onSetup, onNext, past, onForget }: { back: { href: string; label: string }; setup: Setup; onSetup: (s: Setup) => void; onNext: () => void; past: boolean; onForget: () => void }) {
   const [sending, setSending] = useState(false);
   const chosen = choiceOf(setup), cue = setup.cue.trim() || chosen.cue;
   const clean = { ...setup, cue };
   return (
     <Page>
-      <a href="#" className="ghost-inlineLink self-start"><ArrowLeft aria-hidden className="size-4" /> Back</a>
+      <Back href={back.href} className="-mt-4 -mb-4">{back.label}</Back>
       <div className="flex flex-col gap-4">
         <Testing />
         <Title>One cue, while they swing.</Title>

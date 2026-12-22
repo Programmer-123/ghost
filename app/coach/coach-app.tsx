@@ -4,7 +4,7 @@
 // count comes in. Two people use it, each on their own phone. The coach's players live in one store and a player's
 // own copy in another, so opening a plan link never fills a player's phone with the coach's side of the page.
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Front } from "../front/front";
@@ -21,7 +21,7 @@ import { BRAND } from "./brand";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { Mended } from "./mended";
-import { Header } from "./menu";
+import { Back, Header } from "./menu";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
@@ -156,17 +156,29 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const loose = own ? { href: "#/players", label: "Players" } : inside ? { href: "#", label: "Home" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
+  /** A tool opened by itself, under its way back. The ones with steps of their own put it on the first. */
+  const tool = (children: ReactNode) => (
+    <>
+      <div className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter) pt-2">
+        <Back href={loose.href}>{loose.label}</Back>
+      </div>
+      {children}
+    </>
+  );
+
   const screen = () => {
     if (hash === null && !at) return null;
     if (route.to === "page") return page(route.page);
-    if (route.to === "app") return route.icon && inside ? <FromIcon icon={route.icon} mine={mine} onMine={setMine} /> : <AddScreen icon={route.icon} store={store} mine={mine} own={own} onStore={setStore} />;
+    if (route.to === "app") return route.icon && inside ? <FromIcon icon={route.icon} mine={mine} onMine={setMine} /> : tool(<AddScreen icon={route.icon} store={store} mine={mine} own={own} onStore={setStore} />);
     // From the Home Screen the plain address is somebody's own page, not the one for a stranger.
     if (route.to === "home" && !own) return inside && (apple || liveOf(mine).length > 0) ? <AppHome store={store} mine={mine} onStore={setStore} /> : page("front");
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "ghosting") {
       const drill = route.code === undefined ? undefined : decodeDrill(route.code);
-      return drill === null ? <BadLink /> : <Suspense><GhostingApp key={hash} linked={drill} /></Suspense>;
+      if (drill === null) return <BadLink />;
+      const app = <Suspense><GhostingApp key={hash} linked={drill} /></Suspense>;
+      return drill ? app : tool(app); // somebody sent a drill has nowhere it came from
     }
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go(loose.href)} /></Suspense>;
     if (route.to === "my-shot") {
@@ -174,12 +186,12 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         setMine(putPlan(mine, p));
         go(`plan=${encode(p)}`);
       };
-      return <MyShot onStart={start} />;
+      return tool(<MyShot onStart={start} />);
     }
     if (route.to === "shots") return <Suspense><ShotsApp back={loose} /></Suspense>;
     if (route.to === "live") {
       const setup = route.setup !== undefined ? decodeSetup(route.setup) : undefined;
-      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} /></Suspense>;
+      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} back={loose} /></Suspense>;
     }
     if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
