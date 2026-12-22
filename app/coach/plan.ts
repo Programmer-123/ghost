@@ -282,12 +282,12 @@ export const courtSide = (hand: Hand, stroke: Stroke): Hand => ((hand === "right
 
 // ---- links --------------------------------------------------------------------------------------------------------
 
-const b64 = (s: string) => {
+export const b64 = (s: string) => {
   let bin = "";
   for (const byte of new TextEncoder().encode(s)) bin += String.fromCharCode(byte);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const unb64 = (s: string) => {
+export const unb64 = (s: string) => {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 };
@@ -388,15 +388,35 @@ export type Route =
   | { to: "ghosting"; code?: string }
   /** Cues while they swing; `setup` = what a coach's link asks for (app/live/setup.ts reads it). */
   | { to: "live"; setup?: string }
+  /** One player's whole game (app/game): every match tapped in, and what to do about it. `name` as it's in the list. */
+  | { to: "game"; name: string }
+  /** Tapping a match in: starting one for a player, or the one with this `id`. */
+  | { to: "new-match"; name: string }
+  | { to: "match"; id: string }
+  /** A match in a link (app/game/match.ts reads it): one to tap in, or one that has been. */
+  | { to: "match-link"; code: string }
+  /** A set of one shot from one video, the good ones against the misses (app/why): a player's (`id`), or anybody's. */
+  | { to: "why"; id?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
+
+/** A name out of an address. One somebody has cut short is read as it stands. */
+const unescaped = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, "");
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const match = /^match(?:=|%3[dD])([\w-]*(?:\.[\w-]*)?)/.exec(h);
+  if (match) return { to: "match-link", code: match[1] };
   const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
   if (icon) return { to: "app", icon: icon[1] };
   const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
@@ -417,6 +437,10 @@ export function parseRoute(hash: string): Route {
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
+  if (a === "game" && b) return { to: "game", name: clean(unescaped(b), LIMITS.name) };
+  if (a === "match" && b === "new") return { to: "new-match", name: clean(unescaped(c ?? ""), LIMITS.name) };
+  if (a === "match" && b) return { to: "match", id: b };
+  if (a === "why") return { to: "why" };
   if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
@@ -426,6 +450,7 @@ export function parseRoute(hash: string): Route {
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
   if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
   if (a === "p" && b && c === "swing") return { to: "swing", id: b };
+  if (a === "p" && b && c === "why") return { to: "why", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
   return { to: "home" };

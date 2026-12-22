@@ -57,6 +57,9 @@ const ShotsApp = lazy(() => import("../shots/shots-app").then((m) => ({ default:
 const LiveApp = lazy(() => import("../live/live-app").then((m) => ({ default: m.LiveApp })).catch(() => ({ default: NotLoaded })));
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+const GameScreen = lazy(() => import("../game/game-page").then((m) => ({ default: m.GameScreen })).catch(() => ({ default: NotLoaded })));
+const MatchApp = lazy(() => import("../game/match-app").then((m) => ({ default: m.MatchApp })).catch(() => ({ default: NotLoaded })));
+const WhyScreen = lazy(() => import("../why/why-page").then((m) => ({ default: m.WhyScreen })).catch(() => ({ default: NotLoaded })));
 const DetailsScreen = lazy(() => import("./details-page").then((m) => ({ default: m.DetailsScreen })).catch(() => ({ default: NotLoaded })));
 /** How the body check knows when to measure, and when not to trust it. */
 const FOUND = "It listens for each hit and measures the body at that moment, on this phone. A loud hall, somebody hitting on the next court or a very soft shot can fool it, so film somewhere quiet with one player hitting.";
@@ -212,6 +215,9 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
+    if (route.to === "game") return <Suspense><GameScreen key={route.name} name={route.name} store={store} now={now} back={loose} /></Suspense>;
+    if (route.to === "new-match" || route.to === "match" || route.to === "match-link") return <Suspense><MatchApp key={hash} route={route} store={store} back={loose} /></Suspense>;
+    if (route.to === "why" && (!route.id || plan)) return <Suspense><WhyScreen key={route.id} plan={plan} back={plan ? { href: `#/p/${plan.id}`, label: who(plan) } : loose} /></Suspense>;
     if (route.to === "gone") return <Gone />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
