@@ -24,7 +24,7 @@ export function Send({ to = "front", title = "Know someone who'd use it?" }: { t
   const base = useBase();
   const on = TO.find((t) => t.page === page) ?? TO[0];
   return (
-    <section className={cn(WRAP, "grid gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
+    <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
       <h2 className={HEADING}>{title}</h2>
       <div className="flex min-w-0 flex-col gap-5">
         <Segments aria-label="Who it's for" className="[&>*]:min-w-0! [&>*]:flex-1 [&>*]:px-2!">
