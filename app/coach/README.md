@@ -75,6 +75,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `practice.ts`, `practice-words.ts`, `practice-view.tsx` | Practice between lessons: which step, what it says, and both phones' view of it |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |
+| `said.ts`, `said-before.tsx` | "You've said before" in a reply: this coach's own cues for the same shot, the one said to most players first. Read from the players already on the phone, so nothing more is kept; words with a player's name in them are left out |
 | `home.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. The form shows what changes from player to player and folds the rest, with its answer said in a line. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `players.tsx` | Who needs the coach first, then who has still to start, then who is on track. Finished players fold away, and past eight there is a box to find one |
