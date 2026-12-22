@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Body } from "../swing/body";
 import { LM, summarise, type MetricId, type SwingRead } from "../swing/measure";
-import { DAY_MS, addCount, lessonOn, merge, parseRoute, putLesson, readPlan, type Count, type Kind, type Lesson, type Plan } from "./plan";
-import { angleOf, basis, fileName, has, lessonFor, lined, measured, rows, starter, tidy, written, type Sources } from "./report";
+import { DAY_MS, lessonOn, merge, parseRoute, putLesson, readPlan, type Count, type Kind, type Lesson, type Plan } from "./plan";
+import { angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, mainChange, measured, names, noteLines, pickerAt, plainly, shapeOf, startBasis, tidy, typical, whenWords, written, type Measured, type Sources } from "./report";
 import { SAMPLE_RESULT, samplePlans } from "./sample";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { VERDICT_WORDS } from "./words";
@@ -31,41 +31,102 @@ function body(values: Partial<Record<MetricId, number[]>>): Body {
 const around = (v: number) => [-3, -2, -1, 0, 0, 1, 2, 3].map((d) => v + d);
 const src = (before: Body | null, after: Body | null): Sources => ({ swings: { before: before && { body: before, frame: null }, after: after && { body: after, frame: null } }, stills: { reply: null, before: null, after: null } });
 
+const both = (m: Measured | null) => (m?.kind === "both" ? m.real : []);
+
 test("only a change the body check calls real is shown as one", () => {
-  const m = measured(src(body({ knee: around(30), lean: around(8) }), body({ knee: around(55), lean: around(9) })).swings)!;
-  assert.equal(m.kind, "both");
-  assert.deepEqual(rows(m).map((r) => [r.id, r.before, r.after, r.word]), [["knee", "30°", "55°", "more bent"]]);
-  assert.match(basis(m, true), /^The middle of 8 swings before and 8 after\. Only called a change because .* It doesn't prove that's why the count moved\.$/);
-  assert.doesNotMatch(basis(m, false), /count/, "with no count beside it there is nothing to disown");
+  const m = measured(src(body({ knee: around(30), lean: around(8) }), body({ knee: around(55), lean: around(9) })).swings);
+  assert.deepEqual(both(m).map((r) => [r.id, plainly(r.id, r.before), plainly(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
+  assert.match(basis(both(m)[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\.$/);
+  assert.doesNotMatch(basis(both(m)[0], false), /count/, "with no count that moved beside it there is nothing to disown");
 });
 
-test("when nothing moved by enough, nothing is called a change", () => {
-  const m = measured(src(body({ knee: around(30) }), body({ knee: around(33) })).swings)!;
-  assert.deepEqual(rows(m), []);
-  assert.equal(basis(m, true), "The middle of 8 swings before and 8 after.");
+test("the swings behind a number are the ones it was read on", () => {
+  const part = body({ knee: around(30), lean: around(8) });
+  const hidden = part.swings.map((s, i) => (i < 3 ? { ...s, values: { lean: s.values.lean } } : s));
+  const m = measured(src({ ...part, swings: hidden, summary: summarise(hidden) }, body({ knee: around(60) })).swings);
+  assert.deepEqual(both(m).find((c) => c.id === "knee")?.read, [5, 8]);
+});
+
+test("when nothing moved by enough, or there is one swing each, nothing is called a change", () => {
+  assert.deepEqual(both(measured(src(body({ knee: around(30) }), body({ knee: around(33) })).swings)), []);
+  assert.deepEqual(both(measured(src(body({ knee: [30] }), body({ knee: [60] })).swings)), []);
 });
 
 test("one video is where they are starting from, not a change", () => {
-  const m = measured(src(body({ knee: around(30) }), null).swings)!;
-  assert.equal(m.kind, "one");
-  assert.deepEqual(rows(m), []);
+  const one = src(body({ knee: around(30) }), null);
+  assert.deepEqual(measured(one.swings), { kind: "one", rows: [{ id: "knee", middle: 30, read: 8 }] });
+  assert.deepEqual(shapeOf(one, false), { kind: "one", side: "before" });
+  assert.equal(mainChange(measured(one.swings), "Bend your knee."), null);
   assert.equal(measured(src(null, null).swings), null);
+  assert.match(startBasis(1), /from 1 swing\./);
 });
 
+test("the change shown is the one the cue is about, or the biggest", () => {
+  const m = measured(src(body({ knee: around(20), lean: around(2) }), body({ knee: around(60), lean: around(20) })).swings);
+  assert.deepEqual(both(m).map((c) => c.id), ["knee", "lean"]);
+  assert.equal(mainChange(m, "Stay tall through the ball.")?.id, "lean");
+  assert.equal(mainChange(m, "Get down to it.")?.id, "knee");
+  assert.equal(mainChange(m, "Watch the ball.")?.id, "knee");
+});
+
+test("numbers read the way a player would say them", () => {
+  assert.deepEqual([plainly("lean", -6), plainly("lean", 11), plainly("lean", 0), plainly("knee", 57.4), plainly("ready", 750)], ["6° back", "11° forward", "0°", "57°", "0.75 s"]);
+});
+
+const still = { image: new Blob(), w: 4, h: 5, view: { zoom: 1, x: 0.5, y: 0.5 }, marks: [{ ink: "do" as const, tool: "line" as const, at: [[0, 0], [1, 1]] as [number, number][] }] };
 test("a part is only offered when there is something to show", () => {
-  const none = has(plan(), src(null, null));
-  assert.deepEqual(none, { swing: false, count: false, changed: false, drawing: false, practise: true });
-  const all = has(plan({ counts: [count(0, "first", 14)] }), src(body({ knee: around(30) }), body({ knee: around(55) })));
-  assert.deepEqual(all, { swing: true, count: true, changed: true, drawing: false, practise: true });
+  assert.deepEqual(has(plan(), src(null, null), true), { swing: false, count: false, drawing: false });
+  assert.deepEqual(has(plan({ counts: [count(0, "first", 14)] }), src(body({ knee: around(30) }), body({ knee: around(55) })), false), { swing: true, count: true, drawing: false });
 });
 
-test("the note it starts for the coach says what was counted and nothing else", () => {
-  assert.equal(starter(plan()), "");
-  const first = plan({ counts: [count(0, "first", 14)] });
-  assert.equal(starter(first), "Zoë, your first count was 14 of 40. That's the number to move.");
-  const second = addCount(addCount(first, count(5, "practice", 9, 20)), count(14, "retest", 25));
-  assert.equal(starter(second), "Zoë, you started at 14 of 40 on your forehand straight drive. This time you got 25. You sent me one practice count in between.");
-  assert.equal(starter({ ...second, player: "" }).slice(0, 14), "You started at");
+test("only the lines means no picture of them anywhere", () => {
+  const photos = { ...src(null, null), stills: { reply: still, before: still, after: still } };
+  assert.deepEqual(has(plan(), photos, true), { swing: true, count: false, drawing: true });
+  assert.deepEqual(has(plan(), photos, false), { swing: false, count: false, drawing: false });
+});
+
+test("a note keeps its lines, and a line that was started and left empty goes", () => {
+  const l = tidy(lesson(0, { note: "  Really good.\n\nWent well: you got down to it.\nWatch for: \n" }));
+  assert.equal(l.note, "Really good.\nWent well: You got down to it.");
+  assert.deepEqual(noteLines(l.note), [{ lead: null, text: "Really good." }, { lead: "Went well", text: "You got down to it." }]);
+  assert.equal(readPlan(JSON.parse(JSON.stringify(putLesson(plan(), l))))?.lessons?.[0].note, l.note);
+});
+
+test("a name left off is looked for in every word the coach typed", () => {
+  const p = plan({ player: "Mary-Jane O'Neil", cue: "Elbow up." });
+  assert.equal(names(p, lesson(0)), false);
+  assert.equal(names(p, lesson(0, { note: "Great work, Mary-Jane!" })), true);
+  assert.equal(names(p, lesson(0, { next: "Ten feeds, mary." })), true);
+  assert.equal(names({ ...p, cue: "Elbow up, O'Neil." }, lesson(0)), true);
+  assert.equal(names(plan(), lesson(0, { note: "Well done Zoe." })), true, "with or without the accent");
+});
+
+test("the next lesson has the right weekday, worked out and not typed", () => {
+  assert.equal(whenWords("2027-01-06T18:00"), "Wednesday 6 January, 6 pm");
+  assert.equal(whenWords("2027-01-06T09:30"), "Wednesday 6 January, 9.30 am");
+  assert.equal(whenWords("Same time next week"), "Same time next week");
+  assert.match(pickerAt(day(0), 14, 18), /^\d{4}-\d\d-\d\dT18:00$/);
+});
+
+test("the report is about the day of the lesson, whatever has come in since", () => {
+  const p = plan({ counts: [count(0, "first", 14), count(5, "practice", 9, 20), count(14, "retest", 25), count(16, "practice", 12, 20)] });
+  const then = asOf(p, lesson(14, { next: "Off the back wall." }));
+  assert.equal(then.counts.length, 3);
+  assert.equal(then.drill, "Off the back wall.");
+  assert.equal(betweenWords(p), "1 practice count in between.", "practice after the re-test isn't in between");
+});
+
+test("a count that is due is due now, not on a day that has gone", () => {
+  const p = plan({ counts: [count(0, "first", 14)] });
+  assert.match(dueWords(p, day(3))!, /^Around \d+ \w+$/);
+  assert.equal(dueWords(p, day(20)), "Now");
+  assert.equal(dueWords(plan(), day(0)), null);
+});
+
+test("the button says the count it opens, and isn't there when there is nothing to count", () => {
+  assert.equal(askCount(plan({ counts: [count(0, "first", 14)] }), lesson(1))?.button, "Count 20 balls");
+  assert.deepEqual(askCount(plan({ remote: true }), lesson(0)), { button: "Count 40 balls", line: "Then count 40 balls and send Sam the number." });
+  assert.equal(askCount(plan({ remote: true, cue: "", counts: [count(0, "first", 14)] }), lesson(1)), null);
 });
 
 test("a day has one lesson, and the last thing written that day stands", () => {
@@ -93,9 +154,9 @@ test("two phones' lessons come together, and what is read back is checked", () =
 test("a new lesson starts from the drill, and isn't kept until something is written", () => {
   const l = lessonFor(plan(), day(0));
   assert.equal(l.next, "Ten slow feeds.");
-  assert.equal(written(plan(), l), false);
-  assert.equal(written(plan(), tidy({ ...l, note: "  " })), false);
-  assert.equal(written(plan(), { ...l, when: "Tuesday" }), true);
+  assert.equal(written(plan().drill, l), false);
+  assert.equal(written(plan().drill, tidy({ ...l, note: " \n " })), false);
+  assert.equal(written(plan().drill, { ...l, when: "Tuesday" }), true);
 });
 
 test("the file is called something a player would open", () => {
@@ -107,14 +168,16 @@ test("the file is called something a player would open", () => {
 
 test("the report has an address of its own", () => {
   assert.deepEqual(parseRoute("#/p/abcd1234/report"), { to: "report", id: "abcd1234" });
+  assert.deepEqual(parseRoute("#/p/abcd1234/report/1740000000000"), { to: "report", id: "abcd1234", at: 1_740_000_000_000 });
+  assert.deepEqual(parseRoute("#/p/abcd1234/report/<b>"), { to: "report", id: "abcd1234" });
 });
 
 test("the made-up player's report has a real change in it, and is made up only for them", () => {
   const maya = samplePlans(day(20)).find((p) => p.id === SAMPLE_RESULT)!;
   const swings = sampleSwings(maya);
-  const m = measured(swings)!;
-  assert.deepEqual(rows(m).map((r) => r.id), ["knee"]);
-  assert.ok(lined(swings.before!.body) && angleOf("knee", lined(swings.after!.body)!, maya.hand));
+  assert.deepEqual(both(measured(swings)).map((r) => r.id), ["knee"]);
+  assert.ok(angleOf("knee", figureOf(swings.after!.body)!, maya.hand));
+  assert.ok(typical(swings.after!.body, "knee"));
   assert.ok(sampleLesson(maya, 0));
   const real = { ...maya, sample: undefined };
   assert.deepEqual(sampleSwings(real), { before: null, after: null });
@@ -122,7 +185,15 @@ test("the made-up player's report has a real change in it, and is made up only f
 });
 
 test("nothing in it says the lesson moved the number", () => {
-  const m = measured(src(body({ knee: around(30) }), body({ knee: around(55) })).swings)!;
-  const said = [basis(m, true), ...Object.values(VERDICT_WORDS), starter(plan({ counts: [count(0, "first", 14), count(14, "retest", 25)] }))].join(" ");
-  assert.doesNotMatch(said, /because of|thanks to|worked|caused|made you/i);
+  const [c] = both(measured(src(body({ knee: around(30) }), body({ knee: around(55) })).swings));
+  assert.doesNotMatch([basis(c, true), startBasis(8), ...Object.values(VERDICT_WORDS)].join(" "), /because of|thanks to|worked|caused|made you/i);
+});
+
+test("the angle is drawn on the leg the number was read from, whichever way they face", () => {
+  const b = body({ knee: around(30) });
+  const points = b.shown!.points.map((p) => ({ ...p }));
+  [[LM.lHip, 0.5, 0.5], [LM.rHip, 0.5, 0.5], [LM.lKnee, 0.4, 0.7], [LM.rKnee, 0.6, 0.7], [LM.lAnkle, 0.3, 0.9], [LM.rAnkle, 0.7, 0.9]].forEach(([i, x, y]) => (points[i] = { x, y, v: 1 }));
+  const kneeAt = (forward: -1 | 0 | 1) => angleOf("knee", figureOf({ ...b, shown: { t: 0, points, forward } })!, "right")!.at.x;
+  assert.ok(kneeAt(1) > 0 && kneeAt(-1) < 0);
+  assert.ok(kneeAt(0) < 0, "with no way to tell, the leg opposite the hand");
 });

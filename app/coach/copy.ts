@@ -1,15 +1,19 @@
-// One file with a coach's players and their swing pictures in it, for a new phone, a laptop, or a browser that has
-// cleared itself: an iPhone empties a page nobody has tapped for seven days (webkit.org/tracking-prevention). What
-// comes back is checked field by field, as a link is, because a file can come from anyone. No React, so copy.test.ts
-// can run it.
+// One file with a coach's players, their swing pictures and their body checks in it, for a new phone, a laptop, or a
+// browser that has cleared itself: an iPhone empties a page nobody has tapped for seven days
+// (webkit.org/tracking-prevention). What comes back is checked field by field, as a link is, because a file can come
+// from anyone. No React, so copy.test.ts can run it.
 
+import { readBody } from "../swing/read-kept";
+import type { Kept, Side } from "../swing/store";
 import { INKS, TOOLS, keepIn, type Mark, type Point } from "./frame";
-import { merge, parseStore, planOf, putPlan, type Plan, type Store } from "./plan";
+import { DAY_MS, merge, parseStore, planOf, putBack, putPlan, type Plan, type Store } from "./plan";
 import { SLOTS, type Slot, type Still } from "./stills";
 
 /** One picture, and whose it is. */
 export type Owned = { id: string; slot: Slot; still: Still };
-export type Copied = { store: Store; stills: Owned[] };
+/** One video's body check, and whose it is. */
+export type OwnedBody = { id: string; side: Side; kept: Kept };
+export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[] };
 
 const MOST_BYTES = 300_000_000;
 const MOST_SIDE = 4096;
@@ -23,9 +27,10 @@ async function toText(image: Blob): Promise<string> {
 }
 
 /** The file's text. Made-up players are left out. */
-export async function writeCopy(store: Store, stills: readonly Owned[]): Promise<string> {
+export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = []): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
-  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures });
+  const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame) })));
+  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -39,21 +44,32 @@ function readMark(v: unknown): Mark[] {
   return ink && tool && at.length >= 2 && !at.flat().some(Number.isNaN) ? [{ ink, tool, at }] : [];
 }
 
+/** Every kept picture is a JPEG, and nothing else is let in as one. */
+function readJpeg(v: unknown): Blob | null {
+  if (typeof v !== "string") return null;
+  try {
+    const bytes = Uint8Array.from(atob(v), (c) => c.charCodeAt(0));
+    return bytes[0] === 0xff && bytes[1] === 0xd8 ? new Blob([bytes], { type: "image/jpeg" }) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readPicture(v: unknown): Owned[] {
   const o = (v ?? {}) as Record<string, unknown>;
   const slot = SLOTS.find((s) => s === o.slot);
   const [w, h] = [number(o.w), number(o.h)];
   const view = (o.view ?? {}) as Record<string, unknown>;
   const [zoom, x, y] = [number(view.zoom), number(view.x), number(view.y)];
-  if (typeof o.id !== "string" || !slot || typeof o.image !== "string" || !(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return [];
-  let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    bytes = Uint8Array.from(atob(o.image), (c) => c.charCodeAt(0));
-  } catch {
-    return [];
-  }
-  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return []; // every kept picture is a JPEG
-  return [{ id: o.id, slot, still: { image: new Blob([bytes], { type: "image/jpeg" }), w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark) } }];
+  if (typeof o.id !== "string" || !slot || !(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return [];
+  const image = readJpeg(o.image);
+  return image ? [{ id: o.id, slot, still: { image, w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark), ...(Number.isNaN(number(o.of)) ? {} : { of: number(o.of) }) } }] : [];
+}
+
+function readCheck(v: unknown): OwnedBody[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const [body, frame] = [readBody(o.body), readJpeg(o.frame)];
+  return typeof o.id === "string" && (o.side === "before" || o.side === "after") && body && frame ? [{ id: o.id, side: o.side, kept: { body, frame } }] : [];
 }
 
 /** What is in a copy, or null when the file isn't one. */
@@ -68,7 +84,8 @@ export async function readCopy(file: Blob): Promise<Copied | null> {
   }
   if (v?.ghost !== "players") return null;
   const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams }));
-  return { store, stills: list(v.pictures).flatMap(readPicture).filter((s) => planOf(store, s.id)) };
+  const known = (o: { id: string }) => Boolean(planOf(store, o.id));
+  return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known) };
 }
 
 /** Two copies of one player: every count from both, this browser's words where it has some, and ended if either is. */
@@ -88,5 +105,20 @@ export function bring(store: Store, copy: Store): Store {
     return putPlan(s, mine ? join(mine, p) : p);
   }, store);
   const teams = [...(store.teams ?? []), ...(copy.teams ?? []).filter((t) => !store.teams?.some((o) => o.id === t.id))];
-  return { ...all, coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
+  return { ...putBack(all, teams.map((t) => t.id)), coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
+}
+
+/** How long a coach can go without a copy before the page says so: an iPhone may clear the page after seven days. */
+export const COPY_DAYS = 6;
+
+/**
+ * Is a new copy due? Only when there is something real to lose: a count, or a player set up, that no copy has, and the
+ * oldest of them has been here a while. `since` is how many counts the last copy doesn't have.
+ */
+export function copyDue(store: Store, now: number): { since: number } | null {
+  const last = store.copied ?? 0;
+  const plans = store.plans.filter((p) => !p.sample);
+  const fresh = plans.flatMap((p) => p.counts.filter((c) => c.at > last));
+  const oldest = Math.min(...fresh.map((c) => c.at), ...plans.filter((p) => p.made > last).map((p) => p.made));
+  return Number.isFinite(oldest) && now - Math.max(oldest, last) >= COPY_DAYS * DAY_MS ? { since: fresh.length } : null;
 }

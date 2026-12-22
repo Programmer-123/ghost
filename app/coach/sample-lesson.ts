@@ -26,7 +26,7 @@ function summaryOf([id, values]: [MetricId, number[]]): Summary {
 function bodyOf(side: Side): Body {
   const points = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
   POINTS.forEach((n, i) => (points[n] = { x: AT[side][i][0], y: AT[side][i][1], v: 1 }));
-  const swings = VALUES[side][0][1].map((_, t) => ({ t, forward: 1 as const, values: {}, why: {} }));
+  const swings = VALUES[side][0][1].map((_, t) => ({ t, forward: 1 as const, values: Object.fromEntries(VALUES[side].map(([id, v]) => [id, v[t]])), why: {} }));
   return { made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: VALUES[side].map(summaryOf), shown: { t: 0, points, forward: 1 } };
 }
 

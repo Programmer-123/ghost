@@ -12,7 +12,7 @@ import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, type Faces } from "./picture";
 import { pdfOf, type PdfPage } from "./pdf";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SWING_TAGS, asOf, basis, betweenWords, changeWords, countWords, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
+import { SWING_TAGS, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
@@ -306,7 +306,7 @@ function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
 
 function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Block {
   const aim = plan.aim;
-  const what = countWords(plan, lesson);
+  const what = askCount(plan, lesson);
   const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 3));
   const wide = 520;
   const x = M + wide + GAP;

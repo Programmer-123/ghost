@@ -141,7 +141,7 @@ export function pickerAt(at: number, days: number, hour?: number): string {
 export const asOf = (p: Plan, l: Lesson): Plan => ({ ...p, drill: l.next || p.drill, counts: p.counts.filter((c) => daysBetween(l.at, c.at) <= 0) });
 
 /** What to count until next time, or null when there is nothing for them to count yet. */
-export function countWords(p: Plan, l: Lesson): { button: string; line: string } | null {
+export function askCount(p: Plan, l: Lesson): { button: string; line: string } | null {
   const next = theirNext(p, l.at);
   if (!next) return null;
   const n = ballsFor(next);
