@@ -21,6 +21,6 @@ Data protection law asks for this in writing when somebody stores information fo
 - Cloudflare is the only other company that stores it. If that changes, this page will say so 30 days before.
 - If it's ever lost, or somebody gets in who shouldn't, we'll say so on the coach page as soon as we know. We have no address to write to.
 [no pay] - **Delete everything saved**, on your account page, takes it all off our server at once.
-[pay] - **Delete everything saved**, on your account page, takes it all off our server at once. If you pay monthly, it stops that too, at the end of the month you've paid for.
+[pay] - **Delete everything saved**, on your account page, takes it all off our server at once. If you pay for Regroove, it stops that too, at the end of the month or year you've paid for.
 - If a player asks what you hold about them, it's all on your screen: we have nothing more to give you.
 - If you need to know more to look after your players properly, write to {email} and we'll answer.

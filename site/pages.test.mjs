@@ -44,8 +44,12 @@ test("the terms say how to cancel here only once there is somewhere here to canc
   const [on, off] = [await all(true), await all(false)];
   assert.match(on, /href="\.\.\/order\/"/);
   assert.match(on, /If you pay on this site/);
+  const coach = async (more) => (await legalPages(words, seller, "site.css", { pay: true, ...more })).find((p) => p.at === "coach-terms").page;
+  assert.match(await coach({ free: "three", back: 30 }), /Your first three players are free.*stop within 30 days of paying, you get all of that payment back/s);
+  assert.doesNotMatch(await coach({ free: "", back: 0 }), /for free|get all of that payment back/);
   assert.doesNotMatch(off, /\.\.\/order\/|\.\.\/pay\/|If you pay on this site/);
   for (const text of [on, off]) assert.doesNotMatch(text, /\[(no )?(pay|email)\]|[{}]/);
+  assert.equal(only("[pay] [free] a\n[pay] [no free] b\n[no pay] c", { pay: true, free: "" }), "b");
   assert.equal(only("[pay] a\n[no pay] b\n[other] c\nd", { pay: true }), "a\n[other] c\nd");
 });
 

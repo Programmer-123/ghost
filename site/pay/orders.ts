@@ -4,12 +4,13 @@
 import { pass } from "../../app/keep/pass";
 
 const ORDERS_KEY = "regroove.orders.v1";
+const PAID_KEY = "regroove.paid.v1";
 const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
 export type Order = {
   key: string;
   number: string;
-  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; next: string; money: string; terms: string };
+  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; link: boolean; next: string; money: string; terms: string };
   test: boolean;
   state: "unfinished" | "paid" | "refunded" | "stuck" | "active" | "ending" | "unpaid" | "ended";
   pence?: number;
@@ -19,7 +20,14 @@ export type Order = {
   until?: number;
   open?: boolean;
   receipt?: string | null;
+  /** What a year costs, when this monthly payment could be moved to one. */
+  yearly?: number;
+  /** A year that is agreed but not paid yet, and Stripe's page to pay it on. */
+  waiting?: { pence: number; url: string };
+  /** Stop before this and all of the last payment comes back. */
+  allBack?: { pence: number; until: number };
 };
+export const isRunning = (o: Order) => ["active", "ending", "unpaid"].includes(o.state);
 export type Why = "closed" | "changed" | "already" | "none" | "late" | "bank" | "byhand" | "declined" | "unfinished" | "signin" | "taken" | "post" | "elsewhere" | "busy" | "down";
 export type Answer<T> = ({ ok: true } & T) | { ok: false; why: Why };
 
@@ -57,6 +65,25 @@ export function saveKeys(keys: string[]): boolean {
 /** Which coach is signed in here, on a site where a coach can sign in. Only these questions are told: none of the others needs it. */
 export const coach = (): Promise<string | null> => (process.env.COACH_KEEP === "on" ? pass() : Promise.resolve(null));
 const TELL = ["start", "plan", "link"];
+
+/** Until when this browser's coach has paid, as Stripe last said, so the coach page needn't ask each time it's opened. */
+export function readPaid(): number {
+  try {
+    return Number(window.localStorage.getItem(PAID_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+export function savePaid(until: number) {
+  try {
+    window.localStorage.setItem(PAID_KEY, String(until));
+  } catch {}
+}
+export function forgetPaid() {
+  try {
+    window.localStorage.removeItem(PAID_KEY);
+  } catch {}
+}
 
 /** Asks the server, and always gets an answer: silence for 45 seconds is "down". */
 export async function ask<T>(what: string, body?: object): Promise<Answer<T>> {

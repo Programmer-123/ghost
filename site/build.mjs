@@ -18,7 +18,7 @@ import { headersFor } from "./headers.mjs";
 import { offline } from "./offline/make.mjs";
 import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 import { PAY_LINKS, payPages } from "./pay/pages.mjs";
-import { onSale, settingsFrom } from "./pay/rules.mjs";
+import { inWords, onSale, paidBy, pounds, settingsFrom } from "./pay/rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -46,6 +46,12 @@ async function script(file, define) {
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
+/** What the players page tells a coach with more players than the free ones, or "" while they can't pay. */
+function asking(offers) {
+  const prices = offers.mode === "live" ? onSale(offers).filter((o) => o.for === "coach" && !o.link) : [];
+  return prices.length ? JSON.stringify({ free: offers.freePlayers, prices: prices.map((o) => `${pounds(o.pence)}${o.every ? ` a ${o.every}` : ""}`) }) : "";
+}
+
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
@@ -59,7 +65,7 @@ async function newSite() {
   const keep = process.env.SAVING ?? (address.saving === true ? "on" : "off"); // SAVING is for site/pay/check.mjs
   if (address.saving === true && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
   if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep, COACH_ASK: asking(offers) } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
@@ -70,7 +76,7 @@ async function newSite() {
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/#/about">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", contact, more, keep: keep === "on" })) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", free: offers.freePlayers ? inWords(offers.freePlayers) : "", back: paidBy("year", { for: "coach" }, offers.offers)?.refundDays, contact, more, keep: keep === "on" })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }

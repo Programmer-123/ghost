@@ -2,7 +2,7 @@
 // new card, with the order's key in the address. It's taken out at once, so it isn't in a screenshot or a shared link.
 
 import { el } from "../move/bits";
-import { ask, coach, goToStripe, isKey, readKeys, saveKeys, withKey, type Order, type Why } from "./orders";
+import { ask, coach, forgetPaid, goToStripe, isKey, isRunning, readKeys, saveKeys, withKey, type Order, type Why } from "./orders";
 import { pounds } from "./rules.mjs";
 
 const page = document.getElementById("page")!;
@@ -15,10 +15,10 @@ const orders = new Map<string, Order>();
 let justPaid: string | null = null; // and the one just cancelled, so the page can say what they did
 let justCancelled: string | null = null;
 let justCharged: string | null = null;
+let justMoved: string | null = null;
 let signedIn = false;
-let account: string | null = null; // the monthly payment on the account of whoever is signed in. It's shown, and not kept on this phone
+let account: string | null = null; // the payment on the account of whoever is signed in. It's shown, and not kept on this phone
 let justLinked = false;
-const RUNNING = ["active", "ending", "unpaid"];
 
 const BUSY = "That's a lot of tries in one minute. Wait a minute, then try again.";
 /** Why something wasn't done. Each one ends with a way to write to us. */
@@ -26,7 +26,8 @@ const NOT_DONE: Partial<Record<Why, string>> = {
   late: "It's too late to do that here.",
   bank: "Your bank is already looking into this payment, so we can't refund it here.",
   byhand: "Stripe can't send this one back by itself. We'll refund it another way.",
-  declined: "The new card was turned down, so nothing has been paid. Try another card, or ask your bank.",
+  declined: "The card was turned down, so nothing has been paid. Try another card, or ask your bank.",
+  changed: "The amount has changed since we showed it to you. Nothing has been charged. Reload this page to see the new one.",
   taken: "This payment is already on another coach's account.",
   signin: "You're not signed in any more. Sign in on the coach page, then try again.",
 };
@@ -52,10 +53,12 @@ function telling(o: Order): [string, string] {
     case "paid":
       return [o.key === justPaid ? "Paid. Thank you." : "Your order", o.offer.next];
     case "active":
+      if (o.waiting) return ["One more step", `Your bank wants to check it's you, or it said no. Pay ${pounds(o.waiting.pence)} on Stripe's page to finish moving to yearly. Until then nothing changes, and you pay monthly.`];
+      if (o.key === justMoved) return ["You pay yearly now", `The next payment is on ${until}.`];
       if (o.key === justCharged) return ["Paid. Thank you.", `We'll use your new card from now on. The next payment is on ${until}.`];
       return o.key === justPaid ? ["Paid. Thank you.", o.offer.next] : ["You're all set", `The next payment is on ${until}.`];
     case "refunded":
-      return [o.key === justCancelled ? "Cancelled" : "Refunded", `We sent ${pounds(o.back!)} back to the card you paid with${o.backAt && o.key !== justCancelled ? ` on ${day(o.backAt)}` : ""}. Banks usually take 5 to 10 working days.`];
+      return [o.key === justCancelled ? "Cancelled" : "Refunded", `We sent ${pounds(o.back!)} back to the card you paid with${o.backAt && o.key !== justCancelled ? ` on ${day(o.backAt)}` : ""}. Banks usually take 5 to 10 working days.${o.offer.every ? " Your players stay where they are." : ""}`];
     case "stuck":
       return ["Your refund didn't arrive", "Your bank sent the money back to us, often because the card has been closed. Email us and we'll pay you another way."];
     case "ending":
@@ -75,6 +78,7 @@ function facts(o: Order) {
   if (o.at) rows.push([o.offer.every ? "Since" : "Paid", day(o.at)]);
   if (o.back && o.state !== "refunded") rows.push(["Refunded", pounds(o.back)]);
   if (o.state === "paid" && o.open) rows.push(["Cancel by", day(o.until!)]);
+  if (o.allBack) rows.push(["All your money back until", day(o.allBack.until)]);
   return el("dl", {}, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 }
 
@@ -85,14 +89,16 @@ function block(o: Order, first: boolean): HTMLElement {
   const actions = el("div", { className: "actions" });
 
   /** Does one thing, then draws what Stripe says is true now. */
-  const act = async (what: "cancel" | "resume", b: HTMLButtonElement) => {
+  const act = async (what: "cancel" | "back" | "resume" | "change" | "stay", b: HTMLButtonElement, more: object = {}) => {
     const all = box.querySelectorAll("button");
     for (const each of all) each.disabled = true;
     b.textContent = "One moment";
-    const got = await ask<Order>(what, { key: o.key });
+    const got = await ask<Order>(what, { key: o.key, ...more });
     if (got.ok) {
+      forgetPaid(); // the coach page asks again
       justPaid = null;
-      justCancelled = what === "cancel" ? o.key : null;
+      justCancelled = what === "cancel" || what === "back" ? o.key : null;
+      justMoved = what === "change" ? o.key : null;
       orders.set(o.key, got);
       draw(o.key);
     } else {
@@ -101,11 +107,11 @@ function block(o: Order, first: boolean): HTMLElement {
       tell(said, got.why, o.number);
     }
   };
-  /** Asks once more, in place, before anything is cancelled. */
-  const sure = (question: string, yes: string, no: string) => {
+  /** Asks once more, in place, before anything is cancelled or charged. */
+  const sure = (question: string, yes: string, no: string, what: "cancel" | "back" | "change" = "cancel", more: object = {}) => {
     const keep = button(no, rest, "plain");
     said.textContent = "";
-    actions.replaceChildren(el("p", { className: "sure" }, question), button(yes, (b) => void act("cancel", b)), keep);
+    actions.replaceChildren(el("p", { className: "sure" }, question), button(yes, (b) => void act(what, b, more)), keep);
     keep.focus();
   };
   /** Puts a payment made without signing in on the coach's account. */
@@ -120,9 +126,21 @@ function block(o: Order, first: boolean): HTMLElement {
     orders.set(o.key, got);
     draw(o.key);
   };
+  /** What moving to a year costs right now, and then the question. */
+  const yearly = async (b: HTMLButtonElement) => {
+    b.disabled = true;
+    said.textContent = "";
+    const got = await ask<{ at: number; price: number; pence: number }>("year", { key: o.key });
+    b.disabled = false;
+    if (!got.ok) return void (said.textContent = got.why === "busy" ? BUSY : "We couldn't work out the price right now. Nothing has changed. Try again in a minute.");
+    const { at, price, pence } = got;
+    sure(`Pay ${pounds(pence)} today? That's ${pounds(price)} for a year, less ${pounds(price - pence)} for what's left of the month you've paid for. It uses the card you pay with now. After that it's ${pounds(price)} a year until you stop.`, `Pay ${pounds(pence)}`, "Keep paying monthly", "change", { at, pence });
+  };
   function rest() {
     const all: HTMLElement[] = [];
     if (o.state === "ending") all.push(button("Keep paying after all", (b) => void act("resume", b)));
+    if (o.waiting?.url.startsWith("https://invoice.stripe.com/")) all.push(el("a", { className: "button", href: o.waiting.url, target: "_blank", rel: "noopener noreferrer" }, `Pay ${pounds(o.waiting.pence)}`), button("Stay monthly", (b) => void act("stay", b), "plain"));
+    if (o.yearly) all.push(button("Pay yearly instead", (b) => void yearly(b), "plain"));
     if (o.state === "unpaid")
       all.push(
         button("Pay with a new card", async (b) => {
@@ -136,9 +154,10 @@ function block(o: Order, first: boolean): HTMLElement {
       );
     if (o.receipt?.startsWith("https://")) all.push(el("a", { className: "button plain", href: o.receipt, target: "_blank", rel: "noopener noreferrer" }, "Receipt"));
     if (o.state === "paid" && o.open) all.push(button("Cancel and get a refund", () => sure(`Cancel this order and get ${pounds(o.pence! - (o.back ?? 0))} back?`, "Yes, cancel it", "Keep my order"), "plain"));
+    if (o.allBack) all.push(button("Stop and get a refund", () => sure(`Stop now and get ${pounds(o.allBack!.pence)} back?`, "Yes, stop and refund me", o.state === "ending" ? "Keep it until it ends" : "Keep paying", "back"), "plain"));
     if (o.state === "active") all.push(button("Stop paying", () => sure(`Stop paying? You keep it until ${day(o.until!)}, and you won't be charged again.`, "Yes, stop", "Keep paying"), "plain"));
     if (o.state === "unpaid") all.push(button("Stop paying", () => sure("Stop now? You won't be charged again.", "Yes, stop", "Not yet"), "plain"));
-    if (o.state === "unfinished") all.push(el("a", { className: "button", href: "../pay/" }, "See the prices"));
+    if (o.state === "unfinished") all.push(el("a", { className: "button", href: `../pay/${o.offer.link ? `#${o.offer.id}` : ""}` }, "See the prices"));
     actions.replaceChildren(...all);
   }
   rest();
@@ -147,7 +166,7 @@ function block(o: Order, first: boolean): HTMLElement {
   if (o.state === "stuck") actions.prepend(el("a", { className: "button", href: mail("", o.number).href }, "Email us"));
   if (o.offer.money && o.state === "paid") box.append(el("p", { className: "small" }, `${o.offer.money} `, mail("Email us", o.number)));
   if (o.state === "paid" && !o.open) box.append(el("p", { className: "small" }, `Your time to change your mind ended on ${day(o.until!)}. The `, el("a", { href: `../${o.offer.terms}/` }, "terms"), " say when you can still have your money back."));
-  if (signedIn && !account && o.offer.every && RUNNING.includes(o.state)) box.append(el("p", { className: "small" }, "You're signed in, and this payment isn't on your account yet. ", button("Add it to my account", (b) => void add(b), "word")));
+  if (signedIn && !account && o.offer.every && isRunning(o)) box.append(el("p", { className: "small" }, "You're signed in, and this payment isn't on your account yet. ", button("Add it to my account", (b) => void add(b), "word")));
   if (o.key === account) box.append(el("p", { className: "small", role: justLinked ? "status" : null }, "This is on your account, so it's here on every device you sign in on."));
   if (o.state !== "unfinished" && keys.includes(o.key))
     box.append(
@@ -252,3 +271,15 @@ async function start() {
   if (said) tell(said, refused!, orders.get(from!)?.number ?? "");
 }
 void start();
+
+// Stripe's page for a year that needs the bank's check opens in its own tab, so look again when they come back to this one.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible") return;
+  for (const { key } of [...orders.values()].filter((o) => o.waiting)) {
+    const got = await ask<Order>("look", { key });
+    if (!got.ok || got.waiting) continue;
+    if (got.offer.every === "year") justMoved = key;
+    orders.set(key, got);
+    draw(key);
+  }
+});

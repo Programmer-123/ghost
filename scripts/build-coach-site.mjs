@@ -63,7 +63,7 @@ async function poseModel() {
 const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg", "coach/example-report-1.jpg", "coach/example-report-2.jpg"]; // as sample.ts names them, from the page
 const REPORT = "coach/example-report.pdf";
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
-const define = { "process.env.NODE_ENV": '"production"', "process.env.COACH_KEEP": keep ? '"on"' : '"off"', "process.env.SITE_FOLDERS": single ? '""' : '"1"' };
+const define = { "process.env.NODE_ENV": '"production"', "process.env.COACH_KEEP": keep ? '"on"' : '"off"', "process.env.SITE_FOLDERS": single ? '""' : '"1"', "process.env.COACH_ASK": JSON.stringify((!single && process.env.COACH_ASK) || "") }; // COACH_ASK comes from site/build.mjs once payments are on
 const plain = { bundle: true, minify: true, write: false, jsx: "automatic", define, legalComments: "none", logLevel: "warning" };
 
 /** Every page and link this site has, and each page drawn as HTML (app/front/prerender.tsx). */

@@ -12,7 +12,7 @@
 
 import address from "../address.json" with { type: "json" };
 import raw from "./offers.json" with { type: "json" };
-import { ORDER, lastMoment, onSale, orderNumber, pounds, readOrder, settingsFrom } from "./rules.mjs";
+import { ORDER, lastMoment, onSale, orderNumber, paidBy, pounds, readOrder, settingsFrom } from "./rules.mjs";
 import { StripeError, stripe } from "./stripe.mjs";
 
 const HOME = address.new;
@@ -43,29 +43,52 @@ function setUp(env, { settings = SETTINGS, fetch, wait, now = Date.now } = {}) {
 
 const HELD = { expand: ["payment_intent.latest_charge.refunds", "subscription.latest_invoice"] };
 
+/** What has gone back, counted from the refunds themselves: a bank can turn one down days later, and then the money hasn't
+ *  gone back. */
+function goneBack(refunds) {
+  const sent = refunds.filter((r) => !["failed", "canceled"].includes(r.status));
+  return { back: sent.reduce((sum, r) => sum + r.amount, 0), backAt: sent.length ? Math.max(...sent.map((r) => r.created)) * 1000 : null, stuck: sent.length < refunds.length };
+}
+
 /** What the buyer sees of their own order. No name, no email and no card. */
 function view(session, { settings, now }) {
   const { order, offer: id } = session.metadata;
-  const offer = settings.offers.find((o) => o.id === id);
-  const base = { key: session.id, number: order, offer: { id, name: offer?.name ?? "Regroove", for: offer?.for ?? "coach", every: offer?.every ?? null, next: now() - session.created * 1000 < NEW ? (offer?.next ?? "") : "", money: offer?.money ?? "", terms: offer?.terms ?? "terms" }, test: !session.livemode };
+  const bought = settings.offers.find((o) => o.id === id);
   const sub = session.subscription;
+  const every = sub ? sub.items.data[0].price.recurring.interval : (bought?.every ?? null); // it can move from monthly to yearly
+  const offer = every === bought?.every ? bought : (paidBy(every, bought, settings.offers) ?? bought);
+  const base = { key: session.id, number: order, offer: { id: offer?.id ?? id, name: offer?.name ?? "Regroove", for: offer?.for ?? "coach", every, link: !!offer?.link, next: now() - session.created * 1000 < NEW ? (offer?.next ?? "") : "", money: offer?.money ?? "", terms: offer?.terms ?? "terms" }, test: !session.livemode };
   if (session.status !== "complete" || (!sub && session.payment_status !== "paid")) return { ...base, state: "unfinished" };
   if (sub) {
     const item = sub.items.data[0];
     const paidTo = item.current_period_end;
     const last = sub.cancel_at ?? (sub.cancel_at_period_end ? paidTo : Infinity); // an end set further off still has payments before it
-    const state = OVER.includes(sub.status) ? "ended" : LATE.includes(sub.status) ? "unpaid" : last <= paidTo ? "ending" : "active";
+    const running = OVER.includes(sub.status) ? "ended" : LATE.includes(sub.status) ? "unpaid" : last <= paidTo ? "ending" : "active";
+    const { back, backAt, stuck } = goneBack(session.sentBack ?? []);
+    const state = running !== "ended" ? running : back ? "refunded" : stuck ? "stuck" : "ended";
     const bill = sub.latest_invoice; // its page is a receipt once it's paid. Until then it's a page to pay it on
-    return { ...base, state, pence: item.price.unit_amount, at: sub.start_date * 1000, until: Math.min(last, paidTo) * 1000, receipt: bill?.status === "paid" ? bill.hosted_invoice_url : null };
+    const waiting = sub.pending_update && bill?.status === "open" ? { pence: bill.amount_due, url: bill.hosted_invoice_url } : undefined;
+    const year = state === "active" && every === "month" && !waiting ? paidBy("year", offer, onSale(settings)) : undefined;
+    const backUntil = offer?.refundDays && bill?.status === "paid" && bill.amount_paid ? lastMoment(bill.status_transitions.paid_at * 1000, offer.refundDays) : 0;
+    return {
+      ...base,
+      state,
+      pence: item.price.unit_amount,
+      at: sub.start_date * 1000,
+      until: Math.min(last, paidTo) * 1000,
+      receipt: bill?.status === "paid" ? bill.hosted_invoice_url : null,
+      ...(back ? { back, backAt } : {}),
+      waiting,
+      yearly: year?.pence,
+      allBack: ["active", "ending"].includes(state) && now() <= backUntil ? { pence: bill.amount_paid, until: backUntil } : undefined,
+    };
   }
   const charge = session.payment_intent.latest_charge;
   const at = charge.created * 1000;
   const until = lastMoment(at, offer?.refundDays ?? 14);
-  // Counted from the refunds themselves: a bank can turn one down days later, and then the money hasn't gone back.
-  const sent = charge.refunds.data.filter((r) => !["failed", "canceled"].includes(r.status));
-  const back = sent.reduce((sum, r) => sum + r.amount, 0);
-  const state = back >= charge.amount ? "refunded" : sent.length < charge.refunds.data.length ? "stuck" : "paid";
-  return { ...base, state, pence: charge.amount, back, backAt: sent.length ? Math.max(...sent.map((r) => r.created)) * 1000 : null, at, until, open: state === "paid" && now() <= until, receipt: charge.receipt_url };
+  const { back, backAt, stuck } = goneBack(charge.refunds.data);
+  const state = back >= charge.amount ? "refunded" : stuck ? "stuck" : "paid";
+  return { ...base, state, pence: charge.amount, back, backAt, at, until, open: state === "paid" && now() <= until, receipt: charge.receipt_url };
 }
 
 /** A payment page's own record: `for` a payment, or for a new card. */
@@ -76,8 +99,15 @@ async function pageOf(key, { call, settings }, card = false) {
   });
   // Something else paid to the same Stripe account isn't an order here.
   if (!ORDER.test(session.metadata?.order ?? "") || (session.mode === "setup") !== card) throw new No("none", 404);
+  const sub = session.subscription;
+  if (sub?.status === "canceled" && sub.items.data[0].price.recurring.interval === "year" && sub.latest_invoice) {
+    const intent = await paymentOf(sub.latest_invoice.id, call); // a year can be given back after it has ended
+    session.sentBack = intent ? (await call("GET", "refunds", { payment_intent: intent, limit: 10 })).data : [];
+  }
   return session;
 }
+/** The payment that paid a bill. */
+const paymentOf = async (bill, call) => (await call("GET", "invoice_payments", { invoice: bill, status: "paid", limit: 1 })).data[0]?.payment.payment_intent;
 const sessionOf = (key, shop) => pageOf(key, shop);
 
 /** The payments an account is labelled on. Stripe's search can be minutes behind, so what it finds is read again by its id,
@@ -100,6 +130,22 @@ async function end(sub, call) {
   const owed = await call("GET", "invoices", { subscription: sub.id, status: "open" });
   for (const bill of owed.data) await call("POST", `invoices/${bill.id}/void`);
 }
+
+/** Moving to a year waits until the year is paid. Tearing up its bill calls it off, and the monthly payment carries on. */
+const callOff = (sub, call) => call("POST", `invoices/${sub.latest_invoice.id ?? sub.latest_invoice}/void`);
+
+/** Nothing more is charged after the time already paid for. */
+async function stop(sub, call) {
+  if (sub.pending_update) await callOff(sub, call);
+  if (!sub.cancel_at_period_end) await call("POST", `subscriptions/${sub.id}`, { cancel_at_period_end: true });
+}
+
+/** Sends all of one payment back to the card it came from. */
+const sendBack = (intent, number, call) => call("POST", "refunds", { payment_intent: intent, reason: "requested_by_customer", metadata: { order: number } }).catch((e) => {
+  if (e.code === "charge_already_refunded") return;
+  const why = { charge_disputed: "bank", refund_disputed_payment: "bank", charge_not_refundable: "byhand" }[e.code];
+  throw why ? new No(why, 409) : e;
+});
 
 /** What every page on Stripe has in common. It works for half an hour, so an old one can't be paid a second time, or at a
  *  price that has gone. */
@@ -126,7 +172,7 @@ function basket(offer, now, account) {
     metadata: label,
     ...(offer.every ? { subscription_data: { ...about, invoice_settings: { custom_fields: [{ name: "Order", value: number }] } } } : { payment_intent_data: about }),
     success_url: `${HOME}order/?paid={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${HOME}pay/`,
+    cancel_url: `${HOME}pay/${offer.link ? `#${offer.id}` : ""}`,
   };
 }
 
@@ -155,19 +201,15 @@ async function find(body, shop) {
 
 const look = async (body, shop) => view(await sessionOf(body.key, shop), shop);
 
-/** One payment: all the money back. A monthly one: no more payments after the month already paid for. */
+/** One payment: all the money back. A monthly or yearly one: no more payments after the time already paid for. */
 async function cancel(body, shop) {
   const session = await sessionOf(body.key, shop);
   const now = view(session, shop);
   if (now.state === "paid") {
     if (!now.open) throw new No("late", 409);
-    await shop.call("POST", "refunds", { payment_intent: session.payment_intent.id, reason: "requested_by_customer", metadata: { order: now.number } }).catch((e) => {
-      if (e.code === "charge_already_refunded") return;
-      const why = { charge_disputed: "bank", refund_disputed_payment: "bank", charge_not_refundable: "byhand" }[e.code];
-      throw why ? new No(why, 409) : e;
-    });
+    await sendBack(session.payment_intent.id, now.number, shop.call);
   } else if (now.state === "active") {
-    await shop.call("POST", `subscriptions/${session.subscription.id}`, { cancel_at_period_end: true });
+    await stop(session.subscription, shop.call);
   } else if (session.subscription && ["unpaid", "ended"].includes(now.state)) {
     await end(session.subscription, shop.call); // nothing is paid for, so it ends now
   } else if (now.state === "unfinished") throw new No("unfinished", 409);
@@ -179,6 +221,70 @@ async function resume(body, shop) {
   const session = await sessionOf(body.key, shop);
   if (view(session, shop).state !== "ending") throw new No("late", 409);
   await shop.call("POST", `subscriptions/${session.subscription.id}`, session.subscription.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" });
+  return look(body, shop);
+}
+
+/** Stops now and sends back the whole of the last payment, while the offer's days for that last. The money goes first: if the
+ *  line drops after it, they can press again, and Stripe won't send it twice. */
+async function back(body, shop) {
+  const session = await sessionOf(body.key, shop);
+  const { allBack, number } = view(session, shop);
+  if (!allBack) throw new No("late", 409);
+  const intent = await paymentOf(session.subscription.latest_invoice.id, shop.call);
+  if (!intent) throw new No("byhand", 409);
+  await sendBack(intent, number, shop.call);
+  await end(session.subscription, shop.call);
+  return look(body, shop);
+}
+
+/** The yearly price as Stripe holds it, made the first time it's needed. (Moving a payment needs one that exists already.) */
+async function priceOf(offer, call) {
+  const lookup_key = `regroove-${offer.id}-${offer.pence}`;
+  const { data } = await call("GET", "prices", { lookup_keys: [lookup_key], active: true, limit: 1 });
+  return data[0] ?? call("POST", "prices", { currency: "gbp", unit_amount: offer.pence, recurring: { interval: offer.every }, lookup_key, product_data: { name: offer.name } });
+}
+
+/** What moving to a year costs at that second. Stripe works it out: the year, less what's left of the month they've paid for. */
+async function priceToMove(session, at, shop) {
+  const sub = session.subscription;
+  const offer = paidBy("year", { for: "coach" }, onSale(shop.settings));
+  const month = sub.items.data[0];
+  const move = { items: [{ id: month.id, price: (await priceOf(offer, shop.call)).id }], proration_behavior: "always_invoice", proration_date: at };
+  const bill = await shop.call("POST", "invoices/create_preview", { subscription: sub.id, subscription_details: move });
+  // Never more than the year, and never less than the year with a whole month off. Anything else isn't the bill we meant.
+  if (!(bill.total <= offer.pence && bill.total >= offer.pence - month.price.unit_amount && bill.amount_due <= bill.total)) throw new Error(`moving to a year came out at ${bill.total}`);
+  return { move, pence: bill.amount_due };
+}
+
+/** Before anything is agreed: what a coach who pays monthly would pay today for a year. */
+async function year(body, shop) {
+  const session = await sessionOf(body.key, shop);
+  const { yearly } = view(session, shop);
+  if (!yearly) throw new No("none", 404);
+  const at = Math.floor(shop.now() / 1000);
+  return { at, price: yearly, pence: (await priceToMove(session, at, shop)).pence };
+}
+
+/** They've agreed. The amount is the one they were shown, or nothing happens. It stays monthly until the year is paid: if the
+ *  bank wants to check it's them, or says no, the order holds Stripe's own page to finish on. */
+async function change(body, shop) {
+  const session = await sessionOf(body.key, shop);
+  if (view(session, shop).yearly) {
+    const { at } = body;
+    if (!Number.isInteger(at) || Math.abs(shop.now() / 1000 - at) > 15 * 60) throw new No("changed", 409);
+    const { move, pence } = await priceToMove(session, at, shop);
+    if (pence !== body.pence) throw new No("changed", 409);
+    await shop.call("POST", `subscriptions/${session.subscription.id}`, { ...move, payment_behavior: "pending_if_incomplete" }).catch((e) => {
+      throw e.status === 402 ? new No("declined", 409) : e;
+    });
+  }
+  return look(body, shop); // pressed twice, or already moved: nothing more to do
+}
+
+/** They'd rather stay monthly after all, before the year is paid. */
+async function stay(body, shop) {
+  const session = await sessionOf(body.key, shop);
+  if (session.subscription?.pending_update) await callOff(session.subscription, shop.call);
   return look(body, shop);
 }
 
@@ -258,6 +364,10 @@ async function ready({ call, settings, now }) {
     ["make refunds", "POST", "refunds", { payment_intent: "pi_none" }],
     ["change subscriptions", "POST", "subscriptions/sub_none", { cancel_at_period_end: true }],
     ["read new cards", "GET", "setup_intents", { limit: 1 }],
+    ["read refunds", "GET", "refunds", { limit: 1 }],
+    ["read what paid an invoice", "GET", "invoice_payments", { limit: 1 }],
+    ["write prices", "POST", "prices/price_none", { nickname: "none" }],
+    ["work out an invoice", "POST", "invoices/create_preview", { subscription: "sub_none" }],
     ...(offer ? [["start a payment", "POST", "checkout/sessions", basket(offer, now())]] : []), // nobody opens it, and it lapses in half an hour
   ].map(([what, ...ask]) => call(...ask).catch((e) => {
     if (e.status === 401) problems.push("Stripe doesn't know the key");
@@ -282,7 +392,7 @@ function tooMany(from, now) {
   return mine.n > MANY;
 }
 
-const DO = { start, find, look, cancel, resume, card, charge, link };
+const DO = { start, find, look, cancel, resume, back, year, change, stay, card, charge, link };
 
 /** `who(request, env)` says who is signed in: {id}, or null. */
 export async function pay(request, env, options = {}) {
@@ -306,7 +416,22 @@ export async function pay(request, env, options = {}) {
   }
 }
 
-/** Called before an account is deleted: its monthly payment stops at the end of the month already paid for. {ok: false}
+/** An account's id changes when a coach shuts every other device out. Called before the old one goes, so that their payment
+ *  is found under the new one. {ok: false} means not yet: keep the old one and ask again. */
+export async function follow(env, from, to, options = {}) {
+  const key = env.STRIPE_KEY?.trim();
+  if (!key) return { ok: true };
+  try {
+    if (!ACCOUNT.test(to)) throw new Error("an account id has only letters, digits, - and _");
+    const call = stripe(key, options);
+    for (const sub of running(await ofAccount(from, call))) await call("POST", `subscriptions/${sub.id}`, { metadata: { account: to } });
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Called before an account is deleted: its payment stops at the end of the month or year already paid for. {ok: false}
  *  means Stripe didn't answer, and the account should stay until it does. It works whatever the mode, as long as there
  *  is a key: turning payments off must never leave somebody paying. */
 export async function leave(env, id, options = {}) {
@@ -316,7 +441,7 @@ export async function leave(env, id, options = {}) {
     const call = stripe(key, options);
     for (const sub of running(await ofAccount(id, call))) {
       if (LATE.includes(sub.status)) await end(sub, call);
-      else if (!sub.cancel_at_period_end) await call("POST", `subscriptions/${sub.id}`, { cancel_at_period_end: true });
+      else await stop(sub, call);
     }
     return { ok: true };
   } catch {
