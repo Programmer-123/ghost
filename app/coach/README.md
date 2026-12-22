@@ -35,6 +35,37 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 - What a coach draws on a frame is the coach's own opinion. The page measures nothing in the video and says nothing about it.
 - The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.
 
+## Practice that changes
+
+Between lessons a player's practice counts can move them along five steps (`practice.ts`): an easier target or ball, the coach's target, a new spot each ball, another shot in between, a harder target. The first count and the re-tests are always the coach's target with the same feed, so they always compare. A practice count from any other step is named wherever it shows by itself (the message, the link, the finished count, the list) and left off the chart.
+
+- **The rule.** The first count picks the start: 35% or less starts easier, 70% or more starts one step on. After that a move takes 30 balls or more from at least two days, at 70% or more, or 35% or less. One full count with two or fewer in, or two or fewer out, moves by itself.
+- **Back to the coach** ("Your call"): too hard at the easiest step, everything in at the hardest, four counts with no move, or two moves back.
+- **The coach overrules all of it:** pick a step, keep them on it, say it in their own words, or turn it off. A new cue starts the counting again.
+- **Old links** have no `practice` in them and work as they did: 20 balls, twice a week.
+
+**How often luck moves someone.** A made-up player whose true share never changes, on the coach's target, with four counts of 20 on four days (`SHOW=1` on `practice.test.ts` prints it). The second figure has good and bad days of about 10 points; nobody has measured the real spread.
+
+| True share | Moved harder | Moved easier |
+|---|---|---|
+| 20% | 0%, 0% | 100%, 100% |
+| 35% | 0%, 0% | 85%, 82% |
+| 50% | 2%, 8% | 11%, 22% |
+| 60% | 28%, 39% | 0%, 3% |
+| 70% | 85%, 83% | 0%, 0% |
+| 80% | 100%, 100% | 0%, 0% |
+
+A wrong move costs little, because the next two counts can undo it.
+
+**What the evidence says, and doesn't.** Read on 22 December 2026, partly from abstracts and summaries.
+
+- *Match the difficulty to the player.* A sensible theory with mixed tests. "There is no simple percentage of how often individual learners need to succeed" ([Hodges and Lohse 2021](https://msl.kin.educ.ubc.ca/sites/default/files/publication-files/PrePrint_ChallengeFrameworkforCOACHING_dEC2021_JSS.pdf)). So **70% and 35% are ours, not from a study.** A [2025 review](https://eprints.leedsbeckett.ac.uk/id/eprint/12281/1/ChallengeAcceptedASystematicScopingReviewOfTheapplicationsOfTheChallengePointFrameworkPV-JONES.pdf) describes one experiment where taking the easy targets out didn't help, which is why each practice starts with easy balls.
+- *Mix it up.* Clear in laboratories, small and uncertain in real settings: 0.23, range -0.16 to 0.62, for [what is kept](https://pmc.ncbi.nlm.nih.gov/articles/PMC11237090/), and about 0.35, not clearly above zero, for [carrying it over to something new](https://pmc.ncbi.nlm.nih.gov/articles/PMC11349744). So variety comes only after the coach's target is going well, and a coach can skip it.
+- *Spread it out.* Two days rather than one is mostly for the rule above. Spacing helps simple movements, but the gain was small for gaps over a day ([Donovan and Radosevich 1999](https://www.gwern.net/docs/spaced-repetition/1999-donovan.pdf)).
+- *Let the player choose.* The benefit nearly disappears once unpublished studies are allowed for ([McKay and others 2022](https://experts.mcmaster.ca/display/publication2446562)), so nothing is built on it.
+
+The order of the steps, the 60 balls, starting past the target after a strong first count, and the wording are ours too. No player has tried this. Don't say it works until a trial of changing against unchanging practice shows it.
+
 ## How it works with no server
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Three things bring players back: the last link a player sent holds that player whole, a captain's calendar reminder holds the team, and **Keep a copy** on the players screen saves everyone, with their swing pictures and body checks, as one file. The players screen says so when six days' work is in this browser alone. There is no login, no cookie and no tracking.
@@ -52,8 +83,10 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `brand.ts` | The name people see, Regroove. "Ghost" stays in the code, in stored keys and in links, which must keep opening |
 | `plan.ts` | What a plan is, the links, the verdict, who needs the coach today |
 | `words.ts` | Every sentence and message |
+| `practice.ts`, `practice-words.ts`, `practice-view.tsx` | Practice between lessons: which step, what it says, and both phones' view of it |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
-| `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side |
+| `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |
+| `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `join.tsx` | What a player sees from the team's link |
 | `session.ts` | Who's here, who hits and taps, whose turn is next, what it came to. No React |
@@ -88,7 +121,7 @@ Not tried: a real phone's camera on a real screen, Safari itself, and whether an
 
 `npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. That is the page coaches and players get, and `coach.css` is its whole stylesheet. `/coach` in the web app draws the same screens with the app's `ghost.css`, so change the look in both, and check it in `out/coach/`. Buttons and fields come from `components/ghost/controls.tsx`. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does. The film counter is a file of its own that the page fetches when it's opened, so the first visit stays small.
 
-`node scripts/coach-art.mjs` makes the picture a link shows in a chat, the tab icon and the Home Screen icon. Run it again if the name changes.
+`node scripts/coach-art.mjs` makes the pictures links show in a chat, one for each address in `app/front/pages.ts`, the tab icon and the Home Screen icon. Run it again if the name or their words change.
 
 Tests, from the repo root:
 

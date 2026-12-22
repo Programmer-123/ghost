@@ -24,6 +24,20 @@ test("one stop for each shot, at the hit and not at its wall or bounce", () => {
   assert.equal(shots.length, 20);
 });
 
+test("filmed from behind, a wall much louder than the strings doesn't take their place, and a soft bounce before the hit doesn't either", () => {
+  const hits = Array.from({ length: 12 }, (_, i) => 3 + 4 * i);
+  const soft = (dB: number) => 10 ** (-dB / 20);
+  const p = hits.flatMap((t): Noise[] => [
+    { t: t - 0.22, loud: 0.8 * soft(18), ring: 0.004, hz: 2400 },
+    { t, loud: 0.8 * soft(15), ring: 0.007, hz: 3000 },
+    { t: t + 0.1, loud: 0.8, ring: 0.007, hz: 2600 },
+  ]);
+  const heard = ear(p, { from: 0, seconds: 52, echo: 0.05 }, 63);
+  const shots = shotsIn(momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]), findingFor("squash"));
+  assert.equal(shots.length, 12);
+  shots.forEach((s, i) => assert.ok(Math.abs(s.t - hits[i]) < 0.03, `${s.t} for ${hits[i]}`));
+});
+
 test("a watch is read in both of the ways Sensor Logger writes one", () => {
   const hits = hitsOf(practice(dice(71), 12, 6));
   const r = dice(72);
