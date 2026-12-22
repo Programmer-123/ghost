@@ -1,4 +1,5 @@
-// Builds Ghost's public site for its own web address, and the page left behind at the old one:
+// Builds the public site for its own web address, and the page left behind at the old one. Customers see the name Regroove;
+// Ghost is the project.
 //
 //   node site/build.mjs          # out/coach/: the coach page, the terms and privacy notice, and /move/
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
@@ -36,7 +37,7 @@ async function script(file, define) {
   });
   return made.outputFiles[0].text;
 }
-const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">GHOST</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost has moved. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
+const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
@@ -50,7 +51,7 @@ async function newSite() {
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
-  await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Ghost", "../", file));
+  await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n");
 
   if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
@@ -77,7 +78,7 @@ async function oldSite() {
   await Promise.all([
     writeFile(path.join(site, css), styles),
     writeFile(path.join(site, file), js),
-    writeFile(path.join(site, "index.html"), mover("Ghost has moved", "", file)),
+    writeFile(path.join(site, "index.html"), mover("Ghost is now Regroove", "", file)),
     cp(path.join(ROOT, "app/favicon.ico"), path.join(site, "favicon.ico")),
     ...["sora-latin.woff2", "sora-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(site, "fonts", f))),
   ]);

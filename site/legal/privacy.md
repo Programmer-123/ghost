@@ -2,7 +2,7 @@
 
 Last changed: 21 December 2026
 
-{name}, trading as Ghost, decides how the information described here is used (the "controller"). Address: {address}. Email: {email}.{ico}
+{name}, trading as Regroove, decides how the information described here is used (the "controller"). Address: {address}. Email: {email}.{ico}
 
 ## If you only use this website
 
@@ -32,7 +32,7 @@ The fix is for adults only. This is what we keep, why, and for how long.
 
 We need your name, a way to reach you, and the video. Without them we can't do the fix. Please don't send us medical details.
 
-**Anything extra is up to you.** Keeping your video longer, using your data to build Ghost, using it in research, or showing your clip to anyone only happens if you say yes on a separate form. Saying no changes nothing about your fix or its price. You can change your mind at any time by email.
+**Anything extra is up to you.** Keeping your video longer, using your data to build Regroove, using it in research, or showing your clip to anyone only happens if you say yes on a separate form. Saying no changes nothing about your fix or its price. You can change your mind at any time by email.
 
 ## Who else sees it
 

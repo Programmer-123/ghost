@@ -25,10 +25,10 @@ async function keep(all: HandOver): Promise<boolean> {
   return pictures && allHere(parseStore(get(PLANS_KEY)), copy.store) && allHere(parseStore(get(MINE_KEY)), mine);
 }
 
-const home = () => el("a", { href: "../", className: "button" }, "Open Ghost");
+const home = () => el("a", { href: "../", className: "button" }, "Open Regroove");
 
 function start() {
-  if (!from) return show("Nothing to bring.", "This page only does something when Ghost's old address opens it.", home());
+  if (!from) return show("Nothing to bring.", "This page only does something when the old address opens it.", home());
   show("Bringing them across.", "This takes a few seconds.");
   let done = false;
   window.addEventListener("message", async (e: MessageEvent<HandOver>) => {
