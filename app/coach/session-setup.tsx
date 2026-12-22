@@ -11,10 +11,10 @@ import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, RowLink } from "./bits";
-import { MOST_COURTS, dropSetup, putSession, putSetup, type Book, type Setup } from "./book";
+import { MOST_COURTS, dropSetup, putSession, putSetup, type Book, type Session, type Setup } from "./book";
 import { AREA, Field, Part, needWords } from "./fix-fields";
-import { hasTwin, type Store, type Team } from "./plan";
-import { addNames, begin, deal, namesIn, peopleOf, placeWords, sessionOf, setupOf, tallyOf } from "./session";
+import { PRACTICE_BALLS, TEST_BALLS, hasTwin, type Plan, type Store, type Team } from "./plan";
+import { addNames, begin, canCarryOn, carryOn, deal, namesIn, peopleOf, placeWords, sessionOf, setupOf, soon, soonWords, tallyOf } from "./session";
 import { go } from "./use-page";
 import { capital, day, joinedAt } from "./words";
 
@@ -31,7 +31,27 @@ export const Tick = ({ checked, onChange }: { checked: boolean; onChange: () => 
   </>
 );
 
-type Props = { team: Team; store: Store; book: Book; onSave: (s: Store, b: Book) => void };
+type Props = { team: Team; store: Store; book: Book; now: number; onSave: (s: Store, b: Book) => void };
+
+/** For the few days before a re-test is due: is today it? Only the captain can say, once for everyone. */
+export function EarlyAsk({ plans, early, onPick }: { /** Whose is due soon. */ plans: readonly Plan[]; early: boolean | null; onPick: (early: boolean) => void }) {
+  return (
+    <>
+      <p className="text-[15px] leading-relaxed text-pretty wrap-anywhere text-(--soft)">{soonWords(plans)}</p>
+      <Segments aria-label="Re-test today?" className="[&>*]:min-w-0! [&>*]:flex-1 [&>*]:px-1!">
+        <Segment pressed={early === true} onClick={() => onPick(true)} className="min-h-14!">
+          Yes, {TEST_BALLS} balls
+        </Segment>
+        <Segment pressed={early === false} onClick={() => onPick(false)} className="min-h-14!">
+          No, practice
+        </Segment>
+      </Segments>
+      <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">
+        Yes sets today beside their first count. No is {PRACTICE_BALLS} balls, and they count again on the day.
+      </p>
+    </>
+  );
+}
 
 const listed = (all: readonly (string | number)[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
 
@@ -46,12 +66,14 @@ function splitWords(n: number, courts: number, place: { one: string; many: strin
   return `${split} ${alone === 1 ? "One has" : `${capital(["", "", "two", "three", "four", "five", "six"][alone])} have`} nobody to tap for them. On ${fewer} ${fewer === 1 ? place.one : place.many} everyone would.`;
 }
 
-export function SessionSetup({ team, store, book, onSave }: Props) {
-  const ids = { names: useId(), left: useId() };
-  const [text, setText] = useState("");
+export function SessionSetup({ team, store, book, now, onSave }: Props) {
+  const ids = { names: useId(), left: useId(), early: useId() };
   const [said, setSaid] = useState("");
   const [empty, setEmpty] = useState(false);
+  const [early, setEarly] = useState<boolean | null>(null);
+  const [unsaid, setUnsaid] = useState(false);
   const setup = setupOf(book, store, team);
+  const text = setup.text ?? ""; // kept as it's typed: an iPhone can load the page again while they look a name up
   const people = peopleOf(store, team, setup.names);
   const members = people.flatMap((p) => p.plan ?? []);
   const here = people.filter((p) => !setup.off.includes(p.key)).length;
@@ -59,6 +81,8 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
   const place = placeWords(team);
   const last = sessionOf(book, team.id);
   const was = last && tallyOf(store, last);
+  const away = canCarryOn(store, last, now) ? last : null;
+  const close = people.flatMap((p) => (p.plan && !setup.off.includes(p.key) && soon(p.plan, now) ? [p.plan] : []));
   // Which side of the court the box is on goes by the hand, so a new name has one. In another sport the captain's words do.
   const fresh = team.aim.on === "court" ? people.filter((p) => !p.plan && !p.last && !setup.off.includes(p.key)) : [];
   const keep = (next: Setup) => {
@@ -70,7 +94,6 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
     if (!waiting) return; // the button stays in reach of the keyboard when the box is empty
     const got = addNames(store, team, setup, text);
     keep(got.setup);
-    setText("");
     setSaid([got.added.length ? `Added ${listed(got.added)}.` : "", got.had.length ? `${listed(got.had)} ${got.had.length === 1 ? "was" : "were"} on the list.` : ""].filter(Boolean).join(" ") || "No names in that.");
   };
   const start = () => {
@@ -81,11 +104,20 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
       ask?.scrollIntoView({ block: "center" });
       return ask?.querySelector("button")?.focus({ preventScroll: true });
     }
-    const made = begin(store, team, all);
+    const made = begin(store, team, all, early === true && close.length > 0);
     if (!made) {
       setEmpty(true);
       return document.getElementById(ids.names)?.focus();
     }
+    if (close.length > 0 && early === null) {
+      setUnsaid(true);
+      const ask = document.getElementById(ids.early);
+      ask?.scrollIntoView({ block: "center" });
+      return ask?.querySelector("button")?.focus({ preventScroll: true });
+    }
+    open(made);
+  };
+  const open = (made: { store: Store; session: Session }) => {
     flushSync(() => onSave(made.store, putSession(dropSetup(book, team.id), made.session)));
     go(`/team/${team.id}/session`);
     window.scrollTo({ top: 0, behavior: "instant" }); // the courts are at the address this page was at
@@ -99,6 +131,16 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
         </a>
         <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98] wrap-anywhere")}>Who&apos;s here?</h1>
       </header>
+      {away && was && (
+        <section aria-label="The session you put away" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-y border-(--line-strong) py-5">
+          <p className="text-[17px] leading-snug text-pretty">
+            Your last session isn&apos;t finished. <span className="text-(--soft)">{was.done.length} of {was.here} counted.</span>
+          </p>
+          <Button type="button" variant="outline" onClick={() => open(carryOn(store, team, away))} className="h-14 max-sm:w-full sm:px-7!">
+            Go back to it
+          </Button>
+        </section>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-8">
           {people.length > 0 && (
@@ -137,9 +179,8 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
               placeholder={people.length ? undefined : "Sam, Priya, Jo"}
               className={AREA}
               onChange={(e) => {
-                setText(e.target.value);
+                keep({ ...setup, text: e.target.value });
                 setSaid("");
-                setEmpty(false);
               }}
               aria-describedby={`${ids.names}-how${empty ? ` ${ids.names}-need` : ""}`}
               aria-invalid={empty || undefined}
@@ -192,7 +233,26 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
               One hits, the next one taps In or Out, then they move along. One phone is enough: pass it round. On a {place.one} with no phone, count on paper and type it in.
             </p>
           </Part>
-          {last && was && was.here > 0 && (
+          {close.length > 0 && (
+            <Part title="Re-test today?">
+              <div id={ids.early} className="flex flex-col gap-3.5">
+                <EarlyAsk
+                  plans={close}
+                  early={early}
+                  onPick={(e) => {
+                    setEarly(e);
+                    setUnsaid(false);
+                  }}
+                />
+                {unsaid && (
+                  <p role="alert" className="text-[14px] text-destructive">
+                    Pick one, then start.
+                  </p>
+                )}
+              </div>
+            </Part>
+          )}
+          {last && was && was.here > 0 && !away && (
             <div className="flex flex-col">
               <Label className="pb-3">Last session</Label>
               <RowLink href={`#/team/${team.id}/session/end`}>
