@@ -195,6 +195,7 @@ try {
   server.down = false;
   await again.click({ timeout: 1000 }).catch(() => {}); // unless it has just tried again by itself
   await phone.sees("All saved.");
+  await phone.sees(/^Spare key made/);
   step("says when it isn't saved, and saves when it can");
 
   if (!THROUGH) {
