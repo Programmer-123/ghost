@@ -388,7 +388,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
             return (
               <div key={m.id} className="flex flex-col gap-1 border-b py-3 text-[15px]">
                 <span>{m.name}</span>
-                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {swings < ENOUGH.swings ? `it takes at least ${ENOUGH.swings} swings in each video` : whyNot(m.id, why)}.</span>
+                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {unlike === "old" ? "one of these videos was read by an older version of the page" : swings < ENOUGH.swings ? `it takes at least ${ENOUGH.swings} swings in each video` : whyNot(m.id, why)}.</span>
               </div>
             );
           })}
