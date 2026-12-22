@@ -15,10 +15,11 @@ import { BRAND } from "./brand";
 import { AddLink } from "../install/add";
 import { useApple, useInside } from "../install/phone";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { Reach, canReach } from "./by";
 import { playerReminder } from "./calendar";
 import { ScanBack } from "./code";
 import { FIELD, Field } from "./fix-fields";
-import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, stateOf, theirNext, type Kind, type Plan } from "./plan";
 import { Remember } from "./remember";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
@@ -65,6 +66,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const coach = coachName(plan);
   const only = justCounts(plan);
   const reminder = plan.remote && next === "practice" ? playerReminder(plan, link("plan", encode(plan))) : null;
+  // They count this one with their coach, so the first thing to do is fix a time.
+  const ring = !plan.remote && stateOf(plan, now) === "retest" && canReach(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
@@ -101,6 +104,12 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
+          {ring && (
+            <section className="flex flex-col gap-4 border-t pt-6">
+              <h2 className="text-[21px] leading-tight">{retestName(plan)} with {coach} is due.</h2>
+              <Reach plan={plan} />
+            </section>
+          )}
           {plan.solo && <Moved plan={plan} />}
           {!plan.solo && latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
@@ -109,9 +118,9 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                 <OntoTheList plan={plan} />
               ) : (
                 <>
-                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
-                  {plan.team && <WhereToSend coach={coach} again />}
-                  <ScanBack plan={plan} url={link("counts", encode(plan))} />
+                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" to={plan.by?.phone} />
+                  {plan.team && <WhereToSend coach={coach} known={Boolean(plan.by?.phone)} again />}
+                  <ScanBack plan={plan} />
                 </>
               )}
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
@@ -155,6 +164,12 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             <section className="flex flex-col gap-5">
               <CountRows plan={plan} />
               <ByHand />
+            </section>
+          )}
+          {!ring && !captain && canReach(plan) && (
+            <section className="flex flex-col gap-4">
+              <Label>Your coach</Label>
+              <Reach plan={plan} />
             </section>
           )}
           {plan.solo && waiting > 0 && !inside && (
@@ -232,23 +247,25 @@ function Forget({ coach, unsent, onForget }: { /** Null for a player on their ow
   return (
     <>
       <Button variant="ghost" className="self-start px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onForget() : setSure(true))}>
-        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove me from this phone"}
+        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : coach === null ? "Remove this shot" : "Remove me from this phone"}
       </Button>
       <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
-        {sure && (coach === null ? "Your counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
+        {sure && (coach === null ? "This shot and its counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
       </p>
     </>
   );
 }
 
-/** What a player sees once they have taken themselves off this phone. */
-export function Gone() {
+/** What a player sees once they have taken themselves, or a shot of their own, off this phone. */
+export function Gone({ shot }: { shot: boolean }) {
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
-      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>You&apos;re off this phone.</h1>
-      <p className="text-[16px] leading-relaxed text-(--soft)">Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that.</p>
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>{shot ? "That shot's off this phone." : "You're off this phone."}</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">
+        {shot ? "Its counts are gone from it too. Any you sent are still in your chat, and with whoever you sent them to." : "Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that."}
+      </p>
       <LinkButton variant="outline" href="#" className="self-start">
-        What is {BRAND}?
+        {shot ? "Carry on" : `What is ${BRAND}?`}
       </LinkButton>
     </div>
   );
@@ -262,9 +279,10 @@ export const OntoTheList = ({ plan }: { plan: Plan }) => (
 );
 
 /** Where a team's count goes, for a player who scanned the code and has no chat with the captain. */
-export const WhereToSend = ({ coach, again = false }: { coach: string; /** They may have sent it before: the page can't know. */ again?: boolean }) => (
+export const WhereToSend = ({ coach, known = false, again = false }: { coach: string; /** The button opens their chat. */ known?: boolean; /** They may have sent it before: the page can't know. */ again?: boolean }) => (
   <p className="text-[14px] leading-relaxed text-(--soft)">
-    Straight to {coach}, or in the team&apos;s chat if you don&apos;t have their number.{again && " Sent it already? Carry on."}
+    {!known && <>Straight to {coach}, or in the team&apos;s chat if you don&apos;t have their number.</>}
+    {again && " Sent it already? Carry on."}
   </p>
 );
 

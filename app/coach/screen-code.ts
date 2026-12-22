@@ -1,5 +1,6 @@
 // Which links make a code that one phone can read off another's screen. No React, so calendar.test.ts can run it.
 
+import type { Plan } from "./plan";
 import { qrOf } from "./qr";
 
 /**
@@ -15,3 +16,7 @@ export function screenCode(url: string): boolean[][] | null {
   const squares = qrOf(url);
   return squares && squares.length <= MOST_SQUARES ? squares : null;
 }
+
+/** A plan or a team as its code can say it: whole, then without the coach's booking page, then without their number. A
+ *  long page can make a code too fine to scan, and the link that's sent still has it all. */
+export const plainer = <P extends Plan>(p: P): P[] => [p, { ...p, by: { phone: p.by?.phone } }, { ...p, by: undefined }];

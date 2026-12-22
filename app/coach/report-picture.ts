@@ -9,8 +9,9 @@ import { FLOOR, WALL, drawnFloor } from "../ghost/target/target";
 import { show } from "../swing/compare";
 import { metric } from "../swing/measure";
 import { BRAND, BRAND_FILE } from "./brand";
+import { chatUrl, shownBook, shownPhone } from "./details";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
-import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, type Faces } from "./picture";
+import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawFrom, drawStill, faces, fileOf, hasFace, start, type Faces } from "./picture";
 import { pdfOf, type PdfPage } from "./pdf";
 import { asSet } from "./practice";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
@@ -24,6 +25,8 @@ import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName,
 const PAGE_H = 2400;
 const TOP = 176; // under the line along the top
 const FOOT = 136; // what is left under the last part, for the line along the bottom
+/** The coach's photo at the top of the first page, how far down it starts, and how much further down it puts the rest. */
+const FACE = { side: 132, top: 60, lift: 190 } as const;
 /** The space each side of the line between two parts: this, or less where that saves a page. */
 const ROOM = [38, 58] as const;
 const GAP = 36;
@@ -37,7 +40,13 @@ const SIDES = [["before", M], ["after", RIGHT]] as const;
 const BODY = { size: 33, high: 47, colour: SOFT };
 
 type G = CanvasRenderingContext2D;
-const said = (words: string, colour = SOFT): Block => ({ high: 34, draw: (pen, y) => void tag(pen, `[ ${words} ]`, M, y + 26, { colour }) });
+const said = (words: string, colour = SOFT): Block => ({
+  high: 34,
+  draw: (pen, y) => {
+    const full = `[ ${words} ]`; // smaller where a long name is in it
+    tag(pen, full, M, y + 26, { colour, size: SMALL * Math.min(1, FULL / tagWide(pen.g, pen.f, full)) });
+  },
+});
 
 // ---- the first page -----------------------------------------------------------------------------------------------
 
@@ -326,13 +335,53 @@ function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Bl
 
 function dates(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
   const due = dueWords(plan, lesson.at);
-  const both = [...(lesson.when ? [["Next lesson", whenWords(lesson.when)]] : []), ...(due ? [[plan.remote ? "Your next test" : `Next count${plan.coach ? ` with ${plan.coach}` : ""}`, due]] : [])];
+  // Half a page has no room for a long name at a size to read.
+  const full = `Next count${plan.coach ? ` with ${plan.coach}` : ""}`;
+  const together = tagWide(g, f, full) > HALF * 1.2 ? "Next count together" : full;
+  const both = [...(lesson.when ? [["Next lesson", whenWords(lesson.when)]] : []), ...(due ? [[plan.remote ? "Your next test" : together, due]] : [])];
   if (!both.length) return null;
   const room = both.length > 1 ? HALF : FULL;
   return beside(...both.map(([name, words], i) => {
     const x = i ? RIGHT : M;
     return stack(16, tags(g, f, [name], QUIET, x, room), text(g, f, words, { size: 40, high: 54 }, x, room, 4));
   }));
+}
+
+/** The ways to reach the coach, for under the dates. Each says where it goes. */
+function reach(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
+  const { phone, book } = plan.by ?? {};
+  const ways = [
+    ...(phone ? [{ words: `Message ${coachName(plan)}`, where: `WhatsApp ${shownPhone(phone)}`, url: chatUrl(phone) }] : []),
+    ...(book ? [{ words: lesson.when ? "Book another lesson" : "Book your next lesson", where: shownBook(book), url: book }] : []),
+  ];
+  if (!ways.length) return null;
+  // Side by side where the words still fit at a size to read, and one under the other where a name is long.
+  const least = 24;
+  const level = ways.length === 1 || ways.every((w) => tagWide(g, f, w.words, least) <= HALF - 48);
+  const wide = ways.length > 1 && level ? HALF : FULL;
+  const high = 132;
+  return {
+    high: level ? high : ways.length * (high + 24) - 24,
+    draw: (pen, top) => {
+      const { g } = pen;
+      ways.forEach(({ words, where, url }, i) => {
+        const [x, y] = level ? [i ? RIGHT : M, top] : [M, top + i * (high + 24)];
+        g.strokeStyle = "rgb(237 239 245 / 0.42)";
+        g.lineWidth = 1.5;
+        g.strokeRect(x, y, wide, high);
+        const size = Math.min(28, (28 * (wide - 48)) / tagWide(g, f, words, 28));
+        tag(pen, words, x + (wide - tagWide(g, f, words, size)) / 2, y + 60, { colour: INK, size });
+        g.font = `300 28px ${f.body}`;
+        const small = 28 * Math.min(1, (wide - 48) / g.measureText(where).width);
+        g.font = `300 ${small}px ${f.body}`;
+        g.fillStyle = SOFT;
+        const at = x + (wide - g.measureText(where).width) / 2;
+        g.fillText(where, at, y + 101);
+        pen.words.push({ text: where, x: at, y: y + 101, size: small });
+        pen.links.push({ url, x, y, w: wide, h: high });
+      });
+    },
+  };
 }
 
 // ---- the pages ----------------------------------------------------------------------------------------------------
@@ -346,6 +395,8 @@ export type Shown = {
   named: boolean;
   /** The change to show under the two swings, or none. */
   top: Moved | null;
+  /** The coach's own photo or badge. */
+  photo: Blob | null;
 };
 type Page = { canvas: HTMLCanvasElement; high: number } & Pick<Pen, "words" | "links">;
 
@@ -361,39 +412,49 @@ async function* drawReport(whole: Plan, lesson: Lesson, src: Sources, shown: Sho
   const shape = on("swing") ? shapeOf(src, shown.photos) : null;
   const o = on("count") ? outcome(plan) : null;
   const top = stack(64, title(ruler, f, plan, lesson.at), cue(ruler, f, plan));
+  // The ways to reach the coach go with the dates, or with what to practise when there are none.
+  const [work, when, ways] = [practise(ruler, f, plan, lesson, shown.named), dates(ruler, f, plan, lesson), reach(ruler, f, plan, lesson)];
+  const withWays = (b: Block): Block => (ways ? { ...stack(54, b, ways), flat: b } : b);
   const parts: (Block | null)[] = [
     top,
     note(ruler, f, plan, lesson),
     shape && (shape.kind === "both" ? pair(ruler, f, plan, src, shown.photos, shape.lines, shown.top, Boolean(o && o.means !== "short" && o.means !== "level")) : first(ruler, f, plan, src, shown.photos, shape.side)),
     on("drawing") ? drawing(plan, src.stills.reply!) : null,
     on("count") ? count(ruler, f, plan) : null,
-    practise(ruler, f, plan, lesson, shown.named),
-    dates(ruler, f, plan, lesson),
+    when ? work : withWays(work),
+    when && withWays(when),
   ];
+  const face = hasFace(plan, shown.photo);
+  const lift = (i: number) => (face && i === 0 ? FACE.lift : 0);
 
   // Each part goes on the page that is open if it fits there, and on the next if not.
   const all = parts.filter((b): b is Block => Boolean(b?.high));
   const sheets: Block[][] = [];
-  const tall = (sheet: readonly Block[], room: number) => TOP + sheet.reduce((n, b) => n + b.high, 0) + 2 * room * (sheet.length - 1) + FOOT;
+  const tall = (sheet: readonly Block[], room: number, i: number) => TOP + lift(i) + sheet.reduce((n, b) => n + b.high, 0) + 2 * room * (sheet.length - 1) + FOOT;
   for (const b of all) {
     const open = sheets.at(-1);
-    if (open && tall([...open, b], ROOM[0]) <= PAGE_H) open.push(b);
+    if (open && tall([...open, b], ROOM[0], sheets.length - 1) <= PAGE_H) open.push(b);
     else sheets.push([b]);
   }
 
   const draw = async (i: number, flat: boolean): Promise<Page> => {
-    const sheet = sheets[i];
-    const over = tall(sheet, ROOM[1]) - PAGE_H;
+    const sheet = flat ? sheets[i].map((b) => b.flat ?? b) : sheets[i];
+    const over = tall(sheet, ROOM[1], i) - PAGE_H;
     const room = over > 0 && sheet.length > 1 ? Math.max(ROOM[0], ROOM[1] - over / 2 / (sheet.length - 1)) : ROOM[1];
-    const high = Math.round(tall(sheet, room));
+    const high = Math.round(tall(sheet, room, i));
     const d = start(high, f, sharp);
     if (!d) throw new Error("no room for a page"); // or a report with a page missing would look like a whole one
     const pen: Pen = { ...d, f, words: [], links: [], flat };
-    const head = `Lesson report${plan.coach ? ` · ${plan.coach}` : ""}`;
+    const down = lift(i);
+    if (down) {
+      pen.words.push(...(await drawFrom(pen.g, f, plan, shown.photo, M, FACE.top, FACE.side, FULL)));
+      pen.rule(FACE.top + FACE.side + 40);
+    }
+    const head = `Lesson report${plan.coach && !down ? ` · ${plan.coach}` : ""}`;
     const right = plan.sample ? "[ mock ]" : i ? plan.player || day(lesson.at) : "";
-    tag(pen, head, M, 108, { colour: INK, size: Math.min(28, (28 * (FULL - tagWide(ruler, f, right, 28) - 30)) / tagWide(ruler, f, head, 28)) });
-    if (right) tag(pen, right, W - M, 108, { colour: plan.sample ? MOCK : SOFT, right: true, size: 28 });
-    let y = TOP;
+    tag(pen, head, M, 108 + down, { colour: INK, size: Math.min(28, (28 * (FULL - tagWide(ruler, f, right, 28) - 30)) / tagWide(ruler, f, head, 28)) });
+    if (right) tag(pen, right, W - M, 108 + down, { colour: plan.sample ? MOCK : SOFT, right: true, size: 28 });
+    let y = TOP + down;
     for (const [k, b] of sheet.entries()) {
       if (k) {
         pen.rule(y + room);
@@ -414,10 +475,11 @@ async function* drawReport(whole: Plan, lesson: Lesson, src: Sources, shown: Sho
   }
 }
 
-export type Report = { pdf: File; pictures: File[] };
+/** `pages` = the PDF's own, to look at before it goes. */
+export type Report = { pdf: File; pages: File[]; pictures: File[] };
 /** The report as a file to send, and as pictures of its pages. Null when `stale` says nobody is waiting for it. */
 export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, link: (code: string) => string, stale: () => boolean = () => false): Promise<Report | null> {
-  const pictures: File[] = [];
+  const [seen, pictures]: File[][] = [[], []];
   const pages: PdfPage[] = [];
   // Opened from the report, the plan has today's homework in it.
   const url = shown.named ? link(encode({ ...plan, drill: lesson.next || plan.drill })) : "";
@@ -426,11 +488,12 @@ export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown
     const file = await fileOf(p.canvas, `${BRAND_FILE}-lesson-${pictures.length + 1}`, true);
     if (!file) throw new Error("a page wouldn't turn into a picture");
     if (p.as !== "pdf") pictures.push(file);
-    if (p.as !== "picture") pages.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, p.high], words: p.words, links: p.links.map((l) => ({ ...l, url })) });
+    if (p.as !== "picture") seen.push(file);
+    if (p.as !== "picture") pages.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, p.high], words: p.words, links: p.links.map((l) => ({ ...l, url: l.url || url })) });
     p.canvas.width = 0; // a phone has little room for pictures this size, and is slow to notice one is finished with
   }
   const name = fileName(shown.named ? plan : { ...plan, player: "" }, lesson.at);
-  return { pdf: new File([pdfOf(pages, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pictures };
+  return { pdf: new File([pdfOf(pages, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pages: seen, pictures };
 }
 /** The change as the coach picks it: "Front knee bend: 34° to 57°". */
 export const choiceWords = (c: Moved) => `${metric(c.id).name}: ${show(c.id, c.before)} to ${show(c.id, c.after)}`;

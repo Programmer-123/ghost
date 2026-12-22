@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, areApart, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, addCount, decode, dropCount, dropPlan, encode, firstOf, joined, keepOpen, keepsFor, parseStore, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, setsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { DAY_MS, EMPTY_STORE, LIMITS, addCount, decode, dropCount, dropPlan, encode, firstOf, joined, keepOpen, keepsFor, parseStore, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, setsOf, unsigned, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { redeal, turnUp } from "./session";
 import { arrive, gather, halfDone, joinTwins, questions, split, takenOff, twins, twoWords } from "./twins";
 
@@ -274,6 +274,16 @@ test("the lessons written for either of them, and a name kept off the result, st
   const b = yes(before);
   assert.deepEqual(b.store.plans.map((p) => [p.lessons?.map((l) => l.note), p.nameOff]), [[["Racket up", "Knees bent"], true]], "one for each day, the last thing written");
   assert.deepEqual(everyone(split(b.store, b.book, [b.step])!), everyone(before));
+});
+
+test("a coach's details in a player's link, or a name the coach used to go by, change nothing here", () => {
+  const typed = sam("typed001", 0);
+  const by = { phone: "447700900123", book: "https://example.com/book" };
+  const store: Store = { ...putPlan(base, typed), coach: "Alex Carter", was: ["Alex"], by };
+  const b = arrive(store, EMPTY_BOOK, link({ ...sam("phone001", 0, count(0, "first", 14)), by }));
+  assert.deepEqual([b.gone, b.plan.coach, b.store.plans.map((p) => p.coach)], [["typed001"], "Alex Carter", ["Alex Carter"]]);
+  const kept = { ...saved({ ...b, store: unsigned(b.store) }) };
+  assert.deepEqual(split(kept.store, kept.book, b.steps)?.store.plans.map((p) => p.id).sort(), ["phone001", "typed001"], "it can still be undone");
 });
 
 test("a plan never outgrows its limit, and the first count is the last to go", () => {

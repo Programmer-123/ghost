@@ -12,6 +12,7 @@ import type { MetricId } from "../swing/measure";
 import { getBody } from "../swing/store";
 import { tiltBetween } from "../swing/tilt";
 import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
+import { FirstDetails } from "./by";
 import { Field, Part } from "./fix-fields";
 import { sendFile, sharesPdf } from "./picture";
 import { Back } from "./menu";
@@ -22,7 +23,7 @@ import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { forget, urlOf } from "./stage";
 import { getStill } from "./stills";
 import { useLink } from "./use-page";
-import { useMade } from "./use-stills";
+import { useMade, usePhoto } from "./use-stills";
 import { planMessage, who } from "./words";
 
 const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! [field-sizing:content]";
@@ -92,10 +93,11 @@ function useKeptLesson(plan: Plan, typed: Lesson, settled: Lesson, onPlan: (p: P
 
 export function ReportScreen({ plan, now, at, onPlan }: { plan: Plan; now: number; /** A lesson from before, to send again. */ at?: number; onPlan: (p: Plan) => void }) {
   const src = useSources(plan);
-  return src && <Writer plan={plan} src={src} now={now} at={at} onPlan={onPlan} />;
+  const photo = usePhoto(Boolean(plan.by));
+  return src && photo !== undefined && <Writer plan={plan} src={src} photo={photo} now={now} at={at} onPlan={onPlan} />;
 }
 
-function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now: number; at?: number; onPlan: (p: Plan) => void }) {
+function Writer({ plan, src, photo, now, at, onPlan }: { plan: Plan; src: Sources; photo: Blob | null; now: number; at?: number; onPlan: (p: Plan) => void }) {
   const [typed, setTyped] = useState<Lesson>(() => {
     const old = at === undefined ? undefined : plan.lessons?.find((l) => l.at === at);
     if (old) return old;
@@ -137,10 +139,10 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
   // doesn't draw the pages again.
   const code = encode({ ...plan, drill: lesson.next || plan.drill });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const make = useCallback((stale: () => boolean) => makeReport(plan, lesson, src, { out, photos, named, top }, (c) => link("plan", c), stale), [code, lesson.at, lesson.note, lesson.next, lesson.when, src, out, photos, named, top]);
+  const make = useCallback((stale: () => boolean) => makeReport(plan, lesson, src, { out, photos, named, top, photo }, (c) => link("plan", c), stale), [code, lesson.at, lesson.note, lesson.next, lesson.when, src, out, photos, named, top, photo]);
   const { made, fresh } = useMade(make);
   const ready = made && fresh && settled === typed ? made : null;
-  useEffect(() => () => made?.pictures.forEach(forget), [made]);
+  useEffect(() => () => made?.pages.forEach(forget), [made]);
 
   const player = who(plan);
   const send = ready ? (phone ? "Send the report" : "Save the report") : fresh && !made ? "No pages to send" : "Drawing the pages";
@@ -151,6 +153,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
           <header className="flex flex-col gap-2">
             <Back href={`#/p/${plan.id}`}>{player}</Back>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,64px)] leading-none text-balance")}>{plan.player ? `${plan.player}'s lesson.` : "Their lesson."}</h1>
+            <FirstDetails plan={plan} photo={photo} from="report" />
             {plan.sample && <MadeUp className="mt-3" />}
           </header>
 
@@ -212,10 +215,10 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
 
         <div className="flex min-w-0 flex-col gap-9">
           <section ref={pages} aria-label="The report" className="flex scroll-mt-4 flex-col gap-4">
-            <Label>{made ? `What ${player} gets · ${made.pictures.length} ${made.pictures.length === 1 ? "page" : "pages"}` : fresh ? "No pages" : "Drawing the pages"}</Label>
+            <Label>{made ? `What ${player} gets · ${made.pages.length} ${made.pages.length === 1 ? "page" : "pages"}` : fresh ? "No pages" : "Drawing the pages"}</Label>
             {fresh && !made && <p role="alert" className="text-[15px] leading-relaxed">The pages wouldn&apos;t draw on this phone. Leave a picture out, or close some other apps, and it tries again.</p>}
             <div className={cn("flex flex-col gap-4 transition-opacity", !ready && "opacity-60")}>
-              {made?.pictures.map((p, i) => (
+              {made?.pages.map((p, i) => (
                 // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
                 <img key={i} src={urlOf(p)} alt={i ? `Page ${i + 1} of the report` : `Page 1 of the report, with ${plan.player && named ? `${plan.player}'s name, ` : ""}the one thing and your note`} className="h-auto w-full max-w-[460px] border" />
               ))}
@@ -246,7 +249,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
           {made && (
             <button type="button" aria-label="See the pages" onClick={() => pages.current?.scrollIntoView()} className="h-14 w-10 shrink-0 overflow-hidden border border-(--line-strong) lg:hidden">
               {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-              <img src={urlOf(made.pictures[0])} alt="" className="h-full w-full object-cover object-top" />
+              <img src={urlOf(made.pages[0])} alt="" className="h-full w-full object-cover object-top" />
             </button>
           )}
           <Button disabled={!ready} onClick={() => ready && void sendFile(ready.pdf)} className="h-14 flex-1 text-[12px]! lg:max-w-[460px]">

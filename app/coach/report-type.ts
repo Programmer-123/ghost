@@ -6,8 +6,9 @@ import type { Link, Words } from "./pdf";
 
 /** `flat` = a picture and not a PDF, so nothing on it can be tapped. */
 export type Pen = NonNullable<ReturnType<typeof start>> & { f: Faces; words: Words[]; links: Link[]; flat: boolean };
-/** Something `high` tall that can be drawn with its top at `y`. */
-export type Block = { high: number; draw: (pen: Pen, y: number) => void | Promise<void> };
+/** Something `high` tall that can be drawn with its top at `y`. `flat` is what a picture has in its place, where some of
+ *  it is only there to be tapped. */
+export type Block = { high: number; draw: (pen: Pen, y: number) => void | Promise<void>; flat?: Block };
 
 export type Type = { size: number; high?: number; weight?: number; serif?: boolean; colour?: string };
 const fontOf = (f: Faces, t: Type) => (t.serif ? `italic 400 ${t.size}px ${f.serif}` : `${t.weight ?? 300} ${t.size}px ${f.body}`);

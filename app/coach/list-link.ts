@@ -25,11 +25,11 @@ const listed = (team: Team, all: readonly Plan[]) => all.filter((p) => p.team?.i
 
 /** Null when nobody has counted, or there are too many for one link. */
 export function encodeList(team: Team, all: readonly Plan[], at: number): string | null {
-  const shared = pack(team);
+  const shared = pack({ ...team, by: undefined }); // a captain has their own details, and nobody else gets this link
   const plans = listed(team, all);
   if (!plans.some((p) => p.counts.length)) return null;
   const rows = plans.map((p) => {
-    const v = pack(p);
+    const v = pack({ ...p, by: undefined });
     const plain = v.length === shared.length && v.every((x, i) => isOwn(i) || JSON.stringify(x) === JSON.stringify(shared[i]));
     return plain ? OWN.map((i) => v[i]) : v;
   });

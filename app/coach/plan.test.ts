@@ -8,6 +8,7 @@ import { FLOOR, SHOT_IDS, drawnFloor } from "../ghost/target/target";
 import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
+  coached, sameWords,
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
   asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
@@ -159,6 +160,29 @@ test("counts from two phones come together once each", () => {
   assert.deepEqual(both.counts.map((c) => c.hit), [14, 9, 12]);
   assert.equal(gained(coach, both), 2);
   assert.equal(gained(both, merge(both, player)), 0);
+});
+
+test("the coach's answer stays when the player comes back by the link from before it", () => {
+  const first = plan({ cue: "", fix: null, remote: true, counts: [] });
+  const asked = plan({ cue: "", fix: null, remote: true, counts: [count(0, "first", 14)] });
+  const answer = { ...asked, cue: "Racket up early.", drill: "Shadow it ten times." };
+  const kept = refresh(asked, answer);
+  assert.equal(kept.cue, "Racket up early.");
+  assert.ok(!sameWords(asked, kept), "so it's kept as soon as it's opened");
+  const back = refresh(addCount(kept, count(3, "practice", 9)), first);
+  assert.deepEqual([back.cue, back.drill, back.counts.map((c) => c.hit)], ["Racket up early.", "Shadow it ten times.", [14, 9]]);
+  assert.ok(sameWords(kept, back), "and there is nothing new to keep");
+  assert.equal(refresh(kept, { ...answer, cue: "Turn first." }).cue, "Turn first.", "new words still win");
+});
+
+test("a player's own shot stays with the coach who took them on", () => {
+  const own = plan({ coach: "", player: "", cue: "", fix: null, remote: true, noVideo: true, solo: true, counts: [count(0, "first", 12)] });
+  const taken = { ...coached({ ...own, player: "Ana" }, "Sam"), cue: "Racket up early." };
+  const kept = refresh(own, decode(encode(taken))!);
+  assert.deepEqual([kept.coach, kept.player, kept.cue, kept.solo], ["Sam", "Ana", "Racket up early.", undefined]);
+  const back = refresh(kept, decode(encode({ ...own, cue: "My own words" }))!);
+  assert.deepEqual([back.coach, back.player, back.cue, back.solo], ["Sam", "Ana", "Racket up early.", undefined]);
+  assert.equal(refresh({ ...own, cue: "My own words" }, { ...taken, cue: "" }).coach, "Sam", "even one who hasn't said what to fix yet");
 });
 
 test("a link never changes a count this phone already has, or pushes out the ones that matter", () => {

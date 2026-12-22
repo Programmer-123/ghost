@@ -126,6 +126,12 @@ test("how long it gets: a squad fits easily, and one that wouldn't fit isn't mad
   assert.equal(squad(199), null);
 });
 
+test("the captain's own details stay out of it, so everyone on the team's shot is still short", () => {
+  const by = { phone: "447700900123", book: "https://example.com/book" };
+  const plans = [player(1), player(2)];
+  assert.equal(encodeList({ ...team, by }, plans, T0 + DAY_MS), encodeList(team, plans, T0 + DAY_MS));
+});
+
 test("a link is checked, whoever made it", () => {
   const code = encodeList(team, [player(1), player(2)], T0)!;
   assert.deepEqual(parseRoute(`#list=${code}`), { to: "list", code });

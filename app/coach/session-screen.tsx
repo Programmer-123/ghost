@@ -16,10 +16,10 @@ import { Code } from "./code";
 import { CountScreen } from "./count";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { Back } from "./menu";
-import { addCount, ballsFor, dropCount, dropOpen, encode, firstOf, nextRetest, planOf, putPlan, sameAim, takeIn, tapped, type Count, type Hand, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
+import { addCount, ballsFor, dropCount, dropOpen, encode, firstOf, nextRetest, planOf, putPlan, sameAim, signed, takeIn, tapped, type Count, type Hand, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
 import { countedHow } from "./practice-words";
-import { qrOf } from "./qr";
-import { screenCode } from "./screen-code";
+import { easiest } from "./qr";
+import { plainer, screenCode } from "./screen-code";
 import { bringIn, countIn, courtsOf, goLater, isHere, isLive, kindNow, leave, namesIn, nextUp, peopleOf, placeWords, redeal, sessionOf, soon, tallyOf, typedCount, typedIn, whatNow, type Court } from "./session";
 import { BeforeShot } from "./session-before";
 import { SessionEnd } from "./session-end";
@@ -43,7 +43,7 @@ export function SessionScreen({ route, ...rest }: Props) {
   if (!isLive(session, now)) return <SessionSetup team={team} store={store} book={book} now={now} onSave={rest.onSave} />;
   const plan = planOf(store, route.who ?? "");
   if (route.on === "count" && plan && route.kind) return <SessionCount key={plan.id} {...rest} session={session} plan={plan} kind={route.kind} />;
-  if (route.on === "code") return <OwnPhone team={team} session={session} plan={plan} now={now} />;
+  if (route.on === "code") return <OwnPhone team={team} session={session} plan={plan && signed(store, plan)} now={now} />;
   return <Courts {...rest} session={session} just={route.who} />;
 }
 
@@ -535,8 +535,8 @@ function SessionCount({ team, store, book, now, session, plan, kind, onSave }: R
  */
 function OwnPhone({ team, session, plan, now }: { team: Team; session: Session; plan?: Plan; now: number }) {
   const link = useLink();
-  const own = useMemo(() => (plan && (plan.counts.length || plan.out) ? screenCode(link("plan", encode(plan))) : null), [plan, link]);
-  const squares = useMemo(() => own ?? qrOf(link("team", encode(team))), [own, team, link]);
+  const own = useMemo(() => (plan && (plan.counts.length || plan.out) ? plainer(plan).reduce<boolean[][] | null>((got, p) => got ?? screenCode(link("plan", encode(p))), null) : null), [plan, link]);
+  const squares = useMemo(() => own ?? easiest(plainer(team).map((t) => link("team", encode(t)))), [own, team, link]);
   const place = placeWords(team);
   const name = plan && who(plan);
   const again = plan && firstOf(plan) && kindNow(plan, now) === "retest";

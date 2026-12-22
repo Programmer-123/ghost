@@ -85,6 +85,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
               <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
               <Line href="#/new">Set up a player</Line>
               <Line href="#/new-team">Set up a team</Line>
+              <Line href="#/details">Your details</Line>
             </Group>
           )}
           {plans.length > 0 && (

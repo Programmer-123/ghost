@@ -8,7 +8,7 @@
 // it can be undone (split), because a captain can get one wrong.
 
 import { areApart, became, keepApart, nowOf, type Book, type Pair } from "./book";
-import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, putLesson, readPlan, same as sameId, setsOf, takeIn, wasRemoved, withSets, type Count, type Kind, type Open, type Plan, type Store } from "./plan";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, putLesson, readPlan, same as sameId, setsOf, takeIn, underName, wasRemoved, withSets, type Count, type Kind, type Open, type Plan, type Store } from "./plan";
 import { countIn, turnUp, unseen } from "./session";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
@@ -90,8 +90,8 @@ function giveUp(s: Store, b: Book, keep: Plan, gone: Plan): Both & { plan: Plan;
   return { ...is, plan, step: { keep: keep.id, gone: gone.id, was: { store: s, book: b }, is } };
 }
 
-/** A plan without its counts, as it's read back from storage. */
-const bare = (p: Plan) => JSON.stringify(readPlan({ ...p, counts: [] }));
+/** A plan without its counts, as it's read back from storage. The coach's details are never kept on one. */
+const bare = (p: Plan) => JSON.stringify(readPlan({ ...p, counts: [], by: undefined }));
 const sameList = (a: Pair, b: Pair) => a[0] === b[0] && a[1] === b[1];
 
 /** One joining taken apart again, in the store and the book as they are now. */
@@ -152,7 +152,7 @@ export type Arrival = { store: Store; book: Book; plan: Plan; /** Counts it brou
 /** A player's counts, opened on the captain's phone. A player this phone doesn't have comes back whole. */
 export function arrive(s: Store, b: Book, opened: Plan): Arrival {
   const known = planOf(s, opened.id) ?? planOf(s, nowOf(b, opened.id));
-  let plan = known ? gather(known, opened.counts) : opened;
+  let plan = known ? gather(known, opened.counts) : underName(s, opened);
   const news = plan.counts.length - (known?.counts.length ?? 0);
   let [store, book] = [takeIn(s, plan), b];
   // Not one the captain is halfway through tapping: they're standing there, and may be somebody else.

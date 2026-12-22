@@ -17,10 +17,11 @@ import { fileOf, sendFile } from "./picture";
 import { Back } from "./menu";
 import { encode, hasTwin, membersOf, peopleIn, sameAim, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
-import { qrOf } from "./qr";
+import { easiest } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
 import { ReminderBehind, RememberTeam } from "./remember";
+import { plainer } from "./screen-code";
 import { dueDay, isLive, sessionOf, tallyOf } from "./session";
 import { TwinAsk } from "./twin-ask";
 import { useLink } from "./use-page";
@@ -29,14 +30,16 @@ import { capital, coachName, shotWords, targetWords, teamMessage } from "./words
 
 export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { team: Team; store: Store; book: Book; now: number; /** The player whose count has just come in. */ from?: string; onDrop: () => void; onSave: (s: Store, b: Book) => void }) {
   const [sure, setSure] = useState(false);
-  const url = useLink()("team", encode(team));
+  const link = useLink();
+  const url = link("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
   // How it's going is said about the shot they're on now. The ones before it are on the page of every re-test.
   const onIt = members.filter((p) => sameAim(p.aim, team.aim));
   const counted = peopleIn(onIt);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
   const total = totalOf(onIt, now);
-  const squares = useMemo(() => qrOf(url), [url]);
+  // A long booking page can make a code too fine to scan, so it goes without one first. The link that's sent has it all.
+  const squares = useMemo(() => easiest(plainer(team).map((t) => link("team", encode(t)))), [team, link]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
