@@ -37,21 +37,22 @@ const blink = () => new Promise<void>((done) => window.setTimeout(done, 0));
 const balls = (n: number) => (n === 1 ? "1 ball" : `${n} balls`);
 const long = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-/** How long a clip runs, for one whose sound couldn't be read. */
-function lengthOf(file: File): Promise<number> {
+/** Whether this browser can open a file, and how long it runs: "sound" has no picture in it, and null didn't say in time. */
+function opening(file: File): Promise<{ as: "video" | "sound" | "nothing" | null; seconds: number }> {
   return new Promise((done) => {
     const v = document.createElement("video");
     const url = URL.createObjectURL(file);
-    const end = () => {
+    const end = (as: "video" | "sound" | "nothing" | null) => {
       window.clearTimeout(timer);
-      done(Number.isFinite(v.duration) ? v.duration : 0);
+      v.onloadedmetadata = v.onerror = null;
+      done({ as, seconds: Number.isFinite(v.duration) ? v.duration : 0 });
       v.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-    const timer = window.setTimeout(end, 5000);
+    const timer = window.setTimeout(() => end(null), 5000);
     v.preload = "metadata";
-    v.onloadedmetadata = end;
-    v.onerror = end;
+    v.onloadedmetadata = () => end(v.videoWidth ? "video" : "sound");
+    v.onerror = () => end("nothing");
     v.src = url;
   });
 }
@@ -76,10 +77,14 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const sport = shot?.sport ?? ownSport;
   const [step, setStep] = useState<Step>("kit");
   const [items, setItems] = useState<Item[]>([]);
+  /** Files that turned out not to be videos this browser can open, by name. */
+  const [shut, setShut] = useState<readonly string[]>([]);
   const [share, setShare] = useState(0);
   const [watch, setWatch] = useState<{ name: string; read: Watch | null } | "reading" | null>(null);
   const [said, setSaid] = useState<Said>(NOTHING);
   const [reach, setReach] = useState<number>(REACH.usual);
+  /** The newest list, for what runs after a wait. */
+  const all = useRef<readonly Item[]>([]);
   const queue = useRef<Item[]>([]);
   const heard = useRef<{ id: number; clip: Clip }[]>([]);
   const busy = useRef(false);
@@ -109,17 +114,30 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
     setKept(keep(kept, items.map((i) => i.file.size), next));
   };
 
+  const put = (next: readonly Item[]) => {
+    all.current = next;
+    setItems([...next]);
+  };
+
   // One clip at a time, in the order they were chosen: a phone can't hold two clips' sound at once.
   const work = async () => {
     if (busy.current) return;
     busy.current = true;
     for (let item = queue.current.shift(); item && !left.current; item = queue.current.shift()) {
       const { id, file } = item;
-      const patch = (p: Partial<Item>) => !left.current && setItems((list) => list.map((i) => (i.id === id ? { ...i, ...p } : i)));
+      const patch = (p: Partial<Item>) => !left.current && put(all.current.map((i) => (i.id === id ? { ...i, ...p } : i)));
       setShare(0);
       patch({ state: "listening" });
-      const got = await listen(file, (s) => !left.current && setShare(s));
-      const clip: Clip = { heard: got.heard, seconds: got.heard?.seconds ?? got.movie?.video?.seconds ?? (await lengthOf(file)) };
+      const [got, opened] = await Promise.all([listen(file, (s) => !left.current && setShare(s)), opening(file)]);
+      const n = all.current.findIndex((i) => i.id === id);
+      if (opened.as === "nothing" || (opened.as === "sound" && !got.movie?.video)) {
+        if (left.current || n < 0) continue;
+        put(all.current.filter((i) => i.id !== id));
+        setSaid((s) => without(s, [], n));
+        setShut((list) => [...list, file.name]);
+        continue;
+      }
+      const clip: Clip = { heard: got.heard, seconds: got.heard?.seconds ?? got.movie?.video?.seconds ?? opened.seconds };
       for (const other of heard.current) {
         if (left.current) break;
         if (other.clip.heard && clip.heard) paired(other.clip.heard, clip.heard); // worked out here, a pair at a time, so the page never freezes
@@ -133,11 +151,13 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
 
   const add = async (files: readonly File[]) => {
     const recording = files.find(isWatch);
-    const fresh = files.filter((f) => !isWatch(f) && !items.some((i) => i.file.size === f.size && i.file.name === f.name));
+    const already = all.current;
+    const fresh = files.filter((f) => !isWatch(f) && !already.some((i) => i.file.size === f.size && i.file.name === f.name));
     if (fresh.length) {
       const more = fresh.map((file): Item => ({ id: (ids.current += 1), file, state: "waiting", clip: { heard: null, seconds: 0 }, why: null }));
-      const before = more.map((i, n) => recall(kept, i.file.size, items.length + n));
-      setItems([...items, ...more]);
+      const before = more.map((i, n) => recall(kept, i.file.size, already.length + n));
+      put([...already, ...more]);
+      setShut([]);
       setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)] }));
       queue.current.push(...more);
       void work();
@@ -153,7 +173,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
     queue.current = queue.current.filter((i) => i.id !== id);
     heard.current = heard.current.filter((i) => i.id !== id);
     setSaid(without(said, takes, n));
-    setItems(items.filter((i) => i.id !== id));
+    put(items.filter((i) => i.id !== id));
   };
 
   const files = items.map((i) => i.file);
@@ -169,17 +189,17 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       </div>
       <div className="flex-1 pb-10">
         {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
-        {step === "clips" && <Clips items={items} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} worn={worn.length > 0} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
+        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} worn={worn.length > 0} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
         {step === "result" && <ResultScreen film={film} goal={goal ?? null} most={most} onUse={onUse} onBack={() => setStep("balls")} />}
       </div>
-      {step !== "result" && (
+      {(step === "kit" || (step === "clips" && items.length > 0)) && (
         <div className="sticky bottom-0 z-10 -mx-(--ghost-gutter) border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           {step === "kit" ? (
             <Button type="button" onClick={() => setStep("clips")} className="h-14 w-full text-[12px]! sm:max-w-sm">
               I&apos;ve filmed it
             </Button>
           ) : (
-            <Button type="button" disabled={listening || items.length === 0} onClick={() => setStep("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
+            <Button type="button" disabled={listening} onClick={() => setStep("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
               {listening ? "Listening for your balls" : shots.length ? `Go through ${balls(shots.length)}` : "Mark them by hand"}
             </Button>
           )}
@@ -204,6 +224,7 @@ function Picker({ accept, multiple = false, onFiles, children, className, varian
 
 type ClipsProps = {
   items: readonly Item[];
+  shut: readonly string[];
   takes: readonly Take[];
   shots: readonly Shot[];
   share: number;
@@ -217,11 +238,12 @@ type ClipsProps = {
   onMatch: (m: { clip: number; with: number; shift: number }) => void;
 };
 
-function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
+function Clips({ items, shut, takes, shots, share, kitWatch, watch, worn, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
   const [matching, setMatching] = useState<number | null>(null);
   const done = items.flatMap((i, n) => (i.state === "done" ? [n] : []));
   const ready = takes.map((t, n) => ({ t, n })).filter(({ t }) => t.clips.every((p) => done.includes(p.clip)));
   const soFar = items.filter((i) => i.state !== "done");
+  const heading = !items.length ? (shut.length === 0 ? "Choose your videos." : shut.length === 1 ? "That didn't open." : "Those didn't open.") : listening ? "Listening." : shut.length ? `Got ${items.length === 1 ? "one" : "some"} of them.` : takes.length === 1 && items.length > 1 ? "All lined up." : "Got them.";
   return (
     <div
       className="flex max-w-[760px] flex-col gap-8"
@@ -231,8 +253,9 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
         onAdd([...e.dataTransfer.files]);
       }}
     >
-      <h1 className={cn(DISPLAY, "text-[clamp(40px,11.4vw,64px)] leading-[1.0] text-balance")}>{items.length ? (listening ? "Listening." : takes.length === 1 && items.length > 1 ? "All lined up." : "Got them.") : "Choose your videos."}</h1>
+      <h1 className={cn(DISPLAY, "text-[clamp(40px,11.4vw,64px)] leading-[1.0] text-balance")}>{heading}</h1>
 
+      {items.length === 0 && shut.length > 0 && <Shut names={shut} />}
       {items.length === 0 && (
         <div className="ghost-hud relative flex flex-col items-center gap-5 px-6 py-12 text-center">
           <Picker accept="video/*" multiple variant="default" onFiles={onAdd} className="h-14 w-60">
@@ -281,6 +304,7 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
             ))}
           </ul>
         )}
+        {items.length > 0 && shut.length > 0 && <Shut names={shut} leftOut />}
       </div>
 
       {(kitWatch || watch) && items.length > 0 && (
@@ -323,6 +347,22 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** The files that couldn't be opened, and that they aren't part of this. */
+function Shut({ names, leftOut = false }: { names: readonly string[]; leftOut?: boolean }) {
+  return (
+    <div role={leftOut ? undefined : "alert"}>
+      <ul className="flex flex-col">
+        {names.map((name, i) => (
+          <li key={i} className="flex min-w-0 flex-col border-t py-3 last:border-b">
+            <span className={cn(mono.value, "truncate text-[12px] leading-relaxed text-muted-foreground")}>{name}</span>
+            <span className="text-[13.5px] leading-relaxed text-balance text-(--soft)">This isn&apos;t a video this browser can open{leftOut && ", so it's left out"}.</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
