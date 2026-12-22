@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
+import { offline } from "./offline/make.mjs";
 import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,6 +70,10 @@ async function newSite() {
     filled.push(file);
   }
   if (!filled.includes("index.html") || filled.length < 2) throw new Error("scripts/build-coach-site.mjs changed, so the links under each page have nowhere to go");
+
+  // After every page is finished, because it takes the fingerprint of each file (site/offline/README.md). "on": false in
+  // switch.json is the way to take the kept copies back off every phone.
+  await offline(site, JSON.parse(await readFile(path.join(ROOT, "site/offline/switch.json"), "utf8")));
 
   const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
   const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
