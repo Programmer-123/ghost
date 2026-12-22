@@ -22,7 +22,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -100,7 +100,7 @@ export function CoachApp() {
 
   const screen = () => {
     if (hash === null) return null;
-    if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
+    if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
@@ -190,8 +190,9 @@ export function CoachApp() {
           now={now}
           news={route.to === "player" ? route.news : 0}
           onDrop={() => {
-            setStore(dropPlan(store, plan.id));
-            forget([plan]);
+            const all = plansOf(store, plan);
+            setStore(all.reduce<Store>((s, p) => dropPlan(s, p.id), store));
+            forget(all);
             go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />

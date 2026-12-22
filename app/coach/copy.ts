@@ -4,7 +4,7 @@
 // can run it.
 
 import { INKS, TOOLS, keepIn, type Mark, type Point } from "./frame";
-import { merge, parseStore, planOf, putPlan, type Plan, type Store } from "./plan";
+import { merge, parseStore, planOf, putBack, putPlan, type Plan, type Store } from "./plan";
 import { SLOTS, type Slot, type Still } from "./stills";
 
 /** One picture, and whose it is. */
@@ -88,5 +88,5 @@ export function bring(store: Store, copy: Store): Store {
     return putPlan(s, mine ? join(mine, p) : p);
   }, store);
   const teams = [...(store.teams ?? []), ...(copy.teams ?? []).filter((t) => !store.teams?.some((o) => o.id === t.id))];
-  return { ...all, coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
+  return { ...putBack(all, teams.map((t) => t.id)), coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
 }

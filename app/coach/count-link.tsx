@@ -9,7 +9,7 @@ import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
 import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
 
-export function CountLink({ plan, own, onAdd }: { plan: Plan; /** This phone's own copy, when it is the player's. */ own?: Plan; onAdd: () => void }) {
+export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /** This phone's own copy, when it is the player's. */ own?: Plan; /** Its coach took this player off this phone. */ removed?: boolean; onAdd: () => void }) {
   const last = lastOf(plan);
   const coach = coachName(plan);
   const team = plan.team ? { ...plan, team: plan.team } : null;
@@ -44,7 +44,7 @@ export function CountLink({ plan, own, onAdd }: { plan: Plan; /** This phone's o
             </LinkButton>
           </section>
         ) : (
-          team && (
+          team && !removed && (
             <section className="flex flex-col gap-4">
               <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">Your turn?</h2>
               <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Same shot, same target, {TEST_BALLS} balls. Any phone, no app, no login.</p>
@@ -54,7 +54,19 @@ export function CountLink({ plan, own, onAdd }: { plan: Plan; /** This phone's o
             </section>
           )
         )}
-        {!own && (
+        {removed && (
+          <section className="flex flex-col gap-4">
+            <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">You removed {who(plan)}.</h2>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">So this link hasn&apos;t put them back. Do you want them on this phone again, with the counts in it?</p>
+            <Button variant="outline" onClick={onAdd} className="h-14 sm:max-w-sm">
+              Put {who(plan)} back
+            </Button>
+            <LinkButton variant="ghost" href="#/players" className="self-start px-0!">
+              No, leave them off
+            </LinkButton>
+          </section>
+        )}
+        {!own && !removed && (
           <section className={cn("flex flex-col gap-4", team && "border-t pt-7")}>
             <h2 className={team ? "text-[21px] leading-tight" : "text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance"}>Are you {plan.coach || "their coach"}?</h2>
             <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
