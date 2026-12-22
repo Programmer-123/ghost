@@ -2,7 +2,7 @@
 Owner: aryan.
 
     python -m coachyt.carry out  --data <youtube_poc folder> --work <own folder> --to <new folder> [--before <folder>]
-    python -m coachyt.carry back --parts <that folder> --labels <folder with the label files> --data <new dataset
+    python -m coachyt.carry back --parts <that folder>... --labels <folder with the label files> --data <new dataset
                                  folder> --work <new work folder>
 
 `out` runs on the Mac. It packs 21 joints a frame, turned to face forward, with clip and video names as short codes;
@@ -133,34 +133,48 @@ def out(root: Path, work: Path, to: Path, before: Path | None = None, size: int 
             "bytes": sum(f["bytes"] for f in made.values())}
 
 
-def back(parts: Path, labels: Path, root: Path, work: Path) -> dict:
-    """Rebuild labels, answers and arrays from whichever files have arrived. A damaged file is refused."""
-    made = json.loads((parts / "list.json").read_text(encoding="utf-8"))["files"]
-    here = {n: (parts / n).read_bytes() for n in sorted(made) if (parts / n).exists()}
-    bad = [n for n, raw in here.items() if _digest(raw) != made[n]["sha256"]]
-    if bad:
-        raise ValueError(f"checksum differs: {', '.join(bad)}")
+def back(parts: list[Path], labels: Path, root: Path, work: Path) -> dict:
+    """Rebuild labels, answers and arrays from whichever files have arrived. A damaged file is refused.
+
+    parts may name several folders, each written by its own `out`; a clip that came twice is kept once.
+    """
+    here, missing, measured, before = [], [], {}, set()
+    for folder in parts:
+        made = json.loads((folder / "list.json").read_text(encoding="utf-8"))["files"]
+        for n in sorted(made):
+            if not (folder / n).exists():
+                missing.append(f"{folder.name}/{n}")
+                continue
+            raw = (folder / n).read_bytes()
+            if _digest(raw) != made[n]["sha256"]:
+                raise ValueError(f"checksum differs: {folder.name}/{n}")
+            here.append((n, raw))
+    for n, raw in here:
+        if n == "a-small.json.gz":
+            small = json.loads(gzip.decompress(raw))
+            measured |= {r["key"]: r for r in small["measured"]}
+            before |= set(small["videos_before"])
     root.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
-    small = json.loads(gzip.decompress(here["a-small.json.gz"]))
-    lists, _ = coded(labels, set(small["videos_before"]) or None)
-    for folder, name, rows in [*((root, n, r) for n, r in lists.items()), (work, "measured", small["measured"])]:
-        if rows or name in ("labels", "judged"):
-            (folder / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    lists, _ = coded(labels, before or None)
+    rows = {**lists, "measured": list(measured.values())}
+    for name, lines in rows.items():
+        (work if name == "measured" else root).joinpath(f"{name}.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8")
     counts = {}
     for what, label in (("clips", "names"), ("pro", "group")):
         got = []
-        for n in here:
+        for n, raw in here:
             if f"-{what}-" in n:
-                with np.load(parts / n) as z:
+                with np.load(io.BytesIO(raw)) as z:
                     got.append((*unsqueeze(z["bits"], z["raw"], int(z["frames"])), z["names"]))
         if got:
             x, m, names = (np.concatenate(p) for p in zip(*got))
-            np.savez(work / f"{what}.npz", x=x, mask=m, **{label: names})
-        counts[what] = sum(len(g[2]) for g in got)
-    return {"what": "files carried back, counts only", **files.PROVENANCE, **counts,
-            "missing": sorted(set(made) - set(here)),
-            "rows": {"measured": len(small["measured"]), **{n: len(r) for n, r in lists.items()}},
+            keep = np.sort(np.unique(names, return_index=True)[1]) if what == "clips" else np.arange(len(names))
+            np.savez(work / f"{what}.npz", x=x[keep], mask=m[keep], **{label: names[keep]})
+            counts[what] = len(keep)
+    return {"what": "files carried back, counts only", **files.PROVENANCE, **counts, "missing": missing,
+            "rows": {n: len(r) for n, r in rows.items()},
             "fresh_rows": sum(bool(r.get("fresh")) for r in lists["labels"])}
 
 
@@ -170,15 +184,15 @@ def main(argv: list[str] | None = None) -> int:
     for name, wanted in (("out", ("data", "work", "to")), ("back", ("parts", "labels", "data", "work"))):
         q = sub.add_parser(name)
         for w in wanted:
-            q.add_argument(f"--{w}", required=True)
+            q.add_argument(f"--{w}", required=True, **({"nargs": "+"} if w == "parts" else {}))
         if name == "out":
             q.add_argument("--before", help="an older copy of the dataset; marks channels that are new since then")
     a = vars(ap.parse_args(argv))
-    p = {k: Path(v).expanduser() for k, v in a.items() if k != "cmd" and v}
+    p = {k: Path(v).expanduser() for k, v in a.items() if k not in ("cmd", "parts") and v}
     if a["cmd"] == "out":
         done = out(p["data"], p["work"], p["to"], p.get("before"), log=lambda *t: print(*t, file=sys.stderr))
     else:
-        done = back(p["parts"], p["labels"], p["data"], p["work"])
+        done = back([Path(f).expanduser() for f in a["parts"]], p["labels"], p["data"], p["work"])
     print(files.canonical(done))
     return 0
 

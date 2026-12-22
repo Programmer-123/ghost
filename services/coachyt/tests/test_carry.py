@@ -23,7 +23,7 @@ def carried(tmp_path_factory):
     (t / "work" / "measured.jsonl").write_text(
         json.dumps({"key": files.key_of(labels[4]), "measures": [["knee_busy", "contact", 1]]}) + "\n")
     carry.out(root, t / "work", t / "parts", t / "older", size=20, log=lambda *_: None)
-    done = carry.back(t / "parts", root, t / "data", t / "work2")
+    done = carry.back([t / "parts"], root, t / "data", t / "work2")
     return t, root, labels, done
 
 
@@ -80,6 +80,17 @@ def test_a_damaged_file_is_refused_and_a_missing_one_is_named(carried, tmp_path)
     raw[len(raw) // 2] ^= 1
     last.write_bytes(raw)
     with pytest.raises(ValueError, match=last.name):
-        carry.back(tmp_path / "parts", root, tmp_path / "d", tmp_path / "w")
+        carry.back([tmp_path / "parts"], root, tmp_path / "d", tmp_path / "w")
     last.unlink()
-    assert carry.back(tmp_path / "parts", root, tmp_path / "d", tmp_path / "w")["missing"] == [last.name]
+    assert carry.back([tmp_path / "parts"], root, tmp_path / "d", tmp_path / "w")["missing"] == [f"parts/{last.name}"]
+
+
+def test_a_second_export_adds_its_clips_once(carried, tmp_path):
+    t, root, labels, _ = carried
+    with np.load(t / "work" / "clips.npz") as z:
+        x, m, names = z["x"][:7], z["mask"][:7], z["names"][:7]
+    (tmp_path / "more").mkdir()
+    np.savez(tmp_path / "more" / "clips.npz", x=x, mask=m, names=names)
+    carry.out(root, tmp_path / "more", tmp_path / "parts2", log=lambda *_: None)
+    done = carry.back([t / "parts", tmp_path / "parts2"], root, tmp_path / "d", tmp_path / "w")
+    assert done["clips"] == len(labels) and done["rows"]["measured"] == 1 and done["fresh_rows"] > 0

@@ -139,3 +139,60 @@ Three possible reasons, each being tested next:
 joints to the fault answer, plus ranking a fault above a fix from the same video, finds a planted fault on made-up
 clips. On the real ones the network falls to 0.522 from 0.601, and 52% on same-video pairs (46% to 57%). The simple
 models given the same columns do not move (0.586 and 0.560). Both options stay off.
+
+**Saying the fault in measurements first gave the first real lead (code dbeeef2 plus the same day's fixes).** Each
+fault became one to three measurements with a direction, written from the coach's words alone. The clip is then read
+only there. 1,130 rows had a fault that can be said this way.
+
+| Fault or fix, words hidden | Without the movement | With the movement |
+|---|---|---|
+| Rows whose fault can be measured, area under the curve | 0.555 | 0.627 (0.580 to 0.668), gain +0.072 (0.030 to 0.113) |
+| The measurement alone, nothing learned | | 0.610 |
+| Two clips from one video, the fault scored higher | 50% by chance | 62% (52% to 73%), 77 videos |
+| All rows | 0.672 | 0.696, gain +0.023 (0.002 to 0.043) |
+| The surest tenth really show a fault | 28% by chance | 46% |
+
+It was added after the first result and it was one of several things tried, so it is a lead and not a passed bar. 46%
+is also far from the 80% that trust needs.
+
+**The label was partly wrong (stills checked again without the caption).** The dataset run showed a second model four
+stills and two neutral descriptions, in random order, with no caption and no hint of which was the fault. It could
+tell in 734 of 1,697 clips. There it agreed with 465 of 504 fixes (92%) but only 171 of 230 faults (74%): a coach
+often talks about the mistake while showing the right way. On the wrong clip's stills it agreed 45% of the time,
+which is chance. For learners it was 13 of 13 fixes and 7 of 16 faults, too few to lean on.
+
+## 7. The second test, frozen 22 Dec 2026, 19:15 London
+
+Frozen before any method was tried with the new label. Three simple methods had been tried on the open channels with
+the old one. No method had been scored on the locked channels by themselves.
+
+- **The label is what the body shows.** The stills answer where it was clear, otherwise the caption's label with less
+  weight in training (0.92 for a fix, 0.72 for a fault, the shares that proved right). Stills that show neither do
+  not count. Only the clear ones are the truth the bars are judged on.
+- **The coach's words stay hidden** from every method. A method may be told the sport, the stroke, the body part, the
+  phase, and which measurements the fault is about and which way. The method it is compared with is told exactly the
+  same and sees no movement.
+- **Locked channels.** One channel in four, picked by a hash of its code, and every channel first seen after 21 Dec.
+  They were in the totals of the earlier runs above, so they are not untouched in the strictest sense, but nothing
+  was ever chosen by looking at them alone. `lab.py` keeps them away from every try.
+- **Tries.** Any number, on the open channels, five folds by channel. Each one is logged, and the number of tries is
+  reported with the result.
+- **The choice.** The method with the best area under the curve on clear open rows, averaged over at least two seeds.
+  Within 0.01 the simpler one wins. A blend of methods counts as one method if it is fixed before the final run.
+- **One final run** on the locked channels, whatever it says.
+
+Bars, all on locked channels with one person on screen, ranges from resampling whole channels:
+
+- **Z1, it sees the fault.** Area under the curve at least 0.65 on clear rows, and at least 0.05 above the method that
+  does not see the movement, with the range of that gain above 0.
+- **Z2, not just the video.** Of two clips from the same video, one of each, the fault scores higher at least 60% of
+  the time, with the range above 50%.
+- **Z3, players, not actors.** Area under the curve at least 0.65 on at least 200 learner rows. Fewer is "too few to
+  tell".
+- **Z4, trust.** Of the tenth of clips it is surest show a fault, at least 80% do.
+
+What may be said afterwards:
+
+- **"Good enough to speak to a player"** needs all four, and a person must have checked a sample of the learner rows.
+- **"Good enough to put faults in order for a coach to look at"** needs Z1 and Z2.
+- Otherwise: **"not good enough to help a player yet"**.
