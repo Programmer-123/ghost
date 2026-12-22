@@ -48,28 +48,39 @@ function readMark(v: unknown): Mark[] {
 
 /** What each kind of picture starts with. */
 const STARTS = { "image/jpeg": [0xff, 0xd8], "image/png": [0x89, 0x50, 0x4e, 0x47] } as const;
+type Type = keyof typeof STARTS;
 /** Every kept picture is a JPEG, but for a coach's badge, which can be a PNG. Nothing else is let in as one. */
-function readImage(v: unknown, types: readonly (keyof typeof STARTS)[]): Blob | null {
+export const PHOTO_TYPES: readonly Type[] = ["image/jpeg", "image/png"];
+export function imageOf(bytes: Uint8Array<ArrayBuffer>, types: readonly Type[] = ["image/jpeg"]): Blob | null {
+  const type = types.find((t) => STARTS[t].every((b, i) => bytes[i] === b));
+  return type ? new Blob([bytes], { type }) : null;
+}
+function readImage(v: unknown, types?: readonly Type[]): Blob | null {
   if (typeof v !== "string") return null;
   try {
-    const bytes = Uint8Array.from(atob(v), (c) => c.charCodeAt(0));
-    const type = types.find((t) => STARTS[t].every((b, i) => bytes[i] === b));
-    return type ? new Blob([bytes], { type }) : null;
+    return imageOf(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)), types);
   } catch {
     return null;
   }
 }
 const readJpeg = (v: unknown) => readImage(v, ["image/jpeg"]);
 
-function readPicture(v: unknown): Owned[] {
+/** Everything about a swing picture but the picture itself, always written the same way round. */
+export function readDrawn(v: unknown): Omit<Still, "image"> | null {
   const o = (v ?? {}) as Record<string, unknown>;
-  const slot = SLOTS.find((s) => s === o.slot);
   const [w, h] = [number(o.w), number(o.h)];
   const view = (o.view ?? {}) as Record<string, unknown>;
   const [zoom, x, y] = [number(view.zoom), number(view.x), number(view.y)];
-  if (typeof o.id !== "string" || !slot || !(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return [];
+  if (!(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return null;
+  return { w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark), ...(Number.isNaN(number(o.of)) ? {} : { of: number(o.of) }) };
+}
+
+function readPicture(v: unknown): Owned[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const slot = SLOTS.find((s) => s === o.slot);
+  const drawn = readDrawn(o);
   const image = readJpeg(o.image);
-  return image ? [{ id: o.id, slot, still: { image, w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark), ...(Number.isNaN(number(o.of)) ? {} : { of: number(o.of) }) } }] : [];
+  return typeof o.id === "string" && slot && drawn && image ? [{ id: o.id, slot, still: { image, ...drawn } }] : [];
 }
 
 function readCheck(v: unknown): OwnedBody[] {

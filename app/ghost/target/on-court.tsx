@@ -17,9 +17,10 @@ import { noteKept } from "../saving";
 /**
  * A hook for one value kept in localStorage under `key`, read back with `parse` (which must give a safe value for
  * anything, including null). When storage is blocked or full (a private window, a full phone) the value lives in memory
- * until reload, and the page can say so (../saving).
+ * until reload, and the page can say so (../saving). What it is set to can be worked out from what is there by then
+ * (`(was) => next`), for whoever had to wait for something first. `raw` and `put` are the text itself, outside React.
  */
-export function storedHook<T>(key: string, parse: (raw: string | null) => T): () => [T, (next: T) => void] {
+export function storedHook<T extends object>(key: string, parse: (raw: string | null) => T): Stored<T> {
   const changed = `ghost:stored:${key}`;
   let memory: string | null = null;
   const readRaw = (): string | null => {
@@ -30,31 +31,40 @@ export function storedHook<T>(key: string, parse: (raw: string | null) => T): ()
       return null;
     }
   };
-  const subscribe = (on: () => void): (() => void) => {
-    window.addEventListener("storage", on);
+  const subscribe = (on: (e: Event) => void): (() => void) => {
+    window.addEventListener("storage", on); // another tab stored it
     window.addEventListener(changed, on);
     return () => {
       window.removeEventListener("storage", on);
       window.removeEventListener(changed, on);
     };
   };
-  return function useStored(): [T, (next: T) => void] {
+  const put = (text: string) => {
+    try {
+      window.localStorage.setItem(key, text);
+      memory = null;
+    } catch {
+      memory = text;
+    }
+    noteKept(key, memory === null);
+    window.dispatchEvent(new Event(changed));
+  };
+  function useStored(): [T, (next: T | ((was: T) => T)) => void] {
     const raw = useSyncExternalStore(subscribe, readRaw, () => null);
     const value = useMemo(() => parse(raw), [raw]);
-    const set = useCallback((next: T) => {
-      const text = JSON.stringify(next);
-      try {
-        window.localStorage.setItem(key, text);
-        memory = null;
-      } catch {
-        memory = text;
-      }
-      noteKept(key, memory === null);
-      window.dispatchEvent(new Event(changed));
-    }, []);
+    const set = useCallback((next: T | ((was: T) => T)) => put(JSON.stringify(typeof next === "function" ? next(parse(readRaw())) : next)), []);
     return [value, set];
-  };
+  }
+  return Object.assign(useStored, { raw: readRaw, put, subscribe, inMemory: () => memory !== null });
 }
+type Stored<T> = {
+  (): [T, (next: T | ((was: T) => T)) => void];
+  raw(): string | null;
+  put(text: string): void;
+  subscribe(on: (e: Event) => void): () => void;
+  /** The browser refused the last one, so it lasts only as long as the page is open. */
+  inMemory(): boolean;
+};
 
 // ---- keeping the screen on --------------------------------------------------------------------------------------
 

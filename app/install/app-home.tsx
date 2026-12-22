@@ -13,6 +13,7 @@ import { swap } from "../coach/use-page";
 import { capital, shotWords } from "../coach/words";
 import { standing } from "../front/pick-up";
 import { pageHref } from "../front/pages";
+import { KEEPING } from "../keep/on";
 import { fromIcon, liveOf, readIcon } from "./carry";
 import { PasteLink } from "./paste-link";
 import { useApple, useDevice } from "./phone";
@@ -31,7 +32,7 @@ export function FromIcon({ icon, mine, onMine }: { icon: string; mine: Store; on
   return null;
 }
 
-export function AppHome({ store, mine, onStore }: { store: Store; mine: Store; onStore: (s: Store) => void }) {
+export function AppHome({ store, mine, onStore }: { store: Store; mine: Store; onStore: (s: (was: Store) => Store) => void }) {
   const [apple, what] = [useApple(), useDevice()];
   const plans = liveOf(mine);
   return (
@@ -70,7 +71,12 @@ export function AppHome({ store, mine, onStore }: { store: Store; mine: Store; o
         {plans.length === 0 && (
           <section className="flex flex-col gap-4 border-t pt-7">
             <h2 className="text-[21px] leading-tight">Are you the coach?</h2>
-            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">In Safari, open Players and make a copy. Then bring it back here.</p>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{KEEPING ? "Sign in, and the players you've saved are here. If you haven't saved them yet, open Players in Safari and do that first." : "In Safari, open Players and make a copy. Then bring it back here."}</p>
+            {KEEPING && (
+              <LinkButton variant="outline" href="#/account" className="self-start max-sm:w-full">
+                Sign in
+              </LinkButton>
+            )}
             <BringBack store={store} onStore={onStore} />
             <LinkButton variant="ghost" href="#/new" className="self-start px-0!">
               Or set up your first player

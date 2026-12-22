@@ -19,6 +19,7 @@ import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type 
 import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
+import { useKeep } from "../keep/client";
 import { usePhoto, usePicture, useStill } from "./use-stills";
 import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
 
@@ -74,6 +75,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
   const retests = retestsOf(plan);
   // The second check is a new swing as well as a new number, so the first re-test's picture steps aside.
   const after = kept && !isLatest(kept, retests) ? null : kept;
+  const signed = useKeep().signed;
   const link = useLink();
   // A result can be posted anywhere, so the coach's number and booking page stay off it. Their line and photo go on the
   // picture alone.
@@ -149,7 +151,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
               />
             ))}
           </div>
-          <p className="text-[14px] leading-relaxed text-(--soft)">{swings ? "Kept on this phone only. Removing the player removes them." : "Add both swings to show them side by side, or post the numbers alone."}</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">{swings ? signed ? "Saved with your players. Removing the player removes them." : "Kept on this phone only. Removing the player removes them." : "Add both swings to show them side by side, or post the numbers alone."}</p>
           {file && (
             // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
             <img src={urlOf(file)} alt="The picture you'll send: the first count beside the re-test" className="w-full max-w-[360px] border" />

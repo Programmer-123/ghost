@@ -9,6 +9,7 @@ import { Camera, Trash2 } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { useKeep } from "../keep/client";
 import { DISPLAY, Label, LinkButton } from "./bits";
 import { Reach, canReach } from "./by";
 import { typedBook, typedPhone, type Details } from "./details";
@@ -24,12 +25,16 @@ import { useMade, usePhoto } from "./use-stills";
 
 const SMALL = "text-[14px] leading-relaxed text-pretty text-(--soft)";
 
-export function DetailsScreen({ store, back, onStore }: { store: Store; /** Where they came from, and go back to. */ back: string; onStore: (s: Store) => void }) {
+/** What they save goes on the players as they are by then: a count can come in while this is open. */
+type Save = (s: (was: Store) => Store) => void;
+
+export function DetailsScreen({ store, back, onStore }: { store: Store; /** Where they came from, and go back to. */ back: string; onStore: Save }) {
   const photo = usePhoto();
   return photo !== undefined && <Form store={store} photo={photo} back={back} onStore={onStore} />;
 }
 
-function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | null; back: string; onStore: (s: Store) => void }) {
+function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | null; back: string; onStore: Save }) {
+  const signed = useKeep().signed;
   const [mine] = useState(() => ({ ...store, coach: yourName(store) }));
   const [d, setD] = useState({ name: mine.coach, line: mine.by?.line ?? "", phone: mine.by?.phone ? `+${mine.by.phone}` : "", book: mine.by?.book ?? "" });
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -81,13 +86,13 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
     const square = picked && (await squareOf(picked));
     if (square) await putPhoto(square);
     else if (off) await dropPhoto();
-    onStore(putDetails(mine, name, by, all));
+    onStore((was) => putDetails({ ...was, coach: yourName(was) }, name, by, all));
     go(back);
   };
   const remove = async () => {
     if (!sure) return setSure(true);
     await dropPhoto();
-    onStore({ ...putDetails(mine, "", {}), was: undefined });
+    onStore((was) => ({ ...putDetails({ ...was, coach: yourName(was) }, "", {}), was: undefined }));
     go("/players");
   };
   const wrong = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
@@ -135,7 +140,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
                 That picture wouldn&apos;t open. Try a photo, or a screenshot of the badge.
               </p>
             )}
-            <p className={SMALL}>It goes on your reports and pictures, and is kept on this phone only.</p>
+            <p className={SMALL}>It goes on your reports and pictures, and is {signed ? "saved with your players" : "kept on this phone only"}.</p>
           </section>
 
           <Field id={ids.phone} label="WhatsApp number">
@@ -174,7 +179,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
             <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove my details"}
           </Button>
           <p role="status" className={SMALL}>
-            {sure && "Your name, photo and all the rest go from this phone. Links and reports you've sent still have them."}
+            {sure && `Your name, photo and all the rest go from ${signed ? "every phone you use" : "this phone"}. Links and reports you've sent still have them.`}
           </p>
         </div>
       )}

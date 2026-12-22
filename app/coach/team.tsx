@@ -23,7 +23,7 @@ import { usePicture } from "./use-stills";
 import { capital, coachName, shotWords, targetWords, teamMessage } from "./words";
 
 /** A code to scan, black on white with the white border a camera needs. */
-function Code({ squares, label }: { squares: boolean[][]; label: string }) {
+export function Code({ squares, label }: { squares: boolean[][]; label: string }) {
   const n = squares.length + 8;
   return (
     <svg viewBox={`-4 -4 ${n} ${n}`} role="img" aria-label={label} shapeRendering="crispEdges" className="block h-auto w-full max-w-[280px]">
@@ -91,7 +91,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: their count travels inside the link. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
         </section>
       </div>

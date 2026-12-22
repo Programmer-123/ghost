@@ -8,10 +8,15 @@
 
 export const DAY = 86_400_000;
 export const LIMITS = {
-  book: 2_000_000, // letters of base64, about 1.5 MB locked: a thousand players
-  picture: 2_000_000, // bytes, one locked swing picture
+  // Cloudflare takes 2 MB in a row, everything in it counted.
+  book: 1_800_000, // letters of base64, about 1.3 MB locked: a thousand players
+  picture: 1_950_000, // bytes, one locked swing picture
+  named: 5000, // pictures a version can point to. More than are kept, so that too many never stops a count being saved
   pictures: 1000,
   bytes: 100_000_000, // all of one coach's pictures
+  // What a new box takes, and how much more each day, so that boxes made to fill the store fill it slowly.
+  firstDay: 30_000_000,
+  eachDay: 15_000_000,
   doors: 20,
   perMinute: 600, // a first save of a few hundred pictures fits, a loop gone wrong doesn't
 };
@@ -27,7 +32,7 @@ const ASKS = new Set(["has", "read", "write", "picture", "putPicture", "days", "
 const TABLES = [
   // name = this box's own, which its doors know it by; pictures = the ones the newest version points to, and lacks = how
   // many of those haven't arrived.
-  "CREATE TABLE IF NOT EXISTS book (one INTEGER PRIMARY KEY CHECK (one = 1), name TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, pictures TEXT NOT NULL, lacks INTEGER NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS book (one INTEGER PRIMARY KEY CHECK (one = 1), name TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, pictures TEXT NOT NULL, lacks INTEGER NOT NULL, made INTEGER NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS old (day INTEGER PRIMARY KEY, body TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS picture (id TEXT PRIMARY KEY, body BLOB NOT NULL, bytes INTEGER NOT NULL, loose INTEGER)", // loose = when it stopped being pointed to
   "CREATE TABLE IF NOT EXISTS door (name TEXT PRIMARY KEY, kind TEXT NOT NULL, made INTEGER NOT NULL, until INTEGER)",
@@ -80,19 +85,19 @@ export class Book {
    */
   async write({ name, was, book, pictures }) {
     const now = this.#now();
-    const has = this.#made() ? this.#row("SELECT version, body, at FROM book") : null;
+    const has = this.#made() ? this.#row("SELECT version, body, made, at FROM book") : null;
     if (!has && was !== null) return { gone: true };
     if (has && has.version !== was) return { clash: has.version };
     const version = (was ?? 0) + 1;
     const missing = this.#storage.transactionSync(() => {
       if (!has) for (const t of TABLES) this.#all(t);
-      // The first save of a new day keeps what the last one ended with.
-      const [then, today] = [Math.floor((has?.at ?? now) / DAY), Math.floor(now / DAY)];
-      if (then < today) this.#all("INSERT OR REPLACE INTO old (day, body) VALUES (?, ?)", then, has.body);
+      // The first save of a new day keeps what yesterday ended with, however long ago that was saved.
+      const today = Math.floor(now / DAY);
+      if (has && Math.floor(has.at / DAY) < today) this.#all("INSERT OR REPLACE INTO old (day, body) VALUES (?, ?)", today - 1, has.body);
       this.#point(new Set(pictures));
       this.#tidy();
       const missing = this.#missing(pictures);
-      this.#all("INSERT OR REPLACE INTO book (one, name, version, body, pictures, lacks, at, seen) VALUES (1, ?, ?, ?, ?, ?, ?, ?)", name, version, book, JSON.stringify(pictures), missing.length, now, now);
+      this.#all("INSERT OR REPLACE INTO book (one, name, version, body, pictures, lacks, made, at, seen) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)", name, version, book, JSON.stringify(pictures), missing.length, has?.made ?? now, now, now);
       return missing;
     });
     await this.#schedule();
@@ -117,12 +122,22 @@ export class Book {
     return this.#made() ? (this.#row("SELECT body FROM picture WHERE id = ?", id)?.body ?? null) : null;
   }
 
-  /** Keeps one picture. */
+  /** Keeps one picture. When there is no room, the ones only an earlier day still has make way first. "soon" = there
+   *  will be room in a day or so, because the box is new. */
   async putPicture(id, body) {
     if (!this.#made()) return "gone";
     if (this.#row("SELECT 1 FROM picture WHERE id = ?", id)) return "ok"; // a picture's name comes from what is in it
-    const { n, bytes } = this.#row("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM picture");
-    if (n >= LIMITS.pictures || bytes + body.byteLength > LIMITS.bytes) return "full";
+    const days = Math.floor((this.#now() - this.#row("SELECT made FROM book").made) / DAY);
+    const most = Math.min(LIMITS.bytes, LIMITS.firstDay + days * LIMITS.eachDay);
+    let { n, bytes } = this.#row("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM picture");
+    const over = () => n >= LIMITS.pictures || bytes + body.byteLength > most;
+    for (const old of over() ? this.#all("SELECT id, bytes FROM picture WHERE loose IS NOT NULL ORDER BY loose") : []) {
+      if (!over()) break;
+      this.#all("DELETE FROM picture WHERE id = ?", old.id);
+      n -= 1;
+      bytes -= old.bytes;
+    }
+    if (over()) return n < LIMITS.pictures && most < LIMITS.bytes ? "soon" : "full";
     const live = this.#live();
     this.#all("INSERT INTO picture (id, body, bytes, loose) VALUES (?, ?, ?, ?)", id, body, body.byteLength, live.includes(id) ? null : this.#now());
     this.#all("UPDATE book SET lacks = ?", this.#missing(live).length);
@@ -146,13 +161,13 @@ export class Book {
     return true;
   }
 
-  /** Writes down a way in, so that clearing the box can close them all, and answers with when it ends, if it does. Null
-   *  when there is no box, or too many ways in. */
+  /** Writes down a way in, so that clearing the box can close them all, and answers with when it ends, if it does, or
+   *  that there are too many. Null when there is no box. */
   async addDoor(name, kind, minutes) {
     if (!this.#made()) return null;
     const until = minutes === null ? null : this.#now() + minutes * 60_000;
     this.#all("DELETE FROM door WHERE until < ?", this.#now());
-    if (!this.#row("SELECT 1 FROM door WHERE name = ?", name) && this.#row("SELECT COUNT(*) AS n FROM door").n >= LIMITS.doors) return null;
+    if (!this.#row("SELECT 1 FROM door WHERE name = ?", name) && this.#row("SELECT COUNT(*) AS n FROM door").n >= LIMITS.doors) return { full: true };
     this.#all("INSERT OR REPLACE INTO door (name, kind, made, until) VALUES (?, ?, ?, ?)", name, kind, this.#now(), until);
     return { until };
   }
@@ -160,11 +175,14 @@ export class Book {
   async doors() {
     return this.#made() ? this.#all("SELECT name, kind, made FROM door WHERE until IS NULL ORDER BY made") : null;
   }
+  /** The last way in stays: without it nobody could open the box again. */
   async dropDoor(name) {
-    if (!this.#made() || !this.#row("SELECT 1 FROM door WHERE name = ?", name)) return false;
+    const door = this.#made() && this.#row("SELECT until FROM door WHERE name = ?", name);
+    if (!door) return "gone";
+    if (door.until === null && this.#row("SELECT COUNT(*) AS n FROM door WHERE until IS NULL").n === 1) return "last";
     await this.#close(name, this.#row("SELECT name FROM book").name);
     this.#all("DELETE FROM door WHERE name = ?", name);
-    return true;
+    return "ok";
   }
 
   /** Everything gone, and every way in closed. */

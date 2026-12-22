@@ -87,7 +87,7 @@ export type Plan = {
   sample?: boolean;
   /** The team they joined it from. */
   team?: TeamName;
-  /** What the coach wrote in each lesson report. It stays on the coach's phone: a link leaves it out. */
+  /** What the coach wrote in each lesson report. It stays with the coach: a link leaves it out. */
   lessons?: Lesson[];
   /** Counts the coach took out, the last one last, so a link that still has one can't bring it back. */
   out?: CountId[];
@@ -188,6 +188,22 @@ export function refresh(kept: Plan, link: Plan): Plan {
 }
 /** The two say the same, whatever has been counted since. */
 export const sameWords = (a: Plan, b: Plan) => encode({ ...a, counts: [] }) === encode({ ...b, counts: [] });
+
+/** These say one thing between them, so they change together. */
+const WORDS: readonly (keyof Plan)[] = ["fix", "cue", "drill"];
+/** A plan saved from a form that was open for a while. `was` is what the form would have saved untouched, so only what was
+ *  changed in it goes on top of the plan as it is by now, and words that came from another device meanwhile stay. */
+export function applied<T extends Plan>(now: T, was: T, form: T): T {
+  const changed = (k: keyof T) => JSON.stringify(form[k]) !== JSON.stringify(was[k]);
+  const words = WORDS.some(changed);
+  const next = { ...now };
+  for (const k of new Set([...Object.keys(was), ...Object.keys(form)]) as Set<keyof T>) {
+    if (!(WORDS as readonly (keyof T)[]).includes(k) ? !changed(k) : !words) continue;
+    if (form[k] === undefined) delete next[k];
+    else next[k] = form[k];
+  }
+  return next;
+}
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
@@ -390,6 +406,10 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Saving the players to the coach's other devices (../keep). */
+  | { to: "account" }
+  /** A link that signs this device in: a spare key, or one made for another device a moment ago. */
+  | { to: "key" | "add"; secret: string }
   /** Movement called out loud: setting a drill, or the one in a link (`code`; app/ghosting/drill.ts reads it). */
   | { to: "ghosting"; code?: string }
   /** Cues while they swing; `setup` = what a coach's link asks for (app/live/setup.ts reads it). */
@@ -403,6 +423,8 @@ export function parseRoute(hash: string): Route {
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const way = /^(key|add)=([\w-]*)/.exec(h);
+  if (way) return { to: way[1] as "key" | "add", secret: way[2] };
   const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
   if (icon) return { to: "app", icon: icon[1] };
   const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
@@ -415,6 +437,7 @@ export function parseRoute(hash: string): Route {
   if (a === "players") return { to: "players" };
   if (a === "details") return { to: "details", ...(b && (c === "report" || c === "result") ? { back: `/p/${b}/${c}` } : {}) };
   if (a === "record") return { to: "record" };
+  if (a === "account") return { to: "account" };
   if (a === "film") return { to: "film" };
   if (a === "app") return { to: "app" };
   if (a === "my-shot") return { to: "my-shot" };

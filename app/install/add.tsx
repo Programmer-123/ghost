@@ -12,6 +12,8 @@ import { DISPLAY, LinkButton } from "../coach/bits";
 import { KeepCopy } from "../coach/keep-copy";
 import type { Store } from "../coach/plan";
 import { go, swap } from "../coach/use-page";
+import { useKeep } from "../keep/client";
+import { KEEPING } from "../keep/on";
 import { iconCode, readIcon } from "./carry";
 import { askToAdd, useAdded, useApple, useDevice, useInside, useWay, type Way } from "./phone";
 
@@ -64,8 +66,9 @@ function Steps({ way, what }: { way: Way; what: string }) {
 }
 
 /** `icon` is what a player takes with them, in this screen's own address, which is the one an iPhone's icon opens. */
-export function AddScreen({ icon, store, mine, own, onStore }: { icon?: string; store: Store; mine: Store; /** Players of their own on this phone. */ own: boolean; onStore: (s: Store) => void }) {
+export function AddScreen({ icon, store, mine, own, onStore }: { icon?: string; store: Store; mine: Store; /** Players of their own on this phone. */ own: boolean; onStore: (s: (was: Store) => Store) => void }) {
   const [way, what, apple, inside, added] = [useWay(), useDevice(), useApple(), useInside(), useAdded()];
+  const signed = useKeep().signed;
   const code = iconCode(mine);
   useEffect(() => {
     if (apple && !inside && icon === undefined && code) swap(`icon=${code}`);
@@ -100,7 +103,21 @@ export function AddScreen({ icon, store, mine, own, onStore }: { icon?: string; 
 
       {!inside && !added && way !== "button" && (
         <div className="flex flex-col gap-10">
-          {apple && own && (
+          {KEEPING && apple && own && (
+            <section className="flex flex-col gap-4">
+              <h2 className="text-[21px] leading-tight">{signed ? "Your players come with you." : "First, save your players."}</h2>
+              <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+                Your {what} keeps the {screen} version apart from Safari, so it starts empty. {signed ? "" : "Save your players here. Then "}
+                {signed ? "Open" : "open"} {BRAND} from your {screen} and sign in, and they&apos;re all there.
+              </p>
+              {!signed && (
+                <LinkButton variant="outline" href="#/account" className="self-start max-sm:w-full">
+                  Save my players
+                </LinkButton>
+              )}
+            </section>
+          )}
+          {!KEEPING && apple && own && (
             <section className="flex flex-col gap-4">
               <h2 className="text-[21px] leading-tight">First, make a copy of your players.</h2>
               <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
