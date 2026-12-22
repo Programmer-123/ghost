@@ -10,7 +10,8 @@
     "build:rally": "node scripts/build-rally.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "test:site": "node tests/journeys/run.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
