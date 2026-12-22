@@ -1,9 +1,10 @@
 "use client";
 
-// Setting a player up: who, which shot, where it has to land, and the one thing to work on. Squash shots come with a
-// box on the court and a list of fixes to start from; every other sport is in the coach's own words. The same form sets
-// a player's next fix, and rewords one that is already being practised (its shot and target are then fixed, because
-// the counts so far were taken at them).
+// Setting a player up: who, which shot, where it has to land, and the one thing to work on. A coach does this between
+// two balls, so only what changes from player to player is on show; the rest has an answer already, said in a line,
+// and folds away. Squash shots come with a box on the court and a list of fixes to start from; every other sport is in
+// the coach's own words. The same form sets a player's next fix, and rewords one that is already being practised (its
+// shot and target are then fixed, because the counts so far were taken at them).
 
 import { useId, useState, type FormEvent } from "react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
@@ -13,22 +14,24 @@ import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
-import { FILM_SWINGS, capital } from "./words";
+import { FILM_SWINGS, capital, sportOf } from "./words";
 
 type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
 
-function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
+function draftOf(p: Plan | undefined, coach: string, next: boolean, like: Plan | undefined): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
+    ...(!p && like ? { sport: sportOf(like) } : {}),
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? like?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
-type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; onSave: (p: Plan) => void };
+type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; /** The last player they set up: a new one starts in the same sport, with the same weeks between counts. */ like?: Plan; onSave: (p: Plan) => void };
 
-export function PlanForm({ coach, from, next = false, onSave }: Props) {
-  const [d, setD] = useState(() => draftOf(from, coach, next));
+export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
+  const [d, setD] = useState(() => draftOf(from, coach, next, like));
+  const [unfolded] = useState(Boolean(d.other)); // as it starts: emptying the field mustn't shut it under their thumb
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { player: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId(), other: useId() };
   const set = (patch: Partial<Draft>) => {
@@ -77,6 +80,12 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
   const need = (id: string, words: string) => needWords(missing, id, words);
 
   const name = clean(d.player, LIMITS.name);
+  const settled = `${d.changes ? "Practice changes with their counts" : `${PRACTICE_BALLS} balls, twice a week`}. Count again in ${d.gap === 1 ? "1 week" : `${d.gap} weeks`}.`;
+  const yourName = (
+    <Field id={ids.coach} label="Your name, as they know you">
+      <Input id={ids.coach} value={d.coach} maxLength={LIMITS.coach} autoComplete="name" autoCapitalize="words" className={FIELD} onChange={(e) => set({ coach: e.target.value })} />
+    </Field>
+  );
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-6">
       <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : from ? "Change the words." : "Set up a player."}</h1>
@@ -118,44 +127,51 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
             <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
           </Part>
 
-          <Part title="Practice in between">
-            <Segments aria-label="What decides their practice" className="[&>*]:flex-1">
-              <Segment pressed={d.changes} onClick={() => set({ changes: true })}>
-                Changes with counts
-              </Segment>
-              <Segment pressed={!d.changes} onClick={() => set({ changes: false })}>
-                Always the same
-              </Segment>
-            </Segments>
-            <p className="text-[14px] leading-relaxed text-(--soft)">{d.changes ? "It starts from their first count, then gets easier, harder or more varied. You can pick a step or hold one on their page." : `${PRACTICE_BALLS} balls at your target, twice a week.`}</p>
-          </Part>
+          {!coach && yourName}
 
-          <Part title="Count again in">
-            <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">
-              {GAPS.map((w) => (
-                <Segment key={w} pressed={d.gap === w} onClick={() => set({ gap: w })}>
-                  {w === 1 ? "1 week" : `${w} weeks`}
-                </Segment>
-              ))}
-            </Segments>
-            <p className="text-[14px] leading-relaxed text-(--soft)">Then once more after the same time again, to see if it stuck.</p>
-          </Part>
+          <details className="border-y" open={unfolded}>
+            <Summary className="w-full!">
+              <span className="flex min-w-0 flex-col gap-1 py-3.5">
+                Practice and dates
+                <span className="font-sans text-[14px] leading-relaxed tracking-normal text-(--soft) normal-case">{settled}</span>
+              </span>
+            </Summary>
+            <div className="flex flex-col gap-9 pt-3 pb-7">
+              <Part title="Practice in between">
+                <Segments aria-label="What decides their practice" className="[&>*]:flex-1">
+                  <Segment pressed={d.changes} onClick={() => set({ changes: true })}>
+                    Changes with counts
+                  </Segment>
+                  <Segment pressed={!d.changes} onClick={() => set({ changes: false })}>
+                    Always the same
+                  </Segment>
+                </Segments>
+                <p className="text-[14px] leading-relaxed text-(--soft)">{d.changes ? "It starts from their first count, then gets easier, harder or more varied. You can pick a step or hold one on their page." : `${PRACTICE_BALLS} balls at your target, twice a week.`}</p>
+              </Part>
 
-          <Field id={ids.coach} label="Your name, as they know you">
-            <Input id={ids.coach} value={d.coach} maxLength={LIMITS.coach} autoComplete="name" autoCapitalize="words" className={FIELD} onChange={(e) => set({ coach: e.target.value })} />
-          </Field>
+              <Part title="Count again in">
+                <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">
+                  {GAPS.map((w) => (
+                    <Segment key={w} pressed={d.gap === w} onClick={() => set({ gap: w })}>
+                      {w === 1 ? "1 week" : `${w} weeks`}
+                    </Segment>
+                  ))}
+                </Segments>
+                <p className="text-[14px] leading-relaxed text-(--soft)">Then once more after the same time again, to see if it stuck.</p>
+              </Part>
 
-          {!locked && (
-            <details className="border-t" open={Boolean(d.other) || undefined}>
-              <Summary>Compare with another shot</Summary>
-              <Field id={ids.other} label="A shot you aren't working on" className="pt-1 pb-4">
-                <Input id={ids.other} value={d.other} maxLength={LIMITS.shot} autoComplete="off" placeholder="Name it" className={FIELD} onChange={(e) => set({ other: e.target.value })} />
-                <span className="text-[14px] leading-relaxed text-(--soft)">
-                  You count {TEST_BALLS} of these as well, both times. If only the shot you coached goes up, that says more than one number can.
-                </span>
-              </Field>
-            </details>
-          )}
+              {Boolean(coach) && yourName}
+
+              {!locked && (
+                <Field id={ids.other} label="Compare with a shot you aren't working on (optional)">
+                  <Input id={ids.other} value={d.other} maxLength={LIMITS.shot} autoComplete="off" placeholder="Name it" className={FIELD} onChange={(e) => set({ other: e.target.value })} />
+                  <span className="text-[14px] leading-relaxed text-(--soft)">
+                    You count {TEST_BALLS} of these as well, both times. If only the shot you coached goes up, that says more than one number can.
+                  </span>
+                </Field>
+              )}
+            </div>
+          </details>
         </div>
       </div>
 
