@@ -8,7 +8,7 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, justCounts, stateOf, tapped, type Kind, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, justCounts, stateOf, tapped, type Kind, type Plan, type Store } from "./plan";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
@@ -59,6 +59,7 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
               <>
                 <Next title={`Send ${who(plan)} the link.`}>{plan.noVideo ? `It counts their first ${TEST_BALLS}, and they send you the number.` : `It shows them how to film, and counts their first ${TEST_BALLS}. Both come back to you.`}</Next>
                 <SendBox text={nudge(plan, now, url)} label={`Send it to ${who(plan)}`} />
+                {filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Send it to their parent, and wait for a yes before anyone films.</p>}
               </>
             )}
             {state === "start" && !plan.remote && (
@@ -82,7 +83,7 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
             )}
             {state === "retest" && (
               <>
-                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, {TEST_BALLS} balls.</Next>
+                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.</Next>
                 {plan.remote ? (
                   <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
                 ) : (
