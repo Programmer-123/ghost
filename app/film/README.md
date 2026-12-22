@@ -15,6 +15,7 @@ The watch part needs the Sensor Logger app on the iPhone and the watch. A watch 
 
 - In and Out are **COUNTED BY HAND**. Nothing here judges where a ball landed.
 - What the page finds are **hits heard**, or **hits felt** when a watch was on. A clap sounds like one too, so they are only called balls once the player is marking them.
+- A mishit can be too quiet to hear, and a count without it flatters. So the result asks once for each film whether there were more, until the player says no, listens harder or adds one.
 - A file this browser can't open as a video is named and left out. It never reaches the marking.
 - The watch's number is **MEASURED** by the watch, one per ball. The page only says In differs from Out when a rank test says a gap that size is rarely luck, and never says why a ball went out.
 - No angle, racket speed or ball speed comes out of these videos, however many phones there are. More phones give more sides to look from, and nothing else.
@@ -37,7 +38,7 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 | `angles.tsx`, `moment.tsx` | The clips side by side, and matching two by eye |
 | `result.tsx` | The count, an In beside an Out, and what the watch felt |
 | `session.ts` | The state of one practice, and the answers kept if the page closes |
-| `missed.ts` | What was heard, in words |
+| `missed.ts` | What was heard, in words, when to ask if there were more, and how hard each clip was listened to, kept beside its answers |
 | `make-sound.ts` | Made-up practices, for the tests |
 
 ## Tried on

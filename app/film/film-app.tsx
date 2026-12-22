@@ -20,18 +20,21 @@ import { REACH } from "./hits";
 import { KIT_KEY, KitScreen, parseKit, type Court } from "./kit";
 import { onClip, paired, type Take } from "./line-up";
 import { listen, type Listened } from "./listen";
-import { foundWords, hits } from "./missed";
+import { foundWords, harder, hits, maybeMissed, parseEars, reachFor, remember, wasAsked, type More } from "./missed";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Clip, type Mark, type Said, type Shot } from "./session";
+import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
 const useKept = storedHook("ghost.film.kept.v1", parseKept);
+const useEars = storedHook("ghost.film.ears.v1", parseEars);
 
 type Item = { id: number; file: File; state: "waiting" | "listening" | "done"; clip: Clip; why: Listened["why"] };
 type Step = "kit" | "clips" | "balls" | "result";
 type Where = Pick<Shot, "take" | "t">;
+/** What the result sent the player back to the balls for: the hits that listening harder found, or to add one. */
+type Sent = { more: More } | { add: Added };
 
 const isWatch = (f: File) => /\.(zip|csv)$/i.test(f.name);
 const blink = () => new Promise<void>((done) => window.setTimeout(done, 0));
@@ -73,6 +76,7 @@ type Props = {
 export default function FilmApp({ shot, question = "Did it go in?", goal, most = 40, onUse, onLeave }: Props) {
   const [kit, setKit] = useKit();
   const [kept, setKept] = useKept();
+  const [ears, setEars] = useEars();
   const [ownSport, setSport] = useState<Sport>("squash");
   const sport = shot?.sport ?? ownSport;
   const [step, setStep] = useState<Step>("kit");
@@ -83,6 +87,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const [watch, setWatch] = useState<{ name: string; read: Watch | null } | "reading" | null>(null);
   const [said, setSaid] = useState<Said>(NOTHING);
   const [reach, setReach] = useState<number>(REACH.usual);
+  const [sent, setSent] = useState<Sent | null>(null);
   /** The newest list, for what runs after a wait. */
   const all = useRef<readonly Item[]>([]);
   const queue = useRef<Item[]>([]);
@@ -110,9 +115,24 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const byWatch = useMemo(() => new Set(worn.map((w) => w.take)), [worn]);
   const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, worn }), [takes, clips, sport, reach, said, worn]);
 
+  const sizes = items.map((i) => i.file.size);
   const say = (next: Said) => {
     setSaid(next);
-    setKept(keep(kept, items.map((i) => i.file.size), next));
+    setKept(keep(kept, sizes, next));
+  };
+  /** Kept with the clips, so hits marked after listening harder are there again next time, and nobody is asked twice. */
+  const listenAt = (r: number, asked: boolean) => {
+    setReach(r);
+    setEars(remember(ears, sizes, { reach: r, asked }));
+  };
+  const listenHarder = () => {
+    const more = harder({ takes, clips, marks: said.marks, added: said.added, worn }, sport, reach);
+    listenAt(more?.reach ?? reach, true);
+    return more;
+  };
+  const show = (next: "balls" | "result", why: Sent | null = null) => {
+    setSent(why);
+    setStep(next);
   };
 
   const put = (next: readonly Item[]) => {
@@ -159,6 +179,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       const before = more.map((i, n) => recall(kept, i.file.size, already.length + n));
       put([...already, ...more]);
       setShut([]);
+      setReach(reachFor(ears, fresh.map((f) => f.size), already.length ? reach : null));
       setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)] }));
       queue.current.push(...more);
       void work();
@@ -179,11 +200,12 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
 
   const files = items.map((i) => i.file);
   const film = { takes, clips, files, shots };
-  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onReach={setReach} felt={byWatch} onClose={() => setStep("clips")} onEnd={() => setStep("result")} />;
+  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onSofter={() => listenAt(reach - REACH.step, false)} onHarder={listenHarder} felt={byWatch} sent={sent} onClose={() => setStep("clips")} onEnd={() => show("result")} />;
+  const missed = maybeMissed({ takes, clips, shots, felt: byWatch }, (c) => wasAsked(ears, sizes[c]));
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter)">
       <div className="flex min-h-11 items-center justify-between gap-4">
-        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : () => setStep(step === "clips" ? "kit" : "balls")} className="px-0!">
+        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : step === "clips" ? () => setStep("kit") : () => show("balls")} className="px-0!">
           <ArrowLeft aria-hidden /> Back
         </Button>
         {shot && <Label className="truncate">{shot.words}</Label>}
@@ -191,7 +213,23 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       <div className="flex-1 pb-10">
         {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
         {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
-        {step === "result" && <ResultScreen film={film} goal={goal ?? null} most={most} onUse={onUse} onBack={() => setStep("balls")} />}
+        {step === "result" && (
+          <ResultScreen
+            film={film}
+            goal={goal ?? null}
+            most={most}
+            onUse={onUse}
+            onBack={() => show("balls")}
+            missed={missed}
+            onHarder={() => {
+              const more = listenHarder();
+              if (more) show("balls", { more });
+              return more !== null;
+            }}
+            onAdd={() => show("balls", { add: startAt(film) })}
+            onAll={() => listenAt(reach, true)}
+          />
+        )}
       </div>
       {(step === "kit" || (step === "clips" && items.length > 0)) && (
         <div className="sticky bottom-0 z-10 -mx-(--ghost-gutter) border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
@@ -200,7 +238,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
               I&apos;ve filmed it
             </Button>
           ) : (
-            <Button type="button" disabled={listening} onClick={() => setStep("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
+            <Button type="button" disabled={listening} onClick={() => show("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
               {listening ? "Listening for hits" : shots.length ? `Go through ${hits(shots.length)}` : "Mark them by hand"}
             </Button>
           )}
@@ -457,20 +495,24 @@ type BallsProps = {
   said: Said;
   onSay: (s: Said) => void;
   reach: number;
-  onReach: (r: number) => void;
+  onSofter: () => void;
+  onHarder: () => More | null;
   /** The takes a watch was on for, whose balls are the ones it felt. */
   felt: ReadonlySet<number>;
+  sent: Sent | null;
   onClose: () => void;
   onEnd: () => void;
 };
 
 /** The balls, one at a time. */
-function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onEnd }: BallsProps) {
+function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, sent, onClose, onEnd }: BallsProps) {
   const { takes, clips, files, shots } = film;
-  const [where, setWhere] = useState<Where | null>(null);
+  const [where, setWhere] = useState<Where | null>(sent && "more" in sent ? sent.more.first : null);
   const [zooms, setZooms] = useState<Zooms>({});
   const [liked, setLiked] = useState<readonly number[]>([]);
-  const [adding, setAdding] = useState<{ clip: number; t: number } | null>(null);
+  const [adding, setAdding] = useState<Added | null>(sent && "add" in sent ? sent.add : null);
+  /** What the last listen found, until the next answer. */
+  const [news, setNews] = useState<string | null>(sent && "more" in sent ? newsOf(sent.more) : null);
 
   // Kept as a moment, not a number, so finding more balls doesn't jump to another one.
   const first = Math.max(0, shots.findIndex((s) => !s.mark));
@@ -480,6 +522,7 @@ function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onE
   const to = (i: number) => shots[i] && setWhere({ take: shots[i].take, t: shots[i].t });
   const mark = (m: Mark) => {
     if (!shot) return;
+    setNews(null);
     onSay({ ...said, marks: answer(said.marks, takes, shot, m) });
     const next = [...shots.keys()].filter((i) => i !== n && !shots[i].mark);
     const on = next.find((i) => i > n) ?? next[0];
@@ -510,10 +553,12 @@ function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onE
     const from = seen.find((s) => s.clip === best) ?? seen[0];
     setAdding(from ? { clip: from.clip, t: from.at } : { clip: 0, t: 0 });
   };
+  // Sent here only to add one: closing that without adding goes back to the count.
+  const notAdding = () => (sent && "add" in sent && !where ? onEnd() : setAdding(null));
 
   if (adding) {
     return (
-      <Over title={`Find the hit ${BRAND} missed.`} onClose={() => setAdding(null)}>
+      <Over title={shots.length ? `Find the hit ${BRAND} missed.` : "Find a hit."} onClose={notAdding}>
         {files.length > 1 && (
           <div role="group" aria-label="Look in" className="flex flex-wrap gap-2">
             {files.map((_, c) => (
@@ -576,6 +621,11 @@ function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onE
         <div className={cn("flex flex-col gap-4", shot && "mt-auto lg:mt-0")}>
           {shot && (
             <div className="flex flex-col gap-2.5 [touch-action:manipulation]">
+              {news && (
+                <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
+                  {news}
+                </p>
+              )}
               <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
                 {question}
                 {shot.turn !== null ? (
@@ -612,10 +662,30 @@ function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onE
                 <div className="flex flex-wrap gap-2">
                   {!byWatch && (
                     <>
-                      <Button type="button" variant="outline" disabled={reach >= REACH.most} onClick={() => holdThen(shot, setWhere, () => onReach(reach + REACH.step))}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={reach >= REACH.most}
+                        onClick={() =>
+                          holdThen(shot, setWhere, () => {
+                            const more = onHarder();
+                            setNews(more ? newsOf(more) : "No more hits heard.");
+                          })
+                        }
+                      >
                         Listen harder
                       </Button>
-                      <Button type="button" variant="outline" disabled={reach <= REACH.least} onClick={() => holdThen(shot, setWhere, () => onReach(reach - REACH.step))}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={reach <= REACH.least}
+                        onClick={() =>
+                          holdThen(shot, setWhere, () => {
+                            setNews(null);
+                            onSofter();
+                          })
+                        }
+                      >
                         Only the loudest
                       </Button>
                     </>
@@ -638,6 +708,12 @@ function Balls({ film, question, said, onSay, reach, onReach, felt, onClose, onE
   );
 }
 
+const newsOf = ({ more }: More) => `${more} more ${more === 1 ? "hit" : "hits"} heard.`;
+/** Where to start looking for a hit that was missed: the first ball, on the first clip that saw it. */
+function startAt({ takes, clips, shots }: BallsProps["film"]): Added {
+  const p = shots[0] && anglesAt(takes[shots[0].take], clips, shots[0].t)[0];
+  return p ? { clip: p.clip, t: onClip(p, shots[0].t) } : { clip: 0, t: 0 };
+}
 /** How far a ball is from a moment. Another take is further than anything in this one. */
 const gap = (s: Where, w: Where) => (s.take === w.take ? 0 : 1e6) + Math.abs(s.t - w.t);
 /** Stays on this ball while the list round it changes. */
