@@ -62,6 +62,10 @@ def test_the_whole_test_runs_and_its_results_name_nobody(mock_root, tmp_path):
     out = run.test(mock_root, tmp_path, cfg, "cpu", k=2, rounds=20, times=30, log=str)
     assert out["report_only"] and out["derived_from"] == "youtube_poc" and out["scores"]["fault"]["auc"] > 0.9
     assert out["verdict"]["Y4"] is None
+    again = run.rescore(mock_root, tmp_path, times=30)
+    assert again["scores"] == json.loads(json.dumps(out["scores"]))
+    pairs = out["scores"]["fault_same_video"]
+    assert pairs["videos"] >= 20 and pairs["models"]["linear"]["right"] > 0.9 and pairs["pairs"] >= pairs["videos"]
     text = (tmp_path / "results.json").read_text()
     assert json.loads(text)["verdict"] == out["verdict"]
     for secret in ("mock0", "Mock coach", "mock coach", "made up", "mock://", "channel:"):

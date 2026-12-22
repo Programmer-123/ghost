@@ -3,6 +3,7 @@
     python -m coachyt inventory --data <youtube_poc folder> [--out file.json]
     python -m coachyt pack --data <youtube_poc folder> --work <own folder>
     python -m coachyt test --data <youtube_poc folder> --work <own folder> [--no-network] [--shuffle] [--device mps]
+    python -m coachyt rescore --data <youtube_poc folder> --work <own folder> [--name results_no_words]
 """
 
 from __future__ import annotations
@@ -42,6 +43,11 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--copies", type=int, default=3)
     q.add_argument("--epochs", type=int, default=30)
     q.add_argument("--practice", type=int, default=15)
+    q = sub.add_parser("rescore", help="score saved answers again, for a question added later")
+    q.add_argument("--data", required=True)
+    q.add_argument("--work", required=True)
+    q.add_argument("--name", default="results",
+                   choices=("results", "results_no_words", "shuffled", "shuffled_no_words"))
     a = ap.parse_args(argv)
     root = Path(a.data).expanduser()
     if not (root / "labels.jsonl").exists() or not (root / "judged.jsonl").exists():
@@ -61,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     work, say = Path(a.work).expanduser(), lambda *x: print(*x, file=sys.stderr, flush=True)
     if a.cmd == "pack":
         emit(run.pack_all(root, work, say), None)
+        return 0
+    if a.cmd == "rescore":
+        emit(run.rescore(root, work, a.name), None)
         return 0
     cfg = None
     if not a.no_network:

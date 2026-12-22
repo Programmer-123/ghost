@@ -230,6 +230,29 @@ def _fault(p: dict, y: np.ndarray, use: np.ndarray, groups: np.ndarray, times: i
         "surest_tenth_right": round(top, 4), "surest_tenth_rows": n, "fault_share": round(float(t.mean()), 4)}
 
 
+def _same_video(p: dict, y: np.ndarray, use: np.ndarray, rows: list[dict], times: int) -> dict:
+    """One fault clip and one fix clip from the same video: how often does the fault clip score higher?
+
+    Same coach, same camera, same day, so none of those can give the answer away. A coin flip is 0.5. Every video
+    counts once, however many clips it has.
+    """
+    by: dict[str, tuple[list, list]] = {}
+    for i in np.flatnonzero(use):
+        by.setdefault(rows[i]["video"], ([], []))[y[i]].append(i)
+    both = {v: (fix, fault) for v, (fix, fault) in by.items() if fix and fault}
+    out: dict = {"videos": len(both), "pairs": sum(len(a) * len(b) for a, b in both.values())}
+    if len(both) < 20:
+        return out | {"models": None}
+    boot = score.Resample(np.array([rows[a[0]]["group"] for a, _ in both.values()]), times)
+    out["channels"], out["models"] = len(boot.members), {}
+    for m, q in p.items():
+        s = q[:, 1]
+        won = np.array([np.mean([(s[j] > s[i]) + 0.5 * (s[j] == s[i]) for i in a for j in b])
+                        for a, b in both.values()])
+        out["models"][m] = {"right": round(float(won.mean()), 4), "range": boot.range(lambda i, w=won: w[i].mean())}
+    return out
+
+
 def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000) -> dict:
     groups = np.array([r["group"] for r in rows])
     one = np.array([r["on_screen"] in folds.SINGLE for r in rows])
@@ -243,7 +266,8 @@ def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000)
            "phase": _multi(p["phase"], d["phase"], one, groups, "blind", times),
            "fault": _fault(p["fault"], d["fault"], ff, groups, times),
            "fault_learners": _fault(p["fault"], d["fault"], ff & learner, groups, times),
-           "fault_playing": _fault(p["fault"], d["fault"], ff & play, groups, times)}
+           "fault_playing": _fault(p["fault"], d["fault"], ff & play, groups, times),
+           "fault_same_video": _same_video(p["fault"], d["fault"], ff, rows, times)}
     if agreed.sum() >= 100:
         out["body_agreed"] = _multi(p["body"], d["body"], one & agreed, groups, "blind", times)
         out["fault_agreed"] = _fault(p["fault"], d["fault"], ff & agreed, groups, times)
@@ -322,3 +346,18 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
                                                        for m, q in v.items()})
     (work / f"{name}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
+
+
+def rescore(root: Path, work: Path, name: str = "results", times: int = 1000) -> dict:
+    """Score saved answers again, for a question added later. Trains nothing."""
+    rows, d, _ = prepare(root, work)
+    with np.load(work / f"{name}_answers.npz") as z:
+        f, p = z["fold"], {}
+        for key in z.files:
+            if key != "fold":
+                task, model = key.split("_", 1)
+                p.setdefault(task, {})[model] = z[key].astype(float)
+    if len(f) != len(rows):
+        raise ValueError("the labels changed since these answers were made; use the same fixed copy")
+    return {"what": f"{name}, scored again", **files.PROVENANCE, "report_only": True,
+            "scores": scores(rows, d, p, f, times)}
