@@ -69,7 +69,9 @@ export function start(high: number, f: Faces) {
   const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
     g.font = `400 ${size}px ${f.mono}`;
     g.fillStyle = colour;
-    const chars = [...text.toUpperCase()];
+    const said = text.toUpperCase();
+    // Letters that join up, run the other way, or sit on one another only read right drawn together.
+    const chars = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Nd}\p{P}\p{Zs}\p{Sm}\p{Sc}]*$/u.test(said) ? [...said] : [said];
     const step = chars.map((c) => g.measureText(c).width + size * space);
     const wide = step.reduce((a, b) => a + b, 0);
     let at = right ? x - wide + size * space : x;

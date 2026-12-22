@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { DISPLAY, Label, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { FixFields } from "./fix-fields";
+import { FIX_IDS, type FixId } from "./fixes";
 import { drawReply, fileOf, sendFile } from "./picture";
 import { LIMITS, clean, encode, practiceOf, retestOf, retestsOf, type Plan } from "./plan";
 import { EXAMPLE_SWING } from "./sample";
@@ -32,10 +33,33 @@ async function keepForCard(plan: Plan, still: Still) {
   } else if (practiceOf(plan).length === 0) await putStill(plan.id, "before", clear);
 }
 
+/** The words typed so far, kept in this tab until the reply is made: opening a video can make a phone load the page
+ *  again. They only come back to the plan they were typed over. */
+const DRAFT = "ghost.coach.reply.v1";
+type Words = { fix: FixId | null; cue: string; drill: string };
+const wordsOf = ({ fix, cue, drill }: Words): Words => ({ fix, cue, drill });
+function typed(plan: Plan): Words {
+  try {
+    const d = JSON.parse(window.sessionStorage.getItem(DRAFT) ?? "null") as ({ id: string; was: string } & Record<string, unknown>) | null;
+    if (d && d.id === plan.id && d.was === JSON.stringify(wordsOf(plan))) return { fix: FIX_IDS.find((f) => f === d.fix) ?? null, cue: clean(d.cue, LIMITS.cue), drill: clean(d.drill, LIMITS.drill) };
+  } catch {
+    // Nothing kept, so the plan's own words are where they start.
+  }
+  return wordsOf(plan);
+}
+function keepTyped(plan: Plan, words: Words | null) {
+  try {
+    if (words) window.sessionStorage.setItem(DRAFT, JSON.stringify({ id: plan.id, was: JSON.stringify(wordsOf(plan)), ...words }));
+    else window.sessionStorage.removeItem(DRAFT);
+  } catch {
+    // A browser that won't keep it loses only what was typed since the page loaded.
+  }
+}
+
 export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void }) {
   const [still, setStill] = useStill(plan.id, "reply");
   const [clip, setClip] = useState<Clip | null>(null); // their video, so another frame doesn't mean opening it again
-  const [fix, setFix] = useState({ fix: plan.fix, cue: plan.cue, drill: plan.drill });
+  const [fix, setFix] = useState(() => typed(plan));
   const [missing, setMissing] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const ids = { cue: useId(), drill: useId() };
@@ -55,6 +79,7 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
       return;
     }
     onPlan({ ...plan, fix: plan.aim.on === "court" ? fix.fix : null, cue, drill: clean(fix.drill, LIMITS.drill) });
+    keepTyped(plan, null);
     if (still) void keepForCard(plan, still);
     setReady(true);
     window.scrollTo(0, 0);
@@ -95,7 +120,9 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
               court={plan.aim.on === "court"}
               fix={fix}
               onFix={(f) => {
-                setFix({ ...fix, ...f });
+                const words = { ...fix, ...f };
+                setFix(words);
+                keepTyped(plan, words);
                 setMissing(null);
               }}
               ids={ids}
