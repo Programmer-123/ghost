@@ -15,8 +15,8 @@ const AT: Record<Side, [number, number][]> = {
   after: [[0.47, -1.07], [0.1, -1.13], [0.24, -0.84], [0.01, -0.69], [0.43, -0.26], [0.32, -0.29], [0.81, 0.16], [-0.08, -0.03], [0.08, 0.03], [-0.24, 0.87], [0.64, 0.58], [-1.15, 1.24], [0.51, 1.46]],
 };
 const VALUES: Record<Side, [MetricId, number[]][]> = {
-  before: [["knee", [35, 33, 31, 38, 36, 34, 32, 37, 35, 34]], ["lean", [6, 5, 7, 6, 4, 6, 5, 7, 6, 5]], ["ready", [620, 700, 580, 660, 640, 720, 600, 680, 650, 630]]],
-  after: [["knee", [58, 54, 60, 57, 55, 61, 56, 59, 57, 58]], ["lean", [10, 8, 9, 11, 9, 10, 8, 9, 10, 9]], ["ready", [650, 690, 610, 700, 640, 660, 680, 630, 670, 620]]],
+  before: [["knee", [35, 33, 31, 38, 36, 34, 32, 37, 35, 34]], ["bodyLean", [6, 5, 7, 6, 4, 6, 5, 7, 6, 5]]],
+  after: [["knee", [58, 54, 60, 57, 55, 61, 56, 59, 57, 58]], ["bodyLean", [10, 8, 9, 11, 9, 10, 8, 9, 10, 9]]],
 };
 
 function summaryOf([id, values]: [MetricId, number[]]): Summary {
@@ -27,7 +27,7 @@ function bodyOf(side: Side): Body {
   const points = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
   POINTS.forEach((n, i) => (points[n] = { x: AT[side][i][0], y: AT[side][i][1], v: 1 }));
   const swings = VALUES[side][0][1].map((_, t) => ({ t, forward: 1 as const, values: Object.fromEntries(VALUES[side].map(([id, v]) => [id, v[t]])), why: {} }));
-  return { made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: VALUES[side].map(summaryOf), shown: { t: 0, points, forward: 1 } };
+  return { made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: VALUES[side].map(summaryOf), view: { turn: 0, arm: "near" }, shown: { t: 0, points, forward: 1 } };
 }
 
 /** The swings of the made-up player whose number moved. The others haven't been filmed. */

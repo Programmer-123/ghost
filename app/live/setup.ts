@@ -4,7 +4,7 @@
 import type { Hand } from "../swing/measure";
 
 /** Only what the body check trusts (METRICS in app/swing/measure.ts) can be set. */
-export const WHATS = ["knee", "lean"] as const;
+export const WHATS = ["knee", "bodyLean"] as const; // a link holds the place in this list, so only ever add to the end
 export type What = (typeof WHATS)[number];
 export type Way = "more" | "less";
 export type Setup = { what: What; way: Way; /** What the phone says when it isn't there: the coach's own words. */ cue: string; hand: Hand; from: string };
@@ -14,8 +14,8 @@ export const LIMITS = { cue: 60, from: 32 } as const;
 export type Choice = { what: What; way: Way; title: string; cue: string; view: string };
 /** The lean first: it could be read on 52 of 59 swings, and the knee on 23 (README). */
 export const CHOICES: readonly Choice[] = [
-  { what: "lean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
-  { what: "lean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
+  { what: "bodyLean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
+  { what: "bodyLean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
   { what: "knee", way: "more", title: "Bend the front knee more", cue: "Bend your front knee.", view: "front knee" },
   { what: "knee", way: "less", title: "Bend the front knee less", cue: "Front leg a little straighter.", view: "front knee" },
 ];
@@ -52,15 +52,19 @@ export type Past = { at: number; what: What; way: Way; hand: Hand; before: numbe
 export type Memory = { setup: Setup | null; past: Past[] };
 const MOST_PAST = 30;
 
+/** Phones that practised before the body check's lean was renamed kept it as "lean". */
+const known = (what: unknown): What | undefined => WHATS.find((w) => w === (what === "lean" ? "bodyLean" : what));
+
 export function parseMemory(raw: string | null): Memory {
   try {
     const v = JSON.parse(raw ?? "null") as { setup?: Partial<Setup> | null; past?: unknown[] } | null;
     const past = (Array.isArray(v?.past) ? v.past : []).flatMap((x): Past[] => {
-      const p = x as Partial<Past> | null;
-      const ok = p && WHATS.includes(p.what as What) && [p.at, p.before, p.after].every((n) => Number.isFinite(n));
-      return ok ? [{ at: p.at!, what: p.what!, way: p.way === "less" ? "less" : "more", hand: p.hand === "left" ? "left" : "right", before: p.before!, after: p.after!, real: p.real === true }] : [];
+      const p = x as Partial<Past> | null, what = known(p?.what);
+      const ok = p && what && [p.at, p.before, p.after].every((n) => Number.isFinite(n));
+      return ok ? [{ at: p.at!, what, way: p.way === "less" ? "less" : "more", hand: p.hand === "left" ? "left" : "right", before: p.before!, after: p.after!, real: p.real === true }] : [];
     });
-    return { setup: v?.setup && WHATS.includes(v.setup.what as What) ? decodeSetup(encodeSetup({ ...START, ...v.setup })) : null, past: past.slice(-MOST_PAST) };
+    const what = known(v?.setup?.what);
+    return { setup: what ? decodeSetup(encodeSetup({ ...START, ...v!.setup, what })) : null, past: past.slice(-MOST_PAST) };
   } catch {
     return { setup: null, past: [] };
   }

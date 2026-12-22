@@ -1,16 +1,25 @@
-# What stays on your phone
+[no keep] # What stays on your phone
+[keep] # What stays on your phone, and what we keep
 
 Last changed: 22 December 2026
 
-Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
+[no keep] Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
+[keep] What you type or film stays on the phone you use, until you send it to somebody yourself. A coach can also choose to save their players with us. Those are locked first, so we can't read them.
 
 ## Names, counts and notes
 
-They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
+[no keep] They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
+[keep] They are saved in the browser you use Regroove in. Unless a coach saves their players with us, we never receive them, so we can't pass them on or bring them back.
+
+A captain can put a reminder in their own calendar. It holds every player's name and counts, so they go wherever that calendar goes, such as iCloud or Google, and anyone who can see the calendar can open them. There is a reminder without names too, with only the day and the team's link.
+
+A coach's own details (name, line, photo, WhatsApp number and booking page) are saved there too. The number and booking page go in the links and reports the coach sends. The line and photo go only on reports and pictures.
 
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
 Movement drills keep the last drill and the last 30 sessions: when, how many calls, and what the player said about how it went.
+
+[saved]
 
 ## These pages
 
@@ -28,10 +37,10 @@ Live cues use your camera while you practise, and only after you say yes to it. 
 
 ## Links
 
-When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the coach's WhatsApp number and booking page if they've added them, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
-- A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
+- A team's link is made for a group. It has the team's and the coach's names in it, and no player's. If the coach has added a WhatsApp number or a booking page, it has those too, so everyone in the group can see them.
 - On an iPhone, a player's Home Screen icon is a link like these. Sharing the icon shares their plan and the counts it was made with.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
@@ -45,16 +54,24 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 ## Deleting
 
-**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. Opening an old link of theirs brings them back.
+**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. The page asks before an old link of theirs puts them back. To know which links to ask about, the browser keeps a short code for each player you remove, with no name in it. A reminder in your calendar keeps what was in it until you delete it there.
+
+[keep] **A coach who has saved their players with us:** a player you remove goes from your other devices too, when each is next online. To delete all of it, open your account page and choose Delete everything saved.
 
 **A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
 
 **From the Home Screen:** on an iPhone that version keeps its own players and counts, apart from Safari's. Deleting the icon deletes them.
 
-Copies you've saved and links you've sent are yours to delete.
+Copies you've saved, links you've sent and reminders in a calendar are yours to delete.
 
 ## What we do see
 
 There are no cookies, no adverts and no visitor tracking. Cloudflare delivers these pages, so like any web host it handles your internet address and browser type for a short time, to send the page and stop attacks.
 
 If any of this changes, this page will change first.
+
+[email] ## Questions
+
+[name] {name} runs Regroove, and decides how the information described here is used (the "controller"), apart from what a coach keeps about their players. The coach decides that.
+
+[email] Write to {email}.

@@ -98,6 +98,7 @@ function InBesideOut({ takes, clips, files, shots }: Film) {
         </div>
       )}
       <Beside a={from} b={beside} words={["In", "Out"]} />
+      {[a, b].some((s) => s.tapped) && <p className="text-[14px] leading-relaxed text-(--soft)">You marked these as they played, so the two hits may not land together.</p>}
       <div className="grid grid-cols-2 gap-2">
         <Choose words="went in" n={ins.indexOf(a)} of={ins.length} onGo={(n) => setPick({ ...pick, in: n })} />
         <Choose words="missed" n={outs.indexOf(b)} of={outs.length} onGo={(n) => setPick({ ...pick, out: n })} />
@@ -106,7 +107,7 @@ function InBesideOut({ takes, clips, files, shots }: Film) {
   );
 }
 
-/** Asked once for a film: a mishit is often a quiet one, so a count made from sound can be missing it. */
+/** Asked above the button that sends the count, until it's settled: a mishit is often a quiet one, so a count made from sound can be missing it. */
 function DidYouHitMore({ missed, onHarder, onAdd, onAll }: { missed: Missed; onHarder: () => boolean; onAdd: () => void; onAll: () => void }) {
   const [noMore, setNoMore] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -181,15 +182,6 @@ export function ResultScreen({ film, goal, most, onUse, onBack, missed, onHarder
         ) : (
           <p className="text-[15px] leading-relaxed text-(--soft)">You said none of them were your shots.</p>
         )}
-        {onUse && all && (
-          <div className="flex flex-col gap-3 pt-2">
-            <Button type="button" onClick={() => onUse(letters)} className="h-14 w-full">
-              Use {hit(letters)} of {letters.length} as my count
-            </Button>
-            {all.length > most && <p className="text-[14px] leading-relaxed text-(--soft)">A count is {most} balls, so it uses the first {most}.</p>}
-            {goal !== null && letters.length < goal && <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">You were asked for {goal}. {letters.length} still counts, it just says less.</p>}
-          </div>
-        )}
         {asking && (
           <DidYouHitMore
             missed={asking}
@@ -201,6 +193,15 @@ export function ResultScreen({ film, goal, most, onUse, onBack, missed, onHarder
               title.current?.focus({ preventScroll: true }); // the button just pressed is about to go
             }}
           />
+        )}
+        {onUse && all && (
+          <div className="flex flex-col gap-3 pt-2">
+            <Button type="button" onClick={() => onUse(letters)} className="h-14 w-full">
+              Use {hit(letters)} of {letters.length} as my count
+            </Button>
+            {all.length > most && <p className="text-[14px] leading-relaxed text-(--soft)">A count is {most} balls, so it uses the first {most}.</p>}
+            {goal !== null && letters.length < goal && <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">You were asked for {goal}. {letters.length} still counts, it just says less.</p>}
+          </div>
         )}
         <Button type="button" variant="outline" onClick={onBack} className="h-12 self-start">
           Back to the balls

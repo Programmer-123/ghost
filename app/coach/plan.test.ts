@@ -10,7 +10,7 @@ import { FIXES, FIX_IDS } from "./fixes";
 import {
   coached, sameWords,
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, applied, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { countMessage } from "./practice-words";
 import { samplePlans } from "./sample";
@@ -90,6 +90,11 @@ test("a player on their own films and counts first, and the coach answers before
   assert.deepEqual([stateOf(set, day(1)), theirNext(set, day(1))], ["practising", "practice"]);
   assert.deepEqual([stateOf(set, day(14)), theirNext(set, day(14))], ["retest", "retest"]);
   assert.match(nudge(set, day(14), "u"), /Film 10 from the same spot first/);
+  // On the day of the re-test they count it, answered or not. The coach still owes them the fix.
+  assert.deepEqual([stateOf(sent, day(13)), theirNext(sent, day(13))], ["fix", null]);
+  assert.deepEqual([stateOf(sent, day(14)), theirNext(sent, day(14)), needsYou(stateOf(sent, day(14)))], ["fix", "retest", true]);
+  const again = { ...sent, counts: [...sent.counts, count(14, "retest", 12)] };
+  assert.deepEqual([theirNext(again, day(15)), theirNext(again, day(28))], [null, "retest"], "then nothing until the second check");
   // A player whose coach counts with them is only ever asked for practice.
   assert.deepEqual([theirNext(plan(), day(0)), theirNext({ ...golf, counts: [count(0, "first", 9)] }, day(14))], ["practice", "practice"]);
 });
@@ -194,6 +199,20 @@ test("a link never changes a count this phone already has, or pushes out the one
   assert.equal(firstOf(merge(mine, tests))?.hit, 14);
 });
 
+test("a link from before the fix, such as the one in their calendar, doesn't take the fix away", () => {
+  const asked = { ...golf, remote: true, fix: null, cue: "", drill: "", counts: [count(0, "first", 9)] };
+  const link = decode(encode(asked))!;
+  const kept: Plan = { ...asked, fix: "hold_wrist_cock", cue: "Racket up early.", drill: "Shadow swings.", practice: { at: day(2), step: 1 }, counts: [...asked.counts, count(4, "practice", 9)] };
+  const same = (p: Plan) => [p.fix, p.cue, p.drill, p.practice, p.counts.length];
+  assert.deepEqual(same(refresh(kept, link)), ["hold_wrist_cock", "Racket up early.", "Shadow swings.", { at: day(2), step: 1 }, 2]);
+  assert.equal(theirNext(refresh(kept, link), day(14)), "retest");
+  // One fix for a whole team asks nobody for a video, and an older link that did doesn't start asking again.
+  assert.equal(filmsToo(refresh({ ...kept, noVideo: true }, link)), false);
+  // A link that has a fix is the coach's latest word on it, and the first one to bring any is taken whole.
+  assert.equal(refresh(kept, { ...link, cue: "Finish tall." }).cue, "Finish tall.");
+  assert.deepEqual(same(refresh(asked, kept)), same(kept));
+});
+
 test("a count the coach takes out stays out, on both phones", () => {
   const wrong = count(0, "practice", 3), good = count(2, "first", 14), other = { ...count(2, "first", 20), other: true as const };
   const theirs = [wrong, good, other].reduce(addCount, plan());
@@ -261,6 +280,19 @@ test("the address picks the screen", () => {
   assert.deepEqual(to("#/p/abcd1234/count/zz"), { to: "count", id: "abcd1234", kind: "practice", other: false });
   assert.deepEqual(to("#counts=ab-_9"), { to: "counts", code: "ab-_9" });
   assert.deepEqual(to("#nonsense"), { to: "home" });
+});
+
+test("the address of a session, and what a broken one falls back to", () => {
+  const at = (rest: string) => parseRoute(`#/team/team0001/session${rest}`);
+  const session = { to: "session", id: "team0001" };
+  assert.deepEqual(at(""), { ...session, on: "courts" });
+  assert.deepEqual(at("/at/abcd1234"), { ...session, on: "at", who: "abcd1234" });
+  assert.deepEqual(at("/count/abcd1234/retest"), { ...session, on: "count", who: "abcd1234", kind: "retest" });
+  assert.deepEqual(at("/code"), { ...session, on: "code" });
+  assert.deepEqual(at("/code/abcd1234"), { ...session, on: "code", who: "abcd1234" });
+  assert.deepEqual(at("/end"), { ...session, on: "end" });
+  assert.equal((at("/count/abcd1234/zz") as { kind?: string }).kind, undefined, "and with no kind, the courts are shown");
+  assert.deepEqual(at("/nonsense"), { ...session, on: "courts" });
 });
 
 test("the address of a team, a team's link and the video counter", () => {
@@ -573,4 +605,16 @@ test("the sport is guessed from a shot in the coach's own words", () => {
   const of = (shot: string) => sportOf({ aim: { on: "words", shot, target: "In" } });
   assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(of), ["golf", "golf", "tennis", "tennis", "other", "other"]);
   assert.equal(sportOf(plan()), "squash");
+});
+
+test("a form left open changes only what was changed in it", () => {
+  const opened = plan({ player: "Theo", cue: "Watch the ball", drill: "Ten slow ones", gap: 2, remote: true });
+  const now: Plan = { ...opened, cue: "Snap the wrist", counts: [{ at: 1_800_000_000_000, kind: "first" as const, hit: 9, of: 40 }], nameOff: true };
+  const kept = applied(now, opened, { ...opened, player: "Theodore" });
+  assert.deepEqual(kept, { ...now, player: "Theodore" }); // the phone's new cue, and its count, are still there
+  const words = applied(now, opened, { ...opened, drill: "Twenty" });
+  assert.deepEqual([words.cue, words.drill], ["Watch the ball", "Twenty"]); // a cue and its drill go together
+  const off = applied(now, opened, { ...opened, remote: undefined });
+  assert.ok(!("remote" in off));
+  assert.deepEqual(applied(now, opened, { ...opened }), now);
 });

@@ -7,7 +7,9 @@ import { useCallback, useSyncExternalStore } from "react";
 import { linkUrl, type LinkId } from "../front/pages";
 import { notKept, onSaving } from "../ghost/saving";
 import { storedHook } from "../ghost/target/on-court";
+import { KEEPING } from "../keep/on";
 import { PLANS_KEY, parseStore } from "./plan";
+import { wroteHere } from "./touched";
 
 const onHash = (on: () => void) => {
   window.addEventListener("hashchange", on);
@@ -39,6 +41,7 @@ export const useCanShare = () => useSyncExternalStore(never, () => typeof naviga
 
 /** The coach's players, in this browser. */
 export const usePlayers = storedHook(PLANS_KEY, parseStore);
+if (KEEPING && typeof window !== "undefined") usePlayers.subscribe((e) => e.type !== "storage" && wroteHere());
 /** A player's own copy of the plans they were sent, kept apart so a player's phone never looks like a coach's. */
 export const useMine = storedHook("ghost.coach.mine.v1", parseStore);
 
@@ -47,5 +50,6 @@ export const useNotKept = () => useSyncExternalStore(onSaving, notKept, () => ""
 
 /** The address of a plan, a count, a result or a team, for a link to send. */
 export function useLink() {
-  return useCallback((what: LinkId, code: string) => linkUrl(what, code, document.baseURI), []);
+  // A captain's whole list goes in their own calendar and never in a chat, so it has no preview and no address of its own.
+  return useCallback((what: LinkId | "list", code: string) => (what === "list" ? new URL(`#list=${code}`, document.baseURI).href : linkUrl(what, code, document.baseURI)), []);
 }

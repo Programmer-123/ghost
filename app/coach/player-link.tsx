@@ -15,8 +15,12 @@ import { BRAND } from "./brand";
 import { AddLink } from "../install/add";
 import { useApple, useInside } from "../install/phone";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { Reach, canReach } from "./by";
+import { playerReminder } from "./calendar";
+import { ScanBack } from "./code";
 import { FIELD, Field } from "./fix-fields";
-import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, stateOf, theirNext, type Kind, type Plan } from "./plan";
+import { Remember } from "./remember";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
@@ -61,6 +65,9 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
+  const reminder = plan.remote && next === "practice" ? playerReminder(plan, link("plan", encode(plan))) : null;
+  // They count this one with their coach, so the first thing to do is fix a time.
+  const ring = !plan.remote && stateOf(plan, now) === "retest" && canReach(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
@@ -73,6 +80,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
           : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
+      : next === "retest"
+        ? [`Count ${TEST_BALLS} again.`, `Same shot, same target. See if it moved. You don't have to wait for ${coach}'s answer first.`]
       : waiting > 0
         ? [`Send it to ${coach}.`, "Your count first, then your video. They'll send you back one thing to work on."]
         : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];
@@ -95,6 +104,12 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
+          {ring && (
+            <section className="flex flex-col gap-4 border-t pt-6">
+              <h2 className="text-[21px] leading-tight">{retestName(plan)} with {coach} is due.</h2>
+              <Reach plan={plan} />
+            </section>
+          )}
           {plan.solo && <Moved plan={plan} />}
           {!plan.solo && latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
@@ -103,8 +118,9 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                 <OntoTheList plan={plan} />
               ) : (
                 <>
-                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
-                  {plan.team && <WhereToSend coach={coach} again />}
+                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" to={plan.by?.phone} />
+                  {plan.team && <WhereToSend coach={coach} known={Boolean(plan.by?.phone)} again />}
+                  <ScanBack plan={plan} />
                 </>
               )}
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
@@ -141,12 +157,19 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               </h2>
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
+              {reminder && <Remember reminder={reminder} said={`Count ${TEST_BALLS} again on`} className="border-t pt-5" />}
             </section>
           )}
           {plan.counts.length > 0 && (
             <section className="flex flex-col gap-5">
               <CountRows plan={plan} />
               <ByHand />
+            </section>
+          )}
+          {!ring && !captain && canReach(plan) && (
+            <section className="flex flex-col gap-4">
+              <Label>Your coach</Label>
+              <Reach plan={plan} />
             </section>
           )}
           {plan.solo && waiting > 0 && !inside && (
@@ -256,9 +279,10 @@ export const OntoTheList = ({ plan }: { plan: Plan }) => (
 );
 
 /** Where a team's count goes, for a player who scanned the code and has no chat with the captain. */
-export const WhereToSend = ({ coach, again = false }: { coach: string; /** They may have sent it before: the page can't know. */ again?: boolean }) => (
+export const WhereToSend = ({ coach, known = false, again = false }: { coach: string; /** The button opens their chat. */ known?: boolean; /** They may have sent it before: the page can't know. */ again?: boolean }) => (
   <p className="text-[14px] leading-relaxed text-(--soft)">
-    Straight to {coach}, or in the team&apos;s chat if you don&apos;t have their number.{again && " Sent it already? Carry on."}
+    {!known && <>Straight to {coach}, or in the team&apos;s chat if you don&apos;t have their number.</>}
+    {again && " Sent it already? Carry on."}
   </p>
 );
 
