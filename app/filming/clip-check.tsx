@@ -10,7 +10,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, type Body } from "../swing/body";
-import { METRICS, SEEN_ARM, WHY, type Hand } from "../swing/measure";
+import { ENOUGH, METRICS, SEEN_ARM, WHY, type Hand } from "../swing/measure";
 import { ClipError, readClip, type Clip, type Step } from "../swing/tracker";
 import { TROUBLE } from "../swing/trouble";
 import { LOOKED_AT, factsOf, verdictOf, type Verdict } from "./check";
@@ -62,7 +62,7 @@ export function Result({ verdict, body, frame }: Checked) {
             {fix}
           </p>
         )}
-        {!stops && (
+        {!stops && body.swings.length >= ENOUGH.swings && (
           <dl aria-label="What could be read" className="flex w-full flex-col">
             {METRICS.map((m) => {
               const s = body.summary.find((x) => x.id === m.id);

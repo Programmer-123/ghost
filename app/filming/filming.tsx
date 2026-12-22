@@ -73,7 +73,7 @@ export function Filming({ about: words, onLeave }: { /** The rest of the page's 
           <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
             <Tag>NEW · BEING TESTED</Tag> Tested on one player&apos;s squash videos so far.
           </p>
-          <DownloadNote />
+          {state.at === "ready" && <DownloadNote />}
         </header>
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
@@ -166,8 +166,8 @@ function DownloadNote() {
   }, []);
   return (
     <p className="max-w-[60ch] text-[15px] leading-relaxed text-(--soft)">
-      Filmed already? Check my video says if it can be read, and what to change if it can&apos;t. The video stays on this phone.
-      {!ready && ` The first time, it downloads about ${DOWNLOAD_MB} MB, so use Wi-Fi if you can.`}
+      Filmed already? Check it here first. The video stays on this phone.
+      {!ready && ` The first check downloads about ${DOWNLOAD_MB} MB, so use Wi-Fi if you can.`}
     </p>
   );
 }
