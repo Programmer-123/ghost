@@ -43,7 +43,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
         <a href={live ? `#/team/${team.id}/session` : `#/team/${team.id}`} className="ghost-inlineLink self-start">
           <ArrowLeft aria-hidden className="size-4" /> <span className="wrap-anywhere">{live ? `The ${place.many}` : team.team.name}</span>
         </a>
-        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,80px)] leading-[0.98] text-balance")}>{n === 0 ? "Nobody has counted." : left.length === 0 ? (n === 1 ? "1 counted." : `All ${n} counted.`) : `${n} of ${here} counted.`}</h1>
+        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,80px)] leading-[0.98] text-balance wrap-anywhere")}>{n === 0 ? "Nobody has counted." : left.length === 0 ? (n === 1 ? "1 counted." : `All ${n} counted.`) : `${n} of ${here} counted.`}</h1>
         <p className="text-[15px] leading-relaxed text-(--soft)">
           <span className="wrap-anywhere">{team.team.name}</span>, {day(session.at)}.
         </p>
@@ -55,7 +55,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
         <div className="flex min-w-0 flex-col gap-10">
           {n > 0 && (
             <section aria-label="What the team got in" className="flex flex-col gap-3">
-              <p className={cn(DISPLAY, "text-[clamp(96px,31vw,176px)] leading-[0.9] text-(--you)")}>
+              <p className={cn(DISPLAY, "text-[clamp(96px,31vw,176px)] leading-[0.9] wrap-anywhere text-(--you)")}>
                 {rate(tally)}
                 <span className="text-[0.5em]">%</span>
               </p>

@@ -78,7 +78,7 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
         <a href={`#/team/${team.id}`} className="ghost-inlineLink self-start">
           <ArrowLeft aria-hidden className="size-4" /> <span className="wrap-anywhere">{team.team.name}</span>
         </a>
-        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98]")}>
+        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98] wrap-anywhere")}>
           {tally.here === 0 ? "Nobody here." : all ? (tally.here === 1 ? "1 counted." : `All ${tally.here} counted.`) : `${tally.done.length} of ${tally.here} counted.`}
         </h1>
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
@@ -198,15 +198,15 @@ function CourtNow({ court, place, store, now, base, lead, onType, onTakeOut, onL
 
       {turn ? (
         <>
-          <div className="flex items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-x-4">
             <p id={`${id}-now`} tabIndex={-1} className="min-w-0 outline-none">
-              <span className={cn(DISPLAY, "block text-[clamp(48px,14vw,64px)] leading-[1.02] wrap-anywhere")}>{who(turn.hits)}</span>{" "}
+              <span className={cn(DISPLAY, "block leading-[1.02] wrap-anywhere", isLong(who(turn.hits)) ? "text-[clamp(36px,10vw,44px)]" : "text-[clamp(48px,14vw,64px)]")}>{who(turn.hits)}</span>{" "}
               <span className="block pt-1.5 text-[21px] leading-snug wrap-anywhere">
                 hits{turn.taps ? <>. {who(turn.taps)} taps.</> : <> and taps.</>}
               </span>
             </p>
             {next && (
-              <Button type="button" variant="ghost" onClick={() => onLater(turn.hits)} aria-label={`Later. ${who(turn.hits)} goes after the others.`} className="-mr-4 -mb-2 px-4!">
+              <Button type="button" variant="ghost" onClick={() => onLater(turn.hits)} aria-label={`Later. ${who(turn.hits)} goes after the others.`} className="-mr-4 -mb-2 ml-auto px-4!">
                 Later
               </Button>
             )}
@@ -261,6 +261,9 @@ function CourtNow({ court, place, store, now, base, lead, onType, onTakeOut, onL
     </section>
   );
 }
+
+/** Too long to be drawn at full size without breaking a word on a phone. */
+const isLong = (name: string) => name.split(/[\s-]/).some((word) => word.length > 9);
 
 const WAY = "h-auto! min-h-14! min-w-0 px-1.5! py-2 text-center leading-snug whitespace-normal!";
 

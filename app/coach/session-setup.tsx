@@ -96,7 +96,7 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
         <a href={`#/team/${team.id}`} className="ghost-inlineLink self-start">
           <ArrowLeft aria-hidden className="size-4" /> <span className="wrap-anywhere">{team.team.name}</span>
         </a>
-        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98]")}>Who&apos;s here?</h1>
+        <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98] wrap-anywhere")}>Who&apos;s here?</h1>
       </header>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-8">
