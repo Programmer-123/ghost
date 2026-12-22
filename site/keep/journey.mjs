@@ -4,16 +4,19 @@
 //   COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs [folder for screenshots]
 //
 // CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a
-// made-up passkey holder. Every player here is made up too. THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that
+// made-up passkey holder. Then a shorter one in Safari's engine, with spare keys because it can't be given that, when
+// it's on this machine (tests/journeys/get-webkit.sh, or WEBKIT is its path). Every player here is made up too. THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that
 // has the store, and THROUGH=https://getregroove.com in the real one, which it leaves empty again. Neither tries the
 // earlier days, which need a clock that can be moved on.
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "@playwright/test";
+import { chromium, webkit } from "@playwright/test";
 import { build } from "esbuild";
 import { fakeStore } from "./fake.mjs";
 import { keep } from "./keep.mjs";
@@ -58,10 +61,12 @@ const small = await build({ entryPoints: [path.join(ROOT, "app/keep/pass.ts")], 
 const PASS = `${small.outputFiles[0].text}; small.pass()`;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const SAFARI = [process.env.WEBKIT, path.join(os.homedir(), ".cache/regroove-webkit/pw_run.sh"), webkit.executablePath()].find((f) => f && existsSync(f));
+const safari = SAFARI ? await webkit.launch({ executablePath: SAFARI }) : null;
 const problems = [];
 /** Somebody's phone or laptop, with a passkey holder that has nothing in it yet. */
-async function device(name, { wide = false, passkeys = true } = {}) {
-  const context = await browser.newContext({ viewport: wide ? { width: 1280, height: 900 } : { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] });
+async function device(name, { wide = false, passkeys = true, on = browser } = {}) {
+  const context = await on.newContext({ viewport: wide ? { width: 1280, height: 900 } : { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, ...(on === browser ? { permissions: ["clipboard-read", "clipboard-write"] } : {}) });
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
   page.on("pageerror", (e) => problems.push(`${name}: ${e}`));
@@ -324,9 +329,63 @@ try {
   await train.sees("On every phone you use.");
   step("a first save with no signal finishes by itself, and the passkey made then opens it");
 
+  if (safari) {
+    const [iphone, ipad] = [await device("iPhone", { on: safari, passkeys: false }), await device("iPad", { on: safari, passkeys: false, wide: true })];
+    const saveWithKey = async () => {
+      await iphone.page.getByRole("button", { name: /spare key/i }).first().click();
+      await iphone.sees("Keep this key.");
+      const key = (await iphone.page.locator("main p", { hasText: "#key=" }).last().textContent()).trim();
+      await iphone.tap("Copy");
+      await iphone.tap("I've kept it");
+      return key;
+    };
+    await iphone.put(PLAYERS);
+    await iphone.open("#/p/player01/result/before");
+    const [pick] = await Promise.all([iphone.page.waitForEvent("filechooser"), iphone.tap(/picture|video|open|choose/i)]);
+    await pick.setFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await readFile(path.join(ROOT, "public/coach/example-swing.jpg")) });
+    await iphone.tap("Use this frame");
+    await iphone.page.locator("img[alt*='swing' i]").first().waitFor();
+    await iphone.open("#/account");
+    const key = await saveWithKey();
+    await iphone.sees("All saved.");
+    await iphone.shot("20-iphone-saved");
+    await ipad.page.goto(key);
+    await ipad.tap("I made it, open them");
+    await ipad.page.waitForURL("**/#/players");
+    await ipad.has("Maya,Priya,Theo");
+    await ipad.open("#/p/player01/result");
+    await ipad.page.locator("img[alt*='swing' i]").first().waitFor();
+    await ipad.shot("21-ipad");
+    await ipad.open("#/p/player03/edit");
+    await ipad.page.getByLabel("What you'll say to them").fill("Watch it onto the strings");
+    await ipad.page.locator("form button[type=submit]").click();
+    await ipad.top("Saved");
+    await iphone.look();
+    await iphone.page.waitForFunction(() => localStorage.getItem("ghost.coach.plans.v1").includes("Watch it onto the strings"));
+    step("in Safari's engine: saved with a spare key, opened on another, its picture too, and new words reach the first");
+
+    await iphone.page.getByText("Lost a phone, or a link got out?").click();
+    await iphone.tap(/make a new spare key/);
+    await iphone.tap("Tap again to shut them out");
+    await iphone.sees("Keep this key.");
+    await iphone.tap("Copy");
+    await iphone.tap("I've kept it");
+    await iphone.sees("All saved.");
+    await ipad.open("#/account");
+    await ipad.look();
+    await ipad.sees("Not saving here.");
+    await iphone.page.getByText("Sign out, or delete it all").click();
+    await iphone.tap("Delete everything saved");
+    await iphone.tap("Tap again to delete it all");
+    await iphone.sees("On every phone you use.");
+    assert.equal(await iphone.names(), "Maya,Priya,Theo");
+    step("in Safari's engine: the other device is shut out, and deleting it all leaves the players here");
+  } else console.log("not tried in Safari's engine, which isn't on this machine");
+
   assert.deepEqual(problems, []);
   console.log("every step passed");
 } finally {
   await browser.close();
+  await safari?.close();
   web.close();
 }
