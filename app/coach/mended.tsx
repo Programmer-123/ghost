@@ -8,11 +8,16 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ghost/controls";
 import { DISPLAY, LinkButton } from "./bits";
 
-export class Mended extends Component<{ children: ReactNode }, { broken: boolean }> {
-  state = { broken: false };
+type At = string | null;
+export class Mended extends Component<{ /** The address. Another one is another try. */ at: At; children: ReactNode }, { broken: boolean; at: At }> {
+  state = { broken: false, at: this.props.at };
 
   static getDerivedStateFromError() {
     return { broken: true };
+  }
+  /** Not a `key`, which would start every screen again, and lose what is half chosen on it, whenever the address moves. */
+  static getDerivedStateFromProps({ at }: { at: At }, was: { at: At }) {
+    return at === was.at ? null : { at, broken: false };
   }
 
   render() {
