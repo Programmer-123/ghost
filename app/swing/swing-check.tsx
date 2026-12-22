@@ -15,6 +15,11 @@ import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
 import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
 import { useWakeLock } from "../ghost/target/on-court";
+import { readMovie } from "../film/mp4";
+import type { Moments } from "../swing-film/layout";
+import type { Words } from "../swing-film/make";
+import { putMoments, takeMoments } from "../swing-film/moments";
+import { SwingFilm } from "../swing-film/swing-film";
 import { DOWNLOAD_MB, isReady } from "./files";
 import { ENOUGH, METRICS, NEVER, WHY, metric, type Hand, type Pose } from "./measure";
 import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
@@ -43,6 +48,8 @@ type Props = {
   back: { href: string; label: string };
   /** The count before and after, when the player has both, to set beside the swing. */
   counts?: Counts | null;
+  /** What a film of the two swings has written on it. */
+  film?: Words;
   /** Shown under the title. */
   children?: ReactNode;
 };
@@ -50,7 +57,7 @@ type Props = {
 /** The two counts as words, and whether they moved by more than luck usually gives (`verdict` in plan.ts). */
 export type Counts = { before: string; after: string; moved: boolean };
 
-export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
+export function SwingCheck({ id, hand: known, title, back, counts, film, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
   const [kept, setKept] = useState<Record<Side, Kept | null> | null>(null);
   const [reads, setReads] = useState(0);
@@ -71,7 +78,8 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   }, [id]);
   useEffect(() => closeTracker, []); // leaving gives the tracker's memory back
   if (!kept) return null;
-  const set = (side: Side, k: Kept) => {
+  const set = async (side: Side, k: Kept, moments: Moments | null) => {
+    await putMoments(id, side, moments); // first, so the film below finds them
     setKept((s) => (s ? { ...s, [side]: k } : s));
     setReads((n) => n + 1);
     void putBody(id, side, k);
@@ -113,9 +121,10 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
       <DownloadNote reads={reads} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
         {(["before", "after"] as const).map((side) => (
-          <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} cut={cut.includes(side)} onReading={(on) => markReading(id, side, on)} onKept={(k) => set(side, k)} />
+          <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} cut={cut.includes(side)} onReading={(on) => markReading(id, side, on)} onKept={(k, m) => void set(side, k, m)} />
         ))}
       </div>
+      {both && <SwingFilm key={`${both.before.body.made}:${both.after.body.made}`} id={id} made={{ before: both.before.body.made, after: both.after.body.made }} words={film ?? { title: "Before and after", under: "", cue: "", coach: "" }} />}
       {/* A player's are cleared by removing the player. These belong to nobody, so they need a way out of their own. */}
       {id === LOOSE && (kept.before || kept.after) && (
         <button type="button" onClick={clear} onBlur={() => setSure(false)} className="ghost-inlineLink self-start">
@@ -159,7 +168,7 @@ function stepWords(s: Step | null): string {
   return s.stage === "read" ? `Reading swing ${s.hit} of ${s.of}` : "Nearly done";
 }
 
-type SideProps = { side: Side; hand: Hand; kept: Kept | null; cut: boolean; onReading: (on: boolean) => void; onKept: (k: Kept) => void };
+type SideProps = { side: Side; hand: Hand; kept: Kept | null; cut: boolean; onReading: (on: boolean) => void; onKept: (k: Kept, moments: Moments | null) => void };
 function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
   const [step, setStep] = useState<Step | null>(null);
   /** The clip being read, which this stops. */
@@ -177,13 +186,20 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
     onReading(true);
     setTrouble(null);
     setStep(null);
-    const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand);
+    const made = Date.now();
+    const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand, made);
+    let moments: Moments | null = null;
     try {
-      const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])) });
+      const clip = await readClip(file, setStep, {
+        hand,
+        stop: mine.signal,
+        draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])),
+        after: async (c, at, video) => { moments = await takeMoments(c, at, { made, filmed: (await readMovie(file))?.made ?? null, hand, forward: measure(c, c.poses).shown?.forward ?? 0 }, video); },
+      });
       if (clip.heldBack) throw new ClipError("others");
       // Every number is from the pictures the numbers need. The rest, read round one swing, only draw that swing.
       const body = measure(clip, clip.poses), { shown } = measure(clip, clip.played);
-      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length });
+      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length }, moments);
       onReading(false);
     } catch (e) {
       // Stopped by the button, or by leaving, which is said when they come back.

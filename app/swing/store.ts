@@ -3,6 +3,7 @@
 // theirs with them. Where the browser has no database for the page (some private windows) they last until it closes.
 
 import { noteKept } from "../ghost/saving";
+import { dropMoments } from "../swing-film/moments";
 import type { Body } from "./body";
 
 export type Side = "before" | "after";
@@ -84,7 +85,8 @@ export async function dropBody(id: string, side: Side): Promise<void> {
   await ask("readwrite", (s) => s.delete(k)).catch(() => {});
 }
 
-export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => (["before", "after"] as const).map((side) => dropBody(id, side))));
+/** Both sides of each, and the pictures their films are made from. */
+export const dropBodies = (ids: readonly string[]) => Promise.all([...ids.flatMap((id) => (["before", "after"] as const).map((side) => dropBody(id, side))), dropMoments(ids)]);
 
 // ---- a reading that was cut short -----------------------------------------------------------------------------------
 

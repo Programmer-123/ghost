@@ -30,7 +30,7 @@ import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
-import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
+import { askWords, capital, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
@@ -175,6 +175,7 @@ export function CoachApp() {
             title={`${who(plan)}'s swing.`}
             back={{ href: `#/p/${plan.id}`, label: who(plan) }}
             counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)) } : null}
+            film={{ title: plan.player || capital(shotWords(plan)), under: plan.player ? shotWords(plan) : "", cue: plan.cue, coach: plan.coach, mock: plan.sample }}
           >
             <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
           </SwingCheck>

@@ -97,6 +97,11 @@ export type ReadOptions = {
   /** Which swing will be shown, once the numbers are in: its moment, ms. Asked again if that swing has to be left out. */
   draw?: (clip: Clip) => number | null | undefined;
   onPicture?: OnPicture;
+  /**
+   * Once the swing `draw` picked is done and its frame kept, with the video still open: for copying more pictures of that
+   * swing (swing-film). `goTo` puts the picture at a moment, ms, on the video. If it fails, only what it was for is lost.
+   */
+  after?: (clip: Clip, shown: number, film: { video: HTMLVideoElement; goTo: (ms: number) => Promise<void> }) => Promise<void>;
 };
 
 // ---- the tracker ----------------------------------------------------------------------------------------------------
@@ -245,7 +250,7 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, options: R
   }
 }
 
-async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = MOST_HITS, picked, draw, onPicture }: ReadOptions): Promise<Clip> {
+async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = MOST_HITS, picked, draw, onPicture, after }: ReadOptions): Promise<Clip> {
   if (!graphicsWork()) throw new ClipError("graphics-off");
   onStep({ stage: "listen", share: 0 });
   const film = await openFilm(file, stop);
@@ -356,6 +361,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
       clip.frame = await new Promise<Blob | null>((ok) => kept.toBlob(ok, "image/jpeg", 0.85));
       empty(kept);
       if (!clip.frame) throw new ClipError("graphics-lost", "no picture to keep");
+      await after?.(clip, shown, { video, goTo: async (t) => { await inSight(stop); await orStop(film.goTo(t, 1000 / fps), stop); } }).catch((e: unknown) => { if (e instanceof Stopped) throw e; });
       break;
     }
     return clip;
