@@ -98,7 +98,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
           <ArrowLeft aria-hidden className="size-4" /> {back.endsWith("/report") ? "Report" : back.endsWith("/result") ? "Result" : "Players"}
         </a>
         <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>Your details.</h1>
-        <p className="max-w-[36em] text-[16px] leading-relaxed text-pretty text-(--soft)">What your players see on everything you send. Fill in what you like.</p>
+        <p className="max-w-[36em] text-[16px] leading-relaxed text-pretty text-(--soft)">These go on what you send your players. Fill in as much as you like.</p>
       </header>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
@@ -159,7 +159,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
                 <img src={urlOf(face)} alt="Your photo or badge" className="size-20 shrink-0 sm:size-24" />
               )}
               <div className="flex min-w-0 flex-col gap-1">
-                <p className="text-[22px] leading-tight wrap-anywhere">{name || "Your coach"}</p>
+                <p className={cn("leading-tight wrap-anywhere", name.length > 20 ? "text-[17px] sm:text-[22px]" : "text-[22px]")}>{name || "Your coach"}</p>
                 <Line plan={{ by }} />
               </div>
             </div>

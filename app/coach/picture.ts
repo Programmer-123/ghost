@@ -217,7 +217,7 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
   if (!d) return null;
   const { canvas, g, label, rule, top } = d;
   if (hasFace(plan, photo)) {
-    const side = swings ? 96 : 124;
+    const side = swings ? 96 : 108;
     const mock = plan.sample ? label("[ mock ]", W - M, 110, { colour: MOCK, right: true }) + 40 : 0;
     await drawFrom(g, f, plan, photo, M, swings ? 48 : 56, side, W - 2 * M - mock);
     label(`Made with ${BRAND}`, W - M, H - 64, { size: 20, right: true });

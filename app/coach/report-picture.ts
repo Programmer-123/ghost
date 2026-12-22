@@ -39,7 +39,13 @@ const SIDES = [["before", M], ["after", RIGHT]] as const;
 const BODY = { size: 33, high: 47, colour: SOFT };
 
 type G = CanvasRenderingContext2D;
-const said = (words: string, colour = SOFT): Block => ({ high: 34, draw: (pen, y) => void tag(pen, `[ ${words} ]`, M, y + 26, { colour }) });
+const said = (words: string, colour = SOFT): Block => ({
+  high: 34,
+  draw: (pen, y) => {
+    const full = `[ ${words} ]`; // smaller where a long name is in it
+    tag(pen, full, M, y + 26, { colour, size: SMALL * Math.min(1, FULL / tagWide(pen.g, pen.f, full)) });
+  },
+});
 
 // ---- the first page -----------------------------------------------------------------------------------------------
 
@@ -328,7 +334,10 @@ function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Bl
 
 function dates(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
   const due = dueWords(plan, lesson.at);
-  const both = [...(lesson.when ? [["Next lesson", whenWords(lesson.when)]] : []), ...(due ? [[plan.remote ? "Your next test" : `Next count${plan.coach ? ` with ${plan.coach}` : ""}`, due]] : [])];
+  // Half a page has no room for a long name at a size to read.
+  const full = `Next count${plan.coach ? ` with ${plan.coach}` : ""}`;
+  const together = tagWide(g, f, full) > HALF * 1.2 ? "Next count together" : full;
+  const both = [...(lesson.when ? [["Next lesson", whenWords(lesson.when)]] : []), ...(due ? [[plan.remote ? "Your next test" : together, due]] : [])];
   if (!both.length) return null;
   const room = both.length > 1 ? HALF : FULL;
   return beside(...both.map(([name, words], i) => {
