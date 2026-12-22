@@ -54,9 +54,8 @@ export const INK_WORDS: Record<Ink, { coach: string; player: string }> = {
 
 /** Swings a player is asked to film. */
 export const FILM_SWINGS = 10;
-/** How to film them, so a coach can see what they need to. */
+/** How to film them. Where the phone goes depends on the shot (app/filming/spots.ts). */
 export const FILM_WORDS: readonly [string, string][] = [
-  ["Where", "Behind you or side on, far enough back to see all of you, feet included."],
   ["How", `Prop the phone up. Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
   ["Again", "Remember the spot. You'll film from there next time too."],
 ];
