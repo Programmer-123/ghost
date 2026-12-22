@@ -48,7 +48,8 @@ async function newSite() {
   const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
   if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
   const contact = contactFrom(process.env);
-  const keep = server.includes('"durable_objects"') ? "on" : "off"; // signing in needs somewhere to save to (site/keep)
+  const keep = address.saving === true ? "on" : "off";
+  if (keep === "on" && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
   if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
   const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");

@@ -4,7 +4,7 @@ The public website, which customers know as Regroove (Ghost is the project and t
 
 | File | Job |
 |---|---|
-| `address.json` | The old address, the new one, and whether the move has happened |
+| `address.json` | The old address, the new one, whether the move has happened, and whether coaches can save their players here (`saving`) |
 | `build.mjs` | Builds `out/coach/` for the new address, or `out/old/` for the old one with `--old` |
 | `pages.mjs`, `site.css` | Turns the words into plain pages, in the coach page's look |
 | `headers.mjs` | What is sent beside each file: the page's security policy, and which files a phone may keep |

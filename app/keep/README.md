@@ -4,8 +4,8 @@ A coach signs in once on each phone or laptop. Their players, counts and swing p
 and safe if a browser clears itself or a phone is lost. Everything is locked on the device first, so the server
 ([`site/keep`](../../site/keep/README.md)) holds something it can't read.
 
-It is **off** until the site has a store: `site/build.mjs` turns it on when `wrangler.jsonc` has `durable_objects`. Off,
-none of this is in the page. **Keep a copy** works either way, with no account.
+It is **off** until `saving` is `true` in `site/address.json` and `wrangler.jsonc` has somewhere to save to. Off, none of
+this is in the page. **Keep a copy** works either way, with no account.
 
 ## What the coach sees
 

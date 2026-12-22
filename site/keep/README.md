@@ -1,8 +1,10 @@
 # The store behind "Keep your players safe"
 
 A coach who signs in gets one box on the server. Their phone locks everything before it sends it, so the server holds
-something it can't open. It is **off** until `wrangler.jsonc` gives the site storage: every answer is then 404 `off`,
-and the page doesn't ask.
+something it can't open. It is **off** until `wrangler.jsonc` gives the site storage: every answer is then 404 `off`.
+`saving` in `site/address.json` is what puts signing in on the page. To stop offering it, set only that to `false`:
+once the storage is there, Cloudflare refuses a deploy that leaves its classes out of `wrangler.jsonc`, and won't go back
+to a version from before.
 
 | File | What it does |
 |---|---|
