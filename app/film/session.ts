@@ -120,6 +120,12 @@ export function answer(marks: readonly Marked[], takes: readonly Take[], shot: P
 
 export type ByHand = { clip: number; with: number; shift: number };
 export type Added = { clip: number; t: number };
+/** One more added by hand. Placed where there is one already, it takes that one's place, so a ball is never counted twice. */
+export function addOne(added: readonly Added[], takes: readonly Take[], one: Added): Added[] {
+  const at = (x: Added) => takes.flatMap((t, take) => t.clips.filter((p) => p.clip === x.clip).map((p) => ({ take, t: onTake(p, x.t) })))[0];
+  const here = at(one);
+  return [...added.filter((x) => { const there = at(x); return !there || !here || there.take !== here.take || Math.abs(there.t - here.t) > NEAR_S; }), one];
+}
 /** What the player has said about their clips. */
 export type Said = { marks: Marked[]; added: Added[]; byHand: ByHand[] };
 export const NOTHING: Said = { marks: [], added: [], byHand: [] };

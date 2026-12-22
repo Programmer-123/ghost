@@ -24,7 +24,7 @@ import { listen, type Listened } from "./listen";
 import { foundWords, harder, hits, maybeMissed, parseEars, reachFor, remember, wasAsked, type More } from "./missed";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
+import { NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
@@ -576,7 +576,7 @@ function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, s
           onClick={() => {
             const take = takes.findIndex((t) => t.clips.some((p) => p.clip === adding.clip));
             const p = takes[take].clips.find((x) => x.clip === adding.clip)!;
-            onSay({ ...said, added: [...said.added, adding] });
+            onSay({ ...said, added: addOne(said.added, takes, adding) });
             setWhere({ take, t: adding.t * p.rate + p.shift });
             setAdding(null);
           }}
