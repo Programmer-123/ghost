@@ -7,6 +7,7 @@ Film a practice on whatever you have, then go through it hit by hit and tap In o
 | One phone, in a friend's hand or leant on a bag | Every hit found by its sound, looped in slow motion, ready to mark. A count, and an In beside an Out |
 | Two or more phones, as many as they like | The same, with every side of the same ball playing together |
 | An Apple Watch as well, on the racket wrist | What the wrist did on each ball, In against Out: how fast it turned just before the hit, or how hard the swing pulled on it if the recording has no turning speed |
+| A loud hall, soft shots, or a video with no sound | **Mark as it plays**: the video runs through at 1×, 1.5× or 2× and the player taps In or Out as each ball lands. Nothing is left to the sound |
 | No phone to spare | The tap counter (`../coach/count.tsx`) |
 
 The watch part needs the Sensor Logger app on the iPhone and the watch. A watch app of our own needs a paid Apple developer account.
@@ -15,7 +16,8 @@ The watch part needs the Sensor Logger app on the iPhone and the watch. A watch 
 
 - In and Out are **COUNTED BY HAND**. Nothing here judges where a ball landed.
 - What the page finds are **hits heard**, or **hits felt** when a watch was on. A clap sounds like one too, so they are only called balls once the player is marking them.
-- A mishit can be too quiet to hear, and a count without it flatters. So the result asks once for each film whether there were more, until the player says no, listens harder or adds one.
+- Sound isn't enough everywhere. It misses drops, putts and other soft shots, and a loud hall or the next court adds hits that aren't the player's. The setup screen, the clips screen and the body check say so, and the clips screen offers marking the video by hand in the same place.
+- A mishit can be too quiet to hear, and a count without it flatters. So the result asks whether there were more, above the button that uses the count. It asks until the player says that's all of them, or listening harder finds nothing new.
 - A file this browser can't show is named and left out. It never reaches the marking, because nobody can say In or Out from a black picture. An iPhone's video on a laptop browser that lacks its format is one, so the page says to try the phone that filmed it.
 - The watch's number is **MEASURED** by the watch, one per ball. The page only says In differs from Out when a rank test says a gap that size is rarely luck, and never says why a ball went out.
 - No angle, racket speed or ball speed comes out of these videos, however many phones there are. More phones give more sides to look from, and nothing else.
@@ -30,12 +32,14 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 3. `line-up.ts` lines the clips up: it matches the pattern of hits, then the sound itself, and only accepts an answer that several hits agree on.
 4. `watch.ts` reads a Sensor Logger recording (`zip.ts` opens it) and lines it up by the knocks the wrist felt.
 5. `together.ts` keeps the videos in step while they play, by nudging their speed.
+6. In a clip marked as it plays, the taps are the hits and what was heard no longer counts. A person taps when the ball lands, so the hit is placed 1.1 s earlier, plus 0.4 s of film for each 1× of playing speed. That is close enough to loop a ball, not to line two swings up, and the result says so.
 
 | File | Job |
 |---|---|
 | `film-app.tsx` | The screens, from "Film it on what?" to the result |
 | `kit.tsx` | What to do with one phone, several, or a watch |
 | `angles.tsx`, `moment.tsx` | The clips side by side, and matching two by eye |
+| `by-hand.tsx` | Marking In and Out while the video plays |
 | `result.tsx` | The count, an In beside an Out, and what the watch felt |
 | `session.ts` | The state of one practice, and the answers kept if the page closes |
 | `missed.ts` | What was heard, in words, when to ask if there were more, and how hard each clip was listened to, kept beside its answers |
