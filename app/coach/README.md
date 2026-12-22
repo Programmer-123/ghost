@@ -52,7 +52,7 @@ A wrong move costs little, because the next two counts can undo it.
 - *Spread it out.* Two days rather than one is mostly for the rule above. Spacing helps simple movements, but the gain was small for gaps over a day ([Donovan and Radosevich 1999](https://www.gwern.net/docs/spaced-repetition/1999-donovan.pdf)).
 - *Let the player choose.* The benefit nearly disappears once unpublished studies are allowed for ([McKay and others 2022](https://experts.mcmaster.ca/display/publication2446562)), so nothing is built on it.
 
-The order of the steps, the 60 balls and the wording are ours too. No player has tried this. Don't say it works until a trial of changing against unchanging practice shows it.
+The order of the steps, the 60 balls, starting past the target after a strong first count, and the wording are ours too. No player has tried this. Don't say it works until a trial of changing against unchanging practice shows it.
 
 ## How it works with no server
 

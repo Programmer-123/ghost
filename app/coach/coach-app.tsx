@@ -291,6 +291,11 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
+  // A step the coach has just set is kept as soon as its link is opened, because the player may come back by an older one.
+  const news = Boolean(kept && plan.practice && plan.practice.at > (kept.practice?.at ?? 0));
+  useEffect(() => {
+    if (news) onMine(here);
+  }, [news, here, onMine]);
   if (filming) {
     const use = (marks: string) => {
       const count = countOf(marks, filming, false, practiceNow(all)?.step);
@@ -309,7 +314,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
-      const then = kind === "practice" ? nextUp(all, p) : null;
+      const then = kind === "practice" && last ? nextUp({ ...p, counts: p.counts.filter((c) => c !== last) }, p) : null;
       if (plan.other && kind !== "practice" && !other) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">

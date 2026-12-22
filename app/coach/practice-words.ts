@@ -29,7 +29,7 @@ export function stepWords(p: Pick<Plan, "aim">, step: Step): Told {
     if (step === 0) return golf ? { name: "A bigger target", how: "Make the target twice the size, and count those as in." } : { name: "An easier ball", how: serve ? "The same target, from closer in." : "The same target, with a slower, simpler feed." };
     return court ? { name: "A tougher ball", how: "The same target, with a quicker feed." } : { name: "A smaller target", how: "Aim for half the target, and only count those as in." };
   }
-  if (step === 1) return { name: "The coach's target", how: alone ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
+  if (step === 1) return { name: "Your coach's target", how: alone ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
   if (step === 2) return { name: "Move every ball", how: `The same target. ${golf ? "Step away after every ball, and set up again from a slightly different spot." : "Start each ball from a different spot."}` };
   return { name: "Mix in another shot", how: `The same target. Hit a different ${golf ? "club" : "shot"} in between every ball, and only count the ${shotWords(p)}.` };
 }
@@ -94,7 +94,7 @@ export function practiceLine(p: Plan): string | null {
 export function stepMessage(p: Plan, url: string): string {
   const now = practiceNow(p);
   const told = now && toldNow(p, now);
-  return `${p.player ? `Hi ${p.player}, ` : "Hi, "}here's your next ${shotWords(p)} practice${told ? `. ${told.name === "The coach's target" ? "" : `${told.name}: `}${told.how}` : "."} ${url}`;
+  return `${p.player ? `Hi ${p.player}, ` : "Hi, "}here's your next ${shotWords(p)} practice${told ? `. ${now.step === AS_SET ? "" : `${told.name}: `}${told.how}` : "."} ${url}`;
 }
 
 /** The list the coach picks from. */

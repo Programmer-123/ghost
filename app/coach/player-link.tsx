@@ -92,14 +92,26 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             </section>
           )}
           {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
-          <Aim plan={plan} />
-          <PlanWords plan={plan} />
+          {step ? (
+            <>
+              <NextPractice plan={plan} now={step} />
+              <section className="flex flex-col gap-3">
+                <Label>What the re-test is</Label>
+                <PlanWords plan={plan} />
+              </section>
+            </>
+          ) : (
+            <>
+              <Aim plan={plan} />
+              <PlanWords plan={plan} />
+            </>
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           {next && (
             <section className="flex flex-col gap-5">
               <h2 className="text-[21px] leading-tight">
-                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? "Your next practice." : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
+                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? `Count ${PRACTICE_BALLS} at the end.` : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && (
                   <>
                     {" "}
@@ -107,7 +119,6 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              {step && <NextPractice plan={plan} now={step} />}
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>

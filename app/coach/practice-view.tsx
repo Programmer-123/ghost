@@ -25,15 +25,16 @@ export function NextPractice({ plan, now }: { plan: Plan; now: Now }) {
     ["Count", `The next ${PRACTICE_BALLS}, done the same way.`],
   ];
   return (
-    <div className="flex flex-col gap-4">
+    <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
+        <h2 className={cn(mono.label, "text-muted-foreground")}>Your next practice</h2>
         <p className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance text-(--ghost)">{name}</p>
         <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{whyWords(plan, now)}</p>
       </div>
+      <Aim plan={{ ...plan, aim }} />
       <Rows rows={rows} />
-      {aim !== plan.aim && <Aim plan={{ ...plan, aim }} className="max-w-[420px]" />}
       <p className="text-[14px] leading-relaxed text-(--soft)">Do it on two different days this week. If something hurts, stop and tell your coach.</p>
-    </div>
+    </section>
   );
 }
 
