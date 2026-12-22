@@ -8,7 +8,7 @@ import { FLOOR, SHOT_IDS, drawnFloor } from "../ghost/target/target";
 import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
-  DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
+  DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
   asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
@@ -167,6 +167,40 @@ test("a link never changes a count this phone already has, or pushes out the one
   assert.equal(both.counts.at(-1)?.at, day(19 + LIMITS.counts), "the oldest practice is what makes room");
   const tests = plan({ counts: Array.from({ length: LIMITS.counts }, (_, i) => count(20 + i, "retest", 1)) });
   assert.equal(firstOf(merge(mine, tests))?.hit, 14);
+});
+
+test("a count the coach takes out stays out, on both phones", () => {
+  const wrong = count(0, "practice", 3), good = count(2, "first", 14), other = { ...count(2, "first", 20), other: true as const };
+  const theirs = [wrong, good, other].reduce(addCount, plan());
+  const mine = dropCount(theirs, wrong);
+  assert.deepEqual(mine.counts, [good, other]);
+  assert.deepEqual(merge(mine, theirs).counts, [good, other], "the player's next link still has it");
+  assert.equal(gained(mine, merge(mine, theirs)), 0);
+  const sent = decode(encode(mine))!;
+  assert.deepEqual(sent, mine, "the link says which");
+  assert.deepEqual(refresh(theirs, sent).counts, [good, other], "the player's phone takes it out too");
+  assert.deepEqual(refresh(refresh(theirs, sent), decode(encode(theirs))!).counts, [good, other], "and an older link doesn't bring it back");
+  assert.deepEqual(merge(theirs, mine).counts, theirs.counts, "a link that comes in never takes one off the coach");
+  assert.deepEqual(dropCount(theirs, other).counts, [wrong, good], "only the one that was picked");
+  assert.deepEqual(addCount(mine, wrong), theirs, "counted again, it is back");
+  assert.equal(nameless(mine).out, undefined);
+  const kept = parseStore(JSON.stringify({ coach: "", plans: [{ ...mine, out: [...mine.out!, { at: "x" }, null] }], open: null })).plans[0];
+  assert.deepEqual(kept, mine);
+  assert.deepEqual(decode(encode({ ...mine, team: { id: "team1", name: "Firsts" } }))!.out, mine.out);
+});
+
+test("a link still opens with a chat's full stop on the end, and says so when it can't be read", () => {
+  const code = encode(plan());
+  for (const h of [`#plan=${code}.`, `#plan=${code})`, `#plan%3D${code}`, `#plan=${code}%20`]) assert.deepEqual(parseRoute(h), { to: "plan", code }, h);
+  assert.deepEqual(parseRoute("#team=abc."), { to: "join", code: "abc" });
+  assert.deepEqual(parseRoute("#plan="), { to: "plan", code: "" });
+  assert.equal(decode(""), null);
+});
+
+test("an emoji made of several stays one", () => {
+  for (const name of ["👩‍👧 Ana", "England 🏴󠁧󠁢󠁥󠁮󠁧󠁿", "می‌خواهم"]) assert.equal(clean(name, 40), name);
+  for (const nothing of ["\u200D", " \u200C \u200D", "\u202E", "\u{E0067}\u{E007F}"]) assert.equal(clean(nothing, 40), "", JSON.stringify(nothing));
+  assert.equal(clean("A\u202Eb\u200D", 40), "A b");
 });
 
 test("half an emoji in a name can't break the page that shows it", () => {
