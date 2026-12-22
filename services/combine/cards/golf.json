@@ -1,0 +1,92 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "golf",
+ "drills": [
+  {
+   "id": "golf.seven_iron_start",
+   "skill": "7-iron",
+   "title": "7-iron start line",
+   "what": "With a 7-iron, hit 15 balls at one flag. Every ball counts, in order.",
+   "reps": 15,
+   "max_reps_per_day": 60,
+   "load_unit": "balls",
+   "camera": {
+    "view": "down the line, behind the hands, at hip height",
+    "fps_min": 240,
+    "notes": []
+   },
+   "watch": "lead wrist (optional)",
+   "kit": [
+    "phone",
+    "launch_monitor"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [
+    "ball"
+   ],
+   "coachability": false,
+   "safety": [
+    "Warm up; stop on back pain."
+   ],
+   "notes": [
+    "Range balls and premium balls are never compared."
+   ],
+   "measures": [
+    {
+     "id": "start_line_deg",
+     "name": "Start line off target",
+     "unit": "deg",
+     "kind": "median",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "median angle between the ball's first frames and the target line, either side",
+     "mock": {
+      "mean": 3.0,
+      "sd_between": 1.0,
+      "sd_day": 0.25,
+      "sd_rep": 2.0
+     },
+     "main": true
+    },
+    {
+     "id": "start_spread_deg",
+     "name": "Start line spread",
+     "unit": "deg",
+     "kind": "spread",
+     "better": "lower",
+     "kit": [
+      "phone"
+     ],
+     "how": "SD of the signed start line",
+     "mock": {
+      "centre": 0.0,
+      "mean": 3.2,
+      "sd_between": 1.0,
+      "sd_day": 0.3
+     }
+    },
+    {
+     "id": "carry_m",
+     "name": "Carry",
+     "unit": "m",
+     "kind": "median",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "launch_monitor"
+     ],
+     "how": "median carry from the launch monitor, typed in",
+     "mock": {
+      "mean": 135.0,
+      "sd_between": 15.0,
+      "sd_day": 2.5,
+      "sd_rep": 6.0
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -21,6 +21,12 @@ final class WatchRecorder: ObservableObject {
     @Published private(set) var phoneReachable = false
     @Published private(set) var message = "Tap Arm, then record from GhostCapture on the phone."
     @Published private(set) var unsentCount = 0
+    /// The buzz test (BuzzRunner). Off every time the app starts, and off means recordings are exactly as before.
+    @Published var buzzOn = false {
+        didSet { if !buzzOn { buzzPose = nil } }  // off and on again = learn the racket-back position afresh
+    }
+    @Published private(set) var buzzHaptic = BuzzRunner.haptics[0].name
+    @Published private(set) var buzzStatus = ""
 
     static let defaultMaxSeconds = 300.0  // the phone's 4 minute block, plus a margin
     static let pingsPerBurst = 12
@@ -41,6 +47,7 @@ final class WatchRecorder: ObservableObject {
         var startedAt: Date
         var maxSeconds: Double
         var keeper: String
+        var buzz: BuzzRunner?
     }
 
     private let motion = MotionRecorder()
@@ -48,6 +55,7 @@ final class WatchRecorder: ObservableObject {
     private var keeper: BackgroundKeeper?
     private var current: Current?
     private var timer: Timer?
+    private var buzzPose: (pose: BuzzVec, from: String)?  // learned in an earlier block, kept while buzzOn stays on
     private var exchanges: [String: [ClockExchange]] = [:]  // recording id -> pings so far
     private var inFlight: [String: Set<String>] = [:]  // recording id -> files still being sent
 
@@ -115,11 +123,37 @@ final class WatchRecorder: ObservableObject {
     /// The watch's own button: a recording the phone did not start, paired by time later.
     func startHere() {
         let id = "GCW_\(Self.fileStamp(Date()))_watch"
-        start(id: id, block: "watch", by: "watch", maxSeconds: Self.defaultMaxSeconds)
+        start(id: id, block: buzzOn ? "buzz" : "watch", by: "watch", maxSeconds: Self.defaultMaxSeconds)
+    }
+
+    /// The bench check: a still arm on a table, every kind of buzz a few times. It stops by itself after half a minute.
+    func startBuzzCheck() {
+        guard phase == .idle || phase == .armed else { return }
+        start(id: "GCW_\(Self.fileStamp(Date()))_buzzcheck_watch", block: "buzz-check", by: "watch", maxSeconds: 90,
+              buzzCheck: true)
+    }
+
+    func nextBuzzHaptic() {
+        let names = BuzzRunner.haptics.map(\.name)
+        buzzHaptic = names[((names.firstIndex(of: buzzHaptic) ?? 0) + 1) % names.count]
+    }
+
+    /// The runner for this block, or nil (with the reason) when it must not buzz.
+    private func buzzRunner(block: String, uptimeZero: Double) -> (runner: BuzzRunner?, why: String?) {
+        guard buzzOn else { return (nil, nil) }
+        if block.range(of: "^T[0-9]{2}$", options: .regularExpression) != nil {
+            return (nil, "No buzzes: \(block) is a trial.")
+        }
+        if block.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("normal") {
+            return (nil, "No buzzes: \(block) is your baseline.")  // services/coach/baseline.py goes by the name
+        }
+        // watchOS drops haptics with the wrist down unless a workout runs.
+        guard keeper is WorkoutKeeper else { return (nil, "No buzzes: tap Arm first and allow Health.") }
+        return (BuzzRunner(haptic: buzzHaptic, pose: buzzPose?.pose, poseFrom: buzzPose?.from, uptimeZero: uptimeZero), nil)
     }
 
     @discardableResult
-    func start(id: String, block: String, by: String, maxSeconds: Double) -> Bool {
+    func start(id: String, block: String, by: String, maxSeconds: Double, buzzCheck: Bool = false) -> Bool {
         if phase == .recording {
             if current?.id == id { return true }  // the same start twice
             stop(by: "a new recording started")
@@ -127,23 +161,31 @@ final class WatchRecorder: ObservableObject {
         let folder = Self.recordingsFolder.appendingPathComponent(id, isDirectory: true)
         let uptime = ProcessInfo.processInfo.systemUptime
         let toUnix = Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
+        var (buzz, whyNoBuzz) = buzzCheck ? (nil, nil) : buzzRunner(block: block, uptimeZero: uptime)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try motion.start(file: folder.appendingPathComponent(MotionRecorder.fileName), uptimeZero: uptime,
-                             uptimeToUnix: toUnix)
+                             uptimeToUnix: toUnix, onSample: buzz.map { b in { b.sample($0, $1) } })
         } catch {
             message = "Could not start: \(error.localizedDescription)"
             return false
         }
+        if buzzCheck {
+            buzz = BuzzRunner(checkFrom: uptime) { [weak self] in
+                guard let self, self.current?.id == id else { return }
+                self.stop(by: "buzz check done")
+            }
+        }
         current = Current(id: id, block: block, startedBy: by, folder: folder, startUptime: uptime,
                           uptimeToUnix: toUnix, startedAt: Date(), maxSeconds: max(10, maxSeconds),
-                          keeper: keeper?.name ?? "none (only while on screen)")
+                          keeper: keeper?.name ?? "none (only while on screen)", buzz: buzz)
         self.block = block.isEmpty ? id : block
         phase = .recording
         samples = 0
         rateHz = 0
         elapsed = 0
-        message = by == "phone" ? "Recording, started by the phone." : "Recording, started on the watch."
+        buzzStatus = buzz?.status ?? ""
+        message = whyNoBuzz ?? (by == "phone" ? "Recording, started by the phone." : "Recording, started on the watch.")
         startTimer()
         WKInterfaceDevice.current().play(.start)
         link.pingBurst(label: "start", count: Self.pingsPerBurst) { [weak self] pings in
@@ -158,6 +200,7 @@ final class WatchRecorder: ObservableObject {
     func stop(by reason: String) {
         guard phase == .recording, let cur = current else { return }
         current = nil
+        cur.buzz?.stop()
         timer?.invalidate()
         timer = nil
         phase = .saving
@@ -192,7 +235,7 @@ final class WatchRecorder: ObservableObject {
         let pings = (exchanges.removeValue(forKey: cur.id) ?? []).sorted { $0.watchSendS < $1.watchSendS }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let sidecar = WatchSidecar(
+        var sidecar = WatchSidecar(
             appVersion: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?",
             recordingId: cur.id,
             block: cur.block,
@@ -214,6 +257,8 @@ final class WatchRecorder: ObservableObject {
                 uptimeAtZeroS: cur.startUptime, uptimeToUnixS: cur.uptimeToUnix, exchanges: pings,
                 note: "WatchConnectivity pings over Bluetooth: good to tens of ms, a first guess and a cross-check only. The claps stay the fine sync.")
         )
+        sidecar.buzz = cur.buzz?.log
+        if buzzOn, let pose = cur.buzz?.pose, buzzPose == nil { buzzPose = (pose, cur.id) }
         var problem = summary.error.map { "Motion: \($0). " } ?? ""
         do {
             try WatchSidecarWriter.write(sidecar, to: cur.folder.appendingPathComponent("watch.json"))
@@ -275,6 +320,7 @@ final class WatchRecorder: ObservableObject {
         let live = motion.live
         samples = live.samples
         rateHz = live.rateHz
+        if let buzz = cur.buzz { buzzStatus = buzz.status }
         link.send(statusPayload())
         if elapsed >= cur.maxSeconds { stop(by: "time limit") }
     }

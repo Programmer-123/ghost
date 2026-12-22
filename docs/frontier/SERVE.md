@@ -49,9 +49,9 @@ point is placed by clicking in the zoom on the right (key z changes the zoom).
    onto the bounce where you can: forward steps read the clip in order and are exact, while a backward step seeks,
    which on iPhone HEVC can be slow or land a frame off. A click is recorded on the frame shown; while a new frame
    is still loading, zoom clicks and c wait. Optional: c marks the current frame as contact; a then a zoom click
-   marks the top of the toss. Tag it: w or t (target), 1, 2 or 3 (first, second, flat out), i, o or n (in, out,
-   net), d (damp ball). Enter saves; target and type stay for the next serve. Click a saved serve in the list to
-   edit it.
+   marks the top of the toss. Tag it: w, t or y (target: wide, T or body), 1, 2 or 3 (first, second, flat out), i,
+   o or n (in, out, net), d (damp ball). Enter saves; target and type stay for the next serve. Click a saved serve
+   in the list to edit it.
 3. Every action is saved at once to `data/processed/frontier/serve/labels/<day>.jsonl`; closing the tab loses
    nothing. Key s also saves a snapshot (`<day>_labels.json`, a new file each time). The session name is 1 to 64
    letters, digits, `.`, `_` or `-`, and the log always stays inside `--out`. The log is never written through a
@@ -71,9 +71,12 @@ file, the watch or the sync file. A pose or calibration file for another frame s
 - `python -m serve table --labels LOG --clip CLIP --pose-model MODEL --watch EXPORT [--sync SYNC]`: the serve table.
   It also writes `pose.json`; next time give `--pose pose.json` instead of the clip and model.
 - `python -m serve report --table TABLE [--table DAY2_TABLE]`: aim map, effort ladder, miss finder (two tables: the
-  pass rule).
+  pass rule); with target zones also Target practice, and the page `target_practice.html` (section 10).
+- `python -m serve table ... --targets session.yaml`: the table with a target zone per block (section 10).
+- `python -m serve targets session.yaml [--labels LOG]`: each block's zone in plain words, checked.
 - `python -m serve check --table TABLE --tape TAPE.csv`: the damp-ball landing check.
 - `python -m serve mock [--run]`: a MOCK session (labels, pose, watch export, tape); `--run` runs the chain on it.
+  `--targets`: the MOCK target session instead (three blocks, a zone each, in `session.yaml`).
 - `python -m serve.validate --synthetic`: every check with a known answer.
 - `python -m serve.validate --real --labels LOG`: the calibration checks on your real clicks.
 
@@ -130,7 +133,8 @@ unrounded d (the table shows it to 3 decimals, so 0.4996 shows as 0.5 and still 
 | sync_unc_ms | how far the watch-to-video clock could be off at that serve | MEASURED |
 
 On a mock session every MEASURED above reads MOCK. Target spots (ASSUMED): wide is 0.5 m inside the singles line, T
-0.5 m from the centre line, both 1.0 m inside the service line (change with `--target-wide`, `--target-t`).
+0.5 m from the centre line, body the middle of the box across, all 1.0 m inside the service line (change with
+`--target-wide`, `--target-t`, or give each target a zone with `--targets`: its middle becomes the spot).
 An empty cell always has its reason in the row's `missing`. Targets, types and calls are as you called them.
 ball_speed_proxy_mps is a flight average, not the speed off the racket, and is left empty without pose (the
 server's feet are then unknown; it never uses the ASSUMED server spot).
@@ -241,3 +245,43 @@ I recommend pre-registering one of the two before day 1; the code applies the ru
 8. The watch clock needs claps (`sync.run`) or 3 or more contact clicks; video and sound are taken to start together.
 9. Not built: the iPad view, automatic bounce detection, the ad side's session plan, a spin estimate, and any link
    from this table into the coach (by design).
+
+## 10. Target mode: a zone per block (report only)
+
+A block is the serves you call one target for, as the label page tags them: w wide, t T, y body. Before the block
+you pick a zone in the service box on `/ghost/target/serve` (Wide, Body and T presets for either box, or tap
+anywhere; a full-screen "Aim here" view keeps the screen on while you serve) and paste its snippet into the
+session's `session.yaml`:
+
+    targets:
+      wide:
+        side: deuce          # the box you serve into; one side a session, the label page's side
+        from_centre_m: 3.60  # the zone's middle, from the centre line towards the sideline
+        from_net_m: 5.40     # the zone's middle, beyond the net (the service line is at 6.40)
+        half_width_m: 0.50   # optional, default 0.50 (Ghost's standard zone, ASSUMED)
+        half_depth_m: 0.75   # optional, default 0.75
+
+`python -m serve targets session.yaml --labels LOG` says each zone in words, how many serves you called for it, and
+refuses a zone in the wrong box. `python -m serve table ... --targets session.yaml` writes the zones into the
+table (`assumed.target_zones`); a zone is cut off at the box's lines, so a serve in the zone is always in.
+Every zone number is ASSUMED: set by you, not measured.
+
+**Judging (serve/zone.py).** Along each axis of the zone the margin is the distance inside its nearer edge. A serve
+is in the zone when both margins are at least 2 of the landing's own SDs along that axis (the table's close-call
+width); it misses when either is at least 2 SDs outside, and says which way: long, short, wide, too far in, into
+the wrong box (past the centre line), or into the net (a serve called net is a miss). Anything else is too close to
+call and is never counted in. A serve with no bounce marked is not judged.
+
+**The report.** For each block: a small map of the box (cyan zone, an orange dot per bounce, hollow when too close
+to call), "N of M in the zone", where the misses went, and what the in-zone serves did differently from the misses
+on the six swing measures, with target mode's statistics (`targetmode.stats`: Cohen's d, a permutation p,
+Bonferroni, a held-out check) and at least 8 in the zone and 8 misses; below that it says there aren't enough serves
+and gives the minimum. Then the most reliable target, with Fisher's exact test saying whether the gap to the next is
+bigger than chance. The sentences that read the numbers are tagged Ghost's coaching text; every number on the page is
+checked against the report's ledger before it is written.
+
+**Limits.** The depth SD is the landing's widest (frame timing at 60 fps), so a zone needs to be deep for many
+serves to be clearly in: near the zone's front and back edges most serves are too close to call, and a 1.5 m deep
+zone has a much smaller part where a serve counts as in. An airborne click lands long, which no SD covers: a run of
+long misses wants a damp-ball check first. The MOCK target session (`python -m serve mock --targets --run`) is made
+up, and so is everything it reports.

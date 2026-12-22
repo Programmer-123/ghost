@@ -3,6 +3,15 @@
 // The snippet's format is the one services/targetmode/targets.py reads (its test parses a copy of it). The box's
 // default size is shotq's zone (services/shotq/rule.py: 0.40 m either side across, 0.50 m above and below), and
 // shotq never counts a drive within 0.15 m of the tin, so the box is drawn cut off there.
+//
+// Shot types (15 Dec): a block may name a squash shot (shots.ts) and set a front-wall box, a floor landing zone for
+// the first bounce, or both. Such a block's snippet entry is targetmode's shot form (shot:, wall:, floor:), and the
+// snippet then starts with the session's camera_spot:. A block with no shot writes exactly the old entry.
+//
+// Player page (21 Dec): a new set is a shot judged by where it lands (the floor zone); its wall box is a guide that
+// follows the pace (pace.ts) until the player moves it.
+
+import { PACE_IDS, type PaceId } from "./pace";
 
 /** The front wall in metres (services/physics/ball.py; the service line from acoustic/geometry.py). */
 export const WALL = { width_m: 6.4, tin_m: 0.48, service_line_m: 1.78, out_line_m: 4.57, tin_clear_m: 0.15 } as const;
@@ -13,6 +22,20 @@ export const STANDARD_BOX = { half_width_m: 0.4, half_height_m: 0.5 } as const;
 export const TIGHT_BOX = { half_width_m: 0.25, half_height_m: 0.3 } as const;
 
 export type Box = { half_width_m: number; half_height_m: number };
+
+/** The squash shots targetmode knows (services/targetmode/shots.py), as session.yaml's shot: may write them. */
+export const SHOT_IDS = ["straight-drive", "cross-court-drive", "drop", "boast", "lob", "volley-drive", "volley-drop"] as const;
+export type ShotId = (typeof SHOT_IDS)[number];
+/** A target's parts: the front-wall box, the floor landing zone (the first bounce). */
+export type Part = "wall" | "floor";
+/** The floor (the short line at its middle, as bounce draws it) and the default floor zone (targetmode FLOOR_HALF_M). */
+export const FLOOR = { width_m: 6.4, length_m: 9.75, short_line_m: 5.465, box_m: 1.6, half_width_m: 0.5, half_length_m: 0.75 } as const;
+/** A floor landing zone: its centre from the forehand side wall and from the front wall, and its half sizes. */
+export type Floor = { x_m: number; z_m: number; half_width_m: number; half_length_m: number };
+/** The two named camera spots (services/targetmode/coverage.py SPOTS), or none set. */
+export const SPOT_IDS = ["centre-back-wall", "backhand-corner"] as const;
+export type SpotId = (typeof SPOT_IDS)[number] | "none";
+
 export type Target = {
   /** The block's name, as the hit table's `block` column will hold it (session.yaml's blocks: maps clips to it). */
   name: string;
@@ -20,6 +43,14 @@ export type Target = {
   x_m: number;
   /** Above the floor, metres. */
   y_m: number;
+  /** The block's shot, when it has one: then `parts` says which of the box and `floor` are its target. */
+  shot?: ShotId;
+  parts?: Part[];
+  floor?: Floor;
+  /** How hard the player means to hit it (pace.ts): it moves the drives' wall box. Page only, not in the snippet. */
+  pace?: PaceId;
+  /** The player moved the wall box themselves, so pace and the landing zone no longer move it. */
+  aimed?: boolean;
 } & Box;
 
 export type Preset = { id: string; title: string; detail: string; x_m: number; y_m: number };
@@ -31,7 +62,8 @@ export const PRESETS: readonly Preset[] = [
   { id: "low", title: "Low and hard", detail: "0.6 m above the tin, 0.5 m from the side wall", x_m: 0.5, y_m: 1.08 },
 ] as const;
 
-export const STORAGE_KEY = "ghost.target.v1";
+/** v2 since the player page (21 Dec): the page starts on a straight drive, not on what the old test page kept. */
+export const STORAGE_KEY = "ghost.target.v2";
 export const NAME_MAX = 24;
 /** Arrow keys move the target this far; with Shift, five times as far. */
 export const STEP_M = 0.05;
@@ -81,25 +113,86 @@ function yamlKey(name: string): string {
   return `"${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/** The `targets:` snippet for session.yaml, one entry per named block (the last one wins for a repeated name). */
-export function toYaml(targets: readonly Target[]): string {
+/** The parts a block's target sets: the box alone for a block with no shot, else its parts (at least one). */
+export function partsOf(t: Target): Part[] {
+  if (!t.shot) return ["wall"];
+  const parts = (t.parts ?? ["wall", "floor"]).filter((p) => p === "wall" || (p === "floor" && t.floor));
+  return parts.length > 0 ? parts : t.floor ? ["floor"] : ["wall"];
+}
+
+/**
+ * The `targets:` snippet for session.yaml, one entry per named block (the last one wins for a repeated name). A
+ * block with a shot writes targetmode's shot form, and then the snippet starts with `camera_spot:` (unless none).
+ */
+export function toYaml(targets: readonly Target[], spot: SpotId = "none"): string {
   const byName = new Map<string, Target>();
   for (const t of targets) {
     const name = cleanName(t.name);
     if (name) byName.set(name, t);
   }
   if (byName.size === 0) return "";
-  const lines = ["targets:"];
+  const shots = [...byName.values()].some((t) => t.shot);
+  const lines = shots && spot !== "none" ? [`camera_spot: ${spot}`, "targets:"] : ["targets:"];
   for (const [name, t] of byName) {
-    lines.push(
-      `  ${yamlKey(name)}:`,
-      `    from_forehand_wall_m: ${fmt(t.x_m)}`,
-      `    height_m: ${fmt(t.y_m)}`,
-      `    half_width_m: ${fmt(t.half_width_m)}`,
-      `    half_height_m: ${fmt(t.half_height_m)}`,
-    );
+    lines.push(`  ${yamlKey(name)}:`);
+    if (!t.shot) {
+      lines.push(
+        `    from_forehand_wall_m: ${fmt(t.x_m)}`,
+        `    height_m: ${fmt(t.y_m)}`,
+        `    half_width_m: ${fmt(t.half_width_m)}`,
+        `    half_height_m: ${fmt(t.half_height_m)}`,
+      );
+      continue;
+    }
+    const parts = partsOf(t);
+    lines.push(`    shot: ${t.shot}`);
+    if (parts.includes("wall")) {
+      lines.push(
+        "    wall:",
+        `      from_forehand_wall_m: ${fmt(t.x_m)}`,
+        `      height_m: ${fmt(t.y_m)}`,
+        `      half_width_m: ${fmt(t.half_width_m)}`,
+        `      half_height_m: ${fmt(t.half_height_m)}`,
+      );
+    }
+    if (parts.includes("floor") && t.floor) {
+      const f = t.floor;
+      lines.push(
+        "    floor:",
+        `      from_forehand_wall_m: ${fmt(f.x_m)}`,
+        `      from_front_wall_m: ${fmt(f.z_m)}`,
+        `      half_width_m: ${fmt(f.half_width_m)}`,
+        `      half_length_m: ${fmt(f.half_length_m)}`,
+      );
+    }
   }
   return lines.join("\n") + "\n";
+}
+
+/** A floor zone kept on the floor: its centre on the court, rounded to the centimetre, sizes in range. */
+export function onFloor(f: Floor): Floor {
+  return {
+    x_m: round2(clamp(f.x_m, 0, FLOOR.width_m)),
+    z_m: round2(clamp(f.z_m, 0, FLOOR.length_m)),
+    half_width_m: round2(clamp(f.half_width_m, 0.05, FLOOR.width_m / 2)),
+    half_length_m: round2(clamp(f.half_length_m, 0.05, FLOOR.length_m / 2)),
+  };
+}
+
+/** The floor zone as drawn: cut off at the walls (a bounce is always on the floor). */
+export function drawnFloor(f: Floor): { near_m: number; far_m: number; lo_m: number; hi_m: number } {
+  return {
+    lo_m: Math.max(0, f.x_m - f.half_width_m),
+    hi_m: Math.min(FLOOR.width_m, f.x_m + f.half_width_m),
+    near_m: Math.max(0, f.z_m - f.half_length_m),
+    far_m: Math.min(FLOOR.length_m, f.z_m + f.half_length_m),
+  };
+}
+
+/** The floor zone in words, every number as the snippet writes it. */
+export function describeFloor(f: Floor): string {
+  const d = drawnFloor(f);
+  return `first bounce ${fmt(d.lo_m)} to ${fmt(d.hi_m)} m from the forehand side wall, ${fmt(d.near_m)} to ${fmt(d.far_m)} m from the front wall`;
 }
 
 /** The target in words, every number as the snippet writes it. */
@@ -109,13 +202,37 @@ export function describe(t: Target): string {
   return `${fmt(t.x_m)} m from the forehand side wall, ${fmt(t.y_m)} m high (${line})`;
 }
 
-export type Saved = { blocks: Target[]; current: number; hand: "right" | "left" };
+export type Saved = { blocks: Target[]; current: number; hand: "right" | "left"; spot?: SpotId };
 
 export const EMPTY: Saved = {
   blocks: [{ name: "B1", x_m: PRESETS[0].x_m, y_m: PRESETS[0].y_m, ...STANDARD_BOX }],
   current: 0,
   hand: "right",
 };
+
+/** The camera spot the page assumes: the saved one, else the centre of the back wall (aryan's spot, 15 Dec). */
+export function spotOf(s: Saved): SpotId {
+  return s.spot ?? "centre-back-wall";
+}
+
+function readShot(r: Record<string, unknown>): Pick<Target, "shot" | "parts" | "floor" | "pace" | "aimed"> {
+  const shot = SHOT_IDS.find((id) => id === r.shot);
+  if (!shot) return {};
+  const f = typeof r.floor === "object" && r.floor !== null ? (r.floor as Record<string, unknown>) : null;
+  const floor =
+    f && isNum(f.x_m) && isNum(f.z_m) && isNum(f.half_width_m) && isNum(f.half_length_m)
+      ? onFloor({ x_m: f.x_m, z_m: f.z_m, half_width_m: f.half_width_m, half_length_m: f.half_length_m })
+      : undefined;
+  const parts = Array.isArray(r.parts) ? r.parts.filter((p): p is Part => p === "wall" || (p === "floor" && Boolean(floor))) : [];
+  const pace = PACE_IDS.find((id) => id === r.pace);
+  return {
+    shot,
+    parts: parts.length > 0 ? [...new Set(parts)] : ["wall"],
+    ...(floor ? { floor } : {}),
+    ...(pace ? { pace } : {}),
+    ...(r.aimed === true ? { aimed: true } : {}),
+  };
+}
 
 function isNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
@@ -135,12 +252,13 @@ export function parseSaved(raw: string | null): Saved {
           if (typeof r.name !== "string" || !isNum(r.x_m) || !isNum(r.y_m) || !isNum(r.half_width_m) || !isNum(r.half_height_m)) return [];
           const hw = clamp(r.half_width_m, 0.05, WALL.width_m / 2);
           const hh = clamp(r.half_height_m, 0.05, 2);
-          return [onWall({ name: cleanName(r.name), x_m: r.x_m, y_m: r.y_m, half_width_m: hw, half_height_m: hh })];
+          return [onWall({ name: cleanName(r.name), x_m: r.x_m, y_m: r.y_m, half_width_m: hw, half_height_m: hh, ...readShot(r) })];
         })
       : [];
     if (blocks.length === 0) return EMPTY;
     const current = isNum(o.current) ? clamp(Math.round(o.current), 0, blocks.length - 1) : 0;
-    return { blocks, current, hand: o.hand === "left" ? "left" : "right" };
+    const spot = o.spot === "none" ? "none" : SPOT_IDS.find((id) => id === o.spot);
+    return { blocks, current, hand: o.hand === "left" ? "left" : "right", ...(spot ? { spot } : {}) };
   } catch {
     return EMPTY;
   }

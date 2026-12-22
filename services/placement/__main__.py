@@ -3,6 +3,7 @@
     python -m placement plan [--out DIR] [--lenses 1x,0.5x,ipad] [--hfov 1x=64] [--max-behind 4.0]
     python -m placement plan --no-glass --zone forehand-half --frame 3840x2160 --chosen 0.5x --compare-frame 1920x1080
     python -m placement check --lens 1x --from-forehand-wall 0.4 --behind-glass 4.0 --height 2.1 --yaw -24 --pitch -14
+    python -m placement cover --points FILE.json
 
 plan writes index.html and placement.json into --out (default data/processed/frontier/placement/). check prints
 every requirement for one placement and exits 0 when it passes them all, 1 when it does not; --json writes the
@@ -10,17 +11,21 @@ record. Bad input exits 2. Everything is PREDICTED by a geometric model from ASS
 --no-glass searches on court only (a back wall with no glass), with the wide aim grid (--wide-aim: yaw to 60 deg,
 tilt to 55 deg down). --zone forehand-half requires the landing zone's forehand half, not the full width. --chosen
 LENS leads the page with that lens's best placement and on-court steps. --compare-frame adds a second frame's
-search as context. Without these the plan is the same as before.
+search as context. Without these the plan is the same as before. cover (cover.py) prints, as JSON, which of a
+caller's court points each given placement sees: for target mode, which runs it as a command (nothing imports
+placement).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from placement import cover as cv
 from placement import io, reality, render, search
 from placement.camera import focal_from_hfov
 from placement.court import PLAYER_HEIGHT_M, W
@@ -130,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--yaw", type=float, default=0.0, help="deg right of square to the front wall")
     pc.add_argument("--pitch", type=float, default=0.0, help="deg up (tilted down is negative)")
     pc.add_argument("--json", type=Path, default=None)
+    pv = sub.add_parser("cover", help="print which of a caller's court points each placement sees (JSON)")
+    pv.add_argument("--points", required=True, help="the request: a JSON file, or - for standard input")
     for p in (pp, pc):
         p.add_argument("--frame", type=_frame, default=(1920, 1080), help="WIDTHxHEIGHT, landscape")
         p.add_argument("--hand", choices=("right", "left"), default="right")
@@ -138,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="the landing zone that must be in view: full width (default) or the forehand half")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "cover":
+            text = sys.stdin.read() if a.points == "-" else Path(a.points).expanduser().read_text(encoding="utf-8")
+            print(json.dumps(cv.cover(cv.read_request(text))))
+            return 0
         if not 1.0 <= a.player_height <= 2.3:
             raise PlacementError(f"--player-height must be 1.0 to 2.3 m, got {a.player_height}")
         if a.cmd == "check":
@@ -184,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"(aim slack {rep['aim_slack_deg']} deg); gives up: {'; '.join(rep['gives_up']) or 'nothing listed'}")
         print(f"wrote {html_path}\nwrote {json_path}")
         return 0
+    except OSError as exc:
+        print(f"placement: cannot read the points file ({exc})", file=sys.stderr)
+        return 2
     except (PlacementError, io.OutputError, ValueError) as exc:
         print(f"placement: {exc}", file=sys.stderr)
         return 2

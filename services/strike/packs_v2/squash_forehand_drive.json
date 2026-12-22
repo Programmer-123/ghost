@@ -1,0 +1,634 @@
+{
+ "pack": "squash_forehand_drive",
+ "version": 2,
+ "sport": "squash",
+ "status": "REPORT ONLY. Ported from seed/squash.json (spec, 15 Dec 2026); not wired into the product.",
+ "skills": [
+  {
+   "id": "fh_drive",
+   "name": "forehand drive",
+   "build_first": true,
+   "events": [
+    "prep",
+    "racket_up",
+    "forward_swing",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact"
+   ]
+  },
+  {
+   "id": "serve",
+   "name": "serve",
+   "build_first": false,
+   "events": [
+    "set",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact"
+   ]
+  }
+ ],
+ "measures": [
+  {
+   "id": "face_angle_contact",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "tape on the racket face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "medium",
+   "how": "racket tape orientation at contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "face_roll_sd",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the racket wrist"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "SD of watch roll at contact over a block (exists in fixpolicy)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "wrist_ext_contact",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "pose wrist angle",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "contact_vs_front_foot",
+   "unit": "m",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "contact x minus lead ankle x",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "front_knee_flex",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "pose knee angle",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "head_travel",
+   "unit": "m",
+   "event": "forward_swing->impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "head keypoint path length",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "racket_vert_vel",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "tape on the racket face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "low",
+   "how": "tape vertical velocity",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "peak_order",
+   "unit": "order",
+   "event": "forward_swing",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the racket wrist"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "pelvis->trunk->arm->wrist peak times",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "front_wall_strike",
+   "unit": "m",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "wall point (existing)",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "bounce_point",
+   "unit": "m",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "floor bounce (existing)",
+   "label": "MEASURED",
+   "role": "outcome"
+  }
+ ],
+ "rules": [
+  {
+   "id": "face_not_open",
+   "kind": "shared",
+   "direction": "less open at contact",
+   "measures": [
+    "face_angle_contact"
+   ],
+   "grade": "moderate",
+   "source": "Williams et al. 2020 (2-4 deg)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "chain_to_wrist",
+   "kind": "shared",
+   "direction": "peak order proximal to distal; wrist cocked",
+   "measures": [
+    "peak_order",
+    "wrist_ext_contact"
+   ],
+   "grade": "moderate",
+   "source": "Williams 2020; racket-sport consensus",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "contact_in_front",
+   "kind": "shared",
+   "direction": "level with or slightly ahead of front foot",
+   "measures": [
+    "contact_vs_front_foot"
+   ],
+   "grade": "moderate",
+   "source": "Squash Canada; Squash NZ; fixpolicy contact_in_front",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "braced_base",
+   "kind": "shared",
+   "direction": "front knee flexed, head still",
+   "measures": [
+    "front_knee_flex",
+    "head_travel"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "level_path",
+   "kind": "shared",
+   "direction": "low-to-level through contact",
+   "measures": [
+    "racket_vert_vel"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "repeatable",
+   "kind": "shared",
+   "direction": "low spread of face and contact",
+   "measures": [
+    "face_roll_sd",
+    "contact_vs_front_foot"
+   ],
+   "grade": "moderate",
+   "source": "fixpolicy timing/face_repeatable",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "backswing_size",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "rules penalise excessive swing",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "stance",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "trunk_rotation",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "candidate_repeatability",
+   "kind": "candidate",
+   "direction": "experts more repeatable",
+   "measures": [
+    "face_roll_sd"
+   ],
+   "grade": "candidate",
+   "source": "THETIS (tennis), stroke-bank",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  }
+ ],
+ "faults": [
+  {
+   "id": "open_face",
+   "symptom": "drives float, land mid-court",
+   "measures": [
+    "face_angle_contact"
+   ],
+   "direction": "more open than own best",
+   "cue": "check the racket face",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "target-box drives",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "late_racket_up",
+   "symptom": "rushed, late contact",
+   "measures": [
+    "peak_order"
+   ],
+   "direction": "racket up later than own best",
+   "cue": "racket up early",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "ghosting with racket up",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "dropped_wrist",
+   "symptom": "ball pops up",
+   "measures": [
+    "wrist_ext_contact"
+   ],
+   "direction": "less extension than own best",
+   "cue": "keep the wrist cocked",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "mini drives",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "contact_behind",
+   "symptom": "weak, cross-court pull",
+   "measures": [
+    "contact_vs_front_foot"
+   ],
+   "direction": "behind own best",
+   "cue": "level with your front foot",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "cone at contact spot",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "arm_only",
+   "symptom": "low pace",
+   "measures": [
+    "peak_order"
+   ],
+   "direction": "trunk peak missing/late",
+   "cue": "link your body into it",
+   "cue_status": "PARAPHRASE",
+   "signed_off_by": null,
+   "drill": "sidearm throwing drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "Squash Canada (paraphrase)"
+  },
+  {
+   "id": "straight_leg_lunge",
+   "symptom": "off balance, slow recovery",
+   "measures": [
+    "front_knee_flex"
+   ],
+   "direction": "straighter than own best",
+   "cue": "soft knees",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "lunge ghosting",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "direction follows the racket face at contact",
+   "flight": "shared solver: gravity and drag; no lift on drives (lift_cl 0)",
+   "bounce": "floor and front plane restitution; the front plane is still to calibrate"
+  },
+  "coefficients": {
+   "ball_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF ball spec",
+    "value": 0.024,
+    "range": null
+   },
+   "ball_diameter": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF",
+    "value": 0.04,
+    "range": null
+   },
+   "rebound_fraction_23c": {
+    "unit": "fraction of 2.54 m drop",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF",
+    "value": null,
+    "range": [
+     0.12,
+     null
+    ],
+    "note": "at least 0.12 at 23 C"
+   },
+   "rebound_fraction_45c": {
+    "unit": "fraction of 2.54 m drop",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF",
+    "value": null,
+    "range": [
+     0.25,
+     0.3
+    ]
+   },
+   "cor_floor_warm": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "DERIVED",
+    "source": "derived from the WSF rebound spec",
+    "value": null,
+    "range": [
+     0.5,
+     0.55
+    ],
+    "note": "warm ball: cor = sqrt(rebound fraction at 45 C)"
+   },
+   "cor_floor_cold": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "DERIVED",
+    "source": "derived from the WSF rebound spec",
+    "value": 0.35,
+    "range": null,
+    "note": "about 0.35: cor = sqrt(rebound fraction at 23 C)"
+   },
+   "drag_cd": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "smooth sphere",
+    "value": null,
+    "range": [
+     0.45,
+     0.5
+    ]
+   },
+   "lift_cl": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "MODEL_CHOICE",
+    "source": "model steer",
+    "value": 0,
+    "range": null,
+    "note": "the seed's magnus 0: no lift on drives"
+   },
+   "cor_front_plane": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "TO_CALIBRATE",
+    "source": "no published value",
+    "value": null,
+    "range": null,
+    "note": "calibrate on court (2.54 m drop at 240 fps)"
+   },
+   "keep_tangent_floor": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "TO_CALIBRATE",
+    "source": "no published value",
+    "value": null,
+    "range": null,
+    "note": "the seed's wall_floor_cor_friction; calibrate on court"
+   },
+   "tin_height": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF court",
+    "value": 0.48,
+    "range": null
+   },
+   "service_line_height": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF court",
+    "value": 1.78,
+    "range": null
+   },
+   "out_line_height": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "WSF court",
+    "value": 4.57,
+    "range": null
+   },
+   "air_density": {
+    "unit": "kg/m^3",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "dry air near 20 C at sea level",
+    "value": 1.2,
+    "range": null,
+    "note": "added in the port: the solver needs it; not in the seed"
+   },
+   "gravity": {
+    "unit": "m/s^2",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "standard gravity",
+    "value": 9.81,
+    "range": null,
+    "note": "added in the port: the solver needs it; not in the seed"
+   }
+  },
+  "notes": [
+   "face_to_direction (PHYSICS, geometry): direction follows face; 2 deg is about 17 cm over 5 m"
+  ]
+ },
+ "capture": {
+  "views": [
+   "behind (see placement page; aryan's court has no glass back wall)"
+  ],
+  "fps_min": 240,
+  "watch": "racket wrist, ~100 Hz Series 4 (~20 samples/forward swing)",
+  "kit_priority": "racket tape (face is the main fix)"
+ },
+ "levels": {
+  "rec": "one fix: face or contact point",
+  "club": "repeatability of face and contact",
+  "adv": "length/width targets, tiny tweaks"
+ },
+ "style_inputs": [
+  {
+   "id": "handedness",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "stance",
+   "choices": [
+    "closed",
+    "neutral",
+    "open"
+   ],
+   "note": "own best only: never coached toward one"
+  }
+ ],
+ "guards": {
+  "forbidden": [
+   {
+    "text": "bigger backswing",
+    "kind": "phrase"
+   },
+   {
+    "text": "bigger follow-through",
+    "kind": "phrase",
+    "note": "also matches bigger follow through"
+   },
+   {
+    "text": "bigger followthrough",
+    "kind": "phrase"
+   },
+   {
+    "text": "swing harder",
+    "kind": "phrase",
+    "note": "from the spec's swing harder/bigger than own best; the check can't see own best, so any form"
+   },
+   {
+    "text": "swing bigger",
+    "kind": "phrase",
+    "note": "as above"
+   },
+   {
+    "text": "bigger swing",
+    "kind": "phrase",
+    "note": "code note: add forbidden bigger swing"
+   },
+   {
+    "text": "harder swing",
+    "kind": "phrase",
+    "note": "as above"
+   }
+  ],
+  "load": [],
+  "safety": [
+   "recommend eye protection at onboarding"
+  ],
+  "legality": []
+ },
+ "notes": [
+  "fixpolicy judges face only by repeatability (watch roll SD); add face_not_open (needs tape)",
+  "fixpolicy lists backswing_arc as STYLE: keep, and add forbidden 'bigger swing'",
+  "squash evidence thin: one group, 9 vs 9; no ball-speed or phase-duration data"
+ ]
+}

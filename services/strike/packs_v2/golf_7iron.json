@@ -1,0 +1,635 @@
+{
+ "pack": "golf_7iron",
+ "version": 2,
+ "sport": "golf",
+ "status": "REPORT ONLY. From golf.md (iron_full), seed/golf.json and research/golf.md; not wired in.",
+ "notes": [
+  "launch-monitor numbers are their own kit tier: a measure the phone and watch can't make is NOT MEASURED",
+  "golf.md gives lift and drag only as published curves with no numbers, so drag_cd and lift_cl are empty",
+  "and the solver refuses to fly a golf ball rather than guess them",
+  "the X-factor pattern and the side-bend pattern are not in golf.md's list (research/golf.md section 9)",
+  "and need aryan's sign-off"
+ ],
+ "skills": [
+  {
+   "id": "iron_full",
+   "name": "full 7-iron swing",
+   "build_first": true,
+   "events": [
+    "address",
+    "takeaway",
+    "top",
+    "transition",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact",
+    "external_reference"
+   ],
+   "note": "seed iron_full events; external_reference is the ball's start seen on video"
+  }
+ ],
+ "measures": [
+  {
+   "id": "face_angle",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "launch monitor (club data)"
+   ],
+   "kit": "launch_monitor",
+   "confidence": "high",
+   "how": "face angle to the target line at impact; a phone cannot measure it to the 1 deg needed",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "club_path",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "launch monitor (club data)"
+   ],
+   "kit": "launch_monitor",
+   "confidence": "high",
+   "how": "club path to the target line at impact; positive is in-to-out for a right-hander",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "start_line",
+   "unit": "deg",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps, down-the-line"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "start direction against the target line, first frames; positive is right (RH); infers the face only",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "curve_dir",
+   "unit": "enum",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps, down-the-line"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "-1 curves left, 0 straight, 1 curves right (right-handed view); infers face to path",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "strike_point",
+   "unit": "mm",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "impact tape or spray on the club face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "high",
+   "how": "distance of the strike mark from the face centre, read from a phone photo of the tape",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "peak_order",
+   "unit": "order",
+   "event": "transition",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the lead wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "how many of pelvis, thorax, arm, club peak in that order, 1 to 4 (pose; watch for the arm)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "pelvis_to_ball",
+   "unit": "m",
+   "event": "transition->impact",
+   "sensors": [
+    "phone video, 240 fps, down-the-line"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "pelvis travel toward the ball from the top to impact (early extension); positive is toward the ball",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "tempo_ratio",
+   "unit": "ratio",
+   "event": "top",
+   "sensors": [
+    "watch on the lead wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "high",
+   "how": "takeaway to top over top to impact, from the watch (gyro reversal at the top, shock at impact)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "club_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "launch monitor (club data)"
+   ],
+   "kit": "launch_monitor",
+   "confidence": "high",
+   "how": "club head speed at impact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "swings",
+   "unit": "count",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "full swings this session (the load ledger)",
+   "label": "COUNT",
+   "role": "feature"
+  }
+ ],
+ "style_inputs": [
+  {
+   "id": "handedness",
+   "choices": [
+    "right",
+    "left"
+   ],
+   "note": "left-handers see every left and right mirrored"
+  },
+  {
+   "id": "grip",
+   "choices": [
+    "weak",
+    "neutral",
+    "strong"
+   ],
+   "note": "style (research/golf.md section 4): picks rules, never coached toward one"
+  },
+  {
+   "id": "plane",
+   "choices": [
+    "one_plane",
+    "two_plane"
+   ],
+   "note": "style: never coached toward one"
+  },
+  {
+   "id": "stock_shot",
+   "choices": [
+    "draw",
+    "straight",
+    "fade"
+   ],
+   "note": "the player's stock shot; picks how the curve is read, never a target"
+  }
+ ],
+ "rules": [
+  {
+   "id": "face_start",
+   "kind": "shared",
+   "direction": "the face sets about 75% of an iron's start direction",
+   "measures": [
+    "face_angle",
+    "start_line"
+   ],
+   "grade": "strong",
+   "source": "TrackMan; D-plane",
+   "levels": [
+    "all"
+   ],
+   "note": "the 75% is reference only; without a launch monitor the start line only infers it"
+  },
+  {
+   "id": "face_to_path_curve",
+   "kind": "shared",
+   "direction": "face minus path sets the curve",
+   "measures": [
+    "face_angle",
+    "club_path",
+    "curve_dir"
+   ],
+   "grade": "strong",
+   "source": "TrackMan; Titleist",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "strike_centre",
+   "kind": "shared",
+   "direction": "strike near the centre of the face",
+   "measures": [
+    "strike_point"
+   ],
+   "grade": "strong",
+   "source": "TrackMan club data (research/golf.md S2)",
+   "levels": [
+    "all"
+   ],
+   "note": "from research/golf.md S2, read by the casting fault; not in golf.md's rule table"
+  },
+  {
+   "id": "downswing_sequence",
+   "kind": "shared",
+   "direction": "pelvis, thorax, arm, club",
+   "measures": [
+    "peak_order"
+   ],
+   "grade": "moderate",
+   "source": "Cheetham et al. via Zhou 2022 (research/golf.md S4)",
+   "levels": [
+    "all"
+   ],
+   "note": "golf.md gives no source; the order can vary with style"
+  },
+  {
+   "id": "hold_posture",
+   "kind": "shared",
+   "direction": "no early extension: the pelvis does not move toward the ball",
+   "measures": [
+    "pelvis_to_ball"
+   ],
+   "grade": "moderate",
+   "source": "Bourgain 2022; TPI",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "tempo",
+   "kind": "shared",
+   "direction": "a repeatable tempo, about 3 to 1; downswing about 0.31 s",
+   "measures": [
+    "tempo_ratio"
+   ],
+   "grade": "moderate",
+   "source": "Grober; Garmin TruSwing",
+   "levels": [
+    "all"
+   ],
+   "note": "the published ratio is reference only: the target is the player's own best"
+  },
+  {
+   "id": "grip_plane_stock_shot",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "golf.md",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "curve_stock_draw",
+   "kind": "style",
+   "direction": "a draw is your stock shot: a curve to the left is your pattern, read against your own best",
+   "measures": [
+    "curve_dir"
+   ],
+   "grade": "style",
+   "source": "research/golf.md section 4",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stock_shot": [
+     "draw"
+    ]
+   }
+  },
+  {
+   "id": "curve_stock_fade",
+   "kind": "style",
+   "direction": "a fade is your stock shot: a curve to the right is your pattern, read against your own best",
+   "measures": [
+    "curve_dir"
+   ],
+   "grade": "style",
+   "source": "research/golf.md section 4",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stock_shot": [
+     "fade"
+    ]
+   }
+  },
+  {
+   "id": "curve_stock_straight",
+   "kind": "style",
+   "direction": "a straight stock shot: either curve reads against your own best",
+   "measures": [
+    "curve_dir"
+   ],
+   "grade": "style",
+   "source": "research/golf.md section 4",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stock_shot": [
+     "straight"
+    ]
+   }
+  },
+  {
+   "id": "mirror_left",
+   "kind": "style",
+   "direction": "left-handed: every left and right is mirrored",
+   "measures": [],
+   "grade": "style",
+   "source": "golf.md (RH cues)",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "handedness": [
+     "left"
+    ]
+   }
+  }
+ ],
+ "faults": [
+  {
+   "id": "over_the_top",
+   "symptom": "slice or pull",
+   "measures": [
+    "club_path",
+    "curve_dir"
+   ],
+   "direction": "out-to-in against own best",
+   "cue": "swing out to right field (RH)",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "headcover outside the ball",
+   "levels": [
+    "rec"
+   ],
+   "source": "TPI coaching consensus (golf.md)"
+  },
+  {
+   "id": "early_extension",
+   "symptom": "thin or shank, block",
+   "measures": [
+    "pelvis_to_ball"
+   ],
+   "direction": "toward the ball against own best",
+   "cue": "keep your backside on the wall",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "chair or wall drill",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "TPI coaching consensus (golf.md)"
+  },
+  {
+   "id": "casting",
+   "symptom": "weak, fat strikes",
+   "measures": [
+    "strike_point"
+   ],
+   "direction": "early wrist release",
+   "cue": "hold the angle",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "pump drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "TPI coaching consensus (golf.md)"
+  },
+  {
+   "id": "sway_slide",
+   "symptom": "inconsistent strike",
+   "measures": [],
+   "direction": "lateral pelvis travel",
+   "cue": "turn, don't slide",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "alignment stick at hip",
+   "levels": [
+    "rec"
+   ],
+   "source": "TPI coaching consensus (golf.md)"
+  },
+  {
+   "id": "chicken_wing",
+   "symptom": "weak fade",
+   "measures": [],
+   "direction": "lead elbow bends through impact",
+   "cue": "extend through",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "towel under arm",
+   "levels": [
+    "rec"
+   ],
+   "source": "TPI coaching consensus (golf.md)"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "the face sets most of the start, face minus path the curve (D-plane): words only, no model",
+   "flight": "shared solver (drag, lift from backspin); golf.md gives no drag or lift number, so it refuses",
+   "bounce": "roll on the ground is ASSUMED with no number: not modelled",
+   "launch": "launch data are MEASURED only from a launch monitor; video inferences carry their kit tier"
+  },
+  "coefficients": {
+   "ball_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "R&A/USGA Equipment Rules",
+    "value": null,
+    "range": [
+     null,
+     0.04593
+    ],
+    "note": "at most 45.93 g: an open range has no middle"
+   },
+   "ball_diameter": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "R&A/USGA Equipment Rules",
+    "value": null,
+    "range": [
+     0.04267,
+     null
+    ],
+    "note": "at least 42.67 mm"
+   },
+   "drag_cd": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "NONE",
+    "source": "golf.md: published curves, no number",
+    "value": null,
+    "range": null,
+    "note": "research/golf.md: lift and drag values were not sourced; the solver refuses to guess"
+   },
+   "lift_cl": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "NONE",
+    "source": "golf.md: published curves, no number",
+    "value": null,
+    "range": null,
+    "note": "as drag_cd: Magnus lift from backspin, no number given"
+   },
+   "iron_spin": {
+    "unit": "rpm",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "golf.md physics table",
+    "value": null,
+    "range": [
+     6000,
+     7000
+    ],
+    "needs_check": true,
+    "note": "(T): golf.md marks it not re-checked against its source; reference only"
+   },
+   "roll": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "USER_INPUT",
+    "source": "golf.md: ASSUMED (ground)",
+    "value": null,
+    "range": null,
+    "note": "the ground's firmness is the user's input; not modelled"
+   },
+   "air_density": {
+    "unit": "kg/m^3",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "dry air near 20 C at sea level",
+    "value": 1.2,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   },
+   "gravity": {
+    "unit": "m/s^2",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "standard gravity",
+    "value": 9.81,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   },
+   "face_share_iron": {
+    "unit": "fraction",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "TrackMan",
+    "value": 0.75,
+    "range": null,
+    "note": "share of start direction set by the face; reference"
+   },
+   "tempo_reference": {
+    "unit": "ratio",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Garmin TruSwing; Grober (LORE level)",
+    "value": 3.0,
+    "range": null,
+    "note": "reference only, never a target: tempo is style"
+   },
+   "downswing_reference": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Grober",
+    "value": 0.31,
+    "range": null,
+    "note": "golf.md; reference only, never a target"
+   }
+  },
+  "notes": [
+   "every flight would be PREDICTED; with drag and lift empty there is none",
+   "R22-01 launch data: MEASURED only from a monitor (golf.md)"
+  ]
+ },
+ "capture": {
+  "views": [
+   "face-on, opposite the chest at hand height",
+   "down-the-line, behind the hands on the target line"
+  ],
+  "fps_min": 240,
+  "watch": "lead wrist (often under the glove): tempo, impact, swing count",
+  "kit_tiers": [
+   "phone and impact tape: start line, curve, strike",
+   "launch monitor: face, path, attack, speeds, spin",
+   "watch: tempo"
+  ],
+  "note": "pose error of 4 to 18 deg (Fukushima 2024): compare the golfer with themselves"
+ },
+ "levels": {
+  "rec": "start line and strike: one fix (path or face)",
+  "club": "curve control, distance gapping",
+  "adv": "trajectory windows, small tempo tweaks"
+ },
+ "guards": {
+  "forbidden": [
+   {
+    "text": "bigger X-factor",
+    "kind": "phrase",
+    "note": "golf.md guards"
+   },
+   {
+    "text": "more hip-shoulder separation",
+    "kind": "phrase",
+    "note": "golf.md bans it for recreational players; the check has no levels, so it holds at every level"
+   },
+   {
+    "text": "\\b(?:more|bigger|larger|increase\\w*|wider)\\s+(?:\\w+\\s+){0,2}x\\s+factor\\b",
+    "kind": "pattern",
+    "example": "increase your X-factor at the top",
+    "note": "research/golf.md section 9: never coach toward a larger X-factor; needs aryan's sign-off"
+   },
+   {
+    "text": "\\bmore\\s+(?:\\w+\\s+){0,2}side\\s+bend\\w*\\b",
+    "kind": "pattern",
+    "example": "add more trunk side-bend through impact",
+    "note": "research/golf.md section 9: the crunch factor and back pain; needs aryan's sign-off"
+   }
+  ],
+  "load": [
+   {
+    "id": "swing_count",
+    "skill": "iron_full",
+    "unit": "swings",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "golf.md: ball count per session (back pain the most common injury)",
+    "note": "counted only: golf.md and research/golf.md give no per-session limit"
+   }
+  ],
+  "safety": [
+   "low back pain is golf's most common complaint (golf.md): stop on back pain and see a coach",
+   "a session of hundreds of full swings is itself a risk (research/golf.md): small blocks"
+  ],
+  "legality": []
+ }
+}

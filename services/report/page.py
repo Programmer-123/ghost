@@ -484,7 +484,15 @@ def key_improvement(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
     oc = rep.get("outcome") or {}
     z, ln = oc.get("zone") or {}, oc.get("length") or {}
     out = ['<section class="key-imp"><h2>The key improvement</h2>']
-    if z.get("ok"):
+    if z.get("ok") and z.get("shots"):  # shot types: each block's own target, front wall and/or floor
+        out.append(f'<p class="big"><span class="num">{count(N, "outcome.zone_n")}</span> of your '
+                   f'{count(N, "outcome.zone_of")} shots hit their block&rsquo;s target '
+                   f'{count_tag(N, "outcome.zone_n")}</p>')
+        out.append('<ul class="rows">')
+        out.append(f"<li>{count(N, 'outcome.miss_n')} missed a part of their target"
+                   + (f" and {count(N, 'outcome.unsure_n')} were too close to call" if z.get("unsure") else "")
+                   + ", over the blocks judged as a whole (Target practice above).</li>")
+    elif z.get("ok"):
         out.append(f'<p class="big"><span class="num">{count(N, "outcome.zone_n")}</span> of your '
                    f'{count(N, "outcome.zone_of")} drives hit your target zone on the front wall '
                    f'{count_tag(N, "outcome.zone_n")}</p>')
@@ -508,6 +516,8 @@ def key_improvement(rep: dict[str, Any], N: dict[str, dict[str, Any]]) -> str:
                    f"length, {count(N, 'outcome.length_short')} landed short (first bounce too near the short line) "
                    f"and {count(N, 'outcome.length_long')} hit the back wall first "
                    f"{count_tag(N, 'outcome.length_n')}.</li>")
+    elif z.get("shots"):
+        out.append(f'<li class="soft">Length: {e(ln.get("why") or "judged per block in Target practice")}.</li>')
     else:
         out.append(f'<li class="soft">Length isn&rsquo;t measured yet: {e(ln.get("why") or "no bounce tracking")}.'
                    "</li>")
@@ -599,7 +609,7 @@ def render(rep: dict[str, Any]) -> str:
     tp = rep.get("practice")
     if tp:
         from report import practice
-    w(f"<style>{_font_face()}\n{CSS}{practice.CSS if tp else ''}</style></head><body><main>")
+    w(f"<style>{_font_face()}\n{CSS}{practice.css(tp) if tp else ''}</style></head><body><main>")
 
     # ---- page 1: your session
     w('<div class="sheet p1" id="page1">')
@@ -639,7 +649,9 @@ def render(rep: dict[str, Any]) -> str:
     w('<section class="fixd"><h2>Your one fix, in numbers</h2>')
     if tp:
         w('<p class="soft">With a target per block, the fix finder still works on the distance from '
-          "session.yaml&rsquo;s one target: (measure.build&rsquo;s miss_m), not from each block&rsquo;s.</p>")
+          "session.yaml&rsquo;s one target: (measure.build&rsquo;s miss_m), not from each block&rsquo;s."
+          + (" With shot types it looks only at the straight-drive blocks: its faults and its distance are the "
+             "straight drive&rsquo;s." if tp.get("shots") else "") + "</p>")
     if fix.get("fix"):
         w('<ul class="rows">')
         w(f"<li>{e(fix['title'])}: change {num(N, 'fix.size')} <span class=\"soft\">"
@@ -688,7 +700,11 @@ def render(rep: dict[str, Any]) -> str:
              + "</td>" if worst_on else "")
           + f'<td class="r">{tag(lab)}</td></tr>')
     w("</tbody></table>")
-    if basis["basis"] == "shotq":
+    if basis["basis"] == "shotq" and (tp or {}).get("shots"):
+        w(f'<p class="soft">Medians over clean shots, with how many each rests on. Best and worst shots are the ones '
+          f'in and out of their own block&rsquo;s target (rule {e(str(basis["rule"]))}): its front-wall box by '
+          "shotq&rsquo;s height and aim, its floor zone by the first bounce, both when both are set.</p>")
+    elif basis["basis"] == "shotq":
         w(f'<p class="soft">Medians over clean shots, with how many each rests on. Best and worst shots are the ones '
           f'shotq labels good and bad by where the ball hit the front wall (rule {e(str(basis["rule"]))}); your target '
           "zone is shotq&rsquo;s: a drive is in it when its height and its aim on the front wall both pass.</p>")
@@ -735,7 +751,9 @@ def render(rep: dict[str, Any]) -> str:
     w("<footer>")
     w("<p><strong>How these numbers were made.</strong> Ghost&rsquo;s code measured every number from your phone "
       "video and its sound (and the watch, when worn): ball speed from the sounds of racket and front wall, the "
-      "body from the skeleton at contact, the zone by shotq&rsquo;s rule on where the ball hit the front wall. "
+      "body from the skeleton at contact, the zone by shotq&rsquo;s rule on where the ball hit the front wall"
+      + (" and, for a floor zone, by where bounce tracking found the first bounce" if (tp or {}).get("shots") else "")
+      + ". "
       "The fix finder predicts what one change would do to the ball, until your next session tests it. The cue "
       "and the drill are Ghost&rsquo;s coaching text, not measured. No number here was written by hand or guessed "
       "by an AI; report.json lists each with its source.</p>")

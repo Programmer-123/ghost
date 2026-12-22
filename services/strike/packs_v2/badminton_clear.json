@@ -1,0 +1,673 @@
+{
+ "pack": "badminton_clear",
+ "version": 2,
+ "sport": "badminton",
+ "status": "REPORT ONLY. From badminton.md, seed/badminton.json and research/badminton.md; not wired in.",
+ "skills": [
+  {
+   "id": "overhead_clear",
+   "name": "overhead forehand clear",
+   "build_first": true,
+   "events": [
+    "prep_side_on",
+    "racket_up",
+    "forward_swing",
+    "impact",
+    "recovery"
+   ],
+   "event_types": [
+    "impact",
+    "external_reference"
+   ],
+   "note": "one overhead engine covers clear, smash and drop; external_reference is the landing mark"
+  }
+ ],
+ "measures": [
+  {
+   "id": "roll_rate_peak_time",
+   "unit": "ms before impact",
+   "event": "impact",
+   "sensors": [
+    "watch gyro on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "high",
+   "how": "watch gyro roll-rate peak before the watch's contact (peaks 3-17 ms before contact); 10 ms a sample",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "pronation_onset",
+   "unit": "ms before impact",
+   "event": "forward_swing",
+   "sensors": [
+    "watch gyro on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "sign change of the watch roll rate, supination to pronation, before contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "trunk_angle_prep",
+   "unit": "deg",
+   "event": "prep_side_on",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "shoulder line against the net line, pose",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "contact_height_ratio",
+   "unit": "fraction of standing reach",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "racket hand height at contact over standing reach",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "contact_in_front",
+   "unit": "m",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "racket hand x minus racket shoulder x at contact, side-on",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "com_travel",
+   "unit": "m",
+   "event": "forward_swing->impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "hip midpoint path, forward swing to contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "racket_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch gyro on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "r about 0.90 with shuttle speed (King 2020)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "face_at_prep",
+   "unit": "deg",
+   "event": "racket_up",
+   "sensors": [
+    "phone video, 240 fps",
+    "tape on the racket face"
+   ],
+   "kit": "phone+tape",
+   "confidence": "low",
+   "how": "racket face from tape as the racket goes up: the grip's proxy (B5)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "launch_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "fitted to the frames after the flip settles, then taken back to contact",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "launch_angle",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "as launch_speed, above the horizontal",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "landing_short_of_back_line",
+   "unit": "m",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "landing mark to the far back line; none when out or into the net",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "overheads",
+   "unit": "count",
+   "event": "impact",
+   "sensors": [
+    "watch gyro on the racket wrist, about 100 Hz"
+   ],
+   "kit": "phone+watch",
+   "confidence": "high",
+   "how": "overheads hit this session (the load ledger)",
+   "label": "COUNT",
+   "role": "feature"
+  }
+ ],
+ "style_inputs": [
+  {
+   "id": "handedness",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "jump",
+   "choices": [
+    "standing",
+    "scissor_jump"
+   ],
+   "note": "own best only (badminton.md: jump is style); picks the scissor landing rule"
+  }
+ ],
+ "rules": [
+  {
+   "id": "late_rotation",
+   "kind": "shared",
+   "direction": "pronation and internal rotation peak just before contact",
+   "measures": [
+    "roll_rate_peak_time",
+    "pronation_onset"
+   ],
+   "grade": "strong",
+   "source": "King et al. 2020; AAU clear study; BWF Shuttle Time",
+   "levels": [
+    "all"
+   ],
+   "note": "the exact order of the distal joints is debated; the watch times it, it can't measure peak rates"
+  },
+  {
+   "id": "side_on_prep",
+   "kind": "shared",
+   "direction": "side-on, racket up early, free arm up",
+   "measures": [
+    "trunk_angle_prep"
+   ],
+   "grade": "moderate",
+   "source": "BWF Shuttle Time",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "contact_high",
+   "kind": "shared",
+   "direction": "high and slightly in front",
+   "measures": [
+    "contact_height_ratio",
+    "contact_in_front"
+   ],
+   "grade": "moderate",
+   "source": "BWF Shuttle Time",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "weight_transfer",
+   "kind": "shared",
+   "direction": "back to front",
+   "measures": [
+    "com_travel"
+   ],
+   "grade": "moderate",
+   "source": "BWF Shuttle Time",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "jump": [
+     "standing"
+    ]
+   }
+  },
+  {
+   "id": "scissor_landing",
+   "kind": "shared",
+   "direction": "back to front, the rear foot comes through as the new front foot",
+   "measures": [
+    "com_travel"
+   ],
+   "grade": "moderate",
+   "source": "BWF Shuttle Time",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "jump": [
+     "scissor_jump"
+    ]
+   },
+   "note": "the seed's weight_transfer (scissor when jumping), picked by the jump style input"
+  },
+  {
+   "id": "racket_speed_sets_shuttle_speed",
+   "kind": "shared",
+   "direction": "racket head speed is the main driver of shuttle speed",
+   "measures": [
+    "racket_speed"
+   ],
+   "grade": "strong",
+   "source": "King et al. 2020; Loughborough jump-smash study",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "v_grip",
+   "kind": "shared",
+   "direction": "a relaxed V-grip that tightens at contact, no panhandle grip",
+   "measures": [
+    "face_at_prep"
+   ],
+   "grade": "moderate",
+   "source": "BWF Shuttle Time",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "same_preparation",
+   "kind": "shared",
+   "direction": "the same preparation for clear, drop and smash",
+   "measures": [],
+   "grade": "moderate",
+   "source": "coaching consensus (BWF)",
+   "levels": [
+    "adv"
+   ]
+  },
+  {
+   "id": "jump",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "badminton.md; research/badminton.md section 4",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "backswing_loop",
+   "kind": "style",
+   "direction": "own best only",
+   "measures": [],
+   "grade": "style",
+   "source": "research/badminton.md section 4",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "grip_rotation",
+   "kind": "style",
+   "direction": "own best only, within the V-grip family",
+   "measures": [],
+   "grade": "style",
+   "source": "research/badminton.md section 4",
+   "levels": [
+    "all"
+   ]
+  }
+ ],
+ "faults": [
+  {
+   "id": "frying_pan_grip",
+   "symptom": "flat, short clears",
+   "measures": [],
+   "direction": "face square at prep",
+   "cue": "shake hands with the racket",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "grip check",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (BWF; research O2)"
+  },
+  {
+   "id": "square_on",
+   "symptom": "short clears",
+   "measures": [
+    "trunk_angle_prep"
+   ],
+   "direction": "more square than own best",
+   "cue": "turn side-on",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "shadow footwork",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (BWF; research O3)"
+  },
+  {
+   "id": "contact_behind",
+   "symptom": "clears go up not out",
+   "measures": [
+    "contact_height_ratio"
+   ],
+   "direction": "behind",
+   "cue": "hit it in front of you",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "feed drills",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (BWF; research O1)"
+  },
+  {
+   "id": "arm_only",
+   "symptom": "weak",
+   "measures": [
+    "roll_rate_peak_time"
+   ],
+   "direction": "weak or early rotation peak",
+   "cue": "throw the racket head",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "throwing drill",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus (BWF smash backswing cue; research O4)"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "launch direction follows the string bed and the racket path (research only; no model)",
+   "flight": "high-drag point mass, drag only: L = 2 m / (rho A Cd), lift 0; it flips, so no fit before it settles",
+   "bounce": "not needed: the path ends at the floor"
+  },
+  "coefficients": {
+   "aero_length_feather": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cohen et al. (shuttlecock aerodynamics)",
+    "value": 6.5,
+    "range": null,
+    "note": "the drag's length scale"
+   },
+   "aero_length_plastic": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cohen et al. (shuttlecock aerodynamics)",
+    "value": 7.0,
+    "range": null
+   },
+   "terminal_speed": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "DERIVED",
+    "source": "Cohen et al. (shuttlecock aerodynamics)",
+    "value": 8,
+    "range": null,
+    "note": "badminton.md lists it as published; research/badminton.md: sqrt(g L) with L 6.5 m"
+   },
+   "flip_time": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cohen et al. (shuttlecock aerodynamics); phys.org summary",
+    "value": 0.02,
+    "range": null,
+    "note": "skirt first off the strings, cork first after; longer at lower hit intensity"
+   },
+   "flip_period": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cohen et al. (shuttlecock aerodynamics); phys.org summary",
+    "value": 0.08,
+    "range": null,
+    "note": "the oscillation after the flip"
+   },
+   "settle_time": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cohen et al. (shuttlecock aerodynamics); phys.org summary",
+    "value": 0.2,
+    "range": null,
+    "note": "the seed's flip note: settles by about 0.2 s; video before it is not fitted"
+   },
+   "contact_time": {
+    "unit": "s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "research/badminton.md section 13",
+    "value": 0.001,
+    "range": null,
+    "note": "shorter than one 240 fps frame and one watch sample"
+   },
+   "record_smash": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "King et al. 2020",
+    "value": 89.6,
+    "range": null,
+    "note": "the seed's name; King 2020 gives it as the mean jump smash of 18 men; reference only"
+   },
+   "racket_speed_elite": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "King et al. 2020",
+    "value": 56,
+    "range": null,
+    "note": "jump smash contact; reference only, never a target"
+   },
+   "shuttle_over_racket": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "King et al. 2020 (90 against 56 m/s)",
+    "value": null,
+    "range": [
+     1.5,
+     1.7
+    ],
+    "note": "shuttle speed over racket head speed; reference only"
+   },
+   "shuttle_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "BWF Laws, Law 2",
+    "value": null,
+    "range": [
+     0.00474,
+     0.0055
+    ],
+    "note": "(T): not re-checked against its source; research/badminton.md gives about 5 g",
+    "needs_check": true
+   },
+   "shuttle_diameter": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "BWF Laws, Law 2 (the feather tips' circle)",
+    "value": null,
+    "range": [
+     0.058,
+     0.068
+    ],
+    "note": "(T): not re-checked against its source; the drag area uses it",
+    "needs_check": true
+   },
+   "racket_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "research/badminton.md section 7",
+    "value": null,
+    "range": [
+     0.08,
+     0.09
+    ],
+    "note": "(T): not re-checked against its source; a light racket: a small impact shock for the watch",
+    "needs_check": true
+   },
+   "lift_cl": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "MODEL_CHOICE",
+    "source": "research/badminton.md section 13",
+    "value": 0,
+    "range": null,
+    "note": "spin and Magnus lift are negligible for the shuttle's path"
+   },
+   "service_height": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "BWF Laws, Law 9.1",
+    "value": 1.15,
+    "range": null,
+    "note": "rule note only"
+   },
+   "net_height": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "BWF Laws",
+    "value": 1.524,
+    "range": null,
+    "note": "at the centre"
+   },
+   "half_court_length": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "BWF Laws (court)",
+    "value": 6.7,
+    "range": null,
+    "note": "(T): not re-checked against its source; net to back line",
+    "needs_check": true
+   },
+   "air_density": {
+    "unit": "kg/m^3",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "dry air near 20 C at sea level",
+    "value": 1.2,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   },
+   "gravity": {
+    "unit": "m/s^2",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "standard gravity",
+    "value": 9.81,
+    "range": null,
+    "note": "added: the solver needs it; not in the seed"
+   }
+  },
+  "notes": [
+   "drag_cd is derived for each shuttle type: 2 m / (rho A L), so the terminal speed is sqrt(g L) exactly",
+   "shuttle speed grades and hall temperature also change the flight (T); not modelled"
+  ]
+ },
+ "capture": {
+  "views": [
+   "side-on, high (portrait, floor to about 3 m)",
+   "behind for direction and depth"
+  ],
+  "fps_min": 240,
+  "watch": "racket wrist: main sensor, about 100 Hz on Series 4 (about 10 samples in the acceleration)",
+  "timing": "watch first: contact from the watch, sound and video confirm; one watch sample is 10 ms",
+  "note": "indoor, no wind"
+ },
+ "levels": {
+  "rec": "grip and side-on",
+  "club": "clear depth, consistency",
+  "adv": "same preparation for clear/drop/smash"
+ },
+ "guards": {
+  "forbidden": [
+   {
+    "text": "bigger backswing",
+    "kind": "phrase",
+    "note": "badminton.md lists no forbidden advice; backswing loop size is style (research section 4)"
+   },
+   {
+    "text": "\\bjump\\w*\\s+(?:\\w+\\s+){0,2}(?:higher|more)\\b",
+    "kind": "pattern",
+    "example": "jump a bit higher",
+    "note": "the pack's own style rule: jump is own best only"
+   },
+   {
+    "text": "bigger scissor kick",
+    "kind": "phrase",
+    "note": "the amount of scissor kick is style (research)"
+   }
+  ],
+  "load": [
+   {
+    "id": "overhead_count",
+    "skill": "overhead_clear",
+    "unit": "overheads",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "badminton.md: smash count (shoulder) in ledger",
+    "note": "counted only: no badminton load study was read (research: LORE)"
+   }
+  ],
+  "safety": [
+   "overhead volume with an arm-only action raises shoulder load (LORE): the ledger counts overheads",
+   "the lunge's knee over the foot and heel-first landing are a safety fix once a lunge skill exists"
+  ],
+  "legality": [
+   "service: whole shuttle below 1.15 m (rule note only)"
+  ]
+ },
+ "notes": [
+  "badminton.md lists no forbidden advice and no candidate rules; the three forbidden entries come from",
+  "the pack's style rules and research/badminton.md section 4, and need aryan's sign-off"
+ ]
+}

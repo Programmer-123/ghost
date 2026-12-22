@@ -1,0 +1,136 @@
+{
+ "schema": "combine-drill-v1",
+ "sport": "baseball",
+ "drills": [
+  {
+   "id": "baseball.pitch_zone",
+   "skill": "pitching",
+   "title": "Twenty fastballs at the zone",
+   "what": "Throw 20 fastballs at a strike-zone target from the mound or a flat-ground mark. Every pitch counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 40,
+   "load_unit": "pitches",
+   "camera": {
+    "view": "behind the target, centre, the whole zone in shot",
+    "fps_min": 60,
+    "notes": []
+   },
+   "watch": "throwing wrist (optional: counts the pitches)",
+   "kit": [
+    "phone",
+    "radar"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Ask how many pitches they've thrown today, and stop at the day's limit.",
+    "Stop on any arm pain and see a clinician."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "strike_rate",
+     "name": "Strikes",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted pitches in the zone target",
+     "mock": {
+      "p_mean": 0.55,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "radar_top3_mps",
+     "name": "Radar speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "radar"
+     ],
+     "how": "mean of the 3 fastest radar readings, typed in from the radar gun",
+     "mock": {
+      "mean": 36.0,
+      "sd_between": 3.0,
+      "sd_day": 0.5,
+      "sd_rep": 1.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "baseball.tee_line",
+   "skill": "hitting",
+   "title": "Line drives off a tee",
+   "what": "Hit 20 balls off a tee into a net or field, aiming for line drives up the middle. Every swing counts, in order.",
+   "reps": 20,
+   "max_reps_per_day": 100,
+   "load_unit": "swings",
+   "camera": {
+    "view": "side-on, 4 to 6 m away, at hip height",
+    "fps_min": 240,
+    "notes": []
+   },
+   "watch": "top hand wrist",
+   "kit": [
+    "phone",
+    "watch",
+    "bat_sensor"
+   ],
+   "status": "needs_build",
+   "producer": "no Ghost measuring code for this drill yet: runs are MOCK, or numbers typed in from a device",
+   "split_by": [],
+   "coachability": false,
+   "safety": [
+    "Helmet when anyone is pitching."
+   ],
+   "notes": [],
+   "measures": [
+    {
+     "id": "line_drive_rate",
+     "name": "Line drives",
+     "unit": "fraction",
+     "kind": "rate",
+     "better": "higher",
+     "kit": [
+      "phone"
+     ],
+     "how": "share of the counted swings leaving at 10 to 25 degrees up",
+     "mock": {
+      "p_mean": 0.35,
+      "logit_sd_between": 1.0,
+      "logit_sd_day": 0.25
+     },
+     "main": true
+    },
+    {
+     "id": "bat_speed_top3_mps",
+     "name": "Bat speed (best 3)",
+     "unit": "m/s",
+     "kind": "top3",
+     "better": "higher",
+     "kit": [
+      "phone",
+      "bat_sensor"
+     ],
+     "how": "mean of the 3 fastest bat-sensor readings, typed in",
+     "mock": {
+      "mean": 29.0,
+      "sd_between": 3.0,
+      "sd_day": 0.5,
+      "sd_rep": 1.2
+     }
+    }
+   ]
+  }
+ ]
+}

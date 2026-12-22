@@ -118,6 +118,16 @@ With a free Apple account (a Personal Team), the watch app goes on **straight fr
 
 The phone app carries the watch app, so with a paid membership the phone passes it on over Bluetooth and the Mac and the watch never need to share a network. Do steps 1 to 3 with the iPhone's Bluetooth on and the watch unlocked near the phone. Then, instead of steps 4 and 5, open the **Watch** app on the iPhone, scroll down to **Available Apps** and tap **Install** next to Ghost (with Automatic App Install on, it installs by itself). After a minute or two Ghost is in the watch's app list. Carry on from step 6. When the profiles are renewed, Run GhostCapture on the iPhone again, and tap Install in the Watch app if the phone does not update the watch app by itself.
 
+### Buzz test
+
+A switch at the bottom of the watch app's screen, **off every time the app starts**. Off, every recording is exactly as before. On, the watch buzzes at random on some swings and logs which, under `buzz` in `watch.json`. What it is for, how to run it and what the answer means: [docs/frontier/BUZZ.md](../../docs/frontier/BUZZ.md).
+
+- To get it, do steps 1 to 5 above again with the latest code. It needs `xcodegen generate` first, because the build has two new files.
+- **Arm** first and allow Health. Without the workout the watch can't buzz with your wrist down, so it records without buzzes and says so.
+- While recording, the orange line says "Learning your swing: 5 of 8", then "Buzz test: 34 swings".
+- **Buzz check, arm still** is the half-minute bench recording. It stops by itself.
+- Trial blocks (T01 to T99) and blocks whose name starts with "normal" never buzz.
+
 ### Bench test: can the pings replace the claps?
 
 Once the app is on the watch, record 5 bench clips. The rule needs all 5.
