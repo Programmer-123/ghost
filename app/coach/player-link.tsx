@@ -192,7 +192,7 @@ function HowToFilm({ plan, again }: { plan: Plan; again: boolean }) {
       <WherePlan about={about} court={plan.aim.on === "court" ? { aim: plan.aim, hand: plan.hand } : undefined} className="my-2 max-w-[230px]" />
       <Words rows={rows} />
       <a href={`#${filmingPath(about)}`} className="ghost-inlineLink self-start">
-        What the phone should see <ArrowRight aria-hidden className="size-4" />
+        What the phone should see, and check your video <ArrowRight aria-hidden className="size-4" />
       </a>
       <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Ask a parent before you film or send a video.</p>
     </section>
