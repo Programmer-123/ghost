@@ -91,6 +91,8 @@ Checked by eye, picture by picture, on 71 forehands and 6 other sounds in five o
 
 All 6 non-hits are refused. "Right" is the strings' own sound, 45 ms before to 25 ms after the hit seen by eye. The check clips weren't untouched: one rule (`EARLIEST.wallAfter`) was added after an earlier version refused 2 hits in 2557-b, and 5381 and 5382 had been seen to fail before the last tuning, which used only the first two clips. Moving every picture by up to 12 ms changed nothing with the heavy tracker. With the full one (first three clips) it was one real hit refused in three of six tries, and none wrong.
 
+**Slow clips.** The same clips with pictures left out to make 30, 24, 20 and 15 a second, each four ways (284 real hits a rate): 284, 283, 284 and 278 right, and wrong only at 15 a second, twice. A real clip that slow is more blurred as well, which this doesn't show.
+
 **Cost:** worked out from saved bodies, 14% more pictures over the five clips (1,652 to 1,886 at up to 12 hits each), and 13% at up to four (558 to 632). It is next to nothing on a clean clip and most where many sounds are refused (334 to 456 on 5381, whose claps and dropped balls were measured as swings before). In the page itself, up to 12 hits, headless Chromium, the before and after side by side on a busy 4-core machine:
 
 | Clip | Pictures read | Time | Swings measured | At the hit / at the wall / not a hit |

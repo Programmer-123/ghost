@@ -118,6 +118,15 @@ test("nobody in the picture is said, not guessed", async () => {
   assert.deepEqual(await settle(all, all[0].t, filmed({ hits: [2000], gone: 0 })), { heard: all[0].t, why: "unseen" });
 });
 
+test("a clip of only 15 pictures a second is settled too, and nobody in it is still said", async () => {
+  for (let hit = 2000; hit < 2067; hit += 7) {
+    const all = drive(hit);
+    for (const heard of [all[0].t, all[1].t]) assert.deepEqual(await settle(all, heard, filmed({ hits: [hit], fps: 15 })), { heard, t: all[0].t }, `${hit}`);
+    assert.deepEqual(await settle(all, all[0].t, filmed({ fps: 15 })), { heard: all[0].t, why: "still" });
+    assert.deepEqual(await settle(all, all[0].t, filmed({ hits: [hit], fps: 15, gone: 0 })), { heard: all[0].t, why: "unseen" });
+  }
+});
+
 test("two noises too close to be strings and a wall are one hit: the clearer one", () => {
   const close = (loud: number, sharp: number) => soundsRound([{ t: 1000, loud: 20, sharp: 15 }, { t: 1030, loud, sharp }], 1000).map((s) => s.t);
   assert.deepEqual(close(30, 20), [1030]);

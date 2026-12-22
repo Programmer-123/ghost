@@ -57,8 +57,11 @@ export const EARLIEST = { wallAfter: 80, alone: 55 } as const;
 const WALL_MS = 260;
 /** Decibels the clip's walls must be louder than its strings before a lone sound as loud as a wall is taken for one. */
 const APART_DB = 6;
-/** Pictures with a body in them that it takes to say anything, of the 14 looked at. */
-const LEAST = 8;
+/**
+ * Pictures with a body in them that it takes to say anything, of the 14 looked at. A clip of 15 a second, the slowest the
+ * page reads, has only 6 or 7 different ones there. Asking for 8 refused real hits in it as nobody in the picture.
+ */
+const LEAST = 6;
 
 /**
  * Why a hit was refused. `still`: the player's hand wasn't swinging at it. `unheard`: the racket's own sound couldn't be
