@@ -9,6 +9,7 @@ import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { look } from "../ghost/look";
+import { BRAND } from "./brand";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
@@ -30,8 +31,8 @@ const STEPS: [string, string][] = [
 ];
 
 const KITS: [string, string][] = [
-  ["1 phone", "Leant on a bag or in a friend's hand. Ghost finds the hits by their sound, ready to mark In or Out."],
-  ["2 or more", "Every side of the same ball, side by side. Ghost lines the videos up by their sound."],
+  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} finds the hits by their sound, ready to mark In or Out.`],
+  ["2 or more", `Every side of the same ball, side by side. ${BRAND} lines the videos up by their sound.`],
   ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];
 

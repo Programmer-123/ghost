@@ -8,6 +8,7 @@ import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
+import { BRAND_FILE } from "./brand";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
 import { encode, membersOf, sortPlans, type Store, type Team } from "./plan";
@@ -37,7 +38,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const counted = members.filter((p) => p.counts.length > 0);
   const total = totalOf(members, now);
   const squares = useMemo(() => qrOf(url), [url]);
-  const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `ghost-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
+  const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
   return (

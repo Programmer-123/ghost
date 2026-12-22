@@ -7,6 +7,7 @@
 import { Check, ExternalLink, Minus } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
+import { BRAND } from "../coach/brand";
 import { DISPLAY, Label } from "../coach/bits";
 import { look } from "../ghost/look";
 import { SPORTS, type Sport } from "../coach/words";
@@ -122,10 +123,10 @@ const LOGGER = "https://www.tszheichoi.com/sensorlogger";
 function Steps({ kit }: { kit: Kit }) {
   const several = kit.phones > 1;
   const steps: [string, string][] = [
-    ["Camera", "Normal video with the sound on, not slow motion, which stretches the sound Ghost listens to."],
+    ["Camera", `Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
-    ["Record", several ? "Start every phone, whenever you like, and leave them all running. Ghost lines them up by the sound of the ball." : "Start it and leave it running until you've finished. Ghost finds each ball by its sound."],
+    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the ball.` : `Start it and leave it running until you've finished. ${BRAND} finds each ball by its sound.`],
     ...(several ? ([["After", "Send every video to one phone. AirDrop is quickest, and WhatsApp works too."]] as [string, string][]) : []),
   ];
   return (
@@ -179,7 +180,7 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. Ghost doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
     </section>
   );
 }

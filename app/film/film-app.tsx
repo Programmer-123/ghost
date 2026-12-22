@@ -10,6 +10,7 @@ import { Segment, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
+import { BRAND } from "../coach/brand";
 import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
 import { look } from "../ghost/look";
@@ -258,7 +259,7 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
                   const alone = t.clips.length === 1;
                   return (
                     <Row key={item.id} n={p.clip} item={item} onDrop={onDrop}>
-                      {item.why === "silent" ? "No sound in this one, so Ghost can't find its balls." : item.why === "unread" ? "This browser can't read its sound, so Ghost can't find its balls." : alone ? (items.length > 1 ? "On its own. It doesn't sound like the same balls as the others." : "Read all the way through.") : p.by ? `Lined up by ${p.by.same} sounds.` : p.shift === 0 && p.rate === 1 ? "Lined up." : "Put beside the others by you."}
+                      {item.why === "silent" ? `No sound in this one, so ${BRAND} can't find its balls.` : item.why === "unread" ? `This browser can't read its sound, so ${BRAND} can't find its balls.` : alone ? (items.length > 1 ? "On its own. It doesn't sound like the same balls as the others." : "Read all the way through.") : p.by ? `Lined up by ${p.by.same} sounds.` : p.shift === 0 && p.rate === 1 ? "Lined up." : "Put beside the others by you."}
                       {alone && done.length > 1 && (
                         <button type="button" onClick={() => setMatching(p.clip)} className="ml-1 min-h-8 underline underline-offset-4">
                           Same balls? Match it up.
@@ -296,7 +297,7 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
             <p className="text-[15px] text-(--soft)">Reading it.</p>
           ) : (
             <p className="text-[15px] leading-relaxed text-(--soft)">
-              {!watch.read ? "Ghost can't read that file. Export it from Sensor Logger as a zipped CSV, with Wrist Motion switched on." : listening ? `${watch.read.knocks.length} hits felt. Waiting for the videos.` : worn ? `Lined up with your videos. It felt ${watch.read.knocks.length} hits, so you'll only be shown your own.${watch.read.turning ? "" : " Wrist Motion wasn't switched on, so it has how hard your swing pulled, not how fast your wrist turned."}` : "It doesn't match these videos. Check it's from the same practice."}{" "}
+              {!watch.read ? `${BRAND} can't read that file. Export it from Sensor Logger as a zipped CSV, with Wrist Motion switched on.` : listening ? `${watch.read.knocks.length} hits felt. Waiting for the videos.` : worn ? `Lined up with your videos. It felt ${watch.read.knocks.length} hits, so you'll only be shown your own.${watch.read.turning ? "" : " Wrist Motion wasn't switched on, so it has how hard your swing pulled, not how fast your wrist turned."}` : "It doesn't match these videos. Check it's from the same practice."}{" "}
               <button type="button" onClick={onDropWatch} className="min-h-8 underline underline-offset-4">
                 Take it away
               </button>
@@ -469,7 +470,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
 
   if (adding) {
     return (
-      <Over title="Find the ball Ghost missed." onClose={() => setAdding(null)}>
+      <Over title={`Find the ball ${BRAND} missed.`} onClose={() => setAdding(null)}>
         {files.length > 1 && (
           <div role="group" aria-label="Look in" className="flex flex-wrap gap-2">
             {files.map((_, c) => (
@@ -523,7 +524,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
           <Angles seen={seen} zooms={zooms} onZoom={(c, at) => setZooms({ ...zooms, [c]: at })} first={best} onFirst={(c) => setLiked([...liked.filter((x) => x !== c), c])} />
         ) : (
           <div className="flex flex-1 flex-col justify-center gap-4">
-            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">Ghost listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through it and pick out each ball yourself.</p>
+            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">{BRAND} listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through it and pick out each ball yourself.</p>
           </div>
         )}
         <div className={cn("flex flex-col gap-4", shot && "mt-auto lg:mt-0")}>
@@ -560,7 +561,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
           <details className="border-t" open={shots.length === 0 || undefined}>
             <Summary>Balls missing, or too many stops?</Summary>
             <div className="flex flex-col gap-3 pb-3">
-              <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : "Ghost stops at the loud hits. Softer shots need it to listen harder, and then it stops at more things that aren't yours."}</p>
+              <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : `${BRAND} stops at the loud hits. Softer shots need it to listen harder, and then it stops at more things that aren't yours.`}</p>
               <div className="flex flex-wrap gap-2">
                 {!byWatch && (
                   <>
