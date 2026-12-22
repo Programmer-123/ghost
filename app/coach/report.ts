@@ -13,7 +13,7 @@ import { outcome, shotWords } from "./words";
 /** The parts a coach can leave out. The words they write are always in it. */
 export const PARTS = ["swing", "count", "changed", "drawing", "practise"] as const;
 export type PartId = (typeof PARTS)[number];
-export const PART_WORDS: Record<PartId, string> = { swing: "The swing, before and after", count: "The count", changed: "What changed at the hit", drawing: "Your drawing on their video", practise: "What to practise" };
+export const PART_WORDS: Record<PartId, string> = { swing: "The swing, before and after", count: "The count", changed: "Their body at the hit, in numbers", drawing: "Your drawing on their video", practise: "What to practise" };
 
 /** A measured swing, and the frame it was read from. A made-up player has no frame. */
 export type Swing = { body: Body; frame: Blob | null };

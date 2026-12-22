@@ -12,7 +12,7 @@ import { getBody } from "../swing/store";
 import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { Field, Part } from "./fix-fields";
 import { sendFile } from "./picture";
-import { LIMITS, TEST_BALLS, encode, putLesson, type Lesson, type Plan } from "./plan";
+import { LIMITS, TEST_BALLS, encode, nameless, putLesson, type Lesson, type Plan } from "./plan";
 import { PARTS, PART_WORDS, has, lessonFor, starter, tidy, written, type PartId, type Sources } from "./report";
 import { makeReport } from "./report-picture";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
@@ -66,6 +66,7 @@ function Writer({ plan, src, now, onPlan }: { plan: Plan; src: Sources; now: num
   });
   const [out, setOut] = useState<ReadonlySet<PartId>>(() => new Set());
   const [photos, setPhotos] = useState(true);
+  const [named, setNamed] = useState(true);
   const ids = { note: useId(), next: useId(), when: useId() };
   const link = useLink();
   const coarse = useCanShare();
@@ -81,9 +82,10 @@ function Writer({ plan, src, now, onPlan }: { plan: Plan; src: Sources; now: num
   };
 
   // The pages say nothing of the lessons before, or of when this one was last kept, so keeping one doesn't redraw them.
-  const url = link("plan", encode(plan));
+  const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
+  const url = link("plan", encode(shown));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const make = useCallback(() => makeReport(plan, lesson, src, { out, photos }, url), [url, lesson.note, lesson.next, lesson.when, src, out, photos]);
+  const make = useCallback(() => makeReport(shown, lesson, src, { out, photos }, url), [url, lesson.note, lesson.next, lesson.when, src, out, photos]);
   const { made, fresh } = useMade(make);
   const ready = made && fresh && settled === typed ? made : null;
   const start = starter(plan);
@@ -128,29 +130,26 @@ function Writer({ plan, src, now, onPlan }: { plan: Plan; src: Sources; now: num
               ))}
             </ul>
             {picture && !plan.sample && (
-              <div className="flex flex-col gap-2.5">
-                <Label>Their picture</Label>
-                <Segments aria-label="Show their picture" className="[&>*]:flex-1">
-                  <Segment pressed={photos} onClick={() => setPhotos(true)}>
-                    Show
-                  </Segment>
-                  <Segment pressed={!photos} onClick={() => setPhotos(false)}>
-                    Only the lines
-                  </Segment>
-                </Segments>
-                <p className="text-[14px] leading-relaxed text-(--soft)">For anyone under 18, ask a parent before a picture of them goes anywhere.</p>
-              </div>
+              <Either label="Their picture" on={photos} onPick={setPhotos} off="Only the lines">
+                For anyone under 18, ask a parent before a picture of them goes anywhere.
+              </Either>
+            )}
+            {plan.player && (
+              <Either label="Their name on it" on={named} onPick={setNamed} off="Leave off">
+                {!named && names(lesson, plan.player) && `You've written ${plan.player} in your own words. Take it out there too.`}
+              </Either>
             )}
           </Part>
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
           <section aria-label="The report" className="flex flex-col gap-4">
-            <Label>{made ? `What ${who(plan)} gets · ${made.pictures.length} ${made.pictures.length === 1 ? "page" : "pages"}` : "Drawing the pages"}</Label>
+            <Label>{made ? `What ${who(plan)} gets · ${made.pictures.length} ${made.pictures.length === 1 ? "page" : "pages"}` : fresh ? "No pages" : "Drawing the pages"}</Label>
+            {fresh && !made && <p role="alert" className="text-[15px] leading-relaxed">The pages wouldn&apos;t draw on this phone. Leave a picture out, or close some other apps, and it tries again.</p>}
             <div className={cn("flex flex-col gap-4 transition-opacity", !ready && "opacity-60")}>
               {made?.pictures.map((p, i) => (
                 // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
-                <img key={i} src={urlOf(p)} width={1080} height={1920} alt={`Page ${i + 1} of the report${i ? "" : `: ${who(plan)}'s name, their swing and their count`}`} className="h-auto w-full max-w-[460px] border" />
+                <img key={i} src={urlOf(p)} alt={`Page ${i + 1} of the report${i ? "" : `: ${who(plan)}'s name, their swing and their count`}`} className="h-auto w-full max-w-[460px] border" />
               ))}
             </div>
           </section>
@@ -184,6 +183,31 @@ function Writer({ plan, src, now, onPlan }: { plan: Plan; src: Sources; now: num
         </div>
       </div>
     </>
+  );
+}
+
+/** The name, as a word of its own, somewhere in what the coach typed. */
+const names = (l: Lesson, player: string) => ` ${`${l.note} ${l.next}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${player.toLowerCase()} `);
+
+/** Shown or not, with a line about it where one is needed. */
+function Either({ label, on, onPick, off, children }: { label: string; on: boolean; onPick: (on: boolean) => void; off: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Label>{label}</Label>
+      <Segments aria-label={label} className="[&>*]:flex-1">
+        <Segment pressed={on} onClick={() => onPick(true)}>
+          Show
+        </Segment>
+        <Segment pressed={!on} onClick={() => onPick(false)}>
+          {off}
+        </Segment>
+      </Segments>
+      {children && (
+        <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
+          {children}
+        </p>
+      )}
+    </div>
   );
 }
 

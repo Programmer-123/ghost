@@ -53,12 +53,12 @@ export function useKeptAs(id: string, slot: Slot, still: Kept) {
   }, []);
 }
 
-/** What was last made from what is on the screen, and whether it is still what is on it. */
+/** What was last made from what is on the screen, and whether it is still what is on it. Null and fresh = it couldn't be. */
 export function useMade<T>(make: () => Promise<T | null>): { made: T | null; fresh: boolean } {
   const [last, setLast] = useState<{ make: unknown; made: T | null } | null>(null);
   useEffect(() => {
     let here = true;
-    make().then((made) => here && setLast({ make, made }), () => {});
+    make().catch(() => null).then((made) => here && setLast({ make, made }));
     return () => {
       here = false;
     };

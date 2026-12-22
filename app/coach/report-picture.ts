@@ -14,15 +14,15 @@ import { pdfOf, type Link, type PdfPage, type Words } from "./pdf";
 import { PRACTICE_BALLS, courtSide, firstOf, floorFor, nextRetest, practiceOf, rate, retestsOf, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
 import { SEEN_ENOUGH, SWING_TAGS, angleOf, basis, fileName, has, lessonDay, lined, measured, rows, type Dot, type Measured, type PartId, type Sources, type Swing } from "./report";
 import type { Still } from "./stills";
-import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, targetWords, who } from "./words";
+import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, targetWords } from "./words";
 
-/** 9 by 16: a phone's screen, and a story. */
-export const PAGE_H = 1920;
-const FOOT = PAGE_H - 64;
+/** A page is 9 by 16 at the most, which fills a phone's screen. One with less on it is shorter, so nobody scrolls
+ *  through nothing. */
+const PAGE_H = 1920;
 const TOP = 178; // under the line along the top
-const LAST = PAGE_H - 130; // nothing but the foot goes below this
-/** The space each side of the line between two parts: at least this, and no more than that however empty the page. */
-const ROOM = [36, 62] as const;
+const FOOT = 130; // what is left under the last part, for the line along the bottom
+/** The space each side of the line between two parts: this, or less where that saves a page. */
+const ROOM = [36, 58] as const;
 const GAP = 36;
 const HALF = (W - 2 * M - GAP) / 2;
 const TALL = (HALF * WINDOW[1]) / WINDOW[0];
@@ -39,16 +39,36 @@ type Block = { high: number; draw: (pen: Pen, y: number) => void | Promise<void>
 type Type = { size: number; high?: number; weight?: number; serif?: boolean; colour?: string };
 const fontOf = (f: Faces, t: Type) => (t.serif ? `italic 400 ${t.size}px ${f.serif}` : `${t.weight ?? 300} ${t.size}px ${f.body}`);
 
-/** The words cut into lines, a few of them evened out so no word is left alone on the last. */
+/** The words cut into as few lines as they need, with the breaks where they read best: lines of about the same length,
+ *  after a full stop or a comma where there is one, and never between a number and what it counts. */
 function even(g: CanvasRenderingContext2D, said: string, wide: number, most: number): string[] {
-  let all = lines(g, said, wide, most);
-  if (all.length < 2 || all.length > 4) return all;
-  for (let at = wide * 0.98; at > wide / 2; at -= wide * 0.02) {
-    const next = lines(g, said, at, most + 1);
-    if (next.length > all.length || next.some((l) => g.measureText(l).width > at)) break;
-    all = next;
+  const plain = lines(g, said, wide, most);
+  const n = plain.length;
+  const words = said.split(" ");
+  if (n < 2 || n > 6 || plain[n - 1].endsWith("…")) return plain;
+  const long = (from: number, to: number) => g.measureText(words.slice(from, to).join(" ")).width;
+  const about = Math.min(wide, (long(0, words.length) / n) * 1.04);
+  const cost = (from: number, to: number) => {
+    const w = long(from, to);
+    if (w > wide && to - from > 1) return Infinity;
+    const last = words[to - 1];
+    const stop = to === words.length ? 0 : /[.!?]$/.test(last) ? -0.12 : /[,;:]$/.test(last) ? -0.015 : /^\d+$/.test(last) || last.length < 3 ? 0.1 : 0;
+    return ((w - about) / wide) ** 2 + stop;
+  };
+  // best[k][to] = the cheapest way to set the first `to` words in k lines, and where its last line starts.
+  let best: { cost: number; cuts: number[] }[] = words.map((_, i) => ({ cost: cost(0, i + 1), cuts: [] }));
+  for (let k = 1; k < n; k++) {
+    best = words.map((_, i) => {
+      let pick = { cost: Infinity, cuts: [] as number[] };
+      for (let from = k; from <= i; from++) {
+        const c = best[from - 1].cost + cost(from, i + 1);
+        if (c < pick.cost) pick = { cost: c, cuts: [...best[from - 1].cuts, from] };
+      }
+      return pick;
+    });
   }
-  return all;
+  const { cost: total, cuts } = best[words.length - 1];
+  return total === Infinity ? plain : [0, ...cuts].map((from, i) => words.slice(from, cuts[i] ?? words.length).join(" "));
 }
 
 /** Words in a column, `most` lines at the most. */
@@ -174,8 +194,8 @@ function drawBody(g: CanvasRenderingContext2D, p: readonly Dot[], hand: Plan["ha
     }
     line(path, alpha);
     g.fillStyle = colour;
-    for (const i of ix.slice(1)) {
-      if (!seen(i)) continue;
+    for (const [i, next] of [[ix[1], ix[0]], [ix[2], ix[1]]]) {
+      if (!seen(i, next)) continue; // a dot with no line to it says nothing
       g.beginPath();
       g.arc(p[i].x, p[i].y, thick * 1.15, 0, Math.PI * 2);
       g.fill();
@@ -205,28 +225,34 @@ function drawBody(g: CanvasRenderingContext2D, p: readonly Dot[], hand: Plan["ha
 }
 
 /** The angle a number is, drawn on the body: the line it is measured from, dashed, and the turn from there to the limb. */
-function drawAngle(g: CanvasRenderingContext2D, id: MetricId, pts: readonly Dot[], hand: Plan["hand"], put: (d: Dot) => Dot, scale: number, colour: string) {
+function drawAngle(g: CanvasRenderingContext2D, id: MetricId, pts: readonly Dot[], hand: Plan["hand"], put: (d: Dot) => Dot, scale: number, colour: string, onPhoto = false) {
   const a = angleOf(id, pts, hand);
   if (!a) return;
   const [at, from, to] = [put(a.at), put(a.from), put(a.to)];
   const long = scale * 0.62;
   const way = (d: Dot) => Math.atan2(d.y - at.y, d.x - at.x);
   const [w0, w1] = [way(from), way(to)];
+  const turn = Math.atan2(Math.sin(w1 - w0), Math.cos(w1 - w0));
+  const [ray, arc] = [new Path2D(), new Path2D()];
+  ray.moveTo(at.x, at.y);
+  ray.lineTo(at.x + Math.cos(w0) * long, at.y + Math.sin(w0) * long);
+  arc.arc(at.x, at.y, long * 0.6, w0, w0 + turn, turn < 0);
   g.save();
+  if (onPhoto) {
+    g.strokeStyle = "rgb(0 0 0 / 0.5)";
+    g.lineWidth = 7;
+    g.stroke(ray);
+    g.lineWidth = 9;
+    g.stroke(arc);
+  }
   g.strokeStyle = INK;
-  g.lineWidth = 2.5;
+  g.lineWidth = onPhoto ? 3 : 2.5;
   g.setLineDash([9, 9]);
-  g.beginPath();
-  g.moveTo(at.x, at.y);
-  g.lineTo(at.x + Math.cos(w0) * long, at.y + Math.sin(w0) * long);
-  g.stroke();
+  g.stroke(ray);
   g.setLineDash([]);
   g.strokeStyle = colour;
   g.lineWidth = 4;
-  g.beginPath();
-  const turn = Math.atan2(Math.sin(w1 - w0), Math.cos(w1 - w0));
-  g.arc(at.x, at.y, long * 0.6, w0, w0 + turn, turn < 0);
-  g.stroke();
+  g.stroke(arc);
   g.restore();
 }
 
@@ -271,6 +297,31 @@ async function closeIn(swing: Swing): Promise<(Size & { image: Blob; view: View 
   }
 }
 
+/** Their picture, closed in on them, with the lines of their body over it. False when there's no picture to show. */
+async function drawFilmed(g: CanvasRenderingContext2D, swing: Swing, hand: Plan["hand"], colour: string, angle: MetricId | undefined, x: number, y: number, wide: number): Promise<boolean> {
+  const close = await closeIn(swing);
+  const pts = lined(swing.body);
+  if (!close || !pts) return false;
+  const high = (wide * WINDOW[1]) / WINDOW[0];
+  await drawStill(g, close, x, y, wide, false);
+  const b = place(close.view, close, wide, high);
+  const on = swing.body.shown!.points.map((p) => ({ x: x + b.left + p.x * b.width, y: y + b.top + p.y * b.height, v: p.v }));
+  g.save();
+  g.beginPath();
+  g.rect(x, y, wide, high);
+  g.clip();
+  drawBody(g, on, hand, colour, wide / 88, true);
+  if (angle) {
+    // The angle is worked out on the lined-up body, then put back where the body is in the picture.
+    const [hip, neck] = [mid(on[LM.lHip], on[LM.rHip]), mid(on[LM.lShoulder], on[LM.rShoulder])];
+    const torso = Math.hypot(neck.x - hip.x, neck.y - hip.y);
+    const flip = swing.body.shown!.forward === -1 ? -1 : 1;
+    drawAngle(g, angle, pts, hand, (d) => ({ x: hip.x + d.x * flip * torso, y: hip.y - d.y * torso, v: d.v }), torso, colour, true);
+  }
+  g.restore();
+  return true;
+}
+
 function pair(src: Sources, hand: Plan["hand"], photos: boolean, m: Measured | null): Block {
   const top = m?.kind === "both" ? m.real[0]?.id : undefined;
   return {
@@ -283,16 +334,8 @@ function pair(src: Sources, hand: Plan["hand"], photos: boolean, m: Measured | n
       for (const [i, { side, x, swing, still }] of both.entries()) {
         tag(pen, side === "before" ? "Before" : "After", x, y + 16, { colour: COLOUR[side] });
         const at = y + 40;
-        const close = drawn && photos && swing ? await closeIn(swing) : null;
-        if (close && swing) {
-          await drawStill(g, close, x, at, HALF, false);
-          const b = place(close.view, close, HALF, TALL);
-          g.save();
-          g.beginPath();
-          g.rect(x, at, HALF, TALL);
-          g.clip();
-          drawBody(g, swing.body.shown!.points.map((p) => ({ x: x + b.left + p.x * b.width, y: at + b.top + p.y * b.height, v: p.v })), hand, COLOUR[side], 5, true);
-          g.restore();
+        if (drawn && photos && swing && (await drawFilmed(g, swing, hand, COLOUR[side], top, x, at, HALF))) {
+          // drawn on their picture
         } else if (drawn) {
           const { put, scale } = fitting(drawn, x, at, HALF, TALL, 44);
           drawBody(g, drawn[i].map(put), hand, COLOUR[side], 6, false);
@@ -304,8 +347,9 @@ function pair(src: Sources, hand: Plan["hand"], photos: boolean, m: Measured | n
   };
 }
 
-/** Both bodies over each other, and beside them the numbers that really changed. `wide` = how wide the picture is. */
-function changed(g: CanvasRenderingContext2D, f: Faces, plan: Plan, m: Measured, src: Sources, counted: boolean, wide: number): Block {
+/** Both bodies over each other, and beside them the numbers that really changed; or the one swing there is, and where
+ *  each number starts from. `wide` = how wide the picture is. */
+function changed(g: CanvasRenderingContext2D, f: Faces, plan: Plan, m: Measured, src: Sources, counted: boolean, photos: boolean, wide: number): Block {
   const bodies = (["before", "after"] as const).flatMap((side) => {
     const pts = src.swings[side] && lined(src.swings[side].body);
     return pts ? [{ side, pts }] : [];
@@ -314,7 +358,11 @@ function changed(g: CanvasRenderingContext2D, f: Faces, plan: Plan, m: Measured,
   const [x, room] = bodies.length ? [M + wide + GAP, FULL - wide - GAP] : [M, FULL];
   const figure: Block = {
     high,
-    draw: ({ g }, y) => {
+    draw: async ({ g }, y) => {
+      // One swing on its own is best seen on their picture. Two are easier to compare without one behind them.
+      const knee = m.kind === "one" ? m.rows.find((r) => r.id === "knee")?.id : undefined;
+      const only = bodies.length === 1 && photos ? src.swings[bodies[0].side] : null;
+      if (only && (await drawFilmed(g, only, plan.hand, COLOUR[bodies[0].side], knee, M, y, wide))) return edge(g, M, y, wide, high);
       const { put, scale } = fitting(bodies.map((b) => b.pts), M, y, wide, high, wide / 10);
       const top = m.kind === "both" ? m.real[0]?.id : undefined;
       for (const { side, pts } of bodies) {
@@ -327,13 +375,16 @@ function changed(g: CanvasRenderingContext2D, f: Faces, plan: Plan, m: Measured,
   const said = rows(m);
   let list: Block[];
   if (m.kind === "one") {
-    list = m.rows.map((r) => ({
-      high: 100,
-      draw: (pen, y) => {
-        tag(pen, `${show(r.id, r.middle)}${r.spread === null ? "" : ` ± ${show(r.id, r.spread)}`}`, x, y + 74, { colour: INK, size: 32, space: 0 });
-        return text(pen.g, f, metric(r.id).name, { size: 27, colour: SOFT }, x, room, 1).draw(pen, y);
-      },
-    }));
+    list = m.rows.map((r) => {
+      const name = text(g, f, metric(r.id).name, { size: 27, high: 37, colour: SOFT }, x, room, 2);
+      return {
+        high: name.high + 46,
+        draw: (pen, y) => {
+          tag(pen, `${show(r.id, r.middle)}${r.spread === null ? "" : ` ± ${show(r.id, r.spread)}`}`, x, y + name.high + 36, { colour: INK, size: 32, space: 0 });
+          return name.draw(pen, y);
+        },
+      };
+    });
   } else if (said.length === 1) {
     // One thing changed, so it can be as big as it deserves.
     const [r] = said;
@@ -394,7 +445,7 @@ function count(g: CanvasRenderingContext2D, f: Faces, plan: Plan): Block | null 
   if (!first) return null;
   const between = o ? practiceOf(plan).length : 0;
   const said = o
-    ? VERDICT_WORDS[o.means]
+    ? `${VERDICT_WORDS[o.means]}${between ? ` ${between === 1 ? "1 practice count" : `${between} practice counts`} in between.` : ""}`
     : nextRetest(plan) === null ? "" : `The number to move. We count again around ${day(nextRetest(plan)!)}.`;
   const cols = o ? ([["First count", o.before, M, false], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, true]] as const) : ([["First count", first, M, true]] as const);
   const numbers: Block = {
@@ -410,13 +461,8 @@ function count(g: CanvasRenderingContext2D, f: Faces, plan: Plan): Block | null 
       }
     },
   };
-  const how: Block = {
-    high: 26,
-    draw: (pen, y) => {
-      tag(pen, "[ counted by hand ]", M, y + 20, { size: 21, space: 0.12 });
-      if (between) tag(pen, `${between} ${between === 1 ? "practice count" : "practice counts"} in between`, W - M, y + 20, { size: 21, space: 0.06, right: true });
-    },
-  };
+  const by = `[ counted by hand${plan.remote ? ", by the player" : plan.coach ? `, with ${plan.coach}` : ""} ]`;
+  const how: Block = { high: 26, draw: (pen, y) => void tag(pen, by, M, y + 20, { size: 21, space: 0.12 }) };
   return stack(22, numbers, text(g, f, said, { size: 31, high: 44 }, M, FULL, 3), how);
 }
 
@@ -505,7 +551,7 @@ function practise(g: CanvasRenderingContext2D, f: Faces, plan: Plan, lesson: Les
   const what = stack(
     22,
     text(g, f, lesson.next, { size: 43, high: 59 }, M, FULL, 7),
-    text(g, f, `Then count ${PRACTICE_BALLS} balls, twice a week, and send ${coachName(plan)} the number.`, { size: 31, high: 44, colour: SOFT }, M, FULL, 3),
+    text(g, f, `${lesson.next ? "Then count" : "Count"} ${PRACTICE_BALLS} balls, twice a week, and send ${coachName(plan)} the number.`, { size: 31, high: 44, colour: SOFT }, M, FULL, 3),
   );
   const target = aim.on === "court"
     ? stack(24, court(plan, aim, M + 90, FULL - 180), text(g, f, `${targetWords(plan)}.`, { size: 29, high: 42, colour: SOFT }, M, FULL, 2))
@@ -540,12 +586,18 @@ function dates(g: CanvasRenderingContext2D, f: Faces, plan: Plan, lesson: Lesson
     .reduce(beside);
 }
 
-function title(plan: Plan, at: number): Block {
+function title(g: CanvasRenderingContext2D, f: Faces, plan: Plan, at: number): Block {
+  // With no name on it, the shot takes the name's place.
+  const said = plan.player || capital(shotWords(plan));
+  let size = 168;
+  do g.font = `200 ${size}px ${f.body}`;
+  while (g.measureText(said).width > FULL && (size -= 4) > 72);
+  const base = Math.round(size * 0.76);
   return {
-    high: 214,
+    high: base + 86,
     draw: (pen, y) => {
-      big(pen, who(plan), M, y + 128, 168, FULL, INK, 72);
-      tag(pen, `${shotWords(plan)} · ${lessonDay(at)}`, M, y + 194, { colour: SOFT, space: 0.12, size: 25 });
+      big(pen, said, M, y + base, size, FULL, INK, 72);
+      tag(pen, plan.player ? `${shotWords(plan)} · ${lessonDay(at)}` : lessonDay(at), M, y + base + 66, { colour: SOFT, space: 0.12, size: 25 });
     },
   };
 }
@@ -553,23 +605,24 @@ function title(plan: Plan, at: number): Block {
 // ---- the pages ----------------------------------------------------------------------------------------------------
 
 export type Shown = { /** Parts the coach has left out. */ out: ReadonlySet<PartId>; /** Their picture, or only the lines of their body. */ photos: boolean };
-type Page = { canvas: HTMLCanvasElement; words: Words[]; links: Link[] };
+type Page = { canvas: HTMLCanvasElement; high: number; words: Words[]; links: Link[] };
 
-export async function drawReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, url: string, sharp: number): Promise<Page[]> {
+/** The pages one at a time, so a phone holds one big picture and not four. */
+async function* drawReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, url: string, sharp: number): AsyncGenerator<Page> {
   const f = await faces();
   const ruler = document.createElement("canvas").getContext("2d");
-  if (!ruler) return [];
+  if (!ruler) return;
   const there = has(plan, src);
   const on = (id: PartId) => there[id] && !shown.out.has(id);
   const m = measured(src.swings);
   const drawing = on("drawing") && shown.photos ? src.stills.reply : null;
   const parts: (Block | null)[] = [
-    title(plan, lesson.at),
+    title(ruler, f, plan, lesson.at),
     on("swing") ? pair(src, plan.hand, shown.photos, m) : null,
     on("count") ? count(ruler, f, plan) : null,
     lesson.note ? under(`From ${coachName(plan)}`, text(ruler, f, lesson.note, { size: 47, high: 59, serif: true }, M, FULL, 12)) : null,
     cue(ruler, f, plan, drawing),
-    on("changed") && m ? under(m.kind === "both" ? PART_NAMES.changed : PART_NAMES.start, changed(ruler, f, plan, m, src, on("count") && Boolean(outcome(plan)), drawing ? HALF : 560)) : null,
+    on("changed") && m ? under(m.kind === "one" ? "Your swing at the hit" : m.real.length ? "What changed at the hit" : "At the hit, before and after", changed(ruler, f, plan, m, src, on("count") && Boolean(outcome(plan)), shown.photos, drawing ? HALF : 560)) : null,
     on("practise") ? practise(ruler, f, plan, lesson, url) : null,
     dates(ruler, f, plan, lesson),
   ];
@@ -579,26 +632,23 @@ export async function drawReport(plan: Plan, lesson: Lesson, src: Sources, shown
   const [name, swings, ...rest] = parts;
   const all = [swings ? stack(40, name!, swings) : name!, ...rest].filter((b): b is Block => Boolean(b?.high));
   const sheets: Block[][] = [];
-  let used = LAST;
+  const tall = (sheet: readonly Block[], room: number) => TOP + sheet.reduce((n, b) => n + b.high, 0) + 2 * room * (sheet.length - 1) + FOOT;
   for (const b of all) {
-    if (used + 2 * ROOM[0] + b.high > LAST) {
-      sheets.push([]);
-      used = TOP - 2 * ROOM[0];
-    }
-    sheets[sheets.length - 1].push(b);
-    used += 2 * ROOM[0] + b.high;
+    const open = sheets.at(-1);
+    if (open && tall([...open, b], ROOM[0]) <= PAGE_H) open.push(b);
+    else sheets.push([b]);
   }
 
-  const pages: Page[] = [];
   for (const [i, sheet] of sheets.entries()) {
-    const d = start(PAGE_H, f, sharp);
-    if (!d) return [];
+    const over = tall(sheet, ROOM[1]) - PAGE_H;
+    const room = over > 0 && sheet.length > 1 ? Math.max(ROOM[0], ROOM[1] - over / 2 / (sheet.length - 1)) : ROOM[1];
+    const high = Math.round(tall(sheet, room));
+    const d = start(high, f, sharp);
+    if (!d) return;
     const pen: Pen = { ...d, f, words: [], links: [] };
-    tag(pen, i || !plan.coach ? who(plan) : plan.coach, M, 112, { colour: INK, size: 26 });
+    tag(pen, i ? plan.player || shotWords(plan) : plan.coach || "Lesson report", M, 112, { colour: INK, size: 26 });
     if (plan.sample) tag(pen, "[ mock ]", W - M, 112, { colour: MOCK, right: true });
     else if (i) tag(pen, day(lesson.at), W - M, 112, { colour: SOFT, right: true });
-    const spare = LAST - TOP - sheet.reduce((n, b) => n + b.high, 0);
-    const room = Math.min(ROOM[1], Math.max(ROOM[0], spare / 2 / Math.max(1, sheet.length - 1)));
     let y = TOP;
     for (const [k, b] of sheet.entries()) {
       if (k) {
@@ -608,28 +658,25 @@ export async function drawReport(plan: Plan, lesson: Lesson, src: Sources, shown
       await b.draw(pen, y);
       y += b.high;
     }
-    tag(pen, `Made with ${BRAND}`, M, FOOT, { size: 20 });
-    if (sheets.length > 1) tag(pen, `${i + 1} / ${sheets.length}`, W - M, FOOT, { size: 20, right: true });
-    pages.push(pen);
+    tag(pen, `Made with ${BRAND}`, M, high - 56, { size: 20 });
+    if (sheets.length > 1) tag(pen, `${i + 1} / ${sheets.length}`, W - M, high - 56, { size: 20, right: true });
+    yield { canvas: pen.canvas, high, words: pen.words, links: pen.links };
   }
-  return pages;
 }
-const PART_NAMES = { changed: "What changed at the hit", start: "Your swing at the hit" };
 
 export type Report = { pdf: File; pictures: File[] };
 /** The report as a file to send, and as pictures of its pages. */
 export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, url: string): Promise<Report | null> {
-  const pages = await drawReport(plan, lesson, src, shown, url, 2);
-  if (!pages.length) return null;
   const pictures: File[] = [];
   const made: PdfPage[] = [];
-  for (const [i, p] of pages.entries()) {
-    const file = await fileOf(p.canvas, `${BRAND_FILE}-lesson-${i + 1}`, true);
+  for await (const p of drawReport(plan, lesson, src, shown, url, 2)) {
+    const file = await fileOf(p.canvas, `${BRAND_FILE}-lesson-${pictures.length + 1}`, true);
     if (!file) return null;
     pictures.push(file);
-    made.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, PAGE_H], words: p.words, links: p.links });
+    made.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, p.high], words: p.words, links: p.links });
     p.canvas.width = 0; // a phone has little room for pictures this size, and is slow to notice one is finished with
   }
+  if (!made.length) return null;
   const name = fileName(plan, lesson.at);
   return { pdf: new File([pdfOf(made, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pictures };
 }
