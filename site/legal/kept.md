@@ -10,6 +10,8 @@ They are saved in the browser you use Regroove in, and nowhere else. We never re
 
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
+Movement drills keep the last drill and the last 30 sessions: when, how many calls, and what the player said about how it went.
+
 ## Videos
 
 A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. The program that finds the body is downloaded from this site and runs on your phone.
@@ -24,6 +26,7 @@ When you send a plan, a count or a result, everything in it is written inside th
 - A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
+- A movement drill's link holds the drill: its name, positions, times, the coach's name and their one thing to think about. The message a player sends back says what the phone called and how it felt.
 
 ## Players under 18
 

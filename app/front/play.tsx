@@ -67,6 +67,9 @@ export function Play({ mine }: { mine: Store }) {
             <RowLink href="#/swing">
               <span className="text-[17px]">Compare two swings</span>
             </RowLink>
+            <RowLink href="#/ghosting">
+              <span className="text-[17px]">Have your phone call your ghosting</span>
+            </RowLink>
             <RowLink href={pageHref("team")}>
               <span className="text-[17px]">Do it with your team</span>
             </RowLink>

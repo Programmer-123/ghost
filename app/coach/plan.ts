@@ -338,6 +338,8 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Movement called out loud: setting a drill, or the one in a link (`code`; app/ghosting/drill.ts reads it). */
+  | { to: "ghosting"; code?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
@@ -347,12 +349,15 @@ export function parseRoute(hash: string): Route {
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (drill) return { to: "ghosting", code: drill[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "ghosting") return { to: "ghosting" };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };

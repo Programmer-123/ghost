@@ -280,11 +280,79 @@ export const JOURNEYS = {
     await p.look();
   },
 
+  /** A coach sets a movement drill, and the player's phone calls it: every call out loud, a pause, a stop, and the message back. */
+  async ghosting({ phone, small }) {
+    const coach = await phone("coach", { small });
+    await coach.open("#/ghosting");
+    await coach.heading("Movement, called out loud.");
+    await coach.btn(/^Four corners/).click();
+    await coach.btn("front left").click(); // and out again
+    await coach.btn("Sets: less").click();
+    await coach.btn("Sets: less").click();
+    await coach.fill(/^Your name, as they know you/, "Coach Sam");
+    await coach.look();
+    const link = await coach.sendLink("Send the drill");
+    assert.match(link, /#drill=/);
+
+    const maya = await phone("player", { small });
+    // A phone with a voice of its own, that writes down what it says. Time is wound on by hand.
+    await maya.context.addInitScript(() => {
+      window.__said = [];
+      const voices = [{ name: "Own", lang: "en-GB", localService: true }];
+      const speech = { getVoices: () => voices, cancel() {}, speak: (u) => u.text.trim() && window.__said.push(u.text) };
+      Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class { constructor(text) { this.text = text; } }, configurable: true });
+    });
+    await maya.context.clock.install();
+    const wait = (s) => maya.context.clock.runFor(s * 1000);
+    const said = () => maya.page.evaluate(() => window.__said);
+    await maya.open(link);
+    await maya.heading("Four corners");
+    for (const words of ["From Coach Sam", "Stay balanced all the way.", "Before you start", /chest pain/]) await maya.says(words);
+    await maya.btn(/warmed up/).click();
+    await maya.says("Get ready");
+    await wait(10.5);
+    await maya.look();
+    await wait(14);
+    const three = (await said()).filter((w) => /^(front|back) /.test(w));
+    assert.equal(three.length, 3, (await said()).join(" | "));
+    assert.ok(!three.some((w) => w.startsWith("front left")), "it called a position the coach took out");
+    await maya.btn("Pause").click();
+    await wait(30);
+    await maya.look();
+    assert.equal((await said()).at(-1), "Paused.");
+    await maya.btn("Carry on").click();
+    await wait(5 + 14.5); // counted back in, then the two calls that were left
+    await maya.says("Got there and back each time?");
+    await maya.btn("All").click();
+    await maya.btn("Slower").click();
+    await maya.says("Next set: a call every 7.5 s");
+    await maya.look();
+    await wait(45 + 8);
+    await maya.btn("Stop").click();
+    await maya.heading("Stopped.");
+    await maya.says(/^7 calls in 2 sets/);
+    await maya.says("CALLED BY THE PHONE. IT DIDN'T WATCH");
+    await maya.btn("Hard").click();
+    await maya.look();
+    const { text } = await maya.send("Send it");
+    assert.match(text, /^Four corners: stopped after 7 calls, in set 2 of 2, a call every 7 to 7\.5 s\. Got to all of them in 1 set\. It felt: hard\. http/);
+    await wait(1);
+    assert.equal((await said()).at(-1), "Stopped.");
+    const quiet = (await said()).length;
+    await wait(30);
+    assert.equal((await said()).length, quiet, "it went on calling after Stop");
+    assert.equal((await maya.kept("ghost.ghosting.v1")).done.length, 1);
+
+    await coach.open(link.slice(0, 60));
+    await coach.heading("This link is cut short.");
+  },
+
   /** Every page a visitor can reach, at the size of the smallest phone and of this one. */
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/ghosting", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

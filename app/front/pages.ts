@@ -4,7 +4,7 @@
 
 export const PAGE_IDS = ["front", "coach", "play", "team"] as const;
 export type PageId = (typeof PAGE_IDS)[number];
-export const LINK_IDS = ["plan", "counts", "result", "team"] as const;
+export const LINK_IDS = ["plan", "counts", "result", "team", "drill"] as const;
 export type LinkId = (typeof LINK_IDS)[number];
 
 export type Card = {
@@ -76,6 +76,13 @@ export const LINKS: Record<LinkId, Card> = {
     about: "Your team is counting the same shot. Put in your name and count yours. No app, no login.",
     picture: "preview-join.png",
     art: "How many|can you|*get in?*",
+  },
+  drill: {
+    path: "drill/",
+    title: "Your movement drill",
+    about: "Your phone calls where to go, and keeps the time and the rest. Turn the sound up. No app, no login.",
+    picture: "preview-drill.png",
+    art: "Your phone|calls it.|*You move.*",
   },
 };
 

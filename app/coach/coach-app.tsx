@@ -34,12 +34,14 @@ import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
+import { decodeDrill } from "../ghosting/drill";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
+const GhostingApp = lazy(() => import("../ghosting/ghosting-app").then((m) => ({ default: m.GhostingApp })).catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
@@ -74,7 +76,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     const r = parseRoute(hash ?? "");
     return r.to === "home" && at && at !== "front" ? { to: "page" as const, page: at } : r;
   }, [hash, at]);
-  const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
+  const opened = useMemo(() => ("code" in route && route.to !== "ghosting" ? decode(route.code) : null), [route]);
 
   // A new screen starts at its top. The first one stays where it is, for someone who began reading before it woke up.
   const last = useRef<string | null>(null);
@@ -126,7 +128,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
   const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && any;
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && !(route.to === "ghosting" && route.code !== undefined) && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
@@ -137,6 +139,10 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "ghosting") {
+      const drill = route.code === undefined ? undefined : decodeDrill(route.code);
+      return drill === null ? <BadLink /> : <Suspense><GhostingApp key={hash} linked={drill} /></Suspense>;
+    }
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
