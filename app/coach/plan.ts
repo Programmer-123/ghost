@@ -169,13 +169,19 @@ export function merge(mine: Plan, theirs: Plan): Plan {
   return [...(theirs.lessons ?? []), ...(mine.lessons ?? [])].reduce(putLesson, both);
 }
 
+/** A link from before the coach had answered: they had no coach then, or no cue yet. */
+const unanswered = (link: Plan, kept: Plan) => (link.solo === kept.solo ? !link.cue && kept.cue !== "" : link.solo === true);
+
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
+ *  coach has taken out. The step the coach set last stays, and so does their answer, so going back to an older link
+ *  doesn't undo either. The first link is the one a player is told to keep, and it was sent before there was a cue. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const next = { ...(unanswered(link, kept) ? kept : link), ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
+/** The two say the same, whatever has been counted since. */
+export const sameWords = (a: Plan, b: Plan) => encode({ ...a, counts: [] }) === encode({ ...b, counts: [] });
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
@@ -379,7 +385,7 @@ export type Route =
   /** Cues while they swing; `setup` = what a coach's link asks for (app/live/setup.ts reads it). */
   | { to: "live"; setup?: string }
   /** What a player sees once they have taken themselves off this phone. */
-  | { to: "gone" }
+  | { to: "gone"; /** Only a shot of their own, and not themselves. */ shot: boolean }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
@@ -404,7 +410,7 @@ export function parseRoute(hash: string): Route {
   if (a === "shots") return { to: "shots" };
   if (a === "ghosting") return { to: "ghosting" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
-  if (a === "gone") return { to: "gone" };
+  if (a === "gone") return { to: "gone", shot: b === "shot" };
   if (a === "swing") return { to: "swing" };
   if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
