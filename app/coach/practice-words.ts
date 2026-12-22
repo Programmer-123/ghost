@@ -114,6 +114,9 @@ export function countMessage(p: Plan, c: Count, url: string): string {
   return `${p.player ? `${p.player}: ` : ""}${c.hit} of ${c.of} in${how ? ` ${how}` : ""}, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
 }
 
+/** Coach to player: another drill for the same fix. */
+export const drillMessage = (p: Plan, url: string) => `${p.player ? `Hi ${p.player}, ` : "Hi, "}here's a new drill for your ${shotWords(p)}: ${p.drill} ${url}`;
+
 /** The list the coach picks from. */
 export const forCoach = (p: Plan, step: Step) => (step === AS_SET ? "Your target, same ball" : stepWords(p, step).name);
 

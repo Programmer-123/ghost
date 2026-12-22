@@ -77,6 +77,8 @@ export type Plan = {
   remote?: boolean;
   /** Set up for a whole team, with one fix for everyone or only a count, so their coach isn't waiting for a video. */
   noVideo?: boolean;
+  /** A player set it for themselves, so nobody is waiting for a count or a video. */
+  solo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
   /** Their practice changes with their counts. Missing = 20 balls the same way each time, as on every older link. */
@@ -308,7 +310,7 @@ export function encode(p: Plan): string {
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
-  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
+  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0) + (p.solo ? 32 : 0);
   return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how || by ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how || by ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how || by ? [how ? [min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""] : 0] : []), ...(by ? [by] : [])]));
 }
 
@@ -336,7 +338,7 @@ export function decode(code: string): Plan | null {
       return { ...which(at, k, o), hit, of, step };
     }),
     out: (Array.isArray(out) ? out : []).map((c: unknown) => (Array.isArray(c) ? which(c[0], c[1], c[2]) : null)),
-    sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
+    sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), solo: bit(32), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
     practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null,
     by: unpacked(by),
   });
@@ -357,6 +359,12 @@ export type Route =
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
   | { to: "film" }
+  /** Putting it on a Home Screen. `icon` = the plans a player takes with them (../install/carry). */
+  | { to: "app"; icon?: string }
+  /** A player setting their own shot and target, with no coach. */
+  | { to: "my-shot" }
+  /** A whole practice video sorted into forehands and backhands. */
+  | { to: "shots" }
   /** Where the phone goes for a sport and shot. `about` is app/filming/spots.ts's. */
   | { to: "filming"; about: string }
   /** Setting a team up, or changing the one with this `id`. */
@@ -376,6 +384,10 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Movement called out loud: setting a drill, or the one in a link (`code`; app/ghosting/drill.ts reads it). */
+  | { to: "ghosting"; code?: string }
+  /** Cues while they swing; `setup` = what a coach's link asks for (app/live/setup.ts reads it). */
+  | { to: "live"; setup?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
@@ -385,6 +397,12 @@ export function parseRoute(hash: string): Route {
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
+  if (icon) return { to: "app", icon: icon[1] };
+  const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (drill) return { to: "ghosting", code: drill[1] };
+  const live = /^live(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (live) return { to: "live", setup: live[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
@@ -392,9 +410,14 @@ export function parseRoute(hash: string): Route {
   if (a === "details") return { to: "details", ...(b && (c === "report" || c === "result") ? { back: `/p/${b}/${c}` } : {}) };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "app") return { to: "app" };
+  if (a === "my-shot") return { to: "my-shot" };
+  if (a === "shots") return { to: "shots" };
+  if (a === "ghosting") return { to: "ghosting" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
+  if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
@@ -437,6 +460,9 @@ export const onThisPhone = (s: Store, t: Team) => newestFirst(s.plans.filter((p)
 /** The ones among them who are on the shot the link sets now. */
 export const joinedBefore = (s: Store, t: Team) => newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter(newest);
 const newest = (p: Plan, i: number, all: readonly Plan[]) => all.findIndex((o) => sameName(o.player, p.player)) === i;
+
+/** What a player set for themselves, on the phone of a coach they sent it to: now the coach owes them the one fix. */
+export const coached = (p: Plan, coach: string): Plan => (p.solo ? { ...p, coach, solo: undefined, noVideo: undefined } : p);
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
 
@@ -611,7 +637,7 @@ export function readPlan(v: unknown): Plan | null {
     other: clean(o.other, LIMITS.shot),
     counts: [],
     ...(o.remote === true ? { remote: true } : {}),
-    ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
+    ...(o.remote === true && o.noVideo === true ? { noVideo: true, ...(o.solo === true ? { solo: true } : {}) } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
     ...(o.nameOff === true ? { nameOff: true } : {}),

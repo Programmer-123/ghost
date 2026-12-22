@@ -23,10 +23,11 @@ let inUse = false;
 let picked = false;
 let askedAt = -ASK_EVERY_MS;
 
-/** True when swapping the page loses nothing: no count, no form, no clip being read, and nothing the browser failed to save. */
+/** True when swapping the page loses nothing: no count, no form, no clip being read, nothing that says it's only on this
+ *  screen (data-only-here), and nothing the browser failed to save. */
 function atRest(): boolean {
   if (picked || UNSAVED in page.dataset) return false;
-  return !document.querySelector('[role="dialog"], [aria-busy="true"], video, textarea, input:not([type="file"])');
+  return !document.querySelector('[role="dialog"], [aria-busy="true"], [data-only-here], video, textarea, input:not([type="file"])');
 }
 
 function swap() {

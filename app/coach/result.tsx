@@ -43,10 +43,12 @@ function Card({ plan }: { plan: Plan }) {
         {VERDICT_WORDS[o.means]}
         {between > 0 && <span className="text-(--soft)">{` ${between === 1 ? "1 practice count" : `${between} practice counts`} in between.`}</span>}
       </p>
-      <div className="flex flex-col gap-3 border-t pt-6">
-        <Label>Worked on</Label>
-        <Cue plan={plan} />
-      </div>
+      {plan.cue && (
+        <div className="flex flex-col gap-3 border-t pt-6">
+          <Label>Worked on</Label>
+          <Cue plan={plan} />
+        </div>
+      )}
       {other && (
         <div className="flex items-baseline justify-between gap-4 border-t pt-4 text-[14.5px]">
           <span className="text-(--soft)">Not coached: {plan.other}</span>
