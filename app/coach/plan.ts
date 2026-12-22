@@ -16,6 +16,8 @@ import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
 export const FILM_KEY = "ghost.film.kept.v1";
+/** How hard the film counter listened to each of those videos. */
+export const EARS_KEY = "ghost.film.ears.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
 export const TEST_BALLS = 40;
@@ -29,7 +31,7 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, sets: 60, gone: 500, out: 40 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, note: 420, when: 60, lessons: 60, sets: 60, gone: 500, out: 40 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
@@ -82,11 +84,16 @@ export type Plan = {
   sample?: boolean;
   /** The team they joined it from. */
   team?: TeamName;
+  /** What the coach wrote in each lesson report. It stays on the coach's phone: a link leaves it out. */
+  lessons?: Lesson[];
   /** Counts the coach took out, the last one last, so a link that still has one can't bring it back. */
   out?: CountId[];
   /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
   nameOff?: boolean;
 };
+/** One lesson, in the coach's words: what they said (a line for each thing), what to practise until the next one, and
+ *  when that is, as the phone's own date picker gives it ("2027-01-06T18:00"). */
+export type Lesson = { at: number; note: string; next: string; when: string };
 export type TeamName = { id: string; name: string };
 /** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
 export type Team = Plan & { team: TeamName };
@@ -98,6 +105,8 @@ const byTime = (a: Count, b: Count) => a.at - b.at;
 const main = (p: Plan, k: Kind) => p.counts.filter((c) => c.kind === k && !c.other).sort(byTime);
 export const firstOf = (p: Plan): Count | undefined => main(p, "first")[0];
 export const retestsOf = (p: Plan) => main(p, "retest");
+/** Practice between the first count and the newest re-test. What came after says nothing about how they got there. */
+export const between = (p: Plan) => practiceOf(p).filter((c) => c.at >= (firstOf(p)?.at ?? Infinity) && c.at <= (retestOf(p)?.at ?? -Infinity));
 /** The newest re-test. */
 export const retestOf = (p: Plan) => retestsOf(p).at(-1);
 export const practiceOf = (p: Plan) => main(p, "practice");
@@ -151,10 +160,11 @@ function fit(counts: Count[]): Count[] {
   return over <= 0 ? counts : counts.filter((c) => c.kind !== "practice" || over-- <= 0).slice(0, LIMITS.counts);
 }
 
-/** The same player's plan from another phone: this phone's plan with the counts of both. A count this phone already has
- *  stays as it is, whatever the other one says it was, and one taken out here stays out. */
+/** The same player's plan from another phone: this phone's plan with the counts and the lessons of both. A count this
+ *  phone already has stays as it is, whatever the other one says it was, and one taken out here stays out. */
 export function merge(mine: Plan, theirs: Plan): Plan {
-  return without(theirs.counts, [...mine.counts, ...(mine.out ?? [])]).reduce(addCount, mine);
+  const both = without(theirs.counts, [...mine.counts, ...(mine.out ?? [])]).reduce(addCount, mine);
+  return [...(theirs.lessons ?? []), ...(mine.lessons ?? [])].reduce(putLesson, both);
 }
 
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
@@ -167,6 +177,20 @@ export function refresh(kept: Plan, link: Plan): Plan {
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
+
+// ---- lessons ------------------------------------------------------------------------------------------------------
+
+const sameDay = (at: number) => (l: Lesson) => daysBetween(l.at, at) === 0;
+/** What was written for the lesson on this day, if anything was. */
+export const lessonOn = (p: Plan, at: number) => p.lessons?.find(sameDay(at));
+/** A lesson kept. A day has one, so the last thing written that day is what stands; one with nothing in it goes. */
+export function putLesson(p: Plan, l: Lesson): Plan {
+  const { lessons = [], ...rest } = p;
+  if (lessons.some((o) => sameDay(l.at)(o) && o.at > l.at)) return p;
+  const others = lessons.filter((o) => !sameDay(l.at)(o));
+  const all = (l.note || l.next || l.when ? [...others, l] : others).sort((a, b) => a.at - b.at).slice(-LIMITS.lessons);
+  return all.length ? { ...rest, lessons: all } : rest;
+}
 
 // ---- where a player is --------------------------------------------------------------------------------------------
 
@@ -337,6 +361,8 @@ export type Route =
   | { to: "card"; id: string; pick?: Side }
   /** Drawing on a frame of their video. */
   | { to: "reply"; id: string }
+  /** Writing the lesson report and sending it: today's, or one from before (`at`). */
+  | { to: "report"; id: string; at?: number }
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
@@ -364,6 +390,7 @@ export function parseRoute(hash: string): Route {
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
+  if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
   if (a === "p" && b && c === "swing") return { to: "swing", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
@@ -420,7 +447,7 @@ export function peopleOf(plans: readonly Plan[]): number {
 }
 
 /** A team as its link sets it, made from one of its players. Their fix may be theirs alone, so it stays behind. */
-export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined });
+export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined });
 
 /** What the team is asked for now, on a player's plan that has no fix of its own. */
 export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(p.aim, t.aim) ? p : { ...p, fix: t.fix, cue: t.cue, drill: t.drill, noVideo: t.noVideo });
@@ -479,6 +506,10 @@ export const clean = (v: unknown, max: number): string =>
     ? whole(v.replace(/(?![\u200C\u200D\u{E0020}-\u{E007F}])[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").replace(/^[\s\u200C\u200D\u{E0020}-\u{E007F}]+|[\s\u200C\u200D]+$/gu, "").slice(0, max))
     : "";
 
+/** The same for words that keep their lines: each one cleaned, the empty ones gone. */
+export const cleanLines = (v: unknown, max: number): string =>
+  typeof v === "string" ? whole(v.split(/\r?\n/).map((l) => clean(l, max)).filter(Boolean).join("\n").slice(0, max)).trim() : "";
+
 const YEAR_2020 = 1_577_836_800_000;
 const time = (v: unknown): number | null => {
   const t = num(v);
@@ -516,6 +547,12 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
   }
   const shot = SHOT_IDS.find((s) => s === a.shot);
   return shot ? { on: "court", stroke: a.stroke === "backhand" ? "backhand" : "forehand", shot, size: SIZE_IDS.find((z) => z === a.size) ?? "standard" } : null;
+}
+
+function readLesson(v: unknown): Lesson[] {
+  const l = (v ?? {}) as Record<string, unknown>;
+  const at = time(l.at);
+  return at === null ? [] : [{ at, note: cleanLines(l.note, LIMITS.note), next: clean(l.next, LIMITS.drill), when: clean(l.when, LIMITS.when) }];
 }
 
 const ID = /^[a-z0-9]{4,16}$/;
@@ -557,7 +594,8 @@ export function readPlan(v: unknown): Plan | null {
     ...(practice ? { practice } : {}),
   };
   const out = (Array.isArray(o.out) ? o.out.slice(-LIMITS.out) : []).flatMap(readCountId);
-  return withOut(without(counts, out).reduce(addCount, plan), out);
+  const lessons = (Array.isArray(o.lessons) ? o.lessons.slice(-LIMITS.lessons) : []).flatMap(readLesson);
+  return lessons.reduce(putLesson, withOut(without(counts, out).reduce(addCount, plan), out));
 }
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join("");
