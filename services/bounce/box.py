@@ -37,7 +37,7 @@ import numpy as np
 
 from bounce import boxcall, boxmap, boxwall
 from bounce import io as bio
-from bounce.boxfile import BoxError, BoxFile, read_box
+from bounce.boxfile import BoxFile, read_box
 from bounce.finder import HitIn, measure_clip
 
 OUTPUTS = ("count.json", "count.txt")
@@ -224,7 +224,7 @@ def pixels(clip: str | Path, hits_path: str | Path, out: str | Path, *, fov: flo
     arguments, aimed at aim_at on the floor, fov across): only the finder's window plan and its expected ball size
     use it. Its metres are thrown away; the label is DIAGNOSTIC."""
     from bounce import floor as fl
-    from bounce.camera import look_at
+    from bounce.camera import Camera, focal_from_fov, look_at
 
     clip_p = bio.check_read(Path(clip)).resolve()
     out_dir = check_out(out, clip_p)
@@ -234,7 +234,9 @@ def pixels(clip: str | Path, hits_path: str | Path, out: str | Path, *, fov: flo
     fh, front, height = phone or (1.0, 8.2, 1.3)
     tx, tz = aim_at or (3.2, 4.0)
     xc = 6.4 - fh if hand == "right" else fh
-    cam = look_at(np.array([xc, height, front]), np.array([6.4 - tx if hand == "right" else tx, 0.0, tz]), w, h, fov)
+    C = np.array([xc, height, front])
+    R = look_at(C, np.array([6.4 - tx if hand == "right" else tx, 0.0, tz]))
+    cam = Camera(focal_from_fov(w, h, fov), (w - 1) / 2.0, (h - 1) / 2.0, R, C, w, h)
     fm = fl.FloorMap(cam, np.eye(7) * 1e-6, "ASSUMED camera (pixels diagnostic)", "PREDICTED",
                      "an assumed camera: no floor map, no metres", 0, float("nan"), {})
     frames = (clock_fn or bio.frame_clock)(clip_p)
@@ -327,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
             rep = pixels(a.clip, a.hits, a.out, fov=a.fov, phone=tuple(a.phone) if a.phone else None,
                          aim_at=tuple(a.aim) if a.aim else None)
             print(f"DIAGNOSTIC: found a kink for {rep['found']} of {rep['hits']} hits (no metres)")
-    except (CountError, BoxError, bio.BounceIOError, boxwall.WallSoundError) as exc:
+    except (ValueError, OSError) as exc:  # every refusal here (CountError, BoxError, the pages', the scorer's)
         print(f"bounce box: refused: {exc}", file=sys.stderr)
         return 2
     return 0

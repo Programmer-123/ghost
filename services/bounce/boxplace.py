@@ -30,8 +30,9 @@ before the MOCK bar run:
 2. Of the placements passing P1, P2 and P3 in that mode: a hidden share up to HIDDEN_OK first, then the finest grain.
 Found on the way (dev seeds): from every back-wall spot clear of the racket the player, walking from the hitting spot
 to the T, crosses the line of sight to the box in the 0.15 s before the bounce for 39 to 67 % of the MOCK balls
-(boxsynth.hidden_near), and the finder loses many of those tracks (3 of 12 balls on dev seeds at one such spot). A lens in the front court that looks back at the box sees the box past
-the player, who is behind it or off to the side.
+(boxsynth.hidden_near), and the finder loses many of those tracks (3 of 12 balls on dev seeds at one such spot).
+A lens in the front court that looks back at the box sees the box past the player, who is behind it or off to the
+side.
 """
 
 from __future__ import annotations
