@@ -20,6 +20,9 @@
 //   node --import jiti/register scripts/swing-robust.mts people <folder of poses.json> [<folder> ...]
 //       Public tennis swings (research use only): what reads, which way was forward, which leg was in front, and how
 //       often the page would call a change between two made-up clips of the same person.
+//   node --import jiti/register scripts/swing-robust.mts slowed <clip> [<clip> ...]
+//       Whether each clip sounds slowed down (app/swing/slowed.ts), as it is and played 2, 4 and 8 times slower, its
+//       pitch dropped as an iPhone does it and its pitch kept. Needs ffmpeg.
 //
 // <hits> is the clip itself (hits found by its sound, needs ffmpeg) or a .json list of moments in ms. The poses files are
 // as scripts/swing-check.mts describes. Add --tries=200 for a quicker, rougher answer (1000 by default).
@@ -30,6 +33,7 @@ import { basename } from "node:path";
 import { REACH, momentsOf, shotsIn } from "../app/film/hits";
 import { RATE, impactsIn } from "../app/film/impacts";
 import { chanceOf, compare, show, showBy } from "../app/swing/compare";
+import { highsOf, speedOf } from "../app/swing/slowed";
 import { LM, METRICS, hitsByHand, median, nearest, readSwing, sidesOf, summarise, torsoOf, type Hand, type MetricId, type Pose, type Spot3, type SwingRead } from "../app/swing/measure";
 
 type Clip = { aspect: number; fps: number; poses: Pose[] };
@@ -37,11 +41,15 @@ const load = (path: string): Clip => {
   const raw = JSON.parse(readFileSync(path, "utf8")) as { aspect: number; fps: number; poses: { t: number; p: number[][]; w?: Spot3[] }[] };
   return { aspect: raw.aspect, fps: raw.fps, poses: raw.poses.map((q) => ({ t: q.t, p: q.p.map(([x, y, v]) => ({ x, y, v })), w: q.w })) };
 };
+/** A clip's sound at RATE, one channel, through an ffmpeg filter if one is given. */
+function soundOf(from: string, filter?: string): Float32Array {
+  const got = spawnSync("ffmpeg", ["-v", "error", "-i", from, "-map", "0:a:0", ...(filter ? ["-af", filter] : []), "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { maxBuffer: 2 ** 31 - 1 });
+  if (got.status !== 0) throw new Error(`${basename(from)}: ${got.stderr}`);
+  return new Float32Array(got.stdout.buffer.slice(got.stdout.byteOffset, got.stdout.byteOffset + got.stdout.byteLength - (got.stdout.byteLength % 4)));
+}
 function hitsOf(from: string): number[] {
   if (from.endsWith(".json")) return JSON.parse(readFileSync(from, "utf8")) as number[];
-  const got = spawnSync("ffmpeg", ["-v", "error", "-i", from, "-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { maxBuffer: 2 ** 31 - 1 });
-  if (got.status !== 0) throw new Error(`${basename(from)}: ${got.stderr}`);
-  const x = new Float32Array(got.stdout.buffer.slice(got.stdout.byteOffset, got.stdout.byteOffset + got.stdout.byteLength - (got.stdout.byteLength % 4)));
+  const x = soundOf(from);
   return shotsIn(momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [impactsIn(x)]), { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000);
 }
 /** The most hits the page reads from a clip, spread through it (app/swing/tracker.ts, which needs a browser to import). */
@@ -318,10 +326,20 @@ if (what === "worse") {
       console.log(`  ${m.id.padEnd(8)} read on ${got.length} of ${rows.length}${why && ` (${why})`}${l.length ? `; same person varies ${show(m.id, sd)}, ${far} of ${l.length} swings past the ${show(m.id, m.floor)} floor from their own middle` : ""}`);
     }
     const d = dice(23);
-    for (const n of [5, 8, 12]) {
+    if (!loose.length) console.log("  Nobody here has two swings, so there is no swing-to-swing wobble to draw from.");
+    for (const n of loose.length ? [5, 8, 12] : []) {
       const t = tally();
       for (let k = 0; k < TRIES; k += 1) t.add(d.draw(loose, n), d.draw(loose, n));
       console.log(`  Two made-up clips of ${n} swings with this wobble and no change: ${t.say()}`);
     }
   }
-} else console.error("Which check? worse, clips, halves, moment, shift, turn or people. The top of this file says what each needs.");
+} else if (what === "slowed") {
+  for (const f of rest) {
+    const say = (filter?: string) => {
+      const highs = highsOf(soundOf(f, filter)), v = [...highs].filter((x) => !Number.isNaN(x)).sort((a, b) => a - b);
+      return `${speedOf(highs)} (highs ${v.length ? `${v[v.length >> 1].toFixed(0)} dB in the middle, ${v[0].toFixed(0)} at the lowest` : "not heard"})`;
+    };
+    console.log(`\n${basename(f)}: ${say()}`);
+    for (const times of [2, 4, 8]) console.log(`  ${times} times slower: pitch dropped ${say(`aresample=48000,asetrate=${48000 / times},aresample=48000`)}; pitch kept ${say(Array.from({ length: Math.log2(times) }, () => "atempo=0.5").join())}`);
+  }
+} else console.error("Which check? worse, clips, halves, moment, shift, turn, people or slowed. The top of this file says what each needs.");
