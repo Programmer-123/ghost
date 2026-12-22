@@ -72,7 +72,7 @@ const ROOM_DB = 10;
 /** Asking for more, or for fewer, eases or tightens both by the same dB as the reach. */
 const likeStruck = (m: Moment, reach: number, rings: boolean) => m.jump >= JUMP_DB + REACH.usual - reach && (rings || m.fall >= FALL_DB + REACH.usual - reach);
 /** In a hard room everything rings on, hits too, so the second check says nothing there. This many sudden sounds, with
- *  under a quarter of them passing it, is such a room: a squash court is one, and an indoor range or tennis hall may be. */
+ *  under a quarter of them passing it, is such a room: a squash court is one, and an indoor range may be. */
 const RINGS_LEAST = 10;
 function ringing(moments: readonly Moment[]): boolean {
   const sudden = moments.filter((m) => m.jump >= JUMP_DB);

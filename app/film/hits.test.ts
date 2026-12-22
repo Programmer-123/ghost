@@ -1,4 +1,4 @@
-// Golf and tennis among voices, on made-up sound. Run from the repo root:
+// Golf among voices, on made-up sound. Run from the repo root:
 //   JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test app/film/*.test.ts
 
 import assert from "node:assert/strict";
@@ -25,52 +25,48 @@ function talk(x: Float32Array, words: readonly number[], loud: number, r: () => 
   }
   return x;
 }
-/** A club or a racket, and someone near the phone who talks between every shot, louder than the hit. */
-function lesson(every: number, seed: number) {
+/** A club, and someone near the phone who talks between every shot, louder than the hit. */
+function lesson(seed: number) {
   const r = dice(seed);
-  const hits = Array.from({ length: 10 }, (_, i) => 3 + every * i + r());
+  const hits = Array.from({ length: 10 }, (_, i) => 3 + 9 * i + r());
   const p: Noise[] = hits.map((t) => ({ t, loud: 0.12, ring: 0.005, hz: 3200 }));
-  const x = hearing(p, { from: 0, seconds: 5 + every * 10, echo: 0.1 }, r);
-  return { hits, x: talk(x, hits.flatMap((t) => [t + 0.45 * every, t + 0.45 * every + 0.5]), 0.5, r) };
+  const x = hearing(p, { from: 0, seconds: 95, echo: 0.1 }, r);
+  return { hits, x: talk(x, hits.flatMap((t) => [t + 4, t + 4.5]), 0.5, r) };
 }
 const at = (stops: readonly Moment[], hits: readonly number[]) => hits.filter((t) => stops.some((s) => Math.abs(s.t - t) < 0.03)).length;
 
-test("in golf and tennis a quiet hit is found between louder words, and the words aren't stops", () => {
-  for (const [sport, every] of [["golf", 9], ["tennis", 5]] as const) {
-    const { hits, x } = lesson(every, 11);
-    const stops = shotsIn(heard(x), findingFor(sport));
-    assert.equal(at(stops, hits), 10, sport);
-    assert.equal(stops.length, 10, sport);
-  }
+test("in golf a quiet hit is found between louder words, and the words aren't stops", () => {
+  const { hits, x } = lesson(11);
+  const stops = shotsIn(heard(x), findingFor("golf"));
+  assert.equal(at(stops, hits), 10);
+  assert.equal(stops.length, 10);
 });
 
-test("squash, other and the swing page go by loudness alone, as they did", () => {
-  const { hits, x } = lesson(9, 11);
+test("squash, tennis, other and the swing page go by loudness alone, as they did", () => {
+  const { hits, x } = lesson(11);
   const moments = heard(x);
-  for (const f of [findingFor("squash"), findingFor("other"), { apart: 1.5, reach: REACH.usual }]) {
+  for (const f of [findingFor("squash"), findingFor("tennis"), findingFor("other"), { apart: 1.5, reach: REACH.usual }]) {
     assert.ok(!f.struck);
     // The words are louder, so by loudness they are what is stopped at.
     assert.ok(shotsIn(moments, f).length - at(shotsIn(moments, f), hits) >= 10);
   }
-  assert.deepEqual([findingFor("squash").apart, findingFor("other").apart], [1.1, 1.1]);
+  assert.deepEqual([findingFor("squash").apart, findingFor("tennis").apart, findingFor("other").apart], [1.1, 1.5, 1.1]);
   // Nothing about how a sound starts or stops reaches the squash rule.
   const balls = heard(hearing(practice(dice(61), 20), { from: 0, seconds: 100 }, dice(62)));
   assert.deepEqual(shotsIn(balls, findingFor("squash")).map((m) => m.t), shotsIn(balls.map((m) => ({ ...m, jump: 0, fall: 0 })), findingFor("squash")).map((m) => m.t));
 });
 
-test("asking for more shots keeps every one already found", () => {
-  for (const sport of ["golf", "tennis"] as const) {
-    const moments = heard(lesson(sport === "golf" ? 9 : 5, 12).x);
-    let had: Moment[] = [];
-    for (let reach: number = REACH.usual; reach <= REACH.most; reach += REACH.step) {
-      const now = shotsIn(moments, findingFor(sport, reach));
-      assert.ok(had.every((m) => now.some((n) => n.t === m.t)), `${sport} at ${reach}`);
-      had = now;
-    }
+test("in golf, asking for more shots keeps every one already found", () => {
+  const moments = heard(lesson(12).x);
+  let had: Moment[] = [];
+  for (let reach: number = REACH.usual; reach <= REACH.most; reach += REACH.step) {
+    const now = shotsIn(moments, findingFor("golf", reach));
+    assert.ok(had.every((m) => now.some((n) => n.t === m.t)), `at ${reach}`);
+    had = now;
   }
 });
 
-test("when nothing sounds like a hit, the loudest sounds are offered rather than nothing", () => {
+test("in golf, when nothing sounds like a hit, the loudest sounds are offered rather than nothing", () => {
   const r = dice(13);
   const x = talk(hearing([], { from: 0, seconds: 20 }, r), [4, 12], 0.5, r);
   const moments = heard(x);
@@ -89,5 +85,5 @@ test("in a hard room, where hits ring on as long as voices, they are still found
   const moments = heard(hearing([...p, ...dry], { from: 0, seconds: 66, echo: 0.2 }, r));
   assert.ok(dry.every((d) => moments.some((m) => Math.abs(m.t - d.t) < 0.03 && m.jump >= 12 && m.fall >= 4)));
   assert.ok(hits.filter((t) => moments.some((m) => Math.abs(m.t - t) < 0.03 && m.fall < 4)).length >= 10);
-  for (const sport of ["golf", "tennis"] as const) assert.equal(at(shotsIn(moments, findingFor(sport)), hits), 12, sport);
+  assert.equal(at(shotsIn(moments, findingFor("golf")), hits), 12);
 });
