@@ -1,0 +1,3234 @@
+{
+ "candidates": [
+  {
+   "direction": "expert higher",
+   "family": "backhand",
+   "feature": "hip_turn_range",
+   "median_g": 1.354673283236669,
+   "sport": "tennis",
+   "strokes_clear": [
+    "backhand_one_hand",
+    "backhand_slice",
+    "backhand_two_hand"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert lower",
+   "family": "backhand",
+   "feature": "elbow_angle_at_peak",
+   "median_g": -1.0837935114608643,
+   "sport": "tennis",
+   "strokes_clear": [
+    "backhand_one_hand",
+    "backhand_slice",
+    "backhand_two_hand"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert lower",
+   "family": "forehand",
+   "feature": "arm_reach_at_peak",
+   "median_g": -0.9984816184739549,
+   "sport": "tennis",
+   "strokes_clear": [
+    "forehand_flat",
+    "forehand_open_stance"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert higher",
+   "family": "forehand",
+   "feature": "wrist_height_at_peak",
+   "median_g": 0.8392939581040885,
+   "sport": "tennis",
+   "strokes_clear": [
+    "forehand_flat",
+    "forehand_open_stance"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert higher",
+   "family": "backhand",
+   "feature": "wrist_speed_peak",
+   "median_g": 0.7627860334354394,
+   "sport": "tennis",
+   "strokes_clear": [
+    "backhand_one_hand",
+    "backhand_slice"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert higher",
+   "family": "serve",
+   "feature": "trunk_lean_at_peak",
+   "median_g": 0.7549031101038466,
+   "sport": "tennis",
+   "strokes_clear": [
+    "serve_flat",
+    "serve_kick"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert higher",
+   "family": "forehand",
+   "feature": "hip_turn_range",
+   "median_g": 0.7393896015801775,
+   "sport": "tennis",
+   "strokes_clear": [
+    "forehand_flat",
+    "forehand_slice"
+   ],
+   "strokes_tested": 3
+  },
+  {
+   "direction": "expert higher",
+   "family": "forehand",
+   "feature": "wrist_speed_peak",
+   "median_g": 0.7260527368403678,
+   "sport": "tennis",
+   "strokes_clear": [
+    "forehand_flat",
+    "forehand_open_stance"
+   ],
+   "strokes_tested": 3
+  }
+ ],
+ "high": "expert",
+ "low": "beginner",
+ "repeatability": [
+  {
+   "beginner_cv_median": 0.1317083475321675,
+   "beginner_people": 31,
+   "expert_cv_median": 0.10062187535168036,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "beginner_cv_median": 0.14387824611955186,
+   "beginner_people": 31,
+   "expert_cv_median": 0.103646542298918,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "beginner_cv_median": 0.09439480885057136,
+   "beginner_people": 31,
+   "expert_cv_median": 0.08238234840661582,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "beginner_cv_median": 0.12727084586233378,
+   "beginner_people": 31,
+   "expert_cv_median": 0.1041578031851407,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "beginner_cv_median": 0.08560002193624097,
+   "beginner_people": 31,
+   "expert_cv_median": 0.07432802105049188,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "beginner_cv_median": 0.14804016224627123,
+   "beginner_people": 31,
+   "expert_cv_median": 0.09063841186461691,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "beginner_cv_median": 0.0825358174049419,
+   "beginner_people": 31,
+   "expert_cv_median": 0.06851562933198334,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "beginner_cv_median": 0.07361101849092472,
+   "beginner_people": 31,
+   "expert_cv_median": 0.055278850681057964,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "beginner_cv_median": 0.10067998265190074,
+   "beginner_people": 31,
+   "expert_cv_median": 0.10409723675097385,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "beginner_cv_median": 0.11153395285817594,
+   "beginner_people": 31,
+   "expert_cv_median": 0.09123065225668567,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "beginner_cv_median": 0.10765947594090881,
+   "beginner_people": 31,
+   "expert_cv_median": 0.1047877259623169,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "beginner_cv_median": 0.1419267898216162,
+   "beginner_people": 31,
+   "expert_cv_median": 0.13023697524343944,
+   "expert_people": 24,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  }
+ ],
+ "rules": {
+  "g_bar": 0.5,
+  "min_per_group": 6,
+  "q_bar": 0.1,
+  "unit": "one mean per person"
+ },
+ "tests": [
+  {
+   "ci": [
+    0.22079076935323633,
+    1.348633736751881
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "wrist_speed_peak",
+   "g": 0.7277623041452834,
+   "mean_high": 2.6034740902272424,
+   "mean_low": 2.1339972240884784,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.009747563109222694,
+   "q": 0.06459923480668295,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -1.4633421754671572,
+    -0.29740797491621396
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "elbow_angle_at_peak",
+   "g": -0.8478194074927052,
+   "mean_high": 130.06564881796996,
+   "mean_low": 145.6683103338176,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.001999500124968758,
+   "q": 0.019759765940867726,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -1.6863249666377085,
+    -0.5306494158213307
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "arm_reach_at_peak",
+   "g": -1.030211781215312,
+   "mean_high": 0.22047312372614933,
+   "mean_low": 0.27147118998141045,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    0.3105349281877026,
+    1.4850585321524366
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.8413894800654128,
+   "mean_high": -0.13630229456968115,
+   "mean_low": -0.20353320337725153,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0024993751562109472,
+   "q": 0.023327501457968844,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -1.4826855258747342,
+    -0.3728033185745544
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.8746158709494205,
+   "mean_high": 28.86559275751632,
+   "mean_low": 39.365339403716305,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0014996250937265683,
+   "q": 0.015746063484128967,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.6369249847195217,
+    0.49621407925406974
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "knee_flex_range",
+   "g": -0.05350463892628235,
+   "mean_high": 26.79379017146512,
+   "mean_low": 27.429141451146357,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8377905523619095,
+   "q": 0.8988962950345217,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.08602986254766504,
+    1.0937425330214758
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "stance_width_at_peak",
+   "g": 0.46593028487217053,
+   "mean_high": 0.36519148184846856,
+   "mean_low": 0.3202470265425663,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.08972756810797301,
+   "q": 0.25056031074198665,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.732513879861313,
+    0.414845820226646
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "trunk_lean_at_peak",
+   "g": -0.0794636540089938,
+   "mean_high": 14.159233593616932,
+   "mean_low": 14.62685299901522,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7655586103474131,
+   "q": 0.8469724674094635,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    0.13036578587026695,
+    1.3117660323592897
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "shoulder_turn_range",
+   "g": 0.639792544483425,
+   "mean_high": 97.73096563827427,
+   "mean_low": 78.50987610288506,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.02274431392151962,
+   "q": 0.10327147942744044,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    0.819708136798414,
+    1.9809024699475866
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "hip_turn_range",
+   "g": 1.354673283236669,
+   "mean_high": 96.88440087738918,
+   "mean_low": 55.456041204020075,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0004998750312421895,
+   "q": 0.007634455022607984,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.31522455906642594,
+    0.7309184064624531
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "separation_max",
+   "g": 0.19038096680608643,
+   "mean_high": 23.148122828801814,
+   "mean_low": 20.898178590963862,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4876280929767558,
+   "q": 0.6770373522321899,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.07576668008248001,
+    1.050419237494831
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.4351465940896144,
+   "mean_high": 0.28708015613652865,
+   "mean_low": 0.15545198649163494,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.11722069482629342,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.6495204470339274,
+    0.37841174891790824
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "sequence_in_order",
+   "g": -0.1443153293362046,
+   "mean_high": 0.5416666666666666,
+   "mean_low": 0.5913978494623655,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5876030992251937,
+   "q": 0.7513576151416691,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    -0.24386120799241642,
+    0.808530446090981
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "swing_duration",
+   "g": 0.23883388361134392,
+   "mean_high": 1.2386313090050836,
+   "mean_low": 1.1786229753172728,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.37190702324418895,
+   "q": 0.5702937901888164,
+   "sport": "tennis",
+   "stroke": "backhand_one_hand"
+  },
+  {
+   "ci": [
+    0.21912025441270452,
+    1.5165816864727577
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "wrist_speed_peak",
+   "g": 0.7978097627255953,
+   "mean_high": 2.157417437558042,
+   "mean_low": 1.7252867685245303,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.005498625343664084,
+   "q": 0.041989502624343915,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -1.964800627410685,
+    -0.8275827431542113
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "elbow_angle_at_peak",
+   "g": -1.305281560548254,
+   "mean_high": 122.64315271075317,
+   "mean_low": 142.78551357943758,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -1.039095553578817,
+    0.07574068159290522
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "arm_reach_at_peak",
+   "g": -0.46743141021614665,
+   "mean_high": 0.27376601722355726,
+   "mean_low": 0.2923308319024086,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0894776305923519,
+   "q": 0.25056031074198665,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    0.1180170640176047,
+    1.2954873861122496
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.6233890508587114,
+   "mean_high": -0.19370487196505734,
+   "mean_low": -0.23923794591611397,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.02274431392151962,
+   "q": 0.10327147942744044,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -1.007014296965376,
+    0.07529167258050175
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.4484220226605346,
+   "mean_high": 27.678058724340303,
+   "mean_low": 34.26436138016167,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.1042239440139965,
+   "q": 0.2779305173706573,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.9157890540656034,
+    -0.0030951442510560143
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "knee_flex_range",
+   "g": -0.46709094137797347,
+   "mean_high": 30.659699966664807,
+   "mean_low": 37.303268046969116,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.09097725568607848,
+   "q": 0.25056031074198665,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.7673748886649139,
+    0.3046086911078062
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "stance_width_at_peak",
+   "g": -0.19059776861163516,
+   "mean_high": 0.3619087985452781,
+   "mean_low": 0.384367139845446,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4658835291177206,
+   "q": 0.6522369407648088,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.338581760359743,
+    0.7286903656036564
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.16825218638191664,
+   "mean_high": 17.771074564260953,
+   "mean_low": 16.431398322996937,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5411147213196701,
+   "q": 0.7102130717320669,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    0.6562440447002683,
+    1.7381003520247247
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "shoulder_turn_range",
+   "g": 1.1532032903391545,
+   "mean_high": 82.82828626930187,
+   "mean_low": 54.260538264876125,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    0.9364487994944742,
+    2.1870725018517563
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "hip_turn_range",
+   "g": 1.4681116887813357,
+   "mean_high": 89.42694224814396,
+   "mean_low": 51.36602610540692,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.03494367589362557,
+    1.0434806121479816
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "separation_max",
+   "g": 0.4892249690669788,
+   "mean_high": 22.367356251639816,
+   "mean_low": 18.491729723796638,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.07223194201449637,
+   "q": 0.22063575015337075,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.08570980090723036,
+    1.0204515846755036
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.4314423627581721,
+   "mean_high": 0.39283709341436374,
+   "mean_low": 0.2606333988037774,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.1232191952011997,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.9289580176334921,
+    0.18243448734333184
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "sequence_in_order",
+   "g": -0.3304895378482745,
+   "mean_high": 0.375,
+   "mean_low": 0.48387096774193544,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2711822044488878,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.31208918893384907,
+    0.7515460838603393
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "swing_duration",
+   "g": 0.21150129301138806,
+   "mean_high": 1.3414961013645224,
+   "mean_low": 1.28158024198172,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4263934016495876,
+   "q": 0.6229051432793976,
+   "sport": "tennis",
+   "stroke": "backhand_slice"
+  },
+  {
+   "ci": [
+    -0.2783545110821626,
+    0.812465577068365
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "wrist_speed_peak",
+   "g": 0.22825406312168878,
+   "mean_high": 2.0868460154838253,
+   "mean_low": 1.9663352756782986,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.40189952511872035,
+   "q": 0.608280362341847,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -1.798535901600513,
+    -0.5916125971494561
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "elbow_angle_at_peak",
+   "g": -1.0837935114608643,
+   "mean_high": 102.55489481677166,
+   "mean_low": 128.02721219446468,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -1.0852294944484302,
+    0.03180767049375899
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "arm_reach_at_peak",
+   "g": -0.47930263612764146,
+   "mean_high": 0.2126670912982631,
+   "mean_low": 0.24033203184568142,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.06798300424893776,
+   "q": 0.21150267988558416,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.21495419768947127,
+    0.871093110763123
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.28204954240175234,
+   "mean_high": -0.1589477898958964,
+   "mean_low": -0.17643571876959593,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2961759560109973,
+   "q": 0.49757560609847545,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.6753038785447874,
+    0.4194371556899579
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.09366374143888444,
+   "mean_high": 36.42791558769627,
+   "mean_low": 37.81789753917908,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7345663584103974,
+   "q": 0.8282358940466226,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.5977851983938122,
+    0.40829726950393297
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "knee_flex_range",
+   "g": -0.1121964438013766,
+   "mean_high": 31.819211618480235,
+   "mean_low": 33.5697879438821,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6855786053486629,
+   "q": 0.7998417062401066,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.8006308324625827,
+    0.29795411643640257
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "stance_width_at_peak",
+   "g": -0.24535243198754203,
+   "mean_high": 0.35657972451633174,
+   "mean_low": 0.379292808371459,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.37340664833791554,
+   "q": 0.5702937901888164,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.2838478079910674,
+    0.8133758597163673
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.24203363084562587,
+   "mean_high": 18.39002970581925,
+   "mean_low": 17.0641574829781,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.35766058485378655,
+   "q": 0.5563609097725568,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.04696031191346708,
+    1.0249450456377067
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "shoulder_turn_range",
+   "g": 0.4677446020411159,
+   "mean_high": 121.41483123347864,
+   "mean_low": 105.21787337405438,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.09047738065483629,
+   "q": 0.25056031074198665,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    0.6531192268495127,
+    1.7841540289050233
+   ],
+   "clear": true,
+   "family": "backhand",
+   "feature": "hip_turn_range",
+   "g": 1.1680498999045703,
+   "mean_high": 115.07020228644672,
+   "mean_low": 78.91430168895656,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.7100481871998879,
+    0.5287180266861163
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "separation_max",
+   "g": 0.049744847274592066,
+   "mean_high": 26.26550586013038,
+   "mean_low": 25.624541301735867,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8595351162209448,
+   "q": 0.9139360729437894,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.32606580926729867,
+    0.6876706909217267
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.17877355269317804,
+   "mean_high": 0.1929508036157933,
+   "mean_low": 0.15630236248432594,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5158710322419395,
+   "q": 0.6933306673331667,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.21208898390749023,
+    0.8678066940737753
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "sequence_in_order",
+   "g": 0.3091213754100591,
+   "mean_high": 0.6527777777777778,
+   "mean_low": 0.5376344086021505,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.269182704323919,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    -0.1539090563108148,
+    0.8700880073541306
+   ],
+   "clear": false,
+   "family": "backhand",
+   "feature": "swing_duration",
+   "g": 0.3513653253459609,
+   "mean_high": 1.282916833887551,
+   "mean_low": 1.197194110619158,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.19545113721569607,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "backhand_two_hand"
+  },
+  {
+   "ci": [
+    0.15431979617352293,
+    1.227002219203575
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "wrist_speed_peak",
+   "g": 0.648388173106122,
+   "mean_high": 2.6716986339409927,
+   "mean_low": 2.3014971308409877,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.016495876030992253,
+   "q": 0.09053986503374156,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -1.0496128279946173,
+    0.017041870866236396
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "elbow_angle_at_peak",
+   "g": -0.504894324596267,
+   "mean_high": 126.95575522468307,
+   "mean_low": 135.20107461568168,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.06348412896775806,
+   "q": 0.20510257051121833,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -1.5746785378952075,
+    -0.5028778759211818
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "arm_reach_at_peak",
+   "g": -0.965890929532467,
+   "mean_high": 0.20814170263875312,
+   "mean_low": 0.24777235531130548,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0007498125468632841,
+   "q": 0.00968988522100244,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    0.22851327709405198,
+    1.253406595830765
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.719405836276122,
+   "mean_high": -0.12352193307314487,
+   "mean_low": -0.16861243375650722,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.012496875781054736,
+   "q": 0.07775833819322947,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.6242749280895088,
+    0.4480092790459787
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.07939454961353187,
+   "mean_high": 39.19232701623539,
+   "mean_low": 40.264391699546174,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7625593601599601,
+   "q": 0.8469724674094635,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.5628542315462156,
+    0.5279011978511969
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_range",
+   "g": -0.019887900816720667,
+   "mean_high": 32.88319432130296,
+   "mean_low": 33.1456224316665,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9442639340164959,
+   "q": 0.9732290853666951,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.683046609241833,
+    0.39875451772140613
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "stance_width_at_peak",
+   "g": -0.11750854456912643,
+   "mean_high": 0.32620721821330195,
+   "mean_low": 0.33710380374807125,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6623344163959011,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.5325421285211985,
+    0.49762951235557884
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "trunk_lean_at_peak",
+   "g": -0.005675378228216704,
+   "mean_high": 14.091685226956466,
+   "mean_low": 14.124942772368653,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9830042489377656,
+   "q": 0.9931648824320866,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    0.2313861421241914,
+    1.2505646927742453
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "shoulder_turn_range",
+   "g": 0.7084528404502634,
+   "mean_high": 124.07462731703988,
+   "mean_low": 93.68445310328867,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.01374656335916021,
+   "q": 0.08247938015496126,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    0.3264218105367472,
+    1.3229391860237802
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "hip_turn_range",
+   "g": 0.8313751178433822,
+   "mean_high": 83.62966862580043,
+   "mean_low": 58.20073873906694,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0029992501874531365,
+   "q": 0.02651968586800668,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.19540606027196988,
+    0.8924400781585556
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "separation_max",
+   "g": 0.30452494017022674,
+   "mean_high": 31.430722836906984,
+   "mean_low": 27.347839846217024,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.27243189202699325,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.38711322187932307,
+    0.6580453521449251
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.13788451993598008,
+   "mean_high": 0.04982465695829988,
+   "mean_low": 0.0009802072121057415,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.612096975756061,
+   "q": 0.7674051636344645,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.237221061849477,
+    0.8509257803640216
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "sequence_in_order",
+   "g": 0.2882135233696987,
+   "mean_high": 0.375,
+   "mean_low": 0.27956989247311825,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.34266433391652085,
+   "q": 0.5482629342664334,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    -0.34304591524811545,
+    0.7019243044198308
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "swing_duration",
+   "g": 0.17002365049894372,
+   "mean_high": 1.2653007109276457,
+   "mean_low": 1.2228232926824756,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5276180954761309,
+   "q": 0.7034907939681745,
+   "sport": "tennis",
+   "stroke": "forehand_flat"
+  },
+  {
+   "ci": [
+    0.2613067185186997,
+    1.520167704392021
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "wrist_speed_peak",
+   "g": 0.8037173005746137,
+   "mean_high": 2.847023036640872,
+   "mean_low": 2.401173749472835,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0034991252186953262,
+   "q": 0.02939265183704074,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -1.2346650086293918,
+    -0.05964974087165007
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "elbow_angle_at_peak",
+   "g": -0.5974264924317136,
+   "mean_high": 128.27167405951778,
+   "mean_low": 137.31161691739345,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.030992251937015745,
+   "q": 0.12396900774806298,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -1.5844758680394868,
+    -0.5591943810619343
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "arm_reach_at_peak",
+   "g": -1.0310723074154426,
+   "mean_high": 0.20328881711498856,
+   "mean_low": 0.2500330539768692,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    0.4744279144163132,
+    1.5291097107445193
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.959182079932055,
+   "mean_high": -0.10976730092644378,
+   "mean_low": -0.17411430969286007,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0004998750312421895,
+   "q": 0.007634455022607984,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.8494486400507668,
+    0.08103721404843649
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.39391751825843313,
+   "mean_high": 41.59882837612171,
+   "mean_low": 46.34225961434829,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.15421144713821544,
+   "q": 0.3476730817295676,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.7255060234843199,
+    0.39918845195811
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_range",
+   "g": -0.147399243815569,
+   "mean_high": 33.04301644768612,
+   "mean_low": 35.02285758679146,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5861034741314671,
+   "q": 0.7513576151416691,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    0.23704633451698556,
+    1.3248409168234965
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "stance_width_at_peak",
+   "g": 0.7276736901859118,
+   "mean_high": 0.34559763390039927,
+   "mean_low": 0.291881911699673,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.008747813046738315,
+   "q": 0.06389706921095813,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.7428096512708212,
+    0.2586112341173018
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "trunk_lean_at_peak",
+   "g": -0.2644126250622316,
+   "mean_high": 12.875887141033283,
+   "mean_low": 14.567153943125298,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.33966508372906773,
+   "q": 0.5482629342664334,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.30462135698390075,
+    0.8334786753637933
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "shoulder_turn_range",
+   "g": 0.29883688746700665,
+   "mean_high": 118.3209493941514,
+   "mean_low": 106.78473524402725,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2699325168707823,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.2946046936258918,
+    0.8043773063251587
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "hip_turn_range",
+   "g": 0.2905556714078381,
+   "mean_high": 69.74600712444641,
+   "mean_low": 61.20380526956605,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2839290177455636,
+   "q": 0.4818189392045928,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.16414824886613832,
+    0.9038304745395759
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "separation_max",
+   "g": 0.33574032212654975,
+   "mean_high": 38.563436873643944,
+   "mean_low": 34.64415333195008,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.20969757560609847,
+   "q": 0.41939515121219695,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.38279109450680954,
+    0.691229992512465
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.12135564958538746,
+   "mean_high": -0.007785326606276041,
+   "mean_low": -0.044592030360531304,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6570857285678581,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.3514455500759455,
+    0.7360894185749004
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "sequence_in_order",
+   "g": 0.14789914710669935,
+   "mean_high": 0.2638888888888889,
+   "mean_low": 0.2258064516129032,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6073481629592602,
+   "q": 0.7671766268959076,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.6667287360894991,
+    0.39722924866382164
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "swing_duration",
+   "g": -0.1169552509175988,
+   "mean_high": 1.255890952872377,
+   "mean_low": 1.2790816383146353,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6620844788802799,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "forehand_open_stance"
+  },
+  {
+   "ci": [
+    -0.10903696190401231,
+    1.0409838809720648
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "wrist_speed_peak",
+   "g": 0.40969693838824467,
+   "mean_high": 1.9590230037345204,
+   "mean_low": 1.7516346224873869,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.12571857035741066,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    0.02001236745238254,
+    1.1342623706065298
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.5338477584944002,
+   "mean_high": 144.3394123717832,
+   "mean_low": 134.14644167639565,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.05398650337415646,
+   "q": 0.18223444138965258,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.027322679695816247,
+    1.1335438905589403
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "arm_reach_at_peak",
+   "g": 0.5161492304553609,
+   "mean_high": 0.28161808585474896,
+   "mean_low": 0.2587413255538701,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.06248437890527368,
+   "q": 0.20510257051121833,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.5976423782635742,
+    0.4949461206779542
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "wrist_height_at_peak",
+   "g": 0.00019706182041404364,
+   "mean_high": -0.18167242195332464,
+   "mean_low": -0.18168593987642284,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9995001249687578,
+   "q": 0.9995001249687577,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.913490641324739,
+    0.18141495809897948
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_at_peak",
+   "g": -0.3500771978685036,
+   "mean_high": 33.767207135805045,
+   "mean_low": 37.82118947289639,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.18770307423144214,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.8104769871662976,
+    0.23116138661625701
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "knee_flex_range",
+   "g": -0.30750802237674457,
+   "mean_high": 35.3203237362759,
+   "mean_low": 40.37839820394674,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2584353911522119,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.48300605053015216,
+    0.6082212558696252
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "stance_width_at_peak",
+   "g": 0.05408547206739289,
+   "mean_high": 0.35186043400722306,
+   "mean_low": 0.3451715332161863,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8400399900024994,
+   "q": 0.8988962950345217,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.20355753067412105,
+    0.915047842879667
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.3163195764987905,
+   "mean_high": 18.16583468278151,
+   "mean_low": 15.72806180198524,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.23194201449637591,
+   "q": 0.44279839131126314,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    0.018354496360068667,
+    1.1049164362722377
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "shoulder_turn_range",
+   "g": 0.5340999812104669,
+   "mean_high": 70.46438753682519,
+   "mean_low": 58.67278522666871,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.05373656585853537,
+   "q": 0.18223444138965258,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    0.14623059686122664,
+    1.2422619860869892
+   ],
+   "clear": true,
+   "family": "forehand",
+   "feature": "hip_turn_range",
+   "g": 0.6474040853169728,
+   "mean_high": 49.50431710744931,
+   "mean_low": 39.94388218247572,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.01949512621844539,
+   "q": 0.0992479152939038,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.457817117344111,
+    0.6242707860656777
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "separation_max",
+   "g": 0.0402932640464622,
+   "mean_high": 20.62761497956915,
+   "mean_low": 20.32312217121768,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8800299925018745,
+   "q": 0.9298430109453768,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.24647792495362741,
+    0.8617975264902583
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.30272108135356524,
+   "mean_high": 0.02762011237243436,
+   "mean_low": -0.07850719989939005,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.26193451637090726,
+   "q": 0.47675581104723824,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.4279424002646045,
+    0.6593297363278696
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "sequence_in_order",
+   "g": 0.10522529890970887,
+   "mean_high": 0.20833333333333334,
+   "mean_low": 0.18279569892473116,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6978255436140964,
+   "q": 0.8075789271860118,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    -0.9409916349861248,
+    0.18590781452646782
+   ],
+   "clear": false,
+   "family": "forehand",
+   "feature": "swing_duration",
+   "g": -0.3490251818366143,
+   "mean_high": 1.1891220425792148,
+   "mean_low": 1.2729359240394893,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.189952511872032,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "forehand_slice"
+  },
+  {
+   "ci": [
+    0.06035736771858514,
+    1.1623108466423935
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "wrist_speed_peak",
+   "g": 0.5775698840811057,
+   "mean_high": 3.38709418128589,
+   "mean_low": 3.1375283661785542,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.032491877030742314,
+   "q": 0.126945007934063,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.1667446298668173,
+    0.8518058282302885
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.35665291660829984,
+   "mean_high": 131.46751447141483,
+   "mean_low": 125.57840152723912,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.18570357410647337,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.8758191006604193,
+    0.29844311971518295
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "arm_reach_at_peak",
+   "g": -0.259856734863665,
+   "mean_high": 0.1592981487377034,
+   "mean_low": 0.17044843702071286,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.33866533366658336,
+   "q": 0.5482629342664334,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    0.10653814719110084,
+    1.241213200292838
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "wrist_height_at_peak",
+   "g": 0.6125100248336645,
+   "mean_high": -0.007091990968507783,
+   "mean_low": -0.04210363620075107,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.023494126468382906,
+   "q": 0.10386876964969284,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    0.05029792739673685,
+    1.2290633861781894
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "knee_flex_at_peak",
+   "g": 0.5992117555266262,
+   "mean_high": 41.30704967453648,
+   "mean_low": 35.696255276318496,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.03524118970257436,
+   "q": 0.13144539951968529,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.46319769289588997,
+    0.6068326915522599
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "knee_flex_range",
+   "g": 0.023728025209167423,
+   "mean_high": 32.332914570488136,
+   "mean_low": 32.081566077682155,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9275181204698826,
+   "q": 0.9657585603599101,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -1.348320948971184,
+    -0.19777987943074868
+   ],
+   "clear": true,
+   "family": "overhead",
+   "feature": "stance_width_at_peak",
+   "g": -0.7210182486290527,
+   "mean_high": 0.2466116258720091,
+   "mean_low": 0.2876819788843842,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.009997500624843789,
+   "q": 0.06459923480668295,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.4110889329016658,
+    0.6921527027096365
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.12148439212514413,
+   "mean_high": 15.734496360927443,
+   "mean_low": 14.898336798436231,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6483379155211197,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.24608683656379704,
+    0.8533508696091394
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "shoulder_turn_range",
+   "g": 0.2792300531700037,
+   "mean_high": 109.88254432352886,
+   "mean_low": 100.61573556647521,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.3039240189952512,
+   "q": 0.5055369820911109,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.19795200375195213,
+    0.9317991172779456
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "hip_turn_range",
+   "g": 0.29757376007920633,
+   "mean_high": 83.39099966777763,
+   "mean_low": 74.34258471877291,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2826793301674581,
+   "q": 0.4818189392045928,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.5569052205658948,
+    0.4884394728035374
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "separation_max",
+   "g": -0.01008607180671255,
+   "mean_high": 22.848532582717166,
+   "mean_low": 22.924115664075053,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9745063734066484,
+   "q": 0.9931648824320866,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.06073266743106598,
+    0.9396274875443215
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.41740761884158617,
+   "mean_high": 0.23611111111111108,
+   "mean_low": 0.11469534050179211,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.12596850787303174,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    0.42991130822439855,
+    1.6514787592283382
+   ],
+   "clear": true,
+   "family": "overhead",
+   "feature": "sequence_in_order",
+   "g": 0.9648531008183925,
+   "mean_high": 0.47222222222222215,
+   "mean_low": 0.21505376344086016,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0007498125468632841,
+   "q": 0.00968988522100244,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    -0.7612810720169304,
+    0.328814816738462
+   ],
+   "clear": false,
+   "family": "overhead",
+   "feature": "swing_duration",
+   "g": -0.1694522724131848,
+   "mean_high": 0.9884259259259259,
+   "mean_low": 1.02389486260454,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5138715321169708,
+   "q": 0.6933306673331667,
+   "sport": "tennis",
+   "stroke": "smash"
+  },
+  {
+   "ci": [
+    0.049978878101841505,
+    1.345496691841939
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "wrist_speed_peak",
+   "g": 0.6063152603166123,
+   "mean_high": 3.463576243144724,
+   "mean_low": 3.0982847430110434,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.03074231442139465,
+   "q": 0.12396900774806298,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.202795560286078,
+    0.9675085278872023
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.33792803738067295,
+   "mean_high": 130.94949119449907,
+   "mean_low": 124.54422443778175,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2131967008247938,
+   "q": 0.42137700868900424,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -1.022567691161571,
+    0.14903376768273552
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "arm_reach_at_peak",
+   "g": -0.3703764291884657,
+   "mean_high": 0.1474783597470263,
+   "mean_low": 0.16437441889646826,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.17770557360659836,
+   "q": 0.39282284691984903,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.1665480204441101,
+    0.8430914582503528
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "wrist_height_at_peak",
+   "g": 0.32484043192330975,
+   "mean_high": -0.00365669689054648,
+   "mean_low": -0.020781386846291616,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.22419395151212196,
+   "q": 0.4329262511958217,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.16920711452795428,
+    0.9815213436457747
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "knee_flex_at_peak",
+   "g": 0.3440688263663559,
+   "mean_high": 39.5971292614636,
+   "mean_low": 36.01286046502045,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.1937015746063484,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.11787424246665305,
+    1.0369128768642077
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "knee_flex_range",
+   "g": 0.4202209386128339,
+   "mean_high": 38.75524872864592,
+   "mean_low": 33.27931319701762,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.11672081979505124,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -1.3271214171354113,
+    -0.19347330853248107
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "stance_width_at_peak",
+   "g": -0.713436741604764,
+   "mean_high": 0.26094208472366365,
+   "mean_low": 0.30619012349430447,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.009997500624843789,
+   "q": 0.06459923480668295,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    0.1645136337478459,
+    1.3094543939102607
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.6802844614055027,
+   "mean_high": 18.24491375193662,
+   "mean_low": 13.279904900568594,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.015746063484128967,
+   "q": 0.09053986503374156,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.07529445830973007,
+    1.0376592016802073
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "shoulder_turn_range",
+   "g": 0.4229491340383481,
+   "mean_high": 117.93220784098715,
+   "mean_low": 104.77739557529533,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.12471882029492627,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.07237085654620473,
+    1.039615654603425
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "hip_turn_range",
+   "g": 0.46978106298602457,
+   "mean_high": 87.4512492549426,
+   "mean_low": 73.12319366546006,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.08672831792051987,
+   "q": 0.25056031074198665,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.40357519029549155,
+    0.6347207063959053
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "separation_max",
+   "g": 0.12220832834424403,
+   "mean_high": 26.805525693451774,
+   "mean_low": 25.773551482251282,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6360909772556861,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.28364950792519694,
+    0.7686789154745426
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.21904342443936398,
+   "mean_high": 0.13852816955242137,
+   "mean_low": 0.059315482465387585,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4083979005248688,
+   "q": 0.6125968507873031,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    0.11282488390481182,
+    1.231796582354266
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "sequence_in_order",
+   "g": 0.6253132352280406,
+   "mean_high": 0.4861111111111111,
+   "mean_low": 0.2903225806451613,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.03349162709322669,
+   "q": 0.12787712162868373,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    -0.3109688245573632,
+    0.7708426025022186
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "swing_duration",
+   "g": 0.2496096873589439,
+   "mean_high": 1.0459069105224936,
+   "mean_low": 0.9910745660271277,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.3496625843539115,
+   "q": 0.5497877866981853,
+   "sport": "tennis",
+   "stroke": "serve_flat"
+  },
+  {
+   "ci": [
+    0.0793998557950545,
+    1.2239054948430728
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "wrist_speed_peak",
+   "g": 0.6099850969999265,
+   "mean_high": 3.3194344384154313,
+   "mean_low": 3.0503713868645987,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.02799300174956261,
+   "q": 0.11757060734816296,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.06548969150676141,
+    1.1329638148588845
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.48558250889251103,
+   "mean_high": 138.5198460768696,
+   "mean_low": 129.3481173398788,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.07373156710822294,
+   "q": 0.22119470132466884,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.44115734288071035,
+    0.648288427635187
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "arm_reach_at_peak",
+   "g": 0.089766622543696,
+   "mean_high": 0.169942263185647,
+   "mean_low": 0.16559244042018426,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7278180454886278,
+   "q": 0.8261718354195235,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    0.11073678053217038,
+    1.2574193170502455
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "wrist_height_at_peak",
+   "g": 0.6317960018542402,
+   "mean_high": 0.024123553495736638,
+   "mean_low": -0.013640714190274381,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.02174456385903524,
+   "q": 0.10327147942744044,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.6578254723009797,
+    0.5530552236736501
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "knee_flex_at_peak",
+   "g": -0.004663207260324174,
+   "mean_high": 31.424073256296094,
+   "mean_low": 31.46557424354832,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9837540614846289,
+   "q": 0.9931648824320866,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    0.6727635094140247,
+    2.123059968782245
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "knee_flex_range",
+   "g": 1.274532353035232,
+   "mean_high": 39.74651747177347,
+   "mean_low": 26.173925487434058,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.00024993751562109475,
+   "q": 0.005248687828042989,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.9166256496559063,
+    0.2091357610948908
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "stance_width_at_peak",
+   "g": -0.294578327231431,
+   "mean_high": 0.2597284213781534,
+   "mean_low": 0.27619198900968817,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.27543114221444637,
+   "q": 0.4770353803301751,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    0.31549533152365394,
+    1.3934771596374207
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.8295217588021905,
+   "mean_high": 19.703762349759423,
+   "mean_low": 12.837502446211507,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.003749062734316421,
+   "q": 0.02999250187453137,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.3599440316405844,
+    0.7738993336560293
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "shoulder_turn_range",
+   "g": 0.17862247779861096,
+   "mean_high": 103.37807844608676,
+   "mean_low": 96.94854407158681,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5138715321169708,
+   "q": 0.6933306673331667,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.11290512038813036,
+    1.0244297481599887
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "hip_turn_range",
+   "g": 0.42341589026764,
+   "mean_high": 78.76064955821285,
+   "mean_low": 65.5679066243438,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.11747063234191452,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.7125047370790432,
+    0.3625029100428851
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "separation_max",
+   "g": -0.15385423459485753,
+   "mean_high": 23.19451915554245,
+   "mean_low": 24.434833083918072,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5838540364908773,
+   "q": 0.7513576151416691,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.5575665602675944,
+    0.5445935535418452
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "hip_to_wrist_lag",
+   "g": -0.036589537895617724,
+   "mean_high": 0.01928534571723426,
+   "mean_low": 0.031063321385902037,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8982754311422144,
+   "q": 0.9431892026993252,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.0024155943323074373,
+    1.1349425218057014
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "sequence_in_order",
+   "g": 0.5246295934959478,
+   "mean_high": 0.45833333333333326,
+   "mean_low": 0.27956989247311825,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.06748312921769557,
+   "q": 0.21150267988558416,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    -0.7016186815244255,
+    0.330540643872997
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "swing_duration",
+   "g": -0.20236466379387527,
+   "mean_high": 1.0724615869739709,
+   "mean_low": 1.1123058542413384,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4451387153211697,
+   "q": 0.6337568150335298,
+   "sport": "tennis",
+   "stroke": "serve_kick"
+  },
+  {
+   "ci": [
+    0.009237390140528486,
+    1.1491295141644735
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "wrist_speed_peak",
+   "g": 0.5306999562348726,
+   "mean_high": 3.2549272473062776,
+   "mean_low": 2.965771623818834,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.054236440889777554,
+   "q": 0.18223444138965258,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.2258788492892998,
+    0.908330952609081
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.3222314965622003,
+   "mean_high": 134.57405021335174,
+   "mean_low": 128.80246019599446,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.23469132716820795,
+   "q": 0.44301284229504423,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.7719594242612787,
+    0.35008773620482014
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "arm_reach_at_peak",
+   "g": -0.21299887256671715,
+   "mean_high": 0.17211602258934613,
+   "mean_low": 0.18254179604015866,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4258935266183454,
+   "q": 0.6229051432793976,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.5735183451579923,
+    1.5750191701473923
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "wrist_height_at_peak",
+   "g": 1.0305444333680227,
+   "mean_high": -3.163687581465615e-06,
+   "mean_low": -0.06069248376407614,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0004998750312421895,
+   "q": 0.007634455022607984,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.42946260616897164,
+    0.6807554387386635
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "knee_flex_at_peak",
+   "g": 0.11975798231304399,
+   "mean_high": 35.07198044901847,
+   "mean_low": 33.77054045352438,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6565858535366158,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.01646482363681573,
+    1.2994516611860703
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "knee_flex_range",
+   "g": 0.5443650617708292,
+   "mean_high": 38.12956996572368,
+   "mean_low": 30.220168498163936,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.043989002749312674,
+   "q": 0.15723728642307508,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -1.2272464349977046,
+    -0.053644601895093076
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "stance_width_at_peak",
+   "g": -0.5869051074164771,
+   "mean_high": 0.250853023535056,
+   "mean_low": 0.2911494604590931,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.027743064233941513,
+   "q": 0.11757060734816296,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.07692256570462142,
+    1.2298534040128029
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.6297000615050503,
+   "mean_high": 16.08774905396586,
+   "mean_low": 12.051429509612877,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.02024493876530867,
+   "q": 0.10003381507564285,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.05909162768903366,
+    1.1380775066699567
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "shoulder_turn_range",
+   "g": 0.5656900711207007,
+   "mean_high": 117.03198997285428,
+   "mean_low": 99.56566663254786,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.03599100224943764,
+   "q": 0.13144539951968529,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.11935254100017577,
+    1.2675940872309173
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "hip_turn_range",
+   "g": 0.6499509556347407,
+   "mean_high": 83.39483467889727,
+   "mean_low": 67.24810912047641,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.017245688577855536,
+   "q": 0.09053986503374156,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.21611272240083884,
+    0.8444455083269942
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "separation_max",
+   "g": 0.3368933275650558,
+   "mean_high": 27.875223628407113,
+   "mean_low": 24.814305433410258,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.2176955761059735,
+   "q": 0.4252657765791111,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.15737908569639503,
+    0.8696987827698585
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.34980024112806435,
+   "mean_high": 0.1273148148148148,
+   "mean_low": -0.004778972520908016,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.20169957510622344,
+   "q": 0.40825938093789804,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    0.35167928608214566,
+    1.6814874226713017
+   ],
+   "clear": true,
+   "family": "serve",
+   "feature": "sequence_in_order",
+   "g": 0.9126619755703477,
+   "mean_high": 0.5972222222222222,
+   "mean_low": 0.27956989247311825,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0014996250937265683,
+   "q": 0.015746063484128967,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.21061246209346707,
+    0.888423092728495
+   ],
+   "clear": false,
+   "family": "serve",
+   "feature": "swing_duration",
+   "g": 0.25186062858209696,
+   "mean_high": 1.1157407407407407,
+   "mean_low": 1.0639187574671443,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.3501624593851537,
+   "q": 0.5497877866981853,
+   "sport": "tennis",
+   "stroke": "serve_slice"
+  },
+  {
+   "ci": [
+    -0.39376003230476453,
+    0.689017162169889
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "wrist_speed_peak",
+   "g": 0.11684129591373171,
+   "mean_high": 1.4535923766000198,
+   "mean_low": 1.3950698686600087,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6608347913021745,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.8736933662730482,
+    0.140473862835706
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "elbow_angle_at_peak",
+   "g": -0.3571015520811326,
+   "mean_high": 126.86762230056927,
+   "mean_low": 132.27005166477767,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.1939515121219695,
+   "q": 0.40043647624679196,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.0745845246218876,
+    0.9882668894055608
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "arm_reach_at_peak",
+   "g": 0.4115949928401508,
+   "mean_high": 0.29328148577012825,
+   "mean_low": 0.2741475753917583,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.12746813296675832,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.4580060534061825,
+    0.5535459994058246
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "wrist_height_at_peak",
+   "g": 0.06155645766922027,
+   "mean_high": -0.20387133576999417,
+   "mean_low": -0.20790355712605077,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8150462384403899,
+   "q": 0.886926655432916,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.7225921683765562,
+    0.30052895708697336
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "knee_flex_at_peak",
+   "g": -0.22132906793132712,
+   "mean_high": 28.876270184544172,
+   "mean_low": 32.379941682312015,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.432641839540115,
+   "q": 0.6265847331270631,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.5567098533501621,
+    0.44348421630081386
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "knee_flex_range",
+   "g": -0.08082448484680371,
+   "mean_high": 36.73468547574902,
+   "mean_low": 38.19204350800288,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7663084228942765,
+   "q": 0.8469724674094635,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.5294578141594996,
+    0.556610158617227
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "stance_width_at_peak",
+   "g": 0.024347750087694724,
+   "mean_high": 0.3529482455662425,
+   "mean_low": 0.3505265014608164,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.931267183204199,
+   "q": 0.9657585603599101,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.30366986874491847,
+    0.765488856079441
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.16924316007468745,
+   "mean_high": 14.827481133059601,
+   "mean_low": 13.717721679661917,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5348662834291427,
+   "q": 0.7075396505204408,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    0.15325517218759882,
+    1.3117387136746672
+   ],
+   "clear": true,
+   "family": "volley",
+   "feature": "shoulder_turn_range",
+   "g": 0.6693446065797145,
+   "mean_high": 72.30412641301045,
+   "mean_low": 55.96379453129673,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.016745813546613347,
+   "q": 0.09053986503374156,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    0.33955340168979065,
+    1.4813721300323823
+   ],
+   "clear": true,
+   "family": "volley",
+   "feature": "hip_turn_range",
+   "g": 0.8311359406177484,
+   "mean_high": 83.65244021973774,
+   "mean_low": 60.23844891117946,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.0012496875781054736,
+   "q": 0.014996250937265684,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.09376183612793913,
+    1.1089067099625773
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "separation_max",
+   "g": 0.4265510384585086,
+   "mean_high": 19.39396568238904,
+   "mean_low": 16.501348957049032,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.11772056985753562,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.49031728723947116,
+    0.5957161868276363
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "hip_to_wrist_lag",
+   "g": 0.06301999216366995,
+   "mean_high": 0.13348765432098766,
+   "mean_low": 0.1063321385902031,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.8182954261434642,
+   "q": 0.886926655432916,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.8440159878641212,
+    0.32223361247508875
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "sequence_in_order",
+   "g": -0.22329956031799522,
+   "mean_high": 0.27777777777777773,
+   "mean_low": 0.3548387096774193,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4206448387903024,
+   "q": 0.6229051432793976,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.6527291737498547,
+    0.3968880249782511
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "swing_duration",
+   "g": -0.12808262699514464,
+   "mean_high": 1.3070987654320987,
+   "mean_low": 1.3345280764635605,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6288427893026743,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "backhand_volley"
+  },
+  {
+   "ci": [
+    -0.4908242794145779,
+    0.5275776466299607
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "wrist_speed_peak",
+   "g": 0.003670230506829025,
+   "mean_high": 1.4700597816408238,
+   "mean_low": 1.4680393035580084,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.9872531867033242,
+   "q": 0.9931648824320866,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.29537261682827687,
+    0.7740009653396086
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "elbow_angle_at_peak",
+   "g": 0.25640636093455815,
+   "mean_high": 143.1895395390094,
+   "mean_low": 138.818884292254,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.3369157710572357,
+   "q": 0.5482629342664334,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.13166942847515867,
+    0.9496699411072929
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "arm_reach_at_peak",
+   "g": 0.38609151009135095,
+   "mean_high": 0.28486798344067793,
+   "mean_low": 0.2692887527864865,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.1552111972006998,
+   "q": 0.3476730817295676,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.339857884857171,
+    0.6721812786617545
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "wrist_height_at_peak",
+   "g": 0.14118656306024827,
+   "mean_high": -0.19798013302212944,
+   "mean_low": -0.20674141735672683,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5903524118970257,
+   "q": 0.7513576151416691,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.6971207387878334,
+    0.33717851345411315
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "knee_flex_at_peak",
+   "g": -0.17977591472354254,
+   "mean_high": 36.838041517388874,
+   "mean_low": 39.32646446419871,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.5053736565858535,
+   "q": 0.6933306673331667,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.6755717800852069,
+    0.3627052521309531
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "knee_flex_range",
+   "g": -0.1978057394730182,
+   "mean_high": 32.964275742665514,
+   "mean_low": 36.12398078319708,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.4611347163209198,
+   "q": 0.6510137171589456,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.4195225506589333,
+    0.6852551167626197
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "stance_width_at_peak",
+   "g": 0.07683762196586921,
+   "mean_high": 0.32094321845408286,
+   "mean_low": 0.3134462478760962,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7773056735816046,
+   "q": 0.8535121121680365,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.30569753041587244,
+    0.8341202961257234
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "trunk_lean_at_peak",
+   "g": 0.21202317202819446,
+   "mean_high": 14.772645008692303,
+   "mean_low": 13.338732691436045,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.43964008997750564,
+   "q": 0.6312780779164184,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.9194571528876162,
+    0.07542156905342073
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "shoulder_turn_range",
+   "g": -0.41053353114283225,
+   "mean_high": 41.79701027891675,
+   "mean_low": 49.659725758108976,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.12071982004498875,
+   "q": 0.29335131970432055,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.842693422514358,
+    0.18965723944683147
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "hip_turn_range",
+   "g": -0.3228676299282681,
+   "mean_high": 32.986776947874496,
+   "mean_low": 36.99099496714662,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.24043989002749314,
+   "q": 0.4488211280513205,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.6433788525910723,
+    0.41478056842244077
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "separation_max",
+   "g": -0.12483023313999307,
+   "mean_high": 15.239231903125264,
+   "mean_low": 15.959098310830917,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.6445888527868033,
+   "q": 0.7781271465350447,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.6077428024047821,
+    0.425690916516616
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "hip_to_wrist_lag",
+   "g": -0.0986221150969259,
+   "mean_high": -0.0964506172839506,
+   "mean_low": -0.06750298685782556,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.7228192951762059,
+   "q": 0.8260791944870924,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -0.6986905848796192,
+    0.4211392163402997
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "sequence_in_order",
+   "g": -0.11450260979544055,
+   "mean_high": 0.16666666666666666,
+   "mean_low": 0.1935483870967742,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.701824543864034,
+   "q": 0.8075789271860118,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  },
+  {
+   "ci": [
+    -1.024896884878009,
+    0.06311201140557435
+   ],
+   "clear": false,
+   "family": "volley",
+   "feature": "swing_duration",
+   "g": -0.4495970926274605,
+   "mean_high": 1.1674382716049383,
+   "mean_low": 1.2765830346475506,
+   "n_high": 24,
+   "n_low": 31,
+   "p": 0.09322669332666833,
+   "q": 0.2526142657883916,
+   "sport": "tennis",
+   "stroke": "forehand_volley"
+  }
+ ]
+}

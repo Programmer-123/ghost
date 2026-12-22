@@ -1,0 +1,284 @@
+{
+ "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+ "hypotheses": [
+  {
+   "id": "H-tennis-backhand-hip_turn_range",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "backhand",
+   "for": "beginner",
+   "change": "turn your hips more through the stroke",
+   "feature": "hip_turn_range",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 1.35,
+    "strokes_clear": [
+     "backhand_one_hand",
+     "backhand_slice",
+     "backhand_two_hand"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "no column yet (hip turn)",
+    "class_today": "not in the table"
+   },
+   "test": "tennis backhand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'turn your hips more through the stroke'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-backhand-elbow_angle_at_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "backhand",
+   "for": "beginner",
+   "change": "keep a little more bend in the hitting elbow through the fastest part",
+   "feature": "elbow_angle_at_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": -1.08,
+    "strokes_clear": [
+     "backhand_one_hand",
+     "backhand_slice",
+     "backhand_two_hand"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "arm_shape",
+    "class_today": "style"
+   },
+   "test": "tennis backhand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'keep a little more bend in the hitting elbow through the fastest part'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-forehand-arm_reach_at_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "forehand",
+   "for": "beginner",
+   "change": "keep the racket hand closer to the body through the fastest part",
+   "feature": "arm_reach_at_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": -1.0,
+    "strokes_clear": [
+     "forehand_flat",
+     "forehand_open_stance"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "arm_shape",
+    "class_today": "style"
+   },
+   "test": "tennis forehand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'keep the racket hand closer to the body through the fastest part'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-forehand-wrist_height_at_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "forehand",
+   "for": "beginner",
+   "change": "let the hand travel higher through the fastest part",
+   "feature": "wrist_height_at_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 0.84,
+    "strokes_clear": [
+     "forehand_flat",
+     "forehand_open_stance"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "no column yet",
+    "class_today": "not in the table"
+   },
+   "test": "tennis forehand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'let the hand travel higher through the fastest part'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-backhand-wrist_speed_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "backhand",
+   "for": "beginner",
+   "change": "swing the hand faster",
+   "feature": "wrist_speed_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 0.76,
+    "strokes_clear": [
+     "backhand_one_hand",
+     "backhand_slice"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "swing_speed",
+    "class_today": "style"
+   },
+   "test": "tennis backhand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'swing the hand faster'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-serve-trunk_lean_at_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "serve",
+   "for": "beginner",
+   "change": "lean the trunk more into the shot",
+   "feature": "trunk_lean_at_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 0.75,
+    "strokes_clear": [
+     "serve_flat",
+     "serve_kick"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "no column yet",
+    "class_today": "not in the table"
+   },
+   "test": "tennis serve: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'lean the trunk more into the shot'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-forehand-hip_turn_range",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "forehand",
+   "for": "beginner",
+   "change": "turn your hips more through the stroke",
+   "feature": "hip_turn_range",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 0.74,
+    "strokes_clear": [
+     "forehand_flat",
+     "forehand_slice"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "no column yet (hip turn)",
+    "class_today": "not in the table"
+   },
+   "test": "tennis forehand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'turn your hips more through the stroke'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-tennis-forehand-wrist_speed_peak",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "tennis",
+   "family": "forehand",
+   "for": "beginner",
+   "change": "swing the hand faster",
+   "feature": "wrist_speed_peak",
+   "evidence": {
+    "source": "thetis",
+    "kind": "expert vs beginner difference, one mean per person",
+    "median_g": 0.73,
+    "strokes_clear": [
+     "forehand_flat",
+     "forehand_open_stance"
+    ],
+    "licence": "none stated (README asks for citation only)",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "swing_speed",
+    "class_today": "style"
+   },
+   "test": "tennis forehand: consented recreational players, 2 sessions. Block A: 15 strokes as normal. Block B: 15 strokes with the cue 'swing the hand faster'. Order randomised by code. Measured ball result per stroke (Ghost's own measure). Supported only if the cued block's result is better than the player's own baseline in fixpolicy experiment mode AND a later session confirms it."
+  },
+  {
+   "id": "H-baseball-pitching-elbow_transfer_fp_br",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "baseball",
+   "family": "pitching",
+   "for": "any level",
+   "feature": "elbow_transfer_fp_br",
+   "change": "a question for the serve and smash, the closest Ghost strokes to a pitch: does more `elbow_transfer_fp_br` go with a faster pitch_speed_mph?",
+   "evidence": {
+    "source": "obp_pitching",
+    "kind": "across-athlete Spearman with the outcome (lab motion capture)",
+    "rho": 0.71,
+    "q": 0.008,
+    "licence": "data CC BY-NC-SA 4.0",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "none (lab mocap, no phone measure yet)",
+    "class_today": "not in the table"
+   },
+   "test": "needs a phone measure of this first; until then a reading list item, not a test"
+  },
+  {
+   "id": "H-baseball-pitching-shoulder_transfer_fp_br",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "baseball",
+   "family": "pitching",
+   "for": "any level",
+   "feature": "shoulder_transfer_fp_br",
+   "change": "a question for the serve and smash, the closest Ghost strokes to a pitch: does more `shoulder_transfer_fp_br` go with a faster pitch_speed_mph?",
+   "evidence": {
+    "source": "obp_pitching",
+    "kind": "across-athlete Spearman with the outcome (lab motion capture)",
+    "rho": 0.67,
+    "q": 0.008,
+    "licence": "data CC BY-NC-SA 4.0",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "none (lab mocap, no phone measure yet)",
+    "class_today": "not in the table"
+   },
+   "test": "needs a phone measure of this first; until then a reading list item, not a test"
+  },
+  {
+   "id": "H-baseball-pitching-thorax_distal_transfer_fp_br",
+   "label": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "status": "untested",
+   "sport": "baseball",
+   "family": "pitching",
+   "for": "any level",
+   "feature": "thorax_distal_transfer_fp_br",
+   "change": "a question for the serve and smash, the closest Ghost strokes to a pitch: does more `thorax_distal_transfer_fp_br` go with a faster pitch_speed_mph?",
+   "evidence": {
+    "source": "obp_pitching",
+    "kind": "across-athlete Spearman with the outcome (lab motion capture)",
+    "rho": 0.65,
+    "q": 0.008,
+    "licence": "data CC BY-NC-SA 4.0",
+    "commercial_ok": false
+   },
+   "fixpolicy": {
+    "measure": "none (lab mocap, no phone measure yet)",
+    "class_today": "not in the table"
+   },
+   "test": "needs a phone measure of this first; until then a reading list item, not a test"
+  }
+ ]
+}
