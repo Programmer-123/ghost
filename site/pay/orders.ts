@@ -1,0 +1,74 @@
+// What this browser remembers about orders, and how a page asks the server about one. A key is all that is kept: what
+// was bought, and whether it's paid, is always asked for again.
+
+const ORDERS_KEY = "regroove.orders.v1";
+const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
+
+export type Order = {
+  key: string;
+  number: string;
+  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; next: string; money: string };
+  test: boolean;
+  state: "unfinished" | "paid" | "refunded" | "active" | "ending" | "unpaid" | "ended";
+  pence?: number;
+  back?: number;
+  at?: number;
+  until?: number;
+  open?: boolean;
+  receipt?: string | null;
+};
+export type Why = "closed" | "changed" | "already" | "none" | "late" | "bank" | "unfinished" | "signin" | "post" | "elsewhere" | "busy" | "down";
+export type Answer<T> = ({ ok: true } & T) | { ok: false; why: Why };
+
+export const isKey = (key: unknown): key is string => typeof key === "string" && KEY.test(key);
+
+/** The keys saved here, newest first. */
+export function savedKeys(text: string | null): string[] {
+  try {
+    const all: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(all) ? [...new Set(all.filter(isKey))].slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+export const withKey = (keys: string[], key: string) => [key, ...keys.filter((k) => k !== key)];
+
+export function readKeys(): string[] {
+  try {
+    return savedKeys(window.localStorage.getItem(ORDERS_KEY));
+  } catch {
+    return [];
+  }
+}
+/** False when this browser keeps nothing. The order is still in Stripe, and its number and email find it. */
+export function saveKeys(keys: string[]): boolean {
+  try {
+    if (keys.length) window.localStorage.setItem(ORDERS_KEY, JSON.stringify(keys));
+    else window.localStorage.removeItem(ORDERS_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks the server, and always gets an answer: silence for 45 seconds is "down". */
+export async function ask<T>(what: string, body?: object): Promise<Answer<T>> {
+  const stop = new AbortController();
+  const late = window.setTimeout(() => stop.abort(), 45_000);
+  try {
+    const got = await fetch(`/api/pay/${what}`, { signal: stop.signal, ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const answer = (await got.json()) as Answer<T>;
+    return typeof answer?.ok === "boolean" ? answer : { ok: false, why: "down" };
+  } catch {
+    return { ok: false, why: "down" };
+  } finally {
+    window.clearTimeout(late);
+  }
+}
+
+/** Only ever leaves for Stripe's own pages. */
+export function goToStripe(url: string): boolean {
+  if (!/^https:\/\/(checkout|billing)\.stripe\.com\//.test(url)) return false;
+  window.location.assign(url);
+  return true;
+}

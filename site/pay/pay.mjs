@@ -45,7 +45,7 @@ const HELD = { expand: ["payment_intent.latest_charge", "subscription.latest_inv
 function view(session, { settings, now }) {
   const { order, offer: id } = session.metadata;
   const offer = settings.offers.find((o) => o.id === id);
-  const base = { key: session.id, number: order, offer: { id, name: offer?.name ?? "Regroove", for: offer?.for ?? "coach", every: offer?.every ?? null, next: offer?.next ?? "" }, test: !session.livemode };
+  const base = { key: session.id, number: order, offer: { id, name: offer?.name ?? "Regroove", for: offer?.for ?? "coach", every: offer?.every ?? null, next: offer?.next ?? "", money: offer?.money ?? "" }, test: !session.livemode };
   const sub = session.subscription;
   if (session.status !== "complete" || (!sub && session.payment_status !== "paid")) return { ...base, state: "unfinished" };
   if (sub) {
@@ -56,7 +56,7 @@ function view(session, { settings, now }) {
   const charge = session.payment_intent.latest_charge;
   const at = charge.created * 1000;
   const until = lastMoment(at, offer?.refundDays ?? 14);
-  return { ...base, state: charge.refunded ? "refunded" : "paid", pence: charge.amount, at, until, open: !charge.refunded && now() <= until, receipt: charge.receipt_url };
+  return { ...base, state: charge.refunded ? "refunded" : "paid", pence: charge.amount, back: charge.amount_refunded, at, until, open: !charge.refunded && now() <= until, receipt: charge.receipt_url };
 }
 
 async function sessionOf(key, { call, settings }) {
@@ -198,6 +198,19 @@ async function ready({ call, settings }) {
   return { mode: settings.mode, ready: !problems.length, problems: [...new Set(problems)] };
 }
 
+// One phone tapping is a few asks a minute. More than this from one address is a script guessing order numbers, or using up
+// what Stripe allows so that nobody else can pay. Held in memory for a minute, and never written down.
+const MANY = 40;
+const lately = new Map();
+function tooMany(from, now) {
+  if (!from) return false;
+  for (const [k, v] of lately) if (v.since <= now - 60_000) lately.delete(k);
+  const mine = lately.get(from) ?? { since: now, n: 0 };
+  mine.n += 1;
+  lately.set(from, mine);
+  return mine.n > MANY;
+}
+
 const DO = { start, find, look, cancel, resume, card, link };
 
 /** `who(request, env)` says who is signed in: {id}, or null. */
@@ -205,6 +218,7 @@ export async function pay(request, env, options = {}) {
   const settings = options.settings ?? SETTINGS;
   if (settings.mode === "off") return null;
   try {
+    if (tooMany(request.headers.get("cf-connecting-ip"), (options.now ?? Date.now)())) throw new No("busy", 429);
     const what = new URL(request.url).pathname.slice("/api/pay/".length);
     const who = async () => (await options.who?.(request, env)) ?? null;
     if (request.method === "GET" && ["plan", "ready"].includes(what)) return answer({ ok: true, ...(await (what === "plan" ? plan : ready)(setUp(env, options), who)) });

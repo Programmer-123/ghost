@@ -126,7 +126,8 @@ export class FakeStripe {
   }
 
   show(s, expand = {}) {
-    const { asked: _, ...out } = structuredClone(s);
+    const out = structuredClone(s);
+    delete out.asked;
     const wants = Object.values(expand).join(" ");
     if (s.payment_intent && wants.includes("payment_intent.latest_charge")) out.payment_intent = structuredClone(this.intents.get(s.payment_intent));
     if (s.subscription && wants.includes("subscription.latest_invoice")) out.subscription = structuredClone(this.subs.get(s.subscription));

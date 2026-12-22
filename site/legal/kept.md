@@ -44,3 +44,7 @@ Copies you've saved and links you've sent are yours to delete.
 There are no cookies, no adverts and no visitor tracking. Cloudflare delivers these pages, so like any web host it handles your internet address and browser type for a short time, to send the page and stop attacks.
 
 If any of this changes, this page will change first.
+
+[email] ## Questions
+
+[email] Write to {email}.

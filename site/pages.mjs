@@ -14,13 +14,17 @@ export const LEGAL = [
 export const KEPT = [{ at: "privacy", file: "kept.md", link: "What stays on your phone" }];
 export const legalFor = (seller) => (seller ? LEGAL : KEPT);
 
-/** Name, address and email, or null when any is missing. A half-filled set is a mistake, so it stops the build. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** An address for questions, on its own or as part of the seller's details. */
+export const emailFrom = (env) => (EMAIL.test(env.SELLER_EMAIL?.trim() ?? "") ? env.SELLER_EMAIL.trim() : "");
+
+/** Name, address and email, or null when there is no more than an email. A half-filled set is a mistake, so it stops the build. */
 export function sellerFrom(env) {
   const [name, address, email, ico] = ["SELLER_NAME", "SELLER_ADDRESS", "SELLER_EMAIL", "SELLER_ICO"].map((k) => (env[k] ?? "").trim().replace(/\s+/g, " "));
   const given = [name, address, email].filter(Boolean).length;
-  if (given === 0) return null;
-  if (given < 3) throw new Error("set all of SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL, or none of them");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
+  if (email && !EMAIL.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
+  if (given === 0 || (given === 1 && email)) return null;
+  if (given < 3) throw new Error("set all of SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL, only SELLER_EMAIL, or none of them");
   return { name, address, email, ico: ico ? ` We're registered with the Information Commissioner's Office, number ${ico}.` : "" };
 }
 
@@ -49,6 +53,14 @@ export function html(markdown) {
   }).join("\n");
 }
 
+/** Lines that start with [pay] are only for a site that takes payments, [no pay] for one that doesn't, and [email] for
+ *  one with an address to write to. */
+export const only = (words, is) =>
+  words.split("\n").flatMap((l) => {
+    const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
+    return !what ? [l] : !(what in is) ? [l] : Boolean(is[what]) === !not ? [rest] : [];
+  }).join("\n");
+
 /** The words with the seller's details in. A placeholder nothing fills stops the build. */
 export function fill(words, seller) {
   return words.replace(/\{(\w+)\}/g, (_, k) => {
@@ -57,11 +69,12 @@ export function fill(words, seller) {
   });
 }
 
-export const links = (up, seller) => legalFor(seller).map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
+/** `more` is other pages to link beside the legal ones: the prices, once anything is for sale. */
+export const links = (up, seller, more = []) => [...more, ...legalFor(seller)].map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
 
 /** One plain page. `up` is the way back to the front page, which is also where the styles and fonts are. */
-export function shell({ title, up, css, body, script = "", index = true }) {
-  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'";
+export function shell({ title, up, css, body, script = "", index = true, connect = false }) {
+  const policy = `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; ${connect ? "connect-src 'self'; " : ""}base-uri 'none'; form-action 'none'`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -72,7 +85,7 @@ export function shell({ title, up, css, body, script = "", index = true }) {
 <meta name="theme-color" content="#000000">${index ? "" : '\n<meta name="robots" content="noindex">'}
 <title>${escape(title)}</title>
 <link rel="icon" href="${up}favicon.ico">
-<link rel="stylesheet" href="${up}${css}">
+${[css].flat().map((c) => `<link rel="stylesheet" href="${up}${c}">`).join("\n")}
 </head>
 <body class="site">
 ${body}${script ? `\n<script src="${script}"></script>` : ""}
@@ -81,11 +94,11 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css) {
+export async function legalPages(dir, seller, css, { pay = false, email = seller?.email ?? "", more = [] } = {}) {
   return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
-    const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller ?? {}));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller)}</footer>` }) };
+    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, email }), seller ?? { email }));
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, more, "../")}` }) };
   }));
 }
 
-export const footer = (seller) => `<footer class="foot">${seller ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links("", seller)}</footer>`;
+export const footer = (seller, more = [], up = "") => `<footer class="foot">${seller && !up ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links(up, seller, more)}</footer>`;

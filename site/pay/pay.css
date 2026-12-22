@@ -1,0 +1,62 @@
+/* The prices and "your order". Loaded after site.css, whose look it follows: black, fine lines, square, Sora for words and
+   DM Mono for labels and order numbers. White is the only colour, because orange and cyan mean a player's swing and its fix. */
+@font-face { font-family: "site-mono"; src: url("../fonts/dm-mono-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
+.pay, .order { box-sizing: border-box; margin: 0 auto; padding: 24px 20px 72px; overflow-wrap: break-word; }
+.pay { max-width: 1060px; }
+.order { max-width: 40em; }
+.pay h1, .order h1 { margin: 0 0 .5em; font-size: clamp(40px, 11vw, 64px); font-weight: 200; line-height: 1.04; letter-spacing: -.025em; text-wrap: balance; }
+.site :is(.order h1, .order h2):focus-visible { outline: none; }
+.pay p, .order p { margin: 0 0 1em; color: #c4cad6; text-wrap: pretty; }
+.pay .small, .order .small { color: #a9b0be; font-size: 15px; }
+.said { color: #ff8f8f !important; }
+.said:empty { display: none; }
+
+.site :is(.pay, .order) :is(button, .button) { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border: 1px solid #edeff5; border-radius: 0; background: #edeff5; color: #000; font: 400 16px "site", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+.site :is(.pay, .order) :is(button, .button):hover { border-color: #fff; background: #fff; }
+.site :is(.pay, .order) :is(button, .button).plain { border-color: rgb(237 239 245 / .36); background: none; color: #edeff5; }
+.site :is(.pay, .order) :is(button, .button).plain:hover { border-color: #edeff5; }
+.site :is(.pay, .order) button:disabled { opacity: .55; cursor: default; }
+.site .order button.word { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: 300; text-decoration: underline; text-decoration-color: rgb(237 239 245 / .4); text-underline-offset: .22em; }
+
+.offers { display: grid; border-top: 1px solid rgb(237 239 245 / .14); }
+.offer { display: flex; flex-direction: column; padding: 32px 0 28px; border-bottom: 1px solid rgb(237 239 245 / .14); }
+.offer .for { margin: 0 0 14px; color: #8a92a3; font: 400 12px/1.4 "site-mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; }
+.offer h2 { margin: 0 0 .3em; font-size: 28px; font-weight: 300; line-height: 1.15; letter-spacing: -.02em; }
+.offer .price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin: 14px 0 22px; }
+.offer .price strong { color: #edeff5; font-size: clamp(56px, 16vw, 76px); font-weight: 200; line-height: 1; letter-spacing: -.04em; }
+.offer .price span { color: #a9b0be; }
+.offer ul { margin: 0 0 24px; padding: 0; list-style: none; }
+.offer li { padding: 12px 0; border-top: 1px solid rgb(237 239 245 / .14); color: #c4cad6; line-height: 1.5; }
+.offer .money { margin-top: auto; color: #edeff5; }
+.offer button { width: 100%; margin: 4px 0 16px; }
+.offer .said { margin-top: -4px; }
+.offers + .small { margin-top: 28px; }
+@media (min-width: 861px) {
+  .offers:has(.offer + .offer) { grid-template-columns: 1fr 1fr; }
+  .offer + .offer { padding-left: 48px; border-left: 1px solid rgb(237 239 245 / .14); }
+  .offer:has(+ .offer) { padding-right: 48px; }
+  .offer:only-child { max-width: 34em; }
+}
+
+.one + .one { margin-top: 44px; padding-top: 32px; border-top: 1px solid rgb(237 239 245 / .36); }
+.order h2 { margin: 0 0 .4em; font-size: 28px; font-weight: 300; line-height: 1.15; letter-spacing: -.02em; }
+.order dl { margin: 28px 0; border-top: 1px solid rgb(237 239 245 / .14); }
+.order dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; padding: 12px 0; border-bottom: 1px solid rgb(237 239 245 / .14); }
+.order dt { color: #a9b0be; }
+.order dd { margin: 0; }
+.order dl div:first-child dd { font: 400 16px/1.75 "site-mono", ui-monospace, monospace; }
+.order .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+.order .sure { flex-basis: 100%; margin: 0; color: #edeff5; }
+.order .find { display: grid; gap: 8px; margin-top: 28px; }
+.order .find label { color: #a9b0be; font-size: 15px; }
+.order .find input { box-sizing: border-box; width: 100%; min-height: 56px; margin-bottom: 14px; padding: 0 16px; border: 1px solid rgb(237 239 245 / .36); border-radius: 0; background: #000; color: #edeff5; font: 400 17px "site-mono", ui-monospace, monospace; }
+.order .find input::placeholder { color: #727a8a; }
+.order .find .said { margin: 6px 0 0; }
+.order summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+@media (max-width: 480px) { .order .actions > *, .order .find button { width: 100%; } }
+
+.test { padding: 14px 20px; background: #ffd236; color: #000; font-size: 15px; line-height: 1.5; }
+.test p { margin: 0; }
+.test p + p { margin-top: 4px; font-weight: 500; }
+.test b { margin-right: 8px; font: 400 13px "site-mono", ui-monospace, monospace; letter-spacing: .1em; }

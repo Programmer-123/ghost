@@ -34,6 +34,14 @@ We need your name, a way to reach you, and the video. Without them we can't do t
 
 **Anything extra is up to you.** Keeping your video longer, using your data to build Regroove, using it in research, or showing your clip to anyone only happens if you say yes on a separate form. Saying no changes nothing about your fix or its price. You can change your mind at any time by email.
 
+[pay] ## If you pay on this site
+
+[pay] You type your card on Stripe's page, not ours. Stripe keeps your name, your email, your phone number if it asks for one, and what you bought. We can see those, but never your card number. This site has no list of buyers of its own.
+
+[pay] Your browser remembers the key to your order, so that the page can show it to you again. Until you choose **Forget it on this phone**, anyone using that browser can open your order and cancel it. They can't see your name, your email or your card.
+
+[pay] If you're a coach or a club paying for the coach page, we keep your name, your email and what you paid until 5 years after the tax return deadline for that year, because of our contract with you and tax law.
+
 ## Who else sees it
 
 - **The coach who checks your fix** sees your video and your counts.

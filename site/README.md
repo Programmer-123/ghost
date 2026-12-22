@@ -12,13 +12,16 @@ The public website, which customers know as Regroove (Ghost is the project and t
 | `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
 | `move/receive.ts` | The new address's `/move/`: takes it in |
 | `move/saved.ts` | What is saved, and how two browsers' worth are joined. No page, so it has tests |
+| `pay/` | Taking payments. Switched off: [pay/README.md](pay/README.md) |
 | `check.mjs` | Plays the whole move in a browser, with made-up players |
 
 Nothing under `app/coach` is changed by any of this. `build.mjs` runs the coach page's own build, then adds the pages beside it and one line of links under it.
 
 ## The seller's details
 
-UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request. With only some of them the build stops.
+UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. `SELLER_EMAIL` can be set first, on its own: `/privacy/` then says where to write. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request. With any other half-filled set the build stops.
+
+In `legal/`, a line that starts with `[pay]` is only there once payments are live, `[no pay]` only until then, and `[email]` only when there is an address to write to.
 
 ## Hosting on Cloudflare
 
@@ -49,11 +52,11 @@ A browser keeps saved things apart for each address, so a new address starts emp
 ## Checks
 
 ```
-JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site/move/*.test.ts
+JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site/move/*.test.ts site/pay/*.test.ts
 ```
 
 ```
-node --test site/*.test.mjs
+node --test site/*.test.mjs site/pay/*.test.mjs
 ```
 
 ```

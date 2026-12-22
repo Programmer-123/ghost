@@ -219,6 +219,18 @@ test("another website can't press the buttons", async () => {
   assert.equal((await post("constructor", {})).why, "none");
 });
 
+test("a script guessing order numbers is stopped, and nobody else is", async () => {
+  const { fake, post } = shop();
+  const from = (ip) => ({ "cf-connecting-ip": ip });
+  const guess = (ip) => post("find", { number: orderNumber(), email: "maya@example.com" }, from(ip));
+  for (let i = 0; i < 40; i += 1) assert.equal((await guess("192.0.2.1")).why, "none");
+  const asked = fake.asked.length;
+  assert.deepEqual([(await guess("192.0.2.1")).status, fake.asked.length], [429, asked]);
+  assert.equal((await guess("192.0.2.2")).why, "none");
+  fake.clock += 60_000;
+  assert.equal((await guess("192.0.2.1")).why, "none");
+});
+
 test("if Stripe's answer is lost it is asked again, and nothing happens twice", async () => {
   const { fake, post, buy } = shop();
   fake.down = 1;

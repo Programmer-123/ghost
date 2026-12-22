@@ -1,11 +1,12 @@
 // Builds the public site for its own web address, and the page left behind at the old one. Customers see the name Regroove;
 // Ghost is the project.
 //
-//   node site/build.mjs          # out/coach/: the coach page, /privacy/, the terms once there is a seller, and /move/
+//   node site/build.mjs          # out/coach/: the coach page, /privacy/, the terms once there is a seller, /move/, and the
+//                               prices and orders once payments are on (site/pay/README.md)
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
-// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository.
+// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository. SELLER_EMAIL may come first.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,7 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
-import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+import { emailFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+import { PAY_LINKS, payPages } from "./pay/pages.mjs";
+import { onSale, settingsFrom } from "./pay/rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -33,7 +36,7 @@ const css = name("site", styles, "css");
 
 async function script(file, define) {
   const made = await build({
-    entryPoints: [path.join(ROOT, "site/move", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
+    entryPoints: [path.join(ROOT, "site", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
     define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
   });
   return made.outputFiles[0].text;
@@ -43,32 +46,47 @@ const mover = (title, up, js) => shell({ title, up, css, script: js, index: fals
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
+  const email = emailFrom(process.env);
+  const offers = settingsFrom(JSON.parse(await readFile(process.env.OFFERS || path.join(ROOT, "site/pay/offers.json"), "utf8"))); // OFFERS is for site/pay/check.mjs
+  if (offers.mode === "live" && !seller) throw new Error("payments can't be live without SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL: a buyer has to know who is selling");
+  if (offers.mode === "live" && !onSale(offers).length) console.warn("payments are live and nothing has a price, so nothing can be bought");
+  const more = offers.mode === "live" ? PAY_LINKS : [];
   if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
   const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
-  const js = await script("receive.ts", { OLD_SITE: OLD });
+  const js = await script("move/receive.ts", { OLD_SITE: OLD });
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", email, more })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
+  }
+  if (offers.mode !== "off") {
+    const [buy, order, look] = await Promise.all([script("pay/buy.ts", {}), script("pay/order.ts", {}), readFile(path.join(ROOT, "site/pay/pay.css"), "utf8")]);
+    const at = { pay: name("buy", buy, "js"), order: name("order", order, "js"), look: name("pay", look, "css") };
+    for (const { at: where, page } of payPages(offers, { css: [css, `pay/${at.look}`], scripts: at, foot: footer(seller, more, "../"), email })) {
+      await mkdir(path.join(site, where));
+      await writeFile(path.join(site, where, "index.html"), page);
+    }
+    await Promise.all([writeFile(path.join(site, "pay", at.pay), buy), writeFile(path.join(site, "order", at.order), order), writeFile(path.join(site, "pay", at.look), look)]);
   }
   // The coach page itself isn't edited: its own build writes it, and this adds a line under it.
   const front = path.join(site, "index.html");
   const was = await readFile(front, "utf8");
-  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
+  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller, more)}`);
   if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the links under it have nowhere to go");
   await writeFile(front, now);
 
   const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
   const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
   await writeFile(path.join(site, "_headers"), headersFor(pages, files));
-  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
+  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't all set");
+  if (offers.mode !== "off") console.log(`payments are in ${offers.mode} mode: ${onSale(offers).map((o) => `${o.id} at ${o.pence}p`).join(", ") || "nothing has a price"}`);
 }
 
 async function oldSite() {
@@ -76,7 +94,7 @@ async function oldSite() {
   const site = path.join(ROOT, "out/old");
   await rm(site, { recursive: true, force: true });
   await mkdir(path.join(site, "fonts"), { recursive: true });
-  const js = await script("send.ts", { NEW_SITE: NEW });
+  const js = await script("move/send.ts", { NEW_SITE: NEW });
   const file = name("send", js, "js");
   await Promise.all([
     writeFile(path.join(site, css), styles),

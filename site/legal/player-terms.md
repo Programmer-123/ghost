@@ -20,7 +20,10 @@ You need to be 18 or over, and able to get to a court we both agree on.
 
 ## What it costs
 
-The price is on the payment page before you pay, in pounds. We add nothing later. It doesn't cover court hire or a club's guest fee, and we tell you what those are before you pay. You pay before the first session.
+The price is on the payment page before you pay, in pounds. We add nothing later. You pay before the first session.
+
+[pay] It doesn't cover court hire or a club's guest fee, which you pay to the club. We tell you what those are before we book the first session, and if they don't suit you, you can cancel and get the full price back.
+[no pay] It doesn't cover court hire or a club's guest fee, and we tell you what those are before you pay.
 
 ## Your money back
 
@@ -28,7 +31,8 @@ The price is on the payment page before you pay, in pounds. We add nothing later
 - **You change your mind.** You can cancel for any reason until 14 days after the day you pay. We refund the full price, even if we've already had the first session.
 - **We can't do it.** If we have to cancel a session and can't agree a new date with you within 14 days, we refund the full price.
 
-To cancel or ask for a refund, email {email}. We pay the money back the way you paid it, within 14 days of you telling us. We don't charge for refunds.
+[pay] To cancel, open [your order](../order/) and choose **Cancel and get a refund**. For any other refund, or if you'd rather write to us, email {email}. We pay the money back the way you paid it, within 14 days of you telling us. We don't charge for refunds.
+[no pay] To cancel or ask for a refund, email {email}. We pay the money back the way you paid it, within 14 days of you telling us. We don't charge for refunds.
 
 The day 14 re-test has to happen within 28 days of day 1, unless we agree another date.
 
@@ -64,7 +68,8 @@ The law of England and Wales. If you live in Scotland or Northern Ireland, you c
 
 ## Cancellation form
 
-You don't have to use this form. An email in your own words is enough.
+[pay] You don't have to use this form. The button on [your order](../order/), or an email in your own words, is enough.
+[no pay] You don't have to use this form. An email in your own words is enough.
 
 > To {name}, trading as Regroove, {address}, {email}.
 >
