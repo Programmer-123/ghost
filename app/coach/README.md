@@ -8,6 +8,18 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **A whole team at once:** a captain or a coach names the team, picks the shot everyone counts, and gets one link, a code to scan and a picture for a noticeboard. Anyone who opens it types a first name and has their own page. Their counts come back in links, and the team's page lists who has counted and, from three re-tests, whether the team moved. The captain says what they want back: just the count (what a new team starts on), one fix for everyone, or a video from each player to answer. Only the last one asks anybody to film for the coach.
 
+**Running a session:** with everyone standing there, the captain opens **Run a session** from the team's page. They tick who's here, or paste the names from a chat, and say how many courts there are (bays or stations in other sports). Each court then shows who hits and who taps for them, and moves along by itself when a count is in. A count gets in three ways, all of them counted by hand:
+
+- **Count here**, on the captain's phone, with whoever is next offered after the last ball.
+- **Type it in**, from paper or somebody's memory: balls in and balls hit, checked.
+- **Own phone**. The player scans the team's code (or their own, which carries the counts they have), counts on their page, and the captain scans the code it ends on.
+
+The last screen says how many counted, what the team got in together and who's still to go, with a message for the team's chat that never holds a player's own score. Two weeks later the same screens count re-tests, because the kind of count comes from `stateOf` like everywhere else, and from three re-tests the end says whether the team moved.
+
+**One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If the typed one has no counts it gives up its place without a word. If both have counts, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice.
+
+**Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back.
+
 **Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
@@ -27,7 +39,11 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures, as one file. There is no login, no cookie and no tracking.
 
-A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. Anyone else who opens it, in the team's chat say, sees the count and is asked if they are the captain before anything is added (`keepsFor` in `plan.ts`). A player whose phone was cleared can open the last link they sent and tap **I'm Beth. Open my page**, which carries on from its counts; if they join again by name instead, they are a new entry. Anyone can take themselves off a phone, from their own page or from the team's link (`dropPlayer`): their name, every count and any set half done go, and so do the balls marked in videos, which carry nobody's name. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
+A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. Anyone else who opens it, in the team's chat say, sees the count and is asked if they are the captain before anything is added (`keepsFor` in `plan.ts`). A player whose phone was cleared can open the last link they sent and tap **I'm Beth. Open my page**, which carries on from its counts; if they join again by name instead, they are a new entry, which the captain can join to the old one. Anyone can take themselves off a phone, from their own page or from the team's link (`dropPlayer`): their name, every count and any set half done go, and so do the balls marked in videos, which carry nobody's name. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
+
+A session is kept beside the players in the same browser, under a key of its own (`book.ts`): who is on which court and who said they're two people. Counts are never in it, they go straight onto the player, so losing it loses no ball. It's checked like everything else that comes out of storage, stops being "on" after 12 hours or when the captain finishes, and isn't in **Keep a copy**. Typed names are right-handed unless the captain taps them under **Anyone left-handed?**, since the target box goes by the hand; a player who joins says it themselves, and theirs is the one that's kept.
+
+A count on a player's screen is a code only while it's coarse enough to scan off a phone: 93 squares a side (`screen-code.ts`), which is about 18 counts with a long cue and drill. Past that it's left out and the player sends the link instead.
 
 A player's video is sent in the coach's own chat with them, never through this page. The page plays it from the coach's phone, copies the one frame they pick, and keeps that frame in the phone's own storage (IndexedDB) until the player is removed. The site's security policy blocks it from sending anything anywhere.
 
@@ -40,6 +56,13 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `join.tsx` | What a player sees from the team's link |
+| `session.ts` | Who's here, who hits and taps, whose turn is next, what it came to. No React |
+| `book.ts`, `use-book.ts` | What the phone keeps of a session, checked when it's read |
+| `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx` | Who's here, the courts, and what it came to |
+| `twins.ts`, `twin-ask.tsx` | One person on the list twice |
+| `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar |
+| `code.tsx`, `screen-code.ts` | A code on a screen, and when it's too fine to show |
+| `move-pictures.ts` | Swing pictures, moved along when two entries become one |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
 | `shot-fields.tsx` | Which shot and what counts as In, for a player or a team |
 | `qr.ts`, `poster.ts` | The code to scan, and the picture for a noticeboard |
@@ -50,6 +73,12 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, and bringing one back |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
 | `record.ts`, `record-page.tsx`, `record-picture.ts` | Every re-test added up, as a page and a picture to post |
+
+## Tried, and not yet
+
+The session was walked in Chromium at 360, 390 and 1440 px wide: seven on three courts with one phone, a reload in the middle, five golfers typed in and counted again two weeks later (with the clock moved), two phones scanning each other's codes from screenshots, one name twice, a captain who plays, the keyboard alone, and text at twice the size. The finest code it shows was read back from screenshots that had been shrunk to half, tilted, blurred and dimmed.
+
+Not tried: a real phone's camera on a real screen, Safari itself, and whether an iPhone's or an Android's calendar offers to add the file. `calendar.ts` says what each is expected to do. A session with real players hasn't been run either.
 
 ## Running it
 
