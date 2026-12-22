@@ -1,8 +1,10 @@
 // Two clips of the same player, before and after a fix: which body numbers moved by more than their own swings vary,
-// and by more than the tracker gets wrong. A change is only called real when both are true. It says the body moved;
-// it never says the change caused a better result, or that the fix caused the change.
+// and by more than the tracker gets wrong. A change is only called real when both are true, and never from fewer than
+// three readable swings in each clip: one swing against one swing can't tell a change from the next swing. It says the
+// body moved; it never says the change caused a better result, or that the fix caused the change.
 
-import { METRICS, metric, type MetricId, type Summary } from "./measure";
+import type { Body } from "./body";
+import { ENOUGH, METRICS, apart, asShown, metric, type MetricId, type MetricInfo } from "./measure";
 
 export type Change = {
   id: MetricId;
@@ -12,10 +14,21 @@ export type Change = {
   by: number;
   /** Real: beyond chance from the swing-to-swing spread and beyond the tracker's own error. */
   real: boolean;
-  /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null for a
-   *  single swing each, where there is no spread to go on and only the tracker's error counts. */
+  /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null when a clip
+   *  has too few readable swings to say, or the two weren't filmed alike, and then the change is never real. */
   p: number | null;
+  /** Why it isn't called, when it isn't: WHY_NOT_CALLED has the words. Missing on a real change. */
+  why?: NotCalled;
 };
+
+/** Why two whole videos can't be compared, whatever their numbers say. */
+export type NotAlike = "view" | "old" | "hand";
+export const NOT_ALIKE: Record<NotAlike, string> = {
+  view: "The two videos see the player from different angles, and that alone moves these numbers. Film the next one from the same spot as the first.",
+  old: "One of these videos was read before the page checked where it was filmed from. Open it again to compare the two.",
+  hand: "One video was read as right-handed and the other as left-handed. Open the first one again to compare the two.",
+};
+export type NotCalled = NotAlike | "tilt" | "few" | "small";
 
 const middle = (xs: readonly number[]) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
@@ -45,15 +58,54 @@ export function chanceOf(a: readonly number[], b: readonly number[], tries = 400
 
 /** The level at which a gap is called more than chance. */
 export const CHANCE = 0.05;
+/**
+ * Readable swings each clip needs before any change can be called, with as many in the other. With fewer, even two sets
+ * of swings with nothing in common could be split that way by chance too often for the correction below.
+ */
+export const TO_CALL = 6;
 
-export function compare(before: readonly Summary[], after: readonly Summary[]): Change[] {
-  const out: Change[] = [];
-  for (const { id, floor } of METRICS) {
-    const a = before.find((s) => s.id === id), b = after.find((s) => s.id === id);
+/**
+ * Two videos see the player from the same place when their views are at most this far apart, degrees. Turning aryan's own
+ * swings round (README) moves a number by up to VIEW_MOVES a degree, so at this much a change has to be SAME_VIEW *
+ * VIEW_MOVES bigger than its floor, and much past it hardly any real change could be called.
+ */
+export const SAME_VIEW = 25;
+export const VIEW_MOVES = 0.4;
+/** Most the phone may be tipped between the two videos for a number read against the picture's upright, degrees. Past it
+ *  some of aryan's swings stopped reading the same way forward, so it isn't only the lean that a tip changes. */
+export const MOST_TIPPED = 12;
+
+/** What `compare` needs of a body. */
+export type Filmed = Pick<Body, "summary" | "view" | "hand">;
+
+/** Why these two can't be compared at all, or null when they can. */
+export function notAlike(before: Filmed, after: Filmed): NotAlike | null {
+  if (before.hand !== after.hand) return "hand";
+  // A clip with swings and no view was kept before the view was. One with no swings has nothing to compare anyway.
+  if ([before, after].some((b) => !b.view && b.summary.some((s) => s.of > 0))) return "old";
+  return turnedBy(before, after) > SAME_VIEW ? "view" : null;
+}
+const turnedBy = (a: Filmed, b: Filmed) => (a.view && b.view ? apart(a.view.turn, b.view.turn) : 0);
+
+/** The least a number must move to be called: its floor, and what a different view and a tipped phone could add. */
+function needed(m: MetricInfo, turned: number, tilt: number | null): number {
+  const floor = m.level !== undefined && tilt !== null ? m.level + Math.abs(tilt) : m.floor;
+  return floor + VIEW_MOVES * turned;
+}
+
+/**
+ * What moved between two videos. `tilt` is how far the phone was tipped between them, degrees either way, or null when
+ * nobody measured it.
+ */
+export function compare(before: Filmed, after: Filmed, tilt: number | null = null): Change[] {
+  const out: Change[] = [], unlike = notAlike(before, after), turned = turnedBy(before, after);
+  for (const m of METRICS) {
+    const [a, b] = [before, after].map((side) => side.summary.find((s) => s.id === m.id)).map((s) => s && asShown(s));
     if (!a || !b || a.middle === null || b.middle === null) continue;
-    const by = b.middle - a.middle;
-    const p = a.values.length >= 2 && b.values.length >= 2 ? chanceOf(a.values, b.values) : null;
-    out.push({ id, before: a.middle, after: b.middle, by, p, real: Math.abs(by) >= floor });
+    const by = b.middle - a.middle, fewest = Math.min(a.values.length, b.values.length);
+    const never = unlike ?? (m.level !== undefined && tilt !== null && Math.abs(tilt) > MOST_TIPPED ? "tilt" : fewest < ENOUGH.swings ? "few" : null);
+    // What to say if it isn't called: short of TO_CALL swings, it may be the swings and not the size.
+    out.push({ id: m.id, before: a.middle, after: b.middle, by, p: never ? null : chanceOf(a.values, b.values), real: !never && Math.abs(by) >= needed(m, turned, tilt), why: never ?? (fewest < TO_CALL ? "few" : "small") });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
   // the chance of calling even one false change across all of them at 5%. Splitting one clip of aryan's in two called a
@@ -64,6 +116,7 @@ export function compare(before: readonly Summary[], after: readonly Summary[]): 
     still &&= c.p! < CHANCE / (tested.length - i);
     if (!still) c.real = false;
   });
+  for (const c of out) if (c.real) delete c.why;
   // Real changes first, biggest against their floor, so the one that matters is on top.
   return out.sort((x, y) => Number(y.real) - Number(x.real) || Math.abs(y.by) / metric(y.id).floor - Math.abs(x.by) / metric(x.id).floor);
 }
@@ -77,8 +130,17 @@ export function show(id: MetricId, v: number): string {
 }
 export function showBy(id: MetricId, by: number): string {
   const s = show(id, Math.abs(by));
-  return `${by > 0 ? "+" : by < 0 ? "−" : ""}${s}`;
+  return `${/^0\D/.test(s) ? "" : by > 0 ? "+" : "−"}${s}`;
 }
+/** Why a change isn't called, as the page says it beside the numbers. */
+export const WHY_NOT_CALLED: Record<NotCalled, string> = {
+  view: "not compared: filmed from different angles",
+  old: "not compared: open the older video again",
+  hand: "not compared: one was read as right-handed, the other as left-handed",
+  tilt: "not compared: the phone was tipped much further over in one video",
+  few: `too few swings to call: it takes about ${TO_CALL} in each video`,
+  small: "too small a change to call",
+};
 /** "further from the body", "closer to the body", or "no change" when it's within the tracker's error. */
 export function wordFor(c: Change): string {
   if (!c.real) return "no clear change";
