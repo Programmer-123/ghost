@@ -6,12 +6,12 @@
 // them. It says what moved. It never says the change made the count go up, or that the fix made the change.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Video, X } from "lucide-react";
+import { Video, X } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { turnBetween, type Box, type Grey } from "../filming/level";
+import { Back } from "../coach/menu";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { useWakeLock } from "../ghost/target/on-court";
 import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, readBefore, shownOf, withWay, type Body } from "./body";
@@ -19,6 +19,7 @@ import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, word
 import { DOWNLOAD_MB, isReady } from "./files";
 import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Pose, type Summary, type Told } from "./measure";
 import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
+import { tiltOf } from "./tilt";
 import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
 import { TROUBLE } from "./trouble";
 
@@ -91,9 +92,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-2 pb-14">
       <header className="flex flex-col gap-3">
-        <a href={back.href} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.label}
-        </a>
+        <Back href={back.href}>{back.label}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
         <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
           <TestingTag /> Checked on one player and a research set so far, not yet on a real phone.
@@ -360,35 +359,13 @@ function AsSeen({ ids, className }: { ids: readonly MetricId[]; className?: stri
 
 // ---- the two together -----------------------------------------------------------------------------------------------
 
-/** A kept frame in greys, no bigger than turnBetween looks at. */
-async function greyOf(frame: Blob): Promise<Grey> {
-  const picture = await createImageBitmap(frame), scale = Math.min(1, 640 / Math.max(picture.width, picture.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(picture.width * scale);
-  c.height = Math.round(picture.height * scale);
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  g.drawImage(picture, 0, 0, c.width, c.height);
-  picture.close();
-  const { data } = g.getImageData(0, 0, c.width, c.height), grey = new Uint8Array(c.width * c.height);
-  for (let i = 0; i < grey.length; i += 1) grey[i] = 0.3 * data[4 * i] + 0.59 * data[4 * i + 1] + 0.11 * data[4 * i + 2];
-  return { width: c.width, height: c.height, data: grey };
-}
-/** Where the player is in their kept frame, and a little round them: they move between the videos, so they say nothing about the phone. */
-function boxOf(b: Body): Box | null {
-  const seen = b.shown?.points.filter((p) => p.v >= DRAWN) ?? [];
-  if (!seen.length) return null;
-  const x = seen.map((p) => p.x), y = seen.map((p) => p.y), more = 0.05;
-  return { x0: Math.min(...x) - more, y0: Math.min(...y) - more, x1: Math.max(...x) + more, y1: Math.max(...y) + more };
-}
 /** Degrees the scene is turned in the second video against the first, clockwise +, from what is behind the player. Null when that can't be told, undefined while it's being worked out. */
 function useTilt(before: Kept, after: Kept): number | null | undefined {
   const [found, setFound] = useState<{ before: Kept; after: Kept; tilt: number | null } | null>(null);
   useEffect(() => {
     let live = true;
     const tell = (tilt: number | null) => live && setFound({ before, after, tilt });
-    Promise.all([greyOf(before.frame), greyOf(after.frame)])
-      .then(([a, b]) => tell(turnBetween(a, b, { first: boxOf(before.body), second: boxOf(after.body) })?.turn ?? null))
-      .catch(() => tell(null));
+    void tiltOf(before, after).then(tell);
     return () => {
       live = false;
     };

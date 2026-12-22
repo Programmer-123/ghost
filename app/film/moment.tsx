@@ -115,7 +115,7 @@ export function FindMoment({ file, name, seconds, at, onAt }: { file: File; name
 
 function Step({ words, text, back = false, onClick }: { words: string; text: string | null; back?: boolean; onClick: () => void }) {
   return (
-    <Button type="button" variant="outline" aria-label={words} title={words} onClick={onClick} className="h-11 min-w-14 flex-1 p-0!">
+    <Button type="button" variant="outline" aria-label={text ? `${text}. ${words}` : words} title={words} onClick={onClick} className="h-11 min-w-14 flex-1 p-0!">
       {text ?? (back ? <ChevronLeft aria-hidden /> : <ChevronRight aria-hidden />)}
     </Button>
   );

@@ -37,7 +37,8 @@ const SEEN: Record<FixId, string> = {
   firm_wrist: "Racket face wobbling",
   hold_wrist_cock: "Racket head dropping too early",
 };
-const NINE: readonly Card[] = FIXES.map((f) => ({ id: f.id, fault: SEEN[f.id], cue: f.cue, when: "", drill: f.drill, feed: "", fix: f.id }));
+const LATE = (f: { id: FixId }) => Number(f.id === "contact_forward"); // the one of the nine a coach says most
+const NINE: readonly Card[] = [...FIXES].sort((a, b) => LATE(b) - LATE(a)).map((f) => ({ id: f.id, fault: SEEN[f.id], cue: f.cue, when: "", drill: f.drill, feed: "", fix: f.id }));
 /** What a squash coach says most, whatever the shot, so it comes first. */
 const FIRST: readonly Card[] = [
   { id: "low", fault: "Standing too tall", cue: "Bend your knees and get down to the ball.", when: "Any low ball, most of all in the front corners", drill: "Hit slow feeds. Get down before you swing, and stay down until the ball has gone.", feed: "", fix: null },

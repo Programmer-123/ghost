@@ -6,6 +6,9 @@ const YEAR = "Cache-Control: public, max-age=31536000, immutable";
 // front-door.mjs says so.
 const STAMPED = /^((coach|boot|offline)-\w+\.(js|css)|part-\w+\.js|site-\w+\.css|move\/receive-\w+\.js|tracker\/(pose-heavy-[\w.]+\.bin|vision-\w+\.(js|wasm)))$/;
 
+/** The service worker answers for the site, so it is held to the same promise: it can reach this site and nothing else. */
+const WORKER = ["Cache-Control: no-cache", "Content-Security-Policy: default-src 'none'; connect-src 'self'"];
+
 /** The security policy written in a page, which may let it talk to this site and nobody else. */
 export function policyOf({ at, page }) {
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1];
@@ -19,5 +22,5 @@ export function policyOf({ at, page }) {
  *  by one and not as "part-*", because Cloudflare sends these with a 404 as well: a phone that asked for a missing file
  *  would remember for a year that there isn't one. */
 export const headersFor = (pages, files) =>
-  [["/*", ...ALWAYS], ...files.filter((f) => STAMPED.test(f)).sort().map((f) => [`/${f}`, YEAR]), ...files.filter((f) => /^fonts\/.+\.woff2$/.test(f)).sort().map((f) => [`/${f}`, "Cache-Control: public, max-age=2592000"]), ...pages.map((p) => [p.at, `Content-Security-Policy: ${policyOf(p)}`])]
+  [["/*", ...ALWAYS], ...files.filter((f) => f === "sw.js").map((f) => [`/${f}`, ...WORKER]), ...files.filter((f) => STAMPED.test(f)).sort().map((f) => [`/${f}`, YEAR]), ...files.filter((f) => /^fonts\/.+\.woff2$/.test(f)).sort().map((f) => [`/${f}`, "Cache-Control: public, max-age=2592000"]), ...pages.map((p) => [p.at, `Content-Security-Policy: ${policyOf(p)}`])]
     .map(([at, ...lines]) => `${at}\n${lines.map((l) => `  ${l}\n`).join("")}`).join("");

@@ -26,6 +26,10 @@ export function figureOf(body: Body): Figure {
 export const wristOf = (hand: Hand) => (hand === "right" ? 6 : 5);
 export const elbowOf = (hand: Hand) => (hand === "right" ? 4 : 3);
 
+/** The same body turned round, so a left-hander can share a court with a right-hander: their swing goes towards the same front wall. */
+const SWAP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11];
+export const turned = (f: Figure): Figure => SWAP.map((i) => ({ ...f[i], x: -f[i].x }));
+
 /** Ease one figure towards another, so 30 camera pictures a second look smooth on a 60 or 120 Hz screen. */
 export function ease(from: Figure | null, to: Figure, share: number): Figure {
   if (!from) return to;

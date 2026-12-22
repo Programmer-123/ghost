@@ -10,6 +10,7 @@ We don't collect anything about you. There is no account, no cookie and no track
 
 - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are never sent to us.
 - **Videos never leave your phone.** The page plays a clip from your phone and copies the one frame you pick. The body check also reads the swings in a clip, with a body tracker that runs on your phone, and keeps three things there: the numbers, where the joints were through one of the swings, and one frame. Nothing is uploaded.
+- **Your browser keeps a copy of these pages.** That's how they open with no signal. It's the same copy for everyone, with nothing about you in it.
 - **Our web host sees what every web host sees.** Cloudflare delivers these pages, so it handles your internet address and browser type for a short time, to send the page and stop attacks.
 
 To clear everything, remove the player on the page, or clear this site's data in your browser.
