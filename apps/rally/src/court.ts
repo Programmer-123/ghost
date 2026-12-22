@@ -122,7 +122,7 @@ export class Court {
     }
     if (!s.demo) PARTS.forEach((p, i) => {
       // The part that comes first in the swing is furthest from the front wall.
-      const a = this.project({ x: x + 0.92 - i * 0.64, y: 0, z: 0.55 }), b = this.project({ x: x + 0.36 - i * 0.64, y: 0, z: 0.55 }), y = this.h * 0.915, done = lit[p], c = done ? INK[w] : done === false ? GHOST : WHITE, alpha = done === null ? (on ? 0.4 : 0.18) : on ? 1 : 0.75;
+      const a = this.project({ x: x + 0.92 - i * 0.64, y: 0, z: 0.55 }), b = this.project({ x: x + 0.36 - i * 0.64, y: 0, z: 0.55 }), y = this.h * 0.875, done = lit[p], c = done ? INK[w] : done === false ? GHOST : WHITE, alpha = done === null ? (on ? 0.4 : 0.18) : on ? 1 : 0.75;
       g.beginPath(); g.moveTo(a.x, y); g.lineTo(b.x, y); this.stroke(c, alpha, done === null ? 1.2 : 2.6); g.font = `500 ${size}px ghost-mono, ui-monospace, monospace`; g.textAlign = "center"; g.textBaseline = "top"; g.fillStyle = rgba(c, alpha); g.fillText(["UP", "FRONT", "THROUGH"][i], (a.x + b.x) / 2, y + size * 0.55);
     });
     if (!mine) return;

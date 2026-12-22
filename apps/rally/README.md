@@ -123,7 +123,8 @@ npm run build:rally -- --test && node apps/rally/play.mjs
   scores around 5 to 3 or 4 and matches of about 100 seconds. In THETIS, each of the 24 experts against each of the 31 beginners once: the expert won 58%. The better
   swing is favoured, but nobody is sure to win.
 - **Two at once, real tracker.** Two copies of the real clip side by side in one picture, 5.5 seconds apart, at 30% speed because the test machine has no
-  graphics chip: both halves followed in 98% of pictures, and all 20 real hits found within 25 ms.
+  graphics chip: both halves followed in 98% of pictures, and all 20 real hits found, 17 of them within 30 ms and the
+  worst 60 ms out.
 - **Two at once, made-up players:** a player with good shape beats a flicker every time, equal players split the matches, and a rally always ends.
 - **Whole games in a browser**, at laptop, TV and phone sizes, with made-up players: two at once (one goes missing, both go again, one is left-handed), a match,
   a flicker who loses and gets the lesson, taking turns, the week's balls, and no camera. From pressing **Two players** to the first ball took 7 seconds.
