@@ -14,14 +14,16 @@ Steps, from services/ (each resumes; exit 3 means the plan's limit, run it again
     python -m strokebank.drills build [--workers W]   # -> drillbook_all.json, drillbook.json (2+ channels), .md
     python -m strokebank.drills link  [--workers W]   # -> cue_drills.json: cue card -> the drills that train that fix
     python -m strokebank.drills audit [--n 100] [--workers W]
-        blind: is each drill really in the captions it came from, and does a linked drill beat a random one?
+        blind (drillcheck): is each drill really in the captions it came from, are the drills on one card really the
+        same, and does a linked drill beat a random one?
     python -m strokebank.drills cues-out              # -> cues_text.jsonl, more cues for the cue library to count
     python -m strokebank.drills approve <drill id> ... --by <name>
 
 A card has: name, steps, short (200 characters or less), fixes, feel, equipment, needs, alone_or_feed, home_ok, levels,
 safety, dose_said, and easier, harder and target with how many channels say each (easier_channels ...). Those three are
 one coach's note in our words, '' when no coach gave one. page_ok: short enough for the coach page, and to be done alone
-or with a simple feed. cue_drills.json: {cue card id: [drill ids, best first]}.
+or with a simple feed. footwork: which of MOVES it trains; footwork_main: that is what the drill is mostly for.
+cue_drills.json: {cue card id: [drill ids, best first]}.
 
 drillbook*.json and DRILLBOOK.md hold no video ids, links or channel names; drillbook_members.json says which videos
 are behind a card, and stays local. No drill wording is shown to a player until a person has approved that exact text:
@@ -33,7 +35,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import random
 import threading
 from collections import Counter, defaultdict
 from datetime import date
@@ -43,7 +44,7 @@ from pydantic import BaseModel, Field
 
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
-from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, lines_in, put, read, videos
+from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, put, read
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK
@@ -51,7 +52,8 @@ from strokebank.youtube import LABEL, PROVENANCE, WORK
 SCHEMA = "drill-card-v1"
 CARD_LABEL = ("DRILLS FROM YOUTUBE COACHES, READ AND GROUPED BY CLAUDE, NOT CHECKED BY A PERSON: a candidate, not to "
               "be shown to a player")
-MAX_CHOICE = 200  # drills shown per stroke when linking
+MAX_CHOICE = 300  # drills shown per stroke when linking
+MOVES = ("split step", "getting to the ball", "lunge", "recovery", "ghosting")
 APPROVALS = REPO / "docs" / "strokebank" / "drill_approvals.json"
 
 
@@ -88,22 +90,15 @@ class CueLinks(BaseModel):
     cues: list[CueLink]
 
 
-class Taught(BaseModel):
+class Moving(BaseModel):
     item: int
-    answer: Literal["taught", "taught_but_wrong", "not_there"]
+    trains: list[Literal[MOVES]] = Field(description="Empty if the player does not practise moving")
+    main: bool = Field(description="True if the drill is mostly about that movement, so that a player who wants better "
+                                   "footwork should find it; false if it is a stroke drill in which they also move")
 
 
-class TaughtAnswers(BaseModel):
-    items: list[Taught]
-
-
-class Choice(BaseModel):
-    item: int
-    answer: Literal["A", "B", "both", "neither"]
-
-
-class Choices(BaseModel):
-    items: list[Choice]
+class Movings(BaseModel):
+    items: list[Moving]
 
 
 RULES = """Drills belong together when they are the same exercise for the same purpose: a player would set up the
@@ -124,14 +119,16 @@ LINK_SYSTEM = """You match coaching fixes with practice drills for the same stro
 make a player practise exactly that change: doing the drill well should need the fix, or make the fault hard to do.
 Being about the same stroke or body part is not enough, and a drill that trains the opposite is wrong. Most fixes have
 no such drill on the list; then answer with an empty list. Best first, at most 5."""
-TAUGHT_SYSTEM = """Each item is a stretch of captions from a coaching video and a description of a drill. Say if the
-coach teaches that drill in that stretch.
-taught: they teach this exercise there, and everything in the description is in their words
-taught_but_wrong: they teach this exercise there, but the description has something they did not say, or wrong
-not_there: they do not teach this exercise there. The same stroke or a similar aim is not enough.
-The captions are made by a machine and mishear words. Judge only from them and the title."""
-CHOICE_SYSTEM = """A player has one fault to fix. For each item say which drill trains that change better: A, B, both
-equally, or neither. Go by what the player has to do in the drill, not by how well it is described."""
+MOVES_SYSTEM = """Each item is a practice drill. Say which of these the player practises in it with their feet:
+split step: a split step, hop or trigger move timed on the other player's hit
+getting to the ball: the steps that take them to the ball and into place for the shot (in boxing: into range, or round
+the opponent)
+lunge: a lunge or last long step to the ball, and the push back out of it
+recovery: getting back to the middle, the base or a ready position after the shot (in boxing: out of range again)
+ghosting: moving to imagined shots with no ball
+Only real movement across the floor counts. A weight shift, a stride or a pivot inside one swing on the spot is not
+moving, nor is standing in a lunge, a warm-up run or the feeder's movement. For most drills the answer is an
+empty list."""
 
 
 # ---------------------------------------------------------------- 2 build
@@ -230,7 +227,11 @@ def _save(cards: list[dict], members: dict[str, list[str]]) -> None:
 def markdown(cards: list[dict]) -> str:
     out, last = ["# Ghost drill book", "", f"> {CARD_LABEL}"], ("", "")
     for c in cards:
-        out += ["", f"## {c['sport']}"] if c["sport"] != last[0] else []
+        if c["sport"] != last[0]:
+            out += ["", f"## {c['sport']}"]
+            if moving := [m for m in cards if m["sport"] == c["sport"] and m.get("footwork_main")]:
+                out += ["", "### Footwork: drills for moving to and from the ball, whatever their stroke", ""]
+                out += [f"- {m['name']} (under {m['stroke']}): {', '.join(m['footwork'])}" for m in moving]
         out += ["", f"### {c['stroke']}", ""] if (c["sport"], c["stroke"]) != last else []
         last = (c["sport"], c["stroke"])
         more = {"Fixes": "; ".join(c["fixes"]), "Feel": c["feel"], "Needs": ", ".join(c["needs"]),
@@ -242,6 +243,24 @@ def markdown(cards: list[dict]) -> str:
                    + " ".join(f"{k}: {v.rstrip('.')}." for k, v in more.items() if v)
                    + f" Taught by {c['support']['channels']} channels in {c['support']['videos']} videos.")
     return "\n".join(out) + "\n"
+
+
+def footwork(cards: list[dict], ask: Callable) -> None:
+    """Marks what each drill trains of moving to and from the ball. Coaches name such a drill after a stroke, or after
+    none, so its stroke alone does not lead a player to it."""
+    def one(part: list[dict]) -> list[tuple[dict, Moving]]:
+        text = f"Sport: {part[0]['sport']}.\n" + "\n".join(f"{i} | {c['stroke']} | {say_drill(c)}"
+                                                           for i, c in enumerate(part))
+        return [(part[m.item], m) for m in reversed(ask(MOVES_SYSTEM, text, Movings).items) if 0 <= m.item < len(part)]
+
+    for c in cards:
+        c.update(footwork=[], footwork_main=False)
+    by = defaultdict(list)
+    for c in sorted(cards, key=lambda c: (c["stroke"], c["id"])):
+        by[c["sport"]].append(c)
+    for part in cl.together(ask, one, [p for cs in by.values() for p in cl.chunks(cs, 40)]):
+        for c, m in part:
+            c.update(footwork=[k for k in MOVES if k in m.trains], footwork_main=m.main and bool(m.trains))
 
 
 def build(sports: list[str], ask: Callable) -> int:
@@ -257,18 +276,18 @@ def build(sports: list[str], ask: Callable) -> int:
         strokes = sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
         made = cl.together(ask, lambda s: cl.join_identical(sport, s[0], cl.merge(
             sport, s[0], cl.group(sport, s[0], s[1], ask, DRILLS), ask, DRILLS), drill_id), strokes)
+        done = [[finish(sport, stroke, c) for c in cs] for (stroke, _), cs in zip(strokes, made)]
+        footwork([f for fs in done for f in fs], ask)
         with saving:  # a sport goes in whole or not at all, so the plan's limit loses no finished sport
-            for (stroke, _), cs in zip(strokes, made):
-                for c in cs:
-                    f = finish(sport, stroke, c)
-                    cards.append(f)
-                    members[f["id"]] = [m["key"] for m in c["members"]]
+            for cs, fs in zip(made, done):
+                cards.extend(fs)
+                members.update({f["id"]: [m["key"] for m in c["members"]] for c, f in zip(cs, fs)})
             _save(cards, members)
             mine_made = [c for c in cards if c["sport"] == sport]
             print(f"{sport}: {len(mine)} drills -> {len(mine_made)} cards, "
                   f"{sum(c['support']['channels'] >= 2 for c in mine_made)} taught by 2+ channels, "
                   f"{sum(c['page_ok'] for c in mine_made)} fit the coach page; with "
-                  + ", ".join(f"{k} {sum(bool(c[k]) for c in mine_made)}" for k in EXTRAS), flush=True)
+                  + ", ".join(f"{k} {sum(bool(c[k]) for c in mine_made)}" for k in (*EXTRAS, "footwork")), flush=True)
 
     cl.together(ask, one_sport, sports)
     return 0
@@ -294,10 +313,15 @@ def choices(ask: Callable) -> list[tuple[str, str, list[dict], list[dict]]]:
             continue
         fam = cl.families(sport, mine + theirs, ask)
         for stroke in sorted({fam[c["stroke"]] for c in mine}):
-            fit = [d for d in theirs if (f := fam[d["stroke"]]) == "general" or set(f.split()) <= set(stroke.split())]
-            fit.sort(key=lambda d: (fam[d["stroke"]] == "general", -d["support"]["channels"], d["id"]))
+            # advice on moving is filed under no stroke, so it may take the movement drills of all of them
+            fit = [d for d in theirs if set((f := fam[d["stroke"]]).split()) <= {"general", *stroke.split()}
+                   or stroke in ("general", "footwork") and d.get("footwork_main")]
+            fit.sort(key=lambda d: (-d["support"]["channels"], d["id"]))
+            own = [d for d in fit if fam[d["stroke"]] != "general"]
+            rest = [d for d in fit if fam[d["stroke"]] == "general"][:MAX_CHOICE // 3]  # a long stroke leaves them room
             if fit:
-                out.append((sport, stroke, [c for c in mine if fam[c["stroke"]] == stroke], fit[:MAX_CHOICE]))
+                out.append((sport, stroke, [c for c in mine if fam[c["stroke"]] == stroke],
+                            own[:MAX_CHOICE - len(rest)] + rest))
     return out
 
 
@@ -316,76 +340,6 @@ def link(ask: Callable) -> int:
     put(WORK / "cue_drills.json", json.dumps(links, indent=1))
     print(f"{len(links)} cue cards, {sum(bool(v) for v in links.values())} with a drill that trains that fix")
     return 0
-
-
-# ---------------------------------------------------------------- 4 audit
-def audit(n: int, ask: Callable, sports: list[str]) -> int:
-    """Two blind checks. Claude is not told which items are real, or that some are not. The drills it finds wrong are
-    listed in drills_audit.json."""
-    rng, vs = random.Random(0), videos()
-    rows = [d for d in drill_rows() if d["video"] in vs and d["sport"] in sports]
-    items = []
-    for i, d in enumerate(rng.sample(rows, min(n, len(rows)))):
-        src = d
-        if i % 2:  # the same words of a coach, with a drill from someone else's video, for the same stroke if possible
-            other = [r for r in rows if r["sport"] == d["sport"] and r["video"] != d["video"]]
-            other = [r for r in other if cl.norm(r["stroke"]) == cl.norm(d["stroke"])] or other
-            if not other:
-                continue
-            d = rng.choice(other)
-        v = vs[src["video"]]  # the title and a wide stretch: a coach often says "backhand" once, minutes before
-        near = " ".join(x for t, x in lines_in(v) if src["t"] - 400 <= t <= src["t"] + 400)
-        more = " ".join(f"{k.capitalize()}: {d[k]}" for k in EXTRAS if d[k])
-        items.append(("from this video" if d is src else "from another video",
-                      f"Title: {v['title']}\nCaptions: {near}\nDrill: {say_drill(own_card(d))} {more}"))
-    said = asked(items, 4, TAUGHT_SYSTEM, TaughtAnswers, ask)
-    res = {"sports": sports, "drill": tally(said),
-           "called wrong": [{"answer": a, "video": x.split("\n")[0], "drill": x.split("\nDrill: ")[-1]}
-                            for kind, x, a in said if kind == "from this video" and a != "taught"]}
-    path, book, pairs = WORK / "cue_drills.json", WORK / "drillbook_all.json", []
-    fresh = path.exists() and book.exists() and path.stat().st_mtime >= book.stat().st_mtime
-    links = json.loads(path.read_text()) if fresh else {}
-    for _, _, cues, ds in choices(ask) if links else []:
-        by = {d["id"]: d for d in ds}
-        pairs += [(c, by[ok[0]], [d for d in ds if d["id"] not in ok]) for c in cues
-                  if c["sport"] in sports and (ok := links.get(c["id"])) and ok[0] in by]
-    items = []
-    for c, best, others in rng.sample(pairs, min(n, len(pairs))):
-        if others:
-            ab = [best, rng.choice(others)]
-            first = rng.random() < 0.5
-            items.append(("linked is A" if first else "linked is B",
-                          f"Sport: {c['sport']}. Fix: {say_cue(c)}\nA: {say_drill(ab[not first])}\n"
-                          f"B: {say_drill(ab[first])}"))
-    got = tally(asked(items, 10, CHOICE_SYSTEM, Choices, ask))
-    a, b = got.get("linked is A", {}), got.get("linked is B", {})
-    res["link"] = {"linked wins": a.get("A", 0) + b.get("B", 0), "random wins": a.get("B", 0) + b.get("A", 0),
-                   **{k: a.get(k, 0) + b.get(k, 0) for k in ("both", "neither")}}
-    if not fresh:
-        res["link"] = "not checked: the drills were built after the links, so run link first"
-    put(WORK / "drills_audit.json", json.dumps(res, indent=1))
-    print(json.dumps(res, indent=1))
-    return 0
-
-
-def asked(items: list[tuple[str, str]], size: int, system: str, out: type[BaseModel], ask: Callable) -> list[tuple]:
-    """(what the item really is, its text, the answer), asked in shuffled groups."""
-    random.Random(1).shuffle(items)
-
-    def one(part: list) -> list:
-        text = "\n\n".join(f"--- item {i} ---\n{x}" for i, (_, x) in enumerate(part))
-        first = {a.item: a.answer for a in reversed(ask(system, text, out).items)}
-        return [(kind, x, first[i]) for i, (kind, x) in enumerate(part) if i in first]
-
-    return [a for part in cl.together(ask, one, cl.chunks(items, size)) for a in part] if items else []
-
-
-def tally(said: list[tuple]) -> dict[str, dict]:
-    """{what the item really is: {answer: how often}}"""
-    got: dict[str, Counter] = defaultdict(Counter)
-    for kind, _, answer in said:
-        got[kind][answer] += 1
-    return {k: dict(v) for k, v in got.items()}
 
 
 # ---------------------------------------------------------------- what other code may use
@@ -418,7 +372,7 @@ def approve(ids: list[str], by: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.drills")
-    ap.add_argument("step", choices=("read", "build", "link", "audit", "cues-out", "approve"))
+    ap.add_argument("step", choices=("read", "build", "footwork", "link", "audit", "cues-out", "approve"))
     ap.add_argument("ids", nargs="*", help="approve only: drill ids")
     ap.add_argument("--by", help="approve only: the person who read the drills")
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
@@ -437,8 +391,15 @@ def main(argv: list[str] | None = None) -> int:
         return approve(a.ids, a.by) if a.ids and a.by else ap.error("approve needs drill ids and --by NAME")
     ask = cl.Asker(a.model, a.effort or "xhigh", a.workers, "drills_cache.jsonl")
     try:
-        return build(a.sports, ask) if a.step == "build" else link(ask) if a.step == "link" else audit(
-            a.n, ask, a.sports)
+        if a.step == "footwork":  # marks a book built before this step existed; build does it by itself
+            cards = _load()
+            footwork(cards, ask)
+            _save(cards, {})
+            return 0
+        if a.step == "audit":
+            from strokebank.drillcheck import audit
+            return audit(a.n, ask, a.sports)
+        return build(a.sports, ask) if a.step == "build" else link(ask)
     except PlanLimit as exc:
         print(f"STOPPED on the plan's limit or login: {exc}. Every answer so far is kept; run it again to go on.")
         return 3

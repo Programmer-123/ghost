@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from strokebank import cuelibrary as cl, drillread as dr, drills, planclaude
+from strokebank import cuelibrary as cl, drillcheck, drillread as dr, drills, planclaude
 
 USE = {"in": 1, "out": 1, "list_price_usd": 0.0}
 
@@ -30,7 +30,7 @@ def cue(t=0, **kw) -> dr.CueRead:
 @pytest.fixture
 def bank(tmp_path, monkeypatch):
     """Four squash videos from three channels, each with one long advice moment. No full captions yet."""
-    for m in (dr, drills, cl):
+    for m in (dr, drills, drillcheck, cl):
         monkeypatch.setattr(m, "WORK", tmp_path)
     monkeypatch.setattr(drills, "APPROVALS", tmp_path / "drill_approvals.json")
     monkeypatch.setattr(dr, "best_judgements", lambda: {})
@@ -158,6 +158,8 @@ def library(monkeypatch, bank, join=True):
     def ask(system, text, out):
         if out is cl.Families:
             return cl.Families(families=[cl.Family(stroke="forehand drive", names=[0])])
+        if out is drills.Movings:
+            return drills.Movings(items=[])
         n = len(text.splitlines()) - 2
         card = drills.DrillDraft(
             name="Freeze the finish", steps="Swing with no ball and hold the finish.", short="x" * 201,
@@ -271,8 +273,9 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
         if out is drills.CueLinks:
             return drills.CueLinks(cues=[drills.CueLink(cue=0, drills=[2, 2, 77, 0])])
         n = text.count("--- item ")
-        kind, answer = (drills.TaughtAnswers, "taught") if out is drills.TaughtAnswers else (drills.Choices, "A")
-        return kind(items=[{"item": i, "answer": answer} for i in range(n)])
+        if out is drillcheck.Sames:
+            return out(items=[{"item": i, "answer": "related"} for i in range(n)])
+        return out(items=[{"item": i, "answer": "taught" if out is drillcheck.TaughtAnswers else "A"} for i in range(n)])
 
     assert drills.choices(ask) == []  # a forehand-drive drill is not offered for a boast, nor for a plain drive
     cards[0]["stroke"] = "straight forehand drive"
@@ -280,11 +283,12 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
     drills.link(ask)
     assert stroke == "straight forehand drive"
     assert json.loads((bank / "cue_drills.json").read_text()) == {"c1": [fit[2]["id"], fit[0]["id"]]}
-    drills.audit(4, ask, ["squash"])
+    drillcheck.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert res["drill"] == {"from this video": {"taught": 2}, "from another video": {"taught": 2}}
     assert res["link"]["linked wins"] + res["link"]["random wins"] == 1
-    assert not any(w in t for t in asked for w in ("another video", "linked", "random")) and not res["called wrong"]
+    assert not any(w in t for t in asked for w in ("another video", "linked", "random", "one card"))
+    assert not res["called wrong"] and "on one card" not in res["joined"]  # nothing was joined
 
 
 def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than_the_book(bank, monkeypatch):
@@ -296,15 +300,78 @@ def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than
 
     def ask(system, text, out):
         n = text.count("--- item ")
-        return out(items=[{"item": i, "answer": "taught_but_wrong" if i else "taught"} for i in range(n)])
+        return out(items=[{"item": i, "answer": "same" if out is drillcheck.Sames else
+                           "taught_but_wrong" if i else "taught"} for i in range(n)])
 
-    assert drills.audit(4, ask, ["tennis"]) == 0
+    assert drillcheck.audit(4, ask, ["tennis"]) == 0
     assert json.loads((bank / "drills_audit.json").read_text())["drill"] == {}  # only the sports asked for
-    drills.audit(4, ask, ["squash"])
+    drillcheck.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert "run link first" in res["link"]
     assert len(res["called wrong"]) == res["drill"]["from this video"].get("taught_but_wrong", 0) > 0
     assert all(w["drill"] and w["video"].startswith("Title: ") for w in res["called wrong"])
+
+
+def test_the_audit_compares_drills_of_one_card_with_drills_of_two(bank, monkeypatch):
+    read_bank(bank, v0={"steps": "Hop and hit"}, v1={"steps": "Hop and swing"}, v2={"steps": "Stand still"})
+    fake = library(monkeypatch, bank)
+
+    def ask(system, text, out):
+        got = fake(system, text, out)
+        return out(cards=[c.model_copy(update={"members": [0, 1]}) for c in got.cards]
+                   ) if out is drills.DrillDrafts else got
+
+    drills.build(["squash"], ask)
+    assert len(drills.load_drills(for_player=False)) == 2
+
+    def judge(system, text, out):
+        return out(items=[{"item": i, "answer": "taught" if out is drillcheck.TaughtAnswers else "related"}
+                          for i in range(text.count("--- item "))])
+
+    drillcheck.audit(9, judge, ["squash"])
+    res = json.loads((bank / "drills_audit.json").read_text())
+    assert res["joined"] == {"on one card": {"related": 1}, "on two cards": {"related": 2},
+                             "on two cards, most alike": {"related": 2}}
+    [wrong] = res["joined but not the same"]
+    assert wrong["pair"].count("Shadow swing to a stop") == 2
+
+
+def test_movement_drills_are_marked_and_reach_advice_on_moving(bank, monkeypatch):
+    read_bank(bank, v0={"steps": "A"}, v1={"steps": "Lunge and get back"}, v2={"steps": "C"}, v3={"steps": "D"})
+    fake = library(monkeypatch, bank, join=False)
+
+    def ask(system, text, out):
+        if out is not drills.Movings:
+            return fake(system, text, out)
+        n = next(i for i, x in enumerate(text.splitlines()[1:]) if "Lunge" in x)
+        other = (n + 1) % 4
+        return out(items=[{"item": n, "trains": ["recovery", "lunge"], "main": True}, {"item": 77, "trains": [],
+                          "main": True}, {"item": other, "trains": [], "main": True}])
+
+    drills.build(["squash"], ask)
+    cards = drills.load_drills(for_player=False)
+    [moving] = [c for c in cards if c["footwork"]]
+    assert "Lunge" in moving["steps"] and moving["footwork"] == ["lunge", "recovery"] and moving["footwork_main"]
+    assert [c["footwork_main"] for c in cards].count(False) == 3  # no movement named: not a movement drill
+    assert "(under forehand drive): lunge, recovery" in drills.markdown(cards)
+
+    advice = {"id": "c1", "sport": "squash", "stroke": "general", "fix": "Split sooner", "fault": "", "applies_to": "",
+              "conditions": ""}
+    monkeypatch.setattr(cl, "load_cards", lambda for_player: [advice])
+    monkeypatch.setattr(cl, "families", lambda sport, rows, ask: {r["stroke"]: r["stroke"] for r in rows})
+    [(_, _, _, fit)] = drills.choices(ask)
+    assert [d["id"] for d in fit] == [moving["id"]]
+
+
+def test_a_stroke_with_many_drills_leaves_room_for_the_ones_for_any_stroke(monkeypatch):
+    many = [{"id": f"d{i}", "sport": "squash", "stroke": "drive", "support": {"channels": 2}} for i in range(12)]
+    monkeypatch.setattr(drills, "MAX_CHOICE", 9)
+    monkeypatch.setattr(drills, "_load", lambda: many + [{**d, "id": d["id"] + "g", "stroke": "general",
+                                                         "support": {"channels": 1}} for d in many])
+    monkeypatch.setattr(cl, "load_cards", lambda for_player: [{"id": "c", "sport": "squash", "stroke": "drive"}])
+    monkeypatch.setattr(cl, "families", lambda sport, rows, ask: {r["stroke"]: r["stroke"] for r in rows})
+    [(_, _, _, fit)] = drills.choices(None)
+    assert [d["stroke"] for d in fit] == ["drive"] * 6 + ["general"] * 3
 
 
 def test_cues_out_leaves_out_moments_already_judged(bank, monkeypatch):
@@ -350,5 +417,5 @@ def test_a_long_list_is_cut_so_that_the_same_drill_from_many_coaches_meets(bank,
 
 def test_the_drill_cache_is_its_own_file(bank, monkeypatch):
     monkeypatch.setattr(planclaude, "ask", lambda text, out, *a: (out(items=[]), USE))
-    cl.Asker(cache="drills_cache.jsonl")("sys", "q", drills.Choices)
+    cl.Asker(cache="drills_cache.jsonl")("sys", "q", drillcheck.Choices)
     assert (bank / "drills_cache.jsonl").exists() and not (bank / "cuelibrary_cache.jsonl").exists()
