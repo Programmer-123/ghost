@@ -11,33 +11,18 @@ import { Shape } from "./shape";
 import { Sound } from "./sound";
 import { dayNumber, Store } from "./store";
 import { BodyReader, framing, raisedHand, type Body, type Hand, type Point } from "./swing";
+import { $, button, el, facts, fixOf, label, PART, progress, put, quiet, say, show, voice } from "./ui";
+import { Live, type LiveFlight } from "./live";
+import { Versus } from "./versus";
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-type Kid = Node | string | null | false;
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || (v === false && !k.startsWith("aria-"))) continue;
-    if (k.startsWith("on")) node.addEventListener(k.slice(2), v as EventListener); else node.setAttribute(k, v === true && !k.startsWith("aria-") ? "" : String(v));
-  }
-  node.append(...kids.filter((x): x is Node | string => x !== null && x !== false));
-  return node;
-}
-const put = (id: string, text: string) => { const n = $(id); if (n.textContent !== text) n.textContent = text; };
 const box = (() => { try { const k = "ghost-rally:test"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } })();
 
 type Stage = "home" | "trouble" | "frame" | "raise" | "count" | "play" | "end";
-/** A match against the computer, a duel between two people, the week's twelve balls, or ten balls on one part. */
-type Plan = { kind: "match" } | { kind: "duel" } | { kind: "week" } | { kind: "lesson"; part: Part; before: { good: number; of: number } };
+/** Two people in one rally, a match against the computer, two people taking turns, the week's twelve balls, or ten balls on one part. */
+type Plan = { kind: "live" } | { kind: "match" } | { kind: "duel" } | { kind: "week" } | { kind: "lesson"; part: Part; before: { good: number; of: number } };
 interface Player { hand: Hand | null; late: Lateness; tally: Match["tally"]; paths: Path[]; off: number[]; /** How often each part has gone right lately, 0 to 1. The guide fades as this rises. */ skill: Record<Part, number> }
 interface Go { match: Match; start: number; paused: number | null; lit: Record<Part, boolean | null>; ball: Flight | null; met: number; ready: boolean; run: number; blind: number; hitAt: number; spoke: number; tilt: number }
 
-/** What each part is called, how to do it, and the short word said when it is missing. */
-const PART: Record<Part, { name: string; how: string; fix: string }> = {
-  up: { name: "Hand up early", how: "Get your hand up behind you, as high as your shoulder, before the ball bounces. Then the swing only has to come down and through.", fix: "Hand up sooner" },
-  front: { name: "Meet it in front", how: "Hit the ball just ahead of your front hip, at the top of its bounce. Wait for a slow one.", fix: "Meet it in front" },
-  through: { name: "Swing through", how: "Don't stop at the ball. Let your hand carry on and come up in front of your chest.", fix: "Swing through" },
-};
 /** Two people and the week's twelve use the same middling pace, so neither depends on who you have beaten. */
 const EVEN: Level = { ...LEVELS[0], name: "The balls", time: 2000, hop: 500, window: 120 };
 const WEEK_BALLS = 12, LESSON_BALLS = 10, FULL_MARKS = WEEK_BALLS * 5;
@@ -56,40 +41,34 @@ let hold: { what: Hand | "both"; from: number } | null = null, holdShut = 0, ste
 let press = { from: -1e9, to: -1e9, held: false, short: false, y: 0 };
 let result: { paths: Path[]; hand: Hand; fix: Part | null; whose?: string } | null = null, lock: { release(): Promise<void> } | null = null;
 sound.on = store.data.sound;
+const versus = new Versus({ court, sound, store, eyes, stage: () => stage, setStage, home: () => home() }), live = () => plan.kind === "live" && stage !== "home";
 
 const me = () => players[duel ? duel.turn : 0], handNow = (): Hand => me().hand ?? "right";
 
 // ---------------------------------------------------------------- screens
 
 function setStage(next: Stage) {
-  stage = next; document.body.dataset.hand = handNow(); since = performance.now(); hold = null; holdShut = since + 700; steady = 0;
+  stage = next; document.body.dataset.hand = handNow(); document.body.dataset.plan = next === "home" ? "" : plan.kind; since = performance.now(); hold = null; holdShut = since + 700; steady = 0;
   document.body.dataset.stage = next; document.body.dataset.view = next === "home" || next === "end" || next === "trouble" ? "split" : "full";
-  $("hud").hidden = $("parts").hidden = next !== "play" && next !== "count"; $("stop").hidden = next === "home" || next === "trouble" || next === "end";
+  $("hud").hidden = next !== "play" && next !== "count"; $("parts").hidden = $("hud").hidden || live(); $("sides").hidden = !live() || next === "end"; $("turns").hidden = !live() || next !== "frame"; if (next !== "frame") $("lens").hidden = true; fullness(); $("stop").hidden = next === "home" || next === "trouble" || next === "end";
   $("panel").hidden = document.body.dataset.view === "full"; if (next !== "count") put("big", "");
   if (next !== "play") say(""); progress(0); court.resize();
 }
-function say(line: string, sub = "", tone: "" | "fix" | "you" = "") { put("call-line", line); put("call-sub", sub); $("call").dataset.tone = tone; }
-function progress(share: number) { $("hold").style.transform = `scaleX(${share.toFixed(3)})`; }
-function show(...kids: Kid[]) { const panel = $("panel"); panel.replaceChildren(...kids.filter((k): k is Node => !!k && typeof k !== "string")); panel.scrollTop = 0; }
-const button = (text: string, onclick: () => void, main = false) => el("button", { type: "button", class: main ? "main" : undefined, onclick }, text);
-const quiet = (text: string, onclick: (e: Event) => void) => el("button", { type: "button", class: "quiet", onclick }, text);
-const label = (text: string) => el("p", { class: "label" }, `[ ${text} ]`);
-const voice = (text: string) => el("p", { class: "voice" }, text);
-
 function home() {
-  setStage("home"); eyes.close(); release(); sofa = false; duel = null; go = null; result = null; players = [fresh(store.data.offset)]; court.clear();
-  const about = el("p", { class: "soft" }), set = el("div", { class: "segments", role: "group", "aria-label": "Computer opponent" }), main = button("", () => begin({ kind: "match" }), true), report = store.report();
+  setStage("home"); eyes.close(); release(); sofa = false; duel = null; go = null; result = null; players = [fresh(store.data.offset)]; court.clear(); court.pair(false);
+  const about = el("p", { class: "soft" }), set = el("div", { class: "segments", role: "group", "aria-label": "Computer opponent" }), main = button("", () => begin({ kind: "match" })), report = store.report();
   const pick = (l: Level) => { level = l.id; store.data.level = l.id; store.save(); main.textContent = `Play ${l.name}`; about.textContent = `Computer opponent. ${l.about}${store.data.beaten.includes(l.id) ? " You have beaten them." : ""}`; for (const b of set.children) b.setAttribute("aria-pressed", String(b.textContent === l.name)); };
   for (const l of LEVELS) set.append(el("button", { type: "button", onclick: () => pick(l) }, l.name)); pick(levelOf(level));
-  const week = weekOf(dayNumber()), best = store.best(week);
+  const week = weekOf(dayNumber()), best = store.best(week), tonight = store.tonight(), both = !upright();
   show(
     label("Ghost Rally"), el("h1", {}, "The better swing wins."),
-    el("p", { class: "lede" }, "A squash forehand with an empty hand, in front of your camera. The shape of your swing decides the point. How hard you hit changes nothing."),
-    el("div", { class: "row" }, main, button("Two players, one screen", () => begin({ kind: "duel" }))),
+    el("p", { class: "lede" }, both ? "Two people, one camera, one ball. A squash rally with empty hands, where the shape of your swing decides the point. How hard you hit changes nothing." : "A squash forehand with an empty hand, in front of your camera. The shape of your swing decides the point. How hard you hit changes nothing."),
+    el("div", { class: "row" }, button("Two players", () => begin({ kind: both ? "live" : "duel" }), true), el("span", { class: "soft" }, both ? "Side by side, in the same rally." : "Taking turns. For both at once, use a laptop or a TV.")),
     el("p", { class: "soft" }, "The video stays on this device. It is never recorded or sent."),
-    set, about,
-    el("div", { class: "row" }, button("This week's twelve balls", () => begin({ kind: "week" })), el("span", { class: "soft" }, best === null ? "The same for everyone, new on Monday." : `Your best this week: ${best} of ${FULL_MARKS}.`)),
-    el("div", { class: "row" }, quiet("Play without a camera", () => { sofa = true; sound.wake(); plan = { kind: "match" }; pickHand("right"); }),
+    tonight ? el("p", { class: "soft" }, tonight) : null,
+    el("p", { class: "label over" }, "On your own"), set, about,
+    el("div", { class: "row" }, main, button("This week's twelve balls", () => begin({ kind: "week" }))), el("p", { class: "soft" }, best === null ? "The twelve are the same for everyone, new on Monday." : `Your best this week: ${best} of ${FULL_MARKS}.`),
+    el("div", { class: "row" }, both ? quiet("Two players, taking turns", () => begin({ kind: "duel" })) : null, quiet("Play without a camera", () => { sofa = true; sound.wake(); plan = { kind: "match" }; pickHand("right"); }),
       report ? quiet("How often have I played?", (e) => (e.currentTarget as HTMLElement).replaceWith(copyLine("How often you've played, to send to whoever asked:", report))) : null),
     el("details", {}, el("summary", {}, "What it looks for"),
       ...PARTS.map((p) => el("p", { class: "soft" }, el("b", {}, `${PART[p].name}. `), PART[p].how)),
@@ -119,16 +98,23 @@ function trouble(kind: Trouble) {
 }
 
 function begin(what: Plan) {
-  plan = what; sofa = false; sound.wake(); duel = what.kind === "duel" ? new Duel(Date.now() % 100_000) : null;
+  plan = what; sofa = false; sound.wake(); court.pair(false); go = null; result = null; if (what.kind === "live") versus.begin(); duel = what.kind === "duel" ? new Duel(Date.now() % 100_000) : null;
   players = duel ? [fresh(store.data.offset), fresh(store.data.offset)] : [fresh(store.data.offset)]; void openCamera();
 }
 async function openCamera() {
   setStage("frame"); say("Turning on the camera", "Say yes when your browser asks.");
-  const loaded = eyes.load(); loaded.catch(() => {});
-  try { await eyes.open(); void keepAwake(); if (stage !== "frame") return; eyes.watch(onPicture); await loaded; }
+  const two = plan.kind === "live", mine = plan, loaded = two ? eyes.loadPair() : eyes.load(); loaded.catch(() => {});
+  try {
+    await eyes.open(two); void keepAwake(); if (stage !== "frame" || plan !== mine) return;
+    if (two) eyes.watchPair((who, t, found) => versus.see(who, t, found), () => versus.turn); else eyes.watch(onPicture);
+    void eyes.lenses().then((all) => { $("lens").hidden = stage !== "frame" || all.length < 2; }); await loaded;
+  }
   catch (e) { if (stage === "frame") { eyes.close(); trouble(e instanceof CameraError ? e.trouble : "busy"); } }
 }
 async function keepAwake() { try { lock = await (navigator as unknown as { wakeLock?: { request(k: "screen"): Promise<typeof lock> } }).wakeLock?.request("screen") ?? null; } catch { /* the screen may dim; nothing to do */ } }
+/** A phone held upright has no room for two people side by side. */
+const upright = () => innerHeight > innerWidth;
+function fullness() { $("full").hidden = !document.fullscreenEnabled || !!document.fullscreenElement || upright() || !(stage === "home" || stage === "frame"); }
 function release() { void lock?.release().catch(() => {}); lock = null; }
 
 // ---------------------------------------------------------------- the camera's news
@@ -216,11 +202,6 @@ const put2 = (n: Element, text: string) => { if (n.textContent !== text) n.textC
 
 /** Something worth saying, kept up for a moment. */
 function call(line: string, sub = "", tone: "" | "fix" | "you" = "", ms = 1500) { say(line, sub, tone); go!.spoke = performance.now() + ms; }
-/** One thing to change, never two: the first part of the swing that went wrong. */
-function fixOf(g: Grade, short: boolean): [string, Part] {
-  if (!g.up) return [PART.up.fix, "up"]; if (!g.front) return [g.timing < 0 ? "Wait for it" : "Meet it sooner", "front"]; return [short ? "Stop it short" : PART.through.fix, "through"];
-}
-
 function happen(events: Happening[], now: number) {
   const g = go!, m = g.match;
   for (const e of events) {
@@ -253,7 +234,6 @@ function missed() {
 
 // ---------------------------------------------------------------- the end
 
-const facts = (tally: Match["tally"]) => el("dl", {}, ...PARTS.map((p) => el("div", {}, el("dt", {}, PART[p].name), el("dd", {}, tally[p].of ? `${tally[p].good} of ${tally[p].of}` : "–"))));
 function gesture(one: string, both: string) { return sofa ? null : el("p", { class: "gesture" }, `Raise your hand ${one}. Raise both ${both}.`); }
 
 function finish() {
@@ -311,7 +291,20 @@ function duelEnd() {
 // ---------------------------------------------------------------- the opening page: the guide plays Steady
 
 let demo: { match: Match; start: number; last: Flight | null; met: number } | null = null, legs = 0, wasAt = 0, speed = 0;
+let pair: { match: Live; start: number; last: LiveFlight | null; hits: [number, number]; lit: [Record<Part, boolean | null>, Record<Part, boolean | null>] } | null = null;
+const BLANK = () => ({ up: null, front: null, through: null }) as Record<Part, boolean | null>;
+/** Two made-up players on the opening page: the orange one has the better swing. */
+function runPair(now: number) {
+  const senses = (often: number): Senses => { let ok = true, from = 0; return { up: (a) => { if (a !== from) { from = a; ok = Math.random() < often; } return ok; }, finish: () => (ok ? 1 : 0.3) }; };
+  if (!pair || pair.match.over) pair = { match: new Live({ senses: [senses(0.95), senses(0.6)] }), start: now, last: null, hits: [1e9, 1e9], lit: [BLANK(), BLANK()] };
+  const d = pair, m = d.match, t = now - d.start;
+  for (const e of m.update(t)) { if (e.kind === "graded") d.lit[e.who] = { up: e.grade.up, front: e.grade.front, through: e.grade.ended }; if (e.kind === "wall" && e.by !== null) { d.lit[e.by ? 0 : 1] = BLANK(); court.impact(e.at, e.by ? "them" : "you", 0.8, now); } if (e.kind === "bounce") court.impact(e.at, e.by ? "them" : "you", 0.5, now, true); }
+  const f = m.incoming; if (f && f !== d.last) { d.last = f; d.hits[f.to] = f.met; } if (f && t >= f.met) m.swing(f.to, f.met, t);
+  const at = (w: 0 | 1) => (t - d.hits[w] < 1200 ? Math.max(-950, t - d.hits[w]) : -950), none = { up: 0, front: 0, through: 0 };
+  court.versus({ t, match: m, hand: "right", figures: [guideFigure(at(0), "right"), guideFigure(at(1), "right")], guide: null, hints: [none, none], lit: d.lit, replay: null, demo: true }, now);
+}
 function runDemo(now: number) {
+  if (!upright()) { court.pair(true); runPair(now); return; } court.pair(false);
   if (!demo || demo.match.over) demo = { match: new Match({ level: LEVELS[1], adapt: false, senses: { up: () => true, finish: () => 1 } }), start: now, last: null, met: 1e9 };
   const d = demo, m = d.match, t = now - d.start; m.update(t); const f = m.incoming;
   if (f && f !== d.last) { d.last = f; d.met = f.met; } if (f && t >= f.met) m.swing(f.met, t);
@@ -329,7 +322,8 @@ function opponent(m: Match, t: number, hand: Hand, now: number): Figure {
 let before = performance.now();
 function frame(now: number) {
   requestAnimationFrame(frame); const dt = Math.min(100, now - before); before = now;
-  if (stage === "home" || stage === "trouble") { if (!court.calm || !demo || now - demo.start < 1500) runDemo(now); return; }
+  if (stage === "home" || stage === "trouble") { const from = demo?.start ?? pair?.start; if (!court.calm || from === undefined || now - from < 2600) runDemo(now); return; }
+  if (live()) { versus.frame(now, dt); return; }
   if (stage === "frame") { court.outline(points, eyes.aspect, handNow()); if (eyes.progress < 1 && eyes.live) { say("Getting ready", `${Math.round(eyes.progress * 100)}% of the body tracker loaded. Next time is quicker.`); progress(eyes.progress); } return; }
   if (stage === "end" && result) { court.exposure(result.paths, result.hand, court.calm ? 1 : Math.min(1, (now - since) / 1600), result.fix, result.whose); return; }
   if (target) shown = ease(shown, target, 1 - Math.exp(-dt / 26));
@@ -365,10 +359,11 @@ const playing = () => sofa && stage === "play" && go?.paused === null;
 function lift(y = 0) { if (playing() && !press.held) press = { ...press, from: performance.now(), to: 1e15, held: true, short: false, y }; }
 function drop(short: boolean) { if (!press.held) return; const now = performance.now(); press = { ...press, to: now, held: false, short }; if (playing()) swung(now, now); }
 let down = false;
-document.addEventListener("visibilitychange", () => { if (document.hidden && go && stage === "play" && go.paused === null) { go.paused = performance.now(); steady = 0; say("Paused", ""); } else if (!document.hidden && eyes.live) void keepAwake(); });
-addEventListener("resize", () => court.resize());
+document.addEventListener("visibilitychange", () => { if (document.hidden && live()) versus.hide(performance.now()); else if (document.hidden && go && stage === "play" && go.paused === null) { go.paused = performance.now(); steady = 0; say("Paused", ""); } else if (!document.hidden && eyes.live) void keepAwake(); });
+addEventListener("resize", () => { court.resize(); fullness(); }); document.addEventListener("fullscreenchange", () => { fullness(); court.resize(); });
 addEventListener("keydown", (e) => {
   if (stage === "raise" && /^[lr]$/i.test(e.key) && holdShut < 1e12) { pickHand(e.key.toLowerCase() === "l" ? "left" : "right"); return; }
+  if (e.key === "Enter" && live() && stage === "frame" && eyes.paired) { e.preventDefault(); versus.go(); return; }
   if (e.key === "Escape" && !$("stop").hidden) { home(); return; }
   if (e.key === "ArrowDown" && playing()) { e.preventDefault(); down = true; }
   if (e.key === " " && sofa && (stage === "play" || stage === "count")) { e.preventDefault(); if (!e.repeat) lift(); }
@@ -376,12 +371,14 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => { if (e.key === "ArrowDown") down = false; if (e.key === " " && press.held) { e.preventDefault(); drop(down); } });
 $("court").addEventListener("pointerdown", (e) => lift(e.clientY));
 addEventListener("pointerup", (e) => drop(e.clientY - press.y > 40)); addEventListener("pointercancel", () => drop(false));
-$("stop").addEventListener("click", home);
+$("stop").addEventListener("click", home); $("turns").addEventListener("click", () => begin({ kind: "duel" }));
+$("lens").addEventListener("click", () => void eyes.nextLens(plan.kind === "live").catch(() => { eyes.close(); trouble("busy"); }));
+$("full").addEventListener("click", () => void document.documentElement.requestFullscreen().catch(() => { $("full").hidden = true; }));
 const mute = () => { put("sound", sound.on ? "Sound on" : "Sound off"); $("sound").setAttribute("aria-pressed", String(sound.on)); };
 $("sound").addEventListener("click", () => { sound.on = !sound.on; store.data.sound = sound.on; store.save(); sound.wake(); mute(); });
 
 /** For the browser test (play.mjs): what is going on, and a way to stand in for the camera. */
-export const peek = () => ({ stage, plan, hand: handNow(), offset: me().late.offset, start: go?.start ?? 0, match: go?.match ?? null, duel, eyes, lines: WHITE });
+export const peek = () => ({ stage, plan, hand: handNow(), offset: me().late.offset, start: go?.start ?? 0, match: go?.match ?? null, duel, eyes, versus, lines: WHITE });
 export { onPicture };
 
 mute(); void document.fonts?.load("italic 400 40px ghost-voice").catch(() => {}); void document.fonts?.load("500 20px ghost-mono").catch(() => {});
