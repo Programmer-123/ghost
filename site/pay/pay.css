@@ -20,7 +20,7 @@
 .site .order button.word { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: 300; text-decoration: underline; text-decoration-color: rgb(237 239 245 / .4); text-underline-offset: .22em; }
 
 .offers { display: grid; border-top: 1px solid rgb(237 239 245 / .14); }
-.offer { display: flex; flex-direction: column; padding: 32px 0 28px; border-bottom: 1px solid rgb(237 239 245 / .14); }
+.offer:not([hidden]) { display: flex; flex-direction: column; padding: 32px 0 28px; border-bottom: 1px solid rgb(237 239 245 / .14); }
 .offer .for { margin: 0 0 14px; color: #8a92a3; font: 400 12px/1.4 "site-mono", ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; }
 .offer h2 { margin: 0 0 .3em; font-size: 28px; font-weight: 300; line-height: 1.15; letter-spacing: -.02em; }
 .offer .price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin: 14px 0 22px; }
@@ -28,15 +28,16 @@
 .offer .price span { color: #a9b0be; }
 .offer ul { margin: 0 0 24px; padding: 0; list-style: none; }
 .offer li { padding: 12px 0; border-top: 1px solid rgb(237 239 245 / .14); color: #c4cad6; line-height: 1.5; }
-.offer .money { margin-top: auto; color: #edeff5; }
+.offer .money { color: #edeff5; }
+.offer ul + .money { margin-top: auto; }
 .offer button { width: 100%; margin: 4px 0 16px; }
 .offer .said { margin-top: -4px; }
 .offers + .small { margin-top: 28px; }
 @media (min-width: 861px) {
-  .offers:has(.offer + .offer) { grid-template-columns: 1fr 1fr; }
-  .offer + .offer { padding-left: 48px; border-left: 1px solid rgb(237 239 245 / .14); }
-  .offer:has(+ .offer) { padding-right: 48px; }
-  .offer:only-child { max-width: 34em; }
+  .offers:has(.offer:not([hidden]) + .offer:not([hidden])) { grid-template-columns: 1fr 1fr; }
+  .offer + .offer:not([hidden]) { padding-left: 48px; border-left: 1px solid rgb(237 239 245 / .14); }
+  .offer:has(+ .offer:not([hidden])) { padding-right: 48px; }
+  .offers:not(:has(.offer:not([hidden]) + .offer:not([hidden]))) .offer { max-width: 34em; }
 }
 
 .one + .one { margin-top: 44px; padding-top: 32px; border-top: 1px solid rgb(237 239 245 / .36); }

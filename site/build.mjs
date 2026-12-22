@@ -17,7 +17,7 @@ import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
 import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 import { PAY_LINKS, payPages } from "./pay/pages.mjs";
-import { onSale, settingsFrom } from "./pay/rules.mjs";
+import { inWords, onSale, paidBy, settingsFrom } from "./pay/rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -63,7 +63,7 @@ async function newSite() {
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", contact, more })) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", free: offers.freePlayers ? inWords(offers.freePlayers) : "", back: paidBy("year", { for: "coach" }, offers.offers)?.refundDays, contact, more })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }

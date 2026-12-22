@@ -14,14 +14,21 @@ There is no account. Your players are saved in your own browser and in the links
 
 A cleared browser or a lost phone loses your players, and an iPhone clears a page you haven't tapped for a week. Use **Keep a copy** on the players screen each week. We can't get a list back for you, because we never have it.
 
-## Trying it for free
+[no pay] ## Trying it for free
+[pay] [free] ## Trying it for free
 
-The first two weeks are free. We don't ask for a card, and nothing starts by itself when the two weeks end.
+[no pay] The first two weeks are free. We don't ask for a card, and nothing starts by itself when the two weeks end.
+[pay] [free] Your first {free} players are free, for as long as you like. We don't ask for a card, and nothing starts by itself when you add more.
 
 ## Paying
 
-[pay] If you carry on, the price and what it covers are on the [prices](../pay/) page. You pay for each month in advance. You can stop at any time, on [your order](../order/) or by emailing {email}, and we don't charge you again after the month you've paid for. Stopping never locks or deletes your players. We don't refund part of a month, unless Regroove stopped working or we closed it. We'll tell you at least 30 days before a price changes.
+[pay] If you carry on, the price and what it covers are on the [prices](../pay/) page. You pay for each month, or each year, in advance. You can stop at any time, on [your order](../order/) or by emailing {email}, and we don't charge you again after the time you've paid for. Stopping never locks or deletes your players. We'll tell you at least 30 days before a price changes.
 [no pay] If you carry on, the price and what it covers are on the payment page. You pay for each month in advance. You can stop at any time by emailing {email}, and Regroove stops charging you at the end of the month you've paid for. We don't refund part of a month, unless Regroove stopped working or we closed it. We'll tell you at least 30 days before a price changes.
+
+[pay] You can move from monthly to yearly on your order. We take what's left of your month off the price, and show you the amount before you agree.
+
+[pay] [back] If you pay for a year and stop within {back} days of paying, you get all of that payment back. Apart from that, we don't refund part of a month or a year, unless Regroove stopped working or we closed it.
+[pay] [no back] We don't refund part of a month or a year, unless Regroove stopped working or we closed it.
 
 ## Your players
 

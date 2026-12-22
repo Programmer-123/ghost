@@ -22,11 +22,12 @@ function unform(text) {
 }
 
 const SESSION = ["mode", "line_items", "allowed_payment_method_types", "adaptive_pricing", "locale", "consent_collection", "custom_text", "custom_fields", "phone_number_collection", "metadata", "subscription_data", "payment_intent_data", "expires_at", "success_url", "cancel_url", "customer"];
-const MONTH = 30 * 86_400;
+const LASTS = { month: 30 * 86_400, year: 365 * 86_400 };
+const MOVE = ["items", "proration_behavior", "proration_date"];
 
 export class FakeStripe {
   constructor({ key = "rk_test_pretend", at = Date.now(), check = process.env.STRIPE_MOCK } = {}) {
-    Object.assign(this, { key, clock: at, check, n: 0, sessions: new Map(), intents: new Map(), subs: new Map(), bills: new Map(), cards: new Map(), done: new Map(), asked: [], denied: new Set(), down: 0, termsSet: true, behind: false, refuses: false });
+    Object.assign(this, { key, clock: at, check, n: 0, sessions: new Map(), intents: new Map(), subs: new Map(), bills: new Map(), cards: new Map(), prices: new Map(), done: new Map(), asked: [], denied: new Set(), down: 0, termsSet: true, behind: false, refuses: false, checks: false });
     this.fetch = this.fetch.bind(this);
   }
   seconds() {
@@ -76,10 +77,13 @@ export class FakeStripe {
     if (path === "subscriptions/search") return list(this.search(this.subs, given.query));
     if (path === "charges") return list([]);
     if (path === "invoices") return list([...this.bills.values()].filter((b) => (!given.subscription || b.subscription === given.subscription) && (!given.status || b.status === given.status)).map((b) => structuredClone(b)));
+    if (path === "invoices/create_preview") return this.preview(given);
     if (what === "invoices") return this.settle(id, more);
+    if (path === "invoice_payments") return list([...this.bills.values()].filter((b) => b.id === given.invoice && b.intent && given.status === "paid").map((b) => ({ object: "invoice_payment", invoice: b.id, status: "paid", payment: { type: "payment_intent", payment_intent: b.intent } })));
+    if (what === "prices") return this.price(method, id, given);
     if (path === "setup_intents") return list([]);
     if (what === "setup_intents") return json({ id, object: "setup_intent", status: "succeeded", payment_method: this.cards.get(id) });
-    if (path === "refunds") return this.refund(given);
+    if (path === "refunds") return method === "POST" ? this.refund(given) : list(structuredClone(this.intents.get(given.payment_intent)?.latest_charge.refunds.data ?? []));
     if (path === "subscriptions") return list([...this.subs.values()].reverse().slice(0, Number(given.limit)).map((s) => structuredClone(s)));
     if (what === "subscriptions") return this.sub(method, id, given);
     return bad(404, "unknown_url", `Unrecognized request URL (${method} ${path})`);
@@ -110,25 +114,34 @@ export class FakeStripe {
     s.status = "complete";
     s.payment_status = "paid";
     s.customer_details = { email, name: "Pretend Buyer" };
-    const charge = { id: this.id("ch"), amount: pence, refunds: { data: [] }, disputed: false, created: this.seconds(), receipt_url: "https://pay.stripe.com/receipts/pretend" };
     if (s.mode === "payment") {
-      const pi = { id: this.id("pi"), object: "payment_intent", metadata: s.asked.payment_intent_data.metadata, latest_charge: charge };
-      this.intents.set(pi.id, pi);
-      s.payment_intent = pi.id;
+      s.payment_intent = this.took(pence, s.asked.payment_intent_data.metadata);
     } else {
       s.customer = this.id("cus");
-      const sub = { id: this.id("sub"), object: "subscription", customer: s.customer, status: "active", metadata: { ...s.asked.subscription_data.metadata }, start_date: this.seconds(), cancel_at_period_end: false, cancel_at: null, items: { data: [{ current_period_end: this.seconds() + MONTH, price: { unit_amount: pence, recurring: { interval: item.recurring.interval } } }] }, default_payment_method: this.id("pm"), asked: s.asked.subscription_data };
+      const sub = { id: this.id("sub"), object: "subscription", customer: s.customer, status: "active", metadata: { ...s.asked.subscription_data.metadata }, start_date: this.seconds(), cancel_at_period_end: false, cancel_at: null, pending_update: null, items: { data: [{ id: this.id("si"), current_period_start: this.seconds(), current_period_end: this.seconds() + LASTS[item.recurring.interval], price: { unit_amount: pence, recurring: { interval: item.recurring.interval } } }] }, default_payment_method: this.id("pm"), asked: s.asked.subscription_data };
       this.subs.set(sub.id, sub);
-      this.bill(sub, "paid");
+      this.bill(sub, "paid", pence);
       s.subscription = sub.id;
     }
     return s.asked.success_url.replace("{CHECKOUT_SESSION_ID}", id);
   }
 
-  bill(sub, status) {
+  /** Money taken: the payment, whose id is on whatever was paid for. */
+  took(pence, metadata = {}) {
+    const charge = { id: this.id("ch"), amount: pence, refunds: { data: [] }, disputed: false, created: this.seconds(), receipt_url: "https://pay.stripe.com/receipts/pretend" };
+    const pi = { id: this.id("pi"), object: "payment_intent", metadata, latest_charge: charge };
+    this.intents.set(pi.id, pi);
+    return pi.id;
+  }
+
+  bill(sub, status, pence = sub.items.data[0].price.unit_amount) {
     const id = this.id("in");
-    this.bills.set(id, { id, object: "invoice", subscription: sub.id, status, hosted_invoice_url: `https://invoice.stripe.com/i/${id}`, custom_fields: Object.values(sub.asked.invoice_settings.custom_fields) });
+    this.bills.set(id, { id, object: "invoice", subscription: sub.id, status: "open", amount_due: pence, amount_paid: 0, status_transitions: { paid_at: null }, hosted_invoice_url: `https://invoice.stripe.com/i/${id}`, custom_fields: Object.values(sub.asked.invoice_settings.custom_fields) });
     sub.latest_invoice = id;
+    if (status === "paid") this.paid(this.bills.get(id));
+  }
+  paid(bill) {
+    Object.assign(bill, { status: "paid", amount_paid: bill.amount_due, status_transitions: { paid_at: this.seconds() }, intent: this.took(bill.amount_due) });
   }
   /** The next month comes, and the card is refused. */
   cardFails(sub = [...this.subs.values()][0]) {
@@ -140,20 +153,66 @@ export class FakeStripe {
     if (!bill) return bad(404, "resource_missing", `No such invoice: '${id}'`);
     if (bill.status !== "open") return bad(400, "invoice_not_editable", `This invoice is ${bill.status}`);
     if (how === "pay" && this.refuses) return bad(402, "card_declined", "Your card was declined.");
-    bill.status = how === "pay" ? "paid" : "void";
     const sub = this.subs.get(bill.subscription);
+    if (how === "pay") this.paid(bill);
+    else bill.status = "void";
+    if (sub.pending_update && sub.latest_invoice === id) {
+      if (how === "pay") this.move(sub, sub.pending_update.items);
+      sub.pending_update = null;
+    }
     if (sub.status === "past_due") sub.status = "active"; // Stripe does this for a torn-up bill too, so end it first
     return json(structuredClone(bill));
   }
 
-  /** Time passes. A month that ends is either the last one or paid for again. */
+  /** A price that exists by itself, found again by its name. */
+  price(method, id, given) {
+    if (id) return this.prices.has(id) ? json(this.prices.get(id)) : bad(404, "resource_missing", `No such price: '${id}'`);
+    if (method === "GET") return list([...this.prices.values()].filter((p) => Object.values(given.lookup_keys ?? {}).includes(p.lookup_key)));
+    if ([...this.prices.values()].some((p) => p.lookup_key === given.lookup_key)) return bad(400, "resource_already_exists", "A price already uses that lookup key.");
+    if (!given.product_data?.name || !given.recurring?.interval) return bad(400, "parameter_missing", "Missing required param: product_data[name]");
+    const price = { id: this.id("price"), object: "price", active: true, lookup_key: given.lookup_key, unit_amount: Number(given.unit_amount), recurring: { interval: given.recurring.interval } };
+    this.prices.set(price.id, price);
+    return json(price);
+  }
+
+  /** What a change of price costs at that second: the new time, less what's left of the time already paid for. */
+  owed(sub, { items, proration_date: at }) {
+    const odd = Object.keys(items[0]).filter((k) => !["id", "price"].includes(k));
+    const was = sub.items.data[0];
+    const price = this.prices.get(items[0].price);
+    if (odd.length || items[0].id !== was.id || !price) throw new Error("that isn't this subscription's item, with a price that exists");
+    if (!(Number(at) >= was.current_period_start && Number(at) <= was.current_period_end)) return null;
+    return price.unit_amount - Math.round((was.price.unit_amount * (was.current_period_end - Number(at))) / (was.current_period_end - was.current_period_start));
+  }
+  preview({ subscription, subscription_details: move, ...odd }) {
+    const sub = this.subs.get(subscription);
+    if (!sub) return bad(404, "resource_missing", `No such subscription: '${subscription}'`);
+    if (Object.keys(odd).length || Object.keys(move).some((k) => !MOVE.includes(k)) || move.proration_behavior !== "always_invoice") throw new Error("a preview of something else");
+    const total = this.owed(sub, move);
+    return total === null ? bad(400, "invalid_request_error", "proration_date must be inside the current period") : json({ object: "invoice", total, amount_due: total });
+  }
+  move(sub, items) {
+    const item = sub.items.data[0];
+    item.price = structuredClone(this.prices.get(items[0].price));
+    Object.assign(item, { current_period_start: this.seconds(), current_period_end: this.seconds() + LASTS[item.price.recurring.interval] });
+  }
+  /** What Stripe does when somebody pays a bill on its page. */
+  payBill(url) {
+    const got = this.settle(url.split("/").at(-1), "pay");
+    if (!got.ok) throw new Error("that bill can't be paid");
+  }
+
+  /** Time passes. A month or a year that ends is either the last one or paid for again. */
   later(days) {
     this.clock += days * 86_400_000;
     for (const s of this.subs.values()) {
       const item = s.items.data[0];
       while (s.status === "active" && item.current_period_end <= this.seconds()) {
         if (s.cancel_at && s.cancel_at <= item.current_period_end) s.status = "canceled";
-        else item.current_period_end += MONTH;
+        else {
+          item.current_period_start = item.current_period_end;
+          item.current_period_end += LASTS[item.price.recurring.interval];
+        }
       }
     }
   }
@@ -196,6 +255,15 @@ export class FakeStripe {
       if (s.status === "canceled") return bad(400, "resource_missing", "A canceled subscription can only update its cancellation_details and metadata.");
       if (given.cancel_at_period_end) Object.assign(s, given.cancel_at_period_end === "true" ? { cancel_at_period_end: true, cancel_at: s.items.data[0].current_period_end } : { cancel_at_period_end: false, cancel_at: null });
       if (given.cancel_at === "") s.cancel_at = null;
+      if (given.items) {
+        const odd = Object.keys(given).filter((k) => ![...MOVE, "payment_behavior"].includes(k));
+        if (odd.length || given.payment_behavior !== "pending_if_incomplete") return bad(400, "invalid_request_error", `Pending updates don't support ${odd[0]}`);
+        const pence = this.owed(s, given);
+        if (pence === null) return bad(400, "invalid_request_error", "proration_date must be inside the current period");
+        this.bill(s, "open", pence);
+        s.pending_update = { expires_at: this.seconds() + 23 * 3600, items: given.items };
+        if (!this.checks && !this.refuses) this.settle(s.latest_invoice, "pay");
+      }
       Object.assign(s.metadata, given.metadata);
     }
     return json(structuredClone(s));

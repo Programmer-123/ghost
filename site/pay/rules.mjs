@@ -3,17 +3,22 @@
 const EVERY = [null, "month", "year"];
 const WORDS = ["name", "line", "small", "money", "next", "agree", "terms", "ask"];
 
+const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+export const inWords = (n) => NUMBERS[n] ?? String(n);
+
 /** offers.json, checked. A mistake in it stops the build rather than reaching a buyer. */
-export function settingsFrom({ mode, offers }) {
+export function settingsFrom({ mode, freePlayers = 0, offers }) {
   const wrong = (what) => {
     throw new Error(`site/pay/offers.json: ${what}`);
   };
   if (!["off", "test", "live"].includes(mode)) wrong(`"mode" is "off", "test" or "live", not ${JSON.stringify(mode)}`);
+  if (!Number.isInteger(freePlayers) || freePlayers < 0) wrong('"freePlayers" is a whole number: how many players a coach has before being asked to pay');
   const ids = new Set();
   for (const o of offers) {
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(o.id) || ids.has(o.id)) wrong(`every offer needs its own short id (${JSON.stringify(o.id)})`);
     ids.add(o.id);
     if (!["player", "coach"].includes(o.for)) wrong(`${o.id}: "for" is "player" or "coach"`);
+    if (![undefined, true, false].includes(o.link)) wrong(`${o.id}: "link" is true for something only shown to people sent /pay/#${o.id}`);
     if (!EVERY.includes(o.every)) wrong(`${o.id}: "every" is null, "month" or "year"`);
     if (o.pence !== null && !(Number.isInteger(o.pence) && o.pence >= 100 && o.pence <= 200_000)) wrong(`${o.id}: "pence" is null, or whole pence from 100 (£1) to 200000 (£2,000). £40 is 4000`);
     for (const k of WORDS) if (typeof o[k] !== "string") wrong(`${o.id}: "${k}" is missing`);
@@ -23,11 +28,23 @@ export function settingsFrom({ mode, offers }) {
     // The law gives someone buying for themselves 14 days. Fewer would be a mistake, not a choice.
     if (o.for === "player" && (o.every || o.refundDays < 14)) wrong(`${o.id}: a player pays once, and has at least 14 days to change their mind`);
   }
-  return { mode, offers };
+  return { mode, freePlayers, offers: offers.map((o) => ({ ...o, line: o.line.replace("{free}", inWords(freePlayers)) })) };
 }
 
 /** An offer with no price can't be bought, but somebody who bought it before can still see and cancel their order. */
 export const onSale = (settings) => (settings.mode === "off" ? [] : settings.offers.filter((o) => o.pence !== null));
+
+/** The offer that is the same thing, paid for by the month or by the year. */
+export const paidBy = (every, offer, offers) => offers.find((o) => o.for === offer?.for && o.every === every);
+
+/** What a year saves, worked out from the two prices so that it can't be wrong when one of them changes. */
+export function saving(year, offers) {
+  const month = year.every === "year" ? paidBy("month", year, offers) : null;
+  const saved = month?.pence ? 12 * month.pence - year.pence : 0;
+  if (saved <= 0) return "";
+  const months = year.pence / month.pence;
+  return Number.isInteger(months) ? `12 months for the price of ${months}` : `${pounds(saved)} less than 12 months paid one by one`;
+}
 
 export const pounds = (pence) => `£${pence % 100 ? (pence / 100).toFixed(2) : (pence / 100).toLocaleString("en-GB")}`;
 

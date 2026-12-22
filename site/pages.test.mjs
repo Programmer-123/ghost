@@ -46,5 +46,6 @@ test("the terms say how to cancel here only once there is somewhere here to canc
   assert.match(on, /If you pay on this site/);
   assert.doesNotMatch(off, /\.\.\/order\/|\.\.\/pay\/|If you pay on this site/);
   for (const text of [on, off]) assert.doesNotMatch(text, /\[(no )?(pay|email)\]|[{}]/);
+  assert.equal(only("[pay] [free] a\n[pay] [no free] b\n[no pay] c", { pay: true, free: "" }), "b");
   assert.equal(only("[pay] a\n[no pay] b\n[other] c\nd", { pay: true }), "a\n[other] c\nd");
 });

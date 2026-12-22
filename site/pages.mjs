@@ -56,11 +56,11 @@ export function html(markdown) {
 }
 
 /** Lines that start with [pay] are only for a site that takes payments, [no pay] for one that doesn't, [email] for
- *  one with an address to write to, and [name] for one that says who runs it. */
+ *  one with an address to write to, and [name] for one that says who runs it. A line can have two. */
 export const only = (words, is) =>
   words.split("\n").flatMap((l) => {
     const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
-    return !what ? [l] : !(what in is) ? [l] : Boolean(is[what]) === !not ? [rest] : [];
+    return !what || !(what in is) ? [l] : Boolean(is[what]) === !not ? [only(rest, is)] : [];
   }).join("\n");
 
 /** The words with the seller's details in. A placeholder nothing fills stops the build. */
@@ -96,9 +96,11 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css, { pay = false, contact = seller ?? { name: "", email: "" }, more = [] } = {}) {
+/** With `pay`: `free` is how many players a coach has before paying, in words, and `back` the days in which a coach who has
+ *  paid for a year can have it all back. */
+export async function legalPages(dir, seller, css, { pay = false, free = "", back = 0, contact = seller ?? { name: "", email: "" }, more = [] } = {}) {
   return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
-    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, email: contact.email, name: contact.name }), seller ?? contact));
+    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, free, back, email: contact.email, name: contact.name }), { ...(seller ?? contact), free, back }));
     return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, more, "../")}` }) };
   }));
 }

@@ -22,7 +22,8 @@ import { settingsFrom } from "./rules.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE = "https://getregroove.com";
 const raw = JSON.parse(await readFile(path.join(ROOT, "site/pay/offers.json"), "utf8"));
-const priced = (mode) => ({ mode, offers: raw.offers.map((o) => ({ ...o, pence: o.every ? 1900 : 6000 })) });
+const PENCE = { fix: 6000, coach: 1900, "coach-year": 19000 };
+const priced = (mode, year = {}) => ({ ...raw, mode, offers: raw.offers.map((o) => ({ ...o, pence: PENCE[o.id], ...(o.every === "year" ? year : {}) })) });
 const scratch = await mkdtemp(path.join(tmpdir(), "pay-"));
 
 function build(env) {
@@ -43,10 +44,10 @@ const expected = shots && WEBKIT ? /status of [45]\d\d|ERR_FAILED|Refused to app
 if (shots) await mkdir(shots, { recursive: true });
 
 /** A pretend Stripe, and any number of phones that can only reach it and the site. */
-function world(mode = "live") {
+function world(mode = "live", year = {}) {
   const key = mode === "live" ? "rk_live_pretend" : "rk_test_pretend";
   const fake = new FakeStripe({ key });
-  const settings = settingsFrom(priced(mode));
+  const settings = settingsFrom(priced(mode, year));
   const shop = { fake, buyer: { email: "maya@example.com" }, key, offline: false };
   const answer = async (route) => {
     const request = route.request();
@@ -55,6 +56,10 @@ function world(mode = "live") {
       const id = url.pathname.split("/").at(-1);
       const { custom_text, cancel_url, mode: what } = fake.sessions.get(id).asked;
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!DOCTYPE html><title>Pretend Stripe</title><link rel="icon" href="data:,"><h1>Pretend Stripe</h1><p>${(custom_text.terms_of_service_acceptance ?? custom_text.submit).message}</p><a id="pay" href="/pretend-pay/${id}">${what === "setup" ? "Save card" : "Pay"}</a> <a id="back" href="${cancel_url}">Back</a>` }).catch(() => {});
+    }
+    if (url.host === "invoice.stripe.com") {
+      if (url.search) fake.payBill(url.pathname);
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!DOCTYPE html><title>Pretend invoice</title><link rel="icon" href="data:,"><h1>${url.search ? "Invoice paid" : "Pretend invoice"}</h1><a id="pay" href="?paid">Pay</a>` });
     }
     assert.equal(url.origin, SITE, `the page asked for something from ${url.origin}`);
     if (url.pathname.startsWith("/api/pay/")) {
@@ -83,8 +88,8 @@ function world(mode = "live") {
 }
 
 let passed = 0;
-async function check(what, run, mode) {
-  const shop = world(mode);
+async function check(what, run, mode, year) {
+  const shop = world(mode, year);
   const p = await shop.phone();
   await run({ ...p, shop });
   assert.deepEqual(p.problems, [], what);
@@ -105,7 +110,7 @@ async function look(page, name) {
   if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
 }
 const buy = async (page, words) => {
-  await page.goto(`${SITE}/pay/`);
+  await page.goto(`${SITE}/pay/${words === "Pay £60" ? "#fix" : ""}`);
   await press(page, words);
   await page.locator("#pay").click();
   await heading(page, "Paid. Thank you.");
@@ -117,7 +122,13 @@ await check("a player pays, sees their order, and cancels it for all their money
   await page.goto(SITE);
   await page.getByRole("link", { name: "Prices" }).click();
   await heading(page, "Prices");
+  assert.deepEqual(await page.locator("section.offer:visible h2").allInnerTexts(), ["Regroove for coaches", "Regroove for coaches, a year"]);
+  await page.getByText("12 months for the price of 10.").waitFor();
   await look(page, "1-prices");
+  await page.evaluate(() => (location.hash = "fix")); // a tap on the link from this same page
+  await page.locator("section.offer:visible h2").getByText("Regroove two-week fix").waitFor();
+  assert.equal(await page.locator("section.offer").count(), 1);
+  await look(page, "1b-link");
   await press(page, "Pay £60");
   await page.locator("#pay").waitFor();
   assert.match(await page.locator("p").innerText(), /I'm 18 or over.*https:\/\/getregroove\.com\/terms\//);
@@ -190,7 +201,7 @@ await check("a payment that fails says so, and a new card pays it", async ({ pag
   await page.locator("#pay").waitFor();
   assert.match(await page.locator("p").innerText(), /we charge it £19/);
   await page.locator("#pay").click();
-  await page.getByText("The new card was turned down").waitFor();
+  await page.getByText("The card was turned down").waitFor();
   assert.equal(page.url(), `${SITE}/order/`);
   await look(page, "9b-card-refused");
   shop.fake.refuses = false;
@@ -202,11 +213,67 @@ await check("a payment that fails says so, and a new card pays it", async ({ pag
   await heading(page, "You're all set");
 });
 
-await check("a coach who already pays on this phone can't pay a second time", async ({ page, shop }) => {
+await check("a coach moves from monthly to yearly, and sees what it costs first", async ({ page, shop }) => {
   await buy(page, "Pay £19 a month");
+  shop.fake.later(15);
+  await page.reload();
+  await press(page, "Pay yearly instead");
+  await page.getByText("Pay £180.50 today? That's £190 for a year, less £9.50 for what's left of the month you've paid for.").waitFor();
+  await look(page, "21-yearly-sure");
+  await press(page, "Keep paying monthly");
+  assert.equal(shop.fake.bills.size, 1);
+  await press(page, "Pay yearly instead");
+  await press(page, "Pay £180.50");
+  await heading(page, "You pay yearly now");
+  await look(page, "22-yearly");
+  assert.equal(shop.fake.bills.size, 2);
+  await page.reload();
+  await heading(page, "You're all set");
+  assert.equal(await page.getByRole("button", { name: "Pay yearly instead" }).count(), 0);
   await page.goto(`${SITE}/pay/`);
   await press(page, "Pay £19 a month");
-  await page.getByText("You already have this.").waitFor();
+  await page.getByText("You already pay for this.").waitFor();
+});
+
+await check("a bank that wants to check: they finish on Stripe's page, or stay monthly", async ({ page, context, shop }) => {
+  await buy(page, "Pay £19 a month");
+  shop.fake.checks = true;
+  await press(page, "Pay yearly instead");
+  await press(page, "Pay £171");
+  await heading(page, "One more step");
+  await look(page, "23-one-more-step");
+  await press(page, "Stay monthly");
+  await heading(page, "You're all set");
+  await press(page, "Pay yearly instead");
+  await press(page, "Pay £171");
+  await heading(page, "One more step");
+  const [invoice] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Pay £171" }).click()]);
+  await invoice.locator("#pay").click();
+  await heading(invoice, "Invoice paid");
+  await invoice.close();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // coming back to this tab
+  await heading(page, "You pay yearly now");
+});
+
+await check("a year paid at once, with its money back inside 30 days", async ({ page, shop }) => {
+  await buy(page, "Pay £190 a year");
+  await look(page, "24-year-paid");
+  await press(page, "Stop and get a refund");
+  await page.getByText("Stop now and get £190 back?").waitFor();
+  await press(page, "Yes, stop and refund me");
+  await heading(page, "Cancelled");
+  await page.getByText("Your players stay where they are.").waitFor();
+  await look(page, "25-year-refunded");
+  assert.equal([...shop.fake.subs.values()][0].status, "canceled");
+  await page.reload();
+  await heading(page, "Refunded");
+}, "live", { refundDays: 30 });
+
+await check("a coach who already pays on this phone can't pay a second time, by the month or by the year", async ({ page, shop }) => {
+  await buy(page, "Pay £19 a month");
+  await page.goto(`${SITE}/pay/`);
+  await press(page, "Pay £190 a year");
+  await page.getByText("You already pay for this.").waitFor();
   await look(page, "18-already");
   assert.equal(shop.fake.sessions.size, 1);
   await page.getByRole("link", { name: "See your order" }).click();
@@ -252,7 +319,7 @@ await check("two orders on one phone, and one left half way isn't an order", asy
   await heading(page, "Your order");
   assert.equal(await page.locator("section.one").count(), 2);
   await look(page, "12-two-orders");
-  await page.goto(`${SITE}/pay/`);
+  await page.goto(`${SITE}/pay/#fix`);
   await press(page, "Pay £60");
   await page.locator("#back").click();
   await heading(page, "Prices");
@@ -271,7 +338,7 @@ await check("Stripe not answering is said plainly, and the order comes back when
   await page.reload();
   await heading(page, "We can't look that up right now");
   await look(page, "13-down");
-  await page.goto(`${SITE}/pay/`);
+  await page.goto(`${SITE}/pay/#fix`);
   await press(page, "Pay £60");
   await page.getByText("We couldn't reach Stripe. Nothing has been charged.").waitFor();
   shop.offline = false;
@@ -280,11 +347,13 @@ await check("Stripe not answering is said plainly, and the order comes back when
 });
 
 await check("an old price isn't charged, and a page with no Stripe key sells nothing", async ({ page, shop }) => {
-  await page.goto(`${SITE}/pay/`);
+  await page.goto(`${SITE}/pay/#fix`);
   await page.locator("[data-offer=fix]").evaluate((b) => (b.dataset.pence = "4000"));
   await press(page, "Pay £60");
   await page.getByText("The price has changed").waitFor();
   shop.key = "";
+  await page.goto(SITE);
+  await page.goto(`${SITE}/pay/`);
   await press(page, "Pay £19 a month");
   await page.getByText("This isn't on sale at the moment.").waitFor();
   assert.equal(shop.fake.sessions.size, 0);
@@ -303,6 +372,9 @@ await check("the terms and the privacy notice say how to cancel here", async ({ 
   const wide = await shop.phone({ width: 1280, height: 900 });
   await wide.page.goto(`${SITE}/pay/`);
   await look(wide.page, "14-prices-wide");
+  await wide.page.goto(SITE);
+  await wide.page.goto(`${SITE}/pay/#fix`);
+  await look(wide.page, "14b-link-wide");
   const small = await shop.phone({ width: 320, height: 640 });
   await small.page.goto(`${SITE}/pay/`);
   await look(small.page, "15-prices-small");

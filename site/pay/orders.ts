@@ -7,7 +7,7 @@ const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 export type Order = {
   key: string;
   number: string;
-  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; next: string; money: string; terms: string };
+  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; link: boolean; next: string; money: string; terms: string };
   test: boolean;
   state: "unfinished" | "paid" | "refunded" | "stuck" | "active" | "ending" | "unpaid" | "ended";
   pence?: number;
@@ -17,7 +17,14 @@ export type Order = {
   until?: number;
   open?: boolean;
   receipt?: string | null;
+  /** What a year costs, when this monthly payment could be moved to one. */
+  yearly?: number;
+  /** A year that is agreed but not paid yet, and Stripe's page to pay it on. */
+  waiting?: { pence: number; url: string };
+  /** Stop before this and all of the last payment comes back. */
+  allBack?: { pence: number; until: number };
 };
+export const isRunning = (o: Order) => ["active", "ending", "unpaid"].includes(o.state);
 export type Why = "closed" | "changed" | "already" | "none" | "late" | "bank" | "byhand" | "declined" | "unfinished" | "signin" | "taken" | "post" | "elsewhere" | "busy" | "down";
 export type Answer<T> = ({ ok: true } & T) | { ok: false; why: Why };
 
