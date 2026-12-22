@@ -21,7 +21,9 @@ UK law wants the seller's name, address and email on the site. They are typed in
 
 ## Hosting on Cloudflare
 
-`wrangler.jsonc` says what to serve: plain files, no server code. In Cloudflare, make a Worker called `ghost` from this repository and set:
+`wrangler.jsonc` says what to serve: plain files, with `front-door.mjs` in front of the pages. It sends `http://` and `www` to https://getregroove.com, because a browser keeps a coach's saved players apart for each of them. It also tells Cloudflare not to add its visitor counter, so the privacy notice stays true. Cloudflare's free plan allows 100,000 pages a day through it.
+
+In Cloudflare, make a Worker called `ghost` from this repository and set:
 
 | Setting | Value |
 |---|---|
@@ -50,7 +52,11 @@ JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site
 ```
 
 ```
+node --test site/front-door.test.mjs
+```
+
+```
 node site/check.mjs
 ```
 
-The second needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.
+The last needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.
