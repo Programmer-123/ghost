@@ -7,9 +7,9 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowRight, Check, Copy, Send } from "lucide-react";
 import { MockNote, Tag } from "@/components/ghost/blocks";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, asButton, type Variant } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
 import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, type Count, type Plan } from "./plan";
@@ -19,12 +19,12 @@ import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, ta
 export const DISPLAY = "ghost-swing-display";
 
 /** A link that looks like a button. */
-export function LinkButton({ variant = "default", className, ...props }: ComponentProps<"a"> & { variant?: "default" | "outline" | "ghost" }) {
-  return <a {...props} data-slot="button" data-variant={variant} className={cn(buttonVariants({ variant }), className)} />;
+export function LinkButton({ variant = "default", className, ...props }: ComponentProps<"a"> & { variant?: Variant }) {
+  return <a {...props} {...asButton(variant, className)} />;
 }
 
 export function Label({ className, ...props }: ComponentProps<"span">) {
-  return <span {...props} className={cn(look.label, "text-muted-foreground", className)} />;
+  return <span {...props} className={cn(mono.label, "text-muted-foreground", className)} />;
 }
 
 export const MadeUp = ({ className }: { className?: string }) => <MockNote className={className}>Made-up player and made-up counts, to show you the page.</MockNote>;
@@ -57,7 +57,7 @@ export function Big({ count, label, when, dim = false }: { count: Count; label: 
           <span className="text-[0.5em]">%</span>
         </span>
       </span>
-      <span className={cn(look.value, "text-[14px] text-(--soft)")}>
+      <span className={cn(mono.value, "text-[14px] text-(--soft)")}>
         {count.hit} of {count.of} in
       </span>
       <Balls count={count} dim={dim} />
@@ -92,12 +92,12 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
   const Y = (pct: number) => CHART.top + (1 - pct / 100) * (CHART.h - CHART.top - CHART.bottom);
   const path = counts.map((c, i) => `${i ? "L" : "M"}${X(c.at).toFixed(1)} ${Y(rate(c)).toFixed(1)}`).join("");
   const seen = on === null ? null : counts[on];
-  const mono = { fontFamily: "var(--ghost-mono), ui-monospace, monospace", fontSize: 10, letterSpacing: "0.08em" };
+  const axis = { fontFamily: "var(--ghost-mono), ui-monospace, monospace", fontSize: 10, letterSpacing: "0.08em" };
   return (
     <figure className="flex w-full max-w-[600px] flex-col gap-1">
       <figcaption className="flex min-h-5 items-baseline justify-between gap-3">
         <Label>Balls in, %</Label>
-        <span aria-live="polite" className={cn(look.value, "text-[12.5px] text-(--soft)")}>
+        <span aria-live="polite" className={cn(mono.value, "text-[12.5px] text-(--soft)")}>
           {seen && `${KIND_WORDS[seen.kind]}, ${day(seen.at)}: ${seen.hit} of ${seen.of}`}
         </span>
       </figcaption>
@@ -105,7 +105,7 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
         {[0, 50, 100].map((v) => (
           <g key={v}>
             <line x1={CHART.left} x2={CHART.w - CHART.right} y1={Y(v)} y2={Y(v)} stroke="var(--line)" />
-            <text x={CHART.left - 8} y={Y(v) + 3.5} textAnchor="end" fill="var(--muted-foreground)" {...mono}>
+            <text x={CHART.left - 8} y={Y(v) + 3.5} textAnchor="end" fill="var(--muted-foreground)" {...axis}>
               {v}
             </text>
           </g>
@@ -113,12 +113,12 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
         {due !== null && (
           <g>
             <line x1={X(due)} x2={X(due)} y1={CHART.top} y2={Y(0)} stroke="var(--ghost)" strokeDasharray="2 4" />
-            <text x={X(due)} y={CHART.h - 8} textAnchor="end" fill="var(--soft)" {...mono}>
+            <text x={X(due)} y={CHART.h - 8} textAnchor="end" fill="var(--soft)" {...axis}>
               {`${retestName(plan).toUpperCase()} ${day(due).toUpperCase()}`}
             </text>
           </g>
         )}
-        <text x={CHART.left} y={CHART.h - 8} fill="var(--soft)" {...mono}>
+        <text x={CHART.left} y={CHART.h - 8} fill="var(--soft)" {...axis}>
           {day(from).toUpperCase()}
         </text>
         <path d={path} fill="none" stroke={YOU_COLOUR} strokeWidth={1.5} strokeLinejoin="round" opacity={0.75} />
@@ -131,7 +131,7 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
               <circle cx={X(c.at)} cy={Y(rate(c))} r={16} fill="transparent" />
               <circle cx={X(c.at)} cy={Y(rate(c))} r={(test ? 5 : 3.5) + (on === i ? 1.5 : 0)} fill={test ? YOU_COLOUR : "#000"} stroke={test ? "#000" : YOU_COLOUR} strokeWidth={test ? 2 : 1.5} />
               {test && (
-                <text x={X(c.at)} y={Y(rate(c)) + (under ? 19 : -11)} textAnchor={i === 0 ? "start" : "middle"} fill="var(--foreground)" {...mono} fontSize={12}>
+                <text x={X(c.at)} y={Y(rate(c)) + (under ? 19 : -11)} textAnchor={i === 0 ? "start" : "middle"} fill="var(--foreground)" {...axis} fontSize={12}>
                   {rate(c)}%
                 </text>
               )}
@@ -160,7 +160,7 @@ export function CountRows({ plan }: { plan: Plan }) {
                 {c.other && ` · ${plan.other || "other shot"}`} · {day(c.at)}
               </span>
             </span>
-            <span className={cn(look.value, "shrink-0")}>
+            <span className={cn(mono.value, "shrink-0")}>
               <span style={{ color: YOU_COLOUR }}>{rate(c)}%</span> <span className="text-(--soft)">{`${c.hit}/${c.of}`}</span>
             </span>
           </li>
@@ -205,7 +205,7 @@ export function PlanWords({ plan }: { plan: Plan }) {
     <dl className="flex flex-col">
       {rows.map(([k, v]) => (
         <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
-          <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+          <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
           <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
         </div>
       ))}

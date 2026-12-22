@@ -6,12 +6,12 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Undo2, X } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
-import { addCount, ballsFor, clock, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { addCount, ballsFor, countOf, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
 type Props = {
@@ -23,12 +23,16 @@ type Props = {
   onLeave: () => void;
   /** What to do next, once the count is in. */
   after: (count: Count, store: Store) => ReactNode;
+  /** A count that has just been made another way, from a video, and is already in the plan. */
+  made?: Made;
 };
+/** A finished count, with a letter for each ball so the last one can be undone. */
+export type Made = { marks: string; count: Count };
 
-export function CountScreen({ id, kind, other, store, onStore, onLeave, after }: Props) {
+export function CountScreen({ id, kind, other, store, onStore, onLeave, after, made }: Props) {
   const titleId = useId();
   const wake = useWakeLock(true);
-  const [ended, setEnded] = useState<{ marks: string; count: Count } | null>(null);
+  const [ended, setEnded] = useState<Made | null>(made ?? null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onLeave();
     window.addEventListener("keydown", onKey);
@@ -44,7 +48,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after }:
 
   const finish = (all: string) => {
     if (!all) return;
-    const count: Count = { at: clock(), kind, hit: all.split("i").length - 1, of: all.length, ...(other ? { other: true as const } : {}) };
+    const count = countOf(all, kind, other);
     onStore({ ...putPlan(store, addCount(plan, count)), open: null });
     setEnded({ marks: all, count });
   };

@@ -4,13 +4,14 @@
 // count comes in. Two people use it, each on their own phone. The coach's players live in one store and a player's
 // own copy in another, so opening a plan link never fills a player's phone with the coach's side of the page.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Home } from "./home";
-import { CountScreen } from "./count";
-import { LinkButton, SendBox } from "./bits";
+import { JoinScreen } from "./join";
+import { CountScreen, type Made } from "./count";
+import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink } from "./player-link";
@@ -19,11 +20,29 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, decode, dropPlan, encode, gained, lastOf, merge, needsYou, parseRoute, planOf, putPlan, sameAim, stateOf, type Count, type Kind, type Plan, type Store } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
+import { TeamScreen } from "./team";
+import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
-import { coachName, countMessage, planMessage, who } from "./words";
+import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
+
+// Only a player who films is sent the part that reads videos.
+const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
+
+/** The page has been replaced since this phone opened it, or the signal went. */
+function NotLoaded() {
+  return (
+    <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>That part didn&apos;t load.</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">Check you&apos;re online, then load the page again. Your counts are kept.</p>
+      <Button onClick={() => window.location.reload()} className="h-14 self-start px-7!">
+        Load it again
+      </Button>
+    </div>
+  );
+}
 
 export function CoachApp() {
   const hash = useHash();
@@ -52,19 +71,49 @@ export function CoachApp() {
     read.current = route.code;
     const known = planOf(store, opened.id);
     const next = known ? merge(known, opened) : opened;
-    setStore(putPlan(store, next));
+    setStore(takeIn(store, next));
+    if (next.team) return swap(`/team/${next.team.id}/new/${next.id}`);
     swap(`/p/${next.id}/new/${known ? gained(known, next) : next.counts.length}`);
   }, [route, opened, store, setStore]);
 
   // What the coach's players look like now, for the header.
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
-  const nav = route.to !== "plan" && route.to !== "result" && store.plans.length > 0;
-  const plan = "id" in route ? planOf(store, route.id) : undefined;
+  const teams = teamsOf(store);
+  const any = store.plans.length + teams.length > 0;
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
+  const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
     if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
+    if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
+    if (route.to === "join") {
+      const join = (p: Plan) => {
+        setMine(putPlan(mine, p));
+        go(`plan=${encode(p)}`);
+      };
+      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} /> : <BadLink />;
+    }
+    if (route.to === "new-team") {
+      const save = (t: Team) => {
+        const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
+        void dropStills(store.plans.filter((p) => p.sample).map((p) => p.id));
+        setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
+        go(`/team/${t.id}`);
+      };
+      return <TeamForm key={hash} coach={store.coach} from={teams.find((t) => t.id === route.id)} onSave={save} />;
+    }
+    const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
+    if (team) {
+      const drop = () => {
+        void dropStills(membersOf(store, team.id).map((p) => p.id));
+        setStore(dropTeam(store, team.id));
+        go("/players");
+      };
+      return <TeamScreen key={team.id} team={team} store={store} now={now} from={route.to === "team" ? route.from : undefined} onDrop={drop} />;
+    }
     if (route.to === "new") {
       const from = planOf(store, route.edit ?? route.from ?? "");
       const next = Boolean(from && route.from);
@@ -101,12 +150,12 @@ export function CoachApp() {
           onDrop={() => {
             setStore(dropPlan(store, plan.id));
             void dropStills([plan.id]);
-            go("/players");
+            go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />
       );
     }
-    if (store.plans.length === 0) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (!any) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
     if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
@@ -124,8 +173,8 @@ export function CoachApp() {
         </a>
         {nav && (
           <a href="#/players" className="ghost-inlineLink">
-            Players
-            {waiting > 0 && <span className="text-foreground tabular-nums">{waiting}</span>}
+            <span className={cn(due && "max-sm:sr-only")}>Players</span>
+            {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
           </a>
         )}
       </header>
@@ -175,14 +224,29 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
 /** A player's side of a plan link: their own copy, with the counts they have made on this phone. On their own, that is
  *  the first count and the re-test too, with the shot that isn't coached after each. */
 function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number }) {
-  const [counting, setCounting] = useState<{ kind: Kind; other: boolean } | null>(null);
+  const [counting, setCounting] = useState<{ kind: Kind; other: boolean; made?: Made } | null>(null);
+  const [filming, setFilming] = useState<Kind | null>(null);
   const link = useLink();
   const kept = planOf(mine, plan.id);
   // The link has the coach's latest words; this phone has the latest counts.
   const all = kept ? merge(plan, kept) : plan;
+  const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
+  if (filming) {
+    const use = (marks: string) => {
+      const count = countOf(marks, filming);
+      onMine({ ...putPlan(here, addCount(all, count)), open: null });
+      setFilming(null);
+      setCounting({ kind: filming, other: false, made: { marks, count } });
+    };
+    return (
+      <Suspense>
+        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
+      </Suspense>
+    );
+  }
   if (counting) {
-    const { kind, other } = counting;
+    const { kind, other, made } = counting;
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
@@ -200,7 +264,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
         </>
       ) : null;
     };
-    return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={kept ? putPlan(mine, all) : putPlan(mine, plan)} onStore={onMine} onLeave={leave} after={message} />;
+    return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
   }
-  return <PlayerLink plan={all} sent={plan.counts.length} now={now} onStart={(kind) => setCounting({ kind, other: false })} />;
+  return <PlayerLink plan={all} sent={plan.counts.length} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} />;
 }

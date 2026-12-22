@@ -21,7 +21,9 @@ UK law wants the seller's name, address and email on the site. They are typed in
 
 ## Hosting on Cloudflare
 
-`wrangler.jsonc` says what to serve: plain files, no server code. In Cloudflare, make a Worker called `ghost` from this repository and set:
+`wrangler.jsonc` says what to serve: plain files, with `front-door.mjs` in front of the pages. It sends `http://` and `www` to https://getregroove.com, because a browser keeps a coach's saved players apart for each of them. It also tells Cloudflare not to add its visitor counter, so the privacy notice stays true. Cloudflare's free plan allows 100,000 pages a day through it.
+
+In Cloudflare, make a Worker called `ghost` from this repository and set:
 
 | Setting | Value |
 |---|---|
@@ -34,9 +36,9 @@ Cloudflare builds with Node 24. The site has been built with Node 22 here.
 
 ## Moving, in order
 
-1. Done: the web address is getregroove.com, bought at Cloudflare. It is in `address.json` as `new` and in `wrangler.jsonc` as a route, and the build stops if the two don't agree. `moved` is still `false`.
+1. Done: the web address is getregroove.com, bought at Cloudflare. It is in `address.json` as `new` and in `wrangler.jsonc` as a route, and the build stops if the two don't agree.
 2. Check the new address: the page, a link made on it, the terms, and that `/move/` says there is nothing to bring.
-3. Set `moved` to `true`. The "Coach site" workflow then replaces the old page with the one that sends people on.
+3. Done: `moved` is `true`, so the "Coach site" workflow puts the page that sends people on at the old address.
 4. Keep the old address answering for good, because players keep links in their chats. If this repository goes private on a free GitHub account, Pages stops and the old address goes dead. Before that, put `out/old/` in a folder called `ghost` in a public repository called `programmer-123.github.io`, which answers at the same address.
 
 ## How a coach's players get across
@@ -50,7 +52,11 @@ JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site
 ```
 
 ```
+node --test site/front-door.test.mjs
+```
+
+```
 node site/check.mjs
 ```
 
-The second needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.
+The last needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.

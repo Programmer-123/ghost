@@ -51,3 +51,12 @@ test("a file that isn't a copy, or has been changed, brings back nothing it shou
   const marks = (await read({ ...ok, pictures: [{ ...p, marks: [{ ink: "do", tool: "arrow", at: [[0, 0]] }, { ink: "red", tool: "pen", at: [[0, 0], [1, 1]] }, { ink: "do", tool: "pen", at: [[0, 0], [1, "x"]] }] }] }))?.stills[0].still.marks;
   assert.deepEqual(marks, []);
 });
+
+test("a captain's teams are in the copy, and one already here is left as it is", async () => {
+  const team = (id: string, name: string) => ({ ...real[0], id, player: "", counts: [], team: { id, name } });
+  const back = await readCopy(new Blob([await writeCopy({ ...store, teams: [team("team0001", "Firsts"), team("team0002", "Seconds")] }, [])]));
+  assert.deepEqual(back?.store.teams?.map((t) => t.team.name), ["Firsts", "Seconds"]);
+  const next = bring({ ...EMPTY_STORE, teams: [team("team0002", "Mine")] }, back!.store);
+  assert.deepEqual(next.teams?.map((t) => t.team.name), ["Mine", "Firsts"]);
+  assert.equal(bring(EMPTY_STORE, store).teams, undefined);
+});

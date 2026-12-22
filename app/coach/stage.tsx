@@ -7,9 +7,9 @@
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Circle, Hand, Minus, Pause, PencilLine, Play, Slash, Plus, Trash2, Undo2, Video } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { INKS, INK_COLOUR, STEP_S, WHOLE, WINDOW, closeOn, drawMarks, filling, markFrom, meant, panBy, place, stepFrom, stepTo, toPicture, zoomAt, type Ink, type Mark, type Point, type Size, type Tool, type View } from "./frame";
 import type { Still } from "./stills";
 import { INK_WORDS } from "./words";
@@ -387,7 +387,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
           />
         )}
         {size && view.zoom < filling(size) && size.w > size.h && (
-          <span className={cn(look.label, "pointer-events-none absolute inset-x-0 bottom-0 p-4 text-center text-(--soft)")}>Tap the player to get closer</span>
+          <span className={cn(mono.label, "pointer-events-none absolute inset-x-0 bottom-0 p-4 text-center text-(--soft)")}>Tap the player to get closer</span>
         )}
       </Stage>
       {!clip.photo && (
@@ -405,10 +405,10 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
             disabled={!long}
             onChange={(e) => seek(Number(e.target.value))}
             aria-valuetext={`${time.toFixed(1)} seconds`}
-            className="ghost-swing-range h-11! flex-1"
+            className="ghost-swing-range h-11! flex-1 [&::-webkit-slider-thumb]:mt-3!"
             style={{ "--fill": `${long ? (100 * time) / long : 0}%` } as React.CSSProperties}
           />
-          <span className={cn(look.value, "w-12 shrink-0 text-right text-[13px] text-(--soft)")}>{seconds(time)}</span>
+          <span className={cn(mono.value, "w-12 shrink-0 text-right text-[13px] text-(--soft)")}>{seconds(time)}</span>
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">

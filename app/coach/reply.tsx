@@ -6,7 +6,7 @@
 
 import { useCallback, useId, useState } from "react";
 import { ArrowLeft, Send } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
