@@ -19,7 +19,7 @@ import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
 import { usePicture, useStill } from "./use-stills";
-import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
+import { capital, outcome, resultMessage, retestName, shotWords, targetWords, verdictWords } from "./words";
 
 /** How long the longest word is: a name like Bartholomew has to fit a phone in one piece. */
 const longest = (text: string) => Math.max(...text.split(" ").map((w) => w.length));
@@ -39,7 +39,7 @@ function Card({ plan }: { plan: Plan }) {
       </header>
       <BeforeAfter plan={plan} />
       <p className="text-[16.5px] leading-relaxed text-pretty">
-        {VERDICT_WORDS[o.means]}
+        {verdictWords(o)}
         {between > 0 && <span className="text-(--soft)">{` ${between === 1 ? "1 practice count" : `${between} practice counts`} in between.`}</span>}
       </p>
       <div className="flex flex-col gap-3 border-t pt-6">

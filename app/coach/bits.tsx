@@ -133,7 +133,7 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
             <g key={i} onPointerEnter={() => setOn(i)} onClick={() => setOn(i)}>
               <circle cx={X(c.at)} cy={Y(rate(c))} r={16} fill="transparent" />
               <circle cx={X(c.at)} cy={Y(rate(c))} r={(test ? 5 : 3.5) + (on === i ? 1.5 : 0)} fill={test ? YOU_COLOUR : "#000"} stroke={test ? "#000" : YOU_COLOUR} strokeWidth={test ? 2 : 1.5} />
-              {test && (
+              {test && !c.add && ( // an added set sits too close to the one before for a number of its own
                 <text x={X(c.at)} y={Y(rate(c)) + (under ? 19 : -11)} textAnchor={i === 0 ? "start" : "middle"} fill="var(--foreground)" {...axis} fontSize={12}>
                   {rate(c)}%
                 </text>

@@ -8,7 +8,7 @@ import { compare, wordFor, type Change } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
 import { practiceNow } from "./practice";
 import { practiceLine, stepAim } from "./practice-words";
-import { LIMITS, PRACTICE_BALLS, adding, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, theirNext, type Lesson, type Plan, type Side } from "./plan";
+import { LIMITS, PRACTICE_BALLS, adding, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, stateOf, theirNext, type Lesson, type Plan, type Side } from "./plan";
 import type { Still, Slot } from "./stills";
 import { capital, coachName, outcome } from "./words";
 
@@ -148,8 +148,9 @@ export function betweenWords(p: Plan): string {
 /** When they count again: a day that is still to come, or now. */
 export function dueWords(p: Plan, at: number): string | null {
   const due = nextRetest(p);
-  if (due === null) return null;
-  return daysBetween(at, due) <= 0 ? "Now" : `Around ${new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+  const when = due === null ? null : daysBetween(at, due) <= 0 ? "Now" : `Around ${new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+  if (stateOf(p, at) !== "more") return when;
+  return `Another ${ballsFor("retest")} on a different day${when ? `, then ${when.toLowerCase()[0]}${when.slice(1)}` : ""}`;
 }
 /** The count hasn't clearly gone up, so the player needs the coach's own word on it. */
 export const flat = (p: Plan) => {

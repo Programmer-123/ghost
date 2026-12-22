@@ -13,7 +13,7 @@ import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCoun
 import { PracticeSteps } from "./practice-view";
 import { AnotherSet } from "./sets";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, plannedFor, retestName, shotWords, who } from "./words";
+import { STATE_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, plannedFor, retestName, shotWords, verdictWords, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
@@ -119,7 +119,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {result && (
               <>
                 <BeforeAfter plan={plan} />
-                <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means, now)} ${lineFor(plan, now)}.` : nextWords(plan, o.means, now)}</Next>
+                <Next title={verdictWords(o)}>{state === "waiting" ? `${nextWords(plan, o.means, now)} ${lineFor(plan, now)}.` : nextWords(plan, o.means, now)}</Next>
                 {state === "more" && another}
                 <div className="flex flex-col gap-2.5 sm:flex-row">
                   <LinkButton variant={state === "more" ? "outline" : "default"} href={`${here}/report`} className="h-14 sm:px-7!">

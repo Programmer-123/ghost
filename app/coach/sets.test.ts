@@ -11,7 +11,7 @@ import { practiceNow } from "./practice";
 import { countMessage } from "./practice-words";
 import { clearWords, totalOf } from "./record";
 import { askCount } from "./report";
-import { PAID_WORDS, countName, lineFor, nextWords, nudge, outcome, overWords, plannedFor, resultMessage, settleWords, whenMade } from "./words";
+import { PAID_WORDS, VERDICT_WORDS, countName, lineFor, nextWords, nudge, outcome, overWords, plannedFor, resultMessage, settleWords, verdictWords, whenMade } from "./words";
 
 const T0 = 29_000_000 * 60_000;
 const day = (n: number) => T0 + n * DAY_MS;
@@ -198,6 +198,13 @@ test("it says so when more balls won't settle it, and what to do next time", () 
   assert.match(at(count(0, "first", 16, { of: 35 }), 24), /^Count all 40 each time/);
   assert.equal(verdict(count(0, "first", 18), count(14, "retest", 10, { of: 20 })), "short");
   assert.equal(settleWords(plan([count(0, "first", 18), count(14, "retest", 24)]), day(15), true), "", "the player isn't told what they can't change");
+});
+
+test("a gap that is only short of the higher bar isn't called one that luck often gives", () => {
+  const p = addCount(close, more(15, "retest", 25));
+  assert.equal(verdictWords(outcome(p)!), "Too close to call. With sets added, it takes a bigger gap than this.");
+  assert.equal(verdictWords(outcome(close)!), VERDICT_WORDS.level);
+  assert.equal(verdictWords(outcome(addCount(close, more(15, "retest", 27)))!), VERDICT_WORDS.up);
 });
 
 test("the address and the kept balls of an added set are its own", () => {

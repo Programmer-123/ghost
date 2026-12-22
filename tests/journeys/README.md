@@ -21,6 +21,7 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 | Journey | What has to be true |
 |---|---|
 | coach | A player is set up, 40 balls counted (with an undo, and a reload half way), the link sent, practice sent back and added once, the re-test counted two weeks on, and the result opened by a friend |
+| another set | Two sets counted before the fix, the second only on another day, then a re-test that is too close to call until a full set is added to it, and the result of all of them opened by a friend |
 | old links | Every kind of link, every saved player and a half-done count from 22 Dec 2026 still open, with the same numbers |
 | a copy | A saved copy from 22 Dec 2026 comes back on a new phone |
 | team | One link, two players on their own phones, both counts on the captain's list once, the re-test after 15 days |

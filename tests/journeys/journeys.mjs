@@ -119,6 +119,63 @@ export const JOURNEYS = {
     assert.equal(await friend.kept(PLANS), null, "a friend's phone kept somebody else's player");
   },
 
+  /** Two sets before the fix, and a re-test that is too close to call until another set is added to it. */
+  async "another set"({ phone, small }) {
+    const coach = await phone("coach", { at: START, small });
+    await coach.open("#/new");
+    await coach.fill("First name", "Maya");
+    await coach.fill(/^What you.ll say to them/, "Racket up early");
+    await coach.page.getByLabel(/^Your name, as they know you/).fill("Coach Sam");
+    await coach.page.getByText("Practice and dates").click();
+    await coach.btn("Two sets").click();
+    await coach.says(/^Practice changes with their counts\. Starts from two sets, on two days\./);
+    await coach.look();
+    await coach.btn("Save Maya").click();
+    await coach.link("Start counting").click();
+    await coach.tap(40, 18);
+    await coach.says("The second set is for another day.");
+    await coach.look();
+    await coach.link("Back to Maya").click();
+    await coach.says(/^Today's set is in\./);
+    assert.equal(await coach.link("Count another 40").count(), 0, "a second set on the same day");
+    await coach.later(1);
+    await coach.open("#/players");
+    await coach.link(/Maya/).click();
+    await coach.link("Count another 40").click();
+    await coach.tap(10, 5);
+    await coach.btn("Finish").click();
+    await coach.btn("Leave it for now").click(); // an added set is a full one
+    await coach.link("Carry on, 10 of 40").click();
+    await coach.tap(30, 13);
+    await coach.says("That makes 36 of 80 over two days.");
+    await coach.look();
+
+    await coach.later(14);
+    await coach.open("#/players");
+    await coach.link(/Maya/).click();
+    await coach.says(/up to two more sets of 40, on other days/); // said before it's counted, not after a close one
+    await coach.link("Count 40 now").click();
+    await coach.tap(40, 26);
+    await coach.btn(/^Close/).click();
+    await coach.heading(/^Too close to call/);
+    await coach.look();
+    await coach.later(1);
+    await coach.open("#/players");
+    await coach.link(/Maya/).click();
+    await coach.says(/more times in every 40 than at first/);
+    await coach.link("Count another 40").click();
+    await coach.tap(40, 31);
+    await coach.says("That makes 57 of 80 over two days.");
+    await coach.btn(/^Close/).click();
+    await coach.heading(/^A clear jump/);
+    await coach.look();
+    await coach.link("A picture to post").click();
+    const result = await coach.sendLink("Send it");
+    const friend = await phone("friend", { at: START + 17 * DAY, small });
+    await friend.open(result);
+    for (const words of ["36 of 80 in", "57 of 80 in", "over two days"]) await friend.says(words);
+  },
+
   /** From anywhere: the name goes to the front page, the menu goes everywhere else, and neither loses what's half done. */
   async "the way back"({ phone, small }) {
     const front = async (p) => {

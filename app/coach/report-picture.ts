@@ -17,7 +17,7 @@ import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, d
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
-import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, overWords, retestName, settleWords, shotWords, tapeWords, targetWords, whenMade } from "./words";
+import { INK_WORDS, capital, coachName, day, outcome, overWords, retestName, settleWords, shotWords, tapeWords, targetWords, verdictWords, whenMade } from "./words";
 
 /** The tallest a page gets: a phone's screen. One with less on it is shorter, so nobody scrolls through nothing. */
 const PAGE_H = 2340;
@@ -180,7 +180,7 @@ function count(g: G, f: Faces, plan: Plan, at: number): Block | null {
       }
     },
   };
-  const words = o ? [VERDICT_WORDS[o.means], o.means === "level" && settleWords(plan, at, true), betweenWords(plan)].filter(Boolean).join(" ") : "This is the number to move.";
+  const words = o ? [verdictWords(o), o.means === "level" && settleWords(plan, at, true), betweenWords(plan)].filter(Boolean).join(" ") : "This is the number to move.";
   return stack(26, numbers, text(g, f, words, { size: 38, high: 52 }, M, FULL, 7), chart(plan), said(by));
 }
 

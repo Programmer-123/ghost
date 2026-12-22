@@ -134,6 +134,10 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
+/** The same for one result. With sets added the bar is higher, so a gap that falls short of it isn't one that often
+ *  comes and goes by chance: it is one that wasn't enough for this many looks. */
+export const verdictWords = ({ means, after }: { means: Verdict; after: Whole }) =>
+  means === "level" && after.sets.length > 1 ? "Too close to call. With sets added, it takes a bigger gap than this." : VERDICT_WORDS[means];
 /** How many balls a re-test can come to, said before it is counted: a set added because the last one was close is only
  *  fair when it was always going to be. */
 export const PLANNED_WORDS = `If it's too close to call, the plan is up to two more sets of ${SET}, on other days.`;

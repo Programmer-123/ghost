@@ -8,7 +8,7 @@ import { BRAND } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { TEST_BALLS, rate, retestsOf, type Count, type Plan, type Whole } from "./plan";
 import type { Still } from "./stills";
-import { INK_WORDS, VERDICT_WORDS, capital, day, outcome, overWords, retestName, shotWords, whenMade } from "./words";
+import { INK_WORDS, capital, day, outcome, overWords, retestName, shotWords, verdictWords, whenMade } from "./words";
 
 export const W = 1080;
 export const H = 1350;
@@ -244,7 +244,7 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
 
   g.font = `300 ${swings ? 28 : 30}px ${f.body}`;
   g.fillStyle = SOFT;
-  g.fillText(VERDICT_WORDS[o.means], M, swings ? 1142 : 1010, W - 2 * M);
+  g.fillText(verdictWords(o), M, swings ? 1142 : 1010, W - 2 * M);
   rule(swings ? 1168 : 1050);
   g.fillStyle = INK;
   const cue = fitted(g, f.serif, plan.cue, W - 2 * M, swings

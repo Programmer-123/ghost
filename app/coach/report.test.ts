@@ -204,3 +204,9 @@ test("the angle is drawn on the leg the number was read from, whichever way they
   assert.ok(kneeAt(1) > 0 && kneeAt(-1) < 0);
   assert.ok(kneeAt(0) < 0, "with no way to tell, the leg opposite the hand");
 });
+
+test("a re-test that is waiting for another set says so where the next count goes", () => {
+  const p = plan({ counts: [count(0, "first", 18), count(14, "retest", 27)] });
+  assert.match(dueWords(p, day(14))!, /^Another 40 on a different day, then around \d+ \w+$/);
+  assert.match(dueWords(plan({ counts: [count(0, "first", 10), count(14, "retest", 30)] }), day(14))!, /^Around/);
+});

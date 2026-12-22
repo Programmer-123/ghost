@@ -22,10 +22,10 @@ export function HowMany({ sets, carried = false, onTwice }: { sets: 1 | 2 | null
         <>
           <Segments aria-label="How many sets the first count is" aria-describedby={id} className="[&>*]:flex-1">
             <Segment pressed={sets === 1} onClick={() => onTwice(false)}>
-              {carried ? "That one set" : `One set of ${TEST_BALLS}`}
+              {carried ? "That one set" : "One set"}
             </Segment>
             <Segment pressed={sets === 2} onClick={() => onTwice(true)}>
-              Two sets, two days
+              Two sets
             </Segment>
           </Segments>
           <p id={id} className="text-[14px] leading-relaxed text-(--soft)">
