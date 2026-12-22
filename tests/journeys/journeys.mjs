@@ -54,7 +54,8 @@ export const JOURNEYS = {
   /** The coach page's whole promise: a count, a fix, a second count, and the number to show for it. */
   async coach({ phone, small }) {
     const coach = await phone("coach", { at: START, small });
-    await setUp(coach);
+    const cue = "Keep the racket head up until late"; // the start of one of the listed cues, which have other drills
+    await setUp(coach, { cue: `${cue}.` });
     await coach.link("Start counting").click();
     await coach.tap(3, 1);
     await coach.btn(/^Undo/).click();
@@ -73,10 +74,12 @@ export const JOURNEYS = {
 
     const maya = await phone("player", { at: START + DAY, small });
     await maya.open(link);
-    await maya.says("Racket up early");
+    await maya.says(cue);
+    await maya.says("A bigger box"); // 14 of 40 starts them on the easier step
     await maya.btn("Count 20 balls").click();
     await maya.tap(20, 9);
     await maya.says("9 of 20 in");
+    await maya.says("Counted on a bigger box."); // never mistaken for a count at the coach's own target
     await maya.look();
     const sent = await maya.sendLink(/^Send it to/);
     await maya.btn(/^Close/).click();
@@ -89,6 +92,13 @@ export const JOURNEYS = {
     assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40", "9/20"]);
     await coach.open(sent); // tapped twice, counted once
     assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40", "9/20"]);
+
+    await coach.page.getByText("Try another drill for this fix").click();
+    await coach.btn(/^Use this drill/).first().click();
+    await coach.look();
+    const drill = (await coach.kept(PLANS)).plans.find((p) => p.player === "Maya").drill;
+    await maya.open(await coach.sendLink("Send it to Maya"));
+    await maya.says(drill);
 
     await coach.later(13);
     await coach.open("#/players");
@@ -105,7 +115,7 @@ export const JOURNEYS = {
 
     const friend = await phone("friend", { at: START + 16 * DAY, small });
     await friend.open(result);
-    for (const words of ["Maya", "14 of 40 in", "29 of 40 in", "Racket up early", "COUNTED BY HAND"]) await friend.says(words);
+    for (const words of ["Maya", "14 of 40 in", "29 of 40 in", cue, "COUNTED BY HAND"]) await friend.says(words);
     assert.equal(await friend.kept(PLANS), null, "a friend's phone kept somebody else's player");
   },
 
