@@ -5,7 +5,7 @@
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
-// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository.
+// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository. SELLER_EMAIL can come first, and then SELLER_NAME.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
-import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -47,7 +47,9 @@ async function newSite() {
   const seller = sellerFrom(process.env);
   const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
   if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
+  const contact = contactFrom(process.env);
   const keep = server.includes('"durable_objects"') ? "on" : "off"; // signing in needs somewhere to save to (site/keep)
+  if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
   const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
@@ -58,21 +60,21 @@ async function newSite() {
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { contact, keep: keep === "on" })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
   // The coach page itself isn't edited: its own build writes it, and this adds a line under it.
   const front = path.join(site, "index.html");
   const was = await readFile(front, "utf8");
-  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
+  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller, keep === "on")}`);
   if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the links under it have nowhere to go");
   await writeFile(front, now);
 
   const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
   const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
   await writeFile(path.join(site, "_headers"), headersFor(pages, files));
-  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
+  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't all set");
 }
 
 async function oldSite() {

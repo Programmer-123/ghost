@@ -4,7 +4,8 @@
 //   COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs [folder for screenshots]
 //
 // CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a
-// made-up passkey holder. Every player here is made up too.
+// made-up passkey holder. Every player here is made up too. THROUGH=http://127.0.0.1:8787 asks a "wrangler dev" that has
+// the store for every page and answer instead, all but the earlier days, which need a clock that can be moved on.
 
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { keep } from "./keep.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE = path.join(ROOT, "out/coach");
 const SHOTS = process.argv[2];
+const THROUGH = process.env.THROUGH;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".ico": "image/x-icon" };
 const DAY = 86_400_000;
 const NOW = Math.round(Date.now() / 60_000) * 60_000;
@@ -27,11 +29,12 @@ const fake = fakeStore(Date.now());
 const server = { down: false, sent: [] };
 const web = createServer(async (q, r) => {
   const { pathname } = new URL(q.url, "http://x");
-  if (pathname.startsWith("/api/keep/")) {
+  if (THROUGH || pathname.startsWith("/api/keep/")) {
     const body = Buffer.concat(await Array.fromAsync(q));
     server.sent.push(body);
     if (server.down) return void q.socket.destroy();
-    const got = await keep(new Request(`http://localhost${q.url}`, { method: q.method, headers: { ...q.headers, "cf-connecting-ip": "1.1.1.1" }, body: body.length ? body : undefined }), () => fake.store);
+    const headers = Object.fromEntries(Object.entries({ ...q.headers, "accept-encoding": "identity" }).filter(([k]) => k !== "host" && k !== "connection"));
+    const got = THROUGH ? await fetch(THROUGH + q.url, { method: q.method, headers, body: body.length ? body : undefined }) : await keep(new Request(`http://localhost${q.url}`, { method: q.method, headers: { ...q.headers, "cf-connecting-ip": "1.1.1.1" }, body: body.length ? body : undefined }), () => fake.store);
     return void r.writeHead(got.status, Object.fromEntries(got.headers)).end(Buffer.from(await got.arrayBuffer()));
   }
   const file = path.join(SITE, pathname.replace(/\/$/, "/index.html"));
@@ -186,29 +189,33 @@ try {
   await phone.open("#/account");
   await phone.sees("Not saved yet.");
   await phone.shot("11-offline");
+  const again = phone.page.getByRole("button", { name: "Try now" });
+  await again.waitFor();
   server.down = false;
-  await phone.tap("Try now");
+  await again.click({ timeout: 1000 }).catch(() => {}); // unless it has just tried again by itself
   await phone.sees("All saved.");
   step("says when it isn't saved, and saves when it can");
 
-  await fake.clock.pass(DAY);
-  await laptop.open("#/p/player03");
-  await laptop.tap("Remove Priya");
-  await laptop.tap("Tap again to remove");
-  await laptop.has("Maya,Theo");
-  await laptop.top("Saved");
-  await phone.look();
-  await phone.has("Maya,Theo");
-  step("a player removed on one is gone from the other");
+  if (!THROUGH) {
+    await fake.clock.pass(DAY);
+    await laptop.open("#/p/player03");
+    await laptop.tap("Remove Priya");
+    await laptop.tap("Tap again to remove");
+    await laptop.has("Maya,Theo");
+    await laptop.top("Saved");
+    await phone.look();
+    await phone.has("Maya,Theo");
+    step("a player removed on one is gone from the other");
 
-  await phone.page.getByText("Removed somebody by mistake?").click();
-  await phone.tap("Bring back");
-  await phone.shot("12-earlier");
-  await phone.tap("Tap again");
-  await phone.sees("1 player came back.");
-  await laptop.look();
-  await laptop.has("Maya,Priya,Theo");
-  step("and comes back from an earlier day");
+    await phone.page.getByText("Removed somebody by mistake?").click();
+    await phone.tap("Bring back");
+    await phone.shot("12-earlier");
+    await phone.tap("Tap again");
+    await phone.sees("1 player came back.");
+    await laptop.look();
+    await laptop.has("Maya,Priya,Theo");
+    step("and comes back from an earlier day");
+  }
 
   const tablet = await device("tablet", { passkeys: false });
   await tablet.put({ coach: "", open: null, plans: [plan("player09", "Ali", [])] });

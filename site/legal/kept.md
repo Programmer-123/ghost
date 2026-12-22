@@ -1,14 +1,19 @@
-# What stays on your phone
+[no keep] # What stays on your phone
+[keep] # What stays on your phone, and what we keep
 
 Last changed: 22 December 2026
 
-Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
+[no keep] Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
+[keep] What you type or film stays on the phone you use, until you send it to somebody yourself. A coach can also choose to save their players with us. Those are locked first, so we can't read them.
 
 ## Names, counts and notes
 
-They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
+[no keep] They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
+[keep] They are saved in the browser you use Regroove in. Unless a coach saves their players with us, we never receive them, so we can't pass them on or bring them back.
 
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
+
+[saved]
 
 ## Videos
 
@@ -33,7 +38,9 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 ## Deleting
 
-**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. Opening an old link of theirs brings them back.
+**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. An old link of theirs asks you before it brings them back.
+
+[keep] **A coach who has saved their players with us:** a player you remove goes from your other devices too, when each is next online. To delete all of it, open your account page and choose Delete everything saved.
 
 **A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
 
@@ -44,3 +51,9 @@ Copies you've saved and links you've sent are yours to delete.
 There are no cookies, no adverts and no visitor tracking. Cloudflare delivers these pages, so like any web host it handles your internet address and browser type for a short time, to send the page and stop attacks.
 
 If any of this changes, this page will change first.
+
+[email] ## Questions
+
+[name] {name} runs Regroove, and decides how the information described here is used (the "controller"), apart from what a coach keeps about their players. The coach decides that.
+
+[email] Write to {email}.
