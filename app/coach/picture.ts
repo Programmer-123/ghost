@@ -55,7 +55,7 @@ export function lines(g: CanvasRenderingContext2D, text: string, max: number, mo
 }
 
 /** Words the coach wrote, as big as they can be and still all there: a cue with its end cut off is no cue. */
-function fitted(g: CanvasRenderingContext2D, face: string, text: string, max: number, sizes: readonly { size: number; most: number }[]) {
+export function fitted(g: CanvasRenderingContext2D, face: string, text: string, max: number, sizes: readonly { size: number; most: number }[]) {
   for (const { size, most } of sizes) {
     g.font = `italic 400 ${size}px ${face}`;
     const said = lines(g, text, max, Infinity);
@@ -68,6 +68,21 @@ type Said = { colour?: string; size?: number; right?: boolean; space?: number };
 /** Words whose letters can be spaced out one at a time. Letters that join up, run the other way, or sit on one another
  *  only read right drawn together. */
 const APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Nd}\p{P}\p{Zs}\p{Sm}\p{Sc}]*$/u;
+/** Mono capitals, spaced out by hand because older iPhones ignore a canvas's letter spacing. Gives back how wide they came out. */
+export function spaced(g: CanvasRenderingContext2D, f: Faces, text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}): number {
+  g.font = `400 ${size}px ${f.mono}`;
+  g.fillStyle = colour;
+  const said = text.toUpperCase();
+  const chars = APART.test(said) ? [...said] : [said];
+  const step = chars.map((c) => g.measureText(c).width + size * space);
+  const wide = step.reduce((a, b) => a + b, 0);
+  let at = right ? x - wide + size * space : x;
+  chars.forEach((c, i) => {
+    g.fillText(c, at, y);
+    at += step[i];
+  });
+  return wide;
+}
 /** A black picture, with the two things every one of them draws the same way. `sharp` = pixels to each of its units. */
 export function start(high: number, f: Faces, sharp = 1) {
   const canvas = document.createElement("canvas");
@@ -79,21 +94,7 @@ export function start(high: number, f: Faces, sharp = 1) {
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, high);
   g.textBaseline = "alphabetic";
-  /** Mono capitals, spaced out by hand because older iPhones ignore a canvas's letter spacing. */
-  const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
-    g.font = `400 ${size}px ${f.mono}`;
-    g.fillStyle = colour;
-    const said = text.toUpperCase();
-    const chars = APART.test(said) ? [...said] : [said];
-    const step = chars.map((c) => g.measureText(c).width + size * space);
-    const wide = step.reduce((a, b) => a + b, 0);
-    let at = right ? x - wide + size * space : x;
-    chars.forEach((c, i) => {
-      g.fillText(c, at, y);
-      at += step[i];
-    });
-    return wide;
-  };
+  const label = (text: string, x: number, y: number, how?: Said) => spaced(g, f, text, x, y, how);
   const rule = (y: number) => {
     g.fillStyle = RULE;
     g.fillRect(M, y, W - 2 * M, 1.5);
@@ -259,7 +260,7 @@ export async function fileOf(canvas: HTMLCanvasElement | null, name: string, pho
 }
 
 /** Whether files go through a phone's share sheet. A laptop saves them instead, even where its browser could share. */
-const shares = (files: File[]) => window.matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files }));
+export const shares = (files: File[]) => window.matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files }));
 export const sharesPdf = () => shares([new File(["%PDF-"], "a.pdf", { type: "application/pdf" })]);
 /** Opens a phone's share sheet with the files. A laptop saves them instead, ready to drop into a chat. */
 export async function sendFile(...files: File[]): Promise<void> {
