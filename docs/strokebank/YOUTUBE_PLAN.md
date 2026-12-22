@@ -87,6 +87,27 @@ label) and `body_shows_weight`.
 Fault and fix by the same person: 24 confirmed pairs from two clips of one video (1 false alarm in 79 shuffled pairs)
 and 105 inside one clip. Both sides of a pair belong in the same split.
 
+10. `strokebank.drills`: the drills coaches really teach, so a player's fix comes with one that has a source. The
+    clips above only used the sentences around an advice moment. Here Claude (Opus 5.6, on the plan) reads the whole
+    caption file of each video, squash first, and writes down in our own words the drills the coach sets and the cues
+    they give.
+    - `read` checks each answer in code: a time inside the video, no 8 words in a row copied, no number the coach did
+      not say. What fails is reworded once, then dropped. -> drills_read.jsonl
+    - `build` puts the same drill from several coaches on one card and counts its channels in code ->
+      drillbook_all.json, drillbook.json (2 or more channels), DRILLBOOK.md. Each card has a version of 200
+      characters or less (`short`) and `page_ok`: it fits the coach page and can be done alone or with a simple feed.
+      `easier`, `harder` and `target` (what makes one try good) are one coach's own note with how many channels say the
+      same, and empty when no coach on the card gives one.
+    - `link` names the drills that train each cue card's fix, or none -> cue_drills.json.
+    - `audit` asks blind whether a drill is in the captions it came from (half the time it is not), and whether a linked
+      drill beats a random one for the same stroke. The judge is also Claude, so a person still has to read a sample.
+    - `cues-out` writes the cues from the captions in the clip judgements' shape -> cues_text.jsonl. The cue library
+      does not use them yet.
+
+    No drill wording reaches a player until a person approves that exact text (`drills approve`, listed in
+    drill_approvals.json); any change of words needs a new approval. Titles about children, fitness work, injuries and
+    drills where the player is meant to be hit are left out.
+
 Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
 a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
 time, with 4 to 10 s between downloads. A request to slow down means waits of 1, 2, 4 and 8 hours and then stopping; no
