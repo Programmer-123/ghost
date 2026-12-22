@@ -156,7 +156,7 @@ export const JOURNEYS = {
     await fresh.open("#/players");
     const [chooser] = await Promise.all([fresh.page.waitForEvent("filechooser"), fresh.btn("Bring back a copy").click()]);
     await chooser.setFiles({ name: "players.json", mimeType: "application/json", buffer: Buffer.from(OLD.copy) });
-    await fresh.says("Maya");
+    await fresh.says("José"); // not Maya: a new phone's list starts with a made-up one
     assert.deepEqual(counts(await fresh.kept(PLANS), "Maya"), counts(saved[PLANS], "Maya"));
     await fresh.open("#/players");
     await fresh.says("José");
