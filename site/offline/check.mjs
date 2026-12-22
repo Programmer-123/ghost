@@ -613,6 +613,6 @@ const lanes = [["chromium", "Chromium", chrome], ["webkit", "WebKit", webkit]].f
 const done = await Promise.all(lanes);
 await rm(TMP, { recursive: true, force: true });
 if (done.includes(null)) console.log("WebKit isn't installed here, so Safari's engine was NOT checked: apt-get install webkit2gtk-driver xvfb dbus-x11");
-const bad = done.reduce((n, f) => n + (f ?? 0), 0);
+const bad = done.reduce((n, f) => n + (f ?? (process.env.CI ? 1 : 0)), 0); // GitHub always has both
 console.log(bad ? `${bad} FAILED` : `all passed in ${Math.round((Date.now() - start) / 1000)} s`);
 process.exit(bad ? 1 : 0);
