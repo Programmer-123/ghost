@@ -95,10 +95,13 @@ Knee bend, elbow bend, elbow away from the body, lean along the shot and shoulde
 
 | Trunk from upright, held-out people | Middle error | 9 in 10 within | Two cameras, 9 in 10 within | Change, 9 in 10 within | Slope | |
 |---|---|---|---|---|---|---|
-| B, MediaPipe's own 3D points | 3.7 | 10.0 | 10.8 | 14.9 | 0.82 | just misses two marks (10 and 14) |
+| B, MediaPipe's own 3D points | 3.7 | 10.0 | 10.8 | 15.0 | 0.82 | just misses two marks (10 and 14) |
 | C, InstantHMR | 3.1 | 8.6 | 8.5 | 12.2 | 0.85 | passes |
-| D, C where B agrees within 5 | 3.0 | 7.7 | 8.0 | 11.5 | 0.84 | passes |
-| E, average | 3.2 | 8.5 | 7.8 | 12.1 | 0.83 | passes |
+| D, C where B agrees within 5 | 3.0 | 7.7 | 8.0 | 12.0 | 0.82 | passes |
+| E, average | 3.2 | 8.5 | 7.8 | 12.3 | 0.83 | passes |
+
+The change and slope columns come from random pairs, drawn in an order that wasn't fixed at first: the first look had them up
+to 1.1 degrees different, with the same passes and fails. The order is fixed now and these are its figures.
 
 InstantHMR is about 140 MB to download with its body model. MediaPipe is on the page already.
 
@@ -123,3 +126,46 @@ All must hold:
 3. *Six swings against six others from another camera:* the change is wrong by at most 10 degrees nine times in ten.
 4. *Better than the picture:* on moments truly 15 degrees over or more, the gap between two cameras (nine in ten) is at
    least 25% smaller than picture lean's.
+
+## 5. Result of the second check (22 December, one run)
+
+B passes all four, the first of them only just. 286 fresh moments of the fifteen people, and 65 moments of the two new ones.
+
+| | 3D lean (B) | Picture lean | Mark | |
+|---|---|---|---|---|
+| New people, middle error | 3.5 | | 5 | passes |
+| New people, nine in ten within | 11.9 | | 12 | just passes, two people only |
+| Same six swings from two cameras, nine in ten within | 5.8 (5.2 to 6.8) | 5.6 | 7 | passes |
+| Six swings against six, phone moved, nine in ten within | 7.7 (6.5 to 9.0) | 7.7 | 10 | passes |
+| Truly 15 degrees over or more: two cameras, nine in ten within | 12.3 (10.6 to 13.5) | 21.1 | 25% under the picture's | passes, 42% under |
+
+The brackets are 95% intervals over whole people. The cameras were 29 to 73 degrees apart (middle nine tenths).
+
+**Where the gain is, and isn't.** On mixed sets of six the picture does as well as 3D, because these moments lean every
+way and the picture's errors cancel. A player repeating one shot leans the same way every time, and then they don't:
+aryan's 21 squash swings, filmed at once from the front quarter and from behind, read 5 or 6 and 18 or 19 degrees in the
+picture (app/swing/README.md on feat/swing-more), and **20.2 and 19.8 in 3D**. Swing by swing nine in ten were within 5.5.
+InstantHMR put the same two views at 14.7 and 19.9, so the bigger model isn't clearly better on squash.
+
+**What to use.** The trunk's lean from the tracker's own 3D points (`app/swing3d/lean.ts`), nothing to download. InstantHMR
+stays a bench tool.
+
+**What still can't be read from one phone,** by any reader here: a true knee or elbow angle, the elbow's distance from
+the body, how far the shoulders are turned against the hips, or whether a lean is into the shot or just bent over.
+
+## 6. The live page's two numbers on the same video
+
+`python -m body3d.live`, all fifteen people's first-check moments, written after the results, so a description.
+
+- **Front knee:** one reading is 7 degrees out in the middle case and 23 at nine in ten against the true knee, and reads about
+  7 too straight. Eight swings against eight others whose true knees were within 3 degrees went past the 10 degree floor
+  20% of the time on one camera, so **the floor alone doesn't protect it**. The page's shuffle test does: with both, 0.6%.
+  Filmed from two places it is 6.0%, so the page is right not to compare those.
+- **Body lean in the picture:** 0.1% false changes with the phone still.
+- These moments are throws, kicks and swings of all sorts, so they spread more than one player's repeated shot. That makes
+  the floor look worse than it would on one shot, and the shuffle test better.
+
+**Data:** ASPset-510, La Trobe University and the Australian Institute of Sport, CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/, https://archive.org/details/aspset510): 17 amateurs, 50 pictures a
+second, three cameras, 3D worked out from many cameras without markers, so the truth itself has a few degrees of error.
+Nothing here was checked on a real phone, at night on a court, or on any squash player but aryan.

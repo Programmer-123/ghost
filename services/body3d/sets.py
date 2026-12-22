@@ -25,9 +25,7 @@ def middles(d: dict, name: str, reader: str, n: int = 6, draws: int = 300, seed:
         by = {c: np.flatnonzero((d["who"] == w) & (d["cam"] == c) & np.isfinite(v)) for c in sorted(set(d["cam"]))}
         for c, ix in by.items():
             for c2, jx in by.items():
-                if min(len(ix), len(jx)) < 2 * n:
-                    continue
-                for _ in range(draws):
+                for _ in range(draws if min(len(ix), len(jx)) >= 2 * n else 0):
                     a = rng.choice(ix, n, replace=False)
                     rest = jx[~np.isin(d["moment"][jx], d["moment"][a])]
                     if len(rest) < n:

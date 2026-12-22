@@ -100,7 +100,7 @@ def measure(v: np.ndarray, t: np.ndarray, who: np.ndarray, moment: np.ndarray, c
         by.setdefault(moment[i], {})[cam[i]] = v[i]
     out["views"] = q(np.array([a - b for d in by.values() for a, b in combinations(d.values(), 2)]), 90)
     rng, dv, dt = np.random.default_rng(seed), [], []
-    for g in {(w, c) for w, c in zip(who[ok], cam[ok])}:
+    for g in sorted({(w, c) for w, c in zip(who[ok], cam[ok])}):
         ix = np.flatnonzero(ok & (who == g[0]) & (cam == g[1]))
         if len(ix) < 2:
             continue

@@ -106,3 +106,29 @@ def test_offsets_never_come_from_the_held_out_people(tmp_path):
     d["C"]["knee"] = d["C"]["knee"] + np.where(d["held"], 30.0, 0.0)
     r = evaluate(d, True, boots=5)["numbers"]["knee"]["C InstantHMR"]
     assert r["median"] > 25
+
+
+def test_the_second_check_opens_only_moments_the_first_did_not():
+    from body3d.bench import FPS, unseen
+    from body3d.viewpoint import moments
+
+    t = np.arange(0, 20, 1 / FPS)
+    p = np.zeros((len(t), 12, 3))
+    p[:, 5, 0] = 0.8 * np.sin(2 * np.pi * t)  # the right wrist, passing its fastest twice a second
+    old, new = moments(p, fps=FPS), unseen(p)
+    assert old and new
+    assert min(abs(i - j) for i, _ in old for j, _ in new) >= 0.7 * FPS
+
+
+def test_middles_of_six_know_a_moved_camera_from_a_still_one():
+    from body3d.sets import middles
+
+    rng = np.random.default_rng(3)
+    truth = np.repeat(rng.uniform(0, 40, 30), 2)
+    cam = np.tile(["left", "right"], 30)
+    d = {"who": np.full(60, "x"), "cam": cam, "moment": np.repeat([f"m{i}" for i in range(30)], 2), "truth": {"tilt": truth},
+         "B": {"tilt": truth + np.where(cam == "right", 5.0, 0.0)}}
+    r = middles(d, "tilt", "B")
+    assert np.allclose(r["same"][:, 0], r["same"][:, 1])
+    assert np.allclose(np.abs(r["moved"][:, 0] - r["moved"][:, 1]), 5)
+    assert np.allclose(r["still"][:, 0], 5)
