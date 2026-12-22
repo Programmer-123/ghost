@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodyOf, lineUp } from "./body";
 import { chanceOf, compare, show } from "./compare";
-import { LM, readSwing, summarise, type Pose, type Spot, type Spot3 } from "./measure";
+import { LM, METRICS, readSwing, summarise, type Pose, type Spot, type Spot3 } from "./measure";
 
 /**
  * A made-up right-hander filmed side on, hitting towards the picture's right, at 60 pictures a second. Sizes are in
@@ -102,4 +102,15 @@ test("numbers read the way a coach says them", () => {
   assert.equal(show("knee", 41.6), "42°");
   assert.equal(show("ready", 734), "730 ms");
   assert.equal(show("ahead", 0.31), "31%");
+});
+
+test("nothing is called with fewer than three readable swings on either side", () => {
+  const one = summarise(swingsWith([30])), two = summarise(swingsWith([60, 61])), many = summarise(swingsWith([60, 61, 59, 60, 62]));
+  for (const [a, b] of [[one, one.map((s) => (s.id === "knee" ? { ...s, middle: 70, values: [70] } : s))], [many, two], [two, many]] as const) assert.ok(compare(a, b).every((c) => !c.real));
+});
+
+test("a number held back is never compared, even in a body saved while it was shown", () => {
+  assert.deepEqual(METRICS.map((m) => m.id), ["knee", "lean"]);
+  const old = (v: number) => [...summarise(swingsWith([40, 41, 39, 40])), { ...summarise(swingsWith([40, 41, 39, 40]))[0], id: "armAway" as const, middle: v, values: [v, v, v, v] }];
+  assert.deepEqual(compare(old(20), old(60)).map((c) => c.id).sort(), ["knee", "lean"]);
 });

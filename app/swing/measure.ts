@@ -50,14 +50,20 @@ export type MetricInfo = {
   floor: number;
 };
 
-export const METRICS: readonly MetricInfo[] = [
-  { id: "ahead", name: "Contact in front of the front foot", unit: "leg", more: "further in front", less: "further back", floor: 0.08 },
+const ALL: readonly MetricInfo[] = [
+  { id: "ahead", name: "Hitting hand ahead of the front foot", unit: "leg", more: "further in front", less: "further back", floor: 0.08 },
   { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: 8 },
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
-  { id: "lean", name: "Lean towards the ball", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
+  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
   { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: 60 },
 ];
-export const metric = (id: MetricId) => METRICS.find((m) => m.id === id)!;
+/**
+ * Read but not shown, compared or listed, because they aren't proven: "ahead" and "armAway" have floors nobody has
+ * tested against the tracker's error on real footage, and "ready" gives a wrong time on a slowed-down clip.
+ */
+const HELD: ReadonlySet<MetricId> = new Set<MetricId>(["ahead", "armAway", "ready"]);
+export const METRICS: readonly MetricInfo[] = ALL.filter((m) => !HELD.has(m.id));
+export const metric = (id: MetricId) => ALL.find((m) => m.id === id)!;
 
 /** What one phone can't see at all, said on the page so nobody wonders. */
 export const NEVER = ["the racket's face", "the grip", "the wrist's angle", "how fast anything moved"] as const;
@@ -251,7 +257,7 @@ export function readSwing(poses: readonly Pose[], t: number, hand: Hand, aspect:
     return Math.max(len(sub(q[LM.lHip], q[LM.lAnkle])), len(sub(q[LM.rHip], q[LM.rAnkle])));
   }));
   const values: SwingRead["values"] = {}, why: SwingRead["why"] = {};
-  for (const m of METRICS) {
+  for (const m of ALL) {
     if (m.id === "ready") {
       const r = readyOf(poses, at, s, aspect);
       if ("value" in r) values.ready = r.value; else why.ready = r.why;
