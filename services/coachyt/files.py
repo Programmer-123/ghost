@@ -93,7 +93,7 @@ def load_rows(root: Path, usable_only: bool = True, before: Path | None = None) 
     the two looks gave the same fault-or-fix answer and the same usable answer (None when only one model looked).
     `blind` is the answer given without the caption (None when nobody asked, or when marks drawn on the picture could
     have given it away). `before` is an older copy of the dataset: `fresh` is then True for rows of channels that had
-    no clip at all in that copy, so nothing learned from it can have touched them.
+    no clip at all in that copy, so nothing learned from it can have touched them. (A carried copy has it already.)
     """
     first = {r["key"]: r for r in read_jsonl(root / "judged.jsonl")}
     second = {r["key"]: r for r in read_jsonl(root / "judged_opus.jsonl")}
@@ -115,7 +115,8 @@ def load_rows(root: Path, usable_only: bool = True, before: Path | None = None) 
                      "group": group[str(lab["video"])], "advice_t": [float(x) for x in lab["advice_t"]],
                      "advice_in_clip": [float(x) - float((lab.get("window_s") or [0.0])[0]) for x in lab["advice_t"]],
                      "searched_sport": lab.get("sport", ""), "lane": lab.get("lane", ""),
-                     "blind": blind.get(key_of(lab)), "fresh": bool(before) and group[str(lab["video"])] not in known,
+                     "blind": blind.get(key_of(lab)),
+                     "fresh": bool(lab.get("fresh") or (before and group[str(lab["video"])] not in known)),
                      **{f: j.get(f) for f in JUDGED_FIELDS}})
     rows.sort(key=lambda r: hashlib.sha1(r["key"].encode()).hexdigest())  # stable, and not grouped by video
     return rows
