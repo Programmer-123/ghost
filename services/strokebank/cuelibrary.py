@@ -40,7 +40,7 @@ import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from typing import Callable, Literal, TypeVar
+from typing import Callable, Literal, NamedTuple, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -137,8 +137,9 @@ class Asker:
     """Asks Opus on the plan and remembers every answer, so a stopped build carries on where it was. With workers > 1
     that many questions are out at once; once the plan's limit is hit, no new one is sent."""
 
-    def __init__(self, model: str = OPUS, effort: str = "xhigh", workers: int = 1):
-        self.model, self.effort, self.path = model, effort, WORK / "cuelibrary_cache.jsonl"
+    def __init__(self, model: str = OPUS, effort: str = "xhigh", workers: int = 1,
+                 cache: str = "cuelibrary_cache.jsonl"):
+        self.model, self.effort, self.path = model, effort, WORK / cache
         self.workers, self.slots, self.lock = workers, threading.Semaphore(workers), threading.Lock()
         self.limit: PlanLimit | None = None
         self.cache = {r["key"]: r["answer"] for r in _read_jsonl(self.path)}
@@ -226,32 +227,56 @@ def own_card(cue: dict) -> dict:
             "body_part": cue["body_part"], "disagreement": "", "members": [cue]}
 
 
-def group(sport: str, stroke: str, cues: list[dict], ask: Callable) -> list[dict]:
+class Recipe(NamedTuple):
+    """What group and merge ask about: coaching cues here, drills in strokebank.drills."""
+    drafts: type[BaseModel]  # what Claude answers: .cards, each with .members
+    group_system: str
+    merge_system: str
+    item_head: str
+    item: Callable[[dict], str]
+    item_order: Callable
+    alone: Callable[[dict], dict]  # the card of an item Claude put nowhere
+    card_head: str
+    card: Callable[[dict], str]
+    card_orders: tuple[Callable, ...]
+
+
+CUES = Recipe(
+    CardDrafts, GROUP_SYSTEM, MERGE_SYSTEM,
+    "Cues (id | what to do | fault | scope | applies to | when | level | phase | body part):",
+    lambda c: f"{c['cue']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
+              f"{c['level_hint']} | {c['phase']} | {c['body_part']}",
+    lambda c: (c["phase"], norm(c["body_part"]), norm(c["applies_to"]), c["key"]), own_card,
+    "Draft cards (id | what to do | fault | scope | applies to | when | levels | phase | body part | "
+    "cues behind it):",
+    lambda c: f"{c['fix']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
+              f"{', '.join(c['levels'])} | {c['phase']} | {c['body_part']} | {len(c['members'])}",
+    (lambda c: (norm(c["body_part"]), c["phase"], c["fix"]), lambda c: (c["phase"], norm(c["fix"])),
+     lambda c: (norm(c["applies_to"]), norm(c["body_part"]), c["fix"]), lambda c: (norm(c["fault"]), c["fix"])))
+
+
+def listed(sport: str, stroke: str, head: str, lines: list[str]) -> str:
+    return "\n".join([f"Sport: {sport}. Stroke: {stroke}.", head] + [f"{i} | {x}" for i, x in enumerate(lines)])
+
+
+def group(sport: str, stroke: str, cues: list[dict], ask: Callable, how: Recipe = CUES) -> list[dict]:
     def cards_of(part: list[dict]) -> list[dict]:
-        lines = [f"Sport: {sport}. Stroke: {stroke}.",
-                 "Cues (id | what to do | fault | scope | applies to | when | level | phase | body part):"]
-        lines += [f"{i} | {c['cue']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
-                  f"{c['level_hint']} | {c['phase']} | {c['body_part']}" for i, c in enumerate(part)]
-        drafts = ask(GROUP_SYSTEM, "\n".join(lines), CardDrafts).cards
+        drafts = ask(how.group_system, listed(sport, stroke, how.item_head, [how.item(c) for c in part]),
+                     how.drafts).cards
         ids, left = each_once([d.members for d in drafts], len(part))
         return ([card_from(d, [part[i] for i in mine]) for d, mine in zip(drafts, ids) if mine]
-                + [own_card(part[i]) for i in left])
+                + [how.alone(part[i]) for i in left])
 
-    ordered = sorted(cues, key=lambda c: (c["phase"], norm(c["body_part"]), norm(c["applies_to"]), c["key"]))
+    ordered = sorted(cues, key=how.item_order)
     return [c for cards in together(ask, cards_of, chunks(ordered, GROUP_CHUNK)) for c in cards]
 
 
-def merge(sport: str, stroke: str, cards: list[dict], ask: Callable) -> list[dict]:
+def merge(sport: str, stroke: str, cards: list[dict], ask: Callable, how: Recipe = CUES) -> list[dict]:
     """Join cards that say the same thing. Each round sorts them another way, so cards that sat in different pieces
     meet; it stops when a round joins almost nothing."""
     def joined(part: list[dict]) -> list[dict]:
-        lines = [f"Sport: {sport}. Stroke: {stroke}.",
-                 "Draft cards (id | what to do | fault | scope | applies to | when | levels | phase | body part | "
-                 "cues behind it):"]
-        lines += [f"{i} | {c['fix']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
-                  f"{', '.join(c['levels'])} | {c['phase']} | {c['body_part']} | {len(c['members'])}"
-                  for i, c in enumerate(part)]
-        drafts = ask(MERGE_SYSTEM, "\n".join(lines), CardDrafts).cards
+        drafts = ask(how.merge_system, listed(sport, stroke, how.card_head, [how.card(c) for c in part]),
+                     how.drafts).cards
         ids, left = each_once([d.members for d in drafts], len(part))
         out = []
         for d, mine in zip(drafts, ids):
@@ -261,13 +286,11 @@ def merge(sport: str, stroke: str, cards: list[dict], ask: Callable) -> list[dic
                 out.append(card_from(d, [m for i in mine for m in part[i]["members"]]))
         return out + [part[i] for i in left]
 
-    orders = (lambda c: (norm(c["body_part"]), c["phase"], c["fix"]), lambda c: (c["phase"], norm(c["fix"])),
-              lambda c: (norm(c["applies_to"]), norm(c["body_part"]), c["fix"]), lambda c: (norm(c["fault"]), c["fix"]))
     for r in range(MERGE_ROUNDS):
         if len(cards) < 2:
             break
         before, one_piece = len(cards), len(cards) <= MERGE_CHUNK
-        parts = chunks(sorted(cards, key=orders[r % len(orders)]), MERGE_CHUNK)
+        parts = chunks(sorted(cards, key=how.card_orders[r % len(how.card_orders)]), MERGE_CHUNK)
         cards = [c for out in together(ask, joined, parts) for c in out]
         if one_piece or len(cards) > 0.95 * before:
             break
@@ -297,11 +320,11 @@ def card_id(sport: str, stroke: str, c: dict) -> str:
     return hashlib.sha256(json.dumps(words).encode()).hexdigest()[:12]
 
 
-def join_identical(sport: str, stroke: str, cards: list[dict]) -> list[dict]:
+def join_identical(sport: str, stroke: str, cards: list[dict], name: Callable = card_id) -> list[dict]:
     """Two cards with the very same words are one card."""
     out: dict[str, dict] = {}
     for c in cards:
-        k = card_id(sport, stroke, c)
+        k = name(sport, stroke, c)
         out[k] = {**out[k], "members": out[k]["members"] + c["members"]} if k in out else c
     return list(out.values())
 
