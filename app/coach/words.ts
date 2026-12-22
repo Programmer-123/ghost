@@ -37,7 +37,7 @@ export function targetWords(p: Pick<Plan, "aim">): string {
 /** How to mark the box out on a squash court. */
 export function tapeWords(p: Pick<Plan, "aim">): string | null {
   if (p.aim.on === "words") return null;
-  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${boxOf(p.aim.shot).deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles.`;
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${boxOf(p.aim.shot).deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles. A ball on the edge is in.`;
 }
 
 /** What whoever is tapping is asked for each ball. */
