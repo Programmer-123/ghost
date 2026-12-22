@@ -31,7 +31,20 @@ const BEFORE_MS = 1000, AFTER_MS = 100;
 const READ_RATE = 30;
 
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; hit: number; of: number };
-export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[] };
+/** One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first). */
+export type Picture = { t: number; hit: number; /** Whether the tracker found a body in it. */ body: boolean };
+export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[]; /** Every picture read, in the order read. */ pictures: Picture[] };
+/**
+ * Given each picture as it is read, for anything else worth measuring in it (light, sharpness) without decoding the
+ * video twice. The canvas is the one the tracker reads, long side 1280 at most, and it is used again for the next
+ * picture: read what you need before returning, and don't keep it, draw on it or wait on anything first.
+ */
+export type OnPicture = (canvas: HTMLCanvasElement, t: number, hit: number) => void;
+export type ReadOptions = {
+  /** A moment the coach chose, ms, used when the clip has no sound to find hits by: then that one swing is all there is. */
+  picked?: number;
+  onPicture?: OnPicture;
+};
 export class ClipError extends Error {
   constructor(readonly why: "tracker" | "video" | "no-hits", detail = "") {
     super(detail || why);
@@ -128,11 +141,8 @@ async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ 
   return { hits: Array.from({ length: MOST_HITS }, (_, i) => all[Math.round((i * (all.length - 1)) / (MOST_HITS - 1))]), fps };
 }
 
-/**
- * Every hit in the clip, read. `picked` is a moment the coach chose (ms), used when the clip has no sound to find hits
- * by: then that one swing is all there is.
- */
-export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: number): Promise<Clip> {
+/** Every hit in the clip, read. */
+export async function readClip(file: Blob, onStep: (s: Step) => void, { picked, onPicture }: ReadOptions = {}): Promise<Clip> {
   const landmarker = await loadTracker((share) => onStep({ stage: "load", share }));
   onStep({ stage: "listen", share: 0 });
   const found = await hitsBySound(file, (share) => onStep({ stage: "listen", share })).catch(() => ({ hits: [] as number[], fps: null }));
@@ -151,7 +161,7 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
       for (let t = h - BEFORE_MS; t <= h + AFTER_MS; t += step) want.add(Math.floor(t / frame));
     }
     const frames = [...want].filter((k) => k >= 0 && k * frame < video.duration * 1000).sort((a, b) => a - b);
-    const poses: Pose[] = [];
+    const poses: Pose[] = [], pictures: Picture[] = [];
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
@@ -166,11 +176,13 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
       const t = (k + 0.5) * frame; // the middle of the picture's time on screen, so the seek lands on it
       await seek(video, t / 1000);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      onPicture?.(canvas, t, hit);
       const got = landmarker.detect(canvas);
       const p = got.landmarks[0], w = got.worldLandmarks[0];
+      pictures.push({ t, hit, body: !!p });
       if (p) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
     }
-    return { aspect, fps, seconds: video.duration, hits, byHand, poses };
+    return { aspect, fps, seconds: video.duration, hits, byHand, poses, pictures };
   } finally {
     done();
   }
