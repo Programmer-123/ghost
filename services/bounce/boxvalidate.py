@@ -5,9 +5,12 @@
 
 Everything here is MOCK (boxsynth.py's worlds). The seeds below were fixed in this file before the run (the commit
 that adds this file comes before any result of the run), and so were every constant of the count; no constant is
-tuned on this run. A set is 40 balls at the recommended placement (boxsynth.RECOMMENDED, moved by the world's tripod
-errors), counted exactly as `python -m bounce.box count` counts a clip (box.count_balls: the sound's wall moments,
-the finder, the box map and the call). Each call is matched to the simulated ball by its wall sound (MATCH_S); a
+tuned on this run. The box is the coach page's after PR #195 (straight drive standard 7.14 to 8.64 m from the front
+wall). A first run on the old box (6.2 to 8.2 m) was started at commit 2edd893 with these seeds and stopped by the
+builder when the box moved, with 0 sets finished: no result of it exists. The same seeds were kept. A set is 40
+balls at the recommended placement (boxsynth.RECOMMENDED, moved by the world's tripod errors), counted exactly as
+`python -m bounce.box count` counts a clip (box.count_balls: the sound's wall moments, the finder, the box map and
+the call). Each call is matched to the simulated ball by its wall sound (MATCH_S); a
 simulated ball with no call is a ball the count dropped (none should be), and a call with no ball is a phantom.
 
 M6 judges the same found bounce pixels three ways: the 4 tape corners alone (the count's map), the corners and the
@@ -120,6 +123,9 @@ def _run_one(args: tuple[str, int, str]) -> str:
     world, seed, out = args
     if (Path(out) / f"{world}-{seed}.json").exists():
         return f"{world}-{seed} already done"
+    import cv2
+
+    cv2.setNumThreads(1)  # speed only: one worker per core (OpenCV's own threads are not OMP_NUM_THREADS's)
     try:
         r = run_set(world, seed, out)
     except Exception as exc:  # noqa: BLE001 - one set's crash is written down and the run goes on
@@ -177,6 +183,7 @@ def world_bars(recs: list[dict[str, Any]]) -> dict[str, Any]:
     why: dict[str, int] = {}
     hidden_near = hidden_at = lost = 0
     widths = []
+    checks = {"side_wall": 0, "service_line": 0}
     for rec in recs:
         truth = rec["truth"]
         balls += len(truth)
@@ -185,6 +192,9 @@ def world_bars(recs: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         got, ph = match(rec)
         phantom += ph
+        bmd = rec.get("box_map", {})
+        checks["side_wall"] += bool(bmd.get("side_wall_check", {}).get("passed"))
+        checks["service_line"] += bool(bmd.get("service_line_check", {}).get("passed"))
         calls = rec["calls"]
         k = {c: sum(1 for x in calls if x["call"] == c) for c in ("IN", "OUT", "UNSURE", "NOT SEEN")}
         lo, hi = k["IN"], k["IN"] + k["UNSURE"] + k["NOT SEEN"]
@@ -222,7 +232,7 @@ def world_bars(recs: list[dict[str, Any]]) -> dict[str, Any]:
     return {"sets": n_sets, "balls": balls, "decided": decided, "right": right, "in_range_sets": in_range,
             "narrow_sets": narrow, "range_widths": widths, "dropped": dropped, "phantom": phantom,
             "refused_sets": refused, "near_edge": near, "m6": m6, "not_seen_why": why,
-            "hidden_near": hidden_near, "hidden_at_bounce": hidden_at, "lost_before_bounce": lost}
+            "hidden_near": hidden_near, "hidden_at_bounce": hidden_at, "lost_before_bounce": lost, "checks": checks}
 
 
 def pct(a: float, b: float) -> str:
@@ -249,7 +259,8 @@ def bars_text(out: str) -> str:
         ne = b["near_edge"]
         lines += [
             f"{w}: {b['sets']} sets, {b['balls']} balls; dropped {b['dropped']}, phantom {b['phantom']}, refused "
-            f"sets {b['refused_sets']}",
+            f"sets {b['refused_sets']}; map checks passed: side wall {b['checks']['side_wall']}, service line "
+            f"{b['checks']['service_line']} of {b['sets'] - b['refused_sets']} counted sets",
             f"  M1 of IN/OUT calls, share matching truth >= 97%: {pct(b['right'], b['decided'])} "
             f"({b['right']} of {b['decided']}) {'PASS' if m1 >= 0.97 else 'FAIL'}",
             f"  M2 IN + OUT >= 85% of balls: {pct(b['decided'], b['balls'])} ({b['decided']} of {b['balls']}) "
