@@ -81,7 +81,7 @@ export const KIND_WORDS: Record<Kind, string> = { first: "First count", practice
 /** "Re-test", then "Second check". */
 export const retestName = (p: Plan, nth = retestsOf(p).length) => (nth >= RETESTS - 1 ? "Second check" : "Re-test");
 
-export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", quiet: "Gone quiet", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
+export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", look: "Your call", quiet: "Gone quiet", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
 
 /** One line under a player's name: what happened last and what is next. */
 export function lineFor(p: Plan, now: number): string {
@@ -91,6 +91,7 @@ export function lineFor(p: Plan, now: number): string {
   if (s === "start") return p.remote ? `Waiting for their first ${TEST_BALLS}${filmsToo(p) ? " and a video" : ""}` : `Count the first ${TEST_BALLS} together`;
   if (s === "fix") return `Their first count came ${last ? ago(last.at, now) : "in"}`;
   if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
+  if (s === "look") return "Their practice needs you to pick what's next";
   if (s === "quiet") return `Last count ${last ? ago(last.at, now) : "never"}`;
   if (s === "practising") return `Last count ${last ? ago(last.at, now) : ""}, re-test ${due === null ? "" : until(due, now)}`;
   if (s === "waiting") return `Second check ${due === null ? "" : until(due, now)}, to see if it stuck`;
@@ -155,10 +156,6 @@ export function resultMessage(p: Plan, url: string): string {
 
 /** On the button that starts a count, or goes back to one left half done. */
 export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
-
-/** Player to coach: a count. */
-export const countMessage = (p: Plan, c: Count, url: string) =>
-  `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
 
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {

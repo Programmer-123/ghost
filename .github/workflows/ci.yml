@@ -96,3 +96,40 @@ jobs:
             ${{ runner.temp }}/ui-lab-server.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # What people do with the coach site, on phones, in Safari's engine and in Chrome (tests/journeys/README.md).
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Install the browsers and ffmpeg
+        run: |
+          npm exec --no -- playwright install --with-deps webkit chromium
+          command -v ffmpeg || sudo apt-get install -y ffmpeg
+
+      - name: Play the journeys
+        run: npm run test:site
+
+      - name: Keep the pictures of what failed
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys-${{ github.run_attempt }}
+          path: out/journeys/failed/
+          if-no-files-found: ignore
+          retention-days: 7

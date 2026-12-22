@@ -19,7 +19,7 @@ export type Pick = {
 export const PICTURE = { w: 1216, h: 912, view: { x: 352, y: 404, w: 576, h: 480 } } as const;
 
 export const PICKS: readonly Pick[] = [
-  { id: "knees", title: "Bend the knees", cue: "Bend your knees. Get down to it.", did: [[566, 606], [588, 706], [502, 806]], go: [[452, 560], [452, 716]] },
+  { id: "knees", title: "Bend the knees", cue: "Bend your knees. Get down to it.", did: [[592, 612], [604, 692], [573, 784]], go: [[452, 560], [452, 716]] },
   { id: "feet", title: "Get closer to the ball", cue: "One more step. Get close to it.", did: [[618, 722], [618, 754], [618, 738], [820, 738], [820, 722], [820, 754]], go: [[646, 776], [776, 776]] },
   { id: "chest", title: "Keep the chest up", cue: "Chest up, all the way through.", did: [[566, 590], [596, 500], [648, 462]], go: [[508, 570], [508, 440]] },
 ];

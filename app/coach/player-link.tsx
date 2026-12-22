@@ -15,8 +15,11 @@ import { AddLink } from "../install/add";
 import { useInside } from "../install/phone";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { practiceNow } from "./practice";
+import { NextPractice } from "./practice-view";
+import { countMessage } from "./practice-words";
 import { useLink } from "./use-page";
-import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, countWords, day, retestName } from "./words";
+import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestName } from "./words";
 
 type Props = {
   /** The plan with this phone's own counts in it. */
@@ -47,6 +50,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
+  const step = next === "practice" ? practiceNow(plan) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
@@ -94,14 +98,26 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             </section>
           )}
           {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
-          <Aim plan={plan} />
-          <PlanWords plan={plan} />
+          {step ? (
+            <>
+              <NextPractice plan={plan} now={step} />
+              <section className="flex flex-col gap-3">
+                <Label>What the re-test is</Label>
+                <PlanWords plan={plan} />
+              </section>
+            </>
+          ) : (
+            <>
+              <Aim plan={plan} />
+              <PlanWords plan={plan} />
+            </>
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           {next && (
             <section className="flex flex-col gap-5">
               <h2 className="text-[21px] leading-tight">
-                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
+                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? `Count ${PRACTICE_BALLS} at the end.` : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && (
                   <>
                     {" "}

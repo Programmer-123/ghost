@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_STORE, addCount, dropCount, dropPlayer, encode, parseRoute, planOf, putPlan, type Count, type Plan, type Store } from "../coach/plan";
+import { setStep } from "../coach/practice";
 import { samplePlans } from "../coach/sample";
 import { fromIcon, iconCode, liveOf, pasted, readIcon } from "./carry";
 
@@ -39,6 +40,9 @@ test("the icon opens the same address every day, and nothing is lost or added tw
   // The coach has changed the words since, and the icon still holds the old ones.
   const reworded = putPlan(later, { ...planOf(later, a.id)!, cue: "Elbow high" });
   assert.equal(planOf(fromIcon(reworded, brought), a.id)?.cue, "Elbow high");
+  // The same for a practice step the coach has set since.
+  const stepped = putPlan(later, setStep(planOf(later, a.id)!, NOW + DAY, 3));
+  assert.equal(planOf(fromIcon(stepped, brought), a.id)?.practice?.step, 3);
   // Added again from Safari after another count there: that one comes in beside the two.
   const again = fromIcon(later, readIcon(iconCode(store(addCount(a, count(NOW + 2 * DAY, 23))))));
   assert.deepEqual(planOf(again, a.id)?.counts.map((c) => c.hit), [20, 22, 23]);
