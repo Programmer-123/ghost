@@ -7,6 +7,8 @@
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
+import { KitPlan } from "../film/kit";
+import { look } from "../ghost/look";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
@@ -25,6 +27,12 @@ const STEPS: [string, string][] = [
   ["Set the one fix", `In a lesson, or from a video they send you. Draw on the frame, add one cue, and count their first ${TEST_BALLS} balls.`],
   ["They practise it", `They open your link, count ${PRACTICE_BALLS} balls twice a week and send you the number. No app and no login.`],
   ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the before and after to the player, or to a parent.`],
+];
+
+const KITS: [string, string][] = [
+  ["1 phone", "Leant on a bag or in a friend's hand. Ghost finds the hits by their sound, ready to mark In or Out."],
+  ["2 or more", "Every side of the same ball, side by side. Ghost lines the videos up by their sound."],
+  ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];
 
 export function Home({ onLookRound, bringBack }: { onLookRound: () => void; bringBack: ReactNode }) {
@@ -88,6 +96,34 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
             <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
           </div>
         </figure>
+      </section>
+
+      <section className="mx-auto grid w-full max-w-[1240px] gap-10 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>One link for a whole team.</h2>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Put it in the group chat or on the noticeboard. Everyone counts the same shot, and films it on whatever they&apos;ve got.</p>
+          </div>
+          <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col lg:items-start xl:flex-row">
+            <LinkButton href="#/new-team" className="h-14 px-7!">
+              Set up a team
+            </LinkButton>
+            <LinkButton variant="outline" href="#/film" className="h-14 px-7!">
+              Try it on a video
+            </LinkButton>
+          </div>
+        </div>
+        <div className="grid min-w-0 items-center gap-8 sm:grid-cols-[1fr_1.2fr] sm:gap-10">
+          <KitPlan sport="squash" phones={3} className="max-w-[260px]" />
+          <dl className="flex flex-col">
+            {KITS.map(([k, v]) => (
+              <div key={k} className="flex flex-col gap-1.5 border-t py-4 last:border-b">
+                <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+                <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </section>
 
       <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">

@@ -8,10 +8,10 @@ import { SHOT_IDS } from "../ghost/target/target";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
-  planOf, putPlan, readPlan, retestOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan,
+  dropTeam, filmsToo, isTeam, joined, joinedBefore, membersOf, planOf, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
-import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, targetWords } from "./words";
+import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
 const day = (n: number) => T0 + n * DAY_MS;
@@ -151,6 +151,14 @@ test("the address picks the screen", () => {
   assert.deepEqual(to("#nonsense"), { to: "home" });
 });
 
+test("the address of a team, a team's link and the video counter", () => {
+  assert.deepEqual(parseRoute("#team=abc-_1"), { to: "join", code: "abc-_1" });
+  assert.deepEqual(parseRoute("#/team/team0001/new/abcd1234"), { to: "team", id: "team0001", from: "abcd1234" });
+  assert.deepEqual(parseRoute("#/new-team"), { to: "new-team" });
+  assert.deepEqual(parseRoute("#/new-team/team0001"), { to: "new-team", id: "team0001" });
+  assert.deepEqual(parseRoute("#/film"), { to: "film" });
+});
+
 test("what this browser keeps is read back, and anything broken is left out", () => {
   const s = { coach: "Sam", plans: [plan(), golf], open: { id: golf.id, kind: "practice" as const, marks: "iio" } };
   assert.deepEqual(parseStore(JSON.stringify(s)), s);
@@ -203,4 +211,72 @@ test("the words say what the plan says, in any sport", () => {
 test("every fix has words that fit the form", () => {
   assert.deepEqual(FIXES.map((f) => f.id), [...FIX_IDS]);
   for (const f of FIXES) assert.ok(f.cue.length <= LIMITS.cue && f.drill.length <= LIMITS.drill, f.id);
+});
+
+const team: Team = { ...plan({ id: "team0001", player: "", hand: "right", fix: null, cue: "", drill: "", remote: true }), team: { id: "team0001", name: "Imperial squash" } };
+
+test("a team's link puts each player in under their own name, and their count comes back to the team", () => {
+  const opened = decode(encode(team));
+  assert.ok(isTeam(opened));
+  assert.deepEqual(opened, team);
+  const [zoe, sam] = [joined(opened, "Zoë", "left"), joined(opened, "Sam", "right")];
+  assert.notEqual(zoe.id, sam.id);
+  assert.deepEqual([zoe.player, zoe.hand, zoe.team, zoe.aim, zoe.counts], ["Zoë", "left", team.team, team.aim, []]);
+  assert.equal(isTeam(zoe), false);
+  const back = decode(encode(addCount(zoe, count(0, "first", 14))))!;
+  assert.deepEqual([back.id, back.team, back.counts.length], [zoe.id, team.team, 1]);
+  const store = putPlan(putTeam(EMPTY_STORE, team), back);
+  assert.deepEqual(membersOf(store, team.id).map((p) => p.player), ["Zoë"]);
+  assert.deepEqual(parseStore(JSON.stringify(store)), store);
+  assert.deepEqual(dropTeam(store, team.id), { ...EMPTY_STORE, teams: [] });
+});
+
+test("the team's link brings a player back to their own plan, until the shot changes", () => {
+  const mine = putPlan(putPlan(EMPTY_STORE, { ...joined(team, "Zoë", "left"), made: day(1) }), { ...joined(team, "Sam", "right"), made: day(2) });
+  assert.deepEqual(joinedBefore(mine, team).map((p) => p.player), ["Sam", "Zoë"]);
+  assert.deepEqual(joinedBefore(mine, { ...team, aim: golf.aim }), []);
+  assert.deepEqual(joinedBefore(mine, { ...team, id: "team0002" }), []);
+});
+
+test("a captain's second phone knows the team from its players", () => {
+  const store: Store = { ...EMPTY_STORE, plans: [{ ...joined(team, "Zoë", "left"), cue: "Only for Zoë", counts: [count(0, "first", 14)] }] };
+  const [made] = teamsOf(store);
+  assert.ok(isTeam(made));
+  assert.deepEqual([made.id, made.team.name, made.aim, made.cue, made.counts], [team.id, "Imperial squash", team.aim, "", []]);
+  assert.equal(teamsOf(putTeam(store, team)).length, 1);
+});
+
+test("a link from before teams, and one that lies about its team, still open", () => {
+  const old = JSON.parse(Buffer.from(encode(plan()), "base64url").toString()) as unknown[];
+  assert.equal(old.length, 13); // what every link sent so far has in it
+  const code = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  assert.deepEqual(decode(code(old)), plan());
+  for (const bad of [7, "x", [], ["team0001"], ["TEAM", "A"], ["team0001", ""], [{}, {}]]) assert.equal(decode(code([...old, bad]))?.team, undefined);
+  assert.equal(isTeam(decode(encode(plan()))), false);
+});
+
+test("a fix for the whole team needs no video from each player", () => {
+  const whole = { ...team, cue: "Finish high.", noVideo: true };
+  const p = joined(decode(encode(whole)) as Team, "Zoë", "left");
+  assert.equal(filmsToo(p), false);
+  assert.equal(filmsToo(joined(team, "Zoë", "left")), true);
+  assert.equal(theirNext(p, day(0)), "first");
+  const done = addCount({ ...p, made: T0 }, count(0, "first", 14));
+  assert.equal(stateOf(done, day(1)), "practising");
+  for (const text of [nudge(p, day(0), "x"), nudge(done, day(14), "x"), countMessage(done, done.counts[0], "x"), lineFor(p, day(0))]) assert.doesNotMatch(text, /film|video/i);
+});
+
+test("the message to a team says what it needs next, and never one player's number", () => {
+  const url = "https://ghost.example/#team=x";
+  assert.match(teamMessage(team, [], day(0), url), /^Imperial squash: how many of 40 .* https:/);
+  const people = [10, 20, 30].map((hit, i) => addCount({ ...joined(team, `P${i}`, "right"), made: T0 }, count(0, "first", hit)));
+  assert.doesNotMatch(teamMessage(team, people.slice(0, 1), day(1), url), /%/);
+  assert.match(teamMessage(team, people, day(1), url), /3 first counts are in, 50% on target/);
+  assert.match(teamMessage(team, people.map((p) => ({ ...p, cue: "Finish high." })), day(14), url), /time to count 40 again/);
+});
+
+test("the sport is guessed from a shot in the coach's own words", () => {
+  const of = (shot: string) => sportOf({ aim: { on: "words", shot, target: "In" } });
+  assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(of), ["golf", "golf", "tennis", "tennis", "other", "other"]);
+  assert.equal(sportOf(plan()), "squash");
 });

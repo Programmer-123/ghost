@@ -22,8 +22,8 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href="#/players" className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> Players
+        <a href={plan.team ? `#/team/${plan.team.id}` : "#/players"} className="ghost-inlineLink self-start">
+          <ArrowLeft aria-hidden className="size-4" /> {plan.team ? plan.team.name : "Players"}
         </a>
         {news > 0 && (
           <p role="status">

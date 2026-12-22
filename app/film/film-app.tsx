@@ -10,6 +10,7 @@ import { Segment, Summary, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
+import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
 import { look } from "../ghost/look";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
@@ -20,7 +21,7 @@ import { onClip, paired, type Take } from "./line-up";
 import { listen, type Listened } from "./listen";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Clip, type Mark, type Said, type Shot, type Sport } from "./session";
+import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Clip, type Mark, type Said, type Shot } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
@@ -92,7 +93,9 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       left.current = true;
     };
   }, []);
-  useEffect(() => window.scrollTo(0, 0), [step]);
+  useEffect(() => {
+    window.scrollTo(0, 0); // newer browsers give a promise back, which React would take for a clean-up
+  }, [step]);
 
   const clips = useMemo(() => items.map((i) => i.clip), [items]);
   const takes = useMemo(() => takesOf(clips, said.byHand), [clips, said.byHand]);
@@ -345,7 +348,7 @@ function Row({ n, item, share, onDrop, children }: { n: number; item: Item; shar
 }
 
 /** A full screen over the page, with its own way out. */
-function Over({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+function Over({ title, wide = false, onClose, children }: { title: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -360,7 +363,7 @@ function Over({ title, onClose, children }: { title: ReactNode; onClose: () => v
   }, [onClose]);
   return (
     <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} className="fixed inset-0 z-50 overflow-auto bg-black outline-none">
-      <div className="mx-auto flex min-h-full w-full max-w-[980px] flex-col gap-4 p-[max(12px,env(safe-area-inset-top))_max(16px,env(safe-area-inset-right))_max(16px,env(safe-area-inset-bottom))_max(16px,env(safe-area-inset-left))]">
+      <div className={cn("mx-auto flex min-h-full w-full flex-col gap-4 p-[max(12px,env(safe-area-inset-top))_max(16px,env(safe-area-inset-right))_max(16px,env(safe-area-inset-bottom))_max(16px,env(safe-area-inset-left))]", wide ? "max-w-[1400px]" : "max-w-[980px]")}>
         <div className="flex items-center justify-between gap-4">
           <h1 id={id} className="min-w-0 text-[19px] leading-tight">
             {title}
@@ -495,6 +498,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
   }
   return (
     <Over
+      wide
       onClose={onClose}
       title={
         shot ? (
@@ -513,69 +517,74 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
         )
       }
     >
-      {shot ? (
-        <>
+      {/* The answers under the video on a phone, and beside it on a laptop, where everything fits without scrolling. */}
+      <div className={cn("flex flex-1 flex-col gap-4 lg:gap-8", shot && "lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start")}>
+        {shot ? (
           <Angles seen={seen} zooms={zooms} onZoom={(c, at) => setZooms({ ...zooms, [c]: at })} first={best} onFirst={(c) => setLiked([...liked.filter((x) => x !== c), c])} />
-          <div className="mt-auto flex flex-col gap-2.5 [touch-action:manipulation]">
-            <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
-              {question}
-              {shot.turn !== null ? (
-                <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {Math.round(shot.turn).toLocaleString("en-GB")}°/s</span>
-              ) : shot.pull !== null ? (
-                <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {shot.pull.toFixed(1)} g</span>
-              ) : null}
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {(["in", "out"] as const).map((m) => (
-                <Button key={m} type="button" variant={m === "in" ? "default" : "outline"} aria-pressed={shot.mark === m} onClick={() => mark(m)} className={cn("h-[clamp(64px,10svh,96px)] text-[21px]!", shot.mark && shot.mark !== m && "opacity-45", shot.mark === m && "outline-2 outline-offset-2 outline-(--you)")}>
-                  {MARKS[m]}
-                </Button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2.5">
-              <Button type="button" variant="outline" aria-label="The ball before" disabled={n === 0} onClick={() => to(n - 1)} className="size-11 shrink-0 p-0!">
-                <ChevronLeft aria-hidden />
-              </Button>
-              <Button type="button" variant="outline" aria-pressed={shot.mark === "not"} onClick={() => mark("not")} className={cn("h-11 min-w-0 flex-1", shot.mark === "not" && "outline-2 outline-offset-2 outline-(--you)")}>
-                Not my shot
-              </Button>
-              <Button type="button" variant="outline" aria-label="The ball after" disabled={n === shots.length - 1} onClick={() => to(n + 1)} className="size-11 shrink-0 p-0!">
-                <ChevronRight aria-hidden />
-              </Button>
-            </div>
+        ) : (
+          <div className="flex flex-1 flex-col justify-center gap-4">
+            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">Ghost listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through it and pick out each ball yourself.</p>
           </div>
-        </>
-      ) : (
-        <div className="flex flex-1 flex-col justify-center gap-4">
-          <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">Ghost listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through it and pick out each ball yourself.</p>
-        </div>
-      )}
-      <details className="border-t" open={shots.length === 0 || undefined}>
-        <Summary>Balls missing, or too many stops?</Summary>
-        <div className="flex flex-col gap-3 pb-3">
-          <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : "Ghost stops at the loud hits. Softer shots need it to listen harder, and then it stops at more things that aren't yours."}</p>
-          <div className="flex flex-wrap gap-2">
-            {!byWatch && (
-              <>
-                <Button type="button" variant="outline" disabled={reach >= REACH.most} onClick={() => holdThen(shot, setWhere, () => onReach(reach + REACH.step))}>
-                  Listen harder
+        )}
+        <div className={cn("flex flex-col gap-4", shot && "mt-auto lg:mt-0")}>
+          {shot && (
+            <div className="flex flex-col gap-2.5 [touch-action:manipulation]">
+              <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
+                {question}
+                {shot.turn !== null ? (
+                  <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {Math.round(shot.turn).toLocaleString("en-GB")}°/s</span>
+                ) : shot.pull !== null ? (
+                  <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {shot.pull.toFixed(1)} g</span>
+                ) : null}
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                {(["in", "out"] as const).map((m) => (
+                  <Button key={m} type="button" variant={m === "in" ? "default" : "outline"} aria-pressed={shot.mark === m} onClick={() => mark(m)} className={cn("h-[clamp(64px,10svh,96px)] text-[21px]!", shot.mark && shot.mark !== m && "opacity-45", shot.mark === m && "outline-2 outline-offset-2 outline-(--you)")}>
+                    {MARKS[m]}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Button type="button" variant="outline" aria-label="The ball before" disabled={n === 0} onClick={() => to(n - 1)} className="size-11 shrink-0 p-0!">
+                  <ChevronLeft aria-hidden />
                 </Button>
-                <Button type="button" variant="outline" disabled={reach <= REACH.least} onClick={() => holdThen(shot, setWhere, () => onReach(reach - REACH.step))}>
-                  Only the loudest
+                <Button type="button" variant="outline" aria-pressed={shot.mark === "not"} onClick={() => mark("not")} className={cn("h-11 min-w-0 flex-1", shot.mark === "not" && "outline-2 outline-offset-2 outline-(--you)")}>
+                  Not my shot
                 </Button>
-              </>
-            )}
-            <Button type="button" variant="outline" onClick={byHand}>
-              <Plus aria-hidden /> Add one myself
+                <Button type="button" variant="outline" aria-label="The ball after" disabled={n === shots.length - 1} onClick={() => to(n + 1)} className="size-11 shrink-0 p-0!">
+                  <ChevronRight aria-hidden />
+                </Button>
+              </div>
+            </div>
+          )}
+          <details className="border-t" open={shots.length === 0 || undefined}>
+            <Summary>Balls missing, or too many stops?</Summary>
+            <div className="flex flex-col gap-3 pb-3">
+              <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : "Ghost stops at the loud hits. Softer shots need it to listen harder, and then it stops at more things that aren't yours."}</p>
+              <div className="flex flex-wrap gap-2">
+                {!byWatch && (
+                  <>
+                    <Button type="button" variant="outline" disabled={reach >= REACH.most} onClick={() => holdThen(shot, setWhere, () => onReach(reach + REACH.step))}>
+                      Listen harder
+                    </Button>
+                    <Button type="button" variant="outline" disabled={reach <= REACH.least} onClick={() => holdThen(shot, setWhere, () => onReach(reach - REACH.step))}>
+                      Only the loudest
+                    </Button>
+                  </>
+                )}
+                <Button type="button" variant="outline" onClick={byHand}>
+                  <Plus aria-hidden /> Add one myself
+                </Button>
+              </div>
+            </div>
+          </details>
+          {answered > 0 && letters && (
+            <Button type="button" variant="ghost" onClick={onEnd} className="self-start px-0!">
+              Stop here and see the count
             </Button>
-          </div>
+          )}
         </div>
-      </details>
-      {answered > 0 && letters && (
-        <Button type="button" variant="ghost" onClick={onEnd} className="self-start px-0!">
-          Stop here and see the count
-        </Button>
-      )}
+      </div>
     </Over>
   );
 }

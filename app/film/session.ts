@@ -4,21 +4,11 @@
 // In and Out are the player's own answers, COUNTED BY HAND. The watch's numbers are MEASURED by the watch, and In is
 // only said to differ from Out when a rank test says a gap that size is rarely luck.
 
+import type { Sport } from "../coach/words";
 import { REACH, momentsOf, shotsIn, type Finding } from "./hits";
 import { middle, type Heard } from "./impacts";
 import { lineUpWatch, onClip, onTake, paired, sortTakes, type LineUp, type Placed, type Take } from "./line-up";
 import { asHeard, type Watch } from "./watch";
-
-export const SPORTS = ["squash", "tennis", "golf", "other"] as const;
-export type Sport = (typeof SPORTS)[number];
-
-/** The sport a shot in the player's own words is most likely from. */
-export function sportOf(shot: string): Sport {
-  if (/\b(iron|driver|wedge|putt\w*|pitch|chip\w*|bunker|fairway|hybrid|golf|tee)\b/i.test(shot)) return "golf";
-  if (/\b(padel|badminton|pickleball|table)\b/i.test(shot)) return "other";
-  if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis)\b/i.test(shot)) return "tennis";
-  return "other";
-}
 
 /** Two shots are at least this far apart, s: a ball has to come back before it can be hit again. */
 const APART: Record<Sport, number> = { squash: 1.1, tennis: 1.5, golf: 4, other: 1.1 };

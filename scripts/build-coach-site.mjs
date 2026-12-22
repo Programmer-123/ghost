@@ -1,6 +1,6 @@
 // Builds the coach page (/coach) as a plain static site, so a coach or a player can open it with no server of ours:
 //
-//   npm run build:coach                 # writes out/coach/ (index.html, one script, one stylesheet, the fonts)
+//   npm run build:coach                 # writes out/coach/ (index.html, the scripts, one stylesheet, the fonts)
 //   npm run build:coach -- --single     # writes out/coach.html, everything in one file, to look at. It says on the
 //                                       # page that it is a preview, because a link made in it has no address to open.
 //
@@ -34,27 +34,30 @@ const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
 const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
 
-async function script() {
+/** The page's script, and beside it the parts only some people need, such as the video counter, each fetched when it's
+ *  first opened. In a single file there is nowhere to fetch them from, so they all go in it. */
+async function scripts(tag) {
   const made = await build({
     stdin: {
       contents: 'import { createRoot } from "react-dom/client"; import { CoachApp } from "@/app/coach/coach-app"; createRoot(document.getElementById("page")).render(<CoachApp />);',
       resolveDir: ROOT,
       loader: "tsx",
     },
-    bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"], jsx: "automatic",
+    bundle: true, minify: true, write: false, ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: `coach-${tag}`, chunkNames: "part-[hash]", target: ["es2020", "safari15"], jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' }, legalComments: "none", logLevel: "warning",
     metafile: true,
   });
   const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
   if (next.length) throw new Error(`the coach page pulls in Next.js (${next[0]}), so it can't stand alone`);
-  return made.outputFiles[0].text;
+  const all = made.outputFiles.map((f) => ({ name: path.basename(f.path), text: f.text }));
+  return { main: all.find((f) => f.name === `coach-${tag}.js`).text, all };
 }
 
 /** The app's stylesheets, with only the utility classes these files use. */
 async function styles() {
   const css = (await Promise.all(["app/globals.css", "components/ghost/ghost.css", "components/layout/site-shell.css", "app/ghost/swing-view.css"].map((f) => read(f)))).join("\n");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/ghost/target", "*.tsx"], ["app/ghost", "look.ts"], ["components/ui", "{button,input}.tsx"], ["components/ghost", "blocks.tsx"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/ghost/target", "*.tsx"], ["app/ghost", "look.ts"], ["components/ui", "{button,input}.tsx"], ["components/ghost", "blocks.tsx"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -92,27 +95,27 @@ ${tail}
 `;
 }
 
-const [js, css] = await Promise.all([script(), styles()]);
+// A new name for each build of the script and styles, so a phone never mixes an old one with a new page.
+const tag = Date.now().toString(36);
+const [js, css] = await Promise.all([scripts(tag), styles()]);
 await mkdir(OUT, { recursive: true });
 if (single) {
   const file = path.join(OUT, "coach.html");
-  let whole = js;
+  let whole = js.main;
   for (const p of PICTURES) whole = whole.replaceAll(p, `data:image/jpeg;base64,${(await readFile(path.join(ROOT, "public", p))).toString("base64")}`);
   await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
-  // A new name for each build of the script and styles, so a phone never mixes an old one with a new page.
-  const tag = Date.now().toString(36);
   await Promise.all([
-    writeFile(path.join(SITE, `coach-${tag}.js`), js),
+    ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
-    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script src="coach-${tag}.js"></script>` })),
+    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
     cp(path.join(ROOT, "app/favicon.ico"), path.join(SITE, "favicon.ico")),
     ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
   ]);
-  console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.length / 1024)} KB, styles ${Math.round(css.length / 1024)} KB)`);
+  console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.main.length / 1024)} KB, ${Math.round(js.all.reduce((n, f) => n + f.text.length, 0) / 1024)} KB with every part, styles ${Math.round(css.length / 1024)} KB)`);
 }

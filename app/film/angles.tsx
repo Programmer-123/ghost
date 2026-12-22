@@ -17,15 +17,15 @@ import { AFTER_S, BEFORE_S, useTogether, type Together } from "./together";
 const MOST = 4;
 const CLOSER = 2.6;
 const SPEEDS = [1, 0.5, 0.25] as const;
-const SPEED_WORDS: Record<number, string> = { 1: "Full", 0.5: "½", 0.25: "¼" };
+const SPEED_WORDS: Record<number, string> = { 1: "Full", 0.5: "1/2", 0.25: "1/4" };
 
 export type Seen = { clip: number; file: File; /** The hit, on this clip's own clock. */ at: number };
 export const clipName = (clip: number) => `Clip ${clip + 1}`;
 /** Where a clip has been zoomed to, as shares of its box, or null for the whole picture. */
 export type Zooms = Readonly<Record<number, readonly [number, number] | null>>;
 
-type TileProps = { seen: Seen; with: ReturnType<Together["bind"]>; failed: boolean; zoom: readonly [number, number] | null; label: string; big?: boolean; onTap: (at: readonly [number, number]) => void; className?: string };
-function Tile({ seen, with: bound, failed, zoom, label, big = false, onTap, className }: TileProps) {
+type TileProps = { /** The big one's greatest height. */ tall?: string; seen: Seen; with: ReturnType<Together["bind"]>; failed: boolean; zoom: readonly [number, number] | null; label: string; big?: boolean; onTap: (at: readonly [number, number]) => void; className?: string };
+function Tile({ tall = "max-h-[min(48svh,640px)] lg:max-h-[64svh]", seen, with: bound, failed, zoom, label, big = false, onTap, className }: TileProps) {
   const [shape, setShape] = useState<number | null>(null);
   const { ref, onLoadedMetadata, onError } = bound;
   const tap = (e: MouseEvent<HTMLButtonElement>) => {
@@ -34,7 +34,7 @@ function Tile({ seen, with: bound, failed, zoom, label, big = false, onTap, clas
   };
   const style: CSSProperties = { aspectRatio: shape ?? 16 / 9 };
   return (
-    <button type="button" onClick={tap} aria-label={label} className={cn("relative block w-full min-w-0 overflow-hidden border bg-black transition-colors [touch-action:manipulation]", big ? "max-h-[min(48svh,640px)] lg:max-h-[64svh]" : "max-h-36 hover:border-(--line-strong)", big && (zoom ? "cursor-zoom-out" : "cursor-zoom-in"), className)} style={style}>
+    <button type="button" onClick={tap} aria-label={label} className={cn("relative block w-full min-w-0 overflow-hidden border bg-black transition-colors [touch-action:manipulation]", big ? tall : "max-h-36 hover:border-(--line-strong)", big && (zoom ? "cursor-zoom-out" : "cursor-zoom-in"), className)} style={style}>
       {failed ? (
         <span className="absolute inset-0 grid place-items-center p-4 text-center text-[13px] leading-snug text-(--soft)">This browser can&apos;t show {clipName(seen.clip).toLowerCase()}.</span>
       ) : (
@@ -80,7 +80,7 @@ function Controls({ film }: { film: Together }) {
           onChange={(e) => film.scrub(Number(e.target.value))}
           aria-label="Where in the shot"
           aria-valuetext={`${Math.abs(film.off).toFixed(2)} seconds ${film.off < 0 ? "before" : "after"} the hit`}
-          className="ghost-swing-range relative h-11!"
+          className="ghost-swing-range relative h-11! [&::-webkit-slider-thumb]:mt-3!"
           style={{ "--fill": `${100 * Math.max(0, Math.min(1, share))}%` } as CSSProperties}
         />
       </span>
@@ -127,6 +127,7 @@ export function Angles({ seen, zooms, onZoom, first, onFirst }: { seen: readonly
               failed={film.failed.has(String(s.clip))}
               zoom={zoom}
               big={main}
+              tall={shown.length > 1 ? "max-h-[48svh] lg:max-h-[max(200px,calc(100svh-316px))]" : "max-h-[60svh] lg:max-h-[max(200px,calc(100svh-164px))]"}
               label={main ? `${clipName(s.clip)}. ${zoom ? "Show the whole picture" : "Tap where you want to get closer"}` : `Show ${clipName(s.clip).toLowerCase()} big`}
               onTap={(at) => (main ? onZoom(s.clip, zoom ? null : at) : onFirst(s.clip))}
               className={cn(main && "order-first col-span-full")}

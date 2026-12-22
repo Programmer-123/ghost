@@ -22,10 +22,11 @@ export function readSaved(get: Get): Saved {
   const store = parseStore(get(PLANS_KEY));
   return { store: { ...store, plans: store.plans.filter((p) => !p.sample) }, mine: parseStore(get(MINE_KEY)) };
 }
-export const anySaved = ({ store, mine }: Saved) => store.plans.length + mine.plans.length > 0;
+const teams = (s: Store) => s.teams ?? [];
+export const anySaved = ({ store, mine }: Saved) => store.plans.length + teams(store).length + mine.plans.length > 0;
 
 /** A coach's players here, with the ones that came added, exactly as "Bring back a copy" does it. */
-export const addPlayers = (here: Store, came: Store): Store => (came.plans.length ? bring(here, came) : here);
+export const addPlayers = (here: Store, came: Store): Store => (came.plans.length + teams(came).length ? bring(here, came) : here);
 
 /** A player's plans here, with the ones that came added. A plan in both keeps every count from both. */
 export const addMine = (here: Store, came: Store): Store =>
@@ -34,8 +35,9 @@ export const addMine = (here: Store, came: Store): Store =>
     return putPlan(s, kept ? merge(kept, p) : p);
   }, here);
 
-/** Is every plan and every count in `came` also in `now`? Asked after saving, by reading back what was saved. */
+/** Is every plan, every count and every team in `came` also in `now`? Asked after saving, by reading back what was saved. */
 export const allHere = (now: Store, came: Store) =>
+  teams(came).every((t) => teams(now).some((o) => o.id === t.id)) &&
   came.plans.every((p) => {
     const kept = planOf(now, p.id);
     return kept && merge(kept, p).counts.length === kept.counts.length;

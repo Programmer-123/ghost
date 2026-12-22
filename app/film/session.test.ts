@@ -8,7 +8,7 @@ import { momentsOf, shotsIn } from "./hits";
 import { impactsIn } from "./impacts";
 import { lineUpWatch, onClip, onTake } from "./line-up";
 import { dice, hearing, practice, wristFile, type Noise, type Phone } from "./make-sound";
-import { ENOUGH, NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, sportOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
+import { ENOUGH, NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
 import { asHeard, openWatch, readWatch } from "./watch";
 import { unzip } from "./zip";
 
@@ -123,10 +123,6 @@ test("In and Out are only told apart by the watch when luck rarely does it", () 
   assert.equal(wristOf([...slow, ...fast])?.differs, true);
   assert.equal(wristOf([...slow, ...fast.slice(1)])?.differs, null);
   assert.equal(wristOf(slow), null);
-});
-
-test("the sport is guessed from a shot in the coach's own words", () => {
-  assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(sportOf), ["golf", "golf", "tennis", "tennis", "other", "other"]);
 });
 
 /** A zip as an app writes one; `wide` puts the sizes where Sensor Logger's do, in the 64-bit extra field. */

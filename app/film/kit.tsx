@@ -9,7 +9,7 @@ import { Segment, Segments } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
 import { look } from "../ghost/look";
-import { SPORTS, type Sport } from "./session";
+import { SPORTS, type Sport } from "../coach/words";
 
 export const PHONES = [1, 2, 3, 4] as const;
 export type Kit = { phones: (typeof PHONES)[number]; watch: boolean };
@@ -92,10 +92,10 @@ function Ground({ sport }: { sport: Sport }) {
 }
 
 /** The court from above, with the phones on it. */
-function Plan({ sport, phones }: { sport: Sport; phones: number }) {
+export function KitPlan({ sport, phones, className }: { sport: Sport; phones: number; className?: string }) {
   const [x, y] = YOU[sport];
   return (
-    <svg viewBox="0 0 240 288" role="img" aria-label={`From above: you, the target, and ${phones === 1 ? "one phone behind you" : `${Math.min(phones, 3)} phones round you`}.`} className="mx-auto block h-auto w-full max-w-[300px]">
+    <svg viewBox="0 0 240 288" role="img" aria-label={`From above: you, the target, and ${phones === 1 ? "one phone behind you" : `${Math.min(phones, 3)} phones round you`}.`} className={cn("mx-auto block h-auto w-full max-w-[300px]", className)}>
       <Ground sport={sport} />
       {SPOTS[sport].map((s, i) => {
         const on = i < phones;
@@ -122,7 +122,7 @@ const LOGGER = "https://www.tszheichoi.com/sensorlogger";
 function Steps({ kit }: { kit: Kit }) {
   const several = kit.phones > 1;
   const steps: [string, string][] = [
-    ["Camera", "Normal Video, not Slo-mo, and with the sound on. Slo-mo stretches the sound Ghost listens to."],
+    ["Camera", "Normal video with the sound on, not slow motion, which stretches the sound Ghost listens to."],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
     ["Record", several ? "Start every phone, whenever you like, and leave them all running. Ghost lines them up by the sound of the ball." : "Start it and leave it running until you've finished. Ghost finds each ball by its sound."],
@@ -160,9 +160,9 @@ function Watch() {
   );
 }
 
-function Gets({ kit }: { kit: Kit }) {
+function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
   const rows: [boolean, string][] = [
-    [true, "Every ball found for you, ready to mark In or Out"],
+    [true, "Your hits found by their sound, ready to mark In or Out"],
     [true, "One that went in beside one that didn't"],
     [kit.phones >= 2, kit.phones >= 2 ? `Each ball from ${kit.phones === 4 ? "every side" : `${kit.phones} sides`} at the same moment` : "Each ball from two sides or more (needs another phone)"],
     [kit.watch, kit.watch ? "How fast your wrist turned on every ball, In against Out" : "How fast your wrist turned (needs an Apple Watch)"],
@@ -179,7 +179,7 @@ function Gets({ kit }: { kit: Kit }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. Ghost doesn&apos;t follow the ball or measure its speed.</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. Ghost doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
     </section>
   );
 }
@@ -204,7 +204,7 @@ export function KitScreen({ sport, onSport, kit, onKit }: { sport: Sport; /** Gi
           <Segments aria-label="How many phones or tablets" className="[&>*]:min-w-0! [&>*]:flex-1">
             {PHONES.map((n) => (
               <Segment key={n} pressed={kit.phones === n} onClick={() => onKit({ ...kit, phones: n })}>
-                {n === 4 ? "4 or more" : n}
+                {n === 4 ? "4+" : n}
               </Segment>
             ))}
           </Segments>
@@ -220,11 +220,11 @@ export function KitScreen({ sport, onSport, kit, onKit }: { sport: Sport; /** Gi
             </Segment>
           </Segments>
         </div>
-        <Gets kit={kit} />
+        <Gets kit={kit} sport={sport} />
       </div>
       <div className="flex min-w-0 flex-col gap-8">
         <figure className="flex flex-col gap-5">
-          <Plan sport={sport} phones={kit.phones} />
+          <KitPlan sport={sport} phones={kit.phones} />
           <figcaption>
             <ol className="flex flex-col">
               {spots.map((s, i) => (

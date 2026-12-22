@@ -93,7 +93,7 @@ export function FindMoment({ file, name, seconds, at, onAt }: { file: File; name
           onChange={(e) => move(Number(e.target.value))}
           aria-label={`Where in ${name.toLowerCase()}`}
           aria-valuetext={clockOf(at)}
-          className="ghost-swing-range h-11! flex-1"
+          className="ghost-swing-range h-11! flex-1 [&::-webkit-slider-thumb]:mt-3!"
           style={{ "--fill": `${long ? (100 * at) / long : 0}%` } as CSSProperties}
         />
         <span className={cn(look.value, "w-16 shrink-0 text-right text-[13px] text-(--soft)")}>{clockOf(at)}</span>

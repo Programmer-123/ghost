@@ -17,7 +17,7 @@ import { onClip, type Take } from "./line-up";
 import { ENOUGH, anglesAt, lettersOf, wristOf, type Clip, type Mark, type Shot, type Wrist } from "./session";
 
 const WRIST: Record<Wrist["unit"], { title: string; unit: string; say: (v: number) => string; most: string }> = {
-  turn: { title: "How fast your wrist turned just before the hit", unit: "° a second", say: (v) => Math.round(v).toLocaleString("en-GB"), most: "turned faster" },
+  turn: { title: "How fast your wrist turned just before the hit", unit: "°/s", say: (v) => Math.round(v).toLocaleString("en-GB"), most: "turned faster" },
   pull: { title: "How hard your swing pulled on your wrist just before the hit", unit: "g", say: (v) => v.toFixed(1), most: "pulled harder" },
 };
 
