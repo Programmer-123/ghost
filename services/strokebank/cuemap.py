@@ -38,7 +38,7 @@ from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl
 
-SCHEMA = "cue-map-v1"
+SCHEMA = "cue-map-v1"  # raise it when a field changes: sports from an older map are then left out, not mixed in
 MAP_LABEL = ("MATCHED BY CLAUDE, NOT CHECKED BY A PERSON. The cards are candidates from YouTube coaches that no person "
              "has approved: for planning Ghost, never to show or quote to a player")
 CHUNK = 40
@@ -334,7 +334,8 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
                       **{v: verdicts[v] for v in ("fault", "measure", "none", "no_stroke", "unsure")},
                       **{k: tally[k] for k in ("asked", "same_answer", "matches_named", "matches_kept", "refused")}},
             "stroke_names": {n: None if fit[n] is None else [strokes[i]["id"] for i in fit[n]] for n in sorted(fit)},
-            "left_to_the_player": sorted({r["id"] for p in sport_packs for r in p["rules"] if r["kind"] == "style"}),
+            "left_to_the_player": sorted({r["id"] for p in sport_packs for r in p["rules"]
+                                          if r["kind"] == "style" and not r.get("when")}),
             "faults": faults, "gaps": gap_rows(rows, faults, channels), "cards": rows}
 
 
