@@ -25,7 +25,7 @@
   --destructive: #ff8f8f; /* an error */
 
   --line: rgb(237 239 245 / .14);
-  --line-strong: rgb(237 239 245 / .36);
+  --line-strong: rgb(237 239 245 / .42); /* the edge of a field or a button: 3.5 to 1 on black */
   --accent: #0e1015;
   --sans: var(--ghost-body), system-ui, sans-serif;
   --mono: var(--ghost-mono), ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -47,7 +47,7 @@
 
 @layer base {
   *, ::before, ::after { border-color: var(--line); }
-  html { overscroll-behavior: none; scroll-behavior: smooth; }
+  html { overscroll-behavior: none; scroll-behavior: smooth; scroll-padding-bottom: 104px; /* so the bar along the bottom never hides what the keyboard is on */ }
   body { overscroll-behavior: none; background: var(--background); color: var(--foreground); }
 }
 

@@ -122,6 +122,7 @@ await check("a coach's players and their pictures come across in one tap, and on
     };
   }));
   assert.ok(picture?.w === 1600 && picture.bytes > 1000);
+  assert.equal(await at(page, PLANS), null, "nobody's counts stay behind at the old address");
   await page.goto(`${OLD}#/new`); // the next old link doesn't ask again
   await page.waitForURL(`${NEW}#/new`);
 }, { [PLANS]: two }, true);
@@ -142,6 +143,7 @@ await check("a player's own counts come with them", async ({ context, page }) =>
   await shot(page, "old-address-player");
   const [fresh] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Bring my counts" }).click()]);
   await page.getByRole("heading", { name: "That's everything." }).waitFor();
+  await fresh.waitForURL((u) => !u.pathname.startsWith("/move/")); // it goes on by itself, and can't be read as it does
   assert.equal((await at(fresh, MINE)).plans[0].counts.length, 3);
   assert.equal(await at(fresh, PLANS), null);
 }, { [MINE]: store(player("player01", "Maya", [first, practice(10, 9), practice(5, 11)])) });
@@ -204,7 +206,7 @@ await check("the terms and the privacy notice are one tap from the front page, w
     await shot(page, link.toLowerCase().replace(" ", "-"));
   }
   await page.goto(NEW);
-  await page.getByRole("link", { name: "Set up a player" }).first().waitFor();
+  await page.getByRole("link", { name: /^I coach/ }).first().waitFor();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   if (shots) await page.screenshot({ path: path.join(shots, "front-foot.png") });
 });

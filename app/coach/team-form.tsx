@@ -1,6 +1,6 @@
 "use client";
 
-// Setting a whole team up at once: its name, the shot everyone counts, and one fix for all of them if there is one.
+// Setting a whole team up at once: its name, the shot everyone counts, and whether there is a fix to work on.
 // Saving makes the one link the captain sends. Changing it later keeps the team and everyone's counts.
 
 import { useId, useState, type FormEvent } from "react";
@@ -12,10 +12,18 @@ import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { GAPS, LIMITS, START_GAP, clean, clock, newId, type Plan, type Team } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 
-type Draft = ShotDraft & Pick<Plan, "fix" | "cue" | "drill" | "gap" | "coach"> & { name: string };
+/** What the players are asked for besides their count, and what each choice means for the captain. */
+const ASKS = {
+  count: ["Just count", "They count now, and again at the re-test. Nothing for you to answer."],
+  fix: ["One fix", "Everyone works on the same thing in between."],
+  video: ["Their videos", "Each player sends you a video with their first count, and you answer them one at a time."],
+} as const;
+type Ask = keyof typeof ASKS;
+
+type Draft = { ask: Ask } & ShotDraft & Pick<Plan, "fix" | "cue" | "drill" | "gap" | "coach"> & { name: string };
 
 export function TeamForm({ coach, from, onSave }: { coach: string; /** The team being changed. */ from?: Team; onSave: (t: Team) => void }) {
-  const [d, setD] = useState<Draft>(() => ({ ...shotDraftOf(from), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach }));
+  const [d, setD] = useState<Draft>(() => ({ ask: from?.cue ? "fix" : from && !from.noVideo ? "video" : "count", ...shotDraftOf(from), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach }));
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { name: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId() };
   const set = (patch: Partial<Draft>) => {
@@ -26,14 +34,15 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
   const save = (e: FormEvent) => {
     e.preventDefault();
     const name = clean(d.name, LIMITS.team);
-    const gap = name ? shotGap(aim, ids) : ids.name;
+    const fix = d.ask === "fix";
+    const cue = fix ? clean(d.cue, LIMITS.cue) : "";
+    const gap = !name ? ids.name : (shotGap(aim, ids) ?? (fix && !cue ? ids.cue : null));
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
     const id = from?.id ?? newId();
-    const cue = clean(d.cue, LIMITS.cue);
     onSave({
-      id, team: { id, name }, made: clock(), coach: clean(d.coach, LIMITS.coach), player: "", hand: "right", aim, fix: aim.on === "court" ? d.fix : null, cue, drill: clean(d.drill, LIMITS.drill), gap: d.gap, other: "", counts: [], remote: true,
-      ...(cue ? { noVideo: true } : {}),
+      id, team: { id, name }, made: clock(), coach: clean(d.coach, LIMITS.coach), player: "", hand: "right", aim, fix: fix && aim.on === "court" ? d.fix : null, cue, drill: fix ? clean(d.drill, LIMITS.drill) : "", gap: d.gap, other: "", counts: [], remote: true,
+      ...(d.ask === "video" ? {} : { noVideo: true }),
     });
   };
   return (
@@ -52,9 +61,16 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
           </Part>
         </div>
         <div className="flex min-w-0 flex-col gap-9">
-          <Part title="One fix for everyone, if you have one">
-            <p className="text-[14px] leading-relaxed text-(--soft)">Leave it empty and each player sends you a video as well, for you to answer one at a time.</p>
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} tucked />
+          <Part title="What you want from them">
+            <Segments aria-label="What you want from them" className="[&>*]:flex-1">
+              {(Object.keys(ASKS) as Ask[]).map((a) => (
+                <Segment key={a} pressed={d.ask === a} onClick={() => set({ ask: a })}>
+                  {ASKS[a][0]}
+                </Segment>
+              ))}
+            </Segments>
+            <p className="text-[14px] leading-relaxed text-(--soft)">{ASKS[d.ask][1]}</p>
+            {d.ask === "fix" && <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} tucked />}
           </Part>
           <Part title="Count again in">
             <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">

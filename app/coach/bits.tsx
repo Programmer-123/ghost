@@ -12,7 +12,9 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
-import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, type Count, type Plan } from "./plan";
+import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
+import { asSet, stepOf } from "./practice";
+import { stepWords } from "./practice-words";
 import { useCanShare } from "./use-page";
 import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
@@ -83,7 +85,7 @@ const CHART = { w: 360, h: 176, left: 34, right: 14, top: 14, bottom: 26 };
 /** Every count over time. Tap or point at one to read it; the rows under it say the same in words. */
 export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
   const [on, setOn] = useState<number | null>(null);
-  const counts = plan.counts.filter((c) => !c.other);
+  const counts = plan.counts.filter((c) => !c.other && asSet(c)); // one made easier or harder can't sit on the same line
   const first = firstOf(plan);
   if (!first || counts.length < 2) return null;
   const due = nextRetest(plan);
@@ -144,29 +146,56 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
 }
 
 /** Every count in words, newest first. */
-export function CountRows({ plan }: { plan: Plan }) {
+export function CountRows({ plan, onDrop }: { plan: Plan; /** The coach can take one out. */ onDrop?: (c: Count) => void }) {
+  const [picking, setPicking] = useState(false);
+  const [sure, setSure] = useState<Count | null>(null);
   const rows = [...plan.counts].reverse();
   if (rows.length === 0) return null;
   let tests = retestsOf(plan).length;
-  return (
+  const list = (
     <ul className="flex flex-col">
       {rows.map((c, i) => {
         const name = c.kind === "retest" && !c.other ? retestName(plan, --tests) : KIND_WORDS[c.kind];
         return (
-          <li key={i} className="flex items-baseline justify-between gap-3 border-t py-2.5 text-[14px] last:border-b">
+          <li key={i} className={cn("flex justify-between gap-3 border-t text-[14px] last:border-b", picking ? "items-center py-1.5" : "items-baseline py-2.5")}>
             <span className="min-w-0">
               {name}
               <span className="text-(--soft)">
-                {c.other && ` · ${plan.other || "other shot"}`} · {day(c.at)}
+                {c.other && ` · ${plan.other || "other shot"}`}
+                {!asSet(c) && ` · ${stepWords(plan, stepOf(c)).name.toLowerCase()}`} · {day(c.at)}
               </span>
             </span>
             <span className={cn(mono.value, "shrink-0")}>
               <span style={{ color: YOU_COLOUR }}>{rate(c)}%</span> <span className="text-(--soft)">{`${c.hit}/${c.of}`}</span>
             </span>
+            {picking && (
+              <Button
+                variant="outline"
+                className="shrink-0 px-3!"
+                aria-label={`${sure === c ? "Tap again to remove" : "Remove"}: ${name}, ${day(c.at)}, ${c.hit} out of ${c.of}`}
+                onBlur={() => setSure(null)}
+                onClick={() => {
+                  if (sure !== c) return setSure(c);
+                  setPicking(false);
+                  onDrop?.(c);
+                }}
+              >
+                {sure === c ? "Sure?" : "Remove"}
+              </Button>
+            )}
           </li>
         );
       })}
     </ul>
+  );
+  if (!onDrop) return list;
+  return (
+    <div className="flex flex-col gap-1">
+      {list}
+      <Button variant="ghost" onClick={() => setPicking(!picking)} className="self-start px-0!">
+        {picking ? "Keep them all" : "Remove a wrong count"}
+      </Button>
+    </div>
   );
 }
 
@@ -245,7 +274,7 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
             <Send aria-hidden /> {label}
           </Button>
         ) : (
-          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
+          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(whole(text))}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
             <Send aria-hidden /> WhatsApp
           </LinkButton>
         )}

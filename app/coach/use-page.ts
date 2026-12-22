@@ -4,6 +4,7 @@
 // can open its share sheet. All are null or false while the page is drawn on the server.
 
 import { useCallback, useSyncExternalStore } from "react";
+import { notKept, onSaving } from "../ghost/saving";
 import { storedHook } from "../ghost/target/on-court";
 import { PLANS_KEY, parseStore } from "./plan";
 
@@ -39,6 +40,9 @@ export const useCanShare = () => useSyncExternalStore(never, () => typeof naviga
 export const usePlayers = storedHook(PLANS_KEY, parseStore);
 /** A player's own copy of the plans they were sent, kept apart so a player's phone never looks like a coach's. */
 export const useMine = storedHook("ghost.coach.mine.v1", parseStore);
+
+/** What this browser is refusing to keep, or "" when all is well. */
+export const useNotKept = () => useSyncExternalStore(onSaving, notKept, () => "");
 
 /** The address of this page with something after "#", for a link to send. */
 export function useLink() {

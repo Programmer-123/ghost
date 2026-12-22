@@ -1,6 +1,6 @@
 // The terms and the privacy notice as pages, from the words in site/legal. The seller's own details are never in the
-// repository: they come from build settings, and without all three there are no such pages, because terms that don't
-// say who is selling are worse than none.
+// repository: they come from build settings, and without all three there are no terms, because terms that don't say who
+// is selling are worse than none. What happens to a player's name and video needs no seller, so that is always there.
 
 import { readFile } from "node:fs/promises";
 
@@ -9,6 +9,10 @@ export const LEGAL = [
   { at: "coach-terms", file: "coach-terms.md", link: "Coach terms" },
   { at: "privacy", file: "privacy.md", link: "Privacy" },
 ];
+
+/** Until there is a seller: where names, videos and links go, at the address the full privacy notice will take over. */
+export const KEPT = [{ at: "privacy", file: "kept.md", link: "What stays on your phone" }];
+export const legalFor = (seller) => (seller ? LEGAL : KEPT);
 
 /** Name, address and email, or null when any is missing. A half-filled set is a mistake, so it stops the build. */
 export function sellerFrom(env) {
@@ -53,7 +57,7 @@ export function fill(words, seller) {
   });
 }
 
-export const links = (up) => LEGAL.map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
+export const links = (up, seller) => legalFor(seller).map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
 
 /** One plain page. `up` is the way back to the front page, which is also where the styles and fonts are. */
 export function shell({ title, up, css, body, script = "", index = true }) {
@@ -78,10 +82,10 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 }
 
 export async function legalPages(dir, seller, css) {
-  return Promise.all(LEGAL.map(async ({ at, file, link }) => {
-    const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../")}</footer>` }) };
+  return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
+    const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller ?? {}));
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller)}</footer>` }) };
   }));
 }
 
-export const footer = (seller) => `<footer class="foot"><span>Regroove is run by ${escape(seller.name)}.</span>${links("")}</footer>`;
+export const footer = (seller) => `<footer class="foot">${seller ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links("", seller)}</footer>`;

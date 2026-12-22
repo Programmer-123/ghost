@@ -15,7 +15,7 @@ import { turnBetween, type Box, type Grey } from "../filming/level";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, shownOf, withWay, type Body } from "./body";
 import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, wordFor, type Change } from "./compare";
-import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Told } from "./measure";
+import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Summary, type Told } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
 
@@ -173,6 +173,17 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
 
 const swingsWords = (b: Body) => (b.byHand ? "1 swing" : `${b.swings.length} ${b.swings.length === 1 ? "swing" : "swings"}`);
 
+const FILM_IT = "Film from the side, so the hit goes across the picture, with the whole body in it and in good light.";
+
+/** The numbers a video doesn't have, each with its reason. */
+const Unread = ({ them }: { them: readonly Summary[] }) =>
+  them.map((s) => (
+    <div key={s.id} className="flex flex-col gap-1 border-b py-2.5 text-[15px]">
+      <dt className="text-(--soft)">{metric(s.id).name}</dt>
+      <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {whyNot(s.id, s.why ?? "unseen")}.</dd>
+    </div>
+  ));
+
 /** The frame the numbers sit closest to, with the body drawn on it, and the clip's numbers. */
 function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: Told) => void }) {
   const url = useMemo(() => URL.createObjectURL(kept.frame), [kept.frame]);
@@ -210,12 +221,7 @@ function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: 
               </dd>
             </div>
           ))}
-          {missing.map((s) => (
-            <div key={s.id} className="flex flex-col gap-1 border-b py-2.5 text-[15px]">
-              <dt className="text-(--soft)">{metric(s.id).name}</dt>
-              <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {whyNot(s.id, s.why!)}.</dd>
-            </div>
-          ))}
+          <Unread them={missing} />
           <AsSeen ids={shown.map((s) => s.id)} className="pt-3" />
         </dl>
       ) : few.length ? (
@@ -230,11 +236,19 @@ function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: 
           </dl>
           <p className="text-[14px] leading-relaxed text-(--soft)">{body.swings.length === 1 ? "One swing, as it was read." : "Each swing, as it was read."} It takes at least {ENOUGH.swings} swings for a video&apos;s number, and {FEWEST} in each video to call a change.</p>
         </div>
+      ) : body.swings.length >= ENOUGH.swings && missing.length ? (
+        <div className="flex flex-col gap-3">
+          <dl className="flex flex-col">
+            <Unread them={missing} />
+          </dl>
+          {/* Only what a better video would fix is put down to the filming. */}
+          {missing.some((s) => s.why === "unseen" || s.why === "plane" || s.why === "view" || s.why === "wobble") && <p className="text-[15px] leading-relaxed text-(--soft)">{FILM_IT}</p>}
+        </div>
       ) : (
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
             ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
-            : "Nothing could be read clearly from this video. Film from the side, so the hit goes across the picture, with the whole body in it and in good light."}
+            : `Nothing could be read clearly from this video. ${FILM_IT}`}
         </p>
       )}
     </div>

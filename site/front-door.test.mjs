@@ -27,3 +27,10 @@ test("the page itself comes back whole, and tells Cloudflare to add nothing", as
   assert.match(got.headers.get("cache-control"), /no-transform/);
   assert.equal(got.headers.get("etag"), '"1"');
 });
+
+test("nothing under /api/keep/ is a page, and without storage it says it is off", async () => {
+  const got = await open("https://getregroove.com/api/keep/book");
+  assert.equal(got.status, 404);
+  assert.deepEqual(await got.json(), { error: "off" });
+  assert.equal(await (await open("https://getregroove.com/api/keep")).text(), "the page");
+});
