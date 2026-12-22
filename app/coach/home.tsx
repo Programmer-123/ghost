@@ -127,6 +127,19 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </LinkButton>
       </section>
 
+      <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-(--ghost-gutter) pb-16 lg:pb-24">
+        <div className="flex max-w-[640px] flex-col gap-3">
+          <Tag className="self-start">NEW · BEING TESTED</Tag>
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Your cue, when you&apos;re not there.</h2>
+          <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+            Set one thing. The player stands their phone up and swings, and it says your words when they need them. Then it goes quiet, to see if they can do it alone.
+          </p>
+        </div>
+        <LinkButton variant="outline" href="#/live" className="h-14 self-start px-7! max-sm:w-full">
+          Set a live cue
+        </LinkButton>
+      </section>
+
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-10 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">

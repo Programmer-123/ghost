@@ -23,6 +23,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
 if (!process.argv.includes("--built")) assert.equal(spawnSync(process.execPath, [path.join(ROOT, "site/build.mjs")], { stdio: "inherit" }).status, 0);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What a slow line adds to every file that isn't a page: longer than the worker waits before it shows its own copy. */
+const SLOW_MS = 4500;
 
 // ---- the releases -----------------------------------------------------------------------------------------------------
 
@@ -76,7 +78,7 @@ async function site(port) {
     if (s.signal === "down" || (s.signal === "pages" && !page)) return req.socket.destroy();
     if (s.signal === "hang") return; // connected, and nothing ever comes
     if (s.signal === "error") return res.writeHead(503).end("busy");
-    if (s.signal === "slow") await wait(page ? 200 : 4500);
+    if (s.signal === "slow") await wait(page ? 200 : SLOW_MS);
     let body = await readFile(path.join(dir, at.endsWith("/") ? `${at}index.html` : at)).catch(() => null);
     if (s.broken?.test(at) && body) body = Buffer.concat([body, Buffer.from(" ")]);
     res.writeHead(body ? 200 : 404, { "content-type": TYPES[path.extname(at) || ".html"] ?? "text/plain", "cache-control": "public, max-age=0, must-revalidate", ...(await headersFor(dir, at)) }).end(body ?? "not found");
@@ -277,7 +279,9 @@ const CHECKS = {
     await see(tab, "Maya");
     assert.ok(Date.now() - from < 5000, `it took ${Date.now() - from} ms`);
     assert.equal(await mark(tab), "A");
-    await until("the new release to take over", async () => (await mark(tab)) === "B", 20_000);
+    // Each script waits SLOW_MS here and a browser fetches six at once, so more parts to the site take more rounds.
+    const scripts = Object.keys(JSON.parse(await readFile(path.join(B.dir, "release.json"), "utf8")).files).filter((f) => f.endsWith(".js")).length;
+    await until("the new release to take over", async () => (await mark(tab)) === "B", Math.ceil(scripts / 6) * SLOW_MS + 5000);
     await see(tab, "Maya");
   },
 
@@ -351,6 +355,28 @@ const CHECKS = {
     await see(tab, "11 of 20");
   },
 
+  async "a release never interrupts a live practice, and takes over after it"(phone, s) {
+    const tab = await ready(phone, s, "#live=WzEsMSwxLDAsIkxlYW4gb3ZlciBhIGxpdHRsZSBtb3JlLiIsIlNhbSJd");
+    await see(tab, "Start the camera");
+    await tab.run(() => {
+      // A camera that is still being asked for: the practice is on the screen, with no picture yet.
+      Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: () => new Promise(() => {}) }, configurable: true });
+    });
+    await tab.run(press, "Start the camera");
+    await see(tab, "Not recorded");
+    s.from = B;
+    await away(tab);
+    await holds(tab, B);
+    await wait(700);
+    assert.equal(await mark(tab), "A");
+    await see(tab, "Not recorded");
+    await tab.run(press, "Stop");
+    await see(tab, "Start the camera");
+    await tab.run(() => (location.hash = "#/players"));
+    await until("the new release", async () => (await mark(tab)) === "B");
+    await see(tab, "Maya");
+  },
+
   async "a tab left open for days changes by itself when it's looked at again, once"(phone, s) {
     const tab = await ready(phone, s, "#/players");
     s.from = B;
@@ -363,10 +389,11 @@ const CHECKS = {
     assert.equal(s.asked.filter((a) => a === "/").length, 0, "it doesn't go round again");
   },
 
-  async "a form half filled in, a video just chosen and a count the phone couldn't save are never swapped away"(phone, s) {
+  async "a form half filled in, a video just chosen, a result on the screen and a count the phone couldn't save are never swapped away"(phone, s) {
     for (const [what, at, before] of [
       ["a form", "#/new", null],
       ["a video", "#/swing", () => document.querySelector('input[type="file"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))],
+      ["a result that's nowhere else", "#/players", () => document.querySelector("h1").setAttribute("data-only-here", "")],
       ["a full phone", "#/players", () => (document.documentElement.dataset.unsaved = "")],
     ]) {
       const tab = await ready(phone, s, at);

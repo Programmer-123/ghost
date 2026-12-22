@@ -44,7 +44,12 @@ const MODEL = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
   sha256: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b",
 };
-async function poseModel() {
+/** The small one, which only follows the player while the live cues (app/live) wait for a swing. */
+const LITE = {
+  url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+  sha256: "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+};
+async function poseModel(MODEL) {
   const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
   const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${MODEL.sha256.slice(0, 12)}.bin`);
   const have = await readFile(kept).catch(() => null);
@@ -112,7 +117,7 @@ async function scripts() {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/ghosting", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/ghosting", "*.tsx"], ["app/live", "*.tsx"], ["app/shots", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -182,7 +187,7 @@ if (single) {
   await writeFile(file, page({ card: PAGES.front, at: "front", head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
-  const model = await poseModel();
+  const [model, lite] = await Promise.all([poseModel(MODEL), poseModel(LITE)]);
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
@@ -208,6 +213,7 @@ if (single) {
     // Named as app/swing/tracker.ts asks for them.
     // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
     ...[0, 1].map((i) => writeFile(path.join(SITE, "tracker", `pose-heavy-${MODEL.sha256.slice(0, 8)}.${i}.bin`), model.subarray(i ? model.length >> 1 : 0, i ? model.length : model.length >> 1))),
+    writeFile(path.join(SITE, "tracker", `pose-lite-${LITE.sha256.slice(0, 8)}.bin`), lite), // as app/live/eyes.ts asks for it
     ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),

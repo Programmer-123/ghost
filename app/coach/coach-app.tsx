@@ -40,6 +40,7 @@ import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
+import { decodeSetup } from "../live/setup";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { decodeDrill } from "../ghosting/drill";
 import { LOOSE, dropBodies } from "../swing/store";
@@ -52,7 +53,7 @@ const GhostingApp = lazy(() => import("../ghosting/ghosting-app").then((m) => ({
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 const ShotsApp = lazy(() => import("../shots/shots-app").then((m) => ({ default: m.ShotsApp })).catch(() => ({ default: NotLoaded })));
-
+const LiveApp = lazy(() => import("../live/live-app").then((m) => ({ default: m.LiveApp })).catch(() => ({ default: NotLoaded })));
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
 /** How the body check knows when to measure, and when not to trust it. */
@@ -176,6 +177,10 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       return <MyShot onStart={start} />;
     }
     if (route.to === "shots") return <Suspense><ShotsApp back={loose} /></Suspense>;
+    if (route.to === "live") {
+      const setup = route.setup !== undefined ? decodeSetup(route.setup) : undefined;
+      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} /></Suspense>;
+    }
     if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
