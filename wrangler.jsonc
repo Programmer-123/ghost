@@ -6,6 +6,7 @@
   "routes": [{ "pattern": "getregroove.com", "custom_domain": true }],
   "workers_dev": false, // one address only: a browser keeps a coach's players apart for each address
   "preview_urls": false,
+  "previews": {}, // Cloudflare builds every branch with "wrangler preview", which fails without this. A branch gets no address.
   "build": { "command": "node site/build.mjs" },
   "assets": { "directory": "./out/coach" }
 }

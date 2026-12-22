@@ -27,7 +27,7 @@ UK law wants the seller's name, address and email on the site. They are typed in
 |---|---|
 | Build command | empty: `wrangler.jsonc` runs `node site/build.mjs` before each deploy |
 | Deploy command | `npx wrangler deploy` (already there) |
-| Production branch | `main`, with builds for other branches off |
+| Production branch | `main`. Cloudflare builds other branches too, as a check: they get no address |
 | Build variables | the seller's details above |
 
 Cloudflare builds with Node 24. The site has been built with Node 22 here.
