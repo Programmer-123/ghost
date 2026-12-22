@@ -13,15 +13,8 @@ import type { PoseLandmarker } from "@mediapipe/tasks-vision";
 import { momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
 import { REACH } from "../film/hits";
+import { LOADER, trackerFiles } from "./files";
 import type { Pose } from "./measure";
-
-/** Where the build puts the tracker's files, beside the page, and their sizes for an honest progress bar. */
-export const TRACKER = {
-  loader: "tracker/vision_wasm_internal.js",
-  wasm: "tracker/vision_wasm_internal.wasm",
-  /** The model, in two halves because the host serves no file over 25 MiB. */
-  parts: ["tracker/pose-heavy-64437af8.0.bin", "tracker/pose-heavy-64437af8.1.bin"],
-} as const;
 
 /** The most hits read from one clip: enough for a spread, few enough to finish while the coach waits. */
 export const MOST_HITS = 12;
@@ -53,50 +46,20 @@ export class ClipError extends Error {
 
 let tracker: Promise<PoseLandmarker> | null = null;
 
-async function fetchWithProgress(url: string, onShare: (n: number) => void): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  if (!res.body || !total) {
-    const all = new Uint8Array(await res.arrayBuffer());
-    onShare(1);
-    return all;
-  }
-  const parts: Uint8Array[] = [], reader = res.body.getReader();
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onShare(Math.min(1, n / total));
-  }
-  const all = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    all.set(p, at);
-    at += p.length;
-  }
-  return all;
-}
-
 /** The tracker, fetched once. Safe to call again after a failure. */
 export function loadTracker(onShare: (share: number) => void = () => {}): Promise<PoseLandmarker> {
   tracker ??= (async () => {
-    const shares = [0, 0];
-    const [{ PoseLandmarker }, ...halves] = await Promise.all([
-      import("@mediapipe/tasks-vision"),
-      ...TRACKER.parts.map((url, i) => fetchWithProgress(url, (n) => { shares[i] = n; onShare((shares[0] + shares[1]) / 2); })),
-    ]);
-    const model = new Uint8Array(halves[0].length + halves[1].length);
-    model.set(halves[0]);
-    model.set(halves[1], halves[0].length);
+    const [{ PoseLandmarker }, { wasm, model }] = await Promise.all([import("@mediapipe/tasks-vision"), trackerFiles((got, of) => onShare(got / of))]);
+    onShare(1);
+    // Handed over as files, not as bytes: given bytes, the tracker makes several copies of the 30 MB model inside
+    // itself and holds on to that room until it is closed.
+    const urls = [wasm, model].map((b) => URL.createObjectURL(b));
     const make = (delegate: "GPU" | "CPU") =>
       PoseLandmarker.createFromOptions(
-        { wasmLoaderPath: TRACKER.loader, wasmBinaryPath: TRACKER.wasm },
-        { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
+        { wasmLoaderPath: LOADER.url, wasmBinaryPath: urls[0] },
+        { baseOptions: { modelAssetPath: urls[1], delegate }, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
       );
-    return make("GPU").catch(() => make("CPU"));
+    return make("GPU").catch(() => make("CPU")).finally(() => urls.forEach((u) => URL.revokeObjectURL(u)));
   })().catch((e: unknown) => {
     tracker = null;
     throw new ClipError("tracker", String(e));
