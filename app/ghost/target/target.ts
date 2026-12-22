@@ -28,8 +28,12 @@ export const SHOT_IDS = ["straight-drive", "cross-court-drive", "drop", "boast",
 export type ShotId = (typeof SHOT_IDS)[number];
 /** A target's parts: the front-wall box, the floor landing zone (the first bounce). */
 export type Part = "wall" | "floor";
-/** The floor (the short line at its middle, as bounce draws it) and the default floor zone (targetmode FLOOR_HALF_M). */
-export const FLOOR = { width_m: 6.4, length_m: 9.75, short_line_m: 5.465, box_m: 1.6, half_width_m: 0.5, half_length_m: 0.75 } as const;
+/**
+ * The floor (the short line at its middle, as bounce draws it) and the default floor zone (targetmode FLOOR_HALF_M).
+ * World Squash's court: lines 50 mm wide, the short line's near edge 4.26 m from the back wall, a service box 1.6 m
+ * square inside its lines. So the service box ends, line and all, 7.14 m from the front wall.
+ */
+export const FLOOR = { width_m: 6.4, length_m: 9.75, short_line_m: 5.465, box_m: 1.6, box_end_m: 7.14, line_m: 0.05, half_width_m: 0.5, half_length_m: 0.75 } as const;
 /** A floor landing zone: its centre from the forehand side wall and from the front wall, and its half sizes. */
 export type Floor = { x_m: number; z_m: number; half_width_m: number; half_length_m: number };
 /** The two named camera spots (services/targetmode/coverage.py SPOTS), or none set. */

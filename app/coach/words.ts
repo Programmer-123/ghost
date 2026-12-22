@@ -2,11 +2,10 @@
 // the messages the coach and the player send each other. No numbers here but the counts themselves and the dates.
 // No React, so plan.test.ts can run it.
 
-import { FLOOR } from "../ghost/target/target";
 import { shotOf } from "../ghost/target/shots";
-import { depthWords, floorSize } from "../ghost/target/words";
+import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, daysBetween, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, stateOf, verdict, type Count, type Kind, type Plan, type State, type Verdict } from "./plan";
+import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, stateOf, verdict, type Count, type Kind, type Plan, type State, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -19,14 +18,14 @@ export function shotWords(p: Pick<Plan, "aim">): string {
 /** Where the ball has to land. */
 export function targetWords(p: Pick<Plan, "aim">): string {
   if (p.aim.on === "words") return p.aim.target;
-  const f = floorFor(p.aim);
-  const side = f.x_m < 1.6 ? "by the side wall" : f.x_m > FLOOR.width_m - 1.6 ? "by the far side wall" : "in the middle";
-  return `First bounce in the box: ${depthWords(f.z_m)}, ${side}`;
+  const { deep, far } = boxOf(p.aim.shot);
+  return `First bounce in the box: ${deep ? "deep, behind the service box" : "short, at the front wall"}, by the ${far ? "far " : ""}side wall`;
 }
 
 /** How to mark the box out on a squash court. */
 export function tapeWords(p: Pick<Plan, "aim">): string | null {
-  return p.aim.on === "court" ? `The box is ${floorSize(floorFor(p.aim))}. Mark its corners with tape, or use four bottles.` : null;
+  if (p.aim.on === "words") return null;
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${boxOf(p.aim.shot).deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles.`;
 }
 
 /** What whoever is tapping is asked for each ball. */
