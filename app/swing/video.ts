@@ -12,10 +12,14 @@ const OPEN_MS = 20_000, SEEK_MS = 10_000;
  * copying too soon gives the picture before: seen in Chromium, where it moved a knee by 2 degrees.
  */
 const LATE_MS = 4000;
-/** Once a new picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
+/** Once a picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
 const BETTER_MS = 250;
 /** A browser that has never said which picture it shows, after this many, isn't waited on that long again. */
 const NEVER_SAID = 3, SETTLE_MS = 40;
+/** The longest one picture is believed to last, s: 10 a second. */
+const LONGEST_S = 0.1;
+/** Times one video is opened again when it fails or hangs. More than once, because a phone can be locked more than once. */
+const REOPENS = 3;
 
 export type Film = {
   video: HTMLVideoElement;
@@ -108,30 +112,40 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     close();
     throw e;
   }
-  let quiet = 0, came = () => {};
+  let said = 0, quiet = 0, reopened = 0, came = () => {};
+  /** Where the last jump went, and how long its neighbour lasted, s. A phone films fewer pictures a second in dim light. */
+  let asked = NaN, lasts = 0;
   const says = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
-  const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; came(); listen(); });
+  const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; said += 1; came(); listen(); });
   if (says) listen();
   const seek = async (s: number, each: number) => {
-    const was = showing;
+    const was = showing, before = said;
     await inTime(heard(video, "seeked", () => { video.currentTime = s; }), SEEK_MS, "jumping");
-    // Nothing is said when the picture hasn't changed, and nothing is needed: the right one is showing already.
-    const right = () => showing !== null && covers(showing, s, each);
+    // Chromium and Safari's engine both say which picture is showing after every jump, the same one or not (seen on each
+    // of 231 jumps), so once one of them has spoken there's little left to wait for.
+    const right = () => showing !== null && covers(showing, s, Math.max(each, lasts));
     for (let left = says && quiet < NEVER_SAID ? LATE_MS : SETTLE_MS; !right() && left > 0; ) {
-      const from = performance.now(), before = showing;
+      if (said > before) left = Math.min(left, BETTER_MS);
+      const from = performance.now();
       await Promise.race([new Promise<void>((ok) => { came = ok; }), wait(left)]);
-      left = showing === before ? left - (performance.now() - from) : BETTER_MS;
+      left -= performance.now() - from;
     }
-    quiet = right() || showing !== was ? 0 : quiet + 1;
+    quiet = right() || said > before ? 0 : quiet + 1;
+    // Two jumps no more than one picture apart that landed on two pictures landed on neighbours.
+    if (was !== null && showing !== null && showing !== was && Math.abs(s - asked) < each * 1.1) lasts = Math.min(Math.abs(showing - was), LONGEST_S);
+    asked = s;
   };
   return {
     video, close,
     goTo: async (ms, each) => {
       try {
         await seek(ms / 1000, each / 1000);
-      } catch {
-        // Opened afresh and asked once more. A phone that has been locked can leave a jump that never lands, and Safari's
-        // engine gives up on some videos part-way through one. It did open, so it's never said that it can't be played.
+      } catch (e) {
+        if (reopened >= REOPENS) throw new ClipError("stuck", e);
+        reopened += 1;
+        // Opened afresh and asked once more, keeping everything read so far. A phone that has been locked can leave a jump
+        // that never lands, and Safari's engine gives up on some videos part-way through one. It did open, so it's never
+        // said that it can't be played.
         await begin().then(() => seek(ms / 1000, each / 1000)).catch((e: unknown) => { throw new ClipError("stuck", e); });
       }
     },
