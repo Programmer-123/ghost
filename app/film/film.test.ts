@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { momentsOf, shotsIn } from "./hits";
 import { RISE_HZ, impactsIn, type Heard } from "./impacts";
 import { fft, lineUp, onClip, onTake, sortTakes } from "./line-up";
 import { joined } from "./listen";
@@ -16,6 +17,24 @@ test("a sound is placed to within a millisecond", () => {
   const { impacts } = ear(p, { from: 0, seconds: 6, metres: 0, echo: 0 }, 1);
   assert.equal(impacts.length, 3);
   impacts.forEach((x, i) => assert.ok(Math.abs(x.t - p[i].t) < 0.001, `${x.t}`));
+});
+
+test("equal hits are equally loud and all found, with the faint smear a saved video puts in front of each", () => {
+  const r = dice(4);
+  const hits = Array.from({ length: 40 }, (_, i) => 2 + i * 2.1 + 0.3 * r());
+  const p: Noise[] = hits.flatMap((t) => [
+    { t: t - 0.002 - 0.0035 * r(), loud: 0.002 + 0.006 * r(), ring: 0.02, hz: 3000 },
+    { t, loud: 0.6, ring: 0.007, hz: 3000 },
+  ]);
+  for (const hiss of [0.0001, 0.001]) {
+    const heard = ear(p, { from: 0, seconds: 90, metres: 0, echo: 0, hiss }, 5);
+    const near = (list: readonly { t: number; loud: number }[], t: number) => list.filter((x) => Math.abs(x.t - t) < 0.01);
+    const loud = hits.map((t) => near(heard.impacts, t)[0]?.loud ?? -Infinity);
+    assert.ok(Math.max(...loud) - Math.min(...loud) < 4, `${Math.min(...loud)} to ${Math.max(...loud)} dB`);
+    const stops = shotsIn(momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]), { apart: 1.1, reach: 10 });
+    assert.equal(hits.filter((t) => near(stops, t).length === 1).length, 40);
+    assert.equal(stops.length, 40);
+  }
 });
 
 test("silence and steady hiss make no sounds", () => {
