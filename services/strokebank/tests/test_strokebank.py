@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -576,6 +577,17 @@ def test_players_see_only_approved_wording(tmp_path, monkeypatch):
     doc["cards"][0]["fix"] = "Get the racket back late"
     assert cl.card_id("squash", "forehand drive", doc["cards"][0]) != card["id"]  # new words need a new approval
 
+    def answer(verdict, words=""):
+        (tmp_path / "answers.json").write_text(json.dumps([{"id": card["id"], "verdict": verdict, "words": words}]))
+        return cl.main(["verdicts", str(tmp_path / "answers.json"), "--by", "a coach"])
+
+    assert answer("changed", "Racket up early") == 0
+    assert [c["fix"] for c in cl.load_cards(for_player=True)] == ["Racket up early"]
+    assert cl.approvals()[card["id"]]["was"] == card["fix"]
+    assert answer("wrong") == 0
+    assert cl.load_cards(for_player=True) == cl.load_cards(for_player=False) == []  # refused: nobody is offered it
+    assert answer("maybe") == 1
+
 
 def test_library_answers_are_cached_so_a_stopped_build_resumes(tmp_path, monkeypatch):
     from strokebank import cuelibrary as cl, planclaude
@@ -590,6 +602,41 @@ def test_library_answers_are_cached_so_a_stopped_build_resumes(tmp_path, monkeyp
     assert calls == ["q", "q"]
 
 
+def test_questions_asked_side_by_side_stay_in_order_and_stop_at_the_limit(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from strokebank import cuelibrary as cl, planclaude
+
+    monkeypatch.setattr(cl, "WORK", tmp_path)
+    now, most, sent, lock = [0], [0], [], threading.Lock()
+
+    def ask(text, out, *a):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            sent.append(text)
+        time.sleep(0.02)
+        with lock:
+            now[0] -= 1
+        if text == "stop":
+            raise planclaude.PlanLimit("resets later")
+        return cl.PairVerdicts(pairs=[cl.PairVerdict(pair=int(text), verdict="same")]), {
+            "in": 1, "out": 1, "list_price_usd": 0.0}
+
+    monkeypatch.setattr(planclaude, "ask", ask)
+    asker = cl.Asker(workers=3)
+    got = cl.together(asker, lambda t: asker("sys", t, cl.PairVerdicts).pairs[0].pair, [str(i) for i in range(9)])
+    assert got == list(range(9)) and 1 < most[0] <= 3
+    assert len((tmp_path / "cuelibrary_cache.jsonl").read_text().splitlines()) == asker.asked == 9
+    with pytest.raises(planclaude.PlanLimit):
+        asker("sys", "stop", cl.PairVerdicts)
+    with pytest.raises(planclaude.PlanLimit):  # nothing new is sent once the limit is known
+        asker("sys", "10", cl.PairVerdicts)
+    assert sent[-1] == "stop"
+    assert asker("sys", "3", cl.PairVerdicts).pairs[0].pair == 3  # an answer already on file still comes back
+
+
 def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
     from strokebank import cueset
 
@@ -602,6 +649,23 @@ def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
     rows = cueset._read_jsonl(tmp_path / "cueset.jsonl")
     assert [r["kind"] for r in rows] == ["cue", "pro"]
     assert all(r["derived_from"] == "youtube_poc" and r["product_use"] == "coaching_model_only_no_media" for r in rows)
+
+
+def test_training_rows_take_the_stills_answer_where_it_is_clear(tmp_path, monkeypatch):
+    from strokebank import cueset
+
+    keys = [f"v{i}_0.npz#1.0" for i in range(6)]
+    label = ["fault", "fault", "fault", "fix", "fix", "neutral"]
+    _bank(tmp_path, monkeypatch, [_judged(k, frames_show=f) for k, f in zip(keys, label)])
+    said = {0: "fault", 1: "fix", 2: "cant_tell", 3: "fix"}
+    (tmp_path / "judged_blind.jsonl").write_text("\n".join(json.dumps({"key": keys[i], "answer": a})
+                                                           for i, a in said.items()))
+    cueset.build()
+    rows = {r["skeleton"][:2]: r for r in cueset._read_jsonl(tmp_path / "cueset.jsonl")}
+    got = {v: (r["body_shows"], r["body_shows_from"], r["body_shows_weight"]) for v, r in sorted(rows.items())}
+    assert got == {"v0": ("fault", "stills_and_label", 1.0), "v1": ("fix", "stills", 1.0),
+                   "v2": ("fault", "label", 0.5),  # one of the two clear fault labels was right
+                   "v3": ("fix", "stills_and_label", 1.0), "v4": ("fix", "label", 1.0), "v5": ("neutral", "label", None)}
 
 
 # ---------------------------------------------------------------- the learner search
@@ -819,7 +883,8 @@ def test_blind_run_balances_tops_up_and_resumes(tmp_path, monkeypatch, capsys):
         if limited:
             raise PlanLimit("later")
         n = sum(b["type"] == "text" for b in content) - 1
-        return blind.Looks(clips=[blind.Look(clip=i, seen="x", answer="A", marked=False) for i in range(n)]), use
+        return blind.Looks(clips=[blind.Look(clip=i, seen="x", answer="A", sure="low", marked=False)
+                                  for i in range(n)]), use
 
     limited = [1]
     monkeypatch.setattr(blind, "ask", ask)
@@ -837,6 +902,8 @@ def test_blind_run_balances_tops_up_and_resumes(tmp_path, monkeypatch, capsys):
     assert blind.run(12, "m", "low", 1, control=True) == 0
     control = cuejudge._read_jsonl(tmp_path / blind.CONTROL)
     assert {r["key"] for r in control} == set(ok)
+    assert blind.main(["run", "--all", "--workers", "1"]) == 0
+    assert {p["key"] for p in cuejudge._read_jsonl(tmp_path / blind.PAIRS)} == set(blind.pool())
     assert "control, wrong stills" in capsys.readouterr().out and len(asked) >= before
     assert cuejudge._read_jsonl(tmp_path / "judged.jsonl")[0]["cue"] == "Get the racket back early"  # nothing else changed
 
@@ -858,7 +925,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
 
     mac, packs, cloud = tmp_path / "mac", tmp_path / "packs", tmp_path / "cloud"
     (mac / "frames").mkdir(parents=True)
-    judged = [_judged(f"v{i}_0.npz#1.0", usable=i != 4) for i in range(5)]
+    judged = [_judged(f"v{i}_0.npz#1.0", usable=i != 4, frames_show="neutral") for i in range(5)]
     plan = [_judged("v0_0.npz#1.0", frames_show="fix", on_screen="student"),
             _judged("v1_0.npz#1.0", frames_show="unclear")]
     labels = _bank(mac, monkeypatch, judged, plan=plan)
@@ -868,15 +935,19 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
             (mac / "frames" / f).write_bytes(f.encode())
     (mac / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
     (mac / "judged.jsonl").write_text("\n".join(json.dumps(j) for j in judged if j["key"] != "v3_0.npz#1.0"))
+    for f, text in (("subs/v0.vtt", "WEBVTT"), ("subs/v9.none", ""), ("pro/labels.jsonl", '{"player": "A"}')):
+        (mac / f).parent.mkdir(exist_ok=True)
+        (mac / f).write_text(text)
     want = {t: sorted({f[:2] for f in fs}) for t, fs in cloudsync.wanted(mac).items()}
-    assert want == {1: ["v0"], 3: ["v2"], 4: ["v3"], 5: ["v4"]}  # v1 is judged and not needed again
+    assert want == {1: ["v0"], 4: ["v2"], 5: ["v3"], 6: ["v4"]}  # v1 is judged and not needed again
 
     monkeypatch.setattr(cloudsync, "PART", 5000)
     assert cloudsync.pack(mac, packs) == 0
     parts = sorted(p.name for p in packs.glob("stills_*.tar"))
-    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p5.tar")
+    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p6.tar")
     cloudsync.pack(mac, packs)
     assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
+    assert [p.name for p in packs.glob("captions_*")] == ["captions_0000.tar.gz"]
 
     cloud.mkdir()
     here = _judged("v2_0.npz#1.0", cue="Judged in the cloud")
@@ -898,5 +969,218 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     late.write_bytes(held)
     assert cloudsync.unpack(packs, cloud) == 0
     assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"] if r["video"] != "v1"}
+    assert [p.name for p in (cloud / "subs").iterdir()] == ["v0.vtt"]
+    assert (cloud / "pro" / "labels.jsonl").read_text() == '{"player": "A"}'
     rows = {r["key"]: r for r in cuejudge._read_jsonl(cloud / "judged_opus.jsonl")}
     assert len(rows) == 3 and rows["v2_0.npz#1.0"]["cue"] == "Judged in the cloud"
+
+
+# ---------------------------------------------------------------- before-and-after pairs from one video
+def _pair_bank(tmp_path, monkeypatch, shown):
+    """shown: {video: [(frames_show, body_part, stroke), ...]}, one clip each, ten seconds apart."""
+    from strokebank import cuejudge
+
+    judged, labels = [], []
+    for v, clips in shown.items():
+        for i, (show, part, stroke) in enumerate(clips):
+            judged.append(_judged(f"{v}_{i}.npz#{i * 10.0}", frames_show=show, body_part=part, stroke=stroke,
+                                  fault="Elbow tucked in", cue="Reach the elbow away"))
+            stills = [f"{v}_{i}_{q}.jpg" for q in range(4)]
+            labels.append({"skeleton": f"{v}_{i}.npz", "advice_t": [i * 10.0, i * 10.0 + 2], "video": v, "frames": stills,
+                           "window_s": [i * 10.0, i * 10.0 + 8], "sport": "squash", "advice": "SECRET CAPTION", "title": "SECRET TITLE"})
+            (tmp_path / "frames").mkdir(exist_ok=True)
+            for f in stills:
+                (tmp_path / "frames" / f).write_bytes(f.encode())
+    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
+    (tmp_path / "judged.jsonl").write_text("\n".join(map(json.dumps, judged)))
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
+    monkeypatch.setattr(cuejudge, "PLAN_OUT", tmp_path / "judged_opus.jsonl")
+
+
+def test_tweak_pairs_need_one_video_one_stroke_and_the_same_body_part(tmp_path, monkeypatch):
+    from strokebank import tweakpairs as tp
+
+    drive = "forehand drive"
+    _pair_bank(tmp_path, monkeypatch, {
+        "a": [("fault", "front knee", drive), ("fix", "elbow", drive), ("fix", "knees", drive), ("fix", "knee", drive)],
+        "b": [("fault", "elbow", drive), ("fix", "elbow", "backhand drive")],
+        "c": [("fix", "elbow", drive), ("fix", "hitting elbow", drive)]})
+    assert [p["key"] for p in tp.candidates(3)] == ["a_0.npz#0.0|a_2.npz#20.0"]  # the closest fix, each clip once
+    assert [p["video"] for p in tp.same_label_pairs(9)] == ["a", "c"]
+    p = {**tp.candidates(3)[0], "fault_looks": "the knee is straight", "fix_looks": "the knee is bent"}
+    said = " ".join(b["text"] for b in tp.content([p]) if b["type"] == "text")
+    assert "SECRET" not in said and "fault" not in said and "fix" not in said and "Reach" not in said
+
+
+def test_tweak_answers_are_read_back_through_both_coin_flips():
+    from strokebank import tweakpairs as tp
+
+    flips = {tp.flips(f"k{i}") for i in range(60)}
+    assert len(flips) == 4
+    for key in (f"k{i}" for i in range(60)):
+        after_first, fix_is_a = tp.flips(key)
+        fix, fault = ("A", "B") if fix_is_a else ("B", "A")
+        truth = (fix, fault) if after_first else (fault, fix)
+        assert tp.read(key, f"1={truth[0]} 2={truth[1]}") == "as_labelled"
+        assert tp.read(key, f"1={truth[1]} 2={truth[0]}") == "reversed"
+        assert tp.read(key, f"both {fix}") == "both_fix" and tp.read(key, f"both {fault}") == "both_fault"
+        assert tp.read(key, "cant_tell") == "cant_tell"
+
+
+def test_tweak_run_verifies_only_one_person_one_stroke_and_resumes(tmp_path, monkeypatch, capsys):
+    from strokebank import blind, cuejudge
+    from strokebank import tweakpairs as tp
+    from strokebank.planclaude import PlanLimit
+
+    clips = [("fault", "elbow", "forehand drive"), ("fix", "elbow", "forehand drive")]
+    _pair_bank(tmp_path, monkeypatch, {f"v{i}": clips for i in range(12)})
+    use, looks = {"in": 1, "out": 1, "list_price_usd": 0.0}, []
+
+    def write(content, out, system, model, effort):
+        n = content.count("Coach asks")
+        return blind.Pairs(pairs=[blind.Pair(item=i, visible=i != 0, fault_looks="the elbow is on the ribs",
+                                             fix_looks="the elbow is off the ribs") for i in range(n)]), use
+
+    def look(content, out, system, model, effort):
+        looks.append(1)
+        if len(looks) == 2:
+            raise PlanLimit("later")
+        n = sum(b["type"] == "text" and b["text"].startswith("--- pair") for b in content)
+        return tp.Comparisons(pairs=[tp.Compared(pair=i, seen="x", same_person="no" if i == 0 else "yes",
+                                                 same_stroke="yes", answer="1=A 2=B", marked=False)
+                                     for i in range(n)]), use
+
+    monkeypatch.setattr(blind, "ask", write)
+    monkeypatch.setattr(tp, "ask", look)
+    argv = ["run", "--workers", "1", "--model", "m"]
+    assert tp.main(argv) == 3 and tp.main(argv) == 0
+    rows = cuejudge._read_jsonl(tmp_path / tp.OUT)
+    assert len(rows) == 11 and len({r["key"] for r in rows}) == 11  # one could not be seen in stills
+    assert all(r["product_use"] == "coaching_model_only_no_media" and not r["commercial_ok"] for r in rows)
+    for r in rows:
+        assert r["verified"] == (r["shows"] == "as_labelled" and r["same_person"] == "yes")
+    assert sum(r["same_person"] == "no" for r in rows) == 3
+    assert "verified" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the fault and the fix inside one clip
+def test_inside_pairs_need_one_person_and_both_descriptions(tmp_path, monkeypatch, capsys):
+    from strokebank import blind, cuejudge
+    from strokebank import insidepairs as ip
+
+    both = [("both_side_by_side", "elbow", "forehand drive")]
+    _pair_bank(tmp_path, monkeypatch, {f"v{i}": both for i in range(8)} | {"w": [("fix", "elbow", "forehand drive")]})
+    use = {"in": 1, "out": 1, "list_price_usd": 0.0}
+    rows = ip.candidates()
+    assert len(rows) == 8 and {ip.fix_is_a(f"k{i}") for i in range(20)} == {True, False}
+    assert ip.still_times({"window_s": [10.0, 18.0], "frames": ["x_0.jpg", "x_3.jpg"]}) == [11.0, 17.0]
+
+    monkeypatch.setattr(blind, "ask", lambda content, *a: (blind.Pairs(pairs=[
+        blind.Pair(item=i, visible=True, fault_looks="the elbow is on the ribs", fix_looks="the elbow is off the ribs")
+        for i in range(content.count("Coach asks"))]), use))
+    asked = []
+
+    def look(content, *a):
+        said = " ".join(b["text"] for b in content if b["type"] == "text")
+        asked.append(said)
+        n = said.count("--- clip")
+        first = ["A", "cant_tell", "neither", "B"]
+        return ip.Splits(clips=[ip.Split(
+            clip=i, seen="x", people="two_in_one_picture" if i == 0 else "one", marked=False,
+            stills=first if i != 1 else ["A", "A", "cant_tell", "cant_tell"]) for i in range(n)]), use
+
+    monkeypatch.setattr(ip, "ask", look)
+    assert ip.main(["run", "--workers", "1"]) == 0 and ip.main(["run", "--workers", "1"]) == 0
+    assert len(asked) == 2 and "SECRET" not in " ".join(asked) and "fault" not in " ".join(asked)
+    got = cuejudge._read_jsonl(tmp_path / ip.OUT)
+    assert len(got) == 8 and all(r["product_use"] == "coaching_model_only_no_media" for r in got)
+    for r in got:
+        assert r["verified"] == (r["people"] == "one" and {"fault", "fix"} <= set(r["stills_say"]))
+    assert sum(r["verified"] for r in got) == 4  # two bodies in one picture, or only one side seen, do not count
+    by = {r["key"]: r["frames"] for r in rows}
+    assert all(c["frames"] == o["frames"] != by[c["key"]] and c["video"] != o["video"] for c, o in ip.others(rows))
+    assert "fault first" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the short list a coach picks from
+def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl
+    from strokebank import regroove as rg
+
+    monkeypatch.setattr(cl, "WORK", tmp_path)
+    monkeypatch.setattr(cl, "APPROVALS", tmp_path / "none.json")
+
+    def library(cards):  # (id, fix, coaches, cues)
+        doc = {"schema": cl.SCHEMA, "cards": [{
+            "id": i, "sport": "squash", "stroke": "drive", "fault": "f", "fix": fix, "scope": "shot_specific",
+            "applies_to": "drive", "conditions": "", "phase": "contact", "disagreement": "",
+            "support": {"channels": n, "videos": n}} for i, fix, n, _ in cards]}
+        (tmp_path / "cuelibrary.json").write_text(json.dumps(doc))
+        (tmp_path / "cuelibrary_members.json").write_text(json.dumps({i: cues for i, *_, cues in cards}))
+
+    asked = []
+
+    def ask(system, text, out):
+        if out is rg.Clashes:
+            n = text.count("\n")
+            return rg.Clashes(clashes=[rg.Clash(a=0, b=1, a_when="near the wall", b_when="mid court"),
+                                       rg.Clash(a=1, b=2, a_when="", b_when="")] if n > 2 else [])
+        asked.append(text)
+        again = "did not fit" in text
+        rows = []
+        for line in text.split("\n\n")[0].splitlines()[1:]:
+            i, fix = int(line.split()[1]), line.split("| do: ")[1].split(" |")[0]
+            rows.append(rg.Entry(card=i, keep=fix != "vague", fault="Late racket", shots=["straight-drive"], words=[],
+                                 side="either", when="", tag="racket up",
+                                 cue=fix if again or fix != "long" else "Bend your left knee " * 6))
+        return rg.Entries(entries=rows)
+
+    library([("aa", "early", 5, ["1", "2", "3"]), ("bb", "long", 3, ["4", "5"]), ("cc", "low", 2, ["6"]),
+             ("dd", "vague", 2, ["7"]), ("ee", "alone", 1, ["8"])])
+    assert rg.make(["squash"], 30, tmp_path / "out", ask) == 0
+    assert len(asked) == 2 and "left or right" in asked[1] and "at most 90" in asked[1]
+    doc = json.loads((tmp_path / "out" / "squash.json").read_text())
+    got = [(c["id"], c["cue"], c["when"], c["coaches"]) for c in doc["cards"]]
+    # vague and one-coach cards are out; of two that cannot be told apart the one with fewer coaches goes
+    assert got == [("sq-racket-up-1", "early", "near the wall", 5), ("sq-racket-up-2", "long", "mid court", 3)]
+    assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "coaches"}
+
+    # a rebuild: new wording and new card ids, the same cues behind them, and one new card
+    library([("zz", "new", 9, ["9"]), ("b2", "longer", 4, ["4", "5", "10"]), ("a2", "earlier", 2, ["1", "2", "11"])])
+    monkeypatch.setattr(rg, "settle_clashes", lambda rows, sport, ask: rows)
+    rg.make(["squash"], 30, tmp_path / "out", ask)
+    doc = json.loads((tmp_path / "out" / "squash.json").read_text())
+    assert [(c["id"], c["cue"]) for c in doc["cards"]] == [
+        ("sq-racket-up-3", "new"), ("sq-racket-up-2", "longer"), ("sq-racket-up-1", "earlier")]
+    assert "youtube" not in json.dumps(doc).lower()
+
+
+# ---------------------------------------------------------------- searching again without asking twice
+def test_search_skips_what_was_asked_and_stops_when_told_to_slow_down(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    monkeypatch.setattr(yt, "QUERIES", {"squash": ["old", "empty", "new", "blocked", "never"], "padel": ["lob"]})
+    yt._write_jsonl(tmp_path / "candidates.jsonl", [{"id": "a", "sport": "squash", "query": "old"}])
+    yt._write_jsonl(tmp_path / yt.SEARCHES, [{"query": "empty", "sport": "squash", "new": 0}])
+    asked = []
+
+    def run(cmd, **_):
+        q = cmd[-1].split(":", 1)[1]
+        asked.append(q)
+        out = "\n".join(json.dumps({"id": i, "duration": 100, "title": "t", "channel": "c"}) for i in ("a", f"v{q}"))
+        return subprocess.CompletedProcess(cmd, 0, "" if q == "blocked" else out,
+                                           "ERROR: confirm you're not a bot" if q == "blocked" else "")
+
+    monkeypatch.setattr(yt.subprocess, "run", run)
+    assert yt.main(["search", "--sports", "squash"]) == 4
+    assert asked == ["new", "blocked"]  # what found something, or nothing, before is not asked again
+    assert yt.main(["search", "--sports", "padel"]) == 0
+    assert [(r["id"], r["sport"]) for r in yt._read_jsonl(tmp_path / "candidates.jsonl")] == [
+        ("a", "squash"), ("vnew", "squash"), ("vlob", "padel")]
+
+    fetched = []
+    monkeypatch.setattr(yt, "fetch_captions", lambda c: fetched.append(c["id"]))
+    yt.main(["subs", "--sports", "padel", "squash", "--limit", "2"])
+    assert fetched == ["vlob", "a"]

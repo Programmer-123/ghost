@@ -52,7 +52,7 @@ class CueJudgement(BaseModel):
     on_screen: Literal["coach_demo", "student", "pro_player", "several_people", "no_person", "unclear"]
     frames_show: Literal["fault", "fix", "both_side_by_side", "neutral", "unclear"] = Field(
         description="Whether the person on screen is doing the thing the cue warns against, the corrected version, both")
-    sport: Literal["tennis", "golf", "cricket", "boxing", "squash", "badminton", "baseball", "softball", "other"]
+    sport: Literal["tennis", "golf", "cricket", "boxing", "squash", "badminton", "baseball", "softball", "padel", "other"]
     stroke: str = Field(description="Short stroke name, e.g. 'forehand', 'driver swing', 'cover drive', 'jab'")
     scope: Literal["shot_specific", "stroke_general", "sport_general"] = Field(
         description="How widely the cue applies: only to particular shots or situations (e.g. 'play it late, in line "
@@ -126,7 +126,7 @@ def judge_one(client, row: dict, model: str) -> CueJudgement:
 
 # ---------------------------------------------------------------- the plan backend: Opus on every clip
 CLI_BATCH = 8
-SPORT_ORDER = ("squash", "tennis", "badminton", "cricket", "golf", "boxing", "baseball", "softball")
+SPORT_ORDER = ("squash", "tennis", "badminton", "cricket", "golf", "boxing", "baseball", "softball", "padel")
 
 
 class PlanJudgement(CueJudgement):

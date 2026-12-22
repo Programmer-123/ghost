@@ -3,6 +3,10 @@ only, no media shown.
 
     python -m strokebank.cueset build   -> data/processed/strokebank/youtube_poc/cueset.jsonl + cueset_summary.json
 
+frames_show was judged with the caption in view. body_shows is what to train on: the answer Claude gave from the stills
+alone (strokebank.blind) where that was clear, else the label. body_shows_weight says how far to trust a row that rests
+on the label: the share of that label that proved right wherever the stills were clear.
+
 Rows keep only clips Claude judged usable. The split is by video (a hash of the video id), so no video's clips are
 in both train and test. Every row stays commercial_ok false.
 """
@@ -25,8 +29,29 @@ def split_of(video: str, test_share: float = 0.15, val_share: float = 0.10) -> s
     return "test" if h < test_share else "val" if h < test_share + val_share else "train"
 
 
+def label_trust(judged: dict[str, dict], said: dict[str, str]) -> dict[str, float]:
+    """fault and fix -> how often that label matched the stills, over the clips where the stills were clear."""
+    out = {}
+    for label in ("fault", "fix"):
+        clear = [said[k] for k in said if said[k] in ("fault", "fix") and k in judged
+                 and judged[k]["frames_show"] == label]
+        out[label] = round(sum(a == label for a in clear) / len(clear), 2) if clear else 1.0
+    return out
+
+
+def body_shows(j: dict, said: str, trust: dict[str, float]) -> dict:
+    label = j["frames_show"]
+    if said in ("fault", "fix"):
+        return {"stills_say": said, "body_shows": said, "body_shows_weight": 1.0,
+                "body_shows_from": "stills_and_label" if said == label else "stills"}
+    weight = 0.0 if said == "neither" else trust.get(label)
+    return {"stills_say": said, "body_shows": label, "body_shows_weight": weight, "body_shows_from": "label"}
+
+
 def build() -> int:
     judged = best_judgements()
+    said = {r["key"]: r["answer"] for r in _read_jsonl(WORK / "judged_blind.jsonl")}
+    trust = label_trust(judged, said)
     rows = []
     for lab in _read_jsonl(WORK / "labels.jsonl"):
         j = judged.get(key_of(lab))
@@ -36,7 +61,7 @@ def build() -> int:
                      "label": LABEL, **PROVENANCE, "sport": j["sport"], "stroke": j["stroke"], "body_part": j["body_part"],
                      "phase": j["phase"], "cue": j["cue"], "scope": j["scope"],
                      "applies_to": j["applies_to"], "conditions": j["conditions"], "fault": j["fault"],
-                     "frames_show": j["frames_show"],
+                     "frames_show": j["frames_show"], **body_shows(j, said.get(key_of(lab), ""), trust),
                      "on_screen": j["on_screen"], "level_hint": j["level_hint"], "confidence": j["confidence"],
                      "lane": lab.get("lane", "coach"), "judged_by": j["model"], "both_models_agree": j["agreed"],
                      "raw_caption": lab["advice"], "skeleton": lab["skeleton"], "window_s": lab["window_s"],
@@ -48,7 +73,8 @@ def build() -> int:
                      "video": p["video"], "url": p["url"]})
     _write_jsonl(WORK / "cueset.jsonl", rows)
     summary: dict = {"label": LABEL, **PROVENANCE, "rows": len(rows), "by": {}}
-    for f in ("kind", "sport", "split", "lane", "on_screen", "frames_show", "phase", "scope"):
+    for f in ("kind", "sport", "split", "lane", "on_screen", "frames_show", "body_shows", "body_shows_from", "phase",
+              "scope"):
         c: dict[str, int] = {}
         for r in rows:
             c[str(r.get(f, "-"))] = c.get(str(r.get(f, "-")), 0) + 1

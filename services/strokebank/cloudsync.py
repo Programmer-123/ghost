@@ -7,8 +7,9 @@ only the text files and a few small stills per clip, so it can run in the cloud 
 On the Mac, plain Python 3 is enough (this file needs nothing else from the repo):
 
     python3 cloudsync.py pack WORK PACKS [--loop SECONDS]
-        gzips each text file that changed and tars the stills Claude still has to look at in parts of about 8 MB, the
-        ones needed first at the front. manifest.jsonl lists every part with its sha256. Runs again safely.
+        gzips each text file that changed, tars the captions, and tars the stills Claude still has to look at in parts
+        of about 8 MB, the ones needed first at the front. manifest.jsonl lists every part with its sha256. Runs again
+        safely.
 
 In the cloud, once the parts have been copied over:
 
@@ -30,7 +31,10 @@ import time
 from pathlib import Path
 
 PART = 8_000_000
-SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball")
+SHOWN = ("fault", "fix", "both_side_by_side")
+CAPTIONS = 400  # videos in one part
+PRO, PRO_PACK = "pro/labels.jsonl", "text_pro_labels.jsonl.gz"  # which professional played each reference stroke
+SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball", "padel")
 # files both machines may add answers to: joined by key, never replaced
 JOINED = ("judged_opus.jsonl", "blind_pairs.jsonl", "judged_blind.jsonl", "judged_blind_control.jsonl",
           "cuelibrary_cache.jsonl")
@@ -59,36 +63,64 @@ def _put(packs: Path, name: str, data: bytes, **more) -> None:
 def pack_text(work: Path, packs: Path) -> None:
     seen = {r["file"]: r.get("src") for r in _rows(packs / "manifest.jsonl")}
     files = [p for p in work.iterdir() if p.is_file() and p.suffix in (".jsonl", ".json", ".md")]
-    for p in sorted(files, key=lambda p: p.stat().st_size):
+    named = [(f"text_{p.name}.gz", p) for p in sorted(files, key=lambda p: p.stat().st_size)]
+    if (work / PRO).exists():
+        named.append((PRO_PACK, work / PRO))
+    for name, p in named:
         raw = p.read_bytes()
         src = hashlib.sha256(raw).hexdigest()
-        if seen.get(f"text_{p.name}.gz") != src:
-            _put(packs, f"text_{p.name}.gz", gzip.compress(raw, 9, mtime=0), src=src)
+        if seen.get(name) != src:
+            _put(packs, name, gzip.compress(raw, 9, mtime=0), src=src)
+
+
+def pack_captions(work: Path, packs: Path) -> None:
+    packed_file = packs / "packed_captions.txt"
+    packed = set(packed_file.read_text().split("\n")) if packed_file.exists() else set()
+    todo = [p for p in sorted((work / "subs").glob("*.vtt")) if p.name not in packed]
+    for i in range(0, len(todo), CAPTIONS):
+        part, buf = todo[i:i + CAPTIONS], io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for p in part:
+                tar.add(p, arcname=p.name, recursive=False)
+        _put(packs, f"captions_{len(list(packs.glob('captions_*.tar.gz'))):04d}.tar.gz", buf.getvalue(), videos=len(part))
+        with packed_file.open("a") as f:
+            f.write("\n".join(p.name for p in part) + "\n")
 
 
 def wanted(work: Path) -> dict[int, list[str]]:
-    """Stills by how soon they are needed: 1 the blind check, 2 learner clips, 3 clips the first pass kept, 4 clips
-    nobody judged, 5 clips it dropped. Clips Opus has judged are left out unless the blind check needs them."""
+    """Stills by how soon they are needed. 1 the first blind clips, learners and before-and-after pairs; 2 clips from
+    the learner search; 3 every other clip labelled fault, fix or both, for the stills checks; 4 clips the first pass kept;
+    5 clips nobody judged; 6 clips it dropped. Other clips Opus has judged are left out."""
     opus = {r["key"]: r for r in _rows(work / "judged_opus.jsonl")}
     first = {r["key"]: r for r in _rows(work / "judged.jsonl")}
-    spare = sorted(k for k, j in opus.items() if j.get("usable") and j.get("frames_show") in ("fault", "fix"))
-    blind = {r["key"] for r in _rows(work / "blind_pairs.jsonl")}
-    blind |= {k for k in spare if opus[k].get("on_screen") == "student"}
-    blind |= set(random.Random(7).sample(spare, min(80, len(spare))))  # to top up from
+    best = {**first, **opus}
+    shown = sorted(k for k, j in best.items() if j.get("usable") and j.get("frames_show") in ("fault", "fix"))
+    sides: dict[str, set[str]] = {}
+    for k in shown:
+        sides.setdefault(_video(k), set()).add(best[k]["frames_show"])
+    now = {r["key"] for r in _rows(work / "blind_pairs.jsonl")}
+    now |= {k for k in shown if best[k].get("on_screen") == "student" or len(sides[_video(k)]) == 2}
+    now |= set(random.Random(7).sample(shown, min(80, len(shown))))  # to top up from
     out: dict[int, list[tuple[int, list[str]]]] = {}
     for r in _rows(work / "labels.jsonl"):
         k = f"{r['skeleton']}#{r['advice_t'][0]}"
-        if k in blind:
+        if k in now:
             tier = 1
+        elif r.get("lane") == "learner" and k not in opus:
+            tier = 2
+        elif k in best and best[k].get("usable") and best[k].get("frames_show") in SHOWN:
+            tier = 3
         elif k in opus:
             continue
-        elif r.get("lane") == "learner":
-            tier = 2
         else:
-            tier = 4 if k not in first else 3 if first[k].get("usable") else 5
+            tier = 5 if k not in first else 4 if first[k].get("usable") else 6
         sport = SPORTS.index(r["sport"]) if r["sport"] in SPORTS else len(SPORTS)
         out.setdefault(tier, []).append((sport, r.get("frames", [])))
     return {t: [f for _, fs in sorted(v, key=lambda x: x[0]) for f in fs] for t, v in sorted(out.items())}
+
+
+def _video(key: str) -> str:
+    return key.split(".npz#")[0].rsplit("_", 1)[0]
 
 
 def pack_stills(work: Path, packs: Path) -> None:
@@ -115,6 +147,7 @@ def pack(work: Path, packs: Path, loop: int = 0) -> int:
     while True:
         try:
             pack_text(work, packs)
+            pack_captions(work, packs)
             pack_stills(work, packs)
             print("pass done", time.strftime("%Y-%m-%d %H:%M:%S"), flush=True)
         except OSError as exc:  # a full disk or a file being swapped must not end the loop
@@ -153,14 +186,17 @@ def unpack(packs: Path, work: Path) -> int:
         if hashlib.sha256(data).hexdigest() != rec["sha256"]:
             broken.append(name)
             continue
-        if name.startswith("stills_"):
+        if name.endswith(".tar") or name.endswith(".tar.gz"):
+            folder, ends = ("frames", ".jpg") if name.startswith("stills_") else ("subs", ".vtt")
+            (work / folder).mkdir(exist_ok=True)
             with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-                for m in tar:
-                    if m.isfile() and Path(m.name).name == m.name and m.name.endswith(".jpg"):
-                        (work / "frames" / m.name).write_bytes(tar.extractfile(m).read())
-            print(f"{name}: {rec['stills']} stills")
+                files = [m for m in tar if m.isfile() and Path(m.name).name == m.name and m.name.endswith(ends)]
+                for m in files:
+                    (work / folder / m.name).write_bytes(tar.extractfile(m).read())
+            print(f"{name}: {len(files)} files")
         else:
-            target = work / Path(name.removeprefix("text_").removesuffix(".gz")).name
+            target = work / (PRO if name == PRO_PACK else Path(name.removeprefix("text_").removesuffix(".gz")).name)
+            target.parent.mkdir(exist_ok=True)
             raw = gzip.decompress(data)
             if target.name in JOINED:
                 theirs = work / f"{target.name}.mac"
