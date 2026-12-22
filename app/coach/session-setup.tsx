@@ -112,7 +112,7 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
               autoCapitalize="words"
               autoComplete="off"
               spellCheck={false}
-              placeholder="Sam, Priya, Jo"
+              placeholder={people.length ? undefined : "Sam, Priya, Jo"}
               className={AREA}
               onChange={(e) => {
                 setText(e.target.value);

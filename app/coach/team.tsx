@@ -56,7 +56,7 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
 
       <section aria-label="A session" className="flex flex-col gap-3 border-y py-5 sm:flex-row sm:items-center sm:gap-6">
         <LinkButton variant={live ? "default" : "outline"} href={`#/team/${team.id}/session`} className="h-14 sm:px-7!">
-          {live ? `Carry on, ${live.done.length} of ${live.here} in` : "Run a session"}
+          {live ? `Carry on, ${live.done.length} of ${live.here} counted` : "Run a session"}
         </LinkButton>
         <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{live ? "Your session is still going." : "Everyone here counts now. It says who hits, who taps and who's next."}</p>
       </section>

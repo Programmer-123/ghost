@@ -79,7 +79,7 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
           <ArrowLeft aria-hidden className="size-4" /> <span className="wrap-anywhere">{team.team.name}</span>
         </a>
         <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,72px)] leading-[0.98]")}>
-          {tally.here === 0 ? "Nobody here." : all ? (tally.here === 1 ? "1 in." : `All ${tally.here} in.`) : `${tally.done.length} of ${tally.here} in.`}
+          {tally.here === 0 ? "Nobody here." : all ? (tally.here === 1 ? "1 counted." : `All ${tally.here} counted.`) : `${tally.done.length} of ${tally.here} counted.`}
         </h1>
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
           {capital(shotWords(team))}. {targetWords(team)}.
@@ -184,7 +184,7 @@ function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOu
           {capital(place)} {n}
           <span className="text-(--soft)">
             {" "}
-            · {done.length} of {all.length} in
+            · {done.length} of {all.length} counted
           </span>
         </h2>
         {last && (
@@ -227,7 +227,7 @@ function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOu
         </>
       ) : (
         <p id={`${id}-now`} tabIndex={-1} className={cn(DISPLAY, "text-[clamp(48px,14vw,64px)] leading-[1.02] outline-none")}>
-          {all.length === 1 ? "Done." : `All ${all.length} in.`}
+          {all.length === 1 ? "Done." : `All ${all.length} done.`}
         </p>
       )}
 
