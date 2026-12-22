@@ -14,11 +14,11 @@ import { FEWEST } from "../swing/compare";
 import { ENOUGH, LM, METRICS, apart, around, median, metric, nearest, type MetricId, type Pose, type Spot, type SwingRead } from "../swing/measure";
 import { phoneSide, spotOf, turnFrom, type About } from "./spots";
 
-/** Swings looked at, spread through the clip, with every picture round each hit. On 101 of 102 copies of the test clips
- *  that gave the same answer as looking at every swing (README), in a third of the time. */
+/** Swings looked at, spread through the clip, with every picture round each hit. On 97 of 98 copies of the test clips
+ *  that found the same thing wrong as looking at every swing (README), in a third of the time. */
 export const LOOKED_AT = 4;
-/** Hits to film first, to test the spot before the real video. Three swings found 95 in 100 of what was wrong with the
- *  test clips, and wrongly complained about 1 in 100 of the good ones. Two found 84. (README) */
+/** Hits to film first, to test the spot before the real video. Three swings found 97 in 100 of what was wrong with the
+ *  test clips, and wrongly complained about 1 in 100 of the good ones. Two found 90. (README) */
 export const TRY = ENOUGH.swings;
 
 /** What was looked at in a clip. */
@@ -39,8 +39,8 @@ export type Seen = {
   light?: number;
 };
 
-/** Whether the phone stood where the page says for this shot, or somewhere else round the player. */
-export type Place = "there" | "elsewhere";
+/** Whether the phone stood where the page says for this shot, somewhere else round the player, or it can't be told which. */
+export type Place = "there" | "unsure" | "elsewhere";
 export type Facts = {
   heard: number;
   /** Share of the pictures looked at that had a body in them. */
@@ -52,7 +52,7 @@ export type Facts = {
   feetOut: boolean;
   headOut: boolean;
   handOut: boolean;
-  /** Null when too few swings agree. */
+  /** Null when too few swings could say. */
   place: Place | null;
   /** The numbers that could be read in at least half the swings, and those this spot should have given but didn't. */
   read: MetricId[];
@@ -69,25 +69,28 @@ const MOST = 0.9;
 /** Average brightness where the tracker began to lose the player: 46 lost 3 pictures in 100, 34 lost 43. */
 export const DARK = 40;
 const HALF = 0.5;
-/** How far round the player from where the page says the phone may look to be, degrees, before it counts as somewhere
- *  else. Wide, because players turn their chest by different amounts, and the next thing it must be told from, the phone
- *  behind the player and not beside them, is 90 away. */
-export const ROUND = 70;
+/**
+ * How far round the player from where the page says the phone may look to be, degrees. Behind the player is 90 from
+ * beside them, so up to halfway is there. Past `away` is somewhere else. Between the two it's either: players turn their
+ * chest by different amounts, and a clip of aryan's from behind came out 61 from the side.
+ */
+export const ROUND = { there: 45, away: 70 } as const;
 /** Swings that have to agree before a clip is told how it was filmed. One can be a stray sound with nobody swinging. */
 const AGREE = 2;
 
-/** Where the phone stood, from what the body check saw at each hit. */
+/** Where the phone stood, from what the body check saw at each hit: the middle swing's distance from the page's spot. */
 export function placeOf(swings: readonly Pick<SwingRead, "turn">[], about: About): Place | null {
-  const expected = turnFrom(about), turns = swings.flatMap((s) => s.turn ?? []);
-  const there = turns.filter((t) => apart(t, expected) <= ROUND).length, elsewhere = turns.length - there;
-  return Math.max(there, elsewhere) < AGREE || there === elsewhere ? null : there > elsewhere ? "there" : "elsewhere";
+  const spot = turnFrom(about), off = swings.flatMap((s) => (s.turn === undefined ? [] : [apart(s.turn, spot)]));
+  if (off.length < AGREE) return null;
+  const middle = median(off);
+  return middle <= ROUND.there ? "there" : middle > ROUND.away ? "elsewhere" : "unsure";
 }
 /**
- * The clip's body, with the way they were hitting filled in when the pictures couldn't show it and the phone stood where
- * the page says: from there the ball always goes to the same side of the picture. Otherwise the knee would be missing
- * from a video filmed exactly as asked, only because the body check would ask that first.
+ * The clip's body, with the way they were hitting filled in when the pictures couldn't show it: from the page's spot the
+ * ball always goes to the same side of the picture. Otherwise the knee would be missing from a video filmed exactly as
+ * asked, only because the body check would ask that first. Only for saying what can be read: no number here is shown.
  */
-export const fromSpot = (body: Body, about: About): Body => (asksWay(body) && placeOf(body.swings, about) === "there" ? withWay(body, phoneSide(about)) : body);
+export const fromSpot = (body: Body, about: About): Body => (asksWay(body) && placeOf(body.swings, about) !== "elsewhere" ? withWay(body, phoneSide(about)) : body);
 
 const outside = (s: Spot) => s.y > 0.995 || s.y < 0.005 || s.x > 0.995 || s.x < 0.005;
 /** Ankles, heels and toes. */
@@ -137,7 +140,8 @@ const WRONG: Record<FaultId, (f: Facts) => boolean> = {
   nobody: (f) => f.found < HALF,
   crowd: (f) => f.held === "two",
   jumped: (f) => f.held === "jump",
-  spot: (f) => f.place === "elsewhere" && f.lost.length > 0,
+  // From somewhere else, moving back or tipping the phone wouldn't show what's missing. When it can't be told, that comes first.
+  spot: (f) => f.lost.length > 0 && (f.place === "elsewhere" || (f.place === "unsure" && !f.headOut && !f.feetOut && !f.handOut)),
   head: (f) => f.headOut,
   feet: (f) => f.feetOut,
   hand: (f) => f.handOut,
@@ -171,7 +175,11 @@ const SAID: Record<FaultId, (f: Facts, spot: string) => [reason: string, fix: st
   crowd: () => ["Somebody else is in the picture, so it can't be sure who it's measuring.", "Film it again with only you in the picture."],
   // With every swing left out there is no size to go by, and being too small is as likely as something else in the picture.
   jumped: (f) => ["It kept jumping between you and something else in the picture.", f.size === null ? "Put the phone nearer, with only you in the picture." : "Film it again with only you in the picture, and wipe the lens first."],
-  spot: (f, spot) => [f.read.length ? `Your ${parts(f.read, "and")} can be read from here, but not your ${parts(f.lost, "or")}.` : "None of the numbers can be read from where the phone was.", spot],
+  spot: (f, spot) => {
+    const sure = f.place === "elsewhere";
+    if (!f.read.length) return [sure ? "None of the numbers can be read from where the phone was." : "You can be seen, but none of the numbers could be read.", spot];
+    return [`Your ${parts(f.read, "and")} can be read${sure ? " from here" : ""}, but not your ${parts(f.lost, "or")}.`, sure ? spot : `For that, ${spot[0].toLowerCase()}${spot.slice(1)}`];
+  },
   head: () => ["Your head is out of the picture at the hit.", "Tip the phone back a little, or move it back a step."],
   feet: () => ["Your feet are out of the picture at the hit, so your front knee can't be read.", "Move the phone back until there's floor showing below your feet."],
   hand: () => ["Your hitting hand is out of the picture at the hit.", "Point the phone so you're in the middle, with room either side."],

@@ -127,6 +127,14 @@ test("the phone is where the page says for every sport, hand and shot, however t
   }
 });
 
+test("when it can't be told where the phone was, it says where it has to be for what's missing, and nothing about where it was", () => {
+  // aryan's clip from behind, three hits: on two of them the chest was turned less, so it looks nearer to the side.
+  assert.equal(placeOf([-19, -121, -16].map((turn) => ({ turn })), START), "unsure");
+  const between = { from: 180, chest: 19 };
+  assert.deepEqual(said(clip(between)), { fault: "spot", stops: false, reason: "Your body lean can be read, but not your front knee.", fix: "For that, put the phone by the left side wall, level with you." });
+  assert.equal(says(clip({ ...between, tall: 0.9, down: 0.2 })), "feet", "feet that can be seen to be out come first");
+});
+
 test("three hits are enough to test the spot, and not enough to measure from", () => {
   const three = HITS.slice(0, 3), { reason, fix, stops } = said(clip({ hits: three }));
   assert.deepEqual([reason, fix, stops], ["The phone is in a good spot.", "Leave it there and film about ten swings.", false]);
