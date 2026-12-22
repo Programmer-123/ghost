@@ -45,7 +45,8 @@ export function PickUp({ mine }: { mine: Store }) {
     <section aria-label="Pick up where you left off" className={cn(WRAP, "pt-2 pb-4")}>
       <div className="flex flex-col">
         {plans.map((p) => (
-          <RowLink key={p.id} href={`#plan=${encode(p)}`} className="min-h-14! py-2.5!">
+          // Without the counts: this phone has them, and a link that holds them says the coach has been sent them.
+          <RowLink key={p.id} href={`#plan=${encode({ ...p, counts: [] })}`} className="min-h-14! py-2.5!">
             <span className="text-[16px]">
               {capital(shotWords(p))} <span className="text-(--soft)">{standing(p)}</span>
             </span>
