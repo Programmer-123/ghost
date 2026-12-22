@@ -16,5 +16,5 @@
   "build": { "command": "node site/build.mjs" },
   // Pages go through front-door.mjs. Anything with a dot in its name (scripts, fonts, pictures) doesn't: those are free
   // without limit, and the free plan allows 100,000 pages a day.
-  "assets": { "directory": "./out/coach", "binding": "ASSETS", "run_worker_first": ["/*", "!/*.*"] }
+  "assets": { "directory": "./out/coach", "binding": "ASSETS", "run_worker_first": ["/*", "!/*.*"], "not_found_handling": "404-page" }
 }
