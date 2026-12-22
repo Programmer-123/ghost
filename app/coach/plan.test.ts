@@ -12,6 +12,7 @@ import {
   asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
+import { isLatest, type Still } from "./stills";
 import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
@@ -67,6 +68,14 @@ test("a change is only called one when luck rarely gives it", () => {
   assert.equal(v(14, 14), "level");
 });
 
+test("a count stopped early is never called progress", () => {
+  const first = count(0, "first", 14);
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 4, of: 4 }), "short");
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 29, of: 29 }), "short");
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 24, of: 30 }), "up");
+  assert.equal(verdict({ ...first, hit: 1, of: 5 }, count(14, "retest", 38)), "short");
+});
+
 test("a player on their own films and counts first, and the coach answers before they practise", () => {
   const p = { ...golf, remote: true, cue: "", drill: "", counts: [] as Count[] };
   assert.deepEqual([stateOf(p, day(0)), theirNext(p, day(0)), needsYou(stateOf(p, day(0)))], ["start", "first", false]);
@@ -109,6 +118,19 @@ test("the name comes off a result, and out of its link", () => {
   const dates = (q: Plan) => q.counts.map((c) => new Date(c.at).toDateString()).sort();
   assert.deepEqual(dates(read), dates(joinedUp));
   assert.ok(read.counts.every((c) => new Date(c.at).getHours() === 12));
+});
+
+test("a coach who leaves the name off finds it still off, and no link says so", () => {
+  const p = plan({ nameOff: true });
+  assert.equal(parseStore(JSON.stringify({ ...EMPTY_STORE, plans: [p] })).plans[0].nameOff, true);
+  assert.deepEqual(decode(encode(p)), plan());
+});
+
+test("the swing beside a re-test's number is the one filmed with it", () => {
+  const after = (of?: number) => ({ of }) as Still;
+  const [one, two] = [count(14, "retest", 22), count(28, "retest", 40)];
+  assert.deepEqual([isLatest(after(one.at), [one]), isLatest(after(one.at), [one, two]), isLatest(after(two.at), [one, two])], [true, false, true]);
+  assert.deepEqual([isLatest(after(), [one]), isLatest(after(), [one, two])], [true, false], "a picture from before this was kept: right while there is only one it could be from");
 });
 
 test("a link that was cut, made up or stuffed is refused or cleaned", () => {

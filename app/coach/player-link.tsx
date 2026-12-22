@@ -29,11 +29,13 @@ type Props = {
   onStart: (kind: Kind) => void;
   /** Counting it from their own video instead of tapping as they go. */
   onFilm: (kind: Kind) => void;
+  /** This phone holds the team's list as well: a captain who plays. */
+  captain?: boolean;
   /** Takes them off this phone. Missing until it has kept something of theirs. */
   onForget?: () => void;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget }: Props) {
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
   const link = useLink();
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
@@ -77,9 +79,15 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget 
           {plan.sample && <MadeUp />}
           {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
-              {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>Send it to {coach}.</h2>}
-              <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
-              {plan.team && <WhereToSend coach={coach} again />}
+              {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
+              {captain ? (
+                <OntoTheList plan={plan} />
+              ) : (
+                <>
+                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
+                  {plan.team && <WhereToSend coach={coach} again />}
+                </>
+              )}
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
@@ -100,7 +108,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget 
                 )}
               </h2>
               {step && <NextPractice plan={plan} now={step} />}
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -162,6 +170,13 @@ export function Gone() {
     </div>
   );
 }
+
+/** For a captain who plays: their own count, straight onto the list this phone keeps, with nobody to send it to. */
+export const OntoTheList = ({ plan }: { plan: Plan }) => (
+  <LinkButton href={`#counts=${encode(plan)}`} className="h-14">
+    Add my count
+  </LinkButton>
+);
 
 /** Where a team's count goes, for a player who scanned the code and has no chat with the captain. */
 export const WhereToSend = ({ coach, again = false }: { coach: string; /** They may have sent it before: the page can't know. */ again?: boolean }) => (

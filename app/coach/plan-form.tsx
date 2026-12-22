@@ -105,7 +105,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court.`}
+              {noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
             </p>
           </Part>
 

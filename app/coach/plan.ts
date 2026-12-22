@@ -79,6 +79,8 @@ export type Plan = {
   sample?: boolean;
   /** The team they joined it from. */
   team?: TeamName;
+  /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
+  nameOff?: boolean;
 };
 export type TeamName = { id: string; name: string };
 /** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
@@ -109,9 +111,13 @@ export function nextRetest(p: Plan): number | null {
   return f && n < RETESTS && !p.ended ? f.at + (n + 1) * p.gap * 7 * DAY_MS : null;
 }
 
-export type Verdict = "up" | "down" | "level";
+/** A count can be finished early, and stopping while it looks good makes luck look like progress: with no real change,
+ *  stopping at the best moment after 10 balls gives a false "up" 6 times in 100, after 30 about 3, at 40 fewer than 2. */
+export const FEWEST = 30;
+export type Verdict = "up" | "down" | "level" | "short";
 /** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page. */
 export function verdict(before: Count, after: Count): Verdict {
+  if (Math.min(before.of, after.of) < FEWEST) return "short";
   if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
   return after.hit / after.of > before.hit / before.of ? "up" : "down";
 }
@@ -518,6 +524,7 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
+    ...(o.nameOff === true ? { nameOff: true } : {}),
     ...(team ? { team } : {}),
     ...(practice ? { practice } : {}),
   };

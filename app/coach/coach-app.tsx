@@ -15,20 +15,21 @@ import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
+import { NotKept } from "./not-kept";
 import { PlanForm } from "./plan-form";
-import { PlayerLink, BadLink, Gone, WhereToSend } from "./player-link";
+import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
-import { dropStills, getStill, putStill } from "./stills";
+import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
@@ -103,7 +104,7 @@ export function CoachApp() {
   const screen = () => {
     if (hash === null) return null;
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
-    if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
+    if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
@@ -156,7 +157,7 @@ export function CoachApp() {
             const same = next && from && sameAim(from.aim, p.aim);
             const closed = same ? putPlan(store, { ...from, ended: true }) : store;
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
-            if (same) void getStill(from.id, "after").then((s) => s && putStill(p.id, "before", s));
+            if (same) void getStill(from.id, "after").then((s) => s && isLatest(s, retestsOf(from)) && putStill(p.id, "before", s));
             if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
             setStore({ ...putPlan(closed, from && !next ? reworded(from, p, clock()) : p), coach: p.coach || store.coach });
             go(`/p/${p.id}`);
@@ -164,7 +165,7 @@ export function CoachApp() {
         />
       );
     }
-    if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} />;
+    if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} onPlan={(p) => setStore(putPlan(store, p))} />;
     if (plan && route.to === "swing") {
       const first = firstOf(plan), last = retestOf(plan);
       return (
@@ -175,7 +176,7 @@ export function CoachApp() {
             hand={plan.hand}
             title={`${who(plan)}'s swing.`}
             back={{ href: `#/p/${plan.id}`, label: who(plan) }}
-            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}` } : null}
+            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)) } : null}
           >
             <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
           </SwingCheck>
@@ -225,8 +226,9 @@ export function CoachApp() {
           </a>
         )}
       </header>
+      <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-        <Mended key={hash}>{screen()}</Mended>
+        <Mended at={hash}>{screen()}</Mended>
       </main>
     </div>
   );
@@ -280,7 +282,7 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
 
 /** A player's side of a plan link: their own copy, with the counts they have made on this phone. On their own, that is
  *  the first count and the re-test too, with the shot that isn't coached after each. */
-function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number }) {
+function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number; /** The team's list, when this phone is its captain's too. */ list: Store | null }) {
   const [counting, setCounting] = useState<{ kind: Kind; other: boolean; made?: Made } | null>(null);
   const [filming, setFilming] = useState<Kind | null>(null);
   const link = useLink();
@@ -298,7 +300,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     };
     return (
       <Suspense>
-        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
+        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan), ...(plan.aim.on === "court" ? { court: { aim: plan.aim, hand: plan.hand } } : {}) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
       </Suspense>
     );
   }
@@ -317,8 +319,8 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
       }
       return last ? (
         <>
-          <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />
-          {plan.team && <WhereToSend coach={coachName(plan)} />}
+          {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
+          {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
           {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
           {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
@@ -330,5 +332,5 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }

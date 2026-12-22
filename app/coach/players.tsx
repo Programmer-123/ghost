@@ -8,7 +8,7 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
-import { KeepCopy } from "./keep-copy";
+import { CopyDue, KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
 import { asSet } from "./practice";
 import { headline, totalOf } from "./record";
@@ -70,6 +70,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </LinkButton>
           </div>
         </header>
+        <CopyDue store={store} now={now} />
         {teams.length > 0 && (
           <div className="flex flex-col">
             {teams.map((t) => {

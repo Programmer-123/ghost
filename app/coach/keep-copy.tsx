@@ -4,10 +4,11 @@
 // is how they reach another phone, or come back to one that has cleared the page.
 
 import { useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { ArrowDown, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
+import { getBody, putBody, type Side } from "../swing/store";
 import { BRAND_FILE } from "./brand";
-import { bring, readCopy, writeCopy, type Owned } from "./copy";
+import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
 import { SLOTS, getStill, putStill } from "./stills";
@@ -16,19 +17,28 @@ import { day } from "./words";
 
 type Props = { store: Store; onStore: (s: Store) => void };
 
+const SIDES: readonly Side[] = ["before", "after"];
+const SECTION = "keep-a-copy";
+
 const people = (n: number) => (n === 1 ? "1 player" : `${n} players`);
 const megabytes = (bytes: number) => (bytes < 100_000 ? "" : ` (${(bytes / 1_000_000).toFixed(1)} MB)`);
 
 async function makeCopy(store: Store): Promise<File> {
   const kept: Owned[] = [];
+  const checks: OwnedBody[] = [];
   for (const { id, sample } of store.plans) {
-    for (const slot of sample ? [] : SLOTS) {
+    if (sample) continue;
+    for (const slot of SLOTS) {
       const still = await getStill(id, slot);
       if (still) kept.push({ id, slot, still });
     }
+    for (const side of SIDES) {
+      const body = await getBody(id, side);
+      if (body) checks.push({ id, side, kept: body });
+    }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept, checks)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
@@ -42,7 +52,10 @@ export function BringBack({ store, onStore }: Props) {
     setTrouble(!some);
     if (!some) return;
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
-    onStore(bring(store, copy.store));
+    for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
+    // In an empty browser the file is the whole of it, so it counts as the last copy.
+    const empty = store.plans.every((p) => p.sample) && !store.teams?.length;
+    onStore({ ...bring(store, copy.store), ...(empty ? { copied: Date.now() } : {}) });
     go("/players");
   };
   return (
@@ -56,6 +69,27 @@ export function BringBack({ store, onStore }: Props) {
           That file isn&apos;t a copy of your players. Look for one with players in its name.
         </p>
       )}
+    </div>
+  );
+}
+
+/** A line above the players when a week's work is in this browser and nowhere else. */
+export function CopyDue({ store, now }: { store: Store; now: number }) {
+  const due = copyDue(store, now);
+  if (!due) return null;
+  const down = () => {
+    const section = document.getElementById(SECTION);
+    section?.scrollIntoView({ block: "center" });
+    section?.querySelector("button")?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-l border-(--line-strong) pl-4">
+      <p className="text-[15px] leading-relaxed text-(--soft)">
+        {due.since === 0 ? "New players" : due.since === 1 ? "1 count" : `${due.since} counts`} since {store.copied ? `your last copy, ${day(store.copied)}` : "you started, and no copy yet"}. They&apos;re in this browser only.
+      </p>
+      <Button type="button" variant="outline" onClick={down}>
+        <ArrowDown aria-hidden /> Save a copy
+      </Button>
     </div>
   );
 }
@@ -74,11 +108,11 @@ export function KeepCopy({ store, onStore }: Props) {
     onStore({ ...store, copied: Date.now() });
   };
   return (
-    <section className="flex flex-col gap-4 border-t pt-7">
+    <section id={SECTION} className="flex flex-col gap-4 border-t pt-7">
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
+          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
