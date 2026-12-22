@@ -125,7 +125,7 @@ export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitt
 
 /** Coach to player: the plan. */
 export const planMessage = (p: Plan, url: string) =>
-  p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}" Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}` : `${hi(p)}next time you're on, count ${PRACTICE_BALLS} balls on your ${shotWords(p)} and send me the number. ${url}`;
+  p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}"${/[.!?\u2026]$/.test(p.cue) ? "" : "."} Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}` : `${hi(p)}next time you're on, count ${PRACTICE_BALLS} balls on your ${shotWords(p)} and send me the number. ${url}`;
 
 /** Coach to player: what fits where they are. */
 export function nudge(p: Plan, now: number, url: string): string {
@@ -161,7 +161,7 @@ export function teamMessage(t: Team, members: readonly Plan[], now: number, url:
   const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it
   const firsts = on.flatMap((p) => firstOf(p) ?? []);
   if (firsts.length === 0) return `${t.team.name}: how many of ${TEST_BALLS} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it, and send me your number. ${url}`;
-  if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${TEST_BALLS} again and see if it moved. Open this and tap your name. ${url}`;
+  if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${TEST_BALLS} again and see if it moved. Open this and tap your name, or type it again if it isn't there. ${url}`;
   const [hit, all] = [firsts.reduce((n, c) => n + c.hit, 0), firsts.reduce((n, c) => n + c.of, 0)];
   return `${t.team.name}: ${firsts.length === 1 ? "the first count is" : `${firsts.length} first counts are`} in${firsts.length < 3 ? "" : `, ${rate({ hit, of: all })}% on target`}. Haven't done yours? ${url}`; // under three, the share would say whose it is
 }

@@ -30,6 +30,12 @@ export function CountLink({ plan, own, onAdd }: { plan: Plan; /** This phone's o
             <span>
               <ByHand />
             </span>
+            {/* A phone that has cleared the page since gets their counts back from the link they sent. */}
+            {!own && !plan.sample && plan.player && (
+              <LinkButton variant="ghost" href={`#plan=${encode(plan)}`} className="self-start px-0!">
+                I&apos;m {plan.player}. Open my page
+              </LinkButton>
+            )}
           </>
         )}
       </div>

@@ -15,13 +15,13 @@ import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
-import { PlayerLink, BadLink, WhereToSend } from "./player-link";
+import { PlayerLink, BadLink, Gone, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, dropPlayer, FILM_KEY, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -86,7 +86,7 @@ export function CoachApp() {
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
@@ -104,13 +104,14 @@ export function CoachApp() {
         </Suspense>
       );
     }
+    if (route.to === "gone") return <Gone />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
       const join = (p: Plan) => {
         setMine(putPlan(mine, p));
         go(`plan=${encode({ ...p, counts: [] })}`); // this phone has the counts, and nothing says the coach has them yet
       };
-      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} /> : <BadLink />;
+      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} onForget={(p) => forget(mine, setMine, p)} /> : <BadLink />;
     }
     if (route.to === "new-team") {
       const save = (t: Team) => {
@@ -220,6 +221,16 @@ export function CoachApp() {
   );
 }
 
+/** A player taken off this phone: every plan of theirs, and the balls marked in videos, which carry nobody's name. */
+function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
+  onMine(dropPlayer(mine, p));
+  try {
+    window.localStorage.removeItem(FILM_KEY);
+  } catch {
+    // Nothing is kept in a browser that won't let us look.
+  }
+}
+
 /** A count on the coach's phone, and what comes after it. */
 function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: Kind; other: boolean; store: Store; onStore: (s: Store) => void }) {
   const link = useLink();
@@ -302,5 +313,9 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     };
     return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
   }
-  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} />;
+  const drop = () => {
+    forget(mine, onMine, all);
+    swap("/gone"); // their name is in the address too
+  };
+  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }

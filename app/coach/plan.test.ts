@@ -9,7 +9,7 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
-  asTeam, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepsFor, membersOf, peopleIn, planOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, dropPlayer, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepsFor, membersOf, onThisPhone, peopleIn, planOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
 import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
@@ -369,12 +369,29 @@ test("two players with one name are two people, and one player with two shots is
   assert.equal(peopleIn([at("Ali"), at("Ali", { counts: [] })]), 1, "somebody who hasn't counted isn't in the number");
 });
 
+test("a player can take themselves off a phone, and nobody else goes with them", () => {
+  const mine = [joined(team, "Beth", "right"), { ...joined(team, "beth ", "right"), aim: golf.aim }, joined(team, "Dan", "left"), plan(), plan({ id: "next0001" }), golf];
+  const store: Store = { ...EMPTY_STORE, plans: mine, open: { id: mine[1].id, kind: "first", marks: "ioi" } };
+  assert.deepEqual(onThisPhone(store, team).map((p) => p.player.trim().toLowerCase()).sort(), ["beth", "dan"]);
+  const without = dropPlayer(store, mine[0]);
+  assert.deepEqual(without.plans.map((p) => p.id), mine.slice(2).map((p) => p.id), "both her shots go");
+  assert.equal(without.open, null, "and the set she had started");
+  assert.deepEqual(dropPlayer(store, plan()).plans.map((p) => p.id), mine.slice(0, 3).map((p) => p.id), "without a team, it's by the coach and the name");
+  const nameless = [plan({ player: "" }), plan({ id: "other001", player: "" })];
+  assert.deepEqual(dropPlayer({ ...EMPTY_STORE, plans: nameless }, nameless[0]).plans.map((p) => p.id), ["other001"], "with no name, only the plan that was open");
+});
+
 test("a set left half done says so on its button", () => {
   const store: Store = { ...EMPTY_STORE, open: { id: "abcd1234", kind: "first", marks: "ioiioi" } };
   assert.equal(countWords("first", tapped(store, "abcd1234", "first")), "Carry on, 6 of 40");
   assert.equal(countWords("practice", tapped(store, "abcd1234", "practice")), "Count 20 balls");
   assert.equal(countWords("first", tapped(store, "efgh5678", "first")), "Count 40 balls");
   assert.equal(tapped({ ...store, open: { ...store.open!, other: true } }, "abcd1234", "first"), 0);
+});
+
+test("the coach's cue ends as a sentence before the next one starts", () => {
+  assert.match(planMessage(plan({ cue: "Finish high" }), "x"), /"Finish high"\. Count 20/);
+  assert.match(planMessage(plan({ cue: "Finish high." }), "x"), /"Finish high\." Count 20/);
 });
 
 test("the message to a team says what it needs next, and never one player's number", () => {

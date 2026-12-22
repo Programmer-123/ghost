@@ -12,6 +12,8 @@ import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
+/** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
+export const FILM_KEY = "ghost.film.kept.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
 export const TEST_BALLS = 40;
@@ -290,6 +292,8 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** What a player sees once they have taken themselves off this phone. */
+  | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
@@ -302,6 +306,7 @@ export function parseRoute(hash: string): Route {
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
@@ -338,10 +343,12 @@ export const joined = (t: Team, player: string, hand: Hand): Plan => ({ ...t, id
 export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const newestFirst = (plans: readonly Plan[]) => [...plans].sort((a, b) => b.made - a.made);
 
-/** Everyone on this phone who came in by this team's link and is still on the shot it sets, the last to join first. A
+/** Everyone on this phone who came in by this team's link, on whatever shot it set then, the last to join first. A
  *  player whose coach has given them a next fix has a plan for each, and it is the newest they carry on with. */
-export const joinedBefore = (s: Store, t: Team) =>
-  newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter((p, i, all) => all.findIndex((o) => sameName(o.player, p.player)) === i);
+export const onThisPhone = (s: Store, t: Team) => newestFirst(s.plans.filter((p) => p.team?.id === t.id)).filter(newest);
+/** The ones among them who are on the shot the link sets now. */
+export const joinedBefore = (s: Store, t: Team) => newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter(newest);
+const newest = (p: Plan, i: number, all: readonly Plan[]) => all.findIndex((o) => sameName(o.player, p.player)) === i;
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
 
@@ -514,6 +521,11 @@ export function putPlan(s: Store, p: Plan): Store {
   return { ...s, plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
 }
 export const dropPlan = (s: Store, id: string): Store => ({ ...s, plans: s.plans.filter((p) => p.id !== id), open: s.open?.id === id ? null : s.open });
+/** One person on this phone: every plan they have from this coach or in this team, on this shot and the ones before it.
+ *  Without a name there is nothing to tell them by, so it is this plan alone. */
+export const theirs = (s: Store, p: Plan) =>
+  s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
+export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
 /** Balls already tapped in this set, when it was left half done. */
 export const tapped = ({ open }: Store, id: string, kind: Kind) => (open?.id === id && open.kind === kind && !open.other ? open.marks.length : 0);
