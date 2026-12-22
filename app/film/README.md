@@ -1,6 +1,6 @@
 # Film counter
 
-Film a practice on whatever you have, then go through it ball by ball and tap In or Out. It opens at `#/film` on the coach page, and from **Count from video** wherever a player counts.
+Film a practice on whatever you have, then go through it hit by hit and tap In or Out. It opens at `#/film` on the coach page, and from **Count from video** wherever a player counts.
 
 | What they have | What they get |
 |---|---|
@@ -14,6 +14,8 @@ The watch part needs the Sensor Logger app on the iPhone and the watch. A watch 
 ## What it says, and doesn't
 
 - In and Out are **COUNTED BY HAND**. Nothing here judges where a ball landed.
+- What the page finds are **hits heard**, or **hits felt** when a watch was on. A clap sounds like one too, so they are only called balls once the player is marking them.
+- A file this browser can't open as a video is named and left out. It never reaches the marking.
 - The watch's number is **MEASURED** by the watch, one per ball. The page only says In differs from Out when a rank test says a gap that size is rarely luck, and never says why a ball went out.
 - No angle, racket speed or ball speed comes out of these videos, however many phones there are. More phones give more sides to look from, and nothing else.
 - Lining up needs both phones to hear the same hits. Two clips that can't be matched with confidence are never joined: the page says so and offers matching one hit by eye.
@@ -35,6 +37,7 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 | `angles.tsx`, `moment.tsx` | The clips side by side, and matching two by eye |
 | `result.tsx` | The count, an In beside an Out, and what the watch felt |
 | `session.ts` | The state of one practice, and the answers kept if the page closes |
+| `missed.ts` | What was heard, in words |
 | `make-sound.ts` | Made-up practices, for the tests |
 
 ## Tried on

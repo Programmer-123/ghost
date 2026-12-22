@@ -156,7 +156,7 @@ function Steps({ kit }: { kit: Kit }) {
     ["Camera", `Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
-    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the ball.` : `Start it and leave it running until you've finished. ${BRAND} finds each ball by its sound.`],
+    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the hits.` : `Start it and leave it running until you've finished. ${BRAND} finds each hit by its sound.`],
     ...(several ? ([["After", "Send every video to one phone. AirDrop is quickest, and WhatsApp works too."]] as [string, string][]) : []),
   ];
   return (
