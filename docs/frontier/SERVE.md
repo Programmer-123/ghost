@@ -285,3 +285,79 @@ serves to be clearly in: near the zone's front and back edges most serves are to
 zone has a much smaller part where a serve counts as in. An airborne click lands long, which no SD covers: a run of
 long misses wants a damp-ball check first. The MOCK target session (`python -m serve mock --targets --run`) is made
 up, and so is everything it reports.
+
+---
+
+# Part 2: which body numbers one phone can read in a serve (22 December 2026)
+
+A separate question from the table above, about the body check (`app/swing`), not `services/serve`. **This section was
+written and committed before any body number was worked out.** What had been seen by then: how the clips were filmed (two
+people), the literature below, and in the lab data only the marker ranges, the lengths between markers and the racket
+markers' speeds.
+
+## B1. Footage, and its limits
+
+- **THETIS**: 55 people, flat, kick and slice, three of each, 640x480 at 17 to 19 pictures a second, from the front, no
+  ball. Research only: nothing from it may set a shipped limit. One picture is about 56 ms.
+- **Bath lab markers** (CC BY 4.0, DOI 10.15125/BATH-01454): 42 files (not 22), 75 markers, 301 pictures each. The lengths
+  between markers are the same to a few mm in all 42, so it is **one player**. Two files (86, 95) end before the
+  hit and are left out: 40 serves. No ball in it, so contact means the racket head's own sudden slowing near its top speed.
+- **Held out:** THETIS people with even numbers (27 of 55) are not looked at until every method is frozen. Method choices use
+  odd people only. The verdict comes from the held-out people. With one lab player nobody can be held out there.
+
+## B2. What is read
+
+The playing hand is the one that goes fastest high up. The front leg is the other side's leg (true of nearly every
+serve), so nothing depends on which way the ball went.
+
+| Id | Number | When |
+|---|---|---|
+| knee | Front knee bend, as the camera sees it, only where thigh and shin lie within 30° of the picture's plane | trophy |
+| lean | Hips-to-shoulders line from upright, signed | trophy |
+| toss | Tossing arm: shoulder to wrist, degrees above level | trophy |
+| tossFor | How long the tossing wrist stays above the shoulder before contact, ms | up to contact |
+| elbow | Hitting elbow bend, both parts within 30° of the plane | trophy |
+| height | Hitting wrist above the feet's standing line, over nose-to-ankle height standing | contact |
+| stretch | Straight line front ankle to hitting wrist, over the summed lengths of the parts between | contact |
+| time | Trophy to contact, ms | both |
+| feet | How much nearer together the ankles are at trophy than at the start, over leg length | start, trophy |
+| across (extra) | Hitting wrist sideways from the front ankle, over nose-to-ankle height | contact |
+| leanHit (extra) | lean, at contact | contact |
+
+The two extras were added because the literature says flat and kick differ there.
+
+## B3. The bars
+
+A number **passes only if every row holds from one and the same phone position**. A number that passes on geometry alone,
+from a position no video here was filmed from, is "not proven", never a pass.
+
+| Gate | Bar |
+|---|---|
+| 1. Trophy found | Lab: middle error 50 ms or less, 9 in 10 within 100 ms. My eye on stills: 8 in 10 within 2 pictures |
+| 2. Contact found | Lab: middle error 20 ms or less, 9 in 10 within 40 ms, at 30 pictures a second. My eye: 8 in 10 within 1 picture, 95% within 2 |
+| 3. Read | On at least 70% of held-out serves, and 60% of the beginners' and of the experts' |
+| 4. Two trackers (heavy, full), same serve | 9 in 10 within the floor below, middle case within a third of it |
+| 5. The person shows | Share of the spread that is the person rather than the serve (ICC) 0.5 or more |
+| 6. Geometry (lab, perfect tracker) at the position, aimed up to 10° off | Picture number against the true one, once the steady offset is taken off: 9 in 10 within half the floor. A true change moves it by 0.7 to 1.3 times as much |
+| 7. False changes | The product's whole rule calls one in 1% of same-player pairs or fewer for the number, and in 2% or fewer for all shipped numbers together, at 6, 8 and 12 a side |
+| 8. True changes | A made change of 1.5 floors, put into the bodies' joints, called in 80% of pairs with 12 a side |
+
+Floors, set here from physics and the product's own rule and not from THETIS: angles 10° (the product's); height, across,
+stretch and feet 0.05 (about 8 cm on an adult); time and tossFor 100 ms (three pictures at 30 a second). A floor that fails
+gate 4 or 7 isn't raised until it passes: the number fails.
+
+## B4. Expected flat against kick, before looking
+
+From Reid, Elliott and Alderson 2007 ([PMC2658985](https://pmc.ncbi.nlm.nih.gov/articles/PMC2658985), 12 high-performance men),
+Connolly and others 2021 ([PMC7801574](https://pmc.ncbi.nlm.nih.gov/articles/PMC7801574)) and Mourtzios's figures in the
+2024 review ([PMC11260724](https://pmc.ncbi.nlm.nih.gov/articles/PMC11260724/)). In a kick:
+
+- **height** lower (racket contact 1.52 against 1.56 of body height).
+- **across** further to the tossing-arm side (44 cm against 25 cm left of the front toe, males).
+- **leanHit** less tilted to the tossing-arm side (33° against 42°).
+- **knee** more bent (66° against 59°).
+- **lean** at trophy: no difference expected (31° both). Nothing is expected of the rest.
+
+A number shows the difference if the held-out people go the expected way more often than a coin would (sign test under
+0.05) and at least two in three of them do. Nobody hit a ball in THETIS, so a miss here is weak evidence against a number,
+and this is reported, not a gate.
