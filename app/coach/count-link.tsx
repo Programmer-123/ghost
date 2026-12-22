@@ -7,6 +7,7 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { useApple, useInside } from "../install/phone";
 import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
+import { Reach } from "./by";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
 import { countedAt, countedHow } from "./practice-words";
 import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
@@ -52,6 +53,7 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
             <LinkButton href={`#plan=${encode({ ...own, counts: [] })}`} className="h-14 sm:max-w-sm">
               Open your page
             </LinkButton>
+            <Reach plan={own.by ? own : plan} />
           </section>
         ) : (
           team && !removed && (

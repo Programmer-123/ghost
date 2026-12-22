@@ -11,6 +11,8 @@ const saved = Object.fromEntries(Object.entries(OLD.saved).map(([k, v]) => [k, t
 const PLANS = "ghost.coach.plans.v1";
 const MINE = "ghost.coach.mine.v1";
 const START = Date.UTC(2026, 11, 28, 10);
+/** A round navy badge with nothing behind it. */
+const BADGE = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA3ElEQVR42u2Z0RWDMAhFkzdAJ+hEHbgTdYIuoL89PdqAQXlQ+I5wbyCeo2mtwje6ZbLb/bFI1r1fz04jIIU+S6Z7gVuJdG/wWREwwR+pASb4I7XABq+tCUZ4TW2wwksZwAwvYQE7/IgJLXggwu7/YsvVAebd32PMdwbCCkQYny3WGqESKIESKIESyCFg+bvv7PhkrRGiEogwRt+M+UaIuQtbbDkPMWMX9pigfYAJfjhCDBIjBswm8IQXH2IPCWlNWCe8El79Gr1CQlvj/65ZrUXcLrpnZCJ9e1SMYgVGomxSNR+08QAAAABJRU5ErkJggg==";
 
 const counts = (store, name) => store.plans.find((p) => p.player === name)?.counts.map((c) => `${c.hit}/${c.of}`);
 
@@ -259,6 +261,84 @@ export const JOURNEYS = {
     assert.deepEqual(counts(await fresh.kept(PLANS), "Maya"), counts(saved[PLANS], "Maya"));
     await fresh.open("#/players");
     await fresh.says("José");
+  },
+
+  /** What the coach says about themselves: a way to reach them on the player's page, a count straight to their chat, and
+   *  still theirs after they change their name. */
+  async "the coach's details"({ phone, small }) {
+    const coach = await phone("coach", { at: START, small });
+    await setUp(coach);
+    await coach.open("#/players");
+    await coach.link("Your details").click();
+    await coach.fill(/^A line/, "Head coach, your club");
+    await coach.fill("WhatsApp number", "07700 900123");
+    await coach.fill("Booking page", "javascript:alert(1)");
+    await coach.btn("Save").click();
+    await coach.says(/Start with \+ and your country code/);
+    await coach.fill("WhatsApp number", "+44 7700 900123");
+    await coach.btn("Save").click();
+    await coach.says(/isn't a web page/);
+    await coach.fill("Booking page", "www.yourclub.co.uk/lessons");
+    await coach.page.locator("input[type=file]").setInputFiles({ name: "badge.png", mimeType: "image/png", buffer: Buffer.from(BADGE, "base64") });
+    await coach.page.getByAltText("Your photo or badge").waitFor();
+    await coach.look();
+    await coach.btn("Save").click();
+    await coach.link("Your details").waitFor();
+    await coach.link(/Maya/).click();
+    await coach.link("Start counting").click();
+    await coach.tap(40, 14);
+    const link = await coach.sendLink(/^Send Maya the plan/);
+
+    const maya = await phone("player", { at: START + DAY, small });
+    await maya.open(link);
+    await maya.says("www.yourclub.co.uk/lessons");
+    await maya.says("WhatsApp +44 7700 900123");
+    assert.doesNotMatch(await maya.text(), /Head coach/, "a link carried a club, which anybody could change");
+    const goes = async (name) => (await maya.link(name).getAttribute("href")) ?? "";
+    assert.equal(await goes(/^Message Coach Sam/), "https://wa.me/447700900123");
+    assert.equal(await goes(/^Book a lesson/), "https://www.yourclub.co.uk/lessons");
+    await maya.btn("Count 20 balls").click();
+    await maya.tap(20, 9);
+    const chat = new URL(await goes(/^Send it to Coach Sam/));
+    assert.equal(chat.origin + chat.pathname, "https://wa.me/447700900123");
+    await maya.says("Opens a WhatsApp chat with +44 7700 900123.");
+    await maya.look();
+
+    await coach.open("#/details");
+    await coach.fill(/^Your name/, "Sam Carter");
+    await coach.says("The links they have still work.");
+    await coach.btn("Save").click();
+    await coach.link("Your details").waitFor();
+    await coach.open(/https?:\/\/\S+$/.exec(chat.searchParams.get("text"))[0]);
+    await coach.says("1 NEW COUNT");
+    const kept = await coach.kept(PLANS);
+    assert.deepEqual([counts(kept, "Maya"), kept.plans[0].coach, kept.was], [["14/40", "9/20"], "Sam Carter", ["Coach Sam"]]);
+    await maya.open(await coach.sendLink("Message Maya"));
+    await maya.says("Maya, from Sam Carter");
+
+    // A link with another number on it, whoever put it there: the player keeps the one they had until they say so.
+    await coach.open("#/details");
+    await coach.fill("WhatsApp number", "+44 7700 900456");
+    await coach.btn("Save").click();
+    await coach.link("Your details").waitFor();
+    await coach.link(/Maya/).click();
+    await maya.open(await coach.sendLink("Message Maya"));
+    await maya.says("This link has a different number for Sam Carter: +44 7700 900456. Check with Sam Carter first.");
+    await maya.look();
+    assert.equal(await goes(/^Message Sam Carter/), "https://wa.me/447700900123");
+    await maya.btn("Use the new number").click();
+    await maya.says("WhatsApp +44 7700 900456");
+    assert.equal(await maya.btn("Use the new number").count(), 0);
+    assert.equal(await goes(/^Message Sam Carter/), "https://wa.me/447700900456");
+
+    await coach.open("#/details");
+    await coach.btn("Remove my details").click();
+    await coach.btn("Tap again to remove").click();
+    await coach.link("Your details").waitFor();
+    const left = await coach.page.evaluate(() => JSON.stringify({ ...localStorage }));
+    assert.doesNotMatch(left, /Sam|7700|yourclub|Head coach/, "something of the coach's is still on the phone");
+    await coach.open("#/details");
+    assert.equal(await coach.page.getByAltText("Your photo or badge").count(), 0, "the badge is still on the phone");
   },
 
   /** One link for a whole team: two players, the friend who only looks, and the captain who gets both counts. */

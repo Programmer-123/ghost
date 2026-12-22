@@ -95,6 +95,9 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           <div className="flex flex-col gap-2">
             <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{store.plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
+            <a href="#/details" className="ghost-inlineLink self-start">
+              Your details
+            </a>
           </div>
           <div className="flex gap-2.5 max-sm:w-full">
             <LinkButton href="#/new" className="h-14 px-6! max-sm:flex-1 max-sm:px-3!">

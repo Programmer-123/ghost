@@ -1,23 +1,25 @@
-// One file with a coach's players, their swing pictures and their body checks in it, for a new phone, a laptop, or a
-// browser that has cleared itself: an iPhone empties a page nobody has tapped for seven days
+// One file with a coach's players, their swing pictures, their body checks and the coach's own details in it, for a new
+// phone, a laptop, or a browser that has cleared itself: an iPhone empties a page nobody has tapped for seven days
 // (webkit.org/tracking-prevention). What comes back is checked field by field, as a link is, because a file can come
 // from anyone. No React, so copy.test.ts can run it.
 
 import { readBody } from "../swing/read-kept";
 import type { Kept, Side } from "../swing/store";
 import { INKS, TOOLS, keepIn, type Mark, type Point } from "./frame";
-import { DAY_MS, merge, parseStore, planOf, putBack, putPlan, type Plan, type Store } from "./plan";
+import { DAY_MS, called, merge, parseStore, planOf, putBack, putPlan, sameName, underName, unsigned, type Plan, type Store } from "./plan";
 import { SLOTS, type Slot, type Still } from "./stills";
 
 /** One picture, and whose it is. */
 export type Owned = { id: string; slot: Slot; still: Still };
 /** One video's body check, and whose it is. */
 export type OwnedBody = { id: string; side: Side; kept: Kept };
-export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[] };
+export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[]; /** The coach's own. */ photo: Blob | null };
 
 const MOST_BYTES = 300_000_000;
 const MOST_SIDE = 4096;
 const MOST_POINTS = 5000;
+/** The most letters a coach's photo takes up: one this page made is a tenth of it. */
+const MOST_PHOTO = 2_000_000;
 
 async function toText(image: Blob): Promise<string> {
   const bytes = new Uint8Array(await image.arrayBuffer());
@@ -27,10 +29,10 @@ async function toText(image: Blob): Promise<string> {
 }
 
 /** The file's text. Made-up players are left out. */
-export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = []): Promise<string> {
+export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = [], photo: Blob | null = null): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
   const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame) })));
-  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
+  return JSON.stringify({ ghost: "players", coach: store.coach, by: store.by, was: store.was, ...(photo ? { photo: await toText(photo) } : {}), plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -44,16 +46,20 @@ function readMark(v: unknown): Mark[] {
   return ink && tool && at.length >= 2 && !at.flat().some(Number.isNaN) ? [{ ink, tool, at }] : [];
 }
 
-/** Every kept picture is a JPEG, and nothing else is let in as one. */
-function readJpeg(v: unknown): Blob | null {
+/** What each kind of picture starts with. */
+const STARTS = { "image/jpeg": [0xff, 0xd8], "image/png": [0x89, 0x50, 0x4e, 0x47] } as const;
+/** Every kept picture is a JPEG, but for a coach's badge, which can be a PNG. Nothing else is let in as one. */
+function readImage(v: unknown, types: readonly (keyof typeof STARTS)[]): Blob | null {
   if (typeof v !== "string") return null;
   try {
     const bytes = Uint8Array.from(atob(v), (c) => c.charCodeAt(0));
-    return bytes[0] === 0xff && bytes[1] === 0xd8 ? new Blob([bytes], { type: "image/jpeg" }) : null;
+    const type = types.find((t) => STARTS[t].every((b, i) => bytes[i] === b));
+    return type ? new Blob([bytes], { type }) : null;
   } catch {
     return null;
   }
 }
+const readJpeg = (v: unknown) => readImage(v, ["image/jpeg"]);
 
 function readPicture(v: unknown): Owned[] {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -83,9 +89,10 @@ export async function readCopy(file: Blob): Promise<Copied | null> {
     return null;
   }
   if (v?.ghost !== "players") return null;
-  const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams }));
+  const store = unsigned(parseStore(JSON.stringify({ coach: v.coach, by: v.by, was: v.was, plans: v.plans, teams: v.teams })));
   const known = (o: { id: string }) => Boolean(planOf(store, o.id));
-  return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known) };
+  const photo = typeof v.photo === "string" && v.photo.length <= MOST_PHOTO ? readImage(v.photo, ["image/jpeg", "image/png"]) : null;
+  return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known), photo };
 }
 
 /** Two copies of one player: every count from both, this browser's words where it has some, and ended if either is. */
@@ -98,14 +105,20 @@ function join(mine: Plan, theirs: Plan): Plan {
   };
 }
 
-/** This browser's players and teams with the copy's added to them. */
+/** Is this copy from the coach whose browser it is? Another coach's players can come in without their number and face. */
+export const sameOwner = (store: Store, copy: Store) => !store.coach || namesOf(copy).some((n) => namesOf(store).some((o) => sameName(n, o)));
+const namesOf = (s: Store) => [s.coach, ...(s.was ?? [])].filter(Boolean);
+
+/** This browser's players and teams with the copy's added to them, and the coach's details where it has none. */
 export function bring(store: Store, copy: Store): Store {
   const all = copy.plans.reduce((s, p) => {
     const mine = planOf(s, p.id);
-    return putPlan(s, mine ? join(mine, p) : p);
+    return putPlan(s, mine ? join(mine, p) : underName(s, p));
   }, store);
   const teams = [...(store.teams ?? []), ...(copy.teams ?? []).filter((t) => !store.teams?.some((o) => o.id === t.id))];
-  return { ...putBack(all, teams.map((t) => t.id)), coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
+  const mine = sameOwner(store, copy);
+  const next = { ...called(putBack(all, teams.map((t) => t.id)), store.coach || copy.coach, mine ? namesOf(copy) : []), ...(teams.length ? { teams } : {}) };
+  return mine && copy.by ? { ...next, by: { ...copy.by, ...store.by } } : next;
 }
 
 /** How long a coach can go without a copy before the page says so: an iPhone may clear the page after seven days. */
