@@ -106,12 +106,16 @@ async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: (
   Object.assign(video.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px", opacity: "0.01", pointerEvents: "none" });
   document.body.append(video);
   const done = () => { video.remove(); video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); };
-  await new Promise<void>((ok, fail) => {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, fail) => { late = setTimeout(() => fail(new ClipError("stopped")), SEEK_MS); });
+  const ready = new Promise<void>((ok, fail) => {
     video.onloadeddata = () => ok();
     video.onerror = () => fail(new ClipError("video"));
-  }).catch((e: unknown) => { done(); throw e; });
-  // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
-  await video.play().catch(() => {});
+  });
+  // An iPhone draws nothing from a video, and copies nothing, until it has been played once, and may not load its
+  // pictures before that either. So it's asked to play at once, and neither wait is for ever.
+  const played = video.play().catch(() => {});
+  await Promise.race([ready.then(() => played), limit]).catch((e: unknown) => { done(); throw e; }).finally(() => clearTimeout(late));
   video.pause();
   return { video, done };
 }
@@ -128,7 +132,7 @@ function isBlack(from: HTMLCanvasElement): boolean {
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
 
-/** Longer than any jump takes on a slow phone. */
+/** Longer than opening a video or any jump in it takes on a slow phone. */
 const SEEK_MS = 20_000;
 
 function seek(video: HTMLVideoElement, s: number): Promise<void> {
