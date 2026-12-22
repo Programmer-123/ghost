@@ -17,8 +17,10 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
 from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Callable, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, create_model
@@ -371,8 +373,16 @@ def read_stats() -> None:
 
 
 # ---------------------------------------------------------------- cues for the cue library
+def put(path: Path, text: str) -> None:
+    """Write a file whole: whoever reads it meanwhile sees the old one or the new one, never half of one."""
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    part.write_text(text)
+    os.replace(part, path)
+
+
 def cues_out() -> int:
-    """Cues heard in the captions, in the shape best_judgements() has, minus moments already judged as a clip."""
+    """Cues heard in the captions, in the shape best_judgements() has, minus moments already judged as a clip. It can
+    run while `read` is still going: it takes the videos read so far."""
     judged: dict[str, list[float]] = defaultdict(list)
     for key in best_judgements():
         clip, t = key.split(".npz#")
@@ -390,8 +400,7 @@ def cues_out() -> int:
                 key += "+"
             out[key] = {"key": key, "video": r["video"], "channel": r["channel"], "source": "captions_only",
                         "model": r["model"], "label": LABEL, "commercial_ok": False, **PROVENANCE, **j.model_dump()}
-    with (WORK / "cues_text.jsonl").open("w") as f:
-        f.writelines(json.dumps(r) + "\n" for r in out.values())
+    put(WORK / "cues_text.jsonl", "".join(json.dumps(r) + "\n" for r in out.values()))
     print(f"{len(out)} cues from captions alone in {len({r['video'] for r in out.values()})} videos; {twice} left out "
           "because that moment was already judged as a clip")
     return 0

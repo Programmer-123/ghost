@@ -4,6 +4,7 @@ faked everywhere."""
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -279,11 +280,31 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
     drills.link(ask)
     assert stroke == "straight forehand drive"
     assert json.loads((bank / "cue_drills.json").read_text()) == {"c1": [fit[2]["id"], fit[0]["id"]]}
-    drills.audit(4, ask)
+    drills.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert res["drill"] == {"from this video": {"taught": 2}, "from another video": {"taught": 2}}
     assert res["link"]["linked wins"] + res["link"]["random wins"] == 1
-    assert not any(w in t for t in asked for w in ("another video", "linked", "random"))
+    assert not any(w in t for t in asked for w in ("another video", "linked", "random")) and not res["called wrong"]
+
+
+def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than_the_book(bank, monkeypatch):
+    read_bank(bank)
+    (bank / "cue_drills.json").write_text('{"c1": ["gone"]}')
+    os.utime(bank / "cue_drills.json", (1, 1))
+    drills.build(["squash"], library(monkeypatch, bank, join=False))
+    monkeypatch.setattr(cl, "load_cards", lambda for_player: pytest.fail("the links are old"))
+
+    def ask(system, text, out):
+        n = text.count("--- item ")
+        return out(items=[{"item": i, "answer": "taught_but_wrong" if i else "taught"} for i in range(n)])
+
+    assert drills.audit(4, ask, ["tennis"]) == 0
+    assert json.loads((bank / "drills_audit.json").read_text())["drill"] == {}  # only the sports asked for
+    drills.audit(4, ask, ["squash"])
+    res = json.loads((bank / "drills_audit.json").read_text())
+    assert "run link first" in res["link"]
+    assert len(res["called wrong"]) == res["drill"]["from this video"].get("taught_but_wrong", 0) > 0
+    assert all(w["drill"] and w["video"].startswith("Title: ") for w in res["called wrong"])
 
 
 def test_cues_out_leaves_out_moments_already_judged(bank, monkeypatch):
@@ -295,6 +316,36 @@ def test_cues_out_leaves_out_moments_already_judged(bank, monkeypatch):
     assert all(r["usable"] and r["frames_show"] == "unclear" and r["source"] == "captions_only" and r["channel"]
                and r["derived_from"] == "youtube_poc" for r in rows)
     assert set(dr.CueJudgement.model_fields) <= set(rows[0])
+
+
+def test_cues_out_can_run_while_videos_are_being_read_and_writes_its_file_whole(bank, monkeypatch):
+    read_bank(bank)
+    monkeypatch.setattr(dr, "best_judgements", dict)
+    with (bank / "drills_read.jsonl").open("a") as f:
+        f.write('{"video": "v9", "drills": [{"na')  # another program is half way through writing this line
+    assert dr.cues_out() == 0
+    before = (bank / "cues_text.jsonl").read_text()
+    assert before.count("\n") == 4
+    monkeypatch.setattr(dr.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("stopped here")))
+    with pytest.raises(OSError):
+        dr.put(bank / "cues_text.jsonl", "half")
+    assert (bank / "cues_text.jsonl").read_text() == before
+
+
+def test_a_long_list_is_cut_so_that_the_same_drill_from_many_coaches_meets(bank, monkeypatch):
+    kinds = ("Volley to yourself above the service line", "Drop a ball and drive it down the wall",
+             "Ghost to the back corner without a ball")
+    monkeypatch.setattr(cl, "GROUP_CHUNK", 4)
+    seen = []
+
+    def ask(system, text, out):
+        seen.append([k for line in text.splitlines() for k in kinds if k in line][::2])
+        return out(cards=[])
+
+    rows = [{**drill(steps=f"{kinds[i % 3]}. Way {i}", name=kinds[i % 3], fault=f"fault {i}").model_dump(),
+             "key": f"v{i}@0#0", "video": f"v{i}", "channel": f"c{i}"} for i in range(12)]
+    cl.group("squash", "drive", rows, ask, how=drills.DRILLS)
+    assert len(seen) == 3 and all(len(set(part)) == 1 for part in seen)
 
 
 def test_the_drill_cache_is_its_own_file(bank, monkeypatch):
