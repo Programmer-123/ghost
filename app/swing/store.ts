@@ -26,7 +26,22 @@ const open = () =>
     }
   }));
 
+/**
+ * One question to the database. An iPhone can drop the page's connection to it while the phone is locked, which is
+ * when a long read finishes, and every question on that connection then fails. So a failure opens it afresh, once.
+ */
 async function ask<T>(mode: IDBTransactionMode, what: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  try {
+    return await askOnce(mode, what);
+  } catch {
+    const was = opening;
+    opening = null;
+    void was?.then((db) => db?.close());
+    return askOnce(mode, what);
+  }
+}
+
+async function askOnce<T>(mode: IDBTransactionMode, what: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await open();
   if (!db) throw new Error("no database");
   return new Promise((done, fail) => {
