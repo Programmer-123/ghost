@@ -19,7 +19,8 @@ async function setUp(coach, { name = "Maya", cue = "Racket up early", remote = f
   await coach.fill("First name", name);
   await coach.btn(remote ? "On video" : "With you").click();
   if (!remote) await coach.fill(/^What you.ll say to them/, cue);
-  await coach.fill(/^Your name, as they know you/, "Coach Sam");
+  const own = coach.page.getByLabel(/^Your name, as they know you/);
+  if (await own.isVisible()) await own.fill("Coach Sam"); // asked once: after that it's folded away, filled in
   await coach.look();
   await coach.btn(`Save ${name}`).click();
   await coach.heading(name);
@@ -106,6 +107,11 @@ export const JOURNEYS = {
     await coach.says("29 of 40 in");
     await coach.look();
     const result = await coach.sendLink("Send it");
+
+    await setUp(coach, { name: "Omar" }); // a second player asks for less, and the list sorts them apart
+    assert.equal((await coach.kept(PLANS)).plans.find((p) => p.player === "Omar").coach, "Coach Sam");
+    await coach.open("#/players");
+    for (const words of ["Still to start", "On track"]) await coach.says(words);
 
     const friend = await phone("friend", { at: START + 16 * DAY, small });
     await friend.open(result);
