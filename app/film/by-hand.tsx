@@ -11,26 +11,37 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { urlOf } from "../coach/stage";
+import type { Sport } from "../coach/words";
 import { clipName } from "./angles";
-import { onClip, onTake, type Take } from "./line-up";
-import { hitBeforeTap, passing, type Added, type Clip, type Shot } from "./session";
+import { onClip, type Take } from "./line-up";
+import { aboutBall, hitBeforeTap, nearly, tooFast, type Added, type Clip, type Shot, type Tap } from "./session";
 import { wake } from "./together";
 
 const SPEEDS = [1, 1.5, 2] as const;
 const BACK_S = 5;
+const wallClock = () => performance.now();
 const clockOf = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 type Props = {
   film: { takes: readonly Take[]; clips: readonly Clip[]; files: readonly File[]; shots: readonly Shot[] };
   question: string;
+  sport: Sport;
   /** The clip to start on, and where in it. */
   from: Added;
-  onMark: (at: Added, mark: "in" | "out") => void;
+  /** Gives back which ball it was about, on the take's clock. */
+  onMark: (tap: Tap, mark: "in" | "out") => number;
   onTakeBack: (shot: Shot) => void;
   onDone: () => void;
 };
 
-export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: Props) {
+/** The place in a clip where the last ball marked had landed: what's before it has been watched. */
+function farthest({ takes, shots }: Props["film"], { clip, t }: Added): number {
+  const take = takes.findIndex((x) => x.clips.some((p) => p.clip === clip));
+  const place = takes[take].clips.find((p) => p.clip === clip)!;
+  return Math.max(t, ...shots.filter((s) => s.take === take && (s.mark === "in" || s.mark === "out")).map((s) => onClip(place, s.t) + 1.5));
+}
+
+export function AsItPlays({ film, question, sport, from, onMark, onTakeBack, onDone }: Props) {
   const { takes, files, clips, shots } = film;
   const [clip, setClip] = useState(from.clip);
   const [at, setAt] = useState(from.t);
@@ -49,10 +60,15 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
   const take = takes.findIndex((t) => t.clips.some((p) => p.clip === clip));
   const place = takes[take].clips.find((p) => p.clip === clip)!;
   const marked = shots.filter((s) => s.take === take && (s.mark === "in" || s.mark === "out"));
+  /** How far they've got, and how far that was when they went back over it. */
+  const [done] = useState(() => farthest(film, from));
+  const far = useRef(done);
+  const again = useRef(done > from.t ? done : null);
+  const before = useRef<{ at: number; when: number; ball: number } | null>(null);
   const [ins, outs] = [shots.filter((s) => s.mark === "in").length, shots.filter((s) => s.mark === "out").length];
-  const now = passing(shots, take, onTake(place, hitBeforeTap(at, speed)));
+  const now = aboutBall(shots, takes, sport, { clip, at, speed, over: true, before: null });
   /** The ball the player has just watched, whose answer can be taken back. */
-  const last = marked.filter((s) => hitBeforeTap(at, speed) - onClip(place, s.t) > -0.75).at(-1);
+  const last = marked.filter((s) => (s.tapped ? hitBeforeTap(at, speed) + nearly(speed) : at) > onClip(place, s.t)).at(-1);
 
   const jump = () => {
     const v = video.current;
@@ -64,9 +80,10 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
   const go = (to: number) => {
     const t = Math.min(Math.max(0, to), Math.max(0, long - 0.03));
     want.current = t;
+    if (t < far.current) again.current = far.current;
     setAt(t);
     setOver(false);
-    if (!video.current?.seeking) jump();
+    if (awake.current && !video.current?.seeking) jump(); // before then it goes there once it's up
   };
   const toggle = () => {
     const v = video.current;
@@ -84,8 +101,12 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
     v.play().catch(() => {});
   };
   const mark = (m: "in" | "out") => {
-    const t = video.current?.currentTime ?? at;
-    onMark({ clip, t: hitBeforeTap(t, speed) }, m);
+    const t = want.current ?? video.current?.currentTime ?? at; // a place it's still on its way to counts as there
+    const watched = Boolean(video.current?.paused) || (again.current !== null && t < again.current + nearly(speed) / 2);
+    const when = wallClock();
+    const prev = before.current;
+    const ball = onMark({ clip, at: t, speed, over: watched, before: prev && { at: prev.at, ago: (when - prev.when) / 1000, ball: prev.ball } }, m);
+    if (ball !== prev?.ball || watched) before.current = { at: t, when, ball };
     setSaid(m === "in" ? "In." : "Out.");
   };
   const undo = () => {
@@ -126,6 +147,9 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
                   setClip(c);
                   awake.current = early.current = false;
                   want.current = null;
+                  far.current = farthest(film, { clip: c, t: 0 });
+                  again.current = far.current || null;
+                  before.current = null;
                   setAt(0);
                   setOver(false);
                   setPlaying(false);
@@ -162,7 +186,13 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
           onPlay={() => awake.current && setPlaying(true)}
           onPause={() => awake.current && setPlaying(false)}
           onEnded={() => setOver(true)}
-          onTimeUpdate={(e) => awake.current && want.current === null && setAt(e.currentTarget.currentTime)}
+          onTimeUpdate={(e) => {
+            if (!awake.current || want.current !== null) return;
+            const t = e.currentTarget.currentTime;
+            far.current = Math.max(far.current, t);
+            if (again.current !== null && t > again.current + nearly(speed) / 2) again.current = null;
+            setAt(t);
+          }}
           onClick={toggle}
           className="block max-h-[44svh] w-full border bg-black object-contain lg:max-h-[max(200px,calc(100svh-230px))]"
         />
@@ -204,7 +234,7 @@ export function AsItPlays({ film, question, from, onMark, onTakeBack, onDone }: 
 
       <div className="mt-auto flex flex-col gap-3 lg:mt-0 [touch-action:manipulation]">
         <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
-          {over && ins + outs > 0 ? "That's the end of this clip." : ins + outs > 0 ? question : "Play it, and tap as each ball lands."}
+          {over && ins + outs > 0 ? "That's the end of this clip." : speed > 1 && tooFast(marked, speed) ? "These come quickly. Slow it down so none is missed." : marked.length > 0 && !said && from.clip === clip ? `Carrying on after ball ${marked.length}.` : ins + outs > 0 ? question : "Play it, and tap as each ball lands."}
           <span className={cn(mono.value, "shrink-0 text-[14px]")}>
             <span className="text-(--you)">{ins} in</span> <span className="text-(--soft)">· {outs} out</span>
           </span>
