@@ -4,8 +4,9 @@
 // changed, so each says exactly where it goes and nothing says the page has checked it.
 
 import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ghost/controls";
 import { LinkButton } from "./bits";
-import { chatUrl, shownBook, shownPhone } from "./details";
+import { chatUrl, shownBook, shownPhone, type Details } from "./details";
 import type { Plan } from "./plan";
 import { coachName } from "./words";
 
@@ -30,6 +31,27 @@ export function Reach({ plan, only }: { plan: Pick<Plan, "coach" | "by">; only?:
         </LinkButton>
       ))}
     </div>
+  );
+}
+
+/** A link that would send this player somewhere other than the coach they already have: what it says, what still stands,
+ *  and the way to take it. `ways` = what `otherWays` found. */
+export function OtherWays({ plan, ways, onTake }: { /** As this phone has it. */ plan: Pick<Plan, "coach" | "by">; ways: Pick<Details, "phone" | "book">; onTake: () => void }) {
+  const coach = coachName(plan);
+  const news = [...(ways.phone ? [["number", shownPhone(ways.phone)]] : []), ...(ways.book ? [["booking page", shownBook(ways.book)]] : [])];
+  const { phone, book } = plan.by ?? {};
+  return (
+    <section aria-label={`A different ${news.map(([what]) => what).join(" and ")}`} className="flex flex-col gap-3 border-y border-(--line-strong) py-5">
+      <p className="text-[17px] leading-relaxed text-pretty wrap-anywhere">
+        This link has a different {news.map(([what, where]) => `${what} for ${coach}: ${where}`).join(", and a different ")}. Check with {coach} first.
+      </p>
+      <p className="text-[14px] leading-relaxed text-(--soft) wrap-anywhere">
+        Anyone who passes a link on can change it. {phone ? `Your messages still go to ${shownPhone(phone)}.` : book ? `Book a lesson still opens ${shownBook(book)}.` : ""}
+      </p>
+      <Button variant="outline" onClick={onTake} className="self-start">
+        {news.length > 1 ? "Use the new ones" : `Use the new ${news[0]?.[0]}`}
+      </Button>
+    </section>
   );
 }
 

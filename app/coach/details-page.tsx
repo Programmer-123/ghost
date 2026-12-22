@@ -11,11 +11,11 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton } from "./bits";
 import { Reach, canReach } from "./by";
-import { typedBook, typedPhone, type Details } from "./details";
+import { shownPhone, typedBook, typedPhone, type Details } from "./details";
 import { FIELD, Field, needWords } from "./fix-fields";
-import { SQUARE, filling, panBy } from "./frame";
+import { filling, panBy } from "./frame";
 import { Back } from "./menu";
-import { openPhoto, squareOf, type Picked } from "./photo";
+import { framed, openPhoto, type Picked } from "./photo";
 import { LIMITS, clean, inOtherNames, putDetails, yourName, type Store } from "./plan";
 import { Stage, Zoom, forget, spot, urlOf } from "./stage";
 import { dropPhoto, putPhoto } from "./stills";
@@ -31,7 +31,7 @@ export function DetailsScreen({ store, back, onStore }: { store: Store; /** Wher
 
 function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | null; back: string; onStore: (s: Store) => void }) {
   const [mine] = useState(() => ({ ...store, coach: yourName(store) }));
-  const [d, setD] = useState({ name: mine.coach, line: mine.by?.line ?? "", phone: mine.by?.phone ? `+${mine.by.phone}` : "", book: mine.by?.book ?? "" });
+  const [d, setD] = useState({ name: mine.coach, line: mine.by?.line ?? "", phone: mine.by?.phone ? shownPhone(mine.by.phone) : "", book: mine.by?.book ?? "" });
   const [picked, setPicked] = useState<Picked | null>(null);
   const [off, setOff] = useState(false); // the photo that was there, taken off
   const [unread, setUnread] = useState(false);
@@ -42,7 +42,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
   const file = useRef<HTMLInputElement>(null);
   const ids = { name: useId(), line: useId(), phone: useId(), book: useId() };
 
-  const make = useCallback(async () => (picked ? squareOf(picked) : null), [picked]);
+  const make = useCallback(async () => (picked ? framed(picked) : null), [picked]);
   const { made } = useMade(make);
   const face = picked ? made : off ? null : photo;
 
@@ -78,8 +78,8 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
     setMissing(wrong);
     if (wrong) return document.getElementById(wrong)?.focus();
     setBusy(true);
-    const square = picked && (await squareOf(picked));
-    if (square) await putPhoto(square);
+    const kept = picked && (await framed(picked));
+    if (kept) await putPhoto(kept);
     else if (off) await dropPhoto();
     onStore(putDetails(mine, name, by, all));
     go(back);
@@ -155,7 +155,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
             <div className="flex min-w-0 items-center gap-4">
               {face && (
                 // eslint-disable-next-line @next/next/no-img-element -- a picture from the coach's own phone, which no server can resize
-                <img src={urlOf(face)} alt="Your photo or badge" className="size-20 shrink-0 sm:size-24" />
+                <img src={urlOf(face)} alt="Your photo or badge" className="h-auto max-h-20 max-w-[45%] shrink-0 sm:max-h-24" />
               )}
               <div className="flex min-w-0 flex-col gap-1">
                 <p className={cn("leading-tight wrap-anywhere", name.length > 20 ? "text-[17px] sm:text-[22px]" : "text-[22px]")}>{name || "Your coach"}</p>
@@ -191,28 +191,28 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
   );
 }
 
-/** Moving and sizing the picture in its square, and what goes behind a badge. */
+/** Moving and sizing the picture in its frame, and what goes behind a badge. */
 function Crop({ picked, onPicked }: { picked: Picked; onPicked: (next: (p: Picked | null) => Picked | null) => void }) {
-  const { file, size, view, seeThrough, behind } = picked;
+  const { file, size, win, view, seeThrough, behind } = picked;
   const onView = useCallback((next: (v: Picked["view"]) => Picked["view"]) => onPicked((p) => p && { ...p, view: next(p.view) }), [onPicked]);
   const nudge = (e: KeyboardEvent) => {
     const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
     if (!by) return;
     e.preventDefault();
-    onView((v) => panBy(v, size, by[0] / 25, by[1] / 25, SQUARE));
+    onView((v) => panBy(v, size, by[0] / 25, by[1] / 25, win));
   };
-  const edges = seeThrough || view.zoom < filling(size, SQUARE) - 0.001;
+  const edges = seeThrough || view.zoom < filling(size, win) - 0.001;
   return (
     <div className="flex max-w-[320px] flex-col gap-3">
-      <div role="group" aria-label="Your picture in its square. Move it with the arrow keys" tabIndex={0} onKeyDown={nudge}>
-        <Stage size={size} view={view} onView={onView} label="Drag to move it, pinch to size it" win={SQUARE}>
+      <div role="group" aria-label="Your picture in its frame. Move it with the arrow keys" tabIndex={0} onKeyDown={nudge}>
+        <Stage size={size} view={view} onView={onView} label="Drag to move it, pinch to size it" win={win}>
           <span aria-hidden className="absolute inset-0" style={{ background: behind }} />
           {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-          <img src={urlOf(file)} alt="" draggable={false} className="absolute max-w-none" style={spot(view, size, SQUARE)} />
+          <img src={urlOf(file)} alt="" draggable={false} className="absolute max-w-none" style={spot(view, size, win)} />
         </Stage>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Zoom size={size} onView={onView} win={SQUARE} />
+        <Zoom size={size} onView={onView} win={win} />
         {edges && (
           <Segments aria-label="What goes behind it">
             {(["black", "white"] as const).map((b) => (

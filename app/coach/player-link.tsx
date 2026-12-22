@@ -4,7 +4,7 @@
 // their own starts one step earlier, with how to film the swings their coach will answer. Their counts are kept on
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, Trash2 } from "lucide-react";
 import { Summary, Tag } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
@@ -41,6 +41,8 @@ type Props = {
   onForget?: () => void;
   /** Their plans and counts, for a Home Screen icon to open (../install/carry). */
   icon: string;
+  /** What the link they opened says that this phone hasn't taken on trust. */
+  notice?: ReactNode;
 };
 
 /** How long their counts stay, in small print. */
@@ -52,7 +54,7 @@ function keeping(plan: Plan, inside: boolean, apple: boolean): string {
   return `Your counts stay on this phone${until}${forgets}.${send} ${plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}`;
 }
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon }: Props) {
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon, notice }: Props) {
   const link = useLink();
   const [inside, apple] = [useInside(), useApple()];
   const next = theirNext(plan, now);
@@ -97,6 +99,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             )}
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
+          {notice}
           {plan.sample && <MadeUp />}
           {ring && (
             <section className="flex flex-col gap-4 border-t pt-6">
@@ -239,23 +242,25 @@ function Forget({ coach, unsent, onForget }: { /** Null for a player on their ow
   return (
     <>
       <Button variant="ghost" className="self-start px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onForget() : setSure(true))}>
-        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove me from this phone"}
+        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : coach === null ? "Remove this shot" : "Remove me from this phone"}
       </Button>
       <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
-        {sure && (coach === null ? "Your counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
+        {sure && (coach === null ? "This shot and its counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
       </p>
     </>
   );
 }
 
-/** What a player sees once they have taken themselves off this phone. */
-export function Gone() {
+/** What a player sees once they have taken themselves, or a shot of their own, off this phone. */
+export function Gone({ shot }: { shot: boolean }) {
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
-      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>You&apos;re off this phone.</h1>
-      <p className="text-[16px] leading-relaxed text-(--soft)">Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that.</p>
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>{shot ? "That shot's off this phone." : "You're off this phone."}</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">
+        {shot ? "Its counts are gone from it too. Any you sent are still in your chat, and with whoever you sent them to." : "Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that."}
+      </p>
       <LinkButton variant="outline" href="#" className="self-start">
-        What is {BRAND}?
+        {shot ? "Carry on" : `What is ${BRAND}?`}
       </LinkButton>
     </div>
   );

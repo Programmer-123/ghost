@@ -10,7 +10,7 @@ import type { PageId } from "../front/pages";
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
-import { bookFrom, packed, phoneFrom, unpacked, type Details } from "./details";
+import { bookFrom, otherWays, packed, phoneFrom, unpacked, type Details } from "./details";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 
@@ -173,15 +173,21 @@ export function merge(mine: Plan, theirs: Plan): Plan {
   return [...(theirs.lessons ?? []), ...(mine.lessons ?? [])].reduce(putLesson, both);
 }
 
+/** A link from before the coach had answered: they had no coach then, or no cue yet. */
+const unanswered = (link: Plan, kept: Plan) => (link.solo === kept.solo ? !link.cue && kept.cue !== "" : link.solo === true);
+
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it, and a link
- *  from before the coach gave their details doesn't lose them. */
+ *  coach has taken out. The step the coach set last stays, and so do their answer and their details, so going back to
+ *  an older link undoes none of them. The first link is the one a player is told to keep, and it was sent before there
+ *  was a cue. A link with another number on it keeps the coach they had, until the player says to take the new one. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const from = kept.by && !link.by ? { coach: kept.coach, by: kept.by } : {};
-  const next = { ...link, ...from, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const from = kept.by && (!link.by || otherWays(kept.by, link.by)) ? { coach: kept.coach, by: kept.by } : {};
+  const next = { ...(unanswered(link, kept) ? kept : link), ...from, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
+/** The two say the same, whatever has been counted since. */
+export const sameWords = (a: Plan, b: Plan) => encode({ ...a, counts: [] }) === encode({ ...b, counts: [] });
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
@@ -399,7 +405,7 @@ export type Route =
   /** A set of one shot from one video, the good ones against the misses (app/why): a player's (`id`), or anybody's. */
   | { to: "why"; id?: string }
   /** What a player sees once they have taken themselves off this phone. */
-  | { to: "gone" }
+  | { to: "gone"; /** Only a shot of their own, and not themselves. */ shot: boolean }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 /** A name out of an address. One somebody has cut short is read as it stands. */
@@ -436,7 +442,7 @@ export function parseRoute(hash: string): Route {
   if (a === "shots") return { to: "shots" };
   if (a === "ghosting") return { to: "ghosting" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
-  if (a === "gone") return { to: "gone" };
+  if (a === "gone") return { to: "gone", shot: b === "shot" };
   if (a === "swing") return { to: "swing" };
   if (a === "game" && b) return { to: "game", name: clean(unescaped(b), LIMITS.name) };
   if (a === "match" && b === "new") return { to: "new-match", name: clean(unescaped(c ?? ""), LIMITS.name) };

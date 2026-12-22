@@ -11,6 +11,8 @@ import { Trash2 } from "lucide-react";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
+import { OtherWays } from "./by";
+import { otherWays } from "./details";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, TEST_BALLS, asTeam, clean, joined, joinedBefore, onThisPhone, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
 import { coachName, shotWords } from "./words";
@@ -32,10 +34,15 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
   const [another, setAnother] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removed, setRemoved] = useState("");
+  const [taken, setTaken] = useState(false);
   const court = team.aim.on === "court";
   // Known for a name that has been here. A new one says which: guessed wrong, the box is on the wrong side of the court.
   const hand = picked ?? all.find((p) => sameName(p.player, name))?.hand ?? null;
   const coach = coachName(team);
+  // Somebody else's number in the team's link: this phone has been here before, and it was another one.
+  const had = all.find((p) => p.by);
+  const ways = taken ? null : otherWays(had?.by, team.by);
+  const from = had && ways ? { ...team, coach: had.coach, by: had.by } : team;
   const start = (e: FormEvent) => {
     e.preventDefault();
     const player = clean(name, LIMITS.name);
@@ -51,11 +58,11 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
       setMissing(HANDLESS);
       return document.getElementById(`${id}-hand`)?.querySelector("button")?.focus();
     }
-    onJoin(joined(team, player, hand ?? "right"));
+    onJoin(joined(from, player, hand ?? "right"));
   };
   // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet. Another
   // name for the captain, or a new number, reaches everyone.
-  const back = (p: Plan) => onJoin({ ...asTeam(p, team), ...(team.coach ? { coach: team.coach } : {}), ...(team.by ? { by: team.by } : {}) });
+  const back = (p: Plan) => onJoin({ ...asTeam(p, team), ...(from.coach ? { coach: from.coach } : {}), ...(from.by ? { by: from.by } : {}) });
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">
@@ -66,6 +73,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
             How many of your next {TEST_BALLS} go in? Count your {shotWords(team)} now, and again in {team.gap === 1 ? "a week" : `${team.gap} weeks`}, and see if it moved.
           </p>
         </div>
+        {had && ways && <OtherWays plan={had} ways={ways} onTake={() => setTaken(true)} />}
         {removed && (
           <p role="status" className="text-[15px] leading-relaxed text-(--soft)">
             {removed} is off this phone, counts and all. Any they&apos;ve sent are still with {coach}.
