@@ -4,7 +4,7 @@
 // phone was turned against the first. When too few marks agree on one answer it says null, and nothing is guessed.
 //
 // It says how two phones stood against each other, never whether either was level. Plain sums, no browser, so
-// filming.test.ts can run it.
+// level.test.ts can run it.
 
 /** A grey picture, one number a pixel, 0 to 255. */
 export type Grey = { width: number; height: number; data: ArrayLike<number> };
