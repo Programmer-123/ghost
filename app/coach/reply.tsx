@@ -13,6 +13,7 @@ import { BRAND_FILE } from "./brand";
 import { FixFields } from "./fix-fields";
 import { FIX_IDS, type FixId } from "./fixes";
 import { drawReply, fileOf, sendFile } from "./picture";
+import { Back } from "./menu";
 import { LIMITS, clean, encode, practiceOf, retestOf, retestsOf, type Plan } from "./plan";
 import { saidBefore } from "./said";
 import { EXAMPLE_SWING } from "./sample";
@@ -95,9 +96,7 @@ export function Reply({ plan, plans, onPlan }: { plan: Plan; /** Everybody on th
             <ArrowLeft aria-hidden className="size-4" /> Drawing
           </button>
         ) : (
-          <a href={`#/p/${plan.id}`} className="ghost-inlineLink self-start">
-            <ArrowLeft aria-hidden className="size-4" /> {who(plan)}
-          </a>
+          <Back href={`#/p/${plan.id}`}>{who(plan)}</Back>
         )}
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{["Find the moment.", "Draw on it.", "Send it back."][step]}</h1>
       </header>

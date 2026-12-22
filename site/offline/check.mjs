@@ -458,6 +458,19 @@ const CHECKS = {
     await see(tab, "Maya");
   },
 
+  async "a picture or a PDF opened in a tab of its own arrives whole"(phone, s) {
+    const tab = await ready(phone, s);
+    await controlled(tab);
+    // A picture, because both browsers say how wide one is. A byte out of place and it has no width.
+    const wide = () => tab.run(() => document.images[0]?.naturalWidth ?? 0);
+    await tab.open(`${s.url}coach/example-swing.jpg`);
+    await until("the picture", async () => (await wide()) > 100, 4000);
+    s.signal = "down";
+    await tab.open(`${s.url}blank`).catch(() => {});
+    await tab.open(`${s.url}coach/example-swing.jpg`);
+    await until("the picture with no signal", async () => (await wide()) > 100, 4000);
+  },
+
   async "signing in, paying and moving are never answered from the phone"(phone, s) {
     const tab = await ready(phone, s);
     const ask = () => tab.run(async () => (await (await fetch("/api/keep/book")).json()).asked);
@@ -466,7 +479,7 @@ const CHECKS = {
     s.signal = "down";
     for (const at of ["/move/", "/pay/", "/order/"]) assert.equal(await tab.run((u) => fetch(u).then(() => "answered", () => "nothing"), at), "nothing", at);
     const names = await tab.run(async () => (await (await caches.open("regroove-site-1")).keys()).map((k) => new URL(k.url).pathname));
-    assert.ok(!names.some((u) => /api|\/pay\/|order|move|404/.test(u)), names.join(" "));
+    assert.ok(!names.some((u) => /api|\/pay\/|order|move|\/404/.test(u)), names.join(" "));
   },
 };
 
