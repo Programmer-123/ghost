@@ -103,7 +103,7 @@ function SetUp({ back, setup, onSetup, onNext, past, onForget }: { back: Out; se
   const clean = { ...setup, cue };
   return (
     <Page>
-      <Back href={back.href}>{back.label}</Back>
+      <Back href={back.href} className="-mt-4 -mb-4">{back.label}</Back>
       <div className="flex flex-col gap-4">
         <Testing />
         <Title>One cue, while they swing.</Title>
