@@ -99,7 +99,7 @@ export function SwingFilm({ id, made, words }: Props) {
         </div>
       ) : film ? (
         <div className="flex max-w-md flex-col gap-4">
-          <video src={`${film.url}#t=0.001`} controls playsInline muted preload="auto" className="aspect-4/5 w-full border" aria-label="Both swings side by side, slowed, stopping at the hit" />
+          <video src={`${film.url}#t=0.001`} controls playsInline muted preload="auto" className="w-full border" aria-label="Both swings side by side, slowed, stopping at the hit" />
           <Button type="button" onClick={() => void sendFile(film.file)} className="h-14">
             <Send aria-hidden /> Send the film
           </Button>
@@ -107,18 +107,18 @@ export function SwingFilm({ id, made, words }: Props) {
       ) : (
         <>
           <div className="grid max-w-md grid-cols-2 gap-4">
-          {(["before", "after"] as const).map((side) => (
-            <div key={side} className="flex min-w-0 flex-col gap-2">
-              <label htmlFor={`${field}-${side}`}>
-                <Label>{side === "before" ? "Before, filmed on" : "After, filmed on"}</Label>
-              </label>
-              <Input id={`${field}-${side}`} type="date" value={on[side]} onChange={(e) => setOn({ ...on, [side]: e.target.value })} className="h-12! px-3! text-[16px]!" />
-            </div>
-          ))}
-        </div>
-        <Button type="button" onClick={() => void make()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
-          <Film aria-hidden /> Make the film
-        </Button>
+            {(["before", "after"] as const).map((side) => (
+              <div key={side} className="flex min-w-0 flex-col gap-2">
+                <label htmlFor={`${field}-${side}`}>
+                  <Label>{side === "before" ? "Before, filmed on" : "After, filmed on"}</Label>
+                </label>
+                <Input id={`${field}-${side}`} type="date" value={on[side]} onChange={(e) => setOn({ ...on, [side]: e.target.value })} className="h-12! px-3! text-[16px]!" />
+              </div>
+            ))}
+          </div>
+          <Button type="button" onClick={() => void make()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
+            <Film aria-hidden /> Make the film
+          </Button>
         </>
       )}
       {failed && <p role="alert" className="text-[15px] leading-relaxed text-destructive">The film stopped part-way. Keep this page open while it&apos;s made, and try again.</p>}
