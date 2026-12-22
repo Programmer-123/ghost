@@ -11,6 +11,7 @@ on:
     paths:
       - app/coach/**
       - app/film/**
+      - app/swing/**
       - app/ghost/target/**
       - app/ghost/colours.ts
       - components/ghost/**

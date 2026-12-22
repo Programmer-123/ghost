@@ -112,6 +112,9 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </RowLink>
           </section>
         )}
+        <RowLink href="#/swing">
+          <span className="text-[17px]">Compare two swings</span>
+        </RowLink>
         {made && (
           <div className="flex flex-col items-start gap-3">
             <MadeUp className="w-full" />

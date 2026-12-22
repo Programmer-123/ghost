@@ -8,6 +8,7 @@
 // own security policy lets it load nothing from anywhere else and send nothing anywhere, which is what the page tells
 // a coach. The Next.js app serves the same components at /coach; this only packs them without it.
 
+import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,28 @@ const SEARCH = "A page for sports coaches in black with fine lines. A coach sets
 const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
 
 const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
+
+// The body check's tracker (app/swing): Google's MediaPipe Pose Landmarker, heavy, Apache 2.0 for code and model. The
+// code comes from npm; the model is downloaded once from Google's own storage, checked against this fingerprint, kept
+// in node_modules/.cache and never put in git. Both are served from the site itself, so nothing is fetched elsewhere.
+const TRACKER = path.join(ROOT, "node_modules/@mediapipe/tasks-vision");
+const MODEL = {
+  url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
+  sha256: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b",
+};
+async function poseModel() {
+  const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
+  const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${MODEL.sha256.slice(0, 12)}.bin`);
+  const have = await readFile(kept).catch(() => null);
+  if (have && fingerprint(have) === MODEL.sha256) return have;
+  const res = await fetch(MODEL.url);
+  if (!res.ok) throw new Error(`the body tracker's model didn't download (${res.status})`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (fingerprint(data) !== MODEL.sha256) throw new Error("the downloaded body tracker model isn't the one the body check was checked with");
+  await mkdir(path.dirname(kept), { recursive: true });
+  await writeFile(kept, data);
+  return data;
+}
 const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
 
@@ -59,7 +82,7 @@ async function scripts(tag) {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -75,7 +98,8 @@ const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/
 function page({ head, tail }) {
   const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
   const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:site_name", BRAND], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
-  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'";
+  // 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
+  const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -108,13 +132,21 @@ if (single) {
   await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
+  const model = await poseModel();
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
+  await mkdir(path.join(SITE, "tracker"), { recursive: true });
   await Promise.all([
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
     writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
     ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
+    // Named as app/swing/tracker.ts asks for them.
+    // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
+    ...[0, 1].map((i) => writeFile(path.join(SITE, "tracker", `pose-heavy-${MODEL.sha256.slice(0, 8)}.${i}.bin`), model.subarray(i ? model.length >> 1 : 0, i ? model.length : model.length >> 1))),
+    ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
+    cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
+    cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
     ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),

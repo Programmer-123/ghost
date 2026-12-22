@@ -1,0 +1,326 @@
+// What one phone can honestly say about a player's body at the moment they hit the ball. The body tracker (MediaPipe
+// Pose, on the coach's own phone) gives 33 points a picture; this turns a run of pictures round each hit into a few
+// numbers a coach already talks about, and says plainly which ones this camera angle can't see.
+//
+// Three rules keep it honest, and each was checked on real swings (README, "What was checked"):
+//  1. A number is only read where both body parts it joins lie close to the picture's own flat plane. The tracker's
+//     depth guess decides that. A leg pointing at the camera looks straight whatever the knee does, so it isn't read.
+//  2. Every point it uses must be clearly seen, and the number must hold still across the pictures either side of the
+//     hit. If the tracker jumps, the swing is left out rather than averaged in.
+//  3. One swing proves little. A clip's number is the middle of all its readable swings, with their spread, and a
+//     change between two clips is only called real when it is bigger than the player's own swing-to-swing spread
+//     would give by chance (compare.ts) and bigger than what the tracker gets wrong on the same swing.
+//
+// What it never claims: the racket's face, the grip, the wrist's angle, how fast anything moved, or any number in
+// centimetres. No React and no browser calls, so measure.test.ts can run it.
+
+/** One tracked point: where it is in the picture (0 to 1 across and down), and how sure the tracker is it's there. */
+export type Spot = { x: number; y: number; v: number };
+/** The tracker's guess at the same point in 3D, metres from the middle of the hips, z towards the camera. */
+export type Spot3 = [x: number, y: number, z: number];
+/** One picture's body. `t` is ms on the clip's own clock. `w` may be missing where the tracker gave no 3D guess. */
+export type Pose = { t: number; p: Spot[]; w?: Spot3[] };
+export type Hand = "right" | "left";
+
+/** MediaPipe's point numbers. */
+export const LM = {
+  nose: 0, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
+  lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
+} as const;
+
+/**
+ * "elbow" (the hitting elbow's bend) is kept in the code but not in METRICS, so it is never read or shown: in the THETIS check it could be read on 12 swings in 114
+ * and the same person's swings varied by 18 degrees, so it says more about the camera than the player.
+ */
+export type MetricId = "knee" | "armAway" | "elbow" | "lean" | "ahead" | "ready";
+export type Unit = "deg" | "leg" | "ms";
+
+export type MetricInfo = {
+  id: MetricId;
+  /** As a coach would say it. */
+  name: string;
+  unit: Unit;
+  /** What a bigger number means, in a few words. */
+  more: string;
+  less: string;
+  /**
+   * The least change that is ever called real, whatever the spread: the tracker's own error on the same swing,
+   * measured on the swings in the README. A difference smaller than this is the camera, not the player.
+   */
+  floor: number;
+};
+
+export const METRICS: readonly MetricInfo[] = [
+  { id: "ahead", name: "Contact in front of the front foot", unit: "leg", more: "further in front", less: "further back", floor: 0.08 },
+  { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: 8 },
+  { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
+  { id: "lean", name: "Lean towards the ball", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
+  { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: 60 },
+];
+export const metric = (id: MetricId) => METRICS.find((m) => m.id === id)!;
+
+/** What one phone can't see at all, said on the page so nobody wonders. */
+export const NEVER = ["the racket's face", "the grip", "the wrist's angle", "how fast anything moved"] as const;
+
+/** Why a number wasn't read. */
+export type Why = "plane" | "unseen" | "wobble" | "slow" | "view";
+export const WHY: Record<Why, string> = {
+  plane: "points towards or away from the camera from here, so one phone can't see the angle",
+  unseen: "wasn't clearly in the picture at the hit",
+  wobble: "the tracker jumped about at the hit",
+  slow: "the clip looks slowed down, so its timing isn't real time",
+  view: "needs the camera side on to the swing",
+};
+
+/**
+ * The least a point's `v` may be to be used. A hand at full speed is a blur, so the tracker is less sure of it even
+ * where it has it right: the arm gets a lower bar, as Ghost Rally's hand does, and the two trackers' agreement on the
+ * same swing (README) is what shows it holds.
+ */
+export const SEEN = 0.5;
+export const SEEN_ARM = 0.3;
+const ARM = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist]);
+const seenAt = (pose: Pose, i: number) => (pose.p[i]?.v ?? 0) >= (ARM.has(i) ? SEEN_ARM : SEEN);
+/** The most a body part may lean out of the picture's plane: its depth share of its length (0.5 is 30 degrees). */
+export const OUT_OF_PLANE = 0.5;
+/**
+ * How far the hit's picture may sit off the straight line between its two neighbours before it counts as the tracker
+ * jumping. A body in a real swing moves smoothly, so it bends that line very little; a tracker's mistake doesn't.
+ */
+const STEADY: Record<Unit, number> = { deg: 12, leg: 0.12, ms: Infinity };
+/** A forward swing (hand up to the hit) that takes longer than this is slow motion, not a person. */
+export const SLOWEST_SWING_MS = 1500;
+/** Looked back this far for the hand going up. */
+const READY_LOOK_MS = 1500;
+
+type V = { x: number; y: number };
+const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y });
+const len = (a: V) => Math.hypot(a.x, a.y);
+const mid = (a: V, b: V): V => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const deg = (r: number) => (r * 180) / Math.PI;
+/** The angle between two directions, 0 to 180 degrees. */
+export function between(a: V, b: V): number {
+  const c = (a.x * b.x + a.y * b.y) / (len(a) * len(b) || 1);
+  return deg(Math.acos(Math.max(-1, Math.min(1, c))));
+}
+
+export function median(xs: readonly number[]): number {
+  if (!xs.length) return NaN;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/** The picture with both axes in frame heights and up as up, so angles come out true whatever the frame's shape. */
+function flat(pose: Pose, aspect: number): V[] {
+  return pose.p.map((s) => ({ x: s.x * aspect, y: -s.y }));
+}
+
+/** Which side's points are the playing arm and which leg is in front. */
+export type Sides = { wrist: number; elbow: number; shoulder: number; hip: number; frontHip: number; frontKnee: number; frontAnkle: number; backAnkle: number };
+
+/** Index of the picture nearest a time. */
+export function nearest(poses: readonly Pose[], t: number): number {
+  let best = -1, gap = Infinity;
+  poses.forEach((p, i) => {
+    const g = Math.abs(p.t - t);
+    if (g < gap) { gap = g; best = i; }
+  });
+  return best;
+}
+
+/**
+ * Which way is forward in the picture: the way the playing hand is moving at the hit, +1 to the right or -1 to the
+ * left, or 0 when it is hardly moving across (the camera is in front of or behind the swing).
+ */
+export function forwardOf(poses: readonly Pose[], at: number, wrist: number, aspect: number, torso: number): -1 | 0 | 1 {
+  const a = poses[Math.max(0, at - 2)], b = poses[Math.min(poses.length - 1, at + 2)];
+  if (!a || !b || b.t <= a.t) return 0;
+  const dx = (b.p[wrist].x - a.p[wrist].x) * aspect, dy = b.p[wrist].y - a.p[wrist].y;
+  // Across the picture faster than the hand moves up or down, and by a fair share of a torso a tenth of a second.
+  const rate = (Math.abs(dx) / torso / (b.t - a.t)) * 100;
+  if (Math.abs(dx) < Math.abs(dy) * 0.8 || rate < 0.25) return 0;
+  return dx > 0 ? 1 : -1;
+}
+
+/** Shoulders to hips, in frame heights: the ruler everything else is measured against. */
+export function torsoOf(pts: readonly V[]): number {
+  return len(sub(mid(pts[LM.lShoulder], pts[LM.rShoulder]), mid(pts[LM.lHip], pts[LM.rHip])));
+}
+
+export function sidesOf(hand: Hand, pts: readonly V[], forward: -1 | 0 | 1): Sides {
+  const r = hand === "right";
+  const ankles = [LM.lAnkle, LM.rAnkle] as const;
+  // The front foot is the one further forward. With no forward to go on, the opposite foot to the hand (a forehand).
+  let front: number = r ? LM.lAnkle : LM.rAnkle;
+  if (forward) front = (pts[LM.lAnkle].x - pts[LM.rAnkle].x) * forward > 0 ? LM.lAnkle : LM.rAnkle;
+  const left = front === LM.lAnkle;
+  return {
+    wrist: r ? LM.rWrist : LM.lWrist, elbow: r ? LM.rElbow : LM.lElbow, shoulder: r ? LM.rShoulder : LM.lShoulder, hip: r ? LM.rHip : LM.lHip,
+    frontHip: left ? LM.lHip : LM.rHip, frontKnee: left ? LM.lKnee : LM.rKnee, frontAnkle: front, backAnkle: ankles.find((a) => a !== front)!,
+  };
+}
+
+/** How far a body part between two points leans out of the picture's plane, from the tracker's depth guess: 0 flat, 1 end on. */
+export function outOfPlane(w: readonly Spot3[] | undefined, a: number, b: number): number | null {
+  if (!w) return null;
+  const d = [w[b][0] - w[a][0], w[b][1] - w[a][1], w[b][2] - w[a][2]], l = Math.hypot(d[0], d[1], d[2]);
+  return l > 0 ? Math.abs(d[2]) / l : null;
+}
+
+type Reading = { value: number } | { why: Why };
+
+/** One number from one picture. */
+function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward: -1 | 0 | 1, legLength: number): Reading {
+  const need = (...ix: number[]) => ix.every((i) => seenAt(pose, i));
+  const flatEnough = (...pairs: [number, number][]) => pairs.every(([a, b]) => (outOfPlane(pose.w, a, b) ?? 0) <= OUT_OF_PLANE);
+  const shoulderMid = mid(pts[LM.lShoulder], pts[LM.rShoulder]), hipMid = mid(pts[LM.lHip], pts[LM.rHip]);
+  switch (id) {
+    case "knee": {
+      if (!need(s.frontHip, s.frontKnee, s.frontAnkle)) return { why: "unseen" };
+      if (!flatEnough([s.frontHip, s.frontKnee], [s.frontKnee, s.frontAnkle])) return { why: "plane" };
+      return { value: between(sub(pts[s.frontHip], pts[s.frontKnee]), sub(pts[s.frontAnkle], pts[s.frontKnee])) * -1 + 180 };
+    }
+    case "elbow": {
+      if (!need(s.shoulder, s.elbow, s.wrist)) return { why: "unseen" };
+      if (!flatEnough([s.shoulder, s.elbow], [s.elbow, s.wrist])) return { why: "plane" };
+      return { value: 180 - between(sub(pts[s.shoulder], pts[s.elbow]), sub(pts[s.wrist], pts[s.elbow])) };
+    }
+    case "armAway": {
+      if (!need(s.shoulder, s.elbow, s.hip)) return { why: "unseen" };
+      if (!flatEnough([s.shoulder, s.elbow], [s.shoulder, s.hip])) return { why: "plane" };
+      return { value: between(sub(pts[s.elbow], pts[s.shoulder]), sub(pts[s.hip], pts[s.shoulder])) };
+    }
+    case "lean": {
+      if (!forward) return { why: "view" };
+      if (!need(LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip)) return { why: "unseen" };
+      const up = sub(shoulderMid, hipMid);
+      return { value: deg(Math.atan2(up.x * forward, up.y)) };
+    }
+    case "ahead": {
+      if (!forward) return { why: "view" };
+      if (!need(s.wrist, s.frontAnkle) || !(legLength > 0)) return { why: "unseen" };
+      return { value: ((pts[s.wrist].x - pts[s.frontAnkle].x) * forward) / legLength };
+    }
+    case "ready":
+      return { why: "view" }; // read across time, in readyOf
+  }
+}
+
+/** How long before the hit the playing hand was up at shoulder height or above, ms; null if it never was. */
+export function readyOf(poses: readonly Pose[], at: number, s: Sides, aspect: number): Reading {
+  const t0 = poses[at].t;
+  let first: number | null = null, unseen = 0, looked = 0;
+  for (let i = at; i >= 0 && poses[i].t >= t0 - READY_LOOK_MS; i -= 1) {
+    looked += 1;
+    const pose = poses[i];
+    if (!seenAt(pose, s.wrist) || !seenAt(pose, s.shoulder)) { unseen += 1; continue; }
+    const pts = flat(pose, aspect), torso = torsoOf(pts);
+    // Up = the wrist no more than a quarter of a torso below the shoulder, as Ghost Rally counts it.
+    if (pts[s.wrist].y >= pts[s.shoulder].y - 0.25 * torso) first = pose.t;
+    else if (first !== null && t0 - first > 150) break; // the backswing's top was found; earlier than this is the last swing
+  }
+  if (looked < 5 || unseen > looked / 2) return { why: "unseen" };
+  if (first === null) return { value: 0 };
+  const lead = t0 - first;
+  return lead > SLOWEST_SWING_MS ? { why: "slow" } : { value: lead };
+}
+
+/** One swing's numbers, and for each one that couldn't be read, why. */
+export type SwingRead = {
+  t: number;
+  forward: -1 | 0 | 1;
+  values: Partial<Record<MetricId, number>>;
+  why: Partial<Record<MetricId, Why>>;
+};
+
+/**
+ * Read one swing, given the clip's pictures round it (in time order), the moment of the hit (ms), the playing hand and
+ * the frame's width over its height.
+ */
+export function readSwing(poses: readonly Pose[], t: number, hand: Hand, aspect: number): SwingRead | null {
+  const at = nearest(poses, t);
+  if (at < 0 || Math.abs(poses[at].t - t) > 80) return null;
+  const pts = flat(poses[at], aspect), torso = torsoOf(pts);
+  if (!(torso > 0.02)) return null;
+  const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
+  const forward = forwardOf(poses, at, wrist, aspect, torso);
+  const s = sidesOf(hand, pts, forward);
+  // The longer leg over the swing, because a leg bent towards the camera looks short.
+  const legLength = Math.max(...poses.slice(Math.max(0, at - 15), at + 15).map((p) => {
+    const q = flat(p, aspect);
+    return Math.max(len(sub(q[LM.lHip], q[LM.lAnkle])), len(sub(q[LM.rHip], q[LM.rAnkle])));
+  }));
+  const values: SwingRead["values"] = {}, why: SwingRead["why"] = {};
+  for (const m of METRICS) {
+    if (m.id === "ready") {
+      const r = readyOf(poses, at, s, aspect);
+      if ("value" in r) values.ready = r.value; else why.ready = r.why;
+      continue;
+    }
+    // The hit's picture and its neighbours: all must read, and agree, or the swing is left out of this number.
+    const near = [at - 1, at, at + 1].filter((i) => i >= 0 && i < poses.length);
+    const got = near.map((i) => readOne(m.id, poses[i], flat(poses[i], aspect), s, forward, legLength));
+    const bad = got.find((g): g is { why: Why } => "why" in g);
+    if (bad) { why[m.id] = bad.why; continue; }
+    const vs = got.map((g) => (g as { value: number }).value);
+    if (vs.length < 3) { values[m.id] = vs[near.indexOf(at)]; continue; }
+    const line = (vs[0] + vs[2]) / 2;
+    if (Math.abs(vs[1] - line) > STEADY[m.unit]) { why[m.id] = "wobble"; continue; }
+    // Half the hit's own picture, half its neighbours' line: steadier, and still centred on the hit.
+    values[m.id] = (vs[1] + line) / 2;
+  }
+  return { t: poses[at].t, forward, values, why };
+}
+
+/** Where the hits are when the clip has no sound to go on: the playing hand's fastest moments, at least `apart` ms apart. */
+export function hitsByHand(poses: readonly Pose[], hand: Hand, aspect: number, apart = 1200): number[] {
+  const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
+  const speed: { t: number; s: number }[] = [];
+  for (let i = 1; i < poses.length - 1; i += 1) {
+    const a = poses[i - 1], b = poses[i + 1];
+    if (!seenAt(a, wrist) || !seenAt(b, wrist) || b.t <= a.t) continue;
+    const torso = torsoOf(flat(poses[i], aspect));
+    if (!(torso > 0.02)) continue;
+    const d = Math.hypot((b.p[wrist].x - a.p[wrist].x) * aspect, b.p[wrist].y - a.p[wrist].y);
+    speed.push({ t: poses[i].t, s: d / torso / ((b.t - a.t) / 1000) });
+  }
+  if (!speed.length) return [];
+  // A swing: the hand passing 6 torso lengths a second at its fastest, which a relaxed hand never does.
+  const out: number[] = [];
+  for (const x of [...speed].sort((a, b) => b.s - a.s)) {
+    if (x.s < 6) break;
+    if (out.every((t) => Math.abs(t - x.t) >= apart)) out.push(x.t);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/** A clip's number for one measure: the middle of its readable swings and how far they spread. */
+export type Summary = {
+  id: MetricId;
+  /** Swings it could be read on, and swings looked at. */
+  read: number;
+  of: number;
+  /** Null when too few swings could be read to say. */
+  middle: number | null;
+  /** Half the gap between the quarter and three-quarter swings: a typical swing's distance from the middle. */
+  spread: number | null;
+  /** The reason most swings couldn't be read, when it couldn't. */
+  why: Why | null;
+  values: number[];
+};
+
+/** Fewest readable swings for a clip's number, and the share of swings that must be readable. */
+export const ENOUGH = { swings: 3, share: 0.5 } as const;
+
+export function summarise(swings: readonly SwingRead[]): Summary[] {
+  return METRICS.map(({ id }) => {
+    const values = swings.flatMap((s) => (s.values[id] === undefined ? [] : [s.values[id]!]));
+    const reasons = swings.flatMap((s) => (s.why[id] ? [s.why[id]!] : []));
+    const enough = values.length >= ENOUGH.swings && values.length >= swings.length * ENOUGH.share;
+    const counts = new Map<Why, number>();
+    for (const r of reasons) counts.set(r, (counts.get(r) ?? 0) + 1);
+    const why = enough ? null : ([...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unseen");
+    const s = [...values].sort((a, b) => a - b), q = (f: number) => s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))];
+    return { id, read: values.length, of: swings.length, middle: enough ? median(values) : null, spread: enough ? (q(0.75) - q(0.25)) / 2 : null, why, values };
+  });
+}
