@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { practiceNow } from "./practice";
+import { NextPractice } from "./practice-view";
 import { useLink } from "./use-page";
 import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, countWords, day, retestName } from "./words";
 
@@ -40,6 +42,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget 
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
+  const step = next === "practice" ? practiceNow(plan) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
@@ -88,7 +91,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget 
           {next && (
             <section className="flex flex-col gap-5">
               <h2 className="text-[21px] leading-tight">
-                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
+                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? "Your next practice." : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && (
                   <>
                     {" "}
@@ -96,6 +99,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, onForget 
                   </>
                 )}
               </h2>
+              {step && <NextPractice plan={plan} now={step} />}
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>

@@ -22,7 +22,9 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { practiceNow, reworded } from "./practice";
+import { nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -156,7 +158,7 @@ export function CoachApp() {
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && putStill(p.id, "before", s));
             if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
-            setStore({ ...putPlan(closed, p), coach: p.coach || store.coach });
+            setStore({ ...putPlan(closed, from && !next ? reworded(from, p, clock()) : p), coach: p.coach || store.coach });
             go(`/p/${p.id}`);
           }}
         />
@@ -180,7 +182,7 @@ export function CoachApp() {
         </Suspense>
       );
     }
-    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, p))} />;
+    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
       return (
@@ -190,6 +192,7 @@ export function CoachApp() {
           store={store}
           now={now}
           news={route.to === "player" ? route.news : 0}
+          onPlan={(p) => setStore(putPlan(store, p))}
           onDrop={() => {
             const all = plansOf(store, plan);
             setStore(all.reduce<Store>((s, p) => dropPlan(s, p.id), store));
@@ -288,7 +291,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
   const leave = useCallback(() => setCounting(null), []);
   if (filming) {
     const use = (marks: string) => {
-      const count = countOf(marks, filming);
+      const count = countOf(marks, filming, false, practiceNow(all)?.step);
       onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, marks: "" }));
       setFilming(null);
       setCounting({ kind: filming, other: false, made: { marks, count } });
@@ -304,6 +307,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
+      const then = kind === "practice" ? nextUp(all, p) : null;
       if (plan.other && kind !== "practice" && !other) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
@@ -315,6 +319,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
         <>
           <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />
           {plan.team && <WhereToSend coach={coachName(plan)} />}
+          {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
           {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;

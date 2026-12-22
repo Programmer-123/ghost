@@ -8,11 +8,12 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, justCounts, stateOf, tapped, type Kind, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, firstOf, justCounts, stateOf, tapped, type Kind, type Plan, type Store } from "./plan";
+import { PracticeSteps } from "./practice-view";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
-export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onDrop: () => void }) {
+export function PlayerScreen({ plan, store, now, news, onPlan, onDrop }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void }) {
   const [sure, setSure] = useState(false);
   const link = useLink();
   const state = stateOf(plan, now);
@@ -80,6 +81,7 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
                 )}
               </>
             )}
+            {state === "look" && <Next title={`Pick what ${who(plan)} does next.`}>Their counts have gone as far as they can on their own.</Next>}
             {state === "retest" && (
               <>
                 <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, {TEST_BALLS} balls.</Next>
@@ -111,6 +113,8 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
             )}
           </section>
 
+          {plan.cue && firstOf(plan) && !plan.ended && state !== "done" && <PracticeSteps plan={plan} onPlan={onPlan} />}
+
           {plan.counts.length > 0 && (
             <section className="flex flex-col gap-5">
               <CountsChart plan={plan} now={now} />
@@ -139,7 +143,7 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
             {begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}
           </LinkButton>
         )}
-        {(state === "practising" || state === "quiet" || state === "waiting") && (
+        {(state === "practising" || state === "look" || state === "quiet" || state === "waiting") && (
           <>
             <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
               {begin("practice", `Count ${PRACTICE_BALLS} with them`)}

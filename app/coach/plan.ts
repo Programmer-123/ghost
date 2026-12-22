@@ -10,6 +10,7 @@ import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
+import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
@@ -27,15 +28,16 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40, sets: 60, gone: 500 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, sets: 60, gone: 500 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
 /**
  * One finished count: when its last ball was tapped (ms since 1970), how many went in, out of how many. `other` marks
- * a count of the shot that isn't being coached, which is only there to compare with.
+ * a count of the shot that isn't being coached, which is only there to compare with. `step` is how a practice count was
+ * made when it wasn't at the coach's own target with the same ball each time (practice.ts).
  */
-export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true };
+export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true; step?: Step };
 export type Stroke = "forehand" | "backhand";
 export type Hand = "right" | "left";
 
@@ -71,6 +73,8 @@ export type Plan = {
   noVideo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
+  /** Their practice changes with their counts. Missing = 20 balls the same way each time, as on every older link. */
+  practice?: Practice;
   /** Made-up player, for showing people the page. */
   sample?: boolean;
   /** The team they joined it from. */
@@ -113,7 +117,7 @@ export function verdict(before: Count, after: Count): Verdict {
 }
 
 /** A finished set as a count: `marks` has a letter a ball, "i" for in. */
-export const countOf = (marks: string, kind: Kind, other = false): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}) });
+export const countOf = (marks: string, kind: Kind, other = false, step?: Step): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) });
 
 const same = (a: Count, b: Count) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 /** A count added, or put back when it is already there (same time). */
@@ -133,8 +137,12 @@ export function merge(mine: Plan, theirs: Plan): Plan {
   return theirs.counts.filter((c) => !mine.counts.some((o) => same(o, c))).reduce(addCount, mine);
 }
 
-/** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts. */
-export const refresh = (kept: Plan, link: Plan): Plan => ({ ...link, counts: merge(kept, link).counts });
+/** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts. The step the
+ *  coach set last stays, so going back to an older link doesn't undo it. */
+export function refresh(kept: Plan, link: Plan): Plan {
+  const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
+  return { ...link, ...(older ? { practice: kept.practice } : {}), counts: merge(kept, link).counts };
+}
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.counts.some((o) => same(o, c))).length;
@@ -142,7 +150,7 @@ export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.
 // ---- where a player is --------------------------------------------------------------------------------------------
 
 /** What a player needs from the coach, most pressing first (the list is sorted in this order). */
-export const STATES = ["fix", "retest", "quiet", "start", "practising", "waiting", "done"] as const;
+export const STATES = ["fix", "retest", "look", "quiet", "start", "practising", "waiting", "done"] as const;
 export type State = (typeof STATES)[number];
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -157,11 +165,12 @@ export function stateOf(p: Plan, now: number): State {
   const due = nextRetest(p);
   if (due === null) return "done";
   if (daysBetween(now, due) <= 0) return "retest";
+  if (asksCoach(p)) return "look";
   if (retestOf(p)) return "waiting";
   return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
 }
 
-export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "quiet";
+export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "look" || s === "quiet";
 
 /** Nobody is waiting on a fix: they count now and again at the re-test, and practise in between if they like. */
 export const justCounts = (p: Plan) => Boolean(p.noVideo && !p.cue);
@@ -243,11 +252,12 @@ export function encode(p: Plan): string {
   const a = p.aim;
   const made = min(p.made);
   const fix = fixOf(p.fix);
+  const how = p.practice;
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
-  const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
+  const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])]));
+  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : how ? [0] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
@@ -260,7 +270,7 @@ export function decode(code: string): Plan | null {
     return null;
   }
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
-  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team] = v as unknown[];
+  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, how] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
   const bit = (n: number) => typeof flags === "number" && (flags & n) !== 0;
@@ -269,10 +279,11 @@ export function decode(code: string): Plan | null {
     aim: a.length === 2 ? { on: "words", shot: a[0], target: a[1] } : { on: "court", stroke: a[0] === 1 ? "backhand" : "forehand", shot: a[1], size: SIZE_IDS[num(a[2])] },
     fix, cue: cue === 0 ? listed?.cue : cue, drill: drill === 0 ? listed?.drill : drill, gap, other,
     counts: (Array.isArray(counts) ? counts : []).map((c: unknown) => {
-      const [at, k, hit, of, o] = Array.isArray(c) ? (c as unknown[]) : [];
-      return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1 };
+      const [at, k, hit, of, o, step] = Array.isArray(c) ? (c as unknown[]) : [];
+      return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1, step };
     }),
     sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
+    practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null,
   });
 }
 
@@ -424,7 +435,7 @@ export const dropTeam = (s: Store, id: string): Store =>
  *  matched to somebody. The days stay right: every time becomes noon, a minute apart so no two counts are one. */
 export function nameless(p: Plan): Plan {
   const noon = (at: number, i = 0) => new Date(at).setHours(12, i, 0, 0);
-  return { ...p, id: "nameless", player: "", team: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
+  return { ...p, id: "nameless", player: "", team: undefined, practice: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
 }
 
 // ---- reading anything untrusted -----------------------------------------------------------------------------------
@@ -449,8 +460,18 @@ function readCount(v: unknown): Count[] {
   const at = time(c.at);
   const kind = KINDS.find((k) => k === c.kind);
   const [hit, of] = [num(c.hit), num(c.of)];
+  const step = STEPS.find((s) => s === c.step);
   if (at === null || !kind || !Number.isInteger(hit) || !Number.isInteger(of) || of < 1 || of > TEST_BALLS || hit < 0 || hit > of) return [];
-  return [{ at, kind, hit, of, ...(c.other === true && kind !== "practice" ? { other: true as const } : {}) }];
+  return [{ at, kind, hit, of, ...(c.other === true && kind !== "practice" ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) }];
+}
+
+function readPractice(v: unknown): Practice | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const at = time(o.at);
+  if (at === null) return null;
+  const step = STEPS.find((s) => s === o.step) ?? null;
+  const own = step === null ? "" : clean(o.own, LIMITS.step);
+  return { at, step, ...(o.hold === true && step !== null ? { hold: true as const } : {}), ...(own ? { own } : {}) };
 }
 
 function readAim(v: unknown): CourtAim | WordsAim | null {
@@ -479,6 +500,7 @@ export function readPlan(v: unknown): Plan | null {
   if (typeof o.id !== "string" || !ID.test(o.id) || made === null || !aim) return null;
   const counts = (Array.isArray(o.counts) ? o.counts.slice(0, LIMITS.counts * 2) : []).flatMap(readCount);
   const team = readTeam(o.team);
+  const practice = readPractice(o.practice);
   const plan: Plan = {
     id: o.id,
     made,
@@ -497,6 +519,7 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
     ...(team ? { team } : {}),
+    ...(practice ? { practice } : {}),
   };
   return counts.reduce(addCount, plan);
 }

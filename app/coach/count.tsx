@@ -12,6 +12,8 @@ import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
 import { addCount, ballsFor, countOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { AS_SET, practiceNow } from "./practice";
+import { stepAim, toldNow } from "./practice-words";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
 type Props = {
@@ -52,6 +54,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   }, [onLeave]);
 
   const plan = planOf(store, id);
+  const step = plan && kind === "practice" ? practiceNow(plan) : null;
   if (!plan) return null;
   const goal = ballsFor(kind);
   const set = { id, kind, ...(other ? { other: true as const } : {}) };
@@ -60,7 +63,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
 
   const finish = (all: string) => {
     if (!all) return;
-    const count = countOf(all, kind, other);
+    const count = countOf(all, kind, other, step?.step);
     onStore(keep("", putPlan(store, addCount(plan, count))));
     setEnded({ marks: all, count });
     setStopping(false);
@@ -114,8 +117,9 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
         ) : (
           <>
             {plan.cue && !other && <p className="ghost-voice text-[clamp(22px,6vw,32px)] leading-[1.15] text-(--ghost)">{plan.cue}</p>}
+            {step && step.step !== AS_SET && <p className="text-[15.5px] leading-relaxed text-(--soft)">{toldNow(plan, step).how}</p>}
             <div className="flex min-h-0 flex-1 flex-col items-stretch justify-center">
-              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">This one is only to compare with: it shows what changes without the fix. Hit it the usual way, and agree what counts as in before you start.</p> : <Aim plan={plan} big />}
+              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">This one is only to compare with: it shows what changes without the fix. Hit it the usual way, and agree what counts as in before you start.</p> : <Aim plan={step ? { ...plan, aim: stepAim(plan, step.step) } : plan} big />}
             </div>
             <p className="flex justify-center">
               <Tag tone="muted">{wake === "on" ? "SCREEN STAYS ON" : "SCREEN MAY SLEEP"}</Tag>
