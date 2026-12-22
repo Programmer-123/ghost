@@ -105,7 +105,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           </div>
         </header>
         <CopyDue store={store} now={now} />
-        <PayNote store={store} />
+        {process.env.COACH_ASK ? <PayNote store={store} /> : null} {/* written out here, so a site that sells nothing has none of it in the page */}
         {teams.length > 0 && (
           <div className="flex flex-col">
             {teams.map((t) => {

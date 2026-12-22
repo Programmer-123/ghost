@@ -21,9 +21,13 @@ Your browser keeps a copy of the pages themselves, so they open with no signal. 
 
 ## Videos
 
-A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. The program that finds the body is downloaded from this site and runs on your phone.
+A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. When you count a video, it also remembers which balls were In and Out. It finds the same video again by the file's size, and keeps no name with it. The program that finds the body is downloaded from this site and runs on your phone.
 
 If you send a video on WhatsApp or by email, that app handles it, by its own rules. Regroove never sees it.
+
+## Lesson reports
+
+A lesson report is a file a coach makes on their phone and sends, or saves, themselves. It has the player's name, the coach's name and note, the counts, and any picture the coach chose. With the name on, it has the player's own link too. The coach can leave the name off, and then the link isn't there either. We never receive a report, and once it's sent it can't be taken back.
 
 ## Links
 
@@ -46,7 +50,9 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 [keep] **A coach who has saved their players with us:** a player you remove goes from your other devices too, when each is next online. To delete all of it, open your account page and choose Delete everything saved.
 
-**A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
+**A player:** at the bottom of your practice page, choose Remove me from this phone. Your name and counts go from that browser. Any you've sent stay with your coach.
+
+**To clear everything,** clear this site's data in your browser's settings. That takes the counts from videos and any swings compared without a player as well.
 
 Copies you've saved and links you've sent are yours to delete.
 
