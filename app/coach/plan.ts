@@ -75,6 +75,8 @@ export type Plan = {
   sample?: boolean;
   /** The team they joined it from. */
   team?: TeamName;
+  /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
+  nameOff?: boolean;
 };
 export type TeamName = { id: string; name: string };
 /** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
@@ -500,6 +502,7 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
+    ...(o.nameOff === true ? { nameOff: true } : {}),
     ...(team ? { team } : {}),
   };
   return counts.reduce(addCount, plan);

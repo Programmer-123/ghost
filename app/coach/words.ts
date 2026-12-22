@@ -6,7 +6,7 @@ import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, FEWEST, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -106,10 +106,11 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
 };
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
-  if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (means === "up") return "Send them the result, then pick the next shot.";
+  if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
-  return means === "level" ? `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.` : "Check it was the same feed and target. If it was, change the fix.";
+  if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
+  return "Check it was the same feed and target. If it was, change the fix.";
 }
 
 /** The first count beside the newest re-test, with what it means. */

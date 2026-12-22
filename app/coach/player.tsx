@@ -8,7 +8,7 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, justCounts, stateOf, tapped, filmsToo, type Kind, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, justCounts, stateOf, tapped, type Kind, type Plan, type Store } from "./plan";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
