@@ -80,3 +80,13 @@ One value a person (the middle of their repeats), per stroke and number. Effect 
 resampling people, a shuffle test on people, Holm over every number and stroke tried. "Separates" means Holm under 0.05,
 g 0.5 or more, and the same sign in the odd and the even people alone. It is a hint about what a coach might look at. It
 can't show that changing it helps, and the two groups may differ in much else (age, height, who filmed them).
+
+## 5. Settled on the odd people, before the even ones were read
+
+- **The moment** is the racket hand's fastest picture with no least speed. `hitsByHand` wants 6 torso lengths a second, and
+  at 19 pictures a second, with no ball, 4 in 10 swings never show that. Leaving the slow ones out would have picked swings.
+- **The hand.** 47 of 55 people come out left-handed, because THETIS's pictures are mirrored. Checked on 8 people's stills.
+  A mirrored body has the same angles, so nothing else changes.
+- **Lean** is tested as filmed and through the made-up phone; the **knee** from both sides; the **elbow** from straight
+  behind the court and from wherever puts the chest at the 50° the page asks for.
+- The false-change test uses the lean's smaller floor (7°, tilt known), the harder case.
