@@ -102,7 +102,7 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
               tucked
             />
             <div className="flex gap-2.5">
-              <Button type="button" onClick={save} className="h-14 flex-1">
+              <Button type="button" onClick={save} className="h-14 flex-1 max-[359px]:px-2!">
                 Make the reply
               </Button>
               <Button type="button" variant="outline" onClick={again} className="h-14">

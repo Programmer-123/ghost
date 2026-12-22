@@ -44,7 +44,7 @@ The three rules (`measure.ts`):
 
 **Hits.** The clip's sound is read with `app/film/listen.ts` a stretch at a time and the hits found with `app/film/hits.ts`, up to 12 spread through the clip. This comes before any download, so a clip that can't be measured costs nothing. A clip whose sound can't be read in stretches (not a phone's own MP4 or MOV) has to be loaded whole for its sound, and over 100 MB that isn't tried.
 
-**Pictures.** Up to 36 pictures could be read round each hit: 1 s before to 0.1 s after at 30 a second, plus the hit's own picture and its two neighbours. Most don't matter, so `pictures.ts` runs `measure.ts` with very different stand-in bodies in the pictures not read yet, and stops when none of them can change any number. The numbers are the ones reading every picture would give. Each picture is copied to a canvas (long side 1280 at most) and read on its own (MediaPipe IMAGE mode).
+**Pictures.** Up to 36 pictures could be read round each hit: 1 s before to 0.1 s after at 30 a second, plus the hit's own picture and its two neighbours. Most don't matter, so `pictures.ts` runs `measure.ts` with very different stand-in bodies in the pictures not read yet, and stops when none of them can change any number. The numbers are the ones reading every picture would give, for anything worked out inside `readSwing`. **Anything worked out from `Clip.poses` outside it sees only those few pictures**, so a rule about speed, such as telling a slowed-down clip by how fast the hand moves, misfires there: keep it inside `readSwing`, or read without a hand. `readClip` with no `hand` reads every picture, and `most: 4` reads four hits spread through the clip. Each picture is copied to a canvas (long side 1280 at most) and read on its own (MediaPipe IMAGE mode).
 
 **The swing that's drawn** needs more: once the numbers are in, every other picture round that one swing is read too, about 30 a second. They go in `Clip.played`, never in `Clip.poses`, so they can't change a number.
 
@@ -66,7 +66,7 @@ An iPhone closes a page that takes too much, so:
 - Canvases are emptied as soon as they're used, and the video lets go of its decoder.
 - The clip itself is never loaded whole, unless its sound can't be read any other way.
 
-What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs, and "Clear these two swings" removes the pair that belongs to nobody. Not yet in **Keep a copy**.
+What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs, and "Clear these two swings" removes the pair that belongs to nobody. **Keep a copy** on the players screen takes them along; a new field in `Body` has to be read in `read-kept.ts` too, and a test fails until it is.
 
 ## What was checked
 
@@ -83,3 +83,14 @@ node --import jiti/register scripts/swing-check.mts thetis <folder of poses.json
 - **The same video read twice in the browser** gave different numbers while each picture was tracked from the one before (MediaPipe VIDEO mode), and that mode also drew a blurred arm the tracker couldn't see. Reading each picture alone fixed both. Same clip, both sides, nothing called.
 - **THETIS** (public tennis set, research use only, nothing from it is in the product): 55 people, three practice forehands each, 640x480 at 19 a second, filmed from the front. Each picture alone, heavy: 114 swings found. How much of a number's spread is the person rather than the moment (1 is all person): lean 0.92 (2° within a person), front knee 0.77 (3°), elbow from body 0.67 (7°, 5 people), hand up 0.64, contact in front 0.39 over 6 people (0.53 was reported first, with the wrong leg length). Hitting elbow bend 0.32 with 18° within a person on the few it could read: left out.
 - **Not checked:** any real phone (how long it takes there), any squash player but aryan, a higher-resolution clip, a lab measurement to compare with, and whether a coach finds the numbers useful.
+
+## To try on a real iPhone
+
+Nothing here has been run on one. In the order it matters:
+
+1. How long a clip of about ten swings takes, and how hot the phone gets.
+2. Whether the page survives two clips in a row, and a long one filmed at 4K.
+3. Whether the numbers from the same video, opened twice, are the same. Safari has to say which picture it is showing for that to be certain.
+4. Locking the phone, taking a call and switching apps part-way, then coming back.
+5. **What Photos hands over.** Filming in slow motion, then choosing the clip from Photos, is reported to give a re-made 30-a-second copy with the slow part slowed down, and one person reports the sound missing. WebKit's code asks Photos for a converted copy when a file button accepts only video, as this one does (`accept="video/*"`), and for the file as it is when it accepts pictures as well (`accept="image/*,video/*"`). Try both on a slow-motion clip and an ordinary one, and compare the size, pictures a second and sound, before changing it. Choosing the video from Files is the other way round it.
+6. Low Power Mode, and a week without opening the page: an iPhone may clear the tracker and the checks.
