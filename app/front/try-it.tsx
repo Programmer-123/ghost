@@ -137,10 +137,16 @@ export function Try({ after, className }: { /** Where to go from here, once it's
   const end = counted ? endOf(taps) : null;
   // The button just pressed is gone, so whoever is on a keyboard or hearing the page carries on from the new heading.
   const heading = useRef<HTMLHeadingElement>(null);
+  const card = useRef<HTMLElement>(null);
   const begun = useRef(false);
   useEffect(() => {
     if (begun.current) heading.current?.focus({ preventScroll: true });
   }, [step, counted]);
+  // On a small phone the button is a screen below the picture, and the next step happens in the picture.
+  useEffect(() => {
+    if (!begun.current || !card.current || card.current.getBoundingClientRect().top >= 0) return;
+    card.current.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [step]);
   const goTo = (next: number) => {
     begun.current = true;
     setStep(next);
@@ -151,11 +157,11 @@ export function Try({ after, className }: { /** Where to go from here, once it's
     setTaps("");
   };
   return (
-    <section aria-label="Try it" className={cn("ghost-hud relative flex min-w-0 flex-col bg-black", className)}>
+    <section ref={card} aria-label="Try it" className={cn("ghost-hud relative flex min-w-0 scroll-mt-3 flex-col bg-black", className)}>
       <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-3 sm:px-5">
-        <ol className="flex min-w-0 items-center gap-3 sm:gap-5">
+        <ol className="flex min-w-0 flex-wrap items-center gap-x-2 min-[390px]:gap-x-2.5 sm:gap-x-5">
           {STEPS.map((name, i) => (
-            <li key={name} aria-current={i === step ? "step" : undefined} className={cn(mono.label, "tracking-[0.12em]! whitespace-nowrap sm:tracking-[0.2em]!", i === step ? "text-foreground" : "text-muted-foreground opacity-70 max-[359px]:hidden")}>
+            <li key={name} aria-current={i === step ? "step" : undefined} className={cn(mono.label, "tracking-[0.08em]! whitespace-nowrap min-[390px]:tracking-[0.12em]! sm:tracking-[0.2em]!", i === step ? "text-foreground" : "text-muted-foreground opacity-70 max-[374px]:hidden")}>
               {name}
             </li>
           ))}
@@ -188,7 +194,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
                 ))}
               </div>
             </div>
-            <Button disabled={!pick} onClick={() => goTo(1)} className="h-13 w-full">
+            <Button disabled={!pick} onClick={() => goTo(1)} className="h-13 w-full whitespace-normal!">
               Count {NAME}&apos;s shots <ArrowRight aria-hidden />
             </Button>
           </>
