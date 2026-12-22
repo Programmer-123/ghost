@@ -38,6 +38,49 @@ The tracker is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code an
 
 What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
 
+## The moment of the hit
+
+`contact.ts`. **Not live until `tracker.ts` calls it.** The sound alone (`app/film/hits.ts`) picked the front wall instead of the racket on 8 of 21 forehands filmed from behind, and measured the body 81 to 121 ms late. It also picked claps and dropped balls. So the hand is asked as well: **the sound gives the time, the hand says which sound was the racket.**
+
+- For each hit, every sharp sound within 400 ms is tried, earliest first, on 14 pictures the page mostly reads anyway.
+- The hand's fast stretch ends at the hit, from the side and from behind. (It is *fastest* 50 to 130 ms before, and from behind it is nearly still at the hit, so its top speed says nothing useful.) If the stretch ends beside the sound, that's the racket. If it was over well before, that's the wall. If there was none, nobody hit anything.
+- When it can't tell, the hit is refused with a reason (`NO_CONTACT`), and another one is read in its place.
+- With no sound, the coach's own mark is kept unless the hand clearly comes through at another time (`settleMark`).
+
+Checked by eye, picture by picture, on 71 forehands and 6 other sounds in five of aryan's clips (11 Dec, one player, one court, straight drives only):
+
+| Clip | Used to | Sounds picked | Right / wall / not a hit, sound alone | Right / wrong / real hits refused, now |
+|---|---|---|---|---|
+| Behind, 2557-a | set the rules | 11 | 4 / 6 / 1 | 10 / 0 / 0 |
+| Side, 5380 | set the rules | 21 | 20 / 1 / 0 | 21 / 0 / 0 |
+| Behind, 2557-b | check | 11 | 9 / 2 / 0 | 11 / 0 / 0 |
+| Side, 5381 | check | 19 | 15 / 0 / 4 | 15 / 0 / 0 |
+| Side, 5382 | check | 15 | 14 / 0 / 1 | 14 / 0 / 0 |
+
+All 6 non-hits are refused. "Right" is the strings' own sound, 45 ms before to 25 ms after the hit seen by eye. The check clips weren't untouched: one rule (`EARLIEST.wallAfter`) was added after an earlier version refused 2 hits in 2557-b, and 5381 and 5382 had been seen to fail before the last tuning, which used only the first two clips. Moving every picture by up to 12 ms changed nothing with the heavy tracker. With the full one (first three clips) it was one real hit refused in three of six tries, and none wrong.
+
+**Cost:** 159 pictures more than the page reads today over those 77 sounds, nearly all at the six it refused. Reading a false hit costs about 36, so refusing one early saves more than it spends.
+
+**Sound's travel time.** Sound takes 2.9 ms a metre. From behind, at about 4 m, the hit is heard 11 ms after the camera took the picture, as it should be. `seenAt` takes off 5 m's worth and puts back the half picture the page's clock is early by. The settled moment is then within 6 ms of the eye from behind (middle swing, worst 17), and 24 to 33 ms early on the side clips, whose sound runs ahead of their picture by up to 45 ms (probably from re-encoding; it drifts through the clip). Working the distance out from the player's height was no better, so it isn't done. Filming one clip from 3 m and the other from 8 m moves the middle knee by 0.6 to 2.8° and the lean by 0.3° or less, well under their floors.
+
+**The same swing from two sides, and by two trackers** (21 forehands filmed from the side and from behind at once, at the hit seen by eye). Half the swings differ by less than the first number, 9 in 10 by less than the second:
+
+| | Side against behind, heavy | Side against behind, full | Heavy against full, side | Heavy against full, behind |
+|---|---|---|---|---|
+| Front knee | 7° / 14° (9 swings) | 5° / 12° (12) | 4° / 13° (9) | 4° / 13° (14) |
+| Lean | 20° / 25° (6) | 19° / 27° (6) | 1.5° / 2.4° (20) | 0.5° / 1.2° (6) |
+| Hand up | 91 / 217 ms (18) | 68 / 149 ms (5) | 67 / 100 ms (4) | 33 / 167 ms (21) |
+| Elbow from body | can't be read side on | 25° / 35° (4) | can't be read | 3° / 4° (21) |
+
+Lean from behind is the sideways tilt, not the lean into the shot, so it shouldn't be read there. Two clips to be compared must be filmed from the same place.
+
+**What it can't do yet:**
+
+- A foot stamp or a bounce as sharp as a hit, 50 to 130 ms before the strings, is usually taken for them (tried by adding made-up ones). Only one real hit in 71 had a sound there, and it came out right.
+- Strings never heard at all, only the wall: refused every time from behind, but accepted about 1 time in 3 side on (tried by deleting the strings' sound; it never happened in the footage).
+- Another court, an opponent, a feeder and two quick hits are covered only by made-up tests. There is no footage of them. Two hits under 1.5 s apart are one hit to `hits.ts` before they get here.
+- A soft shot may be refused as no swing, and so is every hit in a slowed-down video, whose sound is 170 to 200 ms out anyway. Those need the coach's mark.
+
 ## What was checked
 
 ```
