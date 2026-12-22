@@ -126,7 +126,7 @@ export async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; 
 }
 
 /** True when a copied picture is nothing but black: the browser didn't hand the video over. No court is that dark. */
-function isBlack(from: HTMLCanvasElement): boolean {
+export function isBlack(from: HTMLCanvasElement): boolean {
   const c = document.createElement("canvas");
   c.width = c.height = 16;
   const ctx = c.getContext("2d", { willReadFrequently: true })!;

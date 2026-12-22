@@ -563,6 +563,37 @@ export const JOURNEYS = {
     await p.look();
   },
 
+  /** A good one over a miss, from a player's game: the made-up example, the two hits marked by eye, and the reading
+   *  started and stopped. The reading itself is the body check's, and too slow here to do for two whole swings. */
+  async "good over a miss"({ phone, clips, small }) {
+    const { film } = await clips;
+    const p = await phone("coach", { small });
+    await p.open("#/over/for/Maya/serve/long");
+    await p.heading("Lay a good one over a miss.");
+    await p.says("MOCK");
+    const lit = () => p.page.getByRole("img", { name: /^An example/ }).evaluate((c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.reduce((n, v, i) => n + (i % 4 !== 3 && v > 120 ? 1 : 0), 0));
+    assert.ok((await lit()) > 500, "the example draws nobody");
+    await p.look();
+    await p.page.locator("input[type=file]").first().setInputFiles(film);
+    await p.heading(/Stop it at the hit on a good one/);
+    const hit = p.btn("This is the hit");
+    assert.ok(await hit.isDisabled(), "a hit can be marked before the video has been moved");
+    const slide = async (t) => { await p.page.getByRole("slider").fill(String(t)); await p.page.waitForTimeout(400); };
+    await slide(1.5);
+    await p.look();
+    await hit.click();
+    await p.heading(/Now stop it at the hit on a miss/);
+    assert.ok(await p.btn("That's the good one. Find a miss").isDisabled(), "the same ball can be both");
+    await slide(5.4);
+    await p.look();
+    await hit.click();
+    await p.heading("Finding the body in both.");
+    await p.btn("Stop").click();
+    await p.heading(/Now stop it at the hit on a miss/);
+    await p.link("Menu").or(p.btn("Menu")).first().click();
+    await p.link("Lay a good one over a miss").waitFor();
+  },
+
   /** The body check finds the swing in a video and draws the body on a picture that isn't black. */
   async "body check"({ phone, clips, small }) {
     const { body } = await clips;

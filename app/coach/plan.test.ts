@@ -265,6 +265,9 @@ test("the address picks the screen", () => {
 
 test("the address of a team, a team's link and the video counter", () => {
   assert.deepEqual(parseRoute("#team=abc-_1"), { to: "join", code: "abc-_1" });
+  assert.deepEqual(parseRoute("#/over"), { to: "over" });
+  assert.deepEqual(parseRoute("#/p/abcd1234/over"), { to: "over", id: "abcd1234" });
+  assert.deepEqual(parseRoute("#/over/for/Mary%20Ann/serve/long"), { to: "over", game: { name: "Mary Ann", part: "serve", about: "long" } });
   assert.deepEqual(parseRoute("#/team/team0001/new/abcd1234"), { to: "team", id: "team0001", from: "abcd1234" });
   assert.deepEqual(parseRoute("#/new-team"), { to: "new-team" });
   assert.deepEqual(parseRoute("#/new-team/team0001"), { to: "new-team", id: "team0001" });

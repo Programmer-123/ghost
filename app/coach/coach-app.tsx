@@ -41,7 +41,8 @@ import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { dropMatch } from "../game/match";
 import { sampleMatches } from "../game/sample";
-import { startFor } from "../game/start";
+import { whose } from "../game/cost-words";
+import { newFor, startFor } from "../game/start";
 import { useMatches } from "../game/store";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
@@ -64,6 +65,8 @@ const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: 
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
 const GameScreen = lazy(() => import("../game/game-page").then((m) => ({ default: m.GameScreen })).catch(() => ({ default: NotLoaded })));
 const MatchApp = lazy(() => import("../game/match-app").then((m) => ({ default: m.MatchApp })).catch(() => ({ default: NotLoaded })));
+// It brings the body tracker's code too.
+const OverScreen = lazy(() => import("../over/over-page").then((m) => ({ default: m.OverScreen })).catch(() => ({ default: NotLoaded })));
 const DetailsScreen = lazy(() => import("./details-page").then((m) => ({ default: m.DetailsScreen })).catch(() => ({ default: NotLoaded })));
 /** How the body check knows when to measure, and when not to trust it. */
 const FOUND = "It listens for each hit and measures the body at that moment, on this phone. A loud hall, somebody hitting on the next court or a very soft shot can fool it, so film somewhere quiet with one player hitting.";
@@ -222,6 +225,10 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     }
     if (route.to === "game") return <Suspense><GameScreen key={route.name} name={route.name} store={store} now={now} back={any ? { href: "#/players", label: "Players" } : loose} /></Suspense>;
     if (route.to === "new-match" || route.to === "match" || route.to === "match-link") return <Suspense><MatchApp key={hash} route={route} store={store} back={loose} /></Suspense>;
+    if (route.to === "over" && !route.id) {
+      const g = route.game;
+      return <Suspense><OverScreen key={hash} name={g?.name} fix={g ? newFor(g.name, g.part, g.about) : "#/new"} back={g ? { href: `#/game/${encodeURIComponent(g.name)}`, label: `${whose(g.name)} game` } : loose} /></Suspense>;
+    }
     if (route.to === "gone") return <Gone shot={route.shot} />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
@@ -290,6 +297,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       );
     }
     if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} onPlan={(p) => setStore(putPlan(store, p))} />;
+    if (plan && route.to === "over") return <Suspense><OverScreen key={plan.id} hand={plan.hand} name={plan.player || undefined} fix={`#/p/${plan.id}/edit`} back={{ href: `#/p/${plan.id}`, label: who(plan) }} /></Suspense>;
     if (plan && route.to === "swing") {
       const first = firstOf(plan), last = retestOf(plan);
       return (

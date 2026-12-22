@@ -27,7 +27,9 @@ export function sideOf(c: Cost): "forehand" | "backhand" | null {
 }
 
 /** The address of the form with this part filled in: `about` is where the misses went, or the side the returns did. */
-export const newFor = (name: string, part: Part, about?: string | null) => `#/new/for/${encodeURIComponent(name)}/${part}${about ? `/${about}` : ""}`;
+export const newFor = (name: string, part: string, about?: string | null) => `#/new/for/${encodeURIComponent(name)}/${part}${about ? `/${about}` : ""}`;
+/** The same part, to look at on video first. */
+export const overFor = (name: string, part: string, about?: string | null) => newFor(name, part, about).replace("#/new/", "#/over/");
 export function startFor(part: string, about = ""): Start | null {
   const p = PARTS.find((x) => x === part);
   if (!p) return null;

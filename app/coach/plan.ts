@@ -402,8 +402,8 @@ export type Route =
   | { to: "match"; id: string }
   /** A match in a link (app/game/match.ts reads it): one to tap in, or one that has been. */
   | { to: "match-link"; code: string }
-  /** A set of one shot from one video, the good ones against the misses (app/why): a player's (`id`), or anybody's. */
-  | { to: "why"; id?: string }
+  /** A good one drawn over a miss (app/over): a player's (`id`), one being picked a fix for (`game`), or anybody's. */
+  | { to: "over"; id?: string; game?: { name: string; part: string; about: string } }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone"; /** Only a shot of their own, and not themselves. */ shot: boolean }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
@@ -447,7 +447,8 @@ export function parseRoute(hash: string): Route {
   if (a === "game" && b) return { to: "game", name: clean(unescaped(b), LIMITS.name) };
   if (a === "match" && b === "new") return { to: "new-match", name: clean(unescaped(c ?? ""), LIMITS.name) };
   if (a === "match" && b) return { to: "match", id: b };
-  if (a === "why") return { to: "why" };
+  if (a === "over" && b === "for" && c && d) return { to: "over", game: { name: clean(unescaped(c), LIMITS.name), part: d, about: e ?? "" } };
+  if (a === "over") return { to: "over" };
   if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
@@ -458,7 +459,7 @@ export function parseRoute(hash: string): Route {
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
   if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
   if (a === "p" && b && c === "swing") return { to: "swing", id: b };
-  if (a === "p" && b && c === "why") return { to: "why", id: b };
+  if (a === "p" && b && c === "over") return { to: "over", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
   return { to: "home" };

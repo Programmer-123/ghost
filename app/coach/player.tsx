@@ -3,7 +3,7 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarCheck, FileText, Grid3x3, ListTree, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { ArrowRight, CalendarCheck, FileText, Grid3x3, ListTree, Pencil, Layers2, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -157,6 +157,9 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
               Before and after, with their name or without
             </Tool>
           )}
+          <Tool href={`${here}/over`} icon={<Layers2 />} title="A good one over a miss">
+            See where the two part, on video
+          </Tool>
           <Tool href={`${here}/swing`} icon={<PersonStanding />} title="Body check">
             Compare a swing from before with one from after. Being tested
           </Tool>

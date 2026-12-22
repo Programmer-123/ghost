@@ -18,7 +18,7 @@ import { ByTap, MadeUpMatches, WherePointsGo } from "./cost-view";
 import { EACH, PART_WORDS, SINCE_WORDS, SPLIT_WORDS, THE, inHundred, matchesWords, percent, splitWords, whose } from "./cost-words";
 import { breakPoints, firstServes, gameOf, lately, lead, mostly, partFor, planFor, since, spend, splits, type Cost, type Game, type Part, type Since, type Tally } from "./costs";
 import { scoreOf, setsLine, type Match } from "./match";
-import { newFor, sideOf, startFor } from "./start";
+import { newFor, overFor, sideOf, startFor } from "./start";
 import { useMatches } from "./store";
 
 type Way = { href: string; label: string };
@@ -136,6 +136,14 @@ function Path({ g, cost, name, now, tap }: { g: Game; cost: Cost; name: string; 
               <LinkButton href={newFor(name, part, about)} className="self-start">
                 Pick the fix
               </LinkButton>
+              {part !== "movement" && (
+                <>
+                  <p>Not sure what it is? Film a few, and lay a good one over a miss.</p>
+                  <LinkButton href={overFor(name, part, about)} variant="outline" className="self-start">
+                    Look at two on video
+                  </LinkButton>
+                </>
+              )}
             </>
           )}
         </Step>
