@@ -25,7 +25,7 @@ const STEPS: [string, string][] = [
 export function Teams() {
   return (
     <div className="flex flex-col">
-      <section className={cn(WRAP, "grid gap-12 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-12 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
         <div className="flex min-w-0 flex-col gap-6">
           <h1 className={TITLE}>One link for the whole team.</h1>
           <p className={LEAD}>Everyone counts the same shot on their own phone. Count again in two weeks, and see if the team moved.</p>
@@ -59,7 +59,7 @@ export function Teams() {
         </ol>
       </section>
 
-      <section className={cn(WRAP, "grid gap-6 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-6 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <h2 className={HEADING}>Nothing to sign up for.</h2>
         <div className="flex flex-col gap-6">
           <p className={WORDS}>Any phone, no app, no login. A player&apos;s video stays on their own phone. Their count goes only where they send it: to you, or to the whole chat.</p>
