@@ -11,7 +11,7 @@ Most minutes of those videos still show the coach, so it looks before it digs: a
     python -m strokebank.learners collect [--target 1000] [--probe 3] [--deep 20] [--effort medium]
         captions, clips and judging in rounds until `target` usable learner clips show a fault or a fix. Resumes.
         Exit 0: target reached or nothing left. 3: Claude's plan or login kept refusing for a day. 4: YouTube asked
-        this address to slow down (or there was no connection) and still did after four waits.
+        this address to slow down and still did after waits of 1, 2, 4 and 8 hours, or no connection for a day.
     python -m strokebank.learners stats
 
 It shares subs/, pose/, frames/ and judged_opus.jsonl with strokebank.youtube, so clips made here turn up in the
@@ -87,8 +87,10 @@ def find(sports: list[str], per_query: int) -> int:
         for q in queries(sport):
             res = subprocess.run(yt._ytdlp() + ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{q}"],
                                  capture_output=True, text=True)
-            if yt.BLOCKED.search(res.stderr or ""):
-                print("YouTube said slow down, or no connection; stopping. Run find again later.", flush=True)
+            try:
+                yt.raise_if_not_the_videos_fault(res.stderr)
+            except (yt.Blocked, yt.Offline) as exc:
+                print(f"stopping, run find again later: {exc}", flush=True)
                 return 4
             n = 0
             for line in res.stdout.splitlines():
@@ -166,7 +168,7 @@ def next_jobs(cands: list[dict], js: dict[str, list[dict]], failed: set[str], mo
         vid = c["id"]
         if vid not in moments:
             if not yt.has_captions_answer(vid):
-                yt.fetch_captions(c, stop_when_blocked=True)
+                yt.fetch_captions(c)
             moments[vid] = yt.moments_of(c)
         ws = yt.windows(moments[vid], None)
         for j in spread(len(ws), deep if has_learner(c["title"], js.get(vid, [])) else probe):
@@ -197,27 +199,37 @@ def collect(target: int, chunk: int, probe: int, deep: int, model: str, effort: 
     failed = {r["clip"] for r in yt._read_jsonl(yt.WORK / FAILED)}
     moments: dict[str, list[dict]] = {}
     tries: dict[str, int] = {}
-    blocked = refused = 0  # waits in a row for YouTube, and for Claude
+    blocked = offline = refused = 0  # waits in a row for YouTube, the connection, and Claude
     while True:
         judged = cuejudge.best_judgements()
         js, got = by_video(judged), hits(judged)
-        print(f"{got} of {target} learner clips showing a fault or fix", flush=True)
+        print(f"{time.strftime('%d %b %H:%M')} {got} of {target} learner clips showing a fault or fix", flush=True)
         if got >= target:
             return 0
         jobs, wait = [], 0.0
         try:
             jobs = next_jobs(candidates(js), js, failed, moments, chunk, probe, deep)
             for vid, j, w in jobs:
-                if not yt.make_clip(vid, j, w, fps, pose_model, raw_dir=yt.RAW / "learners", stop_when_blocked=True):
-                    failed.add(f"{vid}_{j}")
-                    cuejudge._append(yt.WORK / FAILED, {"clip": f"{vid}_{j}"})
-            blocked = 0
+                if yt.make_clip(vid, j, w, fps, pose_model, raw_dir=yt.RAW / "learners"):
+                    offline = blocked = 0
+                    continue
+                clip = f"{vid}_{j}"
+                tries[clip] = tries.get(clip, 0) + 1
+                if tries[clip] >= 2:
+                    failed.add(clip)
+                    cuejudge._append(yt.WORK / FAILED, {"clip": clip})
+        except yt.Offline as exc:
+            offline += 1
+            print(f"no connection ({offline}): {exc}", flush=True)
+            if offline > 24 * 3600 / yt.OFFLINE_WAIT_S:
+                return 4
+            wait = yt.OFFLINE_WAIT_S
         except yt.Blocked as exc:
             blocked += 1
-            print(f"YouTube said slow down, or no connection ({blocked}): {exc}", flush=True)
-            if blocked > 4:
+            print(f"YouTube asked us to slow down ({blocked}): {exc}", flush=True)
+            if blocked > yt.MAX_BLOCKS:
                 return 4
-            wait = wait_s * 2 ** (blocked - 1)
+            wait = yt.BLOCK_WAIT_S * 2 ** (blocked - 1)
         yt._write_jsonl(yt.WORK / MOMENTS, [m for ms in moments.values() for m in ms])
 
         todo = unjudged(moments, judged, tries)

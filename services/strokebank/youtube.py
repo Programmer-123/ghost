@@ -34,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,8 +95,9 @@ MAX_CLIP_S = 10.0
 
 
 def _ytdlp() -> list[str]:
-    # --sleep-requests keeps the request rate polite so YouTube does not block the Mac's address
-    return [sys.executable, "-m", "yt_dlp", "--no-progress", "--no-warnings", "--sleep-requests", "1"]
+    # slow on purpose: on the night of 21 Dec two jobs at once with 1 s pauses got the Mac asked to prove it is no bot
+    return [sys.executable, "-m", "yt_dlp", "--no-progress", "--no-warnings", "--sleep-requests", "1.5",
+            "--sleep-interval", "4", "--max-sleep-interval", "10", "--sleep-subtitles", "2", "--socket-timeout", "30"]
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -149,11 +151,27 @@ def search(sports: list[str], per_query: int) -> int:
 
 # ---------------------------------------------------------------- captions
 class Blocked(RuntimeError):
-    """YouTube asked this address to slow down, or the Mac is offline. Stop and wait; never work around it."""
+    """YouTube asked this address to slow down. Leave it alone for hours; never work around it (no cookies, no
+    other address)."""
 
 
-BLOCKED = re.compile(r"not a bot|HTTP Error 429|Too Many Requests|Failed to resolve|Network is unreachable|"
-                     r"Connection (refused|reset|aborted)|nodename nor servname|timed out", re.I)
+class Offline(RuntimeError):
+    """No connection, or a broken one. Says nothing about the video."""
+
+
+ASKED_TO_STOP = re.compile(r"not a bot|HTTP Error 429|Too Many Requests|rate.?limited", re.I)
+NO_LINE = re.compile(r"Failed to resolve|Network is (unreachable|down)|Connection (refused|reset|aborted)|"
+                     r"nodename nor servname|timed out|No route to host|Remote end closed|EOF occurred|"
+                     r"IncompleteRead|Input/output error", re.I)
+OFFLINE_WAIT_S, BLOCK_WAIT_S, MAX_BLOCKS = 300, 3600, 4
+
+
+def raise_if_not_the_videos_fault(stderr: str | None) -> None:
+    text = stderr or ""
+    if ASKED_TO_STOP.search(text):
+        raise Blocked(text.strip()[-200:])
+    if NO_LINE.search(text):
+        raise Offline(text.strip()[-200:])
 
 
 def has_captions_answer(vid: str) -> bool:
@@ -161,11 +179,12 @@ def has_captions_answer(vid: str) -> bool:
     return (d / f"{vid}.vtt").exists() or (d / f"{vid}.none").exists()
 
 
-def fetch_captions(c: dict, stop_when_blocked: bool = False) -> bool:
-    """English captions for one video -> subs/<id>.vtt, or an empty <id>.none so it is not asked for again."""
+def fetch_captions(c: dict) -> bool:
+    """English captions for one video -> subs/<id>.vtt, or an empty <id>.none when YouTube has none. A dropped
+    connection or a request to slow down raises instead, so a bad night cannot mark good videos as captionless."""
     d = WORK / "subs"
     d.mkdir(parents=True, exist_ok=True)
-    cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en",
+    cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en-orig,en,en-GB,en-US",
                       "--sub-format", "vtt", "-o", str(d / "%(id)s.%(ext)s"), c["url"]]
     res = subprocess.run(cmd, capture_output=True, text=True)
     got = sorted(d.glob(f"{c['id']}*.vtt"))
@@ -174,17 +193,30 @@ def fetch_captions(c: dict, stop_when_blocked: bool = False) -> bool:
         for extra in got[1:]:
             extra.unlink(missing_ok=True)
         return True
-    if stop_when_blocked and BLOCKED.search(res.stderr or ""):
-        raise Blocked(res.stderr.strip()[-200:])
+    raise_if_not_the_videos_fault(res.stderr)
     (d / f"{c['id']}.none").touch()
     return False
 
 
-def subs(limit: int | None) -> int:
+def subs(limit: int | None, sleep=time.sleep) -> int:
     d = WORK / "subs"
     todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not has_captions_answer(c["id"])][:limit]
-    for i, c in enumerate(todo, 1):
-        fetch_captions(c)
+    i = blocks = 0
+    while i < len(todo):
+        try:
+            fetch_captions(todo[i])
+        except Offline as exc:
+            print(f"  no connection, waiting: {exc}", flush=True)
+            sleep(OFFLINE_WAIT_S)
+            continue
+        except Blocked as exc:
+            blocks += 1
+            print(f"  YouTube asked us to slow down ({blocks}): {exc}", flush=True)
+            if blocks > MAX_BLOCKS:
+                return 4
+            sleep(BLOCK_WAIT_S * 2 ** (blocks - 1))
+            continue
+        i, blocks = i + 1, 0
         if i % 25 == 0:
             print(f"  {i}/{len(todo)}", flush=True)
     print(f"captions: {len(list(d.glob('*.vtt')))} videos")
@@ -314,8 +346,9 @@ def _keyframes(video: Path, stem: Path, n: int = N_KEYFRAMES, width: int = KEYFR
 
 
 def make_clip(vid: str, j: int, w: Window, target_fps: float = 15.0, model: str | None = None,
-              raw_dir: Path | None = None, stop_when_blocked: bool = False) -> bool:
-    """One window of one video -> skeleton + stills. The video is deleted whatever happens. False if it failed."""
+              raw_dir: Path | None = None) -> bool:
+    """One window of one video -> skeleton + stills. The video is deleted whatever happens. False if the video itself
+    failed; Offline or Blocked if the connection did."""
     import cv2
     import numpy as np
 
@@ -332,8 +365,7 @@ def make_clip(vid: str, j: int, w: Window, target_fps: float = 15.0, model: str 
         res = subprocess.run(cmd, capture_output=True, text=True)
         vids = [p for p in raw_dir.glob(f"{vid}_{j}.*") if p.suffix in (".mp4", ".webm", ".mkv")]
         if not vids:
-            if stop_when_blocked and BLOCKED.search(res.stderr or ""):
-                raise Blocked(res.stderr.strip()[-200:])
+            raise_if_not_the_videos_fault(res.stderr)
             return False
         cap = cv2.VideoCapture(str(vids[0]))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -349,7 +381,7 @@ def make_clip(vid: str, j: int, w: Window, target_fps: float = 15.0, model: str 
                                 moments=np.asarray(w.ks))
         os.replace(part, WORK / "pose" / f"{vid}_{j}.npz")
         return True
-    except Blocked:
+    except (Blocked, Offline):
         raise
     except Exception as exc:  # one bad clip must not stop the run
         print(f"  {vid}_{j}: {exc}", file=sys.stderr)
@@ -367,8 +399,15 @@ def clips(limit: int | None, per_video: int, target_fps: float = 15.0, model: st
     done = 0
     for vid, ms in list(by_vid.items())[:limit]:
         for j, w in enumerate(windows(ms, per_video)):
-            if not (pose_dir / f"{vid}_{j}.npz").exists():
+            if (pose_dir / f"{vid}_{j}.npz").exists():
+                continue
+            try:
                 done += make_clip(vid, j, w, target_fps, model)
+            except Offline:  # left undone; the next run of this step tries it again
+                time.sleep(OFFLINE_WAIT_S)
+            except Blocked as exc:
+                print(f"YouTube asked us to slow down; stopping: {exc}", flush=True)
+                return 4
         print(f"  {vid}: {len(list(pose_dir.glob(f'{vid}_*.npz')))} clips", flush=True)
     print(f"{done} new skeleton clips")
     return 0
