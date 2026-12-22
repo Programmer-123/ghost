@@ -11,8 +11,9 @@ import { lineUpWatch, onClip, onTake, paired, sortTakes, type LineUp, type Place
 import { asHeard, type Watch } from "./watch";
 
 /** Two shots are at least this far apart, s: a ball has to come back before it can be hit again. */
-const APART: Record<Sport, number> = { squash: 1.1, tennis: 1.5, golf: 4, other: 1.1 };
-export const findingFor = (sport: Sport, reach: number = REACH.usual): Finding => ({ apart: APART[sport], reach });
+const APART: Record<Sport, number> = { squash: 1.1, tennis: 1.5, golf: 3, other: 1.1 };
+/** In golf a sound also has to start and stop like a struck ball. Tennis was tried too and lost a hit, so it doesn't. */
+export const findingFor = (sport: Sport, reach: number = REACH.usual): Finding => ({ apart: APART[sport], reach, struck: sport === "golf" });
 
 export type Mark = "in" | "out" | "not";
 /** Kept by clip and by that clip's own time, so finding more shots or adding a phone never moves an answer. */
