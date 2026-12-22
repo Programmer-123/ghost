@@ -1,7 +1,7 @@
 // node --import jiti/register --test app/swing/*.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyOf, lineUp } from "./body";
+import { DRAWN, bodyOf, lineUp } from "./body";
 import { chanceOf, compare, show } from "./compare";
 import { LM, readSwing, summarise, type Pose, type Spot, type Spot3 } from "./measure";
 
@@ -96,6 +96,40 @@ test("a clip's body picks the swing nearest its middle, and lines up hips at the
   const up = lineUp(b.shown!.points, 1, -1);
   assert.ok(Math.abs((up[LM.lHip].x + up[LM.rHip].x) / 2) < 1e-9);
   assert.ok(Math.abs(up[LM.lShoulder].y - 1) < 1e-9);
+});
+
+test("the drawn swing carries its own pictures round the hit, uneven gaps and all, with unseen points left out", () => {
+  const three = [0, 3000, 6000].flatMap((later) => player({ knee: 30 + later / 300, t0: 1200 }).map((q) => ({ ...q, t: q.t + later })));
+  // Look-back pictures thinned unevenly, a wrist nobody saw 0.5 s before, and one picture whose hips weren't seen.
+  const gone = [-900, -883, -600, -583, -567, -400].map((d) => 4200 + d);
+  const poses = three.filter((q) => !gone.some((t) => Math.abs(q.t - t) < 5)).map((q) => ({ ...q, p: q.p.map((s) => ({ ...s, x: s.x + 0.000012345 })) }));
+  const unseen = poses.find((q) => Math.abs(q.t - 3700) < 5)!, lost = poses.find((q) => Math.abs(q.t - 3900) < 5)!;
+  unseen.p[LM.rWrist] = { x: 0.9, y: 0.9, v: 0.29 };
+  lost.p[LM.lHip] = { x: 0.9, y: 0.9, v: 0.1 };
+  const b = bodyOf(poses, [1200, 4200, 7200], "right", 1, 60, false);
+  assert.ok(Math.abs(b.shown!.t - 4200) < 20);
+  const m = b.shown!.motion!;
+  // Only this swing, in order, from about 1 s before to 0.1 s after, and the drawn picture is 0.
+  assert.ok(m[0].t < -950 && m[0].t >= -1050 && m.at(-1)!.t > 80 && m.at(-1)!.t <= 150);
+  assert.ok(m.every((q, i) => !i || q.t > m[i - 1].t));
+  const hit = m.find((q) => q.t === 0)!;
+  hit.points.forEach((s, i) => assert.ok(Math.hypot(s.x - b.shown!.points[i].x, s.y - b.shown!.points[i].y) < 1e-4));
+  // The gaps are still gaps, the picture that can't be lined up is gone, and the unseen wrist isn't drawn.
+  for (const t of [...gone, 3900]) assert.ok(m.every((q) => Math.abs(q.t + b.shown!.t - t) > 5), `a picture at ${t}`);
+  const w = m.find((q) => Math.abs(q.t + 500) < 5)!.points[LM.rWrist];
+  assert.deepEqual(w, { x: 0, y: 0, v: 0 });
+  assert.ok(w.v < DRAWN);
+  // Rounded, so a kept body stays small.
+  assert.ok(JSON.stringify(m).length < 90_000, String(JSON.stringify(m).length));
+  assert.ok(m.every((q) => q.points.length === 33 && q.points.every((s) => Number(s.x.toFixed(4)) === s.x && Number(s.v.toFixed(2)) === s.v)));
+});
+
+test("a body kept before the motion was added, or with one picture, still reads and lines up", () => {
+  const hitOnly = [0, 3000, 6000].flatMap((later) => player().filter((q) => Math.abs(q.t - 1000) < 5).map((q) => ({ ...q, t: q.t + later })));
+  const one = bodyOf(hitOnly, [1000, 4000, 7000], "right", 1, 60, false);
+  assert.equal(one.shown!.motion, undefined);
+  const old = JSON.parse(JSON.stringify(one)) as typeof one;
+  assert.equal(lineUp(old.shown!.points, old.aspect, old.shown!.forward).length, 33);
 });
 
 test("numbers read the way a coach says them", () => {

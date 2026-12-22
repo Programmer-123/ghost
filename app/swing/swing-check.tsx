@@ -12,7 +12,7 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
-import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
+import { BONES, DRAWN, bodyOf, lineUp, shownOf, type Body } from "./body";
 import { compare, show, showBy, wordFor, type Change } from "./compare";
 import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
@@ -181,7 +181,7 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           <svg aria-hidden viewBox={`0 0 ${body.aspect} 1`} preserveAspectRatio="none" className="absolute inset-0 size-full">
             {BONES.map(([a, b]) => {
               const p = body.shown!.points;
-              if (p[a].v < 0.3 || p[b].v < 0.3) return null;
+              if (p[a].v < DRAWN || p[b].v < DRAWN) return null;
               return <line key={`${a}-${b}`} x1={p[a].x * body.aspect} y1={p[a].y} x2={p[b].x * body.aspect} y2={p[b].y} stroke={COLOUR[side]} strokeWidth={0.004} strokeLinecap="round" />;
             })}
           </svg>
@@ -315,7 +315,7 @@ function LinedUp({ before, after }: { before: Body; after: Body }) {
       <svg role="img" aria-label="The two swings at the hit, laid over each other: before in orange, after in cyan" viewBox={`${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`} className="aspect-4/5 w-full border">
         {bodies.map(({ side, pts }) =>
           // A part the tracker couldn't see at the hit isn't drawn, rather than drawn where it guessed.
-          BONES.filter(([a, b]) => pts[a].v >= 0.3 && pts[b].v >= 0.3).map(([a, b]) => (
+          BONES.filter(([a, b]) => pts[a].v >= DRAWN && pts[b].v >= DRAWN).map(([a, b]) => (
             <line key={`${side}-${a}-${b}`} x1={pts[a].x} y1={-pts[a].y} x2={pts[b].x} y2={-pts[b].y} stroke={COLOUR[side]} strokeWidth={0.016} strokeLinecap="round" opacity={side === "before" ? 0.9 : 1} />
           )),
         )}

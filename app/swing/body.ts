@@ -4,6 +4,16 @@
 
 import { METRICS, LM, metric, nearest, readSwing, summarise, type Hand, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
 
+/** The least a point's `v` may be to be drawn. A part the tracker couldn't see isn't drawn where it guessed. */
+export const DRAWN = 0.3;
+
+/**
+ * One picture of the drawn swing on its way to the hit. `t` is ms from the drawn picture, `shown.t`: negative before it,
+ * 0 at it. `points` has the form of `shown.points` (all 33, by number), rounded, and a point the tracker didn't see is
+ * { x: 0, y: 0, v: 0 }, which DRAWN leaves out.
+ */
+export type Moving = { t: number; points: Spot[] };
+
 export type Body = {
   /** ms since 1970. */
   made: number;
@@ -15,8 +25,31 @@ export type Body = {
   swings: SwingRead[];
   summary: Summary[];
   /** The swing drawn: closest to the clip's middle on every number that could be read. */
-  shown: { t: number; points: Spot[]; forward: -1 | 0 | 1 } | null;
+  shown: {
+    t: number;
+    points: Spot[];
+    forward: -1 | 0 | 1;
+    /**
+     * The same swing's other pictures, in time order, from about 1 s before the hit to 0.1 s after. Only pictures that
+     * were read: the gaps between them aren't even and may be long, and nothing is smoothed or filled in. Missing on
+     * bodies kept before it was added (22 Dec 2026), and when only the hit's own picture was read.
+     */
+    motion?: Moving[];
+  } | null;
 };
+
+/** How far round the hit `motion` looks, ms: what the tracker reads (1 s before, 0.1 s after) and a picture to spare. */
+const MOVING_FROM = -1050, MOVING_TO = 150;
+/** Needed to line a body up (lineUp): a picture without them can't be placed beside another, so it's left out. */
+const PLACED = [LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip];
+
+function motionOf(poses: readonly Pose[], hit: number): Moving[] {
+  const at = (x: number, places: number) => Number(x.toFixed(places));
+  return poses
+    .filter((q) => q.t - hit >= MOVING_FROM && q.t - hit <= MOVING_TO && PLACED.every((i) => (q.p[i]?.v ?? 0) >= DRAWN))
+    .sort((a, b) => a.t - b.t)
+    .map((q) => ({ t: at(q.t - hit, 1), points: q.p.map((s) => (s.v >= DRAWN ? { x: at(s.x, 4), y: at(s.y, 4), v: at(s.v, 2) } : { x: 0, y: 0, v: 0 })) }));
+}
 
 export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Hand, aspect: number, fps: number, byHand: boolean, made = Date.now()): Body {
   const swings = hits.map((t) => readSwing(poses, t, hand, aspect)).filter((s): s is SwingRead => !!s);
@@ -35,9 +68,10 @@ export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Ha
     if (score < bestGap) { bestGap = score; best = s; }
   }
   const at = best ? nearest(poses, best.t) : -1;
+  const motion = best ? motionOf(poses, best.t) : [];
   return {
     made, hand, aspect, fps, byHand, swings, summary,
-    shown: best && at >= 0 ? { t: best.t, points: poses[at].p, forward: best.forward } : null,
+    shown: best && at >= 0 ? { t: best.t, points: poses[at].p, forward: best.forward, ...(motion.length > 1 && { motion }) } : null,
   };
 }
 
