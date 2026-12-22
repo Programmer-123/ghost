@@ -17,6 +17,8 @@ import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
 export const FILM_KEY = "ghost.film.kept.v1";
+/** How hard the film counter listened to each of those videos. */
+export const EARS_KEY = "ghost.film.ears.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
 export const TEST_BALLS = 40;
@@ -355,6 +357,8 @@ export type Route =
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
   | { to: "film" }
+  /** Where the phone goes for a sport and shot. `about` is app/filming/spots.ts's. */
+  | { to: "filming"; about: string }
   /** Setting a team up, or changing the one with this `id`. */
   | { to: "new-team"; id?: string }
   /** A captain's team; `from` = the player whose count has just come in from their link. */
@@ -388,6 +392,7 @@ export function parseRoute(hash: string): Route {
   if (a === "details") return { to: "details", ...(b && (c === "report" || c === "result") ? { back: `/p/${b}/${c}` } : {}) };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };

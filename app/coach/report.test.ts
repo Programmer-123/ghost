@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Body } from "../swing/body";
+import { show } from "../swing/compare";
 import { LM, summarise, type MetricId, type SwingRead } from "../swing/measure";
 import { DAY_MS, lessonOn, merge, parseRoute, putLesson, readPlan, type Count, type Kind, type Lesson, type Plan } from "./plan";
-import { aimFor, angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, measured, names, noteLines, pickerAt, plainly, shapeOf, startBasis, tidy, typical, whenWords, written, type Sources } from "./report";
+import { aimFor, angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, measured, names, noteLines, pickerAt, shapeOf, startBasis, tidy, typical, whenWords, whyNone, written, type Sources } from "./report";
 import { SAMPLE_RESULT, samplePlans } from "./sample";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { VERDICT_WORDS } from "./words";
@@ -26,50 +27,74 @@ function body(values: Partial<Record<MetricId, number[]>>): Body {
   const n = Math.max(...Object.values(values).map((v) => v!.length));
   const swings: SwingRead[] = Array.from({ length: n }, (_, i) => ({ t: i * 5000, forward: 1, values: Object.fromEntries(Object.entries(values).map(([id, v]) => [id, v![i]])), why: {} }));
   const points = Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i === LM.lShoulder || i === LM.rShoulder ? 0.3 : 0.5, v: 1 }));
-  return { made: T0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: summarise(swings), shown: { t: 0, points, forward: 1 } };
+  return { made: T0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: summarise(swings), view: { turn: 0, arm: "near" }, shown: { t: 0, points, forward: 1 } };
 }
 const around = (v: number) => [-3, -2, -1, 0, 0, 1, 2, 3].map((d) => v + d);
 const src = (before: Body | null, after: Body | null): Sources => ({ swings: { before: before && { body: before, frame: null }, after: after && { body: after, frame: null } }, stills: { reply: null, before: null, after: null } });
 
 
 test("only a change the body check calls real is shown as one", () => {
-  const m = measured(src(body({ knee: around(30), lean: around(8) }), body({ knee: around(55), lean: around(9) })).swings);
-  assert.deepEqual(m.map((r) => [r.id, plainly(r.id, r.before), plainly(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
-  assert.match(basis(m[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\.$/);
+  const m = measured(src(body({ knee: around(30), bodyLean: around(8) }), body({ knee: around(55), bodyLean: around(9) })));
+  assert.deepEqual(m.map((r) => [r.id, show(r.id, r.before), show(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
+  assert.match(basis(m[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\. The knee is a coarse number/);
   assert.doesNotMatch(basis(m[0], false), /count/, "with no count that moved beside it there is nothing to disown");
 });
 
 test("the swings behind a number are the ones it was read on", () => {
-  const part = body({ knee: around(30), lean: around(8) });
-  const hidden = part.swings.map((s, i) => (i < 2 ? { ...s, values: { lean: s.values.lean } } : s));
-  const m = measured(src({ ...part, swings: hidden, summary: summarise(hidden) }, body({ knee: around(60) })).swings);
+  const part = body({ knee: around(30), bodyLean: around(8) });
+  const hidden = part.swings.map((s, i) => (i < 2 ? { ...s, values: { bodyLean: s.values.bodyLean } } : s));
+  const m = measured(src({ ...part, swings: hidden, summary: summarise(hidden) }, body({ knee: around(60) })));
   assert.deepEqual(m.find((c) => c.id === "knee")?.read, [6, 8]);
 });
 
 test("when nothing moved by enough, or there is one swing each, nothing is called a change", () => {
-  assert.deepEqual(measured(src(body({ knee: around(30) }), body({ knee: around(33) })).swings), []);
-  assert.deepEqual(measured(src(body({ knee: [30] }), body({ knee: [60] })).swings), []);
+  assert.deepEqual(measured(src(body({ knee: around(30) }), body({ knee: around(33) }))), []);
+  assert.deepEqual(measured(src(body({ knee: [30] }), body({ knee: [60] }))), []);
 });
 
 test("two videos read as different hands are never compared", () => {
-  assert.deepEqual(measured(src(body({ knee: around(30) }), { ...body({ knee: around(60) }), hand: "left" }).swings), []);
+  assert.deepEqual(measured(src(body({ knee: around(30) }), { ...body({ knee: around(60) }), hand: "left" })), []);
+});
+
+test("two videos that can't be compared give no number, and say why", () => {
+  const [a, b] = [body({ knee: around(30) }), body({ knee: around(60) })];
+  const why = (before: Body, after: Body) => {
+    assert.deepEqual(measured(src(before, after)), []);
+    return whyNone(src(before, after));
+  };
+  assert.match(why(a, { ...b, hand: "left" }), /right-handed/);
+  assert.match(why(a, { ...b, view: { turn: 40, arm: "near" } }), /same spot/);
+  assert.match(why({ ...a, view: undefined }, b), /older version/);
+  assert.match(why(body({ knee: [30, 31] }), b), /6 swings/);
+  assert.match(why(a, body({ knee: around(33) })), /normally vary/);
+});
+
+test("the phone's own tip is taken off a lean, off the drawing, and the player is told", () => {
+  const two = { ...src(body({ bodyLean: around(8) }), body({ bodyLean: around(30) })), tilt: 5 };
+  const [c] = measured(two);
+  assert.deepEqual([show("bodyLean", c.before), show("bodyLean", c.after)], ["8°", "25°"]);
+  assert.match(basis(c, false), /tipped 5° between/);
+  assert.doesNotMatch(basis(measured({ ...two, tilt: 0 })[0], false), /tipped/);
+  // On a picture the dashed line leans with it. On lines alone the body is stood up and the dashed line is straight.
+  const lean = (tilt: number, still: number) => {
+    const { at, from, to } = angleOf("bodyLean", figureOf(two.swings.after!.body, tilt)!, "right", still)!;
+    const way = (d: { x: number; y: number }) => (Math.atan2(d.x - at.x, d.y - at.y) * 180) / Math.PI;
+    return way(to) - way(from);
+  };
+  assert.ok(Math.abs(lean(0, 5) - lean(5, 0)) < 1e-9 && Math.abs(lean(0, 0) - lean(0, 5) - 5) < 1e-9);
 });
 
 test("one video is where they are starting from, not a change", () => {
   const one = src(body({ knee: around(30) }), null);
-  assert.deepEqual(measured(one.swings), []);
+  assert.deepEqual(measured(one), []);
   assert.deepEqual(shapeOf(one, false), { kind: "one", side: "before" });
   assert.match(startBasis(1), /from 1 swing\./);
   assert.doesNotMatch(startBasis(8), /°/, "one camera's angle means nothing without another to compare");
 });
 
 test("the biggest change is offered first", () => {
-  const m = measured(src(body({ knee: around(20), lean: around(2) }), body({ knee: around(60), lean: around(20) })).swings);
-  assert.deepEqual(m.map((c) => c.id), ["knee", "lean"]);
-});
-
-test("numbers read the way a player would say them", () => {
-  assert.deepEqual([plainly("lean", -6), plainly("lean", 11), plainly("lean", 0), plainly("knee", 57.4), plainly("ready", 750)], ["6° back", "11° forward", "0°", "57°", "0.75 s"]);
+  const m = measured(src(body({ knee: around(20), bodyLean: around(2) }), body({ knee: around(60), bodyLean: around(20) })));
+  assert.deepEqual(m.map((c) => c.id), ["knee", "bodyLean"]);
 });
 
 const still = { image: new Blob(), w: 4, h: 5, view: { zoom: 1, x: 0.5, y: 0.5 }, marks: [{ ink: "do" as const, tool: "line" as const, at: [[0, 0], [1, 1]] as [number, number][] }] };
@@ -182,7 +207,7 @@ test("the report has an address of its own", () => {
 test("the made-up player's report has a real change in it, and is made up only for them", () => {
   const maya = samplePlans(day(20)).find((p) => p.id === SAMPLE_RESULT)!;
   const swings = sampleSwings(maya);
-  assert.deepEqual(measured(swings).map((r) => r.id), ["knee"]);
+  assert.deepEqual(measured({ swings }).map((r) => r.id), ["knee"]);
   assert.ok(angleOf("knee", figureOf(swings.after!.body)!, maya.hand));
   assert.ok(typical(swings.after!.body, "knee"));
   assert.ok(sampleLesson(maya, 0));
@@ -192,7 +217,7 @@ test("the made-up player's report has a real change in it, and is made up only f
 });
 
 test("nothing in it says the lesson moved the number", () => {
-  const [c] = measured(src(body({ knee: around(30) }), body({ knee: around(55) })).swings);
+  const [c] = measured(src(body({ knee: around(30) }), body({ knee: around(55) })));
   assert.doesNotMatch([basis(c, true), startBasis(8), ...Object.values(VERDICT_WORDS)].join(" "), /because of|thanks to|worked|caused|made you/i);
 });
 

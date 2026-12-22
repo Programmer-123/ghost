@@ -97,6 +97,7 @@ function Menu({ players, waiting, mine, seen, onClose }: Omit<Props, "due"> & { 
           <Group title="On your own">
             <Line href="#/film">Count a video</Line>
             <Line href="#/swing">Compare two swings</Line>
+            <Line href="#/filming">Where to put the phone</Line>
           </Group>
           <Group title={BRAND}>
             <Line href={pageHref("front")}>Front page</Line>

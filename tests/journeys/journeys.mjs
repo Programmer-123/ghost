@@ -221,7 +221,7 @@ export const JOURNEYS = {
     await fresh.open("#/players");
     const [chooser] = await Promise.all([fresh.page.waitForEvent("filechooser"), fresh.btn("Bring back a copy").click()]);
     await chooser.setFiles({ name: "players.json", mimeType: "application/json", buffer: Buffer.from(OLD.copy) });
-    await fresh.says("Maya");
+    await fresh.says("José"); // not Maya: a new phone's list starts with a made-up one
     assert.deepEqual(counts(await fresh.kept(PLANS), "Maya"), counts(saved[PLANS], "Maya"));
     await fresh.open("#/players");
     await fresh.says("José");
@@ -361,7 +361,7 @@ export const JOURNEYS = {
     assert.match(everything, /Dan/);
   },
 
-  /** A player who films it: three balls found by their sound, marked, and sent to the coach as a count. */
+  /** A player who films it: three hits found by their sound, marked, and sent to the coach as a count. */
   async film({ phone, clips, small }) {
     const { film } = await clips;
     const p = await phone("player", { at: OLD.now, small });
@@ -371,7 +371,7 @@ export const JOURNEYS = {
     await p.look();
     await p.btn(/filmed it/).click();
     await p.page.locator("input[type=file]").first().setInputFiles(film);
-    await p.btn("Go through 3 balls").click({ timeout: 45_000 });
+    await p.btn("Go through 3 hits").click({ timeout: 45_000 });
     await p.look();
     for (const [n, mark] of ["In", "Out", "In"].entries()) {
       await p.says(`Ball ${n + 1} of 3`);
@@ -412,7 +412,7 @@ export const JOURNEYS = {
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

@@ -5,11 +5,12 @@
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ArrowRight, Trash2 } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
-import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { aboutOf, filmingPath, spotOf } from "../filming/spots";
+import { WherePlan, Words } from "../filming/where";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { Reach, canReach } from "./by";
@@ -101,7 +102,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
-          {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
+          {test && filmsToo(plan) && <HowToFilm plan={plan} again={next === "retest"} />}
           {step ? (
             <>
               <NextPractice plan={plan} now={step} />
@@ -213,19 +214,18 @@ export const WhereToSend = ({ coach, known = false, again = false }: { coach: st
   </p>
 );
 
-/** What the coach needs from the video. */
-function HowToFilm({ again }: { again: boolean }) {
+/** What the coach needs from the video: one spot for this shot, the same one both times. */
+function HowToFilm({ plan, again }: { plan: Plan; again: boolean }) {
+  const about = aboutOf(plan), spot = spotOf(about);
+  const rows: [string, string][] = [["Where", spot.where], ["How far", `${spot.steps} away, so you fill about half the height of the picture, feet and all.`], ...FILM_WORDS.slice(0, again ? 1 : 2)];
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-[21px] leading-tight">{again ? `Film ${FILM_SWINGS} again first, from the same spot.` : `First, film ${FILM_SWINGS} swings.`}</h2>
-      <dl className="flex flex-col">
-        {FILM_WORDS.slice(0, again ? 2 : 3).map(([k, v]) => (
-          <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
-            <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
-            <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <WherePlan about={about} court={plan.aim.on === "court" ? { aim: plan.aim, hand: plan.hand } : undefined} className="my-2 max-w-[230px]" />
+      <Words rows={rows} />
+      <a href={`#${filmingPath(about)}`} className="ghost-inlineLink self-start">
+        What the phone should see <ArrowRight aria-hidden className="size-4" />
+      </a>
       <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Ask a parent before you film or send a video.</p>
     </section>
   );
