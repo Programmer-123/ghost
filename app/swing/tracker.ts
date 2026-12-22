@@ -8,211 +8,323 @@
 // Every picture is read on its own (IMAGE mode), with nothing carried over from the picture before. Carrying over is
 // smoother, but the same video then gave different numbers depending on what had been read just before it, and it
 // kept drawing a blurred arm the tracker couldn't see. Read alone, the same video always gives the same numbers.
+//
+// It runs on the page itself, not in a Web Worker. A worker isn't covered by the page's security policy, so Google's
+// usage report would get out, and the page already gets a turn between one picture and the next (README).
 
-import type { PoseLandmarker } from "@mediapipe/tasks-vision";
-import { momentsOf, shotsIn } from "../film/hits";
+import type { PoseLandmarker, PoseLandmarkerResult } from "@mediapipe/tasks-vision";
+import { REACH, momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
-import { REACH } from "../film/hits";
-import type { Pose } from "./measure";
+import { LOADER, trackerFiles } from "./files";
+import type { Hand, Pose } from "./measure";
+import { planFor, type Look } from "./pictures";
+import { ClipError, Stopped, orStop } from "./trouble";
+import { inSight, openFilm, wait } from "./video";
 
-/** Where the build puts the tracker's files, beside the page, and their sizes for an honest progress bar. */
-export const TRACKER = {
-  loader: "tracker/vision_wasm_internal.js",
-  wasm: "tracker/vision_wasm_internal.wasm",
-  /** The model, in two halves because the host serves no file over 25 MiB. */
-  parts: ["tracker/pose-heavy-64437af8.0.bin", "tracker/pose-heavy-64437af8.1.bin"],
-} as const;
+export { ClipError, Stopped } from "./trouble";
 
 /** The most hits read from one clip: enough for a spread, few enough to finish while the coach waits. */
 export const MOST_HITS = 12;
-/** What is read round each hit, ms: back far enough to see the hand go up, and a little past it. */
-const BEFORE_MS = 1000, AFTER_MS = 100;
-/** Pictures a second read across that window. The hit and its two neighbours are always read, at the clip's own rate. */
-const READ_RATE = 30;
+/** The long side of the picture the tracker is given, and of the one kept to show. */
+const LONGEST = 1280, KEPT_LONGEST = 960;
+/**
+ * A video whose sound can't be read a stretch at a time (not a phone's own MP4 or MOV) has to be loaded whole to hear
+ * the hits. Past this size that could take the page down with it, so it isn't tried.
+ */
+const WHOLE_MAX = 100_000_000;
+/** The tracker holds about 250 MB, so it's let go this long after the last clip, or at once when the page is hidden. */
+const IDLE_MS = 60_000;
+/** Times the phone may take its graphics away in one clip before it's given up on. */
+const LOSSES = 2;
 
-export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; hit: number; of: number };
-export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[] };
-export class ClipError extends Error {
-  constructor(readonly why: "tracker" | "video" | "black" | "no-hits", detail = "") {
-    super(detail || why);
+export type Step =
+  | { stage: "wait" }
+  | { stage: "listen"; share: number }
+  /** Bytes come and to come. Only when something has to be downloaded. */
+  | { stage: "load"; got: number; of: number }
+  | { stage: "start" }
+  | { stage: "read"; hit: number; of: number }
+  | { stage: "draw" };
+/** One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first). */
+export type Picture = { t: number; hit: number; /** Whether the tracker found a body in it. */ body: boolean };
+export type Clip = {
+  aspect: number;
+  fps: number;
+  seconds: number;
+  hits: number[];
+  byHand: boolean;
+  /** The pictures the numbers come from, in time order: only as many as the numbers need (pictures.ts). */
+  poses: Pose[];
+  /**
+   * `poses`, and every other picture round the swing `draw` picked, about 30 a second from 1 s before the hit to 0.1 s
+   * after: for drawing that swing and playing it back, never for a number. The same as `poses` without `draw`.
+   */
+  played: Pose[];
+  /** Every picture read, in the order read. */
+  pictures: Picture[];
+  /** The picture at the moment `draw` picked, as a JPEG. */
+  frame: Blob | null;
+};
+/**
+ * Given each picture as it is read, for anything else worth measuring in it (light, sharpness) without decoding the
+ * video twice. The canvas is the one the tracker reads, long side 1280 at most, and it is used again for the next
+ * picture: read what you need before returning, and don't keep it, draw on it or wait on anything first.
+ */
+export type OnPicture = (canvas: HTMLCanvasElement, t: number, hit: number) => void;
+export type ReadOptions = {
+  /** The playing hand. With it, only the pictures its numbers need are read; without it, all of them. */
+  hand?: Hand;
+  /** Stops the reading at the next picture. readClip then throws Stopped. */
+  stop?: AbortSignal;
+  /** A moment the coach chose, ms, used when the clip has no sound to find hits by: then that one swing is all there is. */
+  picked?: number;
+  /** Which swing will be shown, once the numbers are in: its moment, ms. */
+  draw?: (clip: Clip) => number | null | undefined;
+  onPicture?: OnPicture;
+};
+
+// ---- the tracker ----------------------------------------------------------------------------------------------------
+
+type Tracker = { landmarker: PoseLandmarker; canvas: HTMLCanvasElement; /** Its graphics were taken away: nothing it says counts. */ lost: () => boolean };
+let tracker: Promise<Tracker> | null = null;
+let idle: ReturnType<typeof setTimeout> | undefined;
+
+/** The canvas's graphics, given back now rather than when the browser gets round to it. */
+const letGo = (canvas: HTMLCanvasElement) => canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+
+function graphicsWork(): boolean {
+  const canvas = document.createElement("canvas");
+  const works = !!canvas.getContext("webgl2");
+  if (works) letGo(canvas);
+  return works;
+}
+
+async function start(onStep: (s: Step) => void, stop?: AbortSignal): Promise<Tracker> {
+  const code = import("@mediapipe/tasks-vision").catch((e: unknown) => { throw new ClipError("offline", e); });
+  code.catch(() => {}); // heard below; this stops it being reported twice when the files fail first
+  // Stopping ends a download at once. After it, starting is let finish: the next clip will want the tracker anyway.
+  const { wasm, model } = await trackerFiles((got, of) => onStep({ stage: "load", got, of }), stop);
+  const { PoseLandmarker } = await code;
+  onStep({ stage: "start" });
+  await wait(50); // starting holds the page up for a moment, so let those words be drawn first
+  // Handed over as files, not as bytes: given bytes, the tracker makes several copies of the 30 MB model inside itself
+  // and holds on to that room until it is closed (README, "Memory").
+  const urls = [wasm, model].map((b) => URL.createObjectURL(b));
+  const make = async (delegate: "GPU" | "CPU"): Promise<Tracker> => {
+    const canvas = document.createElement("canvas");
+    let gone = false;
+    canvas.addEventListener("webglcontextlost", () => { gone = true; });
+    const landmarker = await PoseLandmarker.createFromOptions(
+      { wasmLoaderPath: LOADER.url, wasmBinaryPath: urls[0] },
+      { baseOptions: { modelAssetPath: urls[1], delegate }, canvas, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
+    );
+    return { landmarker, canvas, lost: () => gone || !!canvas.getContext("webgl2")?.isContextLost() };
+  };
+  try {
+    return await make("GPU").catch(() => make("CPU"));
+  } catch (e) {
+    // The tracker's small loader script is the one file it fetches for itself, and says only that it failed.
+    throw new ClipError(e instanceof Event ? "offline" : "tracker", e);
+  } finally {
+    urls.forEach((u) => URL.revokeObjectURL(u));
   }
 }
 
-let tracker: Promise<PoseLandmarker> | null = null;
-
-async function fetchWithProgress(url: string, onShare: (n: number) => void): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  if (!res.body || !total) {
-    const all = new Uint8Array(await res.arrayBuffer());
-    onShare(1);
-    return all;
+/** The tracker, started if it isn't running. Safe to call again after a failure. */
+async function loadTracker(onStep: (s: Step) => void, stop?: AbortSignal): Promise<Tracker> {
+  if (stop?.aborted) throw new Stopped();
+  if (!tracker) {
+    const mine = start(onStep, stop);
+    tracker = mine;
+    mine.catch(() => { if (tracker === mine) tracker = null; });
   }
-  const parts: Uint8Array[] = [], reader = res.body.getReader();
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onShare(Math.min(1, n / total));
-  }
-  const all = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    all.set(p, at);
-    at += p.length;
-  }
-  return all;
-}
-
-/** The tracker, fetched once. Safe to call again after a failure. */
-export function loadTracker(onShare: (share: number) => void = () => {}): Promise<PoseLandmarker> {
-  tracker ??= (async () => {
-    const shares = [0, 0];
-    const [{ PoseLandmarker }, ...halves] = await Promise.all([
-      import("@mediapipe/tasks-vision"),
-      ...TRACKER.parts.map((url, i) => fetchWithProgress(url, (n) => { shares[i] = n; onShare((shares[0] + shares[1]) / 2); })),
-    ]);
-    const model = new Uint8Array(halves[0].length + halves[1].length);
-    model.set(halves[0]);
-    model.set(halves[1], halves[0].length);
-    const make = (delegate: "GPU" | "CPU") =>
-      PoseLandmarker.createFromOptions(
-        { wasmLoaderPath: TRACKER.loader, wasmBinaryPath: TRACKER.wasm },
-        { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
-      );
-    return make("GPU").catch(() => make("CPU"));
-  })().catch((e: unknown) => {
-    tracker = null;
-    throw new ClipError("tracker", String(e));
-  });
   return tracker;
 }
 
-/** A video element playing this file, ready to seek. */
-async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: () => void }> {
-  const url = URL.createObjectURL(file);
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.src = url;
-  // Safari's engine copies only black from a video that isn't on the page, so it sits there while it is read, a dot
-  // nobody can see or reach. `display: none` would bring the black back.
-  video.tabIndex = -1;
-  video.setAttribute("aria-hidden", "true");
-  Object.assign(video.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px", opacity: "0.01", pointerEvents: "none" });
-  document.body.append(video);
-  const done = () => { video.remove(); video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); };
-  await new Promise<void>((ok, fail) => {
-    video.onloadeddata = () => ok();
-    video.onerror = () => fail(new ClipError("video"));
-  }).catch((e: unknown) => { done(); throw e; });
-  // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
-  await video.play().catch(() => {});
-  video.pause();
-  return { video, done };
+/** Lets the tracker go, with its memory. The next clip starts it again from the files kept on the phone. */
+export function closeTracker(): void {
+  clearTimeout(idle);
+  const was = tracker;
+  tracker = null;
+  void was?.then(({ landmarker, canvas }) => { landmarker.close(); letGo(canvas); }).catch(() => {});
+}
+const closeWhenHidden = () => { if (document.hidden) closeTracker(); };
+function rest() {
+  clearTimeout(idle);
+  idle = setTimeout(closeTracker, IDLE_MS);
+  document.addEventListener("visibilitychange", closeWhenHidden);
+}
+function work() {
+  clearTimeout(idle);
+  document.removeEventListener("visibilitychange", closeWhenHidden);
 }
 
-/** True when a copied picture is nothing but black: the browser didn't hand the video over. No court is that dark. */
-function isBlack(from: HTMLCanvasElement): boolean {
-  const c = document.createElement("canvas");
-  c.width = c.height = 16;
-  const ctx = c.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(from, 0, 0, 16, 16);
-  const d = ctx.getImageData(0, 0, 16, 16).data;
-  return d.every((v, i) => i % 4 === 3 || v <= 2);
+/** The body to measure among those found in one picture, or null. Every choice of body is made here and nowhere else. */
+function bodyIn(found: PoseLandmarkerResult): Look {
+  const p = found.landmarks[0], w = found.worldLandmarks[0];
+  return p ? { p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q): [number, number, number] => [q.x, q.y, q.z]) } : null;
+}
+
+// ---- one clip -------------------------------------------------------------------------------------------------------
+
+/** The hits by sound, ms on the clip's clock, at most MOST_HITS spread through the clip, and why when there are none. */
+async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ hits: number[]; fps: number | null; why: ClipError["why"] }> {
+  const { heard, movie, why } = await listen(file, onShare, WHOLE_MAX);
+  const fps = movie?.video?.fps ?? null;
+  if (!heard) return { hits: [], fps, why: why === "silent" ? "silent" : !movie?.sound && file.size > WHOLE_MAX ? "too-big" : "sound" };
+  const moments = momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]);
+  const all = shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000);
+  if (all.length <= MOST_HITS) return { hits: all, fps, why: "no-hits" };
+  return { hits: Array.from({ length: MOST_HITS }, (_, i) => all[Math.round((i * (all.length - 1)) / (MOST_HITS - 1))]), fps, why: "no-hits" };
+}
+
+const sized = (video: HTMLVideoElement, longest: number) => {
+  const scale = Math.min(1, longest / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  return canvas;
+};
+/** An iPhone counts every canvas against the page until it is cleared away; an empty one costs nothing. */
+const empty = (canvas: HTMLCanvasElement) => { canvas.width = canvas.height = 0; };
+
+/**
+ * True when a copied picture is nothing but black: the browser didn't hand the video over. No court is that dark.
+ * Looked at through a small copy, because reading a canvas back can move it off the graphics chip.
+ */
+function isBlack(canvas: HTMLCanvasElement): boolean {
+  const small = document.createElement("canvas");
+  small.width = small.height = 16;
+  const ctx = small.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(canvas, 0, 0, 16, 16);
+  const all = ctx.getImageData(0, 0, 16, 16).data.every((v, i) => i % 4 === 3 || v <= 2);
+  empty(small);
+  return all;
 }
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
 
-function seek(video: HTMLVideoElement, s: number): Promise<void> {
-  return new Promise((ok) => {
-    const done = () => { video.removeEventListener("seeked", done); ok(); };
-    video.addEventListener("seeked", done);
-    video.currentTime = s;
-  });
-}
+/** One clip at a time: two at once would need two of everything, and a phone has room for one. */
+let last: Promise<unknown> = Promise.resolve();
+let reading = 0;
 
-/** The hits by sound, ms on the clip's clock, at most MOST_HITS spread through the clip. Empty when it has no sound. */
-async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ hits: number[]; fps: number | null }> {
-  const { heard, movie } = await listen(file, onShare);
-  const fps = movie?.video?.fps ?? null;
-  if (!heard) return { hits: [], fps };
-  const moments = momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]);
-  const all = shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000);
-  if (all.length <= MOST_HITS) return { hits: all, fps };
-  return { hits: Array.from({ length: MOST_HITS }, (_, i) => all[Math.round((i * (all.length - 1)) / (MOST_HITS - 1))]), fps };
-}
-
-/**
- * Every hit in the clip, read. `picked` is a moment the coach chose (ms), used when the clip has no sound to find hits
- * by: then that one swing is all there is.
- */
-export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: number): Promise<Clip> {
-  const landmarker = await loadTracker((share) => onStep({ stage: "load", share }));
-  onStep({ stage: "listen", share: 0 });
-  const found = await hitsBySound(file, (share) => onStep({ stage: "listen", share })).catch(() => ({ hits: [] as number[], fps: null }));
-  const byHand = found.hits.length === 0;
-  const hits = byHand ? (picked === undefined ? [] : [picked]) : found.hits;
-  if (!hits.length) throw new ClipError("no-hits");
-  const { video, done } = await openVideo(file);
+/** Every hit in the clip, read. */
+export async function readClip(file: Blob, onStep: (s: Step) => void, options: ReadOptions = {}): Promise<Clip> {
+  const before = last;
+  let done = () => {};
+  last = new Promise<void>((ok) => { done = ok; });
+  if (reading) onStep({ stage: "wait" });
+  reading += 1;
   try {
-    const fps = found.fps && found.fps > 5 ? found.fps : 30;
-    const aspect = video.videoWidth / video.videoHeight || 16 / 9;
-    const frame = 1000 / fps, step = Math.max(frame, 1000 / READ_RATE);
-    const want = new Set<number>();
-    for (const h of hits) {
-      const k = Math.floor(h / frame); // the picture showing when the ball was hit
-      for (const d of [-1, 0, 1]) want.add(k + d);
-      for (let t = h - BEFORE_MS; t <= h + AFTER_MS; t += step) want.add(Math.floor(t / frame));
-    }
-    const frames = [...want].filter((k) => k >= 0 && k * frame < video.duration * 1000).sort((a, b) => a - b);
-    const poses: Pose[] = [];
-    // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
-    // and a long side of 1280 is all the tracker uses anyway.
-    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext("2d")!;
-    let hit = 0, black = 0;
-    for (const k of frames) {
-      while (hit < hits.length - 1 && k * frame > hits[hit] + AFTER_MS) hit += 1;
-      onStep({ stage: "read", hit: hit + 1, of: hits.length });
-      const t = (k + 0.5) * frame; // the middle of the picture's time on screen, so the seek lands on it
-      await seek(video, t / 1000);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      if (black >= 0) {
-        black = isBlack(canvas) ? black + 1 : -1; // one real picture and it isn't looked at again
-        if (black >= Math.min(BLACK, frames.length)) throw new ClipError("black");
-        if (black > 0) continue;
-      }
-      const got = landmarker.detect(canvas);
-      const p = got.landmarks[0], w = got.worldLandmarks[0];
-      if (p) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
-    }
-    return { aspect, fps, seconds: video.duration, hits, byHand, poses };
+    await orStop(before, options.stop);
+    work();
+    return await read(file, onStep, options);
   } finally {
-    done();
+    // After a stop while waiting, the clip before is still being read: the next one waits for that too.
+    reading -= 1;
+    if (!reading) rest();
+    void before.then(done);
   }
 }
 
-/** The picture at a moment, as a JPEG, to show the swing the numbers came from. */
-export async function frameAt(file: Blob, ms: number, longest = 960): Promise<Blob> {
-  const { video, done } = await openVideo(file);
+async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked, draw, onPicture }: ReadOptions): Promise<Clip> {
+  if (!graphicsWork()) throw new ClipError("graphics-off");
+  onStep({ stage: "listen", share: 0 });
+  const film = await openFilm(file, stop);
+  const { video } = film;
+  const canvas = sized(video, LONGEST);
   try {
-    await seek(video, ms / 1000);
-    const scale = Math.min(1, longest / Math.max(video.videoWidth, video.videoHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(video.videoWidth * scale);
-    c.height = Math.round(video.videoHeight * scale);
-    c.getContext("2d")!.drawImage(video, 0, 0, c.width, c.height);
-    if (isBlack(c)) throw new ClipError("black");
-    return await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new ClipError("video"))), "image/jpeg", 0.85));
+    // The clip is checked before the tracker is fetched: one that can't be measured shouldn't cost a 35 MB download.
+    const found = await orStop(hitsBySound(file, (share) => onStep({ stage: "listen", share })), stop);
+    const byHand = found.hits.length === 0;
+    const hits = byHand ? (picked === undefined ? [] : [picked]) : found.hits;
+    if (!hits.length) throw new ClipError(found.why);
+    const fps = found.fps && found.fps > 5 ? found.fps : 30;
+    const clip: Clip = { aspect: video.videoWidth / video.videoHeight, fps, seconds: video.duration, hits, byHand, poses: [], played: [], pictures: [], frame: null };
+    const plan = planFor({ ...clip, hand });
+    // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
+    // and a long side of 1280 is all the tracker uses anyway.
+    const ctx = canvas.getContext("2d")!;
+    let losses = 0, black = 0;
+    const copy = async (t: number) => {
+      await inSight(stop);
+      await orStop(film.goTo(t, 1000 / fps), stop);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    };
+    /** Black, and still black when asked again: a phone can need a moment, at the start or after it has been locked. */
+    const staysBlack = async (t: number) => {
+      if (!isBlack(canvas)) return false;
+      await orStop(wait(300), stop);
+      await copy(t);
+      return isBlack(canvas);
+    };
+    const look = async (k: number, hit: number) => {
+      const t = plan.timeOf(k), started = black < clip.pictures.length;
+      await copy(t);
+      let got: Look = null;
+      // Every picture is checked until there's been a real one. After that, only the ones with nobody in them.
+      if (!started && (await staysBlack(t))) {
+        black += 1;
+        if (black >= BLACK) throw new ClipError("black");
+      } else {
+        got = await detect();
+        if (!got && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
+        onPicture?.(canvas, t, hit);
+      }
+      plan.saw(k, got);
+      clip.pictures.push({ t, hit, body: !!got });
+    };
+    /** The body in the canvas. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
+    const detect = async (): Promise<Look> => {
+      for (;;) {
+        const now = await orStop(loadTracker(onStep, stop), stop);
+        let got: PoseLandmarkerResult | null = null, error: unknown;
+        try {
+          got = now.landmarker.detect(canvas);
+        } catch (e) {
+          error = e;
+        }
+        // The page gets a turn here: to draw the progress, to hear Stop, and to be told the graphics have gone.
+        await orStop(wait(0), stop);
+        if (got && !now.lost()) return bodyIn(got);
+        closeTracker();
+        losses += 1;
+        if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "tracker", error);
+        await inSight(stop);
+        await orStop(wait(500), stop);
+      }
+    };
+
+    await orStop(loadTracker(onStep, stop), stop);
+    // Twice through, because reading a hit can show that the one before it needed another picture. It almost never does.
+    for (const again of [false, true]) {
+      for (let i = 0; i < hits.length; i += 1) {
+        for (let k = plan.next(i); k !== null; k = plan.next(i)) {
+          onStep({ stage: "read", hit: again ? hits.length : i + 1, of: hits.length });
+          await look(k, i);
+        }
+      }
+    }
+    if (black === clip.pictures.length) throw new ClipError("black");
+    clip.poses = clip.played = plan.poses();
+
+    const shown = draw?.(clip);
+    if (shown !== null && shown !== undefined) {
+      onStep({ stage: "draw" });
+      const i = hits.reduce((best, h, j) => (Math.abs(h - shown) < Math.abs(hits[best] - shown) ? j : best), 0);
+      for (const k of plan.round(i)) if (!plan.has(k)) await look(k, i);
+      clip.played = plan.poses();
+      await copy(shown);
+      await staysBlack(shown);
+      const kept = sized(video, KEPT_LONGEST);
+      kept.getContext("2d")!.drawImage(video, 0, 0, kept.width, kept.height);
+      clip.frame = await new Promise<Blob | null>((ok) => kept.toBlob(ok, "image/jpeg", 0.85));
+      empty(kept);
+      if (!clip.frame) throw new ClipError("graphics-lost", "no picture to keep");
+    }
+    return clip;
   } finally {
-    done();
+    empty(canvas);
+    film.close();
   }
 }
