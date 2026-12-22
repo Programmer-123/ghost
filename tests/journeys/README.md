@@ -48,4 +48,4 @@ What it can't tell you: how a real iPhone's camera, share sheet and sound behave
 
 ## A new Playwright
 
-`get-webkit.sh` names the Playwright version and the one layer of Microsoft's picture that holds WebKit. For a new version, list the layers of `mcr.microsoft.com/v2/playwright/manifests/v<version>-noble` (follow the amd64 one), find the one whose files are under `ms-playwright/webkit-`, and put its sha256 and the version at the top of the script.
+`get-webkit.sh` names the Playwright version and the one layer of Microsoft's picture that holds WebKit. For a new version, list the layers of `mcr.microsoft.com/v2/playwright/manifests/v<version>-noble` (follow the amd64 one), find the one whose files are under `ms-playwright/webkit-`, and put its sha256 and the version at the top of the script. GitHub runs the check inside the same picture: change its number in `.github/workflows/ci.yml` too.

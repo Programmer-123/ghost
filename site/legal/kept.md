@@ -10,6 +10,10 @@ They are saved in the browser you use Regroove in, and nowhere else. We never re
 
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
+## These pages
+
+Your browser keeps a copy of the pages themselves, so they open with no signal. It's the same copy for everyone, with nothing about you in it.
+
 ## Videos
 
 A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. The program that finds the body is downloaded from this site and runs on your phone.

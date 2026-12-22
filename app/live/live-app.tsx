@@ -86,7 +86,8 @@ export function LiveApp({ linked: link }: { linked?: Setup }) {
   );
 }
 
-const Page = ({ children }: { children: ReactNode }) => <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-6 pb-16">{children}</div>;
+/** `only` = what it shows is nowhere else, so site/offline leaves the page alone until they move on. */
+const Page = ({ children, only }: { children: ReactNode; only?: boolean }) => <div data-only-here={only ? "" : undefined} className="mx-auto flex w-full max-w-[640px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-6 pb-16">{children}</div>;
 const Title = ({ children }: { children: ReactNode }) => <h1 className={cn(DISPLAY, "text-[clamp(40px,11.5vw,64px)] leading-[1.02] text-balance")}>{children}</h1>;
 const Says = ({ children, className }: { children: ReactNode; className?: string }) => <p className={cn("ghost-voice text-[34px] leading-tight text-balance break-words", className)} style={{ color: GHOST_COLOUR }}>{children}</p>;
 
@@ -354,7 +355,7 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
 
   const { stage, share, stand, phase, done, of, note } = view;
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black">
+    <div data-only-here="" className="fixed inset-0 z-50 flex flex-col bg-black">
       <video ref={video} muted playsInline aria-label="You, live. Nothing is recorded." className={cn("absolute inset-0 size-full object-contain opacity-45", facing === "user" && "-scale-x-100")} />
       <div className="relative flex items-start justify-between gap-4 px-(--ghost-gutter) pt-[max(16px,env(safe-area-inset-top))]">
         <Tag>NEW · BEING TESTED</Tag>
@@ -405,7 +406,7 @@ function Outcome({ setup, f, onAgain }: { setup: Setup; f: Finished; onAgain: ()
         ? "The last swings had no cues, so that was you. One practice doesn't show it will last: next time starts quiet too, and that will."
         : "Your last quiet swings moved away from the cue. Worth showing your coach before you do more of it.";
   return (
-    <Page>
+    <Page only>
       <div className="flex flex-col gap-4">
         <Testing />
         <Title>{title}</Title>

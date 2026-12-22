@@ -13,7 +13,7 @@ import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawResult, fileOf, sendFile } from "./picture";
-import { encode, nameless, otherOf, practiceOf, retestsOf, type Plan, type Side } from "./plan";
+import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
@@ -27,7 +27,7 @@ const longest = (text: string) => Math.max(...text.split(" ").map((w) => w.lengt
 function Card({ plan }: { plan: Plan }) {
   const o = outcome(plan);
   if (!o) return null;
-  const between = practiceOf(plan).length;
+  const between = practiceBetween(plan).length;
   const other = otherOf(plan);
   return (
     <article className="ghost-hud relative flex flex-col gap-8 p-6 sm:p-10">

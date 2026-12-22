@@ -15,11 +15,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  *  only makes sense inside somebody's drill. */
 const OUT = new Set(["sq-firm-wrist-1", "sq-firm-wrist-2", "sq-stay-side-on-1", "sq-shoulder-turn-1", "sq-shoulder-turn-2", "sq-elbow-space-1", "sq-contact-in-front-1", "te-choke-up-1",
   "sq-swing-size-1"]); // the same thing to see as the big backswing on a drop
-/** A cue is one thing. These said two. */
-const SHORTER = {
-  "sq-early-preparation-1": "Get ready really early.",
-  "sq-still-body-1": "Keep your body still and let your arm swing through.",
-};
 const MOST = { fault: 60, cue: 120, when: 120, drill: 220 }; // the form's own limits, and what fits on two lines
 
 /** The sports a player can count In and Out in, as the page asks for it. */
@@ -30,7 +25,7 @@ if (!from) throw new Error("say which folder the new cards are in");
 for (const file of (await readdir(from)).filter((f) => SPORTS.includes(f.replace(/\.json$/, ""))).sort()) {
   const { sport, cards } = JSON.parse(await readFile(path.join(from, file), "utf8"));
   const seen = new Set();
-  const kept = cards.filter((c) => !OUT.has(c.id)).map((c) => ({ ...c, cue: SHORTER[c.id] ?? c.cue })).map((c) => {
+  const kept = cards.filter((c) => !OUT.has(c.id)).map((c) => {
     for (const [k, most] of Object.entries(MOST)) {
       if (typeof c[k] !== "string" || c[k].length > most || c[k] !== c[k].trim()) throw new Error(`${file} ${c.id}: ${k} doesn't fit`);
     }

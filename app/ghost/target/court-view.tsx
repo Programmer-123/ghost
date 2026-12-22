@@ -15,16 +15,16 @@ import { depthWords, landWords, wallWords } from "./words";
 const EYE = { back_m: 40, up_m: 11 }; // the picture's viewpoint, from the front wall and above the floor
 const SCALE = 3000;
 const SIDE_OUT_BACK_M = 2.13; // the side-wall out line at the back wall (services/physics/ball.py BACK_OUT_M)
-const MID = FLOOR.width_m / 2;
+export const MID = FLOOR.width_m / 2;
 const PAD = 6;
 
 /** A point on the picture from metres: left to right across the court, up from the floor, back from the front wall. */
-function project(x: number, up: number, back: number): [number, number] {
+export function project(x: number, up: number, back: number): [number, number] {
   const d = EYE.back_m - back;
   return [(SCALE * (x - MID)) / d, (SCALE * (EYE.up_m - up)) / d];
 }
 
-const LOW_M = 2.9; // the picture stops here up the wall unless the box is higher, so a phone shows the boxes bigger
+export const LOW_M = 2.9; // the picture stops here up the wall unless the box is higher, so a phone shows the boxes bigger
 const FOOT = project(0, 0, 0)[1]; // where the front wall meets the floor
 const [LEFT, BOTTOM] = project(0, 0, FLOOR.length_m);
 function view(up_m: number): string {
