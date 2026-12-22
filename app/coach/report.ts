@@ -6,6 +6,8 @@
 import { lineUp, shownOf, type Body } from "../swing/body";
 import { compare, wordFor, type Change } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
+import { practiceNow } from "./practice";
+import { practiceLine, stepAim } from "./practice-words";
 import { LIMITS, PRACTICE_BALLS, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, theirNext, type Lesson, type Plan, type Side } from "./plan";
 import type { Still, Slot } from "./stills";
 import { capital, coachName, outcome } from "./words";
@@ -86,7 +88,8 @@ const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
 /** What a change rests on, and what it doesn't say. Read by the player, and by a parent. */
 export const basis = (c: Moved, beside: boolean) =>
   `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. It's only called a change because it's bigger than the difference between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}`;
-export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}. Next time we film, we'll see what has moved.`;
+/** One camera can't give a joint's true angle, only one to compare with the next video from the same spot. */
+export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}, as this camera sees it. We'll film from the same spot next time to see what has moved.`;
 /** On every page that has lines or numbers from a video. */
 export const SWING_TAGS = "measured from video · new, being tested";
 
@@ -145,8 +148,15 @@ export function askCount(p: Plan, l: Lesson): { button: string; line: string } |
   const next = theirNext(p, l.at);
   if (!next) return null;
   const n = ballsFor(next);
+  const changing = next === "practice" ? practiceLine(p) : null;
+  if (changing) return { button: `Count ${n} balls`, line: changing };
   const often = next === "practice" ? `${PRACTICE_BALLS} balls, twice a week,` : `${n} balls`;
   return { button: `Count ${n} balls`, line: `${l.next ? "Then count" : "Count"} ${often} and send ${coachName(p)} the number.` };
+}
+/** What they aim at until next time. Practice that changes with their counts can have an easier or a harder target. */
+export function aimFor(p: Plan, l: Lesson): Plan["aim"] {
+  const now = theirNext(p, l.at) === "practice" ? practiceNow(p) : null;
+  return now ? stepAim(p, now.step) : p.aim;
 }
 /** "3 practice counts in between.", or nothing. */
 export function betweenWords(p: Plan): string {

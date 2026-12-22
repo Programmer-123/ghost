@@ -11,8 +11,9 @@ import { BRAND, BRAND_FILE } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, type Faces } from "./picture";
 import { pdfOf, type PdfPage } from "./pdf";
+import { asSet } from "./practice";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SWING_TAGS, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
+import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
@@ -195,7 +196,7 @@ function count(g: G, f: Faces, plan: Plan): Block | null {
 
 /** Every count of this shot over time, once there are enough to make a line. */
 function chart(plan: Plan): Block | null {
-  const counts = plan.counts.filter((c) => !c.other);
+  const counts = plan.counts.filter((c) => !c.other && asSet(c)); // one made easier or harder can't sit on the same line
   if (counts.length < 3) return null;
   const all = counts.map(rate);
   let [low, high] = [10 * Math.floor(Math.min(...all) / 10), 10 * Math.ceil(Math.max(...all) / 10)];
@@ -305,14 +306,14 @@ function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
 }
 
 function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Block {
-  const aim = plan.aim;
+  const aim = aimFor(plan, lesson);
   const what = askCount(plan, lesson);
   const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 3));
   const wide = 520;
   const x = M + wide + GAP;
   const target = (room: number, at: number) => tags(g, f, ["Land it here"], GHOST_COLOUR, at, room);
   const where = aim.on === "court"
-    ? stack(26, beside(court(plan, aim, M, wide), stack(14, target(FULL - wide - GAP, x), text(g, f, `${capital(targetWords(plan))}.`, { size: 38, high: 52 }, x, FULL - wide - GAP, 6))), text(g, f, tapeWords(plan) ?? "", BODY, M, FULL, 5))
+    ? stack(26, beside(court(plan, aim, M, wide), stack(14, target(FULL - wide - GAP, x), text(g, f, `${capital(targetWords({ ...plan, aim }))}.`, { size: 38, high: 52 }, x, FULL - wide - GAP, 6))), text(g, f, tapeWords({ ...plan, aim }) ?? "", BODY, M, FULL, 5))
     : stack(14, target(FULL, M), text(g, f, aim.target, { size: 52, high: 66, weight: 200, colour: GHOST_COLOUR }, M, FULL, 3));
   const button: Block | null = link && what ? {
     high: 166,

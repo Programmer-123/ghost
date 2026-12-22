@@ -11,17 +11,17 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
+import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital } from "./words";
 
-type Draft = Omit<Plan, "id" | "made" | "counts" | "aim"> & ShotDraft;
+type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
 
 function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", remote: p?.remote ?? false,
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
@@ -48,6 +48,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
     const reword = from && !next;
+    const practice = d.changes ? ((reword && from.practice) || { at: clock(), step: null }) : null;
     onSave({
       id: reword ? from.id : newId(),
       made: reword ? from.made : clock(),
@@ -65,6 +66,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
       ...(noVideo ? { noVideo: true } : {}),
+      ...(practice ? { practice } : {}),
       // New words are all that changed: a finished fix stays finished, and a count taken out stays out.
       ...(reword && from.ended ? { ended: true } : {}),
       ...(reword && from.nameOff ? { nameOff: true } : {}),
@@ -115,6 +117,18 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
 
           <Part title="The one fix">
             <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
+          </Part>
+
+          <Part title="Practice in between">
+            <Segments aria-label="What decides their practice" className="[&>*]:flex-1">
+              <Segment pressed={d.changes} onClick={() => set({ changes: true })}>
+                Changes with counts
+              </Segment>
+              <Segment pressed={!d.changes} onClick={() => set({ changes: false })}>
+                Always the same
+              </Segment>
+            </Segments>
+            <p className="text-[14px] leading-relaxed text-(--soft)">{d.changes ? "It starts from their first count, then gets easier, harder or more varied. You can pick a step or hold one on their page." : `${PRACTICE_BALLS} balls at your target, twice a week.`}</p>
           </Part>
 
           <Part title="Count again in">

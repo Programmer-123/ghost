@@ -27,14 +27,16 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { practiceNow, reworded } from "./practice";
+import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
-import { askWords, capital, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
+import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
@@ -190,7 +192,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && isLatest(s, retestsOf(from)) && putStill(p.id, "before", s));
             if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
-            setStore({ ...putPlan(closed, p), coach: p.coach || store.coach });
+            setStore({ ...putPlan(closed, from && !next ? reworded(from, p, clock()) : p), coach: p.coach || store.coach });
             // Going back from here goes to where they came from, not to an empty form that would save this one twice.
             if (route.edit) go(`/p/${p.id}`);
             else swap(`/p/${p.id}`);
@@ -223,7 +225,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
-    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, p))} />;
+    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
       return (
@@ -233,6 +235,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           store={store}
           now={now}
           news={route.to === "player" ? route.news : 0}
+          onPlan={(p) => setStore(putPlan(store, p))}
           onDropCount={(c) => setStore(putPlan(store, dropCount(plan, c)))}
           onDrop={() => {
             const all = plansOf(store, plan);
@@ -357,9 +360,14 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
+  // A step the coach has just set is kept as soon as its link is opened, because the player may come back by an older one.
+  const news = Boolean(kept && plan.practice && plan.practice.at > (kept.practice?.at ?? 0));
+  useEffect(() => {
+    if (news) onMine(here);
+  }, [news, here, onMine]);
   if (filming) {
     const use = (marks: string) => {
-      const count = countOf(marks, filming);
+      const count = countOf(marks, filming, false, practiceNow(all)?.step);
       onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, marks: "" }));
       setFilming(null);
       setCounting({ kind: filming, other: false, made: { marks, count } });
@@ -375,6 +383,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
+      const then = kind === "practice" && last ? nextUp({ ...p, counts: p.counts.filter((c) => c !== last) }, p) : null;
       if (plan.other && kind !== "practice" && !other) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
@@ -386,6 +395,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
         <>
           {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
           {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
+          {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
           {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;

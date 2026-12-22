@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { Body } from "../swing/body";
 import { LM, summarise, type MetricId, type SwingRead } from "../swing/measure";
 import { DAY_MS, lessonOn, merge, parseRoute, putLesson, readPlan, type Count, type Kind, type Lesson, type Plan } from "./plan";
-import { angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, mainChange, measured, names, noteLines, pickerAt, plainly, shapeOf, startBasis, tidy, typical, whenWords, written, type Measured, type Sources } from "./report";
+import { aimFor, angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, mainChange, measured, names, noteLines, pickerAt, plainly, shapeOf, startBasis, tidy, typical, whenWords, written, type Measured, type Sources } from "./report";
 import { SAMPLE_RESULT, samplePlans } from "./sample";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { VERDICT_WORDS } from "./words";
@@ -58,7 +58,7 @@ test("one video is where they are starting from, not a change", () => {
   assert.deepEqual(shapeOf(one, false), { kind: "one", side: "before" });
   assert.equal(mainChange(measured(one.swings), "Bend your knee."), null);
   assert.equal(measured(src(null, null).swings), null);
-  assert.match(startBasis(1), /from 1 swing\./);
+  assert.match(startBasis(1), /from 1 swing, as this camera sees it\./);
 });
 
 test("the change shown is the one the cue is about, or the biggest", () => {
@@ -127,6 +127,14 @@ test("the button says the count it opens, and isn't there when there is nothing 
   assert.equal(askCount(plan({ counts: [count(0, "first", 14)] }), lesson(1))?.button, "Count 20 balls");
   assert.deepEqual(askCount(plan({ remote: true }), lesson(0)), { button: "Count 40 balls", line: "Then count 40 balls and send Sam the number." });
   assert.equal(askCount(plan({ remote: true, cue: "", counts: [count(0, "first", 14)] }), lesson(1)), null);
+});
+
+test("practice that changes says what is easier or harder about it, and aims at that box", () => {
+  const p = plan({ practice: { at: day(0), step: null }, counts: [count(0, "first", 8)] });
+  assert.match(askCount(p, lesson(1))!.line, /^A bigger box\. .* send Sam each number\.$/);
+  assert.deepEqual(aimFor(p, lesson(1)), { ...p.aim, size: "big" });
+  const due = plan({ remote: true, practice: { at: day(0), step: null }, counts: [] });
+  assert.deepEqual(aimFor(due, lesson(1)), due.aim, "a test is always at the coach's own target");
 });
 
 test("a day has one lesson, and the last thing written that day stands", () => {
