@@ -14,7 +14,7 @@ const never = () => () => {};
 export const useBase = () => useSyncExternalStore(never, () => document.baseURI, () => "https://getregroove.com/");
 
 const TO: { page: PageId; who: string; words: string }[] = [
-  { page: "front", who: "A friend", words: "Is your practice working? This has a 30-second go at being the coach, and it counts your own shots after." },
+  { page: "front", who: "A friend", words: "Is your practice working? Be the coach for 30 seconds, then count your own shots. No app, no login." },
   { page: "coach", who: "A coach", words: "This could be useful for your players. You set one fix, count their shot, and count it again two weeks later, so you both see if it moved. No app, no login." },
   { page: "team", who: "A team", words: "How about this for our group chat? One link, everyone counts the same shot, and we see if the team moves. No app, no login." },
 ];

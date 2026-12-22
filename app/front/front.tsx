@@ -56,7 +56,7 @@ export function Front({ mine }: { mine: Store }) {
   return (
     <div className="flex flex-col">
       <PickUp mine={mine} />
-      <div className={cn(WRAP, "grid gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
+      <div className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
         <section className="flex min-w-0 flex-col gap-5 lg:gap-7">
           <h1 className={TITLE}>Is your practice working?</h1>
           <p className={LEAD}>

@@ -4,7 +4,7 @@
 // call that player's last five balls In or Out, and see the count again two weeks later. It is all marked MOCK. The
 // picture is aryan, 11 December 2026, shown with their OK.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
@@ -135,8 +135,18 @@ export function Try({ after, className }: { /** Where to go from here, once it's
   const marks = SO_FAR + taps;
   const hits = marks.split("i").length - 1;
   const end = counted ? endOf(taps) : null;
+  // The button just pressed is gone, so whoever is on a keyboard or hearing the page carries on from the new heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const begun = useRef(false);
+  useEffect(() => {
+    if (begun.current) heading.current?.focus({ preventScroll: true });
+  }, [step, counted]);
+  const goTo = (next: number) => {
+    begun.current = true;
+    setStep(next);
+  };
   const again = () => {
-    setStep(0);
+    goTo(0);
     setPick(null);
     setTaps("");
   };
@@ -145,7 +155,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
       <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-3 sm:px-5">
         <ol className="flex min-w-0 items-center gap-3 sm:gap-5">
           {STEPS.map((name, i) => (
-            <li key={name} aria-current={i === step ? "step" : undefined} className={cn(mono.label, "tracking-[0.12em]! whitespace-nowrap sm:tracking-[0.2em]!", i === step ? "text-foreground" : "text-muted-foreground opacity-70")}>
+            <li key={name} aria-current={i === step ? "step" : undefined} className={cn(mono.label, "tracking-[0.12em]! whitespace-nowrap sm:tracking-[0.2em]!", i === step ? "text-foreground" : "text-muted-foreground opacity-70 max-[359px]:hidden")}>
               {name}
             </li>
           ))}
@@ -168,7 +178,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
         {step === 0 && (
           <>
             <div className="flex flex-col gap-3">
-              <h2 className="text-[19px] leading-snug">You&apos;re the coach. What&apos;s the one thing {NAME} should fix?</h2>
+              <h2 ref={heading} tabIndex={-1} className="text-[19px] leading-snug text-balance outline-none">You&apos;re the coach. What&apos;s the one thing {NAME} should fix?</h2>
               <div role="group" aria-label="The one fix" className="flex flex-col">
                 {PICKS.map((p) => (
                   <button key={p.id} type="button" aria-pressed={pick === p} onClick={() => setPick(p)} className={cn("flex min-h-11 items-center gap-3 border-t text-left text-[16px] transition-colors last:border-b hover:text-foreground", pick === p ? "text-foreground" : "text-(--soft)")}>
@@ -178,7 +188,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
                 ))}
               </div>
             </div>
-            <Button disabled={!pick} onClick={() => setStep(1)} className="h-13 w-full">
+            <Button disabled={!pick} onClick={() => goTo(1)} className="h-13 w-full">
               Count {NAME}&apos;s shots <ArrowRight aria-hidden />
             </Button>
           </>
@@ -187,7 +197,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
         {step === 1 && (
           <>
             <div className="flex flex-col gap-3">
-              <h2 className="text-[19px] leading-snug">{counted ? `${hits} of ${TEST_BALLS} went in. That's the first count.` : `${NAME} has hit ${SO_FAR.length}. You call the last ${BALLS.length}.`}</h2>
+              <h2 ref={heading} tabIndex={-1} className="text-[19px] leading-snug outline-none">{counted ? `${hits} of ${TEST_BALLS} went in. That's the first count.` : `${NAME} has hit ${SO_FAR.length}. You call the last ${BALLS.length}.`}</h2>
               <Squares marks={marks} />
               <p aria-live="polite" className="flex items-baseline justify-between gap-3">
                 <span className={cn(mono.value, "text-[14px]")}>
@@ -202,7 +212,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
               </p>
             </div>
             {counted ? (
-              <Button onClick={() => setStep(2)} className="h-16 w-full">
+              <Button onClick={() => goTo(2)} className="h-16 w-full">
                 Jump 2 weeks ahead <ArrowRight aria-hidden />
               </Button>
             ) : (
@@ -221,7 +231,7 @@ export function Try({ after, className }: { /** Where to go from here, once it's
         {step === 2 && end && (
           <>
             <div role="status" className="flex flex-col gap-2">
-              <h2 className="text-[19px] leading-snug text-pretty">{VERDICT_WORDS[end.means]}</h2>
+              <h2 ref={heading} tabIndex={-1} className="text-[19px] leading-snug text-pretty outline-none">{VERDICT_WORDS[end.means]}</h2>
               <p className="text-[14.5px] leading-relaxed text-pretty text-(--soft)">
                 {NAME} is made up. {end.means === "level" ? "The answer isn't fixed: it comes from the balls you called." : "With a real player, you do the counting and this is what you both see."}
               </p>
