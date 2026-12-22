@@ -91,7 +91,14 @@ Checked by eye, picture by picture, on 71 forehands and 6 other sounds in five o
 
 All 6 non-hits are refused. "Right" is the strings' own sound, 45 ms before to 25 ms after the hit seen by eye. The check clips weren't untouched: one rule (`EARLIEST.wallAfter`) was added after an earlier version refused 2 hits in 2557-b, and 5381 and 5382 had been seen to fail before the last tuning, which used only the first two clips. Moving every picture by up to 12 ms changed nothing with the heavy tracker. With the full one (first three clips) it was one real hit refused in three of six tries, and none wrong.
 
-**Cost:** 14% more pictures over the five clips (1,652 to 1,886 at up to 12 hits each), and 9% for four hits. It is next to nothing on a clean clip (293 to 297 on 2557-a) and most where many sounds are refused (334 to 456 on 5381, whose claps and dropped balls were measured as swings before).
+**Cost:** worked out from saved bodies, 14% more pictures over the five clips (1,652 to 1,886 at up to 12 hits each), and 13% at up to four (558 to 632). It is next to nothing on a clean clip and most where many sounds are refused (334 to 456 on 5381, whose claps and dropped balls were measured as swings before). In the page itself, up to 12 hits, headless Chromium, the before and after side by side on a busy 4-core machine:
+
+| Clip | Pictures read | Time | Swings measured | At the hit / at the wall / not a hit |
+|---|---|---|---|---|
+| Behind, 2557-a | 319 to 325 | 706 to 722 s | 11 to 10 | 4 / 6 / 1 to 10 / 0 / 0 |
+| Side, 5382 | 308 to 357 | 540 to 621 s | 11 to 12 | 11 / 0 / 0 to 12 / 0 / 0 |
+
+Only the difference in time means anything. No phone has been timed.
 
 **Sound's travel time.** Sound takes 2.9 ms a metre. From behind, at about 4 m, the hit is heard 11 ms after the camera took the picture, as it should be. `seenAt` takes off 5 m's worth and puts back the half picture the page's clock is early by. The settled moment is then within 6 ms of the eye from behind (middle swing, worst 17), and 24 to 33 ms early on the side clips, whose sound runs ahead of their picture by up to 45 ms (probably from re-encoding; it drifts through the clip). Working the distance out from the player's height was no better, so it isn't done. Filming one clip from 3 m and the other from 8 m moves the middle knee by 0.6 to 2.8° and the lean by 0.3° or less, well under their floors.
 
