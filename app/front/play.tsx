@@ -65,7 +65,7 @@ export function Play({ mine, seen }: { mine: Store; seen: Plan | null }) {
           <h2 className={HEADING}>See what changed in your swing.</h2>
         </div>
         <div className="flex flex-col gap-6">
-          <p className={WORDS}>Open a video from before and one from after. Up to 12 hits in each are measured on your phone, and the two swings are laid over each other. Only changes bigger than your own swings vary are called.</p>
+          <p className={WORDS}>Open a video from before and one from after. Up to 20 hits in each are measured on your phone, and the two swings are laid over each other. Only changes bigger than your own swings vary are called.</p>
           <div className="flex flex-col">
             <RowLink href="#/swing">
               <span className="text-[17px]">Compare two swings</span>

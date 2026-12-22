@@ -39,7 +39,10 @@ const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
 // The body check's tracker (app/swing): Google's MediaPipe Pose Landmarker, heavy, Apache 2.0 for code and model. The
 // code comes from npm; the model is downloaded once from Google's own storage, checked against this fingerprint, kept
 // in node_modules/.cache and never put in git. Both are served from the site itself, so nothing is fetched elsewhere.
+// A phone keeps these files for good under the names in app/swing/tracker-files.json, so each name must hold the
+// start of its file's fingerprint, and trackerFiles() stops the build when one doesn't match what it is about to ship.
 const TRACKER = path.join(ROOT, "node_modules/@mediapipe/tasks-vision");
+const FILES = JSON.parse(await readFile(path.join(ROOT, "app/swing/tracker-files.json"), "utf8"));
 const MODEL = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
   sha256: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b",
@@ -49,15 +52,27 @@ const LITE = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
   sha256: "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
 };
-async function poseModel(MODEL) {
-  const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
-  const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${MODEL.sha256.slice(0, 12)}.bin`);
+const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
+/** Every tracker file the page asks for, by the name it asks with. */
+async function trackerFiles() {
+  const [model, loader, wasm] = await Promise.all([poseModel(MODEL), ...["js", "wasm"].map((ext) => readFile(path.join(TRACKER, `wasm/vision_wasm_internal.${ext}`)))]);
+  for (const [what, data] of Object.entries({ model, loader, wasm })) {
+    const { file, bytes } = FILES[what], start = fingerprint(data).slice(0, 8);
+    if (!file.includes(`-${start}`) || bytes !== data.length) throw new Error(`the tracker's ${what} has changed: app/swing/tracker-files.json should name it with ${start} and ${data.length} bytes. Check the body check's numbers before you change it.`);
+  }
+  // In pieces: Cloudflare serves no file over 25 MiB, and a dropped connection then loses one piece, not the lot.
+  // app/swing/files.ts cuts them the same way.
+  const each = Math.ceil(model.length / FILES.model.pieces);
+  return [[FILES.loader.file, loader], [FILES.wasm.file, wasm], ...Array.from({ length: FILES.model.pieces }, (_, i) => [`${FILES.model.file}.${i}.bin`, model.subarray(i * each, (i + 1) * each)])];
+}
+async function poseModel({ url, sha256 }) {
+  const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${sha256.slice(0, 12)}.bin`);
   const have = await readFile(kept).catch(() => null);
-  if (have && fingerprint(have) === MODEL.sha256) return have;
-  const res = await fetch(MODEL.url);
+  if (have && fingerprint(have) === sha256) return have;
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`the body tracker's model didn't download (${res.status})`);
   const data = Buffer.from(await res.arrayBuffer());
-  if (fingerprint(data) !== MODEL.sha256) throw new Error("the downloaded body tracker model isn't the one the body check was checked with");
+  if (fingerprint(data) !== sha256) throw new Error("the downloaded body tracker model isn't the one the body check was checked with");
   await mkdir(path.dirname(kept), { recursive: true });
   await writeFile(kept, data);
   return data;
@@ -187,7 +202,7 @@ if (single) {
   await writeFile(file, page({ card: PAGES.front, at: "front", head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
-  const [model, lite] = await Promise.all([poseModel(MODEL), poseModel(LITE)]);
+  const [tracker, lite] = await Promise.all([trackerFiles(), poseModel(LITE)]);
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
@@ -210,11 +225,8 @@ if (single) {
     writeFile(path.join(SITE, boot), js.boot),
     writeFile(path.join(SITE, "app.webmanifest"), manifest(PAGES.front.about)),
     ...["favicon.ico", "touch-icon.png", ...ICONS.map(([f]) => f)].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
-    // Named as app/swing/tracker.ts asks for them.
-    // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
-    ...[0, 1].map((i) => writeFile(path.join(SITE, "tracker", `pose-heavy-${MODEL.sha256.slice(0, 8)}.${i}.bin`), model.subarray(i ? model.length >> 1 : 0, i ? model.length : model.length >> 1))),
+    ...tracker.map(([name, data]) => writeFile(path.join(SITE, name), data)),
     writeFile(path.join(SITE, "tracker", `pose-lite-${LITE.sha256.slice(0, 8)}.bin`), lite), // as app/live/eyes.ts asks for it
-    ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
     ...[...PICTURES, REPORT].map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),

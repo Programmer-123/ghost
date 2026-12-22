@@ -223,7 +223,7 @@ export function nearest(poses: readonly Pose[], t: number): number {
 
 /** The hand's speed across the picture at the hit as a share of its top speed round it, + to the right. Null when the
  *  hand wasn't seen there. */
-function acrossAt(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[]): number | null {
+export function acrossAt(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[]): number | null {
   const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
   const seen = around(clip, t, hits).filter((p) => p.t >= t - 220 && seenAt(p, wrist)).map((p) => ({ t: p.t, ...flat(p, aspect)[wrist] }));
   let top = 0, there = 0, off = Infinity;

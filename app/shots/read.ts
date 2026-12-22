@@ -5,7 +5,9 @@
 import { momentsOf, shotsIn, REACH } from "../film/hits";
 import { listen } from "../film/listen";
 import type { Pose } from "../swing/measure";
-import { ClipError, dropTracker, loadTracker, openVideo, seek } from "../swing/tracker";
+import { ClipError, Stopped, holdTracker, type Held } from "../swing/tracker";
+import { orStop } from "../swing/trouble";
+import { inSight, openFilm } from "../swing/video";
 import { LOOK } from "./name";
 
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; done: number; of: number };
@@ -14,34 +16,8 @@ export type Shot = { t: number; poses: Pose[] };
 
 /** Least time between two hits, s: a player feeding themselves is slower than this, and so is one side of a rally. */
 const APART = 1.2;
-/** A picture that takes longer than this to arrive is left out, ms: some browsers never answer a seek. */
-const PATIENCE = 5000;
 /** The tracker's own picture is far smaller than this, so nothing bigger is copied for it. */
 const LONGEST = 960;
-
-/** Safari can say it has jumped before the new picture is there. How long to wait for the picture itself, ms. */
-const SHOWN = 400;
-
-const after = (ms: number) => new Promise<false>((ok) => setTimeout(() => ok(false), ms));
-
-/** Jumps, and waits for the picture as well as the jump. False when the jump took too long. */
-async function show(video: HTMLVideoElement, s: number): Promise<boolean> {
-  let call = 0;
-  const drawn = new Promise<void>((ok) => {
-    if ("requestVideoFrameCallback" in video) call = video.requestVideoFrameCallback(() => ok());
-    else setTimeout(ok, 60);
-  });
-  const there = await Promise.race([seek(video, s).then(() => true), after(PATIENCE)]);
-  if (there) await Promise.race([drawn, after(SHOWN)]);
-  if (call) video.cancelVideoFrameCallback(call);
-  return there;
-}
-
-/** A small copy of the picture, to tell a new picture from the last one still standing there. */
-function print(from: HTMLCanvasElement, small: CanvasRenderingContext2D): string {
-  small.drawImage(from, 0, 0, small.canvas.width, small.canvas.height);
-  return small.getImageData(0, 0, small.canvas.width, small.canvas.height).data.join();
-}
 
 /** The moments the rule looks at for a hit, ms. Never before the video starts or after it ends. */
 export function looksAt(hit: number, end: number): number[] {
@@ -57,53 +33,54 @@ const FROZEN = 2;
 
 /** Reads every hit. Stops between two pictures when `stop` is aborted, keeping what has been handed over. */
 export async function readSession(file: Blob, onStep: (s: Step) => void, onShot: (s: Shot) => void, stop: AbortSignal): Promise<void> {
+  try {
+    await read(file, onStep, onShot, stop);
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e;
+  }
+}
+
+async function read(file: Blob, onStep: (s: Step) => void, onShot: (s: Shot) => void, stop: AbortSignal): Promise<void> {
   onStep({ stage: "listen", share: 0 });
-  const { heard } = await listen(file, (share) => onStep({ stage: "listen", share }));
+  const { heard, movie } = await orStop(listen(file, (share) => onStep({ stage: "listen", share })), stop);
   const hits = heard ? shotsIn(momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]), { apart: APART, reach: REACH.usual }).map((m) => m.t * 1000) : [];
   if (!hits.length) throw new ClipError("no-hits");
-  if (stop.aborted) return;
-  const landmarker = await loadTracker((share) => onStep({ stage: "load", share }));
-  if (stop.aborted) return;
-  const { video, done } = await openVideo(file);
+  // The video before the tracker: one that can't be played shouldn't cost the download.
+  const film = await openFilm(file, stop), { video } = film;
+  const canvas = document.createElement("canvas");
+  let tracker: Held | null = null;
   try {
-    const scale = Math.min(1, LONGEST / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
+    tracker = await holdTracker((s) => {
+      if (s.stage === "load") onStep({ stage: "load", share: s.got / s.of });
+      if (s.stage === "start") onStep({ stage: "load", share: 1 });
+    }, stop);
+    const scale = Math.min(1, LONGEST / Math.max(video.videoWidth, video.videoHeight)), fps = movie?.video?.fps ?? 0, each = 1000 / (fps > 5 ? fps : 30);
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext("2d")!;
-    const tiny = document.createElement("canvas");
-    tiny.width = 64;
-    tiny.height = 36;
-    const small = tiny.getContext("2d", { willReadFrequently: true })!;
-    let frozen = 0;
+    let frozen = 0, last = -1;
     for (const [i, hit] of hits.entries()) {
       onStep({ stage: "read", done: i, of: hits.length });
-      const poses: Pose[] = [];
-      const times = looksAt(hit, video.duration * 1000), seen = new Set<string>();
+      const poses: Pose[] = [], times = looksAt(hit, video.duration * 1000);
+      let fresh = 0;
       for (const t of times) {
-        if (stop.aborted) return;
-        if (!(await show(video, t / 1000))) continue;
+        await inSight(stop);
+        const look = await orStop(film.goTo(t, each), stop);
+        if (look === last) continue; // an old picture again says nothing about how the body moved
+        last = look;
+        fresh += 1;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const now = print(canvas, small);
-        if (seen.has(now)) continue; // an old picture again says nothing about how the body moved
-        seen.add(now);
-        const got = (() => {
-          try {
-            return landmarker.detect(canvas);
-          } catch (e) {
-            dropTracker();
-            throw new ClipError("stopped", String(e));
-          }
-        })();
-        const p = got.landmarks[0], w = got.worldLandmarks[0];
+        const got = await tracker.detect(canvas), p = got.landmarks[0], w = got.worldLandmarks[0];
         if (p && w) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w.map((q) => [q.x, q.y, q.z]) });
       }
-      const stale = seen.size < Math.min(FRESH, times.length);
+      const stale = fresh < Math.min(FRESH, times.length);
       if (frozen >= 0) frozen = stale ? frozen + 1 : -1; // one good hit and it isn't counted again
       if (frozen >= Math.min(FROZEN, hits.length)) throw new ClipError("black");
       onShot({ t: hit, poses: stale ? [] : poses });
     }
   } finally {
-    done();
+    canvas.width = canvas.height = 0;
+    tracker?.done();
+    film.close();
   }
 }

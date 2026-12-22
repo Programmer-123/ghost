@@ -295,7 +295,7 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
         el.srcObject = stream;
         await el.play().catch(() => {});
         const models = await loadEyes((share) => patch({ share }));
-        if (!live) return;
+        if (!live) return models.heavy.done();
         patch({ stage: "finding" });
         lastPicture = performance.now();
         eyes = new Eyes(el, models, {

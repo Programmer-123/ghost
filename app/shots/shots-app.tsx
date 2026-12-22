@@ -11,7 +11,7 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import type { Hand } from "../swing/measure";
-import { ClipError } from "../swing/tracker";
+import { ClipError, TROUBLE as GENERAL } from "../swing/trouble";
 import { KINDS, clock, nameOf, picked, rowsOf, type Pick, type Row, type Said } from "./list";
 import { readSession, type Shot, type Step } from "./read";
 
@@ -19,11 +19,14 @@ const DISPLAY = "ghost-swing-display";
 /** A shot is played from a little before the hit, so the takeback is seen, to just after it, s. */
 const FROM = 1.2, TO = 1;
 
+const PART_WAY = "Reading stopped part way through. The shots already found are still here. Load the page again to read the rest.";
 const TROUBLE: Record<ClipError["why"], string> = {
-  tracker: "The body tracker didn't start. Check you're online for the first go (it's about 45 MB, once), then try again.",
+  ...GENERAL,
   video: "This browser can't open that video. Try it on the phone that filmed it.",
   black: "This browser couldn't read the pictures in that video. Load the page again and retry, or try another browser.",
-  stopped: "Reading stopped part way through. The shots already found are still here. Load the page again to read the rest.",
+  stopped: PART_WAY,
+  stuck: PART_WAY,
+  "graphics-lost": PART_WAY,
   "no-hits": "No hits could be heard in this video. It needs its sound on, and a ball being hit.",
 };
 

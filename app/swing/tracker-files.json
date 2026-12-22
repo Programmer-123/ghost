@@ -1,0 +1,5 @@
+{
+  "loader": { "file": "tracker/vision-63ccda62.js", "bytes": 336957, "sent": 82264 },
+  "wasm": { "file": "tracker/vision-c17c385b.wasm", "bytes": 14936533, "sent": 4119577 },
+  "model": { "file": "tracker/pose-heavy-64437af8", "bytes": 30664242, "pieces": 8 }
+}

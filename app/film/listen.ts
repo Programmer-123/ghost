@@ -40,8 +40,8 @@ function decoder(): (bytes: ArrayBuffer) => Promise<{ x: Float32Array; samples: 
   };
 }
 
-/** One clip's sharp sounds. `onPart` is told how far along it is, 0 to 1. */
-export async function listen(file: Blob, onPart: (share: number) => void = () => {}): Promise<Listened> {
+/** One clip's sharp sounds. `onPart` is told how far along it is, 0 to 1. A file bigger than `wholeMax` is never loaded whole. */
+export async function listen(file: Blob, onPart: (share: number) => void = () => {}, wholeMax = WHOLE_MAX): Promise<Listened> {
   const movie = await readMovie(file);
   if (movie && !movie.sound && !movie.odd && movie.video) return { movie, heard: null, why: "silent" };
   const decode = decoder();
@@ -52,7 +52,7 @@ export async function listen(file: Blob, onPart: (share: number) => void = () =>
       // Not a kind this browser decodes in pieces: try it whole, below.
     }
   }
-  if (file.size > WHOLE_MAX) return { movie, heard: null, why: "unread" };
+  if (file.size > wholeMax) return { movie, heard: null, why: "unread" };
   try {
     const { x } = await decode(await file.arrayBuffer());
     onPart(1);

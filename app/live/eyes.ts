@@ -9,7 +9,8 @@
 
 import type { NormalizedLandmark, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { LM, readSwing, type Hand, type MetricId, type Pose, type Spot } from "../swing/measure";
-import { TRACKER, loadTracker } from "../swing/tracker";
+import { LOADER, WASM } from "../swing/files";
+import { holdTracker, type Held } from "../swing/tracker";
 import { SwingFinder, type Found } from "./finder";
 import type { Reading } from "./session";
 import { SMALL, grey, moved, type Box, type Small } from "./still";
@@ -59,21 +60,28 @@ async function loadLite(): Promise<PoseLandmarker> {
   ]);
   const make = (delegate: "GPU" | "CPU") =>
     PoseLandmarker.createFromOptions(
-      { wasmLoaderPath: TRACKER.loader, wasmBinaryPath: TRACKER.wasm },
+      { wasmLoaderPath: LOADER.url, wasmBinaryPath: WASM.url },
       { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: "VIDEO", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 },
     );
   return make("GPU").catch(() => make("CPU"));
 }
 let lite: Promise<PoseLandmarker> | null = null;
 
-/** Both trackers, fetched once. Safe to call again after a failure. */
-export async function loadEyes(onShare: (share: number) => void = () => {}): Promise<{ lite: PoseLandmarker; heavy: PoseLandmarker }> {
+/** Both trackers. The big one is the body check's own, kept until `heavy.done()`. Safe to call again after a failure. */
+export type Trackers = { lite: PoseLandmarker; heavy: Held };
+export async function loadEyes(onShare: (share: number) => void = () => {}): Promise<Trackers> {
   lite ??= loadLite().catch((e: unknown) => {
     lite = null;
     throw new EyesError("tracker", String(e));
   });
-  const [small, big] = await Promise.all([lite, loadTracker(onShare).catch((e: unknown) => { throw new EyesError("tracker", String(e)); })]);
-  return { lite: small, heavy: big };
+  const big = holdTracker((s) => { if (s.stage === "load") onShare(s.got / s.of); }).catch((e: unknown) => { throw new EyesError("tracker", String(e)); });
+  try {
+    const [small, heavy] = await Promise.all([lite, big]);
+    return { lite: small, heavy };
+  } catch (e) {
+    void big.then((heavy) => heavy.done(), () => {});
+    throw e;
+  }
 }
 
 /** Ask for the camera, picture only. */
@@ -103,7 +111,7 @@ export class Eyes {
   private first: { small: Small; box: Box } | null = null;
   private readonly tiny = document.createElement("canvas");
 
-  constructor(private readonly video: HTMLVideoElement, private readonly models: { lite: PoseLandmarker; heavy: PoseLandmarker }, private readonly watch: Watch) {
+  constructor(private readonly video: HTMLVideoElement, private readonly models: Trackers, private readonly watch: Watch) {
     this.finder = new SwingFinder(watch.hand);
     this.tiny.width = SMALL.w;
     this.tiny.height = SMALL.h;
@@ -112,6 +120,7 @@ export class Eyes {
 
   stop() {
     this.running = false;
+    this.models.heavy.done();
     this.frames = [];
     this.spare = [];
   }
@@ -178,9 +187,8 @@ export class Eyes {
       const round = this.frames.slice(Math.max(0, near - EACH_SIDE), near + EACH_SIDE + 1), poses: Pose[] = [];
       let got: Reading = { why: "unseen" };
       for (const f of round) {
-        const r = this.models.heavy.detect(f.canvas), p = r.landmarks[0];
+        const r = await this.models.heavy.detect(f.canvas), p = r.landmarks[0]; // the screen gets a turn after each one
         if (p) poses.push({ t: f.t, p: spots(p), w: r.worldLandmarks[0]?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
-        await new Promise((ok) => setTimeout(ok, 0)); // let the screen draw between pictures
         if (!this.running) return;
       }
       if (sameBody(poses, round, aspect)) {

@@ -6,19 +6,22 @@
 // them. It says what moved. It never says the change made the count go up, or that the fix made the change.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Video } from "lucide-react";
+import { Video, X } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Back } from "../coach/menu";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
+import { useWakeLock } from "../ghost/target/on-court";
 import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, readBefore, shownOf, withWay, type Body } from "./body";
 import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, wordFor, type Change } from "./compare";
-import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Summary, type Told } from "./measure";
+import { DOWNLOAD_MB, isReady } from "./files";
+import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Pose, type Summary, type Told } from "./measure";
+import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
 import { tiltBetween } from "./tilt";
-import { ClipError, frameAt, readClip, type Step } from "./tracker";
-import { getBody, putBody, type Kept, type Side } from "./store";
+import { ClipError, MOST_HITS, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
+import { TROUBLE } from "./trouble";
 
 const DISPLAY = "ghost-swing-display";
 const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
@@ -53,17 +56,37 @@ export type Counts = { before: string; after: string; moved: boolean; at: number
 export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
   const [kept, setKept] = useState<Record<Side, Kept | null> | null>(null);
+  const [reads, setReads] = useState(0);
+  const [cleared, setCleared] = useState(0);
+  const [sure, setSure] = useState(false);
+  /** The sides that were still being read when the coach last left this screen, or the phone closed it. */
+  const [cut, setCut] = useState<Side[]>([]);
   useEffect(() => {
     let live = true;
-    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => live && setKept({ before, after }));
+    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => {
+      if (!live) return;
+      setCut(cutShort(id));
+      setKept({ before, after });
+    });
     return () => {
       live = false;
     };
   }, [id]);
+  useEffect(() => closeTracker, []); // leaving gives the tracker's memory back
   if (!kept) return null;
   const set = (side: Side, k: Kept) => {
     setKept((s) => (s ? { ...s, [side]: k } : s));
+    setReads((n) => n + 1);
     void putBody(id, side, k);
+  };
+  const clear = () => {
+    if (!sure) return setSure(true);
+    setSure(false);
+    setKept({ before: null, after: null });
+    setCleared(cleared + 1);
+    setCut([]);
+    (["before", "after"] as const).forEach((side) => markReading(id, side, false));
+    void dropBodies([id]);
   };
   const both = kept.before && kept.after ? { before: kept.before, after: kept.after } : null;
   return (
@@ -88,53 +111,90 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
 
       {both && <Changes before={both.before} after={both.after} counts={counts ?? null} />}
 
+      <DownloadNote reads={reads} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
         {(["before", "after"] as const).map((side) => (
-          <ClipSide key={side} side={side} hand={hand} kept={kept[side]} onKept={(k) => set(side, k)} />
+          <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} cut={cut.includes(side)} onReading={(on) => markReading(id, side, on)} onKept={(k) => set(side, k)} />
         ))}
       </div>
+      {/* A player's are cleared by removing the player. These belong to nobody, so they need a way out of their own. */}
+      {id === LOOSE && (kept.before || kept.after) && (
+        <button type="button" onClick={clear} onBlur={() => setSure(false)} className="ghost-inlineLink self-start">
+          {sure ? "Tap again to clear" : both ? "Clear these two swings" : "Clear this swing"}
+        </button>
+      )}
 
       <HowItWorks />
     </div>
   );
 }
 
+/** Said before a download this big, until the phone has it. `reads` is how many clips have been read on this visit. */
+function DownloadNote({ reads }: { reads: number }) {
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void isReady().then((now) => live && setReady(now));
+    return () => {
+      live = false;
+    };
+  }, [reads]);
+  if (ready) return null;
+  return (
+    <p className="text-[15px] leading-relaxed text-(--soft)">
+      {/* A clip has been read and the tracker still isn't here: a private window, or a phone with no room. */}
+      {reads ? `This browser isn't keeping the body tracker, so it downloads about ${DOWNLOAD_MB} MB again each time.` : `The first time, this downloads about ${DOWNLOAD_MB} MB.`} Use Wi-Fi if you can.
+    </p>
+  );
+}
+
 // ---- one video ------------------------------------------------------------------------------------------------------
 
+const mb = (bytes: number) => Math.round(bytes / 1e6);
 function stepWords(s: Step | null): string {
   if (!s) return "Starting";
-  if (s.stage === "load") return s.share < 1 ? `Getting the body tracker ready, ${Math.round(s.share * 100)}%` : "Starting the body tracker";
+  if (s.stage === "wait") return "Waiting for the other video";
   if (s.stage === "listen") return "Finding each hit by its sound";
-  return `Reading swing ${s.hit} of ${s.of}`;
+  if (s.stage === "load") return `Downloading the body tracker: ${mb(s.got)} of ${mb(s.of)} MB`;
+  if (s.stage === "start") return "Starting the body tracker";
+  return s.stage === "read" ? `Reading swing ${s.hit} of ${s.of}` : "Nearly done";
 }
-const TROUBLE: Record<ClipError["why"], string> = {
-  tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
-  video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
-  black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Load the page again and retry, or try it in another browser.",
-  stopped: "Reading stopped part way through, so nothing was measured. The video itself may be fine. Load the page again and retry.",
-  "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
-};
 
-function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: Kept | null; onKept: (k: Kept) => void }) {
+type SideProps = { side: Side; hand: Hand; kept: Kept | null; cut: boolean; onReading: (on: boolean) => void; onKept: (k: Kept) => void };
+function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
   const [step, setStep] = useState<Step | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [trouble, setTrouble] = useState<string | null>(null);
+  /** The clip being read, which this stops. */
+  const [run, setRun] = useState<AbortController | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(cut ? TROUBLE["cut-short"] : null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const busy = run !== null;
+  useEffect(() => () => run?.abort(), [run]); // leaving the page, or stopping, stops the reading
+  useWakeLock(busy); // a phone left to itself locks before the swings are read
   const open = async (file: File | undefined) => {
     if (!file) return;
-    setBusy(true);
+    const mine = new AbortController();
+    setRun(mine);
+    onReading(true);
     setTrouble(null);
     setStep(null);
+    const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand);
     try {
-      const clip = await readClip(file, setStep);
-      const body = bodyOf(clip.poses, clip.hits, hand, clip.aspect, clip.fps, clip.byHand);
-      const frame = await frameAt(file, body.shown?.t ?? clip.hits[0]);
-      onKept({ body, frame });
+      const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])) });
+      if (clip.heldBack) throw new ClipError("others");
+      // Every number is from the pictures the numbers need. The rest, read round one swing, only draw that swing.
+      const body = measure(clip, clip.poses), { shown } = measure(clip, clip.played);
+      const frozen = clip.leftOut.filter((o) => o.why === "same").length;
+      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length - frozen, ...(frozen && { frozen }) });
+      onReading(false);
     } catch (e) {
-      setTrouble(e instanceof ClipError ? TROUBLE[e.why] : TROUBLE.video);
+      // Stopped by the button, or by leaving, which is said when they come back.
+      if (!(e instanceof Stopped)) {
+        onReading(false);
+        setTrouble(TROUBLE[e instanceof ClipError ? e.why : "stopped"]);
+      }
     } finally {
-      setBusy(false);
+      setRun((now) => (now === mine ? null : now));
       if (input.current) input.current.value = "";
     }
   };
@@ -146,16 +206,27 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
         </h2>
         {kept && <Label>{swingsWords(kept.body)}</Label>}
       </div>
-      <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} onChange={(e) => void open(e.target.files?.[0])} />
+      <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void open(e.target.files?.[0])} />
       {kept && !busy && <Swing kept={kept} side={side} onTold={(told) => onKept({ ...kept, body: withWay(kept.body, told) })} />}
+      {kept && !busy && !!kept.left && (
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {kept.left === 1 ? "1 swing was" : `${kept.left} swings were`} left out, because the tracker may have followed somebody else. Keep everyone but the player out of the picture.
+        </p>
+      )}
+      {kept && !busy && !!kept.frozen && (
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {kept.frozen === 1 ? "1 swing was" : `${kept.frozen} swings were`} left out, because this browser got stuck on one picture at the hit. It isn&apos;t how it was filmed. Opening the video again may read {kept.frozen === 1 ? "it" : "them"}.
+        </p>
+      )}
       {busy && (
-        <div role="status" className="grid aspect-4/5 place-items-center border px-6 text-center">
-          <Label>{stepWords(step)}</Label>
+        <div className="grid aspect-4/5 place-content-center gap-3 border px-6 text-center">
+          <Label role="status">{stepWords(step)}</Label>
+          <p className="text-[14px] leading-relaxed text-(--soft)">Keep this page open. If the phone locks, it carries on when you&apos;re back.</p>
         </div>
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings, at normal speed and not in slow motion. From the side gives the front knee. From behind, on their racket arm&apos;s side, gives the elbow instead. Up to {12} hits are measured.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film 15 to 20 swings, at normal speed and not in slow motion. From the side gives the front knee. From behind, on their racket arm&apos;s side, gives the elbow instead. Up to {MOST_HITS} hits are measured.
         </p>
       )}
       {kept && !busy && !kept.body.view && kept.body.swings.length > 0 && <p className="text-[15px] leading-relaxed text-(--soft)">Open this video again to compare it. It was read before the page checked where a video was filmed from.</p>}
@@ -164,9 +235,15 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
           {trouble}
         </p>
       )}
-      <Button type="button" variant={kept ? "outline" : "default"} disabled={busy} onClick={() => input.current?.click()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
-        <Video aria-hidden /> {kept ? "Use another video" : `Open the ${side} video`}
-      </Button>
+      {busy ? (
+        <Button type="button" variant="outline" onClick={() => { onReading(false); run.abort(); }} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
+          <X aria-hidden /> Stop
+        </Button>
+      ) : (
+        <Button type="button" variant={kept ? "outline" : "default"} onClick={() => input.current?.click()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
+          <Video aria-hidden /> {kept ? "Use another video" : `Open the ${side} video`}
+        </Button>
+      )}
     </section>
   );
 }
@@ -247,7 +324,7 @@ function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: 
       ) : (
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
-            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. 15 to 20 is right.`
             : `Nothing could be read clearly from this video. ${FILM_IT}`}
         </p>
       )}
@@ -350,7 +427,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
               </p>
             </div>
           )}
-          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
+          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film 15 to 20 each time.</p>}
         </div>
       </div>
       <details className="border-t">
