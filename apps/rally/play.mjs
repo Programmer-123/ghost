@@ -3,9 +3,9 @@
 // swing doesn't win. A minute or so each:
 //
 //   npm run build:rally -- --test
-//   node apps/rally/play.mjs [folder for the pictures] [wide|phone] [match|flick|duel|week|sofa]
+//   node apps/rally/play.mjs [folder for the pictures] [wide|phone|tv] [live|match|flick|duel|week|sofa]
 //
-// "flick" is a player who times the ball well and does nothing else: they must lose, and then get the lesson.
+// "live" is two people at once, the better one on the right. "flick" is a player who times the ball well and does nothing else: they must lose, and then get the lesson.
 
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -30,7 +30,7 @@ await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const site = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
-const view = size === "phone" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 810 } };
+const view = size === "phone" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : size === "tv" ? { viewport: { width: 1920, height: 1080 } } : { viewport: { width: 1440, height: 810 } };
 const context = await browser.newContext({ ...view, permissions: ["camera"] });
 await context.addInitScript((k) => {
   if (k === 1) return; const now = performance.now.bind(performance), wait = window.setTimeout.bind(window), draw = window.requestAnimationFrame.bind(window);
@@ -57,6 +57,44 @@ if (game === "sofa") {
     await page.waitForTimeout(30);
   }
   await until("end", 5000); await pause(1800); await picture("4-end"); const text = await panel(); console.log(text); assert.match(text, /You beat Steady/);
+} else if (game === "live") {
+  await when(() => Rally.peek().eyes.progress === 1);
+  // Two made-up players, each in their own half of the picture. The right-hand one has the better swing.
+  await page.evaluate(() => {
+    const rnd = Rally.random(9), bell = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()), aspect = 8 / 9;
+    const see = [1, 2].map((seed) => Rally.actor({ noise: 0.004, aspect, torso: 0.2, seed })), late = [60, 40];
+    const kinds = { good: { up: 0.92, through: 0.92 }, fair: { up: 0.45, through: 0.7 } }, me = (window.me = { raise: [null, null], hands: ["right", "right"], absent: [false, false], kinds: ["fair", "good"], waits: [], first: 0 });
+    const at = [-1e9, -1e9], act = [{}, {}], miss = [0, 0], had = [0, 0]; let last = 0, left = null; const now = performance.now.bind(performance), pictures = new MessageChannel(); Rally.peek().eyes.watchPair = () => {};
+    pictures.port1.onmessage = () => {
+      const n = now();
+      if (n - last >= 33) {
+        last = n; const t = n - 70, v = Rally.peek().versus, m = v.match, f = m?.incoming ?? null;
+        if (f && f.start !== had[f.to]) { const w = f.to, k = kinds[me.kinds[w]]; had[w] = f.start; miss[w] = bell() * 30 + late[w]; act[w] = { up: rnd() < k.up, through: rnd() < k.through }; me.first ||= n; }
+        if (f) at[f.to] = v.start + f.met + miss[f.to];
+        if (f && left !== f.start && f.who !== null) { left = f.start; me.waits.push(v.start + f.start - at[f.who]); }
+        for (const w of [0, 1]) v.see(w, t, me.absent[w] ? null : see[w](t, t - at[w], { ...act[w], raise: me.raise[w], hand: me.hands[w] }));
+      }
+      setTimeout(() => pictures.port2.postMessage(0), 4);
+    };
+    pictures.port2.postMessage(0);
+  });
+  const raise = (a, b) => page.evaluate((w) => { me.raise = w; }, [a, b]), match = (what, ms) => when(new Function(`const m = Rally.peek().versus.match, v = Rally.peek().versus, at = performance.now() - v.start, f = m?.incoming; return ${what}`), ms);
+  await page.getByRole("button", { name: "Two players", exact: true }).click(); const began = Date.now(); await until("frame"); await when(() => Rally.peek().eyes.paired); await pause(900); await picture("2-frame");
+  await raise("right", null); await pause(900); await picture("3-one-ready"); await raise("right", "right"); await until("count", 8000); await raise(null, null); await pause(1300); await picture("4-count"); await until("play");
+  await when(() => me.first); const ready = ((Date.now() - began) / 1000) * QUICK;
+  await match("m.shots >= 1 && f && f.to === 1 && at > f.met - 260"); await picture("5-coming"); await match("m.shots >= 2 && f && f.to === 0"); await pause(330); await picture("6-hit");
+  await match("f && f.chance && at > f.start + 700", 120_000); await picture("7-chance"); await match("m.flight?.dead && m.score[0] + m.score[1] > 0", 120_000); await pause(150); await picture("8-point"); await match("v.replay && v.replay.from < 1e14", 120_000); await pause(1050); await picture("9-replay");
+  await match("f && m.shots > 3 && at < f.met - 700", 120_000); const clock = () => page.evaluate(() => JSON.stringify([Rally.peek().versus.match.score, Rally.peek().versus.match.shots]));
+  await page.evaluate(() => { me.absent[1] = true; }); await pause(2600); const stopped = await clock(); await pause(1500); assert.equal(await clock(), stopped, "the game waits when one of them has gone"); await picture("a-paused"); assert.match(await call(), /Player 2, step back in/); await page.evaluate(() => { me.absent[1] = false; });
+  await until("end", 300_000); await pause(2300); await picture("b-end"); const text = await panel();
+  const got = await page.evaluate(() => { const s = me.waits.toSorted((a, b) => a - b); return { wait: Math.round(s[s.length >> 1]), swings: s.length, late: Rally.peek().versus.sides.map((x) => Math.round(x.late.offset)) }; }); console.log(JSON.stringify({ size, game, ready, text, ...got }, null, 1));
+  assert.match(text, /Player 2 wins, 5/); assert.ok(ready < 20, `${ready} s from the button to the first ball`); assert.ok(Math.abs(got.late[0] - 60) < 40 && Math.abs(got.late[1] - 40) < 40, `learned ${got.late}, and they were 60 and 40`);
+  // Any hand says "go again", and it doesn't change which hand they play with.
+  await raise("left", null); await pause(1300); await picture("c-one-up-for-it"); await raise("left", "right"); await until("count", 8000); await raise(null, null); assert.equal(await page.evaluate(() => Rally.peek().versus.sides[0].hand), "right"); await until("play"); await match("m.shots >= 1");
+  // Both walk off: the next two start afresh. One of them is left-handed and raises the wrong hand, and the game works it out.
+  await page.evaluate(() => { me.absent = [true, true]; }); await pause(2600); assert.match(await call(), /Both of you, step back in/); await until("frame", 20_000); await page.evaluate(() => { me.absent = [false, false]; me.hands[1] = "left"; }); await raise("right", "right"); await until("count", 12_000); await raise(null, null);
+  await until("play"); assert.deepEqual(await page.evaluate(() => Rally.peek().versus.match.score), [0, 0]); await when(() => Rally.peek().versus.sides[1].hand === "left", 90_000); await match("m.flight?.who === 1 && at > m.flight.start + 200", 60_000); await picture("d-left-hander");
+  await page.getByRole("button", { name: "Stop" }).click(); await pause(900); await picture("e-home"); assert.match(await panel(), /Today: 1 two-player game\. 1 time the same two went again/);
 } else {
   await when(() => Rally.peek().eyes.progress === 1);
   // Stand the made-up player in front of the camera: thirty pictures a second, each seen 70 ms late, as on a real one.
@@ -80,7 +118,7 @@ if (game === "sofa") {
   }, { game });
   const raise = async (which) => { await page.evaluate((w) => { me.raise = w; }, which); };
 
-  await page.getByRole("button", { name: game === "duel" ? "Two players" : game === "week" ? "This week" : "Play Steady" }).click();
+  await page.getByRole("button", { name: game === "duel" ? (size === "phone" ? "Two players" : "Two players, taking turns") : game === "week" ? "This week" : "Play Steady" }).click();
   await until("frame"); await pause(700); await picture("2-frame"); const began = Date.now(); await until("raise"); await pause(300);
   if (game === "duel") {
     for (let turn = 0, shot = 0; turn < 12; turn++) {
