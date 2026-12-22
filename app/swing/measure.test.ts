@@ -43,6 +43,14 @@ test("a knee bent across the picture reads as its bend", () => {
   }
 });
 
+test("with no way forward to go on, the front knee isn't guessed", () => {
+  const still = player().map((q) => ({ ...q, p: q.p.map((a, i) => (i === LM.rWrist ? { ...a, x: 0.7 } : a)) }));
+  const r = readSwing(still, 1000, "right", 1)!;
+  assert.equal(r.forward, 0);
+  assert.equal(r.values.knee, undefined);
+  assert.equal(r.why.knee, "view");
+});
+
 test("a shin pointing at the camera isn't read", () => {
   const r = readSwing(player({ depth: 1 }), 1000, "right", 1)!;
   assert.equal(r.values.knee, undefined);
@@ -104,8 +112,13 @@ test("numbers read the way a coach says them", () => {
   assert.equal(show("ahead", 0.31), "31%");
 });
 
-test("nothing is called with fewer than three readable swings on either side", () => {
+test("nothing is called with fewer than six readable swings on either side, and six are enough", () => {
   const one = summarise(swingsWith([30])), two = summarise(swingsWith([60, 61])), many = summarise(swingsWith([60, 61, 59, 60, 62]));
+  for (let n = 3; n <= 6; n += 1) {
+    const around = (v: number) => summarise(swingsWith([0, 1, -1, 2, -2, 0.5].slice(0, n).map((d) => v + d)));
+    const knee = compare(around(20), around(60)).find((c) => c.id === "knee")!;
+    assert.deepEqual([knee.real, knee.few], [n === 6, n < 6], `${n} swings each`);
+  }
   for (const [a, b] of [[one, one.map((s) => (s.id === "knee" ? { ...s, middle: 70, values: [70] } : s))], [many, two], [two, many]] as const) assert.ok(compare(a, b).every((c) => !c.real));
 });
 
@@ -113,4 +126,18 @@ test("a number held back is never compared, even in a body saved while it was sh
   assert.deepEqual(METRICS.map((m) => m.id), ["knee", "lean"]);
   const old = (v: number) => [...summarise(swingsWith([40, 41, 39, 40])), { ...summarise(swingsWith([40, 41, 39, 40]))[0], id: "armAway" as const, middle: v, values: [v, v, v, v] }];
   assert.deepEqual(compare(old(20), old(60)).map((c) => c.id).sort(), ["knee", "lean"]);
+});
+
+test("the same swings filmed with the phone tipped 6 degrees are not a lean change", () => {
+  const tip = (poses: Pose[], deg: number) => {
+    const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+    return poses.map((q) => ({ ...q, p: q.p.map((a) => ({ ...a, x: 0.5 + (a.x - 0.5) * c - (a.y - 0.5) * s, y: 0.5 + (a.x - 0.5) * s + (a.y - 0.5) * c })) }));
+  };
+  const knees = [38, 42, 40, 44, 36, 41, 39, 43];
+  for (const deg of [-6, 6]) {
+    const tipped = summarise(knees.map((knee) => readSwing(tip(player({ knee }), deg), 1000, "right", 1)!));
+    const c = compare(summarise(swingsWith(knees)), tipped);
+    assert.ok(Math.abs(Math.abs(c.find((x) => x.id === "lean")!.by) - 6) < 0.5);
+    assert.ok(c.every((x) => !x.real));
+  }
 });

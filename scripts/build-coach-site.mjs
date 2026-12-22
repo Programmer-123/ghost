@@ -38,13 +38,28 @@ const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
 // The body check's tracker (app/swing): Google's MediaPipe Pose Landmarker, heavy, Apache 2.0 for code and model. The
 // code comes from npm; the model is downloaded once from Google's own storage, checked against this fingerprint, kept
 // in node_modules/.cache and never put in git. Both are served from the site itself, so nothing is fetched elsewhere.
+// A phone keeps these files for good under the names in app/swing/tracker-files.json, so each name must hold the
+// start of its file's fingerprint, and trackerFiles() stops the build when one doesn't match what it is about to ship.
 const TRACKER = path.join(ROOT, "node_modules/@mediapipe/tasks-vision");
+const FILES = JSON.parse(await readFile(path.join(ROOT, "app/swing/tracker-files.json"), "utf8"));
 const MODEL = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
   sha256: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b",
 };
+const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
+/** Every tracker file the page asks for, by the name it asks with. */
+async function trackerFiles() {
+  const [model, loader, wasm] = await Promise.all([poseModel(), ...["js", "wasm"].map((ext) => readFile(path.join(TRACKER, `wasm/vision_wasm_internal.${ext}`)))]);
+  for (const [what, data] of Object.entries({ model, loader, wasm })) {
+    const { file, bytes } = FILES[what], start = fingerprint(data).slice(0, 8);
+    if (!file.includes(`-${start}`) || bytes !== data.length) throw new Error(`the tracker's ${what} has changed: app/swing/tracker-files.json should name it with ${start} and ${data.length} bytes. Check the body check's numbers before you change it.`);
+  }
+  // In pieces: Cloudflare serves no file over 25 MiB, and a dropped connection then loses one piece, not the lot.
+  // app/swing/files.ts cuts them the same way.
+  const each = Math.ceil(model.length / FILES.model.pieces);
+  return [[FILES.loader.file, loader], [FILES.wasm.file, wasm], ...Array.from({ length: FILES.model.pieces }, (_, i) => [`${FILES.model.file}.${i}.bin`, model.subarray(i * each, (i + 1) * each)])];
+}
 async function poseModel() {
-  const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
   const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${MODEL.sha256.slice(0, 12)}.bin`);
   const have = await readFile(kept).catch(() => null);
   if (have && fingerprint(have) === MODEL.sha256) return have;
@@ -132,7 +147,7 @@ if (single) {
   await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
-  const model = await poseModel();
+  const tracker = await trackerFiles();
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
@@ -141,10 +156,7 @@ if (single) {
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
     writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
     ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
-    // Named as app/swing/tracker.ts asks for them.
-    // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
-    ...[0, 1].map((i) => writeFile(path.join(SITE, "tracker", `pose-heavy-${MODEL.sha256.slice(0, 8)}.${i}.bin`), model.subarray(i ? model.length >> 1 : 0, i ? model.length : model.length >> 1))),
-    ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
+    ...tracker.map(([name, data]) => writeFile(path.join(SITE, name), data)),
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
     ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),

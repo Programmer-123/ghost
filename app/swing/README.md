@@ -6,7 +6,7 @@ Two videos of a player, before and after a fix, measured on the coach's own phon
 2. **What changed at the hit:** at most three numbers, big, and only the ones that moved by more than the player's own swings vary. Everything else is behind "Every number, both videos", with the reason any number couldn't be read.
 3. **The count beside it**, for a player with a first count and a re-test: "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other."
 
-If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than three readable swings in either video.
+If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than six readable swings in either video: with five each, the shuffle can't get under the bar however far apart they are.
 
 It opens from the coach page's home ("Compare two swings", `#/swing`) and from each player ("Body check", `#/p/<id>/swing`). It is fetched only when opened, and so is the tracker.
 
@@ -17,7 +17,7 @@ It opens from the coach page's home ("Compare two swings", `#/swing`) and from e
 | Hitting hand ahead of the front foot (**held back**) | Playing wrist ahead of the front ankle, as a share of leg length | The camera is side on to the swing (the hand moves across the picture) |
 | Elbow away from the body (**held back**) | Angle between upper arm and the side of the body | Both lie across the camera |
 | Front knee bend | 180° minus hip-knee-ankle | Thigh and shin both lie across the camera |
-| Lean into the shot | Hips-to-shoulders line from upright, forward positive | Side on to the swing |
+| Lean into the shot | Hips-to-shoulders line from the picture's upright, forward positive. A tipped phone moves it one for one, so its floor is 10° | Side on to the swing |
 | Racket hand up before the hit (**held back**) | How long before contact the playing wrist was at shoulder height or above (within a quarter of a torso) | The clip isn't slowed down (a forward swing over 1.5 s is taken as slow motion) |
 
 **Held back** numbers (`HELD` in `measure.ts`) are read but never shown or compared. The first two have floors nobody has tested against the tracker's error on real footage. The third gives a wrong time on a slowed-down clip: the rule that spots one needs 1.5 s of look-back and the page reads 1 s. The first also took its leg length partly from the next hit's pictures.
@@ -32,11 +32,41 @@ The three rules (`measure.ts`):
 
 ## How it works on the phone
 
-`tracker.ts`. The clip's sound is read with `app/film/listen.ts` and the hits found with `app/film/hits.ts`, up to 12 spread through the clip. Pictures from 1 s before to 0.1 s after each hit are read at 30 a second, plus the hit's own picture and its two neighbours at the clip's rate. Each is copied to a canvas (long side 1280) and read on its own (MediaPipe IMAGE mode).
+| File | What it does |
+|---|---|
+| `tracker.ts` | One clip from file to bodies: the order of things, stopping, starting again after a lost graphics chip, letting the memory go |
+| `files.ts`, `tracker-files.json` | Downloading the tracker, keeping it on the phone, carrying on after a dropped connection |
+| `video.ts` | Finding one picture in a video, and making sure it is the one asked for |
+| `pictures.ts` | Which pictures have to be read |
+| `alone.ts` | Whether somebody else was in the picture, and which swings go because of it |
+| `trouble.ts` | Every way it can fail, and what the coach is told |
+| `store.ts` | The body checks kept on this phone |
 
-The tracker is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in two halves, because Cloudflare serves no file over 25 MiB. The first body check downloads about 45 MB (model and tracker code), once. The page's security policy now allows WebAssembly and fetching its own files; it still blocks everything else, including the tracker's own usage report to Google (seen blocked in the browser test).
+**Hits.** The clip's sound is read with `app/film/listen.ts` a stretch at a time and the hits found with `app/film/hits.ts`, up to 12 spread through the clip. This comes before any download, so a clip that can't be measured costs nothing. A clip whose sound can't be read in stretches (not a phone's own MP4 or MOV) has to be loaded whole for its sound, and over 100 MB that isn't tried.
 
-What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
+**Pictures.** Up to 36 pictures could be read round each hit: 1 s before to 0.1 s after at 30 a second, plus the hit's own picture and its two neighbours. Most don't matter, so `pictures.ts` runs `measure.ts` with very different stand-in bodies in the pictures not read yet, and stops when none of them can change any number. The numbers are the ones reading every picture would give. Each picture is copied to a canvas (long side 1280 at most) and read on its own (MediaPipe IMAGE mode).
+
+**The swing that's drawn** needs more: once the numbers are in, every other picture round that one swing is read too, about 30 a second. They go in `Clip.played`, never in `Clip.poses`, so they can't change a number.
+
+**The right picture.** A video can say it has finished seeking before the new picture is there, and then the picture before gets read. `video.ts` waits until the browser says which picture it is showing (`requestVideoFrameCallback`). Safari's engine copies only black from a video that isn't on the page, so it sits there as a dot while it's read, and black pictures get their own message.
+
+**Somebody else in the picture.** The tracker is asked for two people, only to know when there are two: the first one it gives is the same as when it's asked for one. A swing is left out when any of its pictures shows two, or when the hips jump further than a person can move (0.25 torso lengths plus 8 a second). The whole clip is held back when a fifth of its swings go and two people were seen, or a third on jumps alone. It often sees only one of two people, so a clip that passes is not proof the player was alone.
+
+**The tracker** is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in 8 pieces: Cloudflare serves no file over 25 MiB and ignores a request for part of one, so a dropped connection costs one piece, not the lot. The first body check downloads about 35 MB. It is kept in the browser's Cache Storage (`KEPT_IN` in `files.ts`), and a private window or a full phone downloads it again each time and says so.
+
+**Not a Web Worker.** Safari 17 could run the tracker in one, but the page's security policy, written in the page itself, doesn't cover a worker, so Google's usage report would get out. On the page it is blocked (seen in the browser test). The page gets a turn between pictures, so Stop and the progress line work, but it can't be scrolled while one picture is being read.
+
+### Memory
+
+An iPhone closes a page that takes too much, so:
+
+- The model goes in as a file, not as bytes. Given bytes, the tracker keeps several copies of the 30 MB inside itself.
+- One clip is read at a time. The second waits.
+- The tracker is let go a minute after the last clip, at once when the page is hidden or left, and started again from the kept files.
+- Canvases are emptied as soon as they're used, and the video lets go of its decoder.
+- The clip itself is never loaded whole, unless its sound can't be read any other way.
+
+What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs, and "Clear these two swings" removes the pair that belongs to nobody. Not yet in **Keep a copy**.
 
 ## The moment of the hit
 
