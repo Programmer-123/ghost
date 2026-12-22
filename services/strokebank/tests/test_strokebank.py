@@ -1119,13 +1119,21 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
         (tmp_path / "cuelibrary.json").write_text(json.dumps(doc))
         (tmp_path / "cuelibrary_members.json").write_text(json.dumps({i: cues for i, *_, cues in cards}))
 
-    asked = []
+    asked, looks = [], []
+
+    def objects(line, turn):
+        return ""
 
     def ask(system, text, out):
         if out is rg.Clashes:
             n = text.count("\n")
             return rg.Clashes(clashes=[rg.Clash(a=0, b=1, a_when="near the wall", b_when="mid court"),
                                        rg.Clash(a=1, b=2, a_when="", b_when="")] if n > 2 else [])
+        if out is rg.Looks:
+            looks.append(text)
+            return rg.Looks(entries=[rg.Look(entry=int(line.split(" | ")[0]), why="no",
+                                             verdict=objects(line, len(looks)) or "good")
+                                     for line in text.splitlines()[1:]])
         asked.append(text)
         again = "did not fit" in text
         rows = []
@@ -1154,6 +1162,18 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert [(c["id"], c["cue"]) for c in doc["cards"]] == [
         ("sq-racket-up-3", "new"), ("sq-racket-up-2", "longer"), ("sq-racket-up-1", "earlier")]
     assert "youtube" not in json.dumps(doc).lower()
+
+    def objects(line, turn):  # one reading finds "new" unclear, both find "longer" unclear, one calls "earlier" wrong
+        if "earlier" in line:
+            return "wrong" if turn % 2 else ""
+        return "unclear" if "longer" in line or ("new" in line and turn % 2) else ""
+
+    looks.clear()
+    rg.make(["squash"], 30, tmp_path / "out", ask)
+    assert [c["cue"] for c in json.loads((tmp_path / "out" / "squash.json").read_text())["cards"]] == ["new"]
+    doubts = json.loads((tmp_path / "regroove_doubts.json").read_text())["squash"]
+    assert [(d["cue"], d["left_out"], len(d["doubts"])) for d in doubts] == [
+        ("new", False, 1), ("longer", True, 2), ("earlier", True, 1)]
 
 
 # ---------------------------------------------------------------- searching again without asking twice

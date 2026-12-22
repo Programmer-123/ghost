@@ -4,8 +4,9 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
     python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
-code counts the coaches, checks every length and list, and asks again for the entries that do not fit. A last question
-looks for two entries that would tell a coach opposite things. The coach who picks an entry, and may edit it, is the
+code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
+looks for two entries that would tell a coach opposite things. Last, two readings that see only the entry, as a coach
+will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks an entry, and may edit it, is the
 person who approves its words for a player.
 
 An id never changes and is never used twice: regroove_ids.json in the strokebank folder remembers which cues stood
@@ -66,6 +67,16 @@ class Clashes(BaseModel):
     clashes: list[Clash]
 
 
+class Look(BaseModel):
+    entry: int
+    verdict: Literal["good", "wrong", "unclear"]
+    why: str = Field(description="Not good: what is the matter, in one short sentence. Good: ''")
+
+
+class Looks(BaseModel):
+    entries: list[Look]
+
+
 SYSTEM = """You write the short list a sports coach picks from on a phone after watching a player's swing. You get
 cards made from what many coaches teach. For each card write one entry, using only what the card says.
 fault: what the coach sees, as a coach would say it courtside: "Toss too far behind". At most 48 characters.
@@ -87,6 +98,14 @@ player opposite things about the same moment of the same shot. Different advice 
 count. For each pair write for both when that one is right, from what the entries say or what the difference between the
 two plainly is (another shot, grip, spin, level or situation), at most 90 characters each. If nothing tells them apart,
 leave both ''. Return an empty list if there are none."""
+
+LOOK_SYSTEM = """You are an experienced {sport} coach who works with club players. Another coach will be offered these
+entries on a phone after watching a player: the shots, what is wrong, one cue for the player, and when it applies. Judge
+each one as it stands.
+good: you, or another good coach with a different style, could tell a player this for that fault.
+wrong: it is false, it would make that fault or the shot worse, it could hurt the player, or it is for another shot.
+unclear: a club player would not know what to do, or the cue has nothing to do with the fault.
+Coaches differ, so a style you would not choose is still good. Answer for every entry once."""
 
 
 def problems(e: Entry, sport: str) -> list[str]:
@@ -155,6 +174,27 @@ def settle_clashes(entries: list[dict], sport: str, ask: Callable) -> list[dict]
     return [e for i, e in enumerate(entries) if i not in out]
 
 
+def second_look(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """The entries that at least one of two readings is happy with; `doubts` holds what was said against them. A
+    reading that skips an entry counts as unhappy with it."""
+    if not entries:
+        return []
+    said: list[dict[int, str]] = []
+    for turn in (1, -1):  # the second reading sees them in the other order and other company
+        order = list(range(len(entries)))[::turn]
+
+        def look(part: list[int]) -> dict[int, str]:
+            text = f"Sport: {sport}.\n" + "\n".join(
+                f"{i} | {', '.join(entries[i]['shots'])} | {entries[i]['side']} | {entries[i]['fault']} | "
+                f"{entries[i]['cue']} | {entries[i]['when'] or '-'}" for i in part)
+            got = {x.entry: "" if x.verdict == "good" else f"{x.verdict}: {x.why}"
+                   for x in ask(LOOK_SYSTEM.format(sport=sport), text, Looks).entries}
+            return {i: got.get(i, "no answer") for i in part}
+
+        said.append({i: v for got in cl.together(ask, look, cl.chunks(order, CHUNK)) for i, v in got.items()})
+    return [{**e, "doubts": [d[i] for d in said if d[i]]} for i, e in enumerate(entries)]
+
+
 def give_ids(sport: str, rows: list[tuple[str, str, list[str]]], known: dict[str, dict]) -> dict[str, str]:
     """rows: (library card id, tag, the cues behind it), best first -> library card id -> short id. A card keeps an old
     id when more than half of the smaller side's cues are shared. known is added to in place."""
@@ -202,23 +242,30 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
             rows = [{"from": cards[i]["id"], "tag": e.tag, "coaches": cards[i]["support"]["channels"],
                      **{f: getattr(e, f) for f in ("fault", "shots", "words", "side", "cue", "when")}}
                     for i, e in sorted(got.items())]
-            return sport, cards, settle_clashes(rows, sport, ask)
+            return sport, cards, second_look(settle_clashes(rows, sport, ask), sport, ask)
         except PlanLimit as exc:
             print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
             return None
 
+    path = cl.WORK / "regroove_doubts.json"
+    doubted = json.loads(path.read_text()) if path.exists() else {}
     done = cl.together(ask, one, sports)
     for got in done:
         if not got or not got[2]:
             continue
-        sport, cards, rows = got
+        sport, cards, seen = got
+        rows = [r for r in seen if len(r["doubts"]) < 2 and not any(d.startswith("wrong") for d in r["doubts"])]
+        doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "left_out": r not in rows,
+                           "doubts": r["doubts"]} for r in seen if r["doubts"]]
         ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in rows], known)
         doc = {"sport": sport, "made": date.today().isoformat(), "cards": [
             {"id": ids[r["from"]], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
              "cue": r["cue"], "when": r["when"], "drill": "", "coaches": r["coaches"]} for r in rows]}
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        print(f"{sport}: {len(rows)} entries from {len(cards)} cards", flush=True)
+        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {len(seen) - len(rows)} left out after "
+              f"the second look, {len(doubted[sport]) - len(seen) + len(rows)} kept with a doubt", flush=True)
+    path.write_text(json.dumps(doubted, indent=1, ensure_ascii=False))
     return 0 if all(done) else 3
 
 
