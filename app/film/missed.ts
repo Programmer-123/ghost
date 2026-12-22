@@ -1,32 +1,29 @@
 // What the page heard, and what it may have missed. A sound isn't a ball until the player says so, so the page only
 // ever says it heard hits, or that a watch felt them. A mishit is often a quiet one, so a count made from sound alone
-// can leave it out and look better than it was: the result asks whether there were more until the player says no or
-// there is nothing more to hear, and this says when that question applies, what listening harder would find, and what
-// to remember so it isn't asked again.
+// can leave it out and look better than it was: the result asks once whether there were more, and this says when that
+// question applies, what listening harder would find, and what to remember so it isn't asked again.
 //
 // No React, so missed.test.ts can run it.
 
 import type { Sport } from "../coach/words";
 import { REACH } from "./hits";
 import type { Take } from "./line-up";
-import { findingFor, isOwn, shotsOf, type Clip, type Shot } from "./session";
+import { findingFor, shotsOf, type Clip, type Shot } from "./session";
 
 export const hits = (n: number) => (n === 1 ? "1 hit" : `${n} hits`);
 
 /** What was found in one take, and how: by sound, or by the wrist when a watch was on. The player's own are told apart. */
-export function foundWords(shots: readonly Shot[], byWatch: boolean, own = false): string {
-  if (own) return `${shots.length} marked by you`;
+export function foundWords(shots: readonly Shot[], byWatch: boolean): string {
   const added = shots.filter((s) => s.byHand).length;
   const found = shots.length - added;
   return `${found ? hits(found) : "No hits"} ${byWatch ? "felt" : "heard"}${added ? `, ${added} added` : ""}`;
 }
 
-type Film = { takes: readonly Take[]; clips: readonly Clip[]; shots: readonly Shot[]; /** The takes a watch was on for. */ felt: ReadonlySet<number>; /** Clips the player marked while they played. */ own: readonly number[] };
+type Film = { takes: readonly Take[]; clips: readonly Clip[]; shots: readonly Shot[]; /** The takes a watch was on for. */ felt: ReadonlySet<number> };
 /** Whether to ask if there were more, and what to say was heard. Only a take found by its sound can be missing a quiet
- *  one, and only until the player has said that was all of them. One more found or added says there were quiet ones, so
- *  it's asked again. */
-export function maybeMissed({ takes, clips, shots, felt, own }: Film, answered: (clip: number) => boolean): { heard: number; not: number } | null {
-  const open = takes.some((t, i) => !felt.has(i) && !isOwn(t, own) && t.clips.some((p) => clips[p.clip].heard) && !t.clips.some((p) => answered(p.clip)) && shots.some((s) => s.take === i));
+ *  one, and only until the player has answered about one of its clips or added a hit to it. */
+export function maybeMissed({ takes, clips, shots, felt }: Film, answered: (clip: number) => boolean): { heard: number; not: number } | null {
+  const open = takes.some((t, i) => !felt.has(i) && t.clips.some((p) => clips[p.clip].heard) && !t.clips.some((p) => answered(p.clip)) && shots.some((s) => s.take === i) && !shots.some((s) => s.take === i && s.byHand));
   const heard = shots.filter((s) => !s.byHand);
   return open ? { heard: heard.length, not: heard.filter((s) => s.mark === "not").length } : null;
 }

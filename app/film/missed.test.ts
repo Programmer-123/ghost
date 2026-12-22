@@ -20,7 +20,6 @@ test("it says hits were heard or felt, never that balls were found", () => {
   assert.equal(foundWords([], false), "No hits heard");
   assert.equal(foundWords([shot()], false), "1 hit heard");
   assert.equal(foundWords([shot(), shot({ t: 3 })], true), "2 hits felt");
-  assert.equal(foundWords([shot(), shot({ t: 3 })], false, true), "2 marked by you");
   assert.equal(foundWords([shot(), shot({ t: 3 }), shot({ t: 5, byHand: true })], false), "2 hits heard, 1 added");
   assert.equal(heardWords({ heard: 9, not: 0 }), "heard 9 hits.");
   assert.equal(heardWords({ heard: 9, not: 2 }), "heard 9 hits, and 2 weren't yours.");
@@ -29,18 +28,17 @@ test("it says hits were heard or felt, never that balls were found", () => {
   assert.equal(heardWords({ heard: 1, not: 1 }), "heard 1 hit, and it wasn't yours.");
 });
 
-test("it asks for more only about hits found by sound, and until it has an answer", () => {
+test("it asks for more only about hits found by sound, and only until it has an answer", () => {
   const clip = clipOf(loud.map((t) => noise(t, 0)));
-  const film = { ...lookAt(clip), shots: [shot({ mark: "in" }), shot({ t: 5, mark: "not" })], felt: new Set<number>(), own: [] as number[] };
+  const film = { ...lookAt(clip), shots: [shot({ mark: "in" }), shot({ t: 5, mark: "not" })], felt: new Set<number>() };
   const never = () => false;
   assert.deepEqual(maybeMissed(film, never), { heard: 2, not: 1 });
   assert.equal(maybeMissed(film, (c) => c === 0), null);
   assert.equal(maybeMissed({ ...film, felt: new Set([0]) }, never), null);
-  assert.deepEqual(maybeMissed({ ...film, shots: [...film.shots, shot({ t: 9, byHand: true })] }, never), { heard: 2, not: 1 }, "one they had to add says there were quiet ones");
-  assert.equal(maybeMissed({ ...film, own: [0] }, never), null, "marked as it played, so nothing was left to the sound");
+  assert.equal(maybeMissed({ ...film, shots: [...film.shots, shot({ t: 9, byHand: true })] }, never), null);
   assert.equal(maybeMissed({ ...film, shots: [] }, never), null);
   const mute: Clip = { heard: null, seconds: 20 };
-  assert.equal(maybeMissed({ takes: takesOf([mute]), clips: [mute], shots: [shot({ byHand: true })], felt: new Set(), own: [] }, never), null);
+  assert.equal(maybeMissed({ takes: takesOf([mute]), clips: [mute], shots: [shot({ byHand: true })], felt: new Set() }, never), null);
   // The same balls from a second phone aren't asked about again, and a clip of others is.
   const takes = [{ clips: [{ clip: 0, shift: 0, rate: 1, by: null }, { clip: 1, shift: 0, rate: 1, by: null }] }];
   assert.equal(maybeMissed({ ...film, takes, clips: [clip, clip] }, (c) => c === 0), null);

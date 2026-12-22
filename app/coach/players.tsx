@@ -165,12 +165,17 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </RowLink>
           </section>
         )}
-        <RowLink href="#/swing">
-          <span className="text-[17px]">Compare two swings</span>
-        </RowLink>
-        <RowLink href="#/shots">
-          <span className="text-[17px]">Find the backhands in a practice video</span>
-        </RowLink>
+        <section className="flex flex-col gap-3">
+          <Label>From a video</Label>
+          <div className="flex flex-col">
+            <RowLink href="#/swing" className="min-h-15!">
+              <span className="text-[17px]">Compare two swings</span>
+            </RowLink>
+            <RowLink href="#/shots" className="min-h-15!">
+              <span className="text-[17px]">Find the backhands</span>
+            </RowLink>
+          </div>
+        </section>
         <AddLink className="-mt-4" />
         {made && (
           <div className="flex flex-col items-start gap-3">

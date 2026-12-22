@@ -12,14 +12,15 @@ export type Setup = { what: What; way: Way; /** What the phone says when it isn'
 export const LIMITS = { cue: 60, from: 32 } as const;
 
 export type Choice = { what: What; way: Way; title: string; cue: string; view: string };
+/** The lean first: it could be read on 52 of 59 swings, and the knee on 23 (README). */
 export const CHOICES: readonly Choice[] = [
+  { what: "bodyLean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
+  { what: "bodyLean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
   { what: "knee", way: "more", title: "Bend the front knee more", cue: "Bend your front knee.", view: "front knee" },
   { what: "knee", way: "less", title: "Bend the front knee less", cue: "Front leg a little straighter.", view: "front knee" },
-  { what: "bodyLean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
-  { what: "bodyLean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
 ];
 export const choiceOf = (s: Pick<Setup, "what" | "way">) => CHOICES.find((c) => c.what === s.what && c.way === s.way)!;
-export const START: Setup = { what: "knee", way: "more", cue: CHOICES[0].cue, hand: "right", from: "" };
+export const START: Setup = { what: CHOICES[0].what, way: CHOICES[0].way, cue: CHOICES[0].cue, hand: "right", from: "" };
 
 const tidy = (v: unknown, most: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, most) : "");
 
