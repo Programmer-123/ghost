@@ -32,7 +32,7 @@ Then for real, once the owner has said yes:
 8. Do 1 to 3 again in Stripe's live view. The key starts with `rk_live_`: one that can do everything (`sk_live_`) is refused.
 9. In Stripe, Settings > Business > Customer emails: turn on **Successful payments** and **Refunds**. In Settings > Billing, turn on the emails for a card that fails.
 10. In [your own notifications](https://dashboard.stripe.com/settings/communication-preferences): turn on an email for each payment. **Nothing else tells you somebody has bought.**
-11. Set `mode` to `live` and merge. Buy the cheapest thing with a real card, and cancel it.
+11. Change the answer to "What does it cost?" in `app/front/front.tsx`, which says it's free. Set `mode` to `live` and merge. Buy the cheapest thing with a real card, and cancel it.
 
 `https://getregroove.com/api/pay/ready` answers the same list as the yellow band, in either mode.
 
