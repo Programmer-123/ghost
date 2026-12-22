@@ -9,6 +9,7 @@ import { Button } from "@/components/ghost/controls";
 import { getBody, putBody, type Side } from "../swing/store";
 import { BRAND_FILE } from "./brand";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { useInside } from "../install/phone";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
 import { SLOTS, getStill, putStill } from "./stills";
@@ -94,7 +95,9 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
   );
 }
 
-export function KeepCopy({ store, onStore }: Props) {
+/** `brief` is the button alone, for a screen that has said what it's for. */
+export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: boolean }) {
+  const inside = useInside();
   const [made, setMade] = useState<{ of: Store["plans"]; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
   const file = made?.of === store.plans ? made.file : null; // a player changed since then needs a new one
@@ -107,29 +110,39 @@ export function KeepCopy({ store, onStore }: Props) {
     await sendFile(f);
     onStore({ ...store, copied: Date.now() });
   };
+  const button = file ? (
+    // Its own tap, because a phone only opens its share sheet straight from one.
+    <Button type="button" onClick={() => void save(file)} className="self-start max-sm:w-full">
+      <Download aria-hidden /> Save {store.plans.length ? people(store.plans.length) : "your team"}
+      {megabytes(file.size)}
+    </Button>
+  ) : (
+    <Button type="button" variant="outline" disabled={busy} onClick={() => void make()} className="self-start max-sm:w-full">
+      <Download aria-hidden /> {busy ? "Making it" : "Make a copy"}
+    </Button>
+  );
+  const last = store.copied && <p className="text-[14px] text-muted-foreground">Last copy: {day(store.copied)}</p>;
+  if (brief) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        {button}
+        {last}
+      </div>
+    );
+  }
   return (
     <section id={SECTION} className="flex flex-col gap-4 border-t pt-7">
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
+          {inside ? "Your players are kept on this phone only." : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
-        {file ? (
-          // Its own tap, because a phone only opens its share sheet straight from one.
-          <Button type="button" onClick={() => void save(file)} className="self-start max-sm:w-full">
-            <Download aria-hidden /> Save {store.plans.length ? people(store.plans.length) : "your team"}
-            {megabytes(file.size)}
-          </Button>
-        ) : (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void make()} className="self-start max-sm:w-full">
-            <Download aria-hidden /> {busy ? "Making it" : "Make a copy"}
-          </Button>
-        )}
+        {button}
         <BringBack store={store} onStore={onStore} />
       </div>
-      {store.copied && <p className="text-[14px] text-muted-foreground">Last copy: {day(store.copied)}</p>}
+      {last}
     </section>
   );
 }

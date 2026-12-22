@@ -5,6 +5,7 @@
 
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { useApple, useInside } from "../install/phone";
 import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
 import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
@@ -13,6 +14,7 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
   const last = lastOf(plan);
   const coach = coachName(plan);
   const team = plan.team ? { ...plan, team: plan.team } : null;
+  const apart = [useApple(), !useInside()].every(Boolean); // a Home Screen version here would have its own players
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">
@@ -81,6 +83,7 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
             <Button variant={team ? "outline" : "default"} onClick={onAdd} className="h-14 sm:max-w-sm">
               Yes, add {who(plan)} here
             </Button>
+            {apart && <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">Keep your players on your Home Screen? Copy the message from your chat and paste it there instead.</p>}
           </section>
         )}
       </div>

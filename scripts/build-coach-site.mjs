@@ -111,7 +111,7 @@ async function scripts() {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -127,6 +127,15 @@ async function styles() {
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
 
+/** On a Home Screen (app/install). An iPhone goes by these alone; app/front/boot.ts gives other phones the manifest. */
+const APP = [["mobile-web-app-capable", "yes"], ["apple-mobile-web-app-capable", "yes"], ["apple-mobile-web-app-title", BRAND], ["apple-mobile-web-app-status-bar-style", "black"]].map(([k, v]) => `<meta name="${k}" content="${v}">`).join("\n");
+const ICONS = [["icon-192.png", 192, "any"], ["icon-512.png", 512, "any"], ["icon-round.png", 512, "maskable"]]; // as scripts/coach-art.mjs draws them
+const manifest = (about) => JSON.stringify({
+  id: "/", start_url: "/", scope: "/", name: BRAND, short_name: BRAND, description: about, lang: "en-GB", categories: ["sports"],
+  display: "standalone", background_color: "#000000", theme_color: "#000000",
+  icons: ICONS.map(([src, size, purpose]) => ({ src, sizes: `${size}x${size}`, type: "image/png", purpose })),
+}, null, 2);
+
 /** One page. `at` is which page is drawn in it, or "link" for the address of a link somebody was sent: its preview is
  *  its own, and app/front/boot.ts then carries on from the front page's address. */
 function page({ card, at, body = "", head, tail }) {
@@ -134,7 +143,7 @@ function page({ card, at, body = "", head, tail }) {
   const link = at === "link";
   const meta = [["og:title", title], ["og:description", about], ["og:site_name", BRAND], ["og:type", "website"], ["og:locale", "en_GB"], ...(url ? [["og:url", url + folder], ["og:image", url + picture], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", title]] : [])];
   // 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
-  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
+  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
   const known = { "@context": "https://schema.org", "@graph": [
     { "@type": "WebSite", "@id": `${url}#site`, url, name: BRAND, description: about, inLanguage: "en-GB" },
     { "@type": "WebApplication", name: BRAND, url, description: about, applicationCategory: "SportsApplication", operatingSystem: "Any, in a web browser", image: url + picture, isPartOf: { "@id": `${url}#site` } },
@@ -145,7 +154,7 @@ function page({ card, at, body = "", head, tail }) {
 <meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}${folder ? '\n<base href="../">' : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#000000">${single ? "" : `\n${APP}`}
 <title>${escape(title)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
 <meta name="description" content="${escape(about)}">${link ? '\n<meta name="robots" content="noindex">' : url ? `\n<link rel="canonical" href="${url}${folder}">` : ""}
 ${meta.map(([k, v]) => `<meta property="${k}" content="${escape(v)}">`).join("\n")}
@@ -193,7 +202,8 @@ if (single) {
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, sheet), css),
     writeFile(path.join(SITE, boot), js.boot),
-    ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
+    writeFile(path.join(SITE, "app.webmanifest"), manifest(PAGES.front.about)),
+    ...["favicon.ico", "touch-icon.png", ...ICONS.map(([f]) => f)].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
     // Named as app/swing/tracker.ts asks for them.
     // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
     ...[0, 1].map((i) => writeFile(path.join(SITE, "tracker", `pose-heavy-${MODEL.sha256.slice(0, 8)}.${i}.bin`), model.subarray(i ? model.length >> 1 : 0, i ? model.length : model.length >> 1))),

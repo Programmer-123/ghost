@@ -11,6 +11,11 @@ import { Front } from "../front/front";
 import type { PageId } from "../front/pages";
 import { Play } from "../front/play";
 import { Teams } from "../front/teams";
+import { AddScreen } from "../install/add";
+import { AppHome, FromIcon } from "../install/app-home";
+import { iconCode, liveOf } from "../install/carry";
+import { NoSignal } from "../install/no-signal";
+import { useApple, useInside, useSignal } from "../install/phone";
 import { BRAND } from "./brand";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
@@ -48,14 +53,18 @@ const dropKept = (gone: readonly Plan[]) => {
   void dropBodies(ids);
 };
 
-/** The page has been replaced since this phone opened it, or the signal went. */
+/** The page has been replaced since this phone opened it, or the signal went. With no signal and no copy of the site kept
+ *  on the phone (site/offline), loading it again would swap this page for the browser's own error, so it goes back instead. */
 function NotLoaded() {
+  const signal = useSignal();
+  const stuck = !signal && !navigator.serviceWorker?.controller;
+  const back = () => (window.history.length > 1 ? window.history.back() : go(""));
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
       <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>That part didn&apos;t load.</h1>
-      <p className="text-[16px] leading-relaxed text-(--soft)">Check you&apos;re online, then load the page again. Your counts are kept.</p>
-      <Button onClick={() => window.location.reload()} className="h-14 self-start px-7!">
-        Load it again
+      <p className="text-[16px] leading-relaxed text-(--soft)">{stuck ? "You have no signal, and this phone hasn't got it yet. Your counts are kept. Go back, and open it again when you have signal." : "Check you're online, then load the page again. Your counts are kept."}</p>
+      <Button onClick={() => (stuck ? back() : window.location.reload())} className="h-14 self-start px-7!">
+        {stuck ? "Go back" : "Load it again"}
       </Button>
     </div>
   );
@@ -66,6 +75,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const now = useNow();
   const [store, setStore] = usePlayers();
   const [mine, setMine] = useMine();
+  const [inside, apple] = [useInside(), useApple()];
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
   const route = useMemo(() => {
@@ -131,7 +141,9 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const screen = () => {
     if (hash === null && !at) return null;
     if (route.to === "page") return page(route.page);
-    if (route.to === "home" && !own) return page("front");
+    if (route.to === "app") return route.icon && inside ? <FromIcon icon={route.icon} mine={mine} onMine={setMine} /> : <AddScreen icon={route.icon} store={store} mine={mine} own={own} onStore={setStore} />;
+    // From the Home Screen the plain address is somebody's own page, not the one for a stranger.
+    if (route.to === "home" && !own) return inside && (apple || liveOf(mine).length > 0) ? <AppHome store={store} mine={mine} onStore={setStore} /> : page("front");
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
@@ -262,6 +274,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           </a>
         )}
       </header>
+      <NoSignal className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         <Mended at={hash}>{screen()}</Mended>
@@ -383,5 +396,5 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} icon={iconCode(mine, all)} />;
 }
