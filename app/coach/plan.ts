@@ -76,7 +76,8 @@ export type Plan = {
   /** What the coach wrote in each lesson report. It stays on the coach's phone: a link leaves it out. */
   lessons?: Lesson[];
 };
-/** One lesson, in the coach's words: what they said, what to practise until the next one, and when that is. */
+/** One lesson, in the coach's words: what they said (a line for each thing), what to practise until the next one, and
+ *  when that is, as the phone's own date picker gives it ("2027-01-06T18:00"). */
 export type Lesson = { at: number; note: string; next: string; when: string };
 export type TeamName = { id: string; name: string };
 /** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
@@ -89,6 +90,8 @@ const byTime = (a: Count, b: Count) => a.at - b.at;
 const main = (p: Plan, k: Kind) => p.counts.filter((c) => c.kind === k && !c.other).sort(byTime);
 export const firstOf = (p: Plan): Count | undefined => main(p, "first")[0];
 export const retestsOf = (p: Plan) => main(p, "retest");
+/** Practice between the first count and the newest re-test. What came after says nothing about how they got there. */
+export const between = (p: Plan) => practiceOf(p).filter((c) => c.at >= (firstOf(p)?.at ?? Infinity) && c.at <= (retestOf(p)?.at ?? -Infinity));
 /** The newest re-test. */
 export const retestOf = (p: Plan) => retestsOf(p).at(-1);
 export const practiceOf = (p: Plan) => main(p, "practice");
@@ -317,8 +320,8 @@ export type Route =
   | { to: "card"; id: string; pick?: Side }
   /** Drawing on a frame of their video. */
   | { to: "reply"; id: string }
-  /** Writing the lesson report and sending it. */
-  | { to: "report"; id: string }
+  /** Writing the lesson report and sending it: today's, or one from before (`at`). */
+  | { to: "report"; id: string; at?: number }
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
@@ -341,7 +344,7 @@ export function parseRoute(hash: string): Route {
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
-  if (a === "p" && b && c === "report") return { to: "report", id: b };
+  if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
   if (a === "p" && b && c === "swing") return { to: "swing", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
@@ -422,6 +425,10 @@ export const clean = (v: unknown, max: number): string =>
     ? whole(v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max))
     : "";
 
+/** The same for words that keep their lines: each one cleaned, the empty ones gone. */
+export const cleanLines = (v: unknown, max: number): string =>
+  typeof v === "string" ? v.split(/\r?\n/).map((l) => clean(l, max)).filter(Boolean).join("\n").slice(0, max).trim() : "";
+
 const YEAR_2020 = 1_577_836_800_000;
 const time = (v: unknown): number | null => {
   const t = num(v);
@@ -450,7 +457,7 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
 function readLesson(v: unknown): Lesson[] {
   const l = (v ?? {}) as Record<string, unknown>;
   const at = time(l.at);
-  return at === null ? [] : [{ at, note: clean(l.note, LIMITS.note), next: clean(l.next, LIMITS.drill), when: clean(l.when, LIMITS.when) }];
+  return at === null ? [] : [{ at, note: cleanLines(l.note, LIMITS.note), next: clean(l.next, LIMITS.drill), when: clean(l.when, LIMITS.when) }];
 }
 
 const ID = /^[a-z0-9]{4,16}$/;

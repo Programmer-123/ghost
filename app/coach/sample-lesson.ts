@@ -5,7 +5,7 @@
 import type { Body } from "../swing/body";
 import type { MetricId, Summary } from "../swing/measure";
 import type { Lesson, Plan, Side } from "./plan";
-import type { Sources } from "./report";
+import { pickerAt, type Sources } from "./report";
 import { SAMPLE_RESULT } from "./sample";
 
 /** The point numbers the body check draws, then where each was, hips at the middle and one torso to a unit. */
@@ -36,5 +36,5 @@ export const sampleSwings = (p: Plan): Sources["swings"] =>
 
 export const sampleLesson = (p: Plan, at: number): Lesson | null =>
   p.sample && p.id === SAMPLE_RESULT
-    ? { at, note: "Really good work, Maya. You're getting down to the ball now instead of reaching for it, and you kept it up when you were tired. Next we take it into a rally.", next: "Drop-feed ten, then ten off the back wall. Front knee bent before you swing, every ball.", when: "Tuesday 6 January, 6 pm" }
+    ? { at, note: "Went well: You're getting down to the ball now instead of reaching for it, and you kept it up when you were tired.\nWatch for: Standing up again when the ball comes off the back wall.\nNext time we'll: Take it into a rally.", next: "Drop-feed ten, then ten off the back wall. Front knee bent before you swing, every ball.", when: pickerAt(at, 14, 18) }
     : null;

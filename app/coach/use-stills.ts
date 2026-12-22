@@ -53,12 +53,18 @@ export function useKeptAs(id: string, slot: Slot, still: Kept) {
   }, []);
 }
 
-/** What was last made from what is on the screen, and whether it is still what is on it. Null and fresh = it couldn't be. */
-export function useMade<T>(make: () => Promise<T | null>): { made: T | null; fresh: boolean } {
+/** What was last made from what is on the screen, and whether it is still what is on it. Null and fresh = it couldn't
+ *  be. One at a time: a phone hasn't the room for two, and `stale` lets one that nobody is waiting for stop early. */
+export function useMade<T>(make: (stale: () => boolean) => Promise<T | null>): { made: T | null; fresh: boolean } {
   const [last, setLast] = useState<{ make: unknown; made: T | null } | null>(null);
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let here = true;
-    make().catch(() => null).then((made) => here && setLast({ make, made }));
+    turn.current = turn.current.then(async () => {
+      if (!here) return;
+      const made = await make(() => !here).catch(() => null);
+      if (here) setLast({ make, made });
+    });
     return () => {
       here = false;
     };

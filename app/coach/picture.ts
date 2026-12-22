@@ -29,22 +29,34 @@ export async function faces(): Promise<Faces> {
   return f;
 }
 
-/** The text cut into lines no wider than `max`, at most `most` of them. */
+/** The text cut into lines no wider than `max`, at most `most` of them. A word too long for a line, or a language
+ *  written without spaces, is cut where the line ends. */
 export function lines(g: CanvasRenderingContext2D, text: string, max: number, most: number): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
     const next = line ? `${line} ${word}` : word;
-    if (line && g.measureText(next).width > max) {
-      out.push(line);
-      line = word;
-    } else line = next;
+    if (g.measureText(next).width <= max) {
+      line = next;
+      continue;
+    }
+    if (line) out.push(line);
+    line = "";
+    for (const c of word) {
+      if (line && g.measureText(line + c).width > max) {
+        out.push(line);
+        line = "";
+      }
+      line += c;
+    }
   }
   out.push(line);
   return out.length > most ? [...out.slice(0, most - 1), `${out[most - 1]}…`] : out;
 }
 
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
+/** Letters that join up or stack, which can't be spaced out one at a time: Hebrew to Khmer, and the older Arabic forms. */
+const JOINED = /[\u0590-\u17ff\ufb1d-\ufefc]/;
 /** A black picture, with the two things every one of them draws the same way. `sharp` = pixels to each of its units. */
 export function start(high: number, f: Faces, sharp = 1) {
   const canvas = document.createElement("canvas");
@@ -60,7 +72,7 @@ export function start(high: number, f: Faces, sharp = 1) {
   const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
     g.font = `400 ${size}px ${f.mono}`;
     g.fillStyle = colour;
-    const chars = [...text.toUpperCase()];
+    const chars = JOINED.test(text) ? [text] : [...text.toUpperCase()];
     const step = chars.map((c) => g.measureText(c).width + size * space);
     const wide = step.reduce((a, b) => a + b, 0);
     let at = right ? x - wide + size * space : x;
@@ -235,9 +247,12 @@ export async function fileOf(canvas: HTMLCanvasElement | null, name: string, pho
   return blob && new File([blob], `${name}.${photo ? "jpg" : "png"}`, { type });
 }
 
+/** Whether files go through a phone's share sheet. A laptop saves them instead, even where its browser could share. */
+const shares = (files: File[]) => window.matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files }));
+export const sharesPdf = () => shares([new File(["%PDF-"], "a.pdf", { type: "application/pdf" })]);
 /** Opens a phone's share sheet with the files. A laptop saves them instead, ready to drop into a chat. */
 export async function sendFile(...files: File[]): Promise<void> {
-  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) {
+  if (shares(files)) {
     await navigator.share({ files }).catch(() => {}); // closing the share sheet isn't an error
     return;
   }

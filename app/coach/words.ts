@@ -96,9 +96,9 @@ export function lineFor(p: Plan, now: number): string {
 
 /** What the change means, for anyone reading the result. */
 export const VERDICT_WORDS: Record<Verdict, string> = {
-  up: "Up by more than luck usually gives.",
-  level: "Not a clear change yet. A gap this size is often just luck.",
-  down: "Lower than the first count, by more than luck usually gives.",
+  up: "A clear jump. A gap this big rarely happens by chance.",
+  level: "Too close to call. A gap this size often comes and goes by chance.",
+  down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
 /** What the coach might do about it. */
@@ -125,7 +125,7 @@ export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitt
 
 /** Coach to player: the plan. */
 export const planMessage = (p: Plan, url: string) =>
-  `${hi(p)}here's your one thing to work on${p.cue ? `: "${p.cue}"` : "."}${p.cue ? " " : ""}Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}`;
+  `${hi(p)}here's your one thing to work on${p.cue ? `: "${p.cue}"` : "."} Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}`;
 
 /** Coach to player: what fits where they are. */
 export function nudge(p: Plan, now: number, url: string): string {

@@ -4,85 +4,166 @@
 // report.test.ts can run it.
 
 import { lineUp, shownOf, type Body } from "../swing/body";
-import { compare, show, wordFor, type Change } from "../swing/compare";
+import { compare, wordFor, type Change } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
-import { LIMITS, clean, firstOf, lessonOn, practiceOf, stamp, type Lesson, type Plan, type Side } from "./plan";
+import { LIMITS, PRACTICE_BALLS, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, theirNext, type Lesson, type Plan, type Side } from "./plan";
 import type { Still, Slot } from "./stills";
-import { outcome, shotWords } from "./words";
+import { capital, coachName, outcome } from "./words";
 
-/** The parts a coach can leave out. The words they write are always in it. */
-export const PARTS = ["swing", "count", "changed", "drawing", "practise"] as const;
+/** The parts a coach can leave out. The words they write, and what to practise, are always in it. */
+export const PARTS = ["swing", "count", "drawing"] as const;
 export type PartId = (typeof PARTS)[number];
-export const PART_WORDS: Record<PartId, string> = { swing: "The swing, before and after", count: "The count", changed: "Their body at the hit, in numbers", drawing: "Your drawing on their video", practise: "What to practise" };
 
 /** A measured swing, and the frame it was read from. A made-up player has no frame. */
 export type Swing = { body: Body; frame: Blob | null };
 export type Sources = { swings: Record<Side, Swing | null>; stills: Record<Slot, Still | null> };
 
-/** Which parts there is something to show for. */
-export function has(plan: Plan, { swings, stills }: Sources): Record<PartId, boolean> {
-  const drawn = (s: Side) => Boolean(swings[s]?.body.shown);
-  return {
-    swing: (drawn("before") && drawn("after")) || Boolean(stills.before && stills.after),
-    count: Boolean(firstOf(plan)),
-    changed: Boolean(measured(swings)),
-    drawing: Boolean(stills.reply?.marks.length),
-    practise: true,
-  };
+/** How their swing can be shown: both, as lines or only as the pictures the coach framed, or the one there is. */
+export type Shape = { kind: "both"; lines: boolean } | { kind: "one"; side: Side };
+export function shapeOf({ swings, stills }: Sources, photos: boolean): Shape | null {
+  const drawn = (["before", "after"] as const).filter((s) => swings[s]?.body.shown);
+  if (drawn.length === 2) return { kind: "both", lines: true };
+  if (photos && stills.before && stills.after) return { kind: "both", lines: false };
+  return drawn.length ? { kind: "one", side: drawn[0] } : null;
 }
 
+/** Which parts there is something to show for. `photos` = with pictures of them, not only the lines of their body. */
+export const has = (plan: Plan, src: Sources, photos: boolean): Record<PartId, boolean> => ({
+  swing: Boolean(shapeOf(src, photos)),
+  count: Boolean(firstOf(plan)),
+  drawing: Boolean(photos && src.stills.reply?.marks.length),
+});
+/** Whether there is a picture of them that could go in it, so whether to ask. */
+export const pictured = ({ swings, stills }: Sources) => Boolean(swings.before?.frame || swings.after?.frame || (stills.before && stills.after) || stills.reply?.marks.length);
+
+// ---- the swing ----------------------------------------------------------------------------------------------------
+
+/** A number that really moved, and how many swings each half of it was read on. */
+export type Moved = Change & { read: [before: number, after: number] };
 export type Measured =
-  /** Both videos read: what moved, the real changes first. */
-  | { kind: "both"; real: Change[]; all: Change[]; of: [before: number, after: number] }
+  /** Both videos read: what moved for certain, the biggest first. */
+  | { kind: "both"; real: Moved[] }
   /** Only one: where they are starting from. */
-  | { kind: "one"; rows: { id: MetricId; middle: number; spread: number | null }[]; of: number };
+  | { kind: "one"; rows: { id: MetricId; middle: number; read: number }[] };
 
 export function measured(swings: Sources["swings"]): Measured | null {
   const [a, b] = [swings.before?.body, swings.after?.body];
   if (a && b) {
     const all = compare(a.summary, b.summary);
-    return all.length ? { kind: "both", real: all.filter((c) => c.real), all, of: [a.swings.length, b.swings.length] } : null;
+    const read = (body: Body, id: MetricId) => body.summary.find((s) => s.id === id)?.read ?? 0;
+    // One swing against one says nothing about how much their swings vary, so it is never enough to tell a player.
+    return all.length ? { kind: "both", real: all.filter((c) => c.real && c.p !== null).map((c) => ({ ...c, read: [read(a, c.id), read(b, c.id)] })) } : null;
   }
   const one = a ?? b;
-  const rows = one ? shownOf(one).map((s) => ({ id: s.id, middle: s.middle!, spread: s.read > 1 ? s.spread : null })) : [];
-  return one && rows.length ? { kind: "one", rows, of: one.swings.length } : null;
+  const rows = one ? shownOf(one).map((s) => ({ id: s.id, middle: s.middle!, read: s.read })) : [];
+  return rows.length ? { kind: "one", rows } : null;
 }
+
+/** Which number a cue is about, going by the words in it. */
+const ABOUT: Partial<Record<MetricId, RegExp>> = {
+  knee: /\b(knees?|bend|bent|lunge|low|lower|down|squat|sit)\b/i,
+  lean: /\b(lean|upright|posture|chest|tall|hips?|weight)\b/i,
+  armAway: /\b(elbow|arm|reach|space|cramped)\b/i,
+  ahead: /\b(front|early|late|contact)\b/i,
+  ready: /\b(early|ready|prepare|racket|racquet|up)\b/i,
+};
+/** The one change to show unless the coach picks another: the one the cue is about, or the biggest. */
+export const mainChange = (m: Measured | null, cue: string): Moved | null => (m?.kind === "both" ? (m.real.find((c) => ABOUT[c.id]?.test(cue)) ?? m.real[0] ?? null) : null);
+
+/** A number in words anyone reads: 0.75 s and not 750 ms, 6° back and not -6°. */
+export function plain(id: MetricId, v: number): { n: string; unit: string } {
+  const { unit } = metric(id);
+  if (unit === "ms") return { n: (v / 1000).toFixed(2), unit: "s" };
+  if (unit === "leg") return { n: `${Math.round(Math.abs(v) * 100)}%`, unit: v < 0 ? "of a leg behind" : "of a leg ahead" };
+  const deg = Math.round(v);
+  return { n: `${Math.abs(deg)}°`, unit: id === "lean" && deg ? (deg < 0 ? "back" : "forward") : "" };
+}
+export const plainly = (id: MetricId, v: number) => Object.values(plain(id, v)).filter(Boolean).join(" ");
+/** What the change is, in a line. */
+export const changeWords = (c: Change) => `${metric(c.id).name} at the hit. ${capital(wordFor(c))}.`;
 
 const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
-/** What a change in the swing rests on, and what it doesn't say. Read by the player. */
-export function basis(m: Measured, counted: boolean): string {
-  if (m.kind === "one") return `The middle of ${swingsSaid(m.of)}, read from the video. Next time we film, we'll see what has moved.`;
-  const from = `The middle of ${swingsSaid(m.of[0])} before and ${m.of[1]} after.`;
-  if (!m.real.length) return from;
-  return `${from} Only called a change because it's bigger than your swings normally vary.${counted ? " It doesn't prove that's why the count moved." : ""}`;
-}
-/** Under the numbers, wherever they go. */
-export const SWING_TAGS = ["measured from video", "new · being tested"] as const;
-
-export type Row = { id: MetricId; name: string; before: string; after: string; word: string };
-/** The changes to show big: the real ones only, and never more than three. */
-export const rows = (m: Measured): Row[] => (m.kind === "both" ? m.real.slice(0, 3).map((c) => ({ id: c.id, name: metric(c.id).name, before: show(c.id, c.before), after: show(c.id, c.after), word: wordFor(c) })) : []);
+/** What a change rests on, and what it doesn't say. Read by the player, and by a parent. */
+export const basis = (c: Moved, beside: boolean) =>
+  `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. It's only called a change because it's bigger than the difference between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}`;
+export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}. Next time we film, we'll see what has moved.`;
+/** On every page that has lines or numbers from a video. */
+export const SWING_TAGS = "measured from video · new, being tested";
 
 // ---- the coach's words --------------------------------------------------------------------------------------------
 
+/** Ways to start a line of the note, so a coach has less to type. */
+export const LEADS = ["Went well", "Watch for", "Next time we'll"] as const;
+/** The note as it is laid out: each line, with the start of it on its own where it is one of ours. */
+export const noteLines = (note: string) =>
+  note.split("\n").flatMap((l) => {
+    const lead = LEADS.find((x) => l.toLowerCase().startsWith(`${x.toLowerCase()}:`));
+    const text = capital((lead ? l.slice(lead.length + 1) : l).trim());
+    return text ? [{ lead: lead ?? null, text }] : [];
+  });
+
 /** Today's lesson as it stands: what is already written, or a new one that starts from the player's drill. */
 export const lessonFor = (p: Plan, now: number): Lesson => lessonOn(p, now) ?? { at: stamp(now), note: "", next: p.drill, when: "" };
-/** What a coach typed, as it is kept. A new one says nothing until they have written something. */
-export const tidy = (l: Lesson): Lesson => ({ at: l.at, note: clean(l.note, LIMITS.note), next: clean(l.next, LIMITS.drill), when: clean(l.when, LIMITS.when) });
+/** What a coach typed, as it is kept. A line they started and left empty goes. */
+export const tidy = (l: Lesson): Lesson => ({
+  at: l.at,
+  note: noteLines(cleanLines(l.note, LIMITS.note)).map((n) => (n.lead ? `${n.lead}: ${n.text}` : n.text)).join("\n").slice(0, LIMITS.note),
+  next: clean(l.next, LIMITS.drill),
+  when: clean(l.when, LIMITS.when),
+});
 /** Worth keeping: more than the drill that was already there. */
-export const written = (p: Plan, l: Lesson) => Boolean(l.note || l.when || l.next !== p.drill);
+export const written = (drill: string, l: Lesson) => Boolean(l.note || l.when || (l.next && l.next !== drill));
 
-/** Something to start the note from: only what was counted, for the coach to make their own. */
-export function starter(p: Plan): string {
-  const o = outcome(p);
-  const first = firstOf(p);
-  const name = p.player ? `${p.player}, ` : "";
-  if (o) {
-    const n = practiceOf(p).length;
-    return `${name}${p.player ? "you" : "You"} started at ${o.before.hit} of ${o.before.of} on your ${shotWords(p)}. This time you got ${o.after.hit}${o.after.of === o.before.of ? "" : ` of ${o.after.of}`}.${n ? ` You sent me ${n === 1 ? "one practice count" : `${n} practice counts`} in between.` : ""}`;
-  }
-  return first ? `${name}${p.player ? "your" : "Your"} first count was ${first.hit} of ${first.of}. That's the number to move.` : "";
+/** The player's name, somewhere in what the coach typed: any word of it, however it is punctuated. */
+export function names(plan: Plan, l: Lesson): boolean {
+  const words = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+  const said = new Set([l.note, l.next, l.when, plan.cue, ...(plan.aim.on === "words" ? [plan.aim.shot, plan.aim.target] : [])].flatMap(words));
+  return words(plan.player).some((w) => said.has(w));
 }
+
+/** "Wednesday 6 January, 6 pm" from the date picker's answer. Anything else is shown as it was typed. */
+export function whenWords(when: string): string {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when) || Number.isNaN(Date.parse(when))) return when;
+  const d = new Date(when);
+  const [h, m] = [d.getHours(), d.getMinutes()];
+  return `${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}, ${h % 12 || 12}${m ? `.${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+/** The same time a number of days on, as the date picker writes it. */
+export function pickerAt(at: number, days: number, hour?: number): string {
+  const d = new Date(at);
+  d.setDate(d.getDate() + days);
+  if (hour !== undefined) d.setHours(hour, 0, 0, 0);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** The plan as it was on the day of the lesson, with the homework set in it: what the report and its link are about. */
+export const asOf = (p: Plan, l: Lesson): Plan => ({ ...p, drill: l.next || p.drill, counts: p.counts.filter((c) => daysBetween(l.at, c.at) <= 0) });
+
+/** What to count until next time, or null when there is nothing for them to count yet. */
+export function countWords(p: Plan, l: Lesson): { button: string; line: string } | null {
+  const next = theirNext(p, l.at);
+  if (!next) return null;
+  const n = ballsFor(next);
+  const often = next === "practice" ? `${PRACTICE_BALLS} balls, twice a week,` : `${n} balls`;
+  return { button: `Count ${n} balls`, line: `${l.next ? "Then count" : "Count"} ${often} and send ${coachName(p)} the number.` };
+}
+/** "3 practice counts in between.", or nothing. */
+export function betweenWords(p: Plan): string {
+  const n = between(p).length;
+  return n ? `${n === 1 ? "1 practice count" : `${n} practice counts`} in between.` : "";
+}
+/** When they count again: a day that is still to come, or now. */
+export function dueWords(p: Plan, at: number): string | null {
+  const due = nextRetest(p);
+  if (due === null) return null;
+  return daysBetween(at, due) <= 0 ? "Now" : `Around ${new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+}
+/** The count hasn't clearly gone up, so the player needs the coach's own word on it. */
+export const flat = (p: Plan) => {
+  const means = outcome(p)?.means;
+  return means !== undefined && means !== "up";
+};
 
 export const lessonDay = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 /** The file's name, which is the first thing the player sees of it in a chat. */
@@ -91,15 +172,26 @@ export const fileName = (p: Plan, at: number) => `${p.player ? `${p.player} - le
 // ---- the drawing --------------------------------------------------------------------------------------------------
 
 export type Dot = { x: number; y: number; v: number };
-/** Two bodies at the hit: hips together, the same size, both facing right. */
-export const lined = (b: Body): Dot[] | null => (b.shown ? lineUp(b.shown.points, b.aspect, b.shown.forward) : null);
+/** A body at the hit, facing the way it was filmed: hips in the middle, a torso to a unit, up as up. */
+export type Figure = { pts: Dot[]; forward: -1 | 0 | 1 };
+export function figureOf(b: Body): Figure | null {
+  // lineUp turns everyone to the right. With 1 it only moves and scales them.
+  return b.shown ? { pts: lineUp(b.shown.points, b.aspect, 1), forward: b.shown.forward } : null;
+}
 /** Less sure than this and a point isn't drawn, as on the body check. */
 export const SEEN_ENOUGH = 0.3;
 
-/** The angle a number is, as lines on a lined-up body: `at` the joint, from the dashed line `from` to the limb `to`. */
+/** Whether the swing that is drawn is close enough to the number under it for the two to be shown together. */
+export function typical(b: Body, id: MetricId): boolean {
+  const middle = b.summary.find((s) => s.id === id)?.middle;
+  const drawn = b.swings.find((s) => s.t === b.shown?.t)?.values[id];
+  return middle != null && drawn !== undefined && Math.abs(drawn - middle) <= metric(id).floor / 2;
+}
+
+/** The angle a number is, as lines on a body: `at` the joint, from the dashed line `from` to the limb `to`. */
 export type Angle = { at: Dot; from: Dot; to: Dot };
-export function angleOf(id: MetricId, pts: readonly Dot[], hand: Plan["hand"]): Angle | null {
-  const s = sidesOf(hand, pts, 1);
+export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand"]): Angle | null {
+  const s = sidesOf(hand, pts, forward);
   const mid = (a: number, b: number): Dot => ({ x: (pts[a].x + pts[b].x) / 2, y: (pts[a].y + pts[b].y) / 2, v: Math.min(pts[a].v, pts[b].v) });
   const sure = (a: Angle) => ([a.at, a.from, a.to].every((d) => d.v >= SEEN_ENOUGH) ? a : null);
   if (id === "knee") {

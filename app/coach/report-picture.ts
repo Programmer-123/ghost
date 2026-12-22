@@ -1,496 +1,250 @@
-// The lesson report as pages: tall ones, so each fills a phone's screen, and each part goes on the next page when it
-// would run off this one. Every number keeps the label that says where it came from, because a page travels without
-// us. Drawn in the browser from what is on this phone; nothing is uploaded.
+// The lesson report as pages, each as tall as a phone's screen at the most. The first says whose lesson it was, the one
+// thing they worked on, what their coach thought and how the swing looks now. The next holds the count, what to do
+// until next time and where to aim. Every number keeps the label that says where it came from, because a page travels
+// without us. Drawn in the browser from what is on this phone; nothing is uploaded.
 
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { LOW_M, MID, project } from "../ghost/target/court-view";
 import { FLOOR, WALL, drawnFloor } from "../ghost/target/target";
-import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
-import { show } from "../swing/compare";
+import { metric } from "../swing/measure";
 import { BRAND, BRAND_FILE } from "./brand";
-import { INKS, INK_COLOUR, WINDOW, keepIn, place, type Size, type View } from "./frame";
-import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, lines, start, type Faces } from "./picture";
-import { pdfOf, type Link, type PdfPage, type Words } from "./pdf";
-import { PRACTICE_BALLS, courtSide, firstOf, floorFor, nextRetest, practiceOf, rate, retestsOf, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SEEN_ENOUGH, SWING_TAGS, angleOf, basis, fileName, has, lessonDay, lined, measured, rows, type Dot, type Measured, type PartId, type Sources, type Swing } from "./report";
+import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
+import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, type Faces } from "./picture";
+import { pdfOf, type PdfPage } from "./pdf";
+import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
+import { SWING_TAGS, asOf, basis, betweenWords, changeWords, countWords, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
+import { drawSwing, edge, type Drawn } from "./report-body";
+import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
-import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, targetWords } from "./words";
+import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
-/** A page is 9 by 16 at the most, which fills a phone's screen. One with less on it is shorter, so nobody scrolls
- *  through nothing. */
-const PAGE_H = 1920;
-const TOP = 178; // under the line along the top
-const FOOT = 130; // what is left under the last part, for the line along the bottom
+/** The tallest a page gets: a phone's screen. One with less on it is shorter, so nobody scrolls through nothing. */
+const PAGE_H = 2340;
+const TOP = 176; // under the line along the top
+const FOOT = 136; // what is left under the last part, for the line along the bottom
 /** The space each side of the line between two parts: this, or less where that saves a page. */
-const ROOM = [36, 58] as const;
+const ROOM = [38, 58] as const;
 const GAP = 36;
 const HALF = (W - 2 * M - GAP) / 2;
 const TALL = (HALF * WINDOW[1]) / WINDOW[0];
 const RIGHT = M + HALF + GAP;
 const FULL = W - 2 * M;
 const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
+const SIDES = [["before", M], ["after", RIGHT]] as const;
+/** What the small print is set in. */
+const BODY = { size: 33, high: 47, colour: SOFT };
 
-type Pen = NonNullable<ReturnType<typeof start>> & { f: Faces; words: Words[]; links: Link[] };
-/** Something `high` tall that can be drawn with its top at `y`. */
-type Block = { high: number; draw: (pen: Pen, y: number) => void | Promise<void> };
+type G = CanvasRenderingContext2D;
+const said = (words: string, colour = SOFT): Block => ({ high: 34, draw: (pen, y) => void tag(pen, `[ ${words} ]`, M, y + 26, { colour }) });
 
-// ---- words --------------------------------------------------------------------------------------------------------
+// ---- the first page -----------------------------------------------------------------------------------------------
 
-type Type = { size: number; high?: number; weight?: number; serif?: boolean; colour?: string };
-const fontOf = (f: Faces, t: Type) => (t.serif ? `italic 400 ${t.size}px ${f.serif}` : `${t.weight ?? 300} ${t.size}px ${f.body}`);
-
-/** The words cut into as few lines as they need, with the breaks where they read best: lines of about the same length,
- *  after a full stop or a comma where there is one, and never between a number and what it counts. */
-function even(g: CanvasRenderingContext2D, said: string, wide: number, most: number): string[] {
-  const plain = lines(g, said, wide, most);
-  const n = plain.length;
-  const words = said.split(" ");
-  if (n < 2 || n > 6 || plain[n - 1].endsWith("…")) return plain;
-  const long = (from: number, to: number) => g.measureText(words.slice(from, to).join(" ")).width;
-  const about = Math.min(wide, (long(0, words.length) / n) * 1.04);
-  const cost = (from: number, to: number) => {
-    const w = long(from, to);
-    if (w > wide && to - from > 1) return Infinity;
-    const last = words[to - 1];
-    const stop = to === words.length ? 0 : /[.!?]$/.test(last) ? -0.12 : /[,;:]$/.test(last) ? -0.015 : /^\d+$/.test(last) || last.length < 3 ? 0.1 : 0;
-    return ((w - about) / wide) ** 2 + stop;
-  };
-  // best[k][to] = the cheapest way to set the first `to` words in k lines, and where its last line starts.
-  let best: { cost: number; cuts: number[] }[] = words.map((_, i) => ({ cost: cost(0, i + 1), cuts: [] }));
-  for (let k = 1; k < n; k++) {
-    best = words.map((_, i) => {
-      let pick = { cost: Infinity, cuts: [] as number[] };
-      for (let from = k; from <= i; from++) {
-        const c = best[from - 1].cost + cost(from, i + 1);
-        if (c < pick.cost) pick = { cost: c, cuts: [...best[from - 1].cuts, from] };
-      }
-      return pick;
-    });
-  }
-  const { cost: total, cuts } = best[words.length - 1];
-  return total === Infinity ? plain : [0, ...cuts].map((from, i) => words.slice(from, cuts[i] ?? words.length).join(" "));
+function title(g: G, f: Faces, plan: Plan, at: number): Block {
+  // With no name on it, the shot takes the name's place.
+  const name = plan.player || capital(shotWords(plan));
+  let size = 124;
+  do g.font = `200 ${size}px ${f.body}`;
+  while (g.measureText(name).width > FULL && (size -= 4) > 60);
+  const base = Math.round(size * 0.76);
+  return stack(38, { high: base, draw: (pen, y) => big(pen, name, "", M, y + base, size, FULL, INK, 60) }, tags(g, f, [...(plan.player ? [shotWords(plan)] : []), lessonDay(at)], SOFT, M, FULL));
 }
 
-/** Words in a column, `most` lines at the most. */
-function text(g: CanvasRenderingContext2D, f: Faces, said: string, t: Type, x: number, wide: number, most: number): Block {
-  const font = fontOf(f, t);
-  const high = t.high ?? Math.round(t.size * 1.4);
-  g.font = font;
-  const all = said ? even(g, said, wide, most) : [];
-  return {
-    high: all.length * high,
-    draw: ({ g, words }, y) => {
-      g.font = font;
-      g.fillStyle = t.colour ?? INK;
-      all.forEach((l, i) => {
-        const at = y + i * high + high / 2 + t.size * 0.34;
-        g.fillText(l, x, at, wide);
-        words.push({ text: l, x, y: at, size: t.size });
-      });
-    },
-  };
-}
-/** A small label with its baseline at `y`. */
-function tag(pen: Pen, said: string, x: number, y: number, how: Parameters<Pen["label"]>[3] = {}) {
-  const long = pen.label(said, x, y, how);
-  pen.words.push({ text: said, x: how.right ? x - long : x, y, size: how.size ?? 23 });
-  return long;
-}
-/** One big thin line, made smaller until it fits. */
-function big(pen: Pen, said: string, x: number, y: number, size: number, wide: number, colour: string, least = 40) {
-  const { g, f, words } = pen;
-  let s = size;
-  do g.font = `200 ${s}px ${f.body}`;
-  while (g.measureText(said).width > wide && (s -= 4) > least);
-  g.fillStyle = colour;
-  g.fillText(said, x - s * 0.04, y, wide);
-  words.push({ text: said, x, y, size: s });
-  return g.measureText(said).width;
+function cue(g: G, f: Faces, plan: Plan): Block | null {
+  if (!plan.cue) return null;
+  const size = plan.cue.length > 70 ? 78 : 98;
+  return under(outcome(plan) ? "What we worked on" : "Your one thing", text(g, f, plan.cue, { size, high: Math.round(size * 1.04), serif: true }, M, FULL, 6));
 }
 
-/** Blocks one under the other. */
-const stack = (gap: number, ...blocks: Block[]): Block => {
-  const all = blocks.filter((b) => b.high > 0);
-  return {
-    high: all.reduce((n, b) => n + b.high, 0) + gap * Math.max(0, all.length - 1),
+/** What the coach wrote, a line for each thing. */
+function note(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
+  const all = noteLines(lesson.note);
+  if (!all.length) return null;
+  const type = { size: 45, high: 58, serif: true };
+  return under(
+    `From ${coachName(plan)}`,
+    stack(30, ...all.map((l) => {
+      const words = text(g, f, l.text, type, M, FULL, 12);
+      return l.lead ? stack(10, tags(g, f, [l.lead], INK, M, FULL), words) : words;
+    })),
+  );
+}
+
+/** Before and after, side by side, with the one number that changed under each. */
+function pair(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, lines: boolean, top: Moved | null, counted: boolean): Block {
+  const drawn = Object.fromEntries(SIDES.map(([s]) => [s, { swing: src.swings[s]!, colour: COLOUR[s] }])) as Record<Side, Drawn>;
+  const pictures: Block = {
+    high: 46 + TALL,
     draw: async (pen, y) => {
-      for (const b of all) {
-        await b.draw(pen, y);
-        y += b.high + gap;
+      for (const [side, x] of SIDES) {
+        tag(pen, capital(side), x, y + 22, { colour: COLOUR[side] });
+        if (lines) await drawSwing(pen.g, drawn[side], [drawn.before, drawn.after], plan.hand, top?.id ?? null, photos, x, y + 46, HALF);
+        else {
+          await drawStill(pen.g, src.stills[side]!, x, y + 46, HALF, false);
+          edge(pen.g, x, y + 46, HALF, TALL);
+        }
       }
     },
   };
-};
-/** Two blocks side by side, their tops level. */
-const beside = (a: Block, b: Block): Block => ({
-  high: Math.max(a.high, b.high),
-  draw: async (pen, y) => {
-    await a.draw(pen, y);
-    await b.draw(pen, y);
-  },
-});
-const HEAD = 62;
-/** A part with its label above it. */
-const under = (said: string, block: Block): Block => ({
-  high: HEAD + block.high,
-  draw: async (pen, y) => {
-    tag(pen, said, M, y + 18);
-    await block.draw(pen, y + HEAD);
-  },
-});
-
-// ---- the swing ----------------------------------------------------------------------------------------------------
-
-/** The outside edge of a few points, so a trunk seen side on is a thin shape and not two crossing lines. */
-function round(pts: readonly Dot[]): Dot[] {
-  const by = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
-  const half = (list: readonly Dot[]) => {
-    const out: Dot[] = [];
-    for (const p of list) {
-      while (out.length > 1) {
-        const [a, b] = [out[out.length - 2], out[out.length - 1]];
-        if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break;
-        out.pop();
+  if (!lines) return pictures;
+  if (!top) return stack(26, pictures, said(SWING_TAGS));
+  const numbers: Block = {
+    high: 116,
+    draw: (pen, y) => {
+      for (const [side, x] of SIDES) {
+        const { n, unit } = plain(top.id, top[side]);
+        big(pen, n, unit, x, y + 110, 140, HALF, COLOUR[side]);
       }
-      out.push(p);
-    }
-    return out.slice(0, -1);
+    },
   };
-  return [...half(by), ...half([...by].reverse())];
+  return stack(
+    26,
+    pictures,
+    stack(20, numbers, text(g, f, changeWords(top), { size: 38, high: 50 }, M, FULL, 2)),
+    stack(16, said(SWING_TAGS), text(g, f, basis(top, counted), BODY, M, FULL, 6)),
+  );
 }
 
-/** A body, from points already in the picture's own pixels. The hitting arm and the front leg are what a coach looks
- *  at, so the other two are drawn fainter. */
-function drawBody(g: CanvasRenderingContext2D, p: readonly Dot[], hand: Plan["hand"], colour: string, thick: number, onPhoto: boolean) {
-  const seen = (...ix: number[]) => ix.every((i) => p[i].v >= SEEN_ENOUGH);
-  const s = sidesOf(hand, p, p[LM.nose].x >= (p[LM.lHip].x + p[LM.rHip].x) / 2 ? 1 : -1);
-  const left = s.frontAnkle === LM.lAnkle;
-  const arms = hand === "right" ? [[LM.lShoulder, LM.lElbow, LM.lWrist], [LM.rShoulder, LM.rElbow, LM.rWrist]] : [[LM.rShoulder, LM.rElbow, LM.rWrist], [LM.lShoulder, LM.lElbow, LM.lWrist]];
-  const legs = left ? [[LM.rHip, LM.rKnee, LM.rAnkle], [LM.lHip, LM.lKnee, LM.lAnkle]] : [[LM.lHip, LM.lKnee, LM.lAnkle], [LM.rHip, LM.rKnee, LM.rAnkle]];
-  const trunk = [LM.lShoulder, LM.rShoulder, LM.rHip, LM.lHip];
-  const [neck, hips] = [mid(p[LM.lShoulder], p[LM.rShoulder]), mid(p[LM.lHip], p[LM.rHip])];
-  const torso = Math.hypot(neck.x - hips.x, neck.y - hips.y);
-  g.save();
-  g.lineCap = "round";
-  g.lineJoin = "round";
-  const line = (path: Path2D, alpha: number, wide = thick) => {
-    if (onPhoto) {
-      g.globalAlpha = alpha * 0.45;
-      g.strokeStyle = "#000";
-      g.lineWidth = wide * 2;
-      g.stroke(path);
-    }
-    g.globalAlpha = alpha;
-    g.strokeStyle = colour;
-    g.lineWidth = wide;
-    g.stroke(path);
-  };
-  const limb = (ix: readonly number[], alpha: number) => {
-    const path = new Path2D();
-    for (const [a, b] of [[ix[0], ix[1]], [ix[1], ix[2]]]) {
-      if (!seen(a, b)) continue;
-      path.moveTo(p[a].x, p[a].y);
-      path.lineTo(p[b].x, p[b].y);
-    }
-    line(path, alpha);
-    g.fillStyle = colour;
-    for (const [i, next] of [[ix[1], ix[0]], [ix[2], ix[1]]]) {
-      if (!seen(i, next)) continue; // a dot with no line to it says nothing
-      g.beginPath();
-      g.arc(p[i].x, p[i].y, thick * 1.15, 0, Math.PI * 2);
-      g.fill();
-    }
-  };
-  const far = onPhoto ? 0.7 : 0.5;
-  limb(arms[0], far);
-  limb(legs[0], far);
-  if (seen(...trunk)) {
-    const path = new Path2D();
-    round(trunk.map((i) => p[i])).forEach((d, i) => (i ? path.lineTo(d.x, d.y) : path.moveTo(d.x, d.y)));
-    path.closePath();
-    g.globalAlpha = onPhoto ? 0.18 : 0.24;
-    g.fillStyle = colour;
-    g.fill(path);
-    line(path, 1);
-  }
-  if (!onPhoto && seen(LM.nose)) {
-    // The nose is at the front of the head, so the head's middle is a little towards the neck.
-    const path = new Path2D();
-    path.arc(p[LM.nose].x + (neck.x - p[LM.nose].x) * 0.3, p[LM.nose].y - torso * 0.06, torso * 0.2, 0, Math.PI * 2);
-    line(path, 1);
-  }
-  limb(legs[1], 1);
-  limb(arms[1], 1);
-  g.restore();
-}
-
-/** The angle a number is, drawn on the body: the line it is measured from, dashed, and the turn from there to the limb. */
-function drawAngle(g: CanvasRenderingContext2D, id: MetricId, pts: readonly Dot[], hand: Plan["hand"], put: (d: Dot) => Dot, scale: number, colour: string, onPhoto = false) {
-  const a = angleOf(id, pts, hand);
-  if (!a) return;
-  const [at, from, to] = [put(a.at), put(a.from), put(a.to)];
-  const long = scale * 0.62;
-  const way = (d: Dot) => Math.atan2(d.y - at.y, d.x - at.x);
-  const [w0, w1] = [way(from), way(to)];
-  const turn = Math.atan2(Math.sin(w1 - w0), Math.cos(w1 - w0));
-  const [ray, arc] = [new Path2D(), new Path2D()];
-  ray.moveTo(at.x, at.y);
-  ray.lineTo(at.x + Math.cos(w0) * long, at.y + Math.sin(w0) * long);
-  arc.arc(at.x, at.y, long * 0.6, w0, w0 + turn, turn < 0);
-  g.save();
-  if (onPhoto) {
-    g.strokeStyle = "rgb(0 0 0 / 0.5)";
-    g.lineWidth = 7;
-    g.stroke(ray);
-    g.lineWidth = 9;
-    g.stroke(arc);
-  }
-  g.strokeStyle = INK;
-  g.lineWidth = onPhoto ? 3 : 2.5;
-  g.setLineDash([9, 9]);
-  g.stroke(ray);
-  g.setLineDash([]);
-  g.strokeStyle = colour;
-  g.lineWidth = 4;
-  g.stroke(arc);
-  g.restore();
-}
-
-/** Where lined-up bodies go in a window: the same place and size for all of them, as big as they fit. */
-function fitting(bodies: readonly (readonly Dot[])[], x: number, y: number, wide: number, high: number, pad: number) {
-  const all = bodies.flatMap((b) => b.filter((d) => d.v >= SEEN_ENOUGH));
-  const [x0, x1] = [Math.min(...all.map((d) => d.x)), Math.max(...all.map((d) => d.x))];
-  const [y0, y1] = [Math.min(...all.map((d) => d.y)), Math.max(...all.map((d) => d.y)) + 0.2];
-  const scale = Math.min((wide - 2 * pad) / (x1 - x0), (high - 2 * pad) / (y1 - y0));
-  const put = (d: Dot): Dot => ({ x: x + wide / 2 + (d.x - (x0 + x1) / 2) * scale, y: y + high / 2 - (d.y - (y0 + y1) / 2) * scale, v: d.v });
-  return { put, scale };
-}
-
-const mid = (a: Dot, b: Dot): Dot => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, v: Math.min(a.v, b.v) });
-const edge = (g: CanvasRenderingContext2D, x: number, y: number, wide: number, high: number) => {
-  g.strokeStyle = RULE;
-  g.lineWidth = 1.5;
-  g.strokeRect(x, y, wide, high);
-};
-
-/** A frame closed in on the body, so two filmed from different distances come out the same size. */
-async function closeIn(swing: Swing): Promise<(Size & { image: Blob; view: View }) | null> {
-  const { body, frame } = swing;
-  if (!frame || !body.shown) return null;
-  const url = URL.createObjectURL(frame);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const size = { w: image.naturalWidth, h: image.naturalHeight };
-    const p = body.shown.points;
-    const [hip, sh] = [mid(p[LM.lHip], p[LM.rHip]), mid(p[LM.lShoulder], p[LM.rShoulder])];
-    const torso = Math.hypot((sh.x - hip.x) * size.w, (sh.y - hip.y) * size.h);
-    // Four and a half torsos top to bottom holds a whole body, with room in front for the racket.
-    const whole = place({ zoom: 1, x: 0.5, y: 0.5 }, size, WINDOW[0], WINDOW[1]);
-    const zoom = WINDOW[1] / 4.5 / ((torso * whole.height) / size.h);
-    return { ...size, image: frame, view: keepIn({ zoom, x: hip.x + ((body.shown.forward || 0) * 0.4 * torso) / size.w, y: hip.y + (0.12 * torso) / size.h }, size) };
-  } catch {
-    return null;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** Their picture, closed in on them, with the lines of their body over it. False when there's no picture to show. */
-async function drawFilmed(g: CanvasRenderingContext2D, swing: Swing, hand: Plan["hand"], colour: string, angle: MetricId | undefined, x: number, y: number, wide: number): Promise<boolean> {
-  const close = await closeIn(swing);
-  const pts = lined(swing.body);
-  if (!close || !pts) return false;
+/** One swing: on their picture, with where each number starts from beside it. */
+function first(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, side: Side, m: Measured | null): Block {
+  const swing = src.swings[side]!;
+  const rows = m?.kind === "one" ? m.rows : [];
+  const wide = rows.length ? 540 : FULL * 0.72;
   const high = (wide * WINDOW[1]) / WINDOW[0];
-  await drawStill(g, close, x, y, wide, false);
-  const b = place(close.view, close, wide, high);
-  const on = swing.body.shown!.points.map((p) => ({ x: x + b.left + p.x * b.width, y: y + b.top + p.y * b.height, v: p.v }));
-  g.save();
-  g.beginPath();
-  g.rect(x, y, wide, high);
-  g.clip();
-  drawBody(g, on, hand, colour, wide / 88, true);
-  if (angle) {
-    // The angle is worked out on the lined-up body, then put back where the body is in the picture.
-    const [hip, neck] = [mid(on[LM.lHip], on[LM.rHip]), mid(on[LM.lShoulder], on[LM.rShoulder])];
-    const torso = Math.hypot(neck.x - hip.x, neck.y - hip.y);
-    const flip = swing.body.shown!.forward === -1 ? -1 : 1;
-    drawAngle(g, angle, pts, hand, (d) => ({ x: hip.x + d.x * flip * torso, y: hip.y - d.y * torso, v: d.v }), torso, colour, true);
-  }
-  g.restore();
-  return true;
+  const x = M + wide + GAP;
+  const angle = (["knee", "lean"] as const).find((id) => rows.some((r) => r.id === id) && typical(swing.body, id)) ?? null;
+  const mine: Drawn = { swing, colour: YOU_COLOUR };
+  const picture: Block = { high, draw: (pen, y) => drawSwing(pen.g, mine, [mine], plan.hand, angle, photos, M, y, wide) };
+  const numbers = rows.map((r) => {
+    const name = text(g, f, `${metric(r.id).name} at the hit`, BODY, x, FULL - wide - GAP, 3);
+    const { n, unit } = plain(r.id, r.middle);
+    return stack(12, { high: 96, draw: (pen: Pen, y: number) => big(pen, n, unit, x, y + 92, 112, FULL - wide - GAP, YOU_COLOUR) }, name);
+  });
+  const read = rows.length ? Math.min(...rows.map((r) => r.read)) : 0;
+  return under("Your swing at the hit", stack(24, rows.length ? beside(picture, stack(52, ...numbers)) : picture, said(SWING_TAGS), read ? text(g, f, startBasis(read), BODY, M, FULL, 3) : null));
 }
 
-function pair(src: Sources, hand: Plan["hand"], photos: boolean, m: Measured | null): Block {
-  const top = m?.kind === "both" ? m.real[0]?.id : undefined;
-  return {
-    high: 40 + TALL,
+/** Their picture with the coach's lines on it, as wide as the page and with no empty edges. */
+function drawing(plan: Plan, still: Still): Block {
+  const used = INKS.filter((ink) => still.marks.some((k) => k.ink === ink));
+  const high = (FULL * WINDOW[1]) / WINDOW[0];
+  const b = place(still.view, still, FULL, high);
+  const [from, to] = [Math.max(0, b.top), Math.min(high, b.top + b.height)];
+  const [l, r] = [Math.max(0, b.left), Math.min(FULL, b.left + b.width)];
+  // Shown smaller only where the picture is tall and thin, so it still leaves room for the words round it.
+  const k = Math.min(FULL / (r - l), 1080 / (to - from));
+  const [wide, tall] = [(r - l) * k, (to - from) * k];
+  return under(plan.coach ? `${plan.coach}'s drawing` : "On your video", {
+    high: tall + (used.length ? 58 : 0),
     draw: async (pen, y) => {
       const { g } = pen;
-      const both = ([["before", M], ["after", RIGHT]] as const).map(([side, x]) => ({ side, x, swing: src.swings[side], still: src.stills[side] }));
-      const bodies = both.map((b) => (b.swing ? lined(b.swing.body) : null));
-      const drawn = bodies.every(Boolean) ? (bodies as Dot[][]) : null;
-      for (const [i, { side, x, swing, still }] of both.entries()) {
-        tag(pen, side === "before" ? "Before" : "After", x, y + 16, { colour: COLOUR[side] });
-        const at = y + 40;
-        if (drawn && photos && swing && (await drawFilmed(g, swing, hand, COLOUR[side], top, x, at, HALF))) {
-          // drawn on their picture
-        } else if (drawn) {
-          const { put, scale } = fitting(drawn, x, at, HALF, TALL, 44);
-          drawBody(g, drawn[i].map(put), hand, COLOUR[side], 6, false);
-          if (top) drawAngle(g, top, drawn[i], hand, put, scale, COLOUR[side]);
-        } else if (still) await drawStill(g, still, x, at, HALF, false);
-        edge(g, x, at, HALF, TALL);
+      const url = URL.createObjectURL(still.image);
+      try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const box = { left: M + (b.left - l) * k, top: y + (b.top - from) * k, width: b.width * k, height: b.height * k };
+        g.save();
+        g.beginPath();
+        g.rect(M, y, wide, tall);
+        g.clip();
+        g.imageSmoothingQuality = "high";
+        g.drawImage(image, box.left, box.top, box.width, box.height);
+        drawMarks(g, still.marks, box, FULL / 110);
+        g.restore();
+      } finally {
+        URL.revokeObjectURL(url);
       }
-    },
-  };
-}
-
-/** Both bodies over each other, and beside them the numbers that really changed; or the one swing there is, and where
- *  each number starts from. `wide` = how wide the picture is. */
-function changed(g: CanvasRenderingContext2D, f: Faces, plan: Plan, m: Measured, src: Sources, counted: boolean, photos: boolean, wide: number): Block {
-  const bodies = (["before", "after"] as const).flatMap((side) => {
-    const pts = src.swings[side] && lined(src.swings[side].body);
-    return pts ? [{ side, pts }] : [];
-  });
-  const high = (wide * WINDOW[1]) / WINDOW[0];
-  const [x, room] = bodies.length ? [M + wide + GAP, FULL - wide - GAP] : [M, FULL];
-  const figure: Block = {
-    high,
-    draw: async ({ g }, y) => {
-      // One swing on its own is best seen on their picture. Two are easier to compare without one behind them.
-      const knee = m.kind === "one" ? m.rows.find((r) => r.id === "knee")?.id : undefined;
-      const only = bodies.length === 1 && photos ? src.swings[bodies[0].side] : null;
-      if (only && (await drawFilmed(g, only, plan.hand, COLOUR[bodies[0].side], knee, M, y, wide))) return edge(g, M, y, wide, high);
-      const { put, scale } = fitting(bodies.map((b) => b.pts), M, y, wide, high, wide / 10);
-      const top = m.kind === "both" ? m.real[0]?.id : undefined;
-      for (const { side, pts } of bodies) {
-        drawBody(g, pts.map(put), plan.hand, COLOUR[side], wide / 80, false);
-        if (top) drawAngle(g, top, pts, plan.hand, put, scale, COLOUR[side]);
-      }
-      edge(g, M, y, wide, high);
-    },
-  };
-  const said = rows(m);
-  let list: Block[];
-  if (m.kind === "one") {
-    list = m.rows.map((r) => {
-      const name = text(g, f, metric(r.id).name, { size: 27, high: 37, colour: SOFT }, x, room, 2);
-      return {
-        high: name.high + 46,
-        draw: (pen, y) => {
-          tag(pen, `${show(r.id, r.middle)}${r.spread === null ? "" : ` ± ${show(r.id, r.spread)}`}`, x, y + name.high + 36, { colour: INK, size: 32, space: 0 });
-          return name.draw(pen, y);
-        },
-      };
-    });
-  } else if (said.length === 1) {
-    // One thing changed, so it can be as big as it deserves.
-    const [r] = said;
-    const number = (n: string, name: string, colour: string): Block => ({
-      high: 172,
-      draw: (pen, y) => {
-        tag(pen, name, x, y + 18, { colour, size: 21 });
-        big(pen, n, x, y + 146, 140, room, colour);
-      },
-    });
-    list = [text(g, f, r.name, { size: 34, high: 46 }, x, room, 2), number(r.before, "Before", YOU_COLOUR), number(r.after, "After", GHOST_COLOUR), text(g, f, `${capital(r.word)}.`, { size: 34, high: 46 }, x, room, 2)];
-  } else if (said.length) {
-    list = said.map((r) => {
-      const name = text(g, f, r.name, { size: 28, high: 38, colour: SOFT }, x, room, 2);
-      const word = text(g, f, `${capital(r.word)}.`, { size: 30 }, x, room, 1);
-      return {
-        high: name.high + 86 + word.high,
-        draw: async (pen: Pen, y: number) => {
-          await name.draw(pen, y);
-          const at = y + name.high + 66;
-          const g = pen.g;
-          const parts: [string, string][] = [[r.before, YOU_COLOUR], ["→", QUIET], [r.after, GHOST_COLOUR]];
-          let size = 74;
-          const space = () => size * 0.22;
-          const long = () => {
-            g.font = `200 ${size}px ${f.body}`;
-            return parts.reduce((n, [s]) => n + g.measureText(s).width, 0) + 2 * space();
-          };
-          while (long() > room && size > 34) size -= 2;
-          let to = x - size * 0.04;
-          for (const [s, colour] of parts) {
-            g.fillStyle = colour;
-            g.fillText(s, to, at);
-            to += g.measureText(s).width + space();
-          }
-          pen.words.push({ text: `${r.before} to ${r.after}`, x, y: at, size });
-          await word.draw(pen, at + 16);
-        },
-      };
-    });
-  } else list = [text(g, f, "Nothing moved by more than your swings normally vary.", { size: 34, high: 48 }, x, room, 8)];
-  const tags: Block = {
-    high: 26,
-    draw: (pen, y) => {
-      const to = M + tag(pen, `[ ${SWING_TAGS[0]} ]`, M, y + 20, { colour: YOU_COLOUR, size: 21, space: 0.12 }) + 26;
-      tag(pen, `[ ${SWING_TAGS[1]} ]`, to, y + 20, { colour: SOFT, size: 21, space: 0.12 });
-    },
-  };
-  const side = stack(said.length === 1 ? 30 : 34, ...list);
-  return stack(28, bodies.length ? beside(figure, side) : side, tags, text(g, f, basis(m, counted), { size: 27, high: 40, colour: SOFT }, M, FULL, 3));
-}
-
-// ---- the rest -----------------------------------------------------------------------------------------------------
-
-function count(g: CanvasRenderingContext2D, f: Faces, plan: Plan): Block | null {
-  const o = outcome(plan);
-  const first = firstOf(plan);
-  if (!first) return null;
-  const between = o ? practiceOf(plan).length : 0;
-  const said = o
-    ? `${VERDICT_WORDS[o.means]}${between ? ` ${between === 1 ? "1 practice count" : `${between} practice counts`} in between.` : ""}`
-    : nextRetest(plan) === null ? "" : `The number to move. We count again around ${day(nextRetest(plan)!)}.`;
-  const cols = o ? ([["First count", o.before, M, false], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, true]] as const) : ([["First count", first, M, true]] as const);
-  const numbers: Block = {
-    high: 208,
-    draw: (pen, y) => {
-      for (const [name, c, x, now] of cols) {
-        const colour = now ? YOU_COLOUR : "rgb(237 239 245 / 0.6)";
-        tag(pen, `${name} · ${day(c.at)}`, x, y + 18, { space: 0.1 });
-        const long = big(pen, String(rate(c)), x, y + 154, 150, HALF - 90, colour);
-        pen.g.font = `200 68px ${f.body}`;
-        pen.g.fillText("%", x + long, y + 154);
-        tag(pen, `${c.hit} of ${c.of} in`, x, y + 204, { colour: SOFT, space: 0.08, size: 25 });
-      }
-    },
-  };
-  const by = `[ counted by hand${plan.remote ? ", by the player" : plan.coach ? `, with ${plan.coach}` : ""} ]`;
-  const how: Block = { high: 26, draw: (pen, y) => void tag(pen, by, M, y + 20, { size: 21, space: 0.12 }) };
-  return stack(22, numbers, text(g, f, said, { size: 31, high: 44 }, M, FULL, 3), how);
-}
-
-/** The coach's drawing beside the cue, or the cue on its own, as big as it goes. */
-function cue(g: CanvasRenderingContext2D, f: Faces, plan: Plan, reply: Still | null): Block | null {
-  if (!plan.cue && !reply) return null;
-  const name = outcome(plan) ? "Worked on" : "Your one thing";
-  if (!reply) {
-    const size = plan.cue.length > 60 ? 72 : 88;
-    return under(name, text(g, f, plan.cue, { size, high: size * 1.08, serif: true }, M, FULL, 5));
-  }
-  const used = INKS.filter((ink) => reply.marks.some((k) => k.ink === ink));
-  const picture: Block = {
-    high: TALL + (used.length ? 52 : 0),
-    draw: async (pen, y) => {
-      await drawStill(pen.g, reply, M, y, HALF, true);
-      edge(pen.g, M, y, HALF, TALL);
       let x = M;
       for (const ink of used) {
-        pen.g.fillStyle = INK_COLOUR[ink];
-        pen.g.fillRect(x, y + TALL + 34, 30, 5);
-        x += 42;
-        x += tag(pen, INK_WORDS[ink].player, x, y + TALL + 44, { colour: SOFT, size: 20, space: 0.08 }) + 26;
+        g.fillStyle = INK_COLOUR[ink];
+        g.fillRect(x, y + tall + 36, 40, 6);
+        x += 54;
+        x += tag(pen, INK_WORDS[ink].player, x, y + tall + 48, { colour: SOFT }) + 34;
+      }
+    },
+  });
+}
+
+// ---- the count ----------------------------------------------------------------------------------------------------
+
+function count(g: G, f: Faces, plan: Plan): Block | null {
+  const o = outcome(plan);
+  const start = firstOf(plan);
+  if (!start) return null;
+  const by = `counted by hand${plan.remote ? ", by the player" : plan.coach ? `, with ${plan.coach}` : ""}`;
+  // A count that went up is worth its size. One that didn't is said just as plainly, and smaller.
+  const up = o?.means === "up";
+  const size = !o || up ? 150 : 104;
+  const cols: (readonly [string, Count, number, string])[] = o
+    ? [["First count", o.before, M, up ? YOU_COLOUR : INK], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, up ? GHOST_COLOUR : INK]]
+    : [["First count", start, M, YOU_COLOUR]];
+  const base = Math.round(size * 0.78);
+  const numbers: Block = {
+    high: 52 + base + 46,
+    draw: (pen, y) => {
+      for (const [name, c, x, colour] of cols) {
+        tag(pen, `${name} · ${day(c.at)}`, x, y + 22, { size: Math.min(SMALL, (SMALL * HALF) / tagWide(pen.g, pen.f, `${name} · ${day(c.at)}`)) });
+        big(pen, String(c.hit), `of ${c.of}`, x, y + 52 + base, size, HALF, colour);
+        tag(pen, `${rate(c)}% in`, x, y + 52 + base + 44, { colour: SOFT });
       }
     },
   };
-  return under(name, beside(picture, text(g, f, plan.cue, { size: 66, high: 72, serif: true }, RIGHT, HALF, 7)));
+  const words = o ? [VERDICT_WORDS[o.means], betweenWords(plan)].filter(Boolean).join(" ") : "This is the number to move.";
+  return stack(26, numbers, text(g, f, words, { size: 38, high: 52 }, M, FULL, 4), chart(plan), said(by));
 }
+
+/** Every count of this shot over time, once there are enough to make a line. */
+function chart(plan: Plan): Block | null {
+  const counts = plan.counts.filter((c) => !c.other);
+  if (counts.length < 3) return null;
+  const all = counts.map(rate);
+  let [low, high] = [10 * Math.floor(Math.min(...all) / 10), 10 * Math.ceil(Math.max(...all) / 10)];
+  // Never less than 40 apart, so a small change can't be drawn as a steep one.
+  while (high - low < 40) [low, high] = [Math.max(0, low - 10), Math.min(100, high + (high - low < 30 || low === 0 ? 10 : 0))];
+  const [left, right, top, foot] = [M + 78, W - M - 16, 48, 268];
+  const [from, to] = [counts[0].at, counts[counts.length - 1].at];
+  const X = (at: number) => left + 14 + ((at - from) / Math.max(1, to - from)) * (right - left - 14);
+  const Y = (share: number) => foot - ((foot - top) * (share - low)) / (high - low);
+  const kinds = [["test", counts.some((c) => c.kind !== "practice"), plan.remote ? "Test of 40" : "Counted together"], ["own", counts.some((c) => c.kind === "practice"), "Practice"]] as const;
+  return {
+    high: 366,
+    draw: (pen, y) => {
+      const { g } = pen;
+      const dot = (x: number, at: number, solid: boolean, r: number) => {
+        g.beginPath();
+        g.arc(x, at, r, 0, Math.PI * 2);
+        g.fillStyle = solid ? INK : "#000";
+        g.fill();
+        g.strokeStyle = INK;
+        g.lineWidth = 3;
+        g.stroke();
+      };
+      for (const v of [low, high]) {
+        g.fillStyle = RULE;
+        g.fillRect(left, y + Y(v), right - left, 1.5);
+        tag(pen, `${v}%`, M, y + Y(v) + 9, { colour: QUIET, size: 24, space: 0.02 });
+      }
+      g.strokeStyle = SOFT;
+      g.lineWidth = 3;
+      g.lineJoin = "round";
+      g.beginPath();
+      counts.forEach((c, i) => (i ? g.lineTo(X(c.at), y + Y(rate(c))) : g.moveTo(X(c.at), y + Y(rate(c)))));
+      g.stroke();
+      for (const c of counts) dot(X(c.at), y + Y(rate(c)), c.kind !== "practice", c.kind === "practice" ? 8 : 12);
+      tag(pen, day(from), left, y + foot + 38, { colour: QUIET, size: 24 });
+      tag(pen, day(to), right, y + foot + 38, { colour: QUIET, size: 24, right: true });
+      let x = M;
+      for (const [kind, there, words] of kinds) {
+        if (!there) continue;
+        dot(x + 12, y + 348, kind === "test", kind === "test" ? 12 : 8);
+        x += 36;
+        x += tag(pen, words, x, y + 357, { colour: SOFT }) + 34;
+      }
+    },
+  };
+}
+
+// ---- until next time ----------------------------------------------------------------------------------------------
 
 /** The court from behind, with the box to land it in, as the page draws it. */
 function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
@@ -499,7 +253,8 @@ function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
   const k = wide / (-2 * left);
   return {
     high: (foot - top) * k,
-    draw: ({ g }, y) => {
+    draw: (pen, y) => {
+      const { g } = pen;
       const w = FLOOR.width_m;
       const right = courtSide(plan.hand, aim.stroke) === "right";
       const at = (across: number, up: number, back: number): [number, number] => {
@@ -542,95 +297,96 @@ function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
       g.lineWidth = 3;
       g.stroke();
       g.restore();
+      const front = "Front wall";
+      const [cx, cy] = at(w / 2, (WALL.tin_m + WALL.service_line_m) / 2, 0);
+      tag(pen, front, cx - tagWide(g, pen.f, front, 24) / 2, cy + 8, { size: 24, colour: QUIET });
     },
   };
 }
 
-function practise(g: CanvasRenderingContext2D, f: Faces, plan: Plan, lesson: Lesson, url: string): Block {
+function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Block {
   const aim = plan.aim;
-  const what = stack(
-    22,
-    text(g, f, lesson.next, { size: 43, high: 59 }, M, FULL, 7),
-    text(g, f, `${lesson.next ? "Then count" : "Count"} ${PRACTICE_BALLS} balls, twice a week, and send ${coachName(plan)} the number.`, { size: 31, high: 44, colour: SOFT }, M, FULL, 3),
-  );
-  const target = aim.on === "court"
-    ? stack(24, court(plan, aim, M + 90, FULL - 180), text(g, f, `${targetWords(plan)}.`, { size: 29, high: 42, colour: SOFT }, M, FULL, 2))
-    : stack(14, { high: 26, draw: (pen, y) => void tag(pen, "Target", M, y + 20) }, text(g, f, aim.target, { size: 50, high: 64, weight: 200, colour: GHOST_COLOUR }, M, FULL, 3));
-  const button: Block = {
-    high: 150,
+  const what = countWords(plan, lesson);
+  const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 3));
+  const wide = 520;
+  const x = M + wide + GAP;
+  const target = (room: number, at: number) => tags(g, f, ["Land it here"], GHOST_COLOUR, at, room);
+  const where = aim.on === "court"
+    ? stack(26, beside(court(plan, aim, M, wide), stack(14, target(FULL - wide - GAP, x), text(g, f, `${capital(targetWords(plan))}.`, { size: 38, high: 52 }, x, FULL - wide - GAP, 6))), text(g, f, tapeWords(plan) ?? "", BODY, M, FULL, 5))
+    : stack(14, target(FULL, M), text(g, f, aim.target, { size: 52, high: 66, weight: 200, colour: GHOST_COLOUR }, M, FULL, 3));
+  const button: Block | null = link && what ? {
+    high: 166,
     draw: (pen, y) => {
-      const said = `Count ${PRACTICE_BALLS} balls`;
-      pen.g.fillStyle = INK;
-      pen.g.fillRect(M, y, FULL, 104);
-      const size = 27;
-      pen.g.font = `400 ${size}px ${f.mono}`;
-      const long = [...said].reduce((n, c) => n + pen.g.measureText(c.toUpperCase()).width + size * 0.16, 0);
-      tag(pen, said, (W - long) / 2, y + 62, { colour: "#000", size, space: 0.16 });
-      pen.links.push({ url, x: M, y, w: FULL, h: 104 });
-      tag(pen, "Tap it. Opens on your phone, no app and no login.", M, y + 144, { size: 21, space: 0.08 });
+      const { g } = pen;
+      const under = "Opens on your phone. No app, no login.";
+      if (pen.flat) {
+        g.strokeStyle = RULE;
+        g.lineWidth = 1.5;
+        g.strokeRect(M, y, FULL, 116);
+        const chat = "The link to count is in the chat";
+        tag(pen, chat, (W - tagWide(g, pen.f, chat, 28)) / 2, y + 68, { colour: SOFT, size: 28 });
+        return;
+      }
+      g.fillStyle = INK;
+      g.fillRect(M, y, FULL, 116);
+      tag(pen, what.button, (W - tagWide(g, pen.f, what.button, 32)) / 2, y + 69, { colour: "#000", size: 32 });
+      pen.links.push({ url: "", x: M, y, w: FULL, h: 116 });
+      tag(pen, under, (W - tagWide(g, pen.f, under)) / 2, y + 160);
     },
-  };
-  return under("Until next time", stack(48, what, target, button));
+  } : null;
+  return under("Until next time", stack(50, words, where, button));
 }
 
-function dates(g: CanvasRenderingContext2D, f: Faces, plan: Plan, lesson: Lesson): Block | null {
-  const due = nextRetest(plan);
-  const both = [...(lesson.when ? [["Next lesson", lesson.when]] : []), ...(due === null ? [] : [[retestName(plan), `Around ${lessonDay(due).replace(/ \d+$/, "")}`]])];
+function dates(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
+  const due = dueWords(plan, lesson.at);
+  const both = [...(lesson.when ? [["Next lesson", whenWords(lesson.when)]] : []), ...(due ? [[plan.remote ? "Your next test" : `Next count${plan.coach ? ` with ${plan.coach}` : ""}`, due]] : [])];
   if (!both.length) return null;
-  return both
-    .map(([name, said], i): Block => {
-      const x = i ? RIGHT : M;
-      const words = text(g, f, said, { size: 36, high: 50 }, x, both.length > 1 ? HALF : FULL, 3);
-      return { high: HEAD - 8 + words.high, draw: async (pen, y) => { tag(pen, name, x, y + 18); await words.draw(pen, y + HEAD - 8); } };
-    })
-    .reduce(beside);
-}
-
-function title(g: CanvasRenderingContext2D, f: Faces, plan: Plan, at: number): Block {
-  // With no name on it, the shot takes the name's place.
-  const said = plan.player || capital(shotWords(plan));
-  let size = 168;
-  do g.font = `200 ${size}px ${f.body}`;
-  while (g.measureText(said).width > FULL && (size -= 4) > 72);
-  const base = Math.round(size * 0.76);
-  return {
-    high: base + 86,
-    draw: (pen, y) => {
-      big(pen, said, M, y + base, size, FULL, INK, 72);
-      tag(pen, plan.player ? `${shotWords(plan)} · ${lessonDay(at)}` : lessonDay(at), M, y + base + 66, { colour: SOFT, space: 0.12, size: 25 });
-    },
-  };
+  const room = both.length > 1 ? HALF : FULL;
+  return beside(...both.map(([name, words], i) => {
+    const x = i ? RIGHT : M;
+    return stack(16, tags(g, f, [name], QUIET, x, room), text(g, f, words, { size: 40, high: 54 }, x, room, 4));
+  }));
 }
 
 // ---- the pages ----------------------------------------------------------------------------------------------------
 
-export type Shown = { /** Parts the coach has left out. */ out: ReadonlySet<PartId>; /** Their picture, or only the lines of their body. */ photos: boolean };
-type Page = { canvas: HTMLCanvasElement; high: number; words: Words[]; links: Link[] };
+export type Shown = {
+  /** Parts the coach has left out. */
+  out: ReadonlySet<PartId>;
+  /** Their picture, or only the lines of their body. */
+  photos: boolean;
+  /** Their name on it. Without it there is no link either, because a link has their name and counts in it. */
+  named: boolean;
+  /** The change to show under the two swings, or none. */
+  top: Moved | null;
+};
+type Page = { canvas: HTMLCanvasElement; high: number } & Pick<Pen, "words" | "links">;
 
-/** The pages one at a time, so a phone holds one big picture and not four. */
-async function* drawReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, url: string, sharp: number): AsyncGenerator<Page> {
+/** The pages one at a time, so a phone holds one big picture and not four. One with a button on it comes twice: for the
+ *  PDF, and as a picture that says where the link is instead. */
+async function* drawReport(whole: Plan, lesson: Lesson, src: Sources, shown: Shown, sharp: number): AsyncGenerator<Page & { as: "both" | "pdf" | "picture" }> {
   const f = await faces();
   const ruler = document.createElement("canvas").getContext("2d");
-  if (!ruler) return;
-  const there = has(plan, src);
+  if (!ruler) throw new Error("no canvas");
+  const plan = shown.named ? asOf(whole, lesson) : { ...asOf(whole, lesson), player: "" };
+  const there = has(plan, src, shown.photos);
   const on = (id: PartId) => there[id] && !shown.out.has(id);
   const m = measured(src.swings);
-  const drawing = on("drawing") && shown.photos ? src.stills.reply : null;
+  const shape = on("swing") ? shapeOf(src, shown.photos) : null;
+  const o = on("count") ? outcome(plan) : null;
+  const top = stack(64, title(ruler, f, plan, lesson.at), cue(ruler, f, plan));
   const parts: (Block | null)[] = [
-    title(ruler, f, plan, lesson.at),
-    on("swing") ? pair(src, plan.hand, shown.photos, m) : null,
+    top,
+    note(ruler, f, plan, lesson),
+    shape && (shape.kind === "both" ? pair(ruler, f, plan, src, shown.photos, shape.lines, shown.top, Boolean(o && o.means !== "short" && o.means !== "level")) : first(ruler, f, plan, src, shown.photos, shape.side, m)),
+    on("drawing") ? drawing(plan, src.stills.reply!) : null,
     on("count") ? count(ruler, f, plan) : null,
-    lesson.note ? under(`From ${coachName(plan)}`, text(ruler, f, lesson.note, { size: 47, high: 59, serif: true }, M, FULL, 12)) : null,
-    cue(ruler, f, plan, drawing),
-    on("changed") && m ? under(m.kind === "one" ? "Your swing at the hit" : m.real.length ? "What changed at the hit" : "At the hit, before and after", changed(ruler, f, plan, m, src, on("count") && Boolean(outcome(plan)), shown.photos, drawing ? HALF : 560)) : null,
-    on("practise") ? practise(ruler, f, plan, lesson, url) : null,
+    practise(ruler, f, plan, lesson, shown.named),
     dates(ruler, f, plan, lesson),
   ];
 
-  // Each part goes on the page that is open if it fits there, and on the next if not. The name and the two swings are
-  // one part, with no line between them.
-  const [name, swings, ...rest] = parts;
-  const all = [swings ? stack(40, name!, swings) : name!, ...rest].filter((b): b is Block => Boolean(b?.high));
+  // Each part goes on the page that is open if it fits there, and on the next if not.
+  const all = parts.filter((b): b is Block => Boolean(b?.high));
   const sheets: Block[][] = [];
   const tall = (sheet: readonly Block[], room: number) => TOP + sheet.reduce((n, b) => n + b.high, 0) + 2 * room * (sheet.length - 1) + FOOT;
   for (const b of all) {
@@ -639,16 +395,18 @@ async function* drawReport(plan: Plan, lesson: Lesson, src: Sources, shown: Show
     else sheets.push([b]);
   }
 
-  for (const [i, sheet] of sheets.entries()) {
+  const draw = async (i: number, flat: boolean): Promise<Page> => {
+    const sheet = sheets[i];
     const over = tall(sheet, ROOM[1]) - PAGE_H;
     const room = over > 0 && sheet.length > 1 ? Math.max(ROOM[0], ROOM[1] - over / 2 / (sheet.length - 1)) : ROOM[1];
     const high = Math.round(tall(sheet, room));
     const d = start(high, f, sharp);
-    if (!d) return;
-    const pen: Pen = { ...d, f, words: [], links: [] };
-    tag(pen, i ? plan.player || shotWords(plan) : plan.coach || "Lesson report", M, 112, { colour: INK, size: 26 });
-    if (plan.sample) tag(pen, "[ mock ]", W - M, 112, { colour: MOCK, right: true });
-    else if (i) tag(pen, day(lesson.at), W - M, 112, { colour: SOFT, right: true });
+    if (!d) throw new Error("no room for a page"); // or a report with a page missing would look like a whole one
+    const pen: Pen = { ...d, f, words: [], links: [], flat };
+    const head = `Lesson report${plan.coach ? ` · ${plan.coach}` : ""}`;
+    const right = plan.sample ? "[ mock ]" : i ? plan.player || day(lesson.at) : "";
+    tag(pen, head, M, 108, { colour: INK, size: Math.min(28, (28 * (FULL - tagWide(ruler, f, right, 28) - 30)) / tagWide(ruler, f, head, 28)) });
+    if (right) tag(pen, right, W - M, 108, { colour: plan.sample ? MOCK : SOFT, right: true, size: 28 });
     let y = TOP;
     for (const [k, b] of sheet.entries()) {
       if (k) {
@@ -658,25 +416,35 @@ async function* drawReport(plan: Plan, lesson: Lesson, src: Sources, shown: Show
       await b.draw(pen, y);
       y += b.high;
     }
-    tag(pen, `Made with ${BRAND}`, M, high - 56, { size: 20 });
-    if (sheets.length > 1) tag(pen, `${i + 1} / ${sheets.length}`, W - M, high - 56, { size: 20, right: true });
-    yield { canvas: pen.canvas, high, words: pen.words, links: pen.links };
+    tag(pen, `Made with ${BRAND}`, W - M, high - 60, { size: 24, right: true });
+    if (sheets.length > 1) tag(pen, `${i + 1} of ${sheets.length}`, M, high - 60, { size: 24 });
+    return { canvas: pen.canvas, high, words: pen.words, links: pen.links };
+  };
+  for (const i of sheets.keys()) {
+    const page = await draw(i, false);
+    const button = page.links.length > 0;
+    yield { ...page, as: button ? "pdf" : "both" };
+    if (button) yield { ...(await draw(i, true)), as: "picture" };
   }
 }
 
 export type Report = { pdf: File; pictures: File[] };
-/** The report as a file to send, and as pictures of its pages. */
-export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, url: string): Promise<Report | null> {
+/** The report as a file to send, and as pictures of its pages. Null when `stale` says nobody is waiting for it. */
+export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown: Shown, link: (code: string) => string, stale: () => boolean = () => false): Promise<Report | null> {
   const pictures: File[] = [];
-  const made: PdfPage[] = [];
-  for await (const p of drawReport(plan, lesson, src, shown, url, 2)) {
+  const pages: PdfPage[] = [];
+  // Opened from the report, the plan has today's homework in it.
+  const url = shown.named ? link(encode({ ...plan, drill: lesson.next || plan.drill })) : "";
+  for await (const p of drawReport(plan, lesson, src, shown, 2)) {
+    if (stale()) return null;
     const file = await fileOf(p.canvas, `${BRAND_FILE}-lesson-${pictures.length + 1}`, true);
-    if (!file) return null;
-    pictures.push(file);
-    made.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, p.high], words: p.words, links: p.links });
+    if (!file) throw new Error("a page wouldn't turn into a picture");
+    if (p.as !== "pdf") pictures.push(file);
+    if (p.as !== "picture") pages.push({ jpeg: new Uint8Array(await file.arrayBuffer()), px: [p.canvas.width, p.canvas.height], size: [W, p.high], words: p.words, links: p.links.map((l) => ({ ...l, url })) });
     p.canvas.width = 0; // a phone has little room for pictures this size, and is slow to notice one is finished with
   }
-  if (!made.length) return null;
-  const name = fileName(plan, lesson.at);
-  return { pdf: new File([pdfOf(made, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pictures };
+  const name = fileName(shown.named ? plan : { ...plan, player: "" }, lesson.at);
+  return { pdf: new File([pdfOf(pages, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pictures };
 }
+/** The change as the coach picks it: "Front knee bend: 34° to 57°". */
+export const choiceWords = (c: Moved) => `${metric(c.id).name}: ${plainly(c.id, c.before)} to ${plainly(c.id, c.after)}`;
