@@ -25,7 +25,7 @@ const band = (mode, page) => (mode === "test" ? `<div class="test" id="test"><p>
 export function payPages(settings, { css, scripts, foot, email }) {
   const offers = onSale(settings);
   const index = settings.mode === "live";
-  const top = '<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n';
+  const top = '<a class="mark" href="../#/about" aria-label="Regroove, front page">REGROOVE</a>\n';
   const page = (at, title, main) => ({ at, page: shell({ title: `${title} | Regroove`, up: "../", css, script: scripts[at], index: index && at === "pay", connect: true, body: `${band(settings.mode, at)}${top}${main}\n${foot}` }) });
   const shown = offers.filter((o) => !o.link);
   const blocks = [...shown, ...offers.filter((o) => o.link)].map((o) => offerBlock(o, offers)).join("\n");
