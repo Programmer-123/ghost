@@ -37,7 +37,7 @@ A new page or script needs nothing here: the list is made from what's in the fol
 node site/offline/check.mjs
 ```
 
-It builds the site, makes three made-up releases from it, and plays each check in both browsers at once, in about a minute. For Safari's engine it needs `apt-get install webkit2gtk-driver xvfb dbus-x11`, and says so if it's missing. `CHECK="slow line"` runs only the checks with those words in their name.
+It builds the site, makes three made-up releases from it, and plays each check in both browsers at once, in about a minute. For Safari's engine it needs `apt-get install webkit2gtk-driver xvfb dbus-x11`, and says so if it's missing. `CHECK="slow line"` runs only the checks with those words in their name. GitHub runs all of them on every pull request into `main` or a release.
 
 ## What only a real iPhone can show
 
