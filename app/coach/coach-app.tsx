@@ -45,6 +45,9 @@ const GhostingApp = lazy(() => import("../ghosting/ghosting-app").then((m) => ({
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
+const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
   const ids = gone.map((p) => p.id);
@@ -143,6 +146,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       const drill = route.code === undefined ? undefined : decodeDrill(route.code);
       return drill === null ? <BadLink /> : <Suspense><GhostingApp key={hash} linked={drill} /></Suspense>;
     }
+    if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(""))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
@@ -189,6 +193,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           coach={store.coach}
           from={from}
           next={next}
+          like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
@@ -220,6 +225,13 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           >
             <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
           </SwingCheck>
+        </Suspense>
+      );
+    }
+    if (plan && route.to === "report") {
+      return (
+        <Suspense>
+          <ReportScreen key={hash} plan={plan} now={now} at={route.at} onPlan={(p) => setStore(putPlan(store, p))} />
         </Suspense>
       );
     }
@@ -315,8 +327,13 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
           )}
           {!compare && kind === "first" && <SendBox text={planMessage(plan, link("plan", encode(plan)))} label={`Send ${who(plan)} the plan`} />}
           {!compare && kind === "retest" && (
-            <LinkButton href={`#${here}/result`} className="h-14">
-              See the result
+            <LinkButton href={`#${here}/report`} className="h-14">
+              Write the lesson report
+            </LinkButton>
+          )}
+          {!compare && kind === "first" && (
+            <LinkButton variant="outline" href={`#${here}/report`} className="h-14">
+              Write the lesson report
             </LinkButton>
           )}
           <LinkButton variant="outline" href={`#${here}`} className={cn(kind === "practice" && "h-14")}>

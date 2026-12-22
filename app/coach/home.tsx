@@ -1,8 +1,8 @@
 "use client";
 
-// The page for a coach: the two things it gives them (a picture to send back, and the before and after), how it works,
-// and a way to look round with made-up players. Every count shown here is made up and says so. The picture is the
-// page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
+// The page for a coach: the two things it gives them (a picture to send back, and a lesson report), how it works, and a
+// way to look round with made-up players. Every count shown here is made up and says so. The picture is the page's own
+// reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
@@ -12,24 +12,22 @@ import { KitPlan } from "../film/kit";
 import { TITLE } from "../front/look";
 import { Pages, Send } from "../front/share";
 import { BRAND } from "./brand";
-import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
+import { ByHand, DISPLAY, LinkButton, MadeUp } from "./bits";
+import { PRACTICE_BALLS, TEST_BALLS, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
 import { LINE_WORDS, clearWords, headline, totalOf, whoWords } from "./record";
 import { Slopes } from "./record-page";
-import { EXAMPLE_REPLY, SAMPLE_RESULT, samplePlans } from "./sample";
-import { VERDICT_WORDS, outcome, shotWords } from "./words";
+import { EXAMPLE_REPLY, EXAMPLE_REPORT, samplePlans } from "./sample";
 
 const NOW = 1_800_000_000_000; // any fixed time will do: the made-up players only show days ago
 const PLANS = samplePlans(NOW);
-const PROOF = planOf({ coach: "", plans: PLANS, open: null }, SAMPLE_RESULT)!;
 
 const TOTAL = totalOf(PLANS, NOW);
 
 const STEPS: [string, string][] = [
   ["Set the one fix", `In a lesson, or from a video they send you. Draw on the frame, add one cue, and count their first ${TEST_BALLS} balls.`],
   ["They practise it", `They open your link, count ${PRACTICE_BALLS} balls twice a week and send you the number. No app and no login.`],
-  ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the before and after to the player, or to a parent.`],
+  ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the player, or a parent, a report with the before and after.`],
 ];
 
 const KITS: [string, string][] = [
@@ -39,7 +37,6 @@ const KITS: [string, string][] = [
 ];
 
 export function Home({ onLookRound, bringBack }: { /** Left out once they have players of their own, which made-up ones would replace. */ onLookRound?: () => void; bringBack: ReactNode }) {
-  const means = outcome(PROOF)!.means;
   return (
     <div className="flex flex-col">
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-12 px-(--ghost-gutter) pt-8 pb-14 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-20 lg:py-10">
@@ -81,23 +78,23 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
       </section>
 
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
-        <div className="flex flex-col gap-3">
-          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then show them the number.</h2>
-          <p className="text-[15.5px] leading-relaxed text-(--soft)">Send it as a picture, with their swing before and after beside the count.</p>
-        </div>
-        <figure className="ghost-hud relative flex flex-col gap-7 p-6 sm:p-9">
-          <figcaption className="flex items-start justify-between gap-4">
-            <span className="flex flex-col gap-1.5">
-              <span className={cn(DISPLAY, "text-[30px] leading-none")}>{PROOF.player}</span>
-              <Label>{shotWords(PROOF)}</Label>
-            </span>
-            <Tag tone="mock">MOCK</Tag>
-          </figcaption>
-          <BeforeAfter plan={PROOF} dates={false} />
-          <p className="text-[15px] leading-relaxed text-(--soft)">{VERDICT_WORDS[means]}</p>
-          <div className="border-t pt-5">
-            <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
+        <div className="flex flex-col items-start gap-6">
+          <div className="flex flex-col gap-3">
+            <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then send them the lesson.</h2>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+              Your one cue in your own words, their swing before and after, the count, and what to practise until next time. Your phone makes it into a PDF, ready for WhatsApp.
+            </p>
           </div>
+          <LinkButton variant="outline" href={EXAMPLE_REPORT.pdf} target="_blank" className="h-14 px-7! max-sm:w-full">
+            Open the whole example
+          </LinkButton>
+        </div>
+        {/* A phone has room for one page. */}
+        <figure className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
+          <img src={EXAMPLE_REPORT.pages[0]} width={900} height={1843} loading="lazy" alt="Page 1 of a made-up player's lesson report, marked MOCK. What we worked on: Bend your front knee. Get down to it. Then the coach's own words: went well, watch for, next time. Under them the swing drawn before, in orange, and after, in cyan." className="h-auto w-full border" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
+          <img src={EXAMPLE_REPORT.pages[1]} width={900} height={954} loading="lazy" alt="Page 2, marked MOCK. The count, 14 of 40 then 25 of 40, and a chart of every count between." className="hidden h-auto w-full border sm:block" />
         </figure>
       </section>
 
