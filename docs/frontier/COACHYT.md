@@ -134,3 +134,8 @@ Three possible reasons, each being tested next:
    The code measures that one thing and says how far the clip sits in that direction.
 3. **The people.** Coaches act a fault out for a moment and then show the right way in the same ten seconds.
    Real learners repeat theirs. A search for learner clips is running.
+
+**Looking straight at the named part did not help (code dbeeef2, same rows).** A second path from the named body part's
+joints to the fault answer, plus ranking a fault above a fix from the same video, finds a planted fault on made-up
+clips. On the real ones the network falls to 0.522 from 0.601, and 52% on same-video pairs (46% to 57%). The simple
+models given the same columns do not move (0.586 and 0.560). Both options stay off.
