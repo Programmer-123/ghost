@@ -234,7 +234,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {!changes.length ? "Nothing could be read in both videos." : single ? "Too few swings to say what changed." : "Nothing moved by more than their swings normally vary."}
+              {!changes.length ? "Nothing could be read in both videos." : single ? "Too few swings to say what changed." : "Nothing changed by enough to be sure of."}
             </p>
           )}
           {counts && (
@@ -296,7 +296,7 @@ function Row({ c }: { c: Change }) {
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "within their normal spread"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "too small a change to call"}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
@@ -339,6 +339,7 @@ function HowItWorks() {
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
         <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>

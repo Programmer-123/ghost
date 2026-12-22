@@ -17,7 +17,7 @@ It opens from the coach page's home ("Compare two swings", `#/swing`) and from e
 | Hitting hand ahead of the front foot (**held back**) | Playing wrist ahead of the front ankle, as a share of leg length | The camera is side on to the swing (the hand moves across the picture) |
 | Elbow away from the body (**held back**) | Angle between upper arm and the side of the body | Both lie across the camera |
 | Front knee bend | 180° minus hip-knee-ankle | Thigh and shin both lie across the camera |
-| Lean into the shot | Hips-to-shoulders line from upright, forward positive | Side on to the swing |
+| Lean into the shot | Hips-to-shoulders line from the picture's upright, forward positive. A tipped phone moves it one for one, so its floor is 10° | Side on to the swing |
 | Racket hand up before the hit (**held back**) | How long before contact the playing wrist was at shoulder height or above (within a quarter of a torso) | The clip isn't slowed down (a forward swing over 1.5 s is taken as slow motion) |
 
 **Held back** numbers (`HELD` in `measure.ts`) are read but never shown or compared. The first two have floors nobody has tested against the tracker's error on real footage. The third gives a wrong time on a slowed-down clip: the rule that spots one needs 1.5 s of look-back and the page reads 1 s. The first also took its leg length partly from the next hit's pictures.
