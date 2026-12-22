@@ -31,7 +31,7 @@ const FONTS = [
 ];
 // Read, not imported: older Node 22s can't import a .ts file.
 const BRAND = /BRAND = "([^"]+)"/.exec(await readFile(path.join(ROOT, "app/coach/brand.ts"), "utf8"))[1];
-const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
+const SEARCH = "A page for coaches, players and teams in black with fine lines. It opens on what it is, with an example to try. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
 const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
 
 const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");

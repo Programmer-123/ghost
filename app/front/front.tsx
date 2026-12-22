@@ -38,7 +38,8 @@ export function PickUp({ mine }: { mine: Store }) {
     <section aria-label="Pick up where you left off" className={cn(WRAP, "pt-2 pb-4")}>
       <div className="flex flex-col">
         {plans.map((p) => (
-          <RowLink key={p.id} href={`#plan=${encode(p)}`} className="min-h-14! py-2.5!">
+          // Without the counts: this phone has them, and a link that holds them says the coach has been sent them.
+          <RowLink key={p.id} href={`#plan=${encode({ ...p, counts: [] })}`} className="min-h-14! py-2.5!">
             <span className="text-[16px]">
               {capital(shotWords(p))} <span className="text-(--soft)">from {p.team ? p.team.name : coachName(p)}</span>
             </span>
@@ -56,7 +57,7 @@ export function Front({ mine }: { mine: Store }) {
   return (
     <div className="flex flex-col">
       <PickUp mine={mine} />
-      <div className={cn(WRAP, "grid gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
+      <div className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
         <section className="flex min-w-0 flex-col gap-5 lg:gap-7">
           <h1 className={TITLE}>Is your practice working?</h1>
           <p className={LEAD}>
