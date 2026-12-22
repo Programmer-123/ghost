@@ -57,7 +57,8 @@ async function poseModel() {
   await writeFile(kept, data);
   return data;
 }
-const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
+const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg", "coach/example-report-1.jpg", "coach/example-report-2.jpg"]; // as sample.ts names them, from the page
+const REPORT = "coach/example-report.pdf";
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
 const define = { "process.env.NODE_ENV": '"production"', "process.env.SITE_FOLDERS": single ? '""' : '"1"' };
 const plain = { bundle: true, minify: true, write: false, jsx: "automatic", define, legalComments: "none", logLevel: "warning" };
@@ -111,7 +112,7 @@ async function scripts() {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -210,7 +211,7 @@ if (single) {
     ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
-    ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
+    ...[...PICTURES, REPORT].map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     ...[...pages, ...links].map(({ card }) => cp(path.join(ROOT, "public/coach", card.picture), path.join(SITE, card.picture))),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
   ]);

@@ -19,7 +19,8 @@ async function setUp(coach, { name = "Maya", cue = "Racket up early", remote = f
   await coach.fill("First name", name);
   await coach.btn(remote ? "On video" : "With you").click();
   if (!remote) await coach.fill(/^What you.ll say to them/, cue);
-  await coach.fill(/^Your name, as they know you/, "Coach Sam");
+  const own = coach.page.getByLabel(/^Your name, as they know you/);
+  if (await own.isVisible()) await own.fill("Coach Sam"); // asked once: after that it's folded away, filled in
   await coach.look();
   await coach.btn(`Save ${name}`).click();
   await coach.heading(name);
@@ -98,10 +99,19 @@ export const JOURNEYS = {
     await coach.tap(40, 29);
     await coach.says("29 of 40 in");
     await coach.btn(/^Close/).click();
-    await coach.link("Send the result").click();
+    await coach.link("Write the lesson report").click();
+    await coach.says(/What Maya gets · \d pages?/);
+    await coach.look();
+    await coach.link("Maya").click();
+    await coach.link("A picture to post").click();
     await coach.says("29 of 40 in");
     await coach.look();
     const result = await coach.sendLink("Send it");
+
+    await setUp(coach, { name: "Omar" }); // a second player asks for less, and the list sorts them apart
+    assert.equal((await coach.kept(PLANS)).plans.find((p) => p.player === "Omar").coach, "Coach Sam");
+    await coach.open("#/players");
+    for (const words of ["Still to start", "On track"]) await coach.says(words);
 
     const friend = await phone("friend", { at: START + 16 * DAY, small });
     await friend.open(result);
@@ -233,7 +243,7 @@ export const JOURNEYS = {
     assert.match(everything, /Dan/);
   },
 
-  /** A player who films it: three balls found by their sound, marked, and sent to the coach as a count. */
+  /** A player who films it: three hits found by their sound, marked, and sent to the coach as a count. */
   async film({ phone, clips, small }) {
     const { film } = await clips;
     const p = await phone("player", { at: OLD.now, small });
@@ -243,7 +253,7 @@ export const JOURNEYS = {
     await p.look();
     await p.btn(/filmed it/).click();
     await p.page.locator("input[type=file]").first().setInputFiles(film);
-    await p.btn("Go through 3 balls").click({ timeout: 45_000 });
+    await p.btn("Go through 3 hits").click({ timeout: 45_000 });
     await p.look();
     for (const [n, mark] of ["In", "Out", "In"].entries()) {
       await p.says(`Ball ${n + 1} of 3`);
@@ -284,7 +294,7 @@ export const JOURNEYS = {
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

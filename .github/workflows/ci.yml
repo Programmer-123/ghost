@@ -101,6 +101,9 @@ jobs:
   journeys:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Both browsers and what they need are already in here. Fetching them each time took from two to twelve minutes.
+    # The number is the version of @playwright/test in package.json: tests/journeys/README.md, "A new Playwright".
+    container: mcr.microsoft.com/playwright:v1.65.0-noble
 
     steps:
       - name: Checkout repository
@@ -117,10 +120,8 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
-      - name: Install the browsers and ffmpeg
-        run: |
-          npm exec --no -- playwright install --with-deps webkit chromium
-          command -v ffmpeg || sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg
 
       - name: Play the journeys
         run: npm run test:site
