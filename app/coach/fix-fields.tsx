@@ -9,6 +9,8 @@ import { Label } from "./bits";
 import { isFeed, type Card } from "./cues";
 import { Faults, useCards } from "./faults";
 import { LIMITS, type Plan } from "./plan";
+import type { Said } from "./said";
+import { SaidBefore } from "./said-before";
 
 export const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
 const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! aria-invalid:border-destructive!";
@@ -53,18 +55,24 @@ type Props = {
   tucked?: boolean;
   /** The fix can wait for their video. */
   optional?: boolean;
+  /** What they have said about this shot to other players. */
+  said?: readonly Said[];
 };
 
-export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optional = false }: Props) {
+export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optional = false, said = [] }: Props) {
   const cards = useCards(aim);
   const [last, setLast] = useState<Card | null>(null);
   // The card they picked, until they pick another or change the shot. Opened again later, it is the one whose words these are.
   const chosen = cards?.find((c) => c.id === last?.id) ?? cards?.find((c) => c.cue === fix.cue);
+  // A drill that came with another card or cue goes with it. One the coach typed stays, unless the new one brings its own.
+  const typed = Boolean(fix.drill.trim()) && !isFeed(fix.drill) && ![...(cards ?? []), ...said].some((o) => o.drill === fix.drill);
   const choose = (c: Card) => {
     setLast(c);
-    // A drill that came with another card goes with it. One the coach typed stays, unless this card brings its own.
-    const typed = Boolean(fix.drill.trim()) && !isFeed(fix.drill) && !cards?.some((o) => o.drill === fix.drill);
     onFix({ fix: c.fix, cue: c.cue, drill: c.drill || (typed ? fix.drill : c.feed) });
+  };
+  const again = (s: Said) => {
+    setLast(null);
+    onFix({ fix: s.fix, cue: s.cue, drill: s.drill || (typed ? fix.drill : "") });
   };
   // Another shot: words picked for the last one, and not touched since, go with it.
   const stale = Boolean(last && cards?.length && !cards.some((c) => c.id === last.id) && fix.cue === last.cue);
@@ -81,6 +89,7 @@ export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optio
   return (
     <>
       {optional && <p className="text-[14px] leading-relaxed text-(--soft)">Leave this empty to decide once you&apos;ve seen their video.</p>}
+      {said.length > 0 && <SaidBefore said={said} cue={fix.cue} onPick={again} />}
       {cards && cards.length > 0 && <Faults cards={cards} chosen={chosen} onPick={choose} tucked={tucked || Boolean(fix.cue)} />}
       <Field id={ids.cue} label="What you'll say to them">
         <textarea id={ids.cue} rows={rowsFor(fix.cue, 2)} value={fix.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className={AREA} onChange={(e) => onFix({ cue: e.target.value })} {...(missing === ids.cue ? { "aria-invalid": true, "aria-describedby": `${ids.cue}-need` } : {})} />

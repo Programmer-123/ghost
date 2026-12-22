@@ -13,6 +13,8 @@ Last changed: 22 December 2026
 
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
+Movement drills keep the last drill and the last 30 sessions: when, how many calls, and what the player said about how it went.
+
 [saved]
 
 ## These pages
@@ -29,14 +31,20 @@ If you send a video on WhatsApp or by email, that app handles it, by its own rul
 
 A lesson report is a file a coach makes on their phone and sends, or saves, themselves. It has the player's name, the coach's name and note, the counts, and any picture the coach chose. With the name on, it has the player's own link too. The coach can leave the name off, and then the link isn't there either. We never receive a report, and once it's sent it can't be taken back.
 
+## Live cues
+
+Live cues use your camera while you practise, and only after you say yes to it. Your phone reads each picture and throws it away within about a second. One tiny grey copy stays in its memory until the practice ends, to notice if the phone gets knocked. No picture is saved or sent, and the microphone is never used. What stays, in this browser only, is what to listen for and the numbers from the start and end of your last 30 practices. The live cues page has a button that clears them.
+
 ## Links
 
-When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. It never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
 - A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
+- On an iPhone, a player's Home Screen icon is a link like these. Sharing the icon shares their plan and the counts it was made with.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
+- A movement drill's link holds the drill: its name, positions, times, the coach's name and their one thing to think about. The message a player sends back says what the phone called and how it felt.
 
 ## Players under 18
 
@@ -53,6 +61,8 @@ When you send a plan, a count or a result, everything in it is written inside th
 **A player:** at the bottom of your practice page, choose Remove me from this phone. Your name and counts go from that browser. Any you've sent stay with your coach.
 
 **To clear everything,** clear this site's data in your browser's settings. That takes the counts from videos and any swings compared without a player as well.
+
+**From the Home Screen:** on an iPhone that version keeps its own players and counts, apart from Safari's. Deleting the icon deletes them.
 
 Copies you've saved and links you've sent are yours to delete.
 

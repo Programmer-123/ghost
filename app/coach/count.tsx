@@ -107,7 +107,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
         {ended ? (
           <div className="flex flex-1 flex-col justify-between gap-8 pt-4">
             <div role="status" className="flex flex-col gap-5">
-              <Big count={ended.count} label={`${who(plan)}, just now`} />
+              <Big count={ended.count} label={`${plan.solo ? "You" : who(plan)}, just now`} />
               {how && <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Counted {how}. The first count was at the coach&apos;s own target, so don&apos;t compare the two.</p>}
               <ByHand />
             </div>
