@@ -18,7 +18,7 @@ import { phoneSide, spotOf, turnFrom, type About } from "./spots";
  *  that found the same thing wrong as looking at every swing (README), in a third of the time. */
 export const LOOKED_AT = 4;
 /** Hits to film first, to test the spot before the real video. Three swings found 97 in 100 of what was wrong with the
- *  test clips, and wrongly complained about 1 in 100 of the good ones. Two found 90. (README) */
+ *  test clips, and wrongly complained about 2 in 100 of the good ones. Two found 91. (README) */
 export const TRY = ENOUGH.swings;
 
 /** What was looked at in a clip. */

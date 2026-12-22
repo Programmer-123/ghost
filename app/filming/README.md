@@ -53,9 +53,9 @@ None of the untouched clips, and none of the copies that did no harm (dim, sligh
 
 | Swings looked at | Something wrong, and it said so | Nothing wrong, and it complained |
 |---|---|---|
-| 2 | 90 in 100 | 1 in 100 |
-| 3 | 97 in 100 | 1 in 100 |
-| 4 | 98 in 100 | 1 in 100 |
+| 2 | 91 in 100 | 1 in 100 |
+| 3 | 97 in 100 | 2 in 100 |
+| 4 | 98 in 100 | 2 in 100 |
 
 The complaints were all on spoiled copies that only just passed (3% of the light, heavy grain, a hand or the toes cut off). None was on an untouched clip.
 
