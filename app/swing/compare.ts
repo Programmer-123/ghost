@@ -15,6 +15,8 @@ export type Change = {
   /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null for a
    *  single swing each, where there is no spread to go on and only the tracker's error counts. */
   p: number | null;
+  /** Fewer than FEWEST readable swings in either video, so it couldn't be called however big it is. */
+  few: boolean;
 };
 
 const middle = (xs: readonly number[]) => {
@@ -45,8 +47,9 @@ export function chanceOf(a: readonly number[], b: readonly number[], tries = 400
 
 /** The level at which a gap is called more than chance. */
 export const CHANCE = 0.05;
-/** Fewer readable swings than this in either video and nothing is called: there is no spread to judge a change against. */
-export const FEWEST = 3;
+/** Fewer readable swings than this in either video and nothing is called. With 5 each, shuffling can't get under the
+ *  bar Holm's correction sets, however far apart the two videos are; with 6 it can. */
+export const FEWEST = 6;
 
 export function compare(before: readonly Summary[], after: readonly Summary[]): Change[] {
   const out: Change[] = [];
@@ -55,7 +58,8 @@ export function compare(before: readonly Summary[], after: readonly Summary[]): 
     if (!a || !b || a.middle === null || b.middle === null) continue;
     const by = b.middle - a.middle;
     const p = a.values.length >= 2 && b.values.length >= 2 ? chanceOf(a.values, b.values) : null;
-    out.push({ id, before: a.middle, after: b.middle, by, p, real: Math.abs(by) >= floor && Math.min(a.values.length, b.values.length) >= FEWEST });
+    const few = Math.min(a.values.length, b.values.length) < FEWEST;
+    out.push({ id, before: a.middle, after: b.middle, by, p, few, real: Math.abs(by) >= floor && !few });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
   // the chance of calling even one false change across all of them at 5%. Splitting one clip of aryan's in two called a

@@ -20,6 +20,10 @@ export const READ_RATE = 30;
 /** Hits either side whose pictures are laid out too: measure.ts looks back 1.5 s, which can reach the last hit's. */
 const NEIGHBOURS = 2;
 
+/** At most `most` of a clip's hits, spread evenly through it. */
+export const spread = (hits: readonly number[], most: number): number[] =>
+  hits.length <= most ? [...hits] : Array.from({ length: most }, (_, i) => hits[Math.round(most > 1 ? (i * (hits.length - 1)) / (most - 1) : (hits.length - 1) / 2)]);
+
 /** One tracked body, or null for a picture with nobody in it. */
 export type Look = { p: Spot[]; w?: Spot3[] } | null;
 

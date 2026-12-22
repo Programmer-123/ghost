@@ -31,7 +31,7 @@ function database() {
       return asked;
     },
   };
-  Object.assign(globalThis, { indexedDB });
+  Object.assign(globalThis, { indexedDB, window: new EventTarget() }); // store.ts tells the page when something isn't kept
   return { rows, now, drop: () => now.dropped.add(now.last) };
 }
 const kept = () => ({ body: { t: 1 } as unknown as Body, frame: new Blob(["picture"], { type: "image/jpeg" }) });
