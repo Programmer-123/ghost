@@ -105,3 +105,7 @@ movement models on this task is mostly that it uses the words better, so it is n
 **What the movement does tell us.** A little about where a coach looks, on channels never seen before. Part of that
 could still be a coach pointing at or exaggerating the part being talked about. The gain on learners and
 professionals, who are playing and not explaining, is smaller and only just clear of zero.
+
+**Control: everyone else's movement.** The same test with the skeletons shuffled between clips (simple models only)
+finds nothing, as it must: body part 0.6 points worse than without the movement (-1.4 to 0.1), the right cue out of
+ten 10.6% (9.8% to 11.5%), sport 23%. So the gains above come from the movement and not from a leak in the test.
