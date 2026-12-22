@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink, SendBox } from "../coach/bits";
-import type { Store } from "../coach/plan";
+import type { Plan, Store } from "../coach/plan";
 import { PickUp } from "./front";
 import { HEADING, LEAD, TITLE, WORDS, WRAP } from "./look";
 import { pageHref, pageUrl } from "./pages";
@@ -20,11 +20,11 @@ const HOW: [string, string][] = [
   ["Look", "Your count, and one that went in beside one that didn't."],
 ];
 
-export function Play({ mine }: { mine: Store }) {
+export function Play({ mine, seen }: { mine: Store; seen: Plan | null }) {
   const base = useBase();
   return (
     <div className="flex flex-col">
-      <PickUp mine={mine} />
+      <PickUp mine={mine} seen={seen} />
       <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
         <div className="flex min-w-0 flex-col gap-6">
           <h1 className={TITLE}>Make your practice count.</h1>
