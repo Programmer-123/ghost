@@ -46,7 +46,7 @@ export function peopleOf(s: Store, t: Team, names: readonly string[] = []): Pers
 }
 
 export const sessionOf = (b: Book, team: string) => b.sessions.find((s) => s.team === team);
-export const isLive = (s: Session | undefined, now: number): s is Session => Boolean(s && now - s.at < LONG_MS && s.at - now < LONG_MS);
+export const isLive = (s: Session | undefined, now: number): s is Session => Boolean(s && !s.over && now - s.at < LONG_MS && s.at - now < LONG_MS);
 
 /** The setup as it was left, or a new one: everyone ticked, on as many courts as last time. */
 export function setupOf(b: Book, s: Store, t: Team): Setup {
@@ -144,6 +144,19 @@ export function turnUp(st: Store, s: Session, id: string): Session {
   const left = s.lanes.map((l) => l.filter((x) => { const p = planOf(st, x); return p && !countIn(p, s); }).length);
   const to = left.indexOf(Math.min(...left));
   return { ...s, lanes: s.lanes.map((l, i) => (i === to ? [...l, id] : l)) };
+}
+
+/** Players who weren't in the session, by the keys peopleOf gives them or as names typed in. */
+export function bringIn(st: Store, t: Team, s: Session, { key, text = "" }: { key?: string; text?: string }): { store: Store; session: Session; who: Plan[] } {
+  const names = namesIn(text);
+  const them = peopleOf(st, t, names).filter((p) => (key ? p.key === key : names.some((n) => sameName(n, p.name))));
+  let [store, session] = [st, s];
+  const who = them.map((p) => planFor(t, p)).filter((p) => !isHere(s, p.id));
+  for (const p of who) {
+    store = putPlan(store, p);
+    session = turnUp(store, session, p.id);
+  }
+  return { store, session, who };
 }
 
 /** The same people on more courts or fewer. Whoever is hitting now is dealt first, so they stay where they are. */

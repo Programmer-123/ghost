@@ -12,7 +12,7 @@ export const LONG_MS = 12 * 3_600_000;
 /** Who is here, while it's still being put together. Everyone in the team is ticked until they're in `off`. */
 export type Setup = { team: string; courts: number; /** A player's plan, or `typed` for a name with none yet. */ off: string[]; /** Names typed in, not players yet. */ names: string[] };
 /** A session: each court's players in the order they were dealt, and who asked to go later. */
-export type Session = { team: string; at: number; lanes: string[][]; later: string[] };
+export type Session = { team: string; at: number; lanes: string[][]; later: string[]; /** Put away by the captain, before its time was up. */ over?: true };
 export type Pair = [string, string];
 export type Book = {
   /** One of each for a team: the session being put together, and the last one started. */
@@ -52,7 +52,7 @@ function readSession(v: unknown): Session[] {
   if (!isId(o.team) || typeof o.at !== "number" || !Number.isFinite(o.at) || o.at <= 0) return [];
   const seen = new Set<string>();
   const lanes = list(o.lanes).slice(0, MOST_COURTS).map((l) => ids(l).filter((id) => !seen.has(id) && seen.add(id)));
-  return lanes.length ? [{ team: o.team, at: stamp(o.at), lanes, later: ids(o.later).filter((id) => seen.has(id)) }] : [];
+  return lanes.length ? [{ team: o.team, at: stamp(o.at), lanes, later: ids(o.later).filter((id) => seen.has(id)), ...(o.over === true ? { over: true as const } : {}) }] : [];
 }
 
 export function parseBook(raw: string | null): Book {
