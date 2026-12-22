@@ -12,6 +12,7 @@ import {
   asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
+import { isLatest, type Still } from "./stills";
 import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
@@ -109,6 +110,19 @@ test("the name comes off a result, and out of its link", () => {
   const dates = (q: Plan) => q.counts.map((c) => new Date(c.at).toDateString()).sort();
   assert.deepEqual(dates(read), dates(joinedUp));
   assert.ok(read.counts.every((c) => new Date(c.at).getHours() === 12));
+});
+
+test("a coach who leaves the name off finds it still off, and no link says so", () => {
+  const p = plan({ nameOff: true });
+  assert.equal(parseStore(JSON.stringify({ ...EMPTY_STORE, plans: [p] })).plans[0].nameOff, true);
+  assert.deepEqual(decode(encode(p)), plan());
+});
+
+test("the swing beside a re-test's number is the one filmed with it", () => {
+  const after = (of?: number) => ({ of }) as Still;
+  const [one, two] = [count(14, "retest", 22), count(28, "retest", 40)];
+  assert.deepEqual([isLatest(after(one.at), [one]), isLatest(after(one.at), [one, two]), isLatest(after(two.at), [one, two])], [true, false, true]);
+  assert.deepEqual([isLatest(after(), [one]), isLatest(after(), [one, two])], [true, false], "a picture from before this was kept: right while there is only one it could be from");
 });
 
 test("a link that was cut, made up or stuffed is refused or cleaned", () => {

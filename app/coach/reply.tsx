@@ -12,10 +12,10 @@ import { DISPLAY, Label, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { FixFields } from "./fix-fields";
 import { drawReply, fileOf, sendFile } from "./picture";
-import { LIMITS, clean, encode, practiceOf, retestOf, type Plan } from "./plan";
+import { LIMITS, clean, encode, practiceOf, retestOf, retestsOf, type Plan } from "./plan";
 import { EXAMPLE_SWING } from "./sample";
 import { DrawOn, FIT, FindFrame, urlOf, type Clip } from "./stage";
-import { dropStill, getStill, putStill, type Still } from "./stills";
+import { dropStill, getStill, isLatest, putStill, type Still } from "./stills";
 import { useLink } from "./use-page";
 import { useKeptAs, usePicture, useStill } from "./use-stills";
 import { planMessage, who } from "./words";
@@ -27,7 +27,8 @@ import { planMessage, who } from "./words";
 async function keepForCard(plan: Plan, still: Still) {
   const clear = { ...still, marks: [] };
   if (retestOf(plan)) {
-    if (!(await getStill(plan.id, "after"))) await putStill(plan.id, "after", clear);
+    const [old, retests] = [await getStill(plan.id, "after"), retestsOf(plan)];
+    if (!old || !isLatest(old, retests)) await putStill(plan.id, "after", { ...clear, of: retests.at(-1)?.at });
   } else if (practiceOf(plan).length === 0) await putStill(plan.id, "before", clear);
 }
 
