@@ -72,7 +72,7 @@ const poses: Pose[] = Array.from({ length: 41 }, (_, i) => ({
   w: Array.from({ length: 33 }, (_, k): Spot3 => [(k % 2) * 0.1, k * 0.05, 0]),
 }));
 const body = bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW);
-const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }) } };
+const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2 } };
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
 /** The body without the numbers the page is holding back, which a copy leaves out. */
@@ -90,6 +90,18 @@ test("a body check comes back exactly as it was kept, less the numbers the page 
   // A new field in Body has to be read in app/swing/read-kept.ts too, or a copy would lose it: this is where that shows.
   assert.deepEqual(plain(kept.body), plain(shownOnly(body)));
   assert.deepEqual(new Uint8Array(await kept.frame.arrayBuffer()), JPEG);
+  // The same goes for anything kept beside the body, read in copy.ts.
+  assert.deepEqual({ ...kept, body: 0, frame: 0 }, { ...check.kept, body: 0, frame: 0 });
+});
+
+test("a copy made before left-out swings were counted opens, and an impossible count is dropped", async () => {
+  const file = JSON.parse(await writeCopy(store, [], [check]));
+  const [{ left, ...older }] = file.bodies;
+  assert.equal(left, 2);
+  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n }))]) {
+    const back = await readCopy(new Blob([JSON.stringify({ ...file, bodies: [was] })]));
+    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept], [1, false]);
+  }
 });
 
 test("a body check that has been changed can't break the page or put anything but numbers on it", async () => {

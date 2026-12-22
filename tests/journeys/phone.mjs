@@ -66,7 +66,8 @@ export async function phone(browser, engine, base, { who, small = false, saved =
     /** The screen as it stands: it has a heading, nothing sticks out sideways, no words are cut off in a button, no
      *  number came out as nonsense, and there is a way out of it without the browser's own back button. */
     async look() {
-      await page.locator("h1, h2").first().waitFor({ state: "attached" });
+      // Not the front page's heading, which is in every address's file and hidden until the screen asked for has loaded.
+      await page.locator(":is(h1, h2):not(.wait [data-drawn] *)").first().waitFor({ state: "attached" });
       const seen = await page.evaluate(() => ({
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         cut: [...document.querySelectorAll("button, a")].filter((b) => b.checkVisibility() && getComputedStyle(b).overflow !== "visible" && b.scrollWidth > b.clientWidth + 1).map((b) => b.innerText.slice(0, 40)).filter(Boolean),

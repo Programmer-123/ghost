@@ -27,6 +27,7 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 | a shared phone | Two people on one phone, and one name taken off it completely |
 | film | Three balls found by their sound in a video, marked, and kept as a count |
 | body check | The swing is found, its picture isn't black, and the body was read |
+| film check | A player's video is read on the filming page, and the one thing to change is said. In Chrome it's stopped part way, and the page is ready for another |
 | the way back | The name goes to the front page from every screen, the menu goes everywhere else, and neither loses a half filled form or a player's plan |
 | pages | Every page opens at two widths, and nothing the front page links to is missing |
 | address | The page says what it may load, its scripts are there, and a script that has gone answers "gone" |
@@ -37,7 +38,7 @@ What it can't tell you: how a real iPhone's camera, share sheet and sound behave
 
 ## The browsers
 
-- **A Mac:** `npx playwright install webkit chromium`, and `brew install ffmpeg` for the two journeys that film.
+- **A Mac:** `npx playwright install webkit chromium`, and `brew install ffmpeg` for the three journeys that film.
 - **A Claude cloud machine:** `bash tests/journeys/get-webkit.sh`, once. Chromium is already there.
 - **Somewhere else:** set `WEBKIT` or `CHROMIUM` to the program to start.
 
