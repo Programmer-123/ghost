@@ -60,7 +60,8 @@ A three, two, one, and the first ball comes. No menu, no names, no lesson.
   "swing through it" that a camera can see.
 - **Nobody has shown that winning here improves a real forehand.** The three parts come from beginners' guides
   ([Squash Canada](https://squash.ca), squashchamps.com, bosssquash.com). Getting the racket up early is also the forehand cue most often taught in the
-  project's own cue library (four separate coaches, wording not yet checked by a person). No coach has looked at the game.
+  project's own cue library (four separate coaches). After a game against the computer, "hand up" and "swing through" come with one line for a real racket, in the exact
+  words aryan approved there. The camera never checks that line. No coach has looked at the game.
 
 ## Run it
 

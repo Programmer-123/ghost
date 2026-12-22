@@ -6,11 +6,12 @@
 // them. It says what moved. It never says the change made the count go up, or that the fix made the change.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Video } from "lucide-react";
+import { Video } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { Back } from "../coach/menu";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
 import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
@@ -66,9 +67,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-2 pb-14">
       <header className="flex flex-col gap-3">
-        <a href={back.href} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.label}
-        </a>
+        <Back href={back.href}>{back.label}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
         <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
           <TestingTag /> Checked on one player and a research set so far, not yet on a real phone.
