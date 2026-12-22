@@ -3,15 +3,15 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState } from "react";
-import { ArrowLeft, Pencil, PersonStanding, Trash2, Video } from "lucide-react";
+import { ArrowLeft, FileText, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
@@ -103,8 +103,8 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
                 <BeforeAfter plan={plan} />
                 <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means)} ${lineFor(plan, now)}.` : nextWords(plan, o.means)}</Next>
                 <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <LinkButton href={`${here}/result`} className="h-14 sm:px-7!">
-                    Send the result
+                  <LinkButton href={`${here}/report`} className="h-14 sm:px-7!">
+                    Write the lesson report
                   </LinkButton>
                   <LinkButton variant="outline" href={`#/new/${plan.id}`} className="h-14 sm:px-7!">
                     Set the next fix
@@ -123,6 +123,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
               <ByHand />
             </section>
           )}
+          {plan.lessons && <Lessons id={plan.id} lessons={plan.lessons} />}
         </div>
 
         <section className="flex min-w-0 flex-col gap-5">
@@ -154,6 +155,16 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             </LinkButton>
           </>
         )}
+        {!(o && (state === "waiting" || state === "done")) && (
+          <LinkButton variant="ghost" href={`${here}/report`} className="px-0!">
+            <FileText aria-hidden /> Lesson report
+          </LinkButton>
+        )}
+        {o && (
+          <LinkButton variant="ghost" href={`${here}/result`} className="px-0!">
+            <Share2 aria-hidden /> A picture to post
+          </LinkButton>
+        )}
         <LinkButton variant="ghost" href={`${here}/swing`} className="px-0!">
           <PersonStanding aria-hidden /> Body check
         </LinkButton>
@@ -165,6 +176,29 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
         </Button>
       </footer>
     </div>
+  );
+}
+
+/** What the coach wrote after each lesson, the newest first. */
+function Lessons({ id, lessons }: { id: string; lessons: readonly Lesson[] }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <Label>Lessons</Label>
+      <ul className="flex flex-col">
+        {[...lessons].reverse().map((l) => (
+          <li key={l.at} className="flex flex-col gap-1.5 border-t py-3.5 text-[14.5px] leading-relaxed last:border-b">
+            <span className="flex items-center justify-between gap-3 text-(--soft)">
+              {day(l.at)}
+              <a href={`#/p/${id}/report/${l.at}`} className="ghost-inlineLink">
+                Open<span className="sr-only"> the report from {day(l.at)}</span>
+              </a>
+            </span>
+            {l.note && <span className="text-pretty whitespace-pre-line">{l.note}</span>}
+            {l.next && <span className="text-pretty text-(--soft)">{l.next}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

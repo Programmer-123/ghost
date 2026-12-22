@@ -98,7 +98,11 @@ export const JOURNEYS = {
     await coach.tap(40, 29);
     await coach.says("29 of 40 in");
     await coach.btn(/^Close/).click();
-    await coach.link("Send the result").click();
+    await coach.link("Write the lesson report").click();
+    await coach.says(/What Maya gets · \d pages?/);
+    await coach.look();
+    await coach.link("Maya").click();
+    await coach.link("A picture to post").click();
     await coach.says("29 of 40 in");
     await coach.look();
     const result = await coach.sendLink("Send it");
