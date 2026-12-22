@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { LM, type Spot } from "../swing/measure";
 import { SwingFinder } from "./finder";
 import { GAPS, GIVE_UP, QUIET, Session, WITH_CUES, goalFrom, type Say } from "./session";
-import { CHOICES, START, decodeSetup, encodeSetup, lastTime, parseMemory, type Setup } from "./setup";
+import { CHOICES, START, choiceOf, decodeSetup, encodeSetup, lastTime, parseMemory, type Setup } from "./setup";
 import { SMALL, moved, type Small } from "./still";
 import { ASK_MS, Asking, standing } from "./stand";
 import { heard } from "./words";
@@ -129,7 +129,7 @@ test("a broken or odd link is refused, and a long one is cut", () => {
   const code = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
   for (const bad of ["", "!!", "abc", code({}), code([2, 0, 1, 0, "x", ""]), code([1, 9, 1, 0, "x", ""]), code([1, "__proto__", 1, 0, "x", ""]), "A".repeat(5000)]) assert.equal(decodeSetup(bad), null, bad.slice(0, 20));
   assert.equal(decodeSetup(code([1, 0, 1, 0, "x".repeat(400), ""]))!.cue.length, 60);
-  assert.equal(decodeSetup(code([1, 0, 1, 0, 7, {}]))!.cue, CHOICES[0].cue);
+  assert.equal(decodeSetup(code([1, 0, 1, 0, 7, {}]))!.cue, choiceOf({ what: "knee", way: "more" }).cue);
 });
 
 test("what this phone keeps comes back, and rubbish doesn't", () => {
