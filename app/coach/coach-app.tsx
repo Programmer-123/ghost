@@ -8,13 +8,14 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Front } from "../front/front";
-import type { PageId } from "../front/pages";
+import { pageHref, type PageId } from "../front/pages";
 import { Play } from "../front/play";
 import { Teams } from "../front/teams";
 import { BRAND } from "./brand";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { Mended } from "./mended";
+import { Header } from "./menu";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
@@ -43,7 +44,9 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
   const ids = gone.map((p) => p.id);
@@ -76,6 +79,11 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     return r.to === "home" && at && at !== "front" ? { to: "page" as const, page: at } : r;
   }, [hash, at]);
   const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
+
+  // The plan opened last, so the front page and the menu can go back to it before this phone has kept anything of it.
+  const [seen, setSeen] = useState<Plan | null>(null);
+  if (route.to === "plan" && opened && seen !== opened) setSeen(opened);
+  if (route.to === "gone" && seen) setSeen(null); // they took themselves off this phone
 
   // A new screen starts at its top. The first one stays where it is, for someone who began reading before it woke up.
   const last = useRef<string | null>(null);
@@ -127,8 +135,8 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
   const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const loose = own ? { href: "#/players", label: "Players" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
@@ -137,11 +145,12 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "home" && !own) return page("front");
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
-    if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "film") return <Suspense><FilmApp onLeave={() => go(loose.href)} /></Suspense>;
+    if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
-          <SwingCheck id={LOOSE} title="Compare two swings." back={{ href: "#", label: "Back" }}>
+          <SwingCheck id={LOOSE} title="Compare two swings." back={loose}>
             <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
           </SwingCheck>
         </Suspense>
@@ -184,6 +193,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           coach={store.coach}
           from={from}
           next={next}
+          like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
@@ -252,7 +262,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   };
   const page = (id: PageId) => {
     if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
-    return id === "play" ? <Play mine={mine} /> : id === "team" ? <Teams /> : <Front mine={mine} />;
+    return id === "play" ? <Play mine={mine} seen={seen} /> : id === "team" ? <Teams /> : <Front mine={mine} seen={seen} waiting={own ? waiting : null} />;
   };
   const clearSamples = () => {
     dropKept(store.plans.filter((p) => p.sample));
@@ -262,17 +272,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-[1240px] shrink-0 items-center justify-between gap-4 px-(--ghost-gutter)">
-        <a href="#" className="site-brand" aria-label={`${BRAND}, front page`}>
-          {BRAND.toUpperCase()}
-        </a>
-        {nav && (
-          <a href="#/players" className="ghost-inlineLink">
-            <span className={cn(due && "max-sm:sr-only")}>Players</span>
-            {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
-          </a>
-        )}
-      </header>
+      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} />
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         <Mended at={hash}>{screen()}</Mended>
