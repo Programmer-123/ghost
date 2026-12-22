@@ -242,7 +242,7 @@ export const JOURNEYS = {
     await fresh.heading("Count 40 again.");
     await fresh.btn("Count 40 balls").click();
     await fresh.tap(40, 25);
-    await fresh.says("Up by more than luck");
+    await fresh.says("A clear jump.");
     await fresh.btn("Done").click();
     await fresh.says("25 of 40 in");
     await fresh.look();
