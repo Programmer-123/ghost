@@ -1,11 +1,12 @@
 // The prices page: a tap on Pay asks for a payment page and goes to it.
 
-import { ask, goToStripe, type Why } from "./orders";
+import { el } from "../move/bits";
+import { ask, goToStripe, readKeys, type Order, type Why } from "./orders";
 
 const SAY: Partial<Record<Why, string>> = {
   closed: "This isn't on sale at the moment. Nothing has been charged.",
   changed: "The price has changed since you opened this page. Reload the page to see the new one.",
-  already: "You're already paying for this. It's under Your order.",
+  already: "You already have this.",
   busy: "That's a lot of tries in one minute. Nothing has been charged. Wait a minute, then try again.",
 };
 const DOWN = "We couldn't reach Stripe. Nothing has been charged. Try again in a minute.";
@@ -19,16 +20,24 @@ const free = () => {
   }
 };
 
+/** Is a monthly payment for this already on this phone? Paying again would take the money twice. */
+async function already(offer: string) {
+  const mine = await Promise.all(readKeys().map((key) => ask<Order>("look", { key })));
+  return mine.some((o) => o.ok && o.offer.id === offer && ["active", "ending", "unpaid"].includes(o.state));
+}
+
 for (const button of buttons) {
   const said = button.parentElement!.querySelector<HTMLElement>(".said")!;
   button.addEventListener("click", async () => {
     for (const b of buttons) b.disabled = true; // one payment at a time
     button.textContent = "Opening Stripe";
     said.textContent = "";
-    const got = await ask<{ url: string }>("start", { offer: button.dataset.offer, pence: Number(button.dataset.pence) });
+    const { offer = "", pence, every } = button.dataset;
+    const got = every && (await already(offer)) ? ({ ok: false, why: "already" } as const) : await ask<{ url: string }>("start", { offer, pence: Number(pence) });
     if (got.ok && goToStripe(got.url)) return;
     free();
     said.textContent = (!got.ok && SAY[got.why]) || DOWN;
+    if (!got.ok && got.why === "already") said.append(" ", el("a", { href: "../order/" }, "See your order"));
   });
 }
 // Coming back with the back button can bring the page back exactly as it was left, with its buttons off.

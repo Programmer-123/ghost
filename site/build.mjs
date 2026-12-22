@@ -6,7 +6,7 @@
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
-// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository. SELLER_EMAIL may come first.
+// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository. SELLER_EMAIL can come first, and then SELLER_NAME.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
-import { emailFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 import { PAY_LINKS, payPages } from "./pay/pages.mjs";
 import { onSale, settingsFrom } from "./pay/rules.mjs";
 
@@ -46,7 +46,7 @@ const mover = (title, up, js) => shell({ title, up, css, script: js, index: fals
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
-  const email = emailFrom(process.env);
+  const contact = contactFrom(process.env);
   const offers = settingsFrom(JSON.parse(await readFile(process.env.OFFERS || path.join(ROOT, "site/pay/offers.json"), "utf8"))); // OFFERS is for site/pay/check.mjs
   if (offers.mode === "live" && !seller) throw new Error("payments can't be live without SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL: a buyer has to know who is selling");
   if (offers.mode === "live" && !onSale(offers).length) console.warn("payments are live and nothing has a price, so nothing can be bought");
@@ -63,14 +63,14 @@ async function newSite() {
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", email, more })) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", contact, more })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
   if (offers.mode !== "off") {
     const [buy, order, look] = await Promise.all([script("pay/buy.ts", {}), script("pay/order.ts", {}), readFile(path.join(ROOT, "site/pay/pay.css"), "utf8")]);
     const at = { pay: name("buy", buy, "js"), order: name("order", order, "js"), look: name("pay", look, "css") };
-    for (const { at: where, page } of payPages(offers, { css: [css, `pay/${at.look}`], scripts: at, foot: footer(seller, more, "../"), email })) {
+    for (const { at: where, page } of payPages(offers, { css: [css, `pay/${at.look}`], scripts: at, foot: footer(seller, more, "../"), email: contact.email })) {
       await mkdir(path.join(site, where));
       await writeFile(path.join(site, where, "index.html"), page);
     }

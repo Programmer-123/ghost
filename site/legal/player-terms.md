@@ -22,7 +22,7 @@ You need to be 18 or over, and able to get to a court we both agree on.
 
 The price is on the payment page before you pay, in pounds. We add nothing later. You pay before the first session.
 
-[pay] It doesn't cover court hire or a club's guest fee, which you pay to the club. We tell you what those are before we book the first session, and if they don't suit you, you can cancel and get the full price back.
+[pay] It doesn't cover court hire or a club's guest fee, which you pay to the club. We tell you what those are before we book the first session. If they don't suit you, say so before that session and we refund the full price, even if your 14 days are over.
 [no pay] It doesn't cover court hire or a club's guest fee, and we tell you what those are before you pay.
 
 ## Your money back

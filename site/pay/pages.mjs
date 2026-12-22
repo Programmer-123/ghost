@@ -13,7 +13,7 @@ const offerBlock = (o) => `<section class="offer" aria-labelledby="${o.id}">
 <p>${escape(o.line)}</p>
 <p class="price"><strong>${pounds(o.pence)}</strong> <span>${o.every ? EVERY[o.every] : "one payment"}</span></p>
 <ul>${o.includes.map((l) => `<li>${escape(l)}</li>`).join("")}</ul>
-${o.money ? `<p class="money">${escape(o.money)}</p>\n` : ""}<button type="button" data-offer="${o.id}" data-pence="${o.pence}">Pay ${pounds(o.pence)}${o.every ? ` ${EVERY[o.every]}` : ""}</button>
+${o.money ? `<p class="money">${escape(o.money)}</p>\n` : ""}<button type="button" data-offer="${o.id}" data-pence="${o.pence}"${o.every ? ` data-every="${o.every}"` : ""}>Pay ${pounds(o.pence)}${o.every ? ` ${EVERY[o.every]}` : ""}</button>
 <p class="said" role="alert"></p>
 <p class="small">${escape(o.small)} <a href="../${o.terms}/">Read the terms</a></p>
 </section>`;

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emailFrom, footer, legalPages, only, sellerFrom } from "./pages.mjs";
+import { contactFrom, footer, legalPages, only, sellerFrom } from "./pages.mjs";
 
 const words = new URL("./legal/", import.meta.url);
 
@@ -23,16 +23,19 @@ test("with a seller the full privacy notice takes its place", async () => {
   assert.match(footer(seller), /Test &lt;Seller&gt;.*href="privacy\/"/);
 });
 
-test("an address to write to can come before the rest of the seller", async () => {
-  assert.equal(sellerFrom({ SELLER_EMAIL: " hello@example.com " }), null);
-  assert.equal(emailFrom({ SELLER_EMAIL: " hello@example.com " }), "hello@example.com");
+test("an email can come first, then a name, and the terms wait for the address", async () => {
+  const email = { SELLER_EMAIL: " hello@example.com " };
+  const named = { ...email, SELLER_NAME: "Test  Seller" };
+  assert.deepEqual([sellerFrom({}), sellerFrom(email), sellerFrom(named)], [null, null, null]);
+  assert.equal(sellerFrom({ ...named, SELLER_ADDRESS: "1 Example Street" }).name, "Test Seller");
   assert.throws(() => sellerFrom({ SELLER_EMAIL: "hello" }), /doesn't look like/);
-  assert.throws(() => sellerFrom({ SELLER_NAME: "A", SELLER_EMAIL: "hello@example.com" }), /set all of/);
-  assert.throws(() => sellerFrom({ SELLER_NAME: "A" }), /set all of/);
-  const [with_] = await legalPages(words, null, "site.css", { email: "hello@example.com" });
-  assert.match(with_.page, /<h2>Questions<\/h2>\n<p>Write to <a href="mailto:hello@example\.com">/);
+  for (const half of [{ SELLER_NAME: "A" }, { SELLER_ADDRESS: "A" }, { ...email, SELLER_ADDRESS: "A" }]) assert.throws(() => sellerFrom(half), /SELLER_EMAIL first/);
+  const page = async (env) => (await legalPages(words, null, "site.css", { contact: contactFrom(env) }))[0].page;
+  assert.match(await page(email), /<h2>Questions<\/h2>\n<p>Write to <a href="mailto:hello@example\.com">/);
+  assert.match(await page(named), /<h2>Questions<\/h2>\n<p>Test Seller runs Regroove[^<]*<\/p>\n<p>Write to <a/);
   const [without] = await legalPages(words, null, "site.css");
-  assert.doesNotMatch(without.page, /Questions|\[email\]/);
+  assert.equal(await page({}), without.page);
+  assert.doesNotMatch(without.page, /Questions|\[\w+\]/);
 });
 
 test("the terms say how to cancel here only once there is somewhere here to cancel", async () => {

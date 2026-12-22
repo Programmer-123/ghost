@@ -91,7 +91,7 @@ test("a player buys a fix, sees the order, cancels it and gets everything back",
   fake.later(14);
   const after = await post("cancel", { key });
   assert.equal(after.state, "refunded");
-  assert.equal([...fake.intents.values()][0].latest_charge.amount_refunded, 4000);
+  assert.deepEqual([after.back, after.backAt], [4000, fake.clock]);
   assert.equal((await post("cancel", { key })).state, "refunded"); // pressing it twice changes nothing
   assert.equal(fake.asked.filter((a) => a === "POST refunds").length, 1);
 });
@@ -99,19 +99,42 @@ test("a player buys a fix, sees the order, cancels it and gets everything back",
 test("after 14 days the button is gone, and the server says no by itself", async () => {
   const { fake, post, buy } = shop();
   const key = await buy("fix");
+  assert.match((await post("look", { key })).offer.next, /email you within a day/);
   fake.later(15);
-  assert.equal((await post("look", { key })).open, false);
+  const late = await post("look", { key });
+  assert.deepEqual([late.open, late.offer.next], [false, ""]);
   assert.deepEqual([(await post("cancel", { key })).why, fake.asked.includes("POST refunds")], ["late", false]);
 });
 
-test("two presses at once refund once, and a payment the bank is disputing isn't refunded twice", async () => {
+test("two presses at once refund once, and a payment Stripe won't refund says why", async () => {
   const one = shop();
   const key = await one.buy("fix");
   assert.deepEqual((await Promise.all([one.post("cancel", { key }), one.post("cancel", { key })])).map((a) => a.state), ["refunded", "refunded"]);
-  const two = shop();
-  const other = await two.buy("fix");
-  [...two.fake.intents.values()][0].latest_charge.disputed = true;
-  assert.equal((await two.post("cancel", { key: other })).why, "bank");
+  for (const [code, why] of [["charge_disputed", "bank"], ["refund_disputed_payment", "bank"], ["charge_not_refundable", "byhand"]]) {
+    const two = shop();
+    const other = await two.buy("fix");
+    [...two.fake.intents.values()][0].latest_charge.refused = code;
+    assert.equal((await two.post("cancel", { key: other })).why, why);
+    assert.equal((await two.post("look", { key: other })).state, "paid");
+  }
+});
+
+test("a refund the bank turns down days later isn't called a refund", async () => {
+  const { fake, post, buy } = shop();
+  const key = await buy("fix");
+  await post("cancel", { key });
+  const { refunds } = [...fake.intents.values()][0].latest_charge;
+  refunds.data[0].status = "pending";
+  assert.equal((await post("look", { key })).state, "refunded");
+  refunds.data[0].status = "failed";
+  const got = await post("look", { key });
+  assert.deepEqual([got.state, got.back, got.open], ["stuck", 0, false]);
+  assert.equal((await post("cancel", { key })).state, "stuck"); // sending it to the same closed card again wouldn't help
+  assert.equal(fake.asked.filter((a) => a === "POST refunds").length, 1);
+  refunds.data.push({ status: "succeeded", amount: 4000, created: fake.seconds() }); // put right by hand in Stripe
+  assert.equal((await post("look", { key })).state, "refunded");
+  refunds.data = [{ status: "succeeded", amount: 1000, created: fake.seconds() }]; // part of it sent back by hand
+  assert.deepEqual([(await post("look", { key })).state, (await post("look", { key })).back], ["paid", 1000]);
 });
 
 test("a coach pays monthly, stops, keeps the month, and can change their mind until it ends", async () => {
@@ -139,15 +162,71 @@ test("an end set in Stripe's own pages shows too, and can be undone", async () =
   sub.cancel_at = sub.items.data[0].current_period_end; // set without cancel_at_period_end, as the newer pages do
   assert.equal((await post("look", { key })).state, "ending");
   assert.equal((await post("resume", { key })).state, "active");
+  sub.cancel_at = sub.items.data[0].current_period_end + 86_400; // a month from now there is still a payment to come
+  assert.equal((await post("look", { key })).state, "active");
+  sub.cancel_at = fake.seconds() + 86_400;
+  assert.deepEqual([(await post("look", { key })).state, (await post("look", { key })).until], ["ending", fake.clock + 86_400_000]);
 });
 
-test("stopping while a payment has failed ends it at once, so the card isn't tried again", async () => {
+test("a coach's bills carry the order number", async () => {
+  const { fake, post, buy } = shop();
+  const { number } = await post("look", { key: await buy("coach") });
+  assert.deepEqual([...fake.bills.values()][0].custom_fields, [{ name: "Order", value: number }]);
+});
+
+test("stopping while a payment has failed ends it at once, and there is no bill left to pay", async () => {
   const { fake, post, buy } = shop();
   const key = await buy("coach");
-  [...fake.subs.values()][0].status = "past_due";
+  assert.match((await post("look", { key })).receipt, /^https:\/\/invoice\.stripe\.com\//);
+  fake.cardFails();
+  const late = await post("look", { key });
+  assert.deepEqual([late.state, late.receipt], ["unpaid", null]); // an unpaid bill isn't a receipt
+  const over = await post("cancel", { key });
+  assert.deepEqual([over.state, over.receipt], ["ended", null]);
+  assert.deepEqual([...fake.bills.values()].map((b) => b.status), ["paid", "void"]);
+});
+
+test("a new card pays the month that failed and every month after, and one that is turned down changes nothing", async () => {
+  const { fake, post, buy } = shop();
+  const key = await buy("coach");
+  assert.equal((await post("card", { key })).why, "none"); // nothing is owed, so there is nothing to open
+  fake.cardFails();
+  const sub = [...fake.subs.values()][0];
+  const old = sub.default_payment_method;
+  /** Goes to Stripe's page, saves a card, and comes back with what the address holds. */
+  const save = async () => {
+    const { url } = await post("card", { key });
+    const id = url.split("/").at(-1);
+    assert.match(fake.sessions.get(id).asked.custom_text.submit.message, /we charge it £19 .* £19 every month/);
+    const back = new URL(fake.payFor(id)).searchParams;
+    assert.equal(back.get("order"), key);
+    return back.get("card");
+  };
+  fake.refuses = true;
+  assert.equal((await post("charge", { key, card: await save() })).why, "declined");
   assert.equal((await post("look", { key })).state, "unpaid");
-  assert.match((await post("card", { key })).url, /^https:\/\/billing\.stripe\.com\//);
-  assert.equal((await post("cancel", { key })).state, "ended");
+  fake.refuses = false;
+  const card = await save();
+  assert.equal((await post("charge", { key, card })).state, "active");
+  assert.notEqual(sub.default_payment_method, old);
+  assert.equal((await post("charge", { key, card })).state, "active");
+  assert.deepEqual([...fake.bills.values()].map((b) => b.status), ["paid", "paid"]); // once
+  // A card page isn't an order, an unfinished one pays nothing, and neither does somebody else's.
+  assert.equal((await post("look", { key: card })).why, "none");
+  assert.equal((await post("charge", { key, card: key })).why, "none");
+  fake.cardFails();
+  const open = (await post("card", { key })).url.split("/").at(-1);
+  assert.equal((await post("charge", { key, card: open })).why, "none");
+  const other = await buy("coach");
+  fake.cardFails([...fake.subs.values()][1]);
+  assert.equal((await post("charge", { key: other, card })).why, "none");
+});
+
+test("a payment page left open can't be paid later on", async () => {
+  const { fake, post } = shop();
+  const { url } = await post("start", { offer: "fix", pence: 4000 });
+  fake.clock += 32 * 60_000;
+  assert.throws(() => fake.payFor(url.split("/").at(-1)), /expired/);
 });
 
 test("the order number and email find an order on another phone, and anything else finds nothing", async () => {
@@ -262,12 +341,19 @@ test("a payment and a sign-in: paid while signed in, added later, and stopped wh
   const key = await a.buy("coach");
   assert.deepEqual([(await a.get("plan")).state, (await a.get("plan")).key], ["active", key]);
   assert.equal((await a.post("start", { offer: "coach", pence: 1900 })).why, "already");
-  a.fake.down = 2;
+  a.fake.down = 4;
   assert.deepEqual(await leave(a.env, me.id, a.options), { ok: false });
   assert.deepEqual(await leave(a.env, me.id, a.options), { ok: true });
   assert.equal((await a.post("look", { key })).state, "ending");
   assert.deepEqual(await leave(a.env, me.id, a.options), { ok: true });
   assert.deepEqual(await leave({}, me.id, a.options), { ok: true });
+  const late = shop({ me });
+  await late.buy("coach");
+  late.fake.behind = true; // paid a moment ago, so Stripe's search doesn't know yet
+  assert.equal((await late.post("start", { offer: "coach", pence: 1900 })).why, "already");
+  late.fake.cardFails();
+  assert.deepEqual(await leave(late.env, me.id, late.options), { ok: true });
+  assert.deepEqual([[...late.fake.subs.values()][0].status, [...late.fake.bills.values()][1].status], ["canceled", "void"]);
 
   const b = shop();
   const paidFirst = await b.buy("coach");
@@ -278,6 +364,9 @@ test("a payment and a sign-in: paid while signed in, added later, and stopped wh
   assert.equal((await b.post("link", { key: paidFirst })).state, "active");
   assert.equal((await b.get("plan")).key, paidFirst);
   assert.equal((await b.post("link", { key: await b.buy("fix") })).why, "none"); // a player's order belongs to nobody's account
+  b.at.me = { id: "somebody_else_0123456789" };
+  assert.equal((await b.post("link", { key: paidFirst })).why, "taken");
+  assert.equal((await b.get("plan")).state, "none");
 });
 
 test("ready says what is still missing in Stripe, and changes nothing", async () => {
@@ -292,4 +381,12 @@ test("ready says what is still missing in Stripe, and changes nothing", async ()
   assert.match(got.problems.join(), /can't start a payment: .*terms of service/);
   assert.deepEqual((await shop({ settings: settingsFrom({ ...raw, mode: "test" }) }).get("ready")).problems, ["no offer has a price"]);
   assert.equal(fake.intents.size + fake.subs.size, 0);
+  // On a live site anybody can ask, so Stripe hears about it once a minute.
+  const live = shop({ mode: "live", key: "rk_live_pretend" });
+  await live.get("ready");
+  const asked = live.fake.asked.length;
+  assert.deepEqual([(await live.get("ready")).ready, live.fake.asked.length], [true, asked]);
+  live.fake.clock += 60_000;
+  await live.get("ready");
+  assert.equal(live.fake.asked.length, asked * 2);
 });

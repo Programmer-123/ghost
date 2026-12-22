@@ -49,10 +49,9 @@ function world(mode = "live") {
     const url = new URL(request.url());
     if (url.host === "checkout.stripe.com") {
       const id = url.pathname.split("/").at(-1);
-      const { custom_text, cancel_url } = fake.sessions.get(id).asked;
-      return route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><title>Pretend Stripe</title><link rel="icon" href="data:,"><h1>Pretend Stripe</h1><p>${custom_text.terms_of_service_acceptance.message}</p><a id="pay" href="/pretend-pay/${id}">Pay</a> <a id="back" href="${cancel_url}">Back</a>` }).catch(() => {});
+      const { custom_text, cancel_url, mode: what } = fake.sessions.get(id).asked;
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!DOCTYPE html><title>Pretend Stripe</title><link rel="icon" href="data:,"><h1>Pretend Stripe</h1><p>${(custom_text.terms_of_service_acceptance ?? custom_text.submit).message}</p><a id="pay" href="/pretend-pay/${id}">${what === "setup" ? "Save card" : "Pay"}</a> <a id="back" href="${cancel_url}">Back</a>` }).catch(() => {});
     }
-    if (url.host === "billing.stripe.com") return route.fulfill({ contentType: "text/html", body: '<!DOCTYPE html><title>card</title><link rel="icon" href="data:,"><h1>Pretend card page</h1>' });
     assert.equal(url.origin, SITE, `the page asked for something from ${url.origin}`);
     if (url.pathname.startsWith("/api/pay/")) {
       if (shop.offline) return route.abort();
@@ -131,7 +130,7 @@ await check("a player pays, sees their order, and cancels it for all their money
   await press(page, "Yes, cancel it");
   await heading(page, "Cancelled");
   await look(page, "4-cancelled");
-  assert.equal([...shop.fake.intents.values()][0].latest_charge.amount_refunded, 6000);
+  assert.equal([...shop.fake.intents.values()][0].latest_charge.refunds.data[0].amount, 6000);
   await page.reload();
   await heading(page, "Refunded");
 });
@@ -143,6 +142,8 @@ await check("after 14 days there is no cancel button, and the money-back promise
   await heading(page, "Your order");
   assert.equal(await page.getByRole("button", { name: "Cancel and get a refund" }).count(), 0);
   assert.match(await page.getByRole("link", { name: "Email us" }).getAttribute("href"), /^mailto:hello@example\.com\?subject=Order%20RG-/);
+  assert.equal(await page.getByRole("link", { name: "terms", exact: true }).getAttribute("href"), "../terms/");
+  assert.equal(await page.getByText("We'll email you within a day").count(), 0);
   await look(page, "5-after-14-days");
 });
 
@@ -173,14 +174,50 @@ await check("a coach pays monthly, stops, changes their mind, and stops again", 
   await heading(page, "This has ended");
 });
 
-await check("a payment that fails says so, and offers a new card", async ({ page, shop }) => {
+await check("a payment that fails says so, and a new card pays it", async ({ page, shop }) => {
   await buy(page, "Pay £19 a month");
-  [...shop.fake.subs.values()][0].status = "past_due";
+  shop.fake.cardFails();
   await page.reload();
   await heading(page, "Your last payment didn't go through");
+  assert.equal(await page.getByRole("link", { name: "Receipt" }).count(), 0);
   await look(page, "9-card-failed");
-  await press(page, "Put in a new card");
-  await heading(page, "Pretend card page");
+  shop.fake.refuses = true;
+  await press(page, "Pay with a new card");
+  await page.locator("#pay").waitFor();
+  assert.match(await page.locator("p").innerText(), /we charge it £19/);
+  await page.locator("#pay").click();
+  await page.getByText("The new card was turned down").waitFor();
+  assert.equal(page.url(), `${SITE}/order/`);
+  await look(page, "9b-card-refused");
+  shop.fake.refuses = false;
+  await press(page, "Pay with a new card");
+  await page.locator("#pay").click();
+  await page.getByText("We'll use your new card from now on.").waitFor();
+  await look(page, "9c-new-card");
+  await page.reload();
+  await heading(page, "You're all set");
+});
+
+await check("a coach who already pays on this phone can't pay a second time", async ({ page, shop }) => {
+  await buy(page, "Pay £19 a month");
+  await page.goto(`${SITE}/pay/`);
+  await press(page, "Pay £19 a month");
+  await page.getByText("You already have this.").waitFor();
+  await look(page, "18-already");
+  assert.equal(shop.fake.sessions.size, 1);
+  await page.getByRole("link", { name: "See your order" }).click();
+  await heading(page, "You're all set");
+});
+
+await check("a refund that never arrived says so, and how to put it right", async ({ page, shop }) => {
+  await buy(page, "Pay £60");
+  await press(page, "Cancel and get a refund");
+  await press(page, "Yes, cancel it");
+  await heading(page, "Cancelled");
+  [...shop.fake.intents.values()][0].latest_charge.refunds.data[0].status = "failed";
+  await page.reload();
+  await heading(page, "Your refund didn't arrive");
+  await look(page, "19-refund-stuck");
 });
 
 await check("the order number and email open it on another phone, and a wrong email doesn't", async ({ page, shop }) => {
@@ -223,7 +260,10 @@ await check("Stripe not answering is said plainly, and the order comes back when
   shop.offline = true;
   await press(page, "Cancel and get a refund");
   await press(page, "Yes, cancel it");
-  await page.getByText("We couldn't reach Stripe, so nothing has changed.").waitFor();
+  await page.getByText("We couldn't check whether that went through.").waitFor();
+  assert.match(await page.locator(".said a").getAttribute("href"), /^mailto:hello@example\.com/);
+  await look(page, "20-lost");
+  assert.equal(await page.locator("button:disabled").count(), 0);
   await page.reload();
   await heading(page, "We can't look that up right now");
   await look(page, "13-down");

@@ -21,12 +21,12 @@ function unform(text) {
   return out;
 }
 
-const SESSION = ["mode", "line_items", "allowed_payment_method_types", "adaptive_pricing", "locale", "consent_collection", "custom_text", "custom_fields", "phone_number_collection", "metadata", "subscription_data", "payment_intent_data", "success_url", "cancel_url"];
+const SESSION = ["mode", "line_items", "allowed_payment_method_types", "adaptive_pricing", "locale", "consent_collection", "custom_text", "custom_fields", "phone_number_collection", "metadata", "subscription_data", "payment_intent_data", "expires_at", "success_url", "cancel_url", "customer"];
 const MONTH = 30 * 86_400;
 
 export class FakeStripe {
   constructor({ key = "rk_test_pretend", at = Date.now(), check = process.env.STRIPE_MOCK } = {}) {
-    Object.assign(this, { key, clock: at, check, n: 0, sessions: new Map(), intents: new Map(), subs: new Map(), done: new Map(), asked: [], denied: new Set(), down: 0, termsSet: true });
+    Object.assign(this, { key, clock: at, check, n: 0, sessions: new Map(), intents: new Map(), subs: new Map(), bills: new Map(), cards: new Map(), done: new Map(), asked: [], denied: new Set(), down: 0, termsSet: true, behind: false, refuses: false });
     this.fetch = this.fetch.bind(this);
   }
   seconds() {
@@ -64,7 +64,7 @@ export class FakeStripe {
 
   answer(method, path, given) {
     const [what, id, more] = path.split("/");
-    const area = `${method === "GET" ? "read" : "write"} ${what === "billing_portal" ? "portal" : what === "checkout" ? "checkout" : what}`;
+    const area = `${method === "GET" ? "read" : "write"} ${what}`;
     if (this.denied.has(area)) return bad(403, "more_permissions_required", "The provided key does not have the required permissions");
     if (path === "checkout/sessions" && method === "POST") return this.newSession(given);
     if (path === "checkout/sessions") {
@@ -74,10 +74,14 @@ export class FakeStripe {
     if (what === "checkout") return this.sessions.has(more) ? json(this.show(this.sessions.get(more), given.expand)) : bad(404, "resource_missing", `No such checkout.session: '${more}'`);
     if (path === "payment_intents/search") return list(this.search(this.intents, given.query));
     if (path === "subscriptions/search") return list(this.search(this.subs, given.query));
-    if (path === "charges" || path === "invoices") return list([]);
+    if (path === "charges") return list([]);
+    if (path === "invoices") return list([...this.bills.values()].filter((b) => (!given.subscription || b.subscription === given.subscription) && (!given.status || b.status === given.status)).map((b) => structuredClone(b)));
+    if (what === "invoices") return this.settle(id, more);
+    if (path === "setup_intents") return list([]);
+    if (what === "setup_intents") return json({ id, object: "setup_intent", status: "succeeded", payment_method: this.cards.get(id) });
     if (path === "refunds") return this.refund(given);
+    if (path === "subscriptions") return list([...this.subs.values()].reverse().slice(0, Number(given.limit)).map((s) => structuredClone(s)));
     if (what === "subscriptions") return this.sub(method, id, given);
-    if (path === "billing_portal/sessions") return [...this.subs.values()].some((s) => s.customer === given.customer) ? json({ object: "billing_portal.session", url: "https://billing.stripe.com/p/session/test_pretend" }) : bad(404, "resource_missing", "No such customer");
     return bad(404, "unknown_url", `Unrecognized request URL (${method} ${path})`);
   }
 
@@ -85,8 +89,9 @@ export class FakeStripe {
     const odd = Object.keys(given).filter((k) => !SESSION.includes(k));
     if (odd.length) return bad(400, "parameter_unknown", `Received unknown parameter: ${odd[0]}`);
     if (given.consent_collection?.terms_of_service === "required" && !this.termsSet) return bad(400, "invalid_request_error", "You cannot collect consent to your terms of service unless a URL is set in the Stripe Dashboard");
+    if (!(Number(given.expires_at) >= this.seconds() + 1800 && Number(given.expires_at) <= this.seconds() + 86_400)) return bad(400, "invalid_request_error", "The `expires_at` timestamp must be between 30 minutes and 24 hours from Checkout Session creation.");
     const id = `cs_${this.key.includes("_live_") ? "live" : "test"}_${this.id("a").replace("_", "")}`;
-    const s = { id, object: "checkout.session", livemode: id.startsWith("cs_live"), status: "open", payment_status: "unpaid", mode: given.mode, metadata: given.metadata, customer: null, customer_details: null, payment_intent: null, subscription: null, url: `https://checkout.stripe.com/c/pay/${id}`, asked: given };
+    const s = { id, object: "checkout.session", created: this.seconds(), livemode: id.startsWith("cs_live"), status: "open", payment_status: "unpaid", mode: given.mode, metadata: given.metadata, customer: given.customer ?? null, setup_intent: null, customer_details: null, payment_intent: null, subscription: null, url: `https://checkout.stripe.com/c/pay/${id}`, asked: given };
     this.sessions.set(id, s);
     return json(this.show(s));
   }
@@ -94,23 +99,51 @@ export class FakeStripe {
   /** What Stripe does when the buyer presses Pay on its page. */
   payFor(id, { email = "buyer@example.com" } = {}) {
     const s = this.sessions.get(id);
+    if (this.seconds() >= Number(s.asked.expires_at)) throw new Error("this payment page has expired");
+    if (s.mode === "setup") {
+      Object.assign(s, { status: "complete", payment_status: "no_payment_required", setup_intent: this.id("seti") });
+      this.cards.set(s.setup_intent, this.id("pm"));
+      return s.asked.success_url.replace("{CHECKOUT_SESSION_ID}", id);
+    }
     const item = s.asked.line_items[0].price_data;
     const pence = Number(item.unit_amount);
     s.status = "complete";
     s.payment_status = "paid";
     s.customer_details = { email, name: "Pretend Buyer" };
-    const charge = { id: this.id("ch"), amount: pence, amount_refunded: 0, refunded: false, disputed: false, created: this.seconds(), receipt_url: "https://pay.stripe.com/receipts/pretend" };
+    const charge = { id: this.id("ch"), amount: pence, refunds: { data: [] }, disputed: false, created: this.seconds(), receipt_url: "https://pay.stripe.com/receipts/pretend" };
     if (s.mode === "payment") {
       const pi = { id: this.id("pi"), object: "payment_intent", metadata: s.asked.payment_intent_data.metadata, latest_charge: charge };
       this.intents.set(pi.id, pi);
       s.payment_intent = pi.id;
     } else {
       s.customer = this.id("cus");
-      const sub = { id: this.id("sub"), object: "subscription", customer: s.customer, status: "active", metadata: { ...s.asked.subscription_data.metadata }, start_date: this.seconds(), cancel_at_period_end: false, cancel_at: null, items: { data: [{ current_period_end: this.seconds() + MONTH, price: { unit_amount: pence, recurring: { interval: item.recurring.interval } } }] }, latest_invoice: { hosted_invoice_url: "https://invoice.stripe.com/i/pretend" } };
+      const sub = { id: this.id("sub"), object: "subscription", customer: s.customer, status: "active", metadata: { ...s.asked.subscription_data.metadata }, start_date: this.seconds(), cancel_at_period_end: false, cancel_at: null, items: { data: [{ current_period_end: this.seconds() + MONTH, price: { unit_amount: pence, recurring: { interval: item.recurring.interval } } }] }, default_payment_method: this.id("pm"), asked: s.asked.subscription_data };
       this.subs.set(sub.id, sub);
+      this.bill(sub, "paid");
       s.subscription = sub.id;
     }
     return s.asked.success_url.replace("{CHECKOUT_SESSION_ID}", id);
+  }
+
+  bill(sub, status) {
+    const id = this.id("in");
+    this.bills.set(id, { id, object: "invoice", subscription: sub.id, status, hosted_invoice_url: `https://invoice.stripe.com/i/${id}`, custom_fields: Object.values(sub.asked.invoice_settings.custom_fields) });
+    sub.latest_invoice = id;
+  }
+  /** The next month comes, and the card is refused. */
+  cardFails(sub = [...this.subs.values()][0]) {
+    this.bill(sub, "open");
+    sub.status = "past_due";
+  }
+  settle(id, how) {
+    const bill = this.bills.get(id);
+    if (!bill) return bad(404, "resource_missing", `No such invoice: '${id}'`);
+    if (bill.status !== "open") return bad(400, "invoice_not_editable", `This invoice is ${bill.status}`);
+    if (how === "pay" && this.refuses) return bad(402, "card_declined", "Your card was declined.");
+    bill.status = how === "pay" ? "paid" : "void";
+    const sub = this.subs.get(bill.subscription);
+    if (sub.status === "past_due") sub.status = "active"; // Stripe does this for a torn-up bill too, so end it first
+    return json(structuredClone(bill));
   }
 
   /** Time passes. A month that ends is either the last one or paid for again. */
@@ -119,7 +152,7 @@ export class FakeStripe {
     for (const s of this.subs.values()) {
       const item = s.items.data[0];
       while (s.status === "active" && item.current_period_end <= this.seconds()) {
-        if (s.cancel_at) s.status = "canceled";
+        if (s.cancel_at && s.cancel_at <= item.current_period_end) s.status = "canceled";
         else item.current_period_end += MONTH;
       }
     }
@@ -129,30 +162,35 @@ export class FakeStripe {
     const out = structuredClone(s);
     delete out.asked;
     const wants = Object.values(expand).join(" ");
-    if (s.payment_intent && wants.includes("payment_intent.latest_charge")) out.payment_intent = structuredClone(this.intents.get(s.payment_intent));
-    if (s.subscription && wants.includes("subscription.latest_invoice")) out.subscription = structuredClone(this.subs.get(s.subscription));
+    if (s.payment_intent && wants.includes("payment_intent.latest_charge.refunds")) out.payment_intent = structuredClone(this.intents.get(s.payment_intent));
+    if (s.subscription && wants.includes("subscription.latest_invoice")) {
+      out.subscription = structuredClone(this.subs.get(s.subscription));
+      out.subscription.latest_invoice = structuredClone(this.bills.get(out.subscription.latest_invoice));
+    }
     return out;
   }
 
   search(where, query) {
     const [, field, value] = /^metadata\["(\w+)"\]:"([^"\\]+)"$/.exec(query) ?? [];
     if (!field) throw new Error(`a search Stripe wouldn't understand: ${query}`);
+    if (this.behind) return []; // a search can take minutes to notice something new
     return [...where.values()].filter((o) => o.metadata[field] === value).map((o) => structuredClone(o));
   }
 
   refund({ payment_intent: id }) {
     const charge = this.intents.get(id)?.latest_charge;
     if (!charge) return bad(404, "resource_missing", `No such payment_intent: '${id}'`);
-    if (charge.refunded) return bad(400, "charge_already_refunded", "Charge has already been refunded.");
-    if (charge.disputed) return bad(400, "charge_disputed", "Charge has been charged back; cannot issue a refund.");
-    charge.amount_refunded = charge.amount;
-    charge.refunded = true;
-    return json({ id: this.id("re"), object: "refund", status: "succeeded", amount: charge.amount });
+    if (charge.refunds.data.some((r) => r.status === "succeeded")) return bad(400, "charge_already_refunded", "Charge has already been refunded.");
+    if (charge.refused) return bad(400, charge.refused, "This can't be refunded.");
+    const refund = { id: this.id("re"), object: "refund", status: "succeeded", amount: charge.amount, created: this.seconds() };
+    charge.refunds.data.push(refund);
+    return json(structuredClone(refund));
   }
 
   sub(method, id, given) {
     const s = this.subs.get(id);
     if (!s) return bad(404, "resource_missing", `No such subscription: '${id}'`);
+    if (given.default_payment_method) s.default_payment_method = given.default_payment_method;
     if (method === "DELETE") Object.assign(s, { status: "canceled" });
     if (method === "POST") {
       if (s.status === "canceled") return bad(400, "resource_missing", "A canceled subscription can only update its cancellation_details and metadata.");

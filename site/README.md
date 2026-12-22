@@ -19,7 +19,7 @@ Nothing under `app/coach` or `app/front` is changed by any of this. `build.mjs` 
 
 ## The seller's details
 
-UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. `SELLER_EMAIL` can be set first, on its own: `/privacy/` then says where to write. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request. With any other half-filled set the build stops.
+UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. They can be set one at a time, in this order: with `SELLER_EMAIL`, `/privacy/` says where to write. With `SELLER_NAME` as well, it says who runs Regroove. `SELLER_ADDRESS` brings the terms. In any other order the build stops. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request.
 
 In `legal/`, a line that starts with `[pay]` is only there once payments are live, `[no pay]` only until then, and `[email]` only when there is an address to write to.
 

@@ -20,23 +20,30 @@ card number, and one secret: `STRIPE_KEY`, typed into Cloudflare and nowhere els
 Testing first. No real money can move in `test`, and a live key is refused there.
 
 1. In Stripe, in the test view: [Public details](https://dashboard.stripe.com/settings/public). Put in `https://getregroove.com/terms/` as the terms and `https://getregroove.com/privacy/` as the privacy notice. Stripe won't start a payment without the first.
-2. [Customer portal](https://dashboard.stripe.com/settings/billing/portal): press Save once. The page for a new card needs it.
-3. [API keys](https://dashboard.stripe.com/apikeys): create a key with custom permissions. **Write** on Checkout Sessions, Charges and Refunds, Subscriptions and Customer portal, **Read** on PaymentIntents and Invoices, nothing else.
-4. In Cloudflare: Workers > `ghost` > Settings > Variables and Secrets > Add > type **Secret**, name `STRIPE_KEY`, and paste the key.
-5. Put prices in `offers.json`, set `mode` to `test`, and merge. The yellow band at the top of https://getregroove.com/pay/ lists anything still missing. Nothing on the site links to it.
-6. Buy and cancel each offer with card 4242 4242 4242 4242. Look at the receipt: the order number should be on it.
+2. [API keys](https://dashboard.stripe.com/apikeys): create a key with custom permissions. **Write** on Checkout Sessions, Charges and Refunds, Subscriptions and Invoices, **Read** on PaymentIntents and SetupIntents, nothing else.
+3. In Cloudflare: Workers > `ghost` > Settings > Variables and Secrets > Add > type **Secret**, name `STRIPE_KEY`, and paste the key.
+4. Put prices in `offers.json`, set `mode` to `test`, and merge. The yellow band at the top of https://getregroove.com/pay/ lists anything still missing. Nothing on the site links to it.
+5. Buy and cancel each offer with card 4242 4242 4242 4242. Look at the receipt: the order number should be on it.
+6. Make a coach's card fail, and pay with a new one. In Stripe, open the subscription, give it the test card that can be saved but not charged (4000 0000 0000 0341), and bill it now by resetting its billing date. The order page should offer **Pay with a new card**, and 4242 should put it right.
 
 Then for real, once the owner has said yes:
 
 7. The seller's details have to be set (`../README.md`). The build stops without them.
-8. Do 1 to 4 again in Stripe's live view. The key starts with `rk_live_`: one that can do everything (`sk_live_`) is refused.
+8. Do 1 to 3 again in Stripe's live view. The key starts with `rk_live_`: one that can do everything (`sk_live_`) is refused.
 9. In Stripe, Settings > Business > Customer emails: turn on **Successful payments** and **Refunds**. In Settings > Billing, turn on the emails for a card that fails.
-10. Set `mode` to `live` and merge. Buy the cheapest thing with a real card, and cancel it.
+10. In [your own notifications](https://dashboard.stripe.com/settings/communication-preferences): turn on an email for each payment. **Nothing else tells you somebody has bought.**
+11. Set `mode` to `live` and merge. Buy the cheapest thing with a real card, and cancel it.
 
 `https://getregroove.com/api/pay/ready` answers the same list as the yellow band, in either mode.
 
 **To stop selling, set the price to `null`, and leave `mode` on `live`.** Turning it `off` would take away the page people
-cancel on.
+cancel on. A payment page somebody already had open keeps the old price for up to half an hour.
+
+## After each sale
+
+The law wants a buyer to have the terms in a form they can keep, so a link isn't enough. When Stripe's email says that
+somebody has paid for a fix, answer them within a day: a copy of the terms as a file, what court hire will cost, and
+times for the first hour. What they typed about their shot, and their phone number, are on the payment in Stripe.
 
 ## What happens when
 
@@ -44,8 +51,11 @@ cancel on.
 |---|---|
 | Pays for a fix | One payment. **Cancel and get a refund** works until the end of the 14th day after they paid, in London, and gives everything back at once |
 | Asks for their money back because the count didn't go up | An email from them. Refund it in Stripe: Payments > the payment > Refund. Their order page then says so |
+| Says the court hire doesn't suit them, after the 14 days | An email from them too, and the same refund. The terms promise it |
+| Has closed the card a refund went to | The bank sends it back, sometimes weeks later. Their order page then says it didn't arrive and to email. Pay them another way |
 | Pays monthly as a coach | **Stop paying** keeps the month they've paid for, then ends. They can change their mind until then |
-| Has a card that fails | The page says so and opens Stripe's page for a new one. **Not paying never locks or deletes a player list** |
+| Has a card that fails | **Pay with a new card** opens Stripe's page, charges the month that is owed and uses that card from then on. If they stop instead, the bill is cancelled too. **Not paying never locks or deletes a player list** |
+| Pays twice, from two phones without signing in | Nothing stops it. Both are under the same email in Stripe: cancel one and refund it. On one phone, or signed in, the second payment is refused |
 | Loses the page | The order number and the email they paid with open it on any phone |
 
 A refund doesn't give back Stripe's own fee.
@@ -54,7 +64,7 @@ A refund doesn't give back Stripe's own fee.
 
 An order needs no account. When a coach is signed in, their payment carries `account`, the random id `who()` in
 `../keep/keep.mjs` gives. `GET /api/pay/plan` says whether whoever is signed in is paying, `POST /api/pay/link` puts an
-earlier payment on their account, and `leave()` stops the payments before an account is deleted. If Stripe doesn't
+earlier payment on their account, where it stays, and `leave()` stops the payments before an account is deleted. If Stripe doesn't
 answer, it says so, and the account should stay until it does.
 
 ## Trying it
@@ -68,5 +78,6 @@ CHROMIUM=/path/to/chromium node site/pay/check.mjs
 ```
 
 The second plays the whole journey in a browser at phone size, with made-up prices. To have Stripe's own test server
-check every call as well, run [stripe-mock](https://github.com/stripe/stripe-mock) and set `STRIPE_MOCK=http://127.0.0.1:12111` for the first.
-**Neither has met the real Stripe.** Step 6 above is the first time it will.
+check the calls as well, run [stripe-mock](https://github.com/stripe/stripe-mock) and set `STRIPE_MOCK=http://127.0.0.1:12111` for the first.
+It checks the outer names only, not the ones nested inside, which were read against Stripe's published types instead.
+**None of this has met the real Stripe.** Steps 4 to 6 above are the first time it will.

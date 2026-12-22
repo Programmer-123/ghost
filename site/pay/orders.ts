@@ -7,17 +7,18 @@ const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 export type Order = {
   key: string;
   number: string;
-  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; next: string; money: string };
+  offer: { id: string; name: string; for: "player" | "coach"; every: "month" | "year" | null; next: string; money: string; terms: string };
   test: boolean;
-  state: "unfinished" | "paid" | "refunded" | "active" | "ending" | "unpaid" | "ended";
+  state: "unfinished" | "paid" | "refunded" | "stuck" | "active" | "ending" | "unpaid" | "ended";
   pence?: number;
   back?: number;
+  backAt?: number | null;
   at?: number;
   until?: number;
   open?: boolean;
   receipt?: string | null;
 };
-export type Why = "closed" | "changed" | "already" | "none" | "late" | "bank" | "unfinished" | "signin" | "post" | "elsewhere" | "busy" | "down";
+export type Why = "closed" | "changed" | "already" | "none" | "late" | "bank" | "byhand" | "declined" | "unfinished" | "signin" | "taken" | "post" | "elsewhere" | "busy" | "down";
 export type Answer<T> = ({ ok: true } & T) | { ok: false; why: Why };
 
 export const isKey = (key: unknown): key is string => typeof key === "string" && KEY.test(key);
@@ -66,9 +67,9 @@ export async function ask<T>(what: string, body?: object): Promise<Answer<T>> {
   }
 }
 
-/** Only ever leaves for Stripe's own pages. */
+/** Only ever leaves for Stripe's own page. */
 export function goToStripe(url: string): boolean {
-  if (!/^https:\/\/(checkout|billing)\.stripe\.com\//.test(url)) return false;
+  if (!/^https:\/\/checkout\.stripe\.com\//.test(url)) return false;
   window.location.assign(url);
   return true;
 }

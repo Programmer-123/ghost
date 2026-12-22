@@ -47,4 +47,6 @@ If any of this changes, this page will change first.
 
 [email] ## Questions
 
+[name] {name} runs Regroove, and decides how the information described here is used (the "controller").
+
 [email] Write to {email}.

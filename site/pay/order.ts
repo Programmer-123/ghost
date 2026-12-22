@@ -1,5 +1,5 @@
-// Your order: what was paid, the receipt, and the button to cancel. Stripe sends a buyer here when they've paid, with the
-// order's key in the address. The key is taken out of the address at once, so it isn't in a screenshot or a shared link.
+// Your order: what was paid, the receipt, and the button to cancel. Stripe sends a buyer here when they've paid, or saved a
+// new card, with the order's key in the address. It's taken out at once, so it isn't in a screenshot or a shared link.
 
 import { el } from "../move/bits";
 import { ask, goToStripe, isKey, readKeys, saveKeys, withKey, type Order, type Why } from "./orders";
@@ -14,16 +14,24 @@ let keys = readKeys();
 const orders = new Map<string, Order>();
 let justPaid: string | null = null; // and the one just cancelled, so the page can say what they did
 let justCancelled: string | null = null;
+let justCharged: string | null = null;
 
-const SAY: Partial<Record<Why, string>> = {
-  none: "We couldn't find an order with that number and that email. Check both against your receipt.",
+const BUSY = "That's a lot of tries in one minute. Wait a minute, then try again.";
+/** Why something wasn't done. Each one ends with a way to write to us. */
+const NOT_DONE: Partial<Record<Why, string>> = {
   late: "It's too late to do that here.",
   bank: "Your bank is already looking into this payment, so we can't refund it here.",
-  closed: "Orders can't be opened at the moment.",
-  busy: "That's a lot of tries in one minute. Wait a minute, then try again.",
+  byhand: "Stripe can't send this one back by itself. We'll refund it another way.",
+  declined: "The new card was turned down, so nothing has been paid. Try another card, or ask your bank.",
 };
-const DOWN = "We couldn't reach Stripe, so nothing has changed. Try again in a minute.";
-const sayWhy = (why: Why) => SAY[why] ?? DOWN;
+/** An answer can get lost after the thing is done, so this never says that nothing has changed. */
+const LOST = "We couldn't check whether that went through. Reload this page in a minute to see.";
+
+/** Fills the red line under the buttons. */
+function tell(said: HTMLElement, why: Why, number: string) {
+  if (why === "busy") said.replaceChildren(BUSY);
+  else said.replaceChildren(NOT_DONE[why] ?? LOST, " ", mail("Email us", number));
+}
 
 const button = (words: string, press: (b: HTMLButtonElement) => void, className = "") => {
   const b = el("button", { type: "button", className }, words);
@@ -36,15 +44,18 @@ function telling(o: Order): [string, string] {
   const until = o.until ? day(o.until) : "";
   switch (o.state) {
     case "paid":
-      return o.key === justPaid ? ["Paid. Thank you.", o.offer.next] : ["Your order", o.offer.next];
+      return [o.key === justPaid ? "Paid. Thank you." : "Your order", o.offer.next];
     case "active":
+      if (o.key === justCharged) return ["Paid. Thank you.", `We'll use your new card from now on. The next payment is on ${until}.`];
       return o.key === justPaid ? ["Paid. Thank you.", o.offer.next] : ["You're all set", `The next payment is on ${until}.`];
     case "refunded":
-      return [o.key === justCancelled ? "Cancelled" : "Refunded", `${pounds(o.pence!)} is on its way back to the card you paid with. Banks usually take 5 to 10 working days.`];
+      return [o.key === justCancelled ? "Cancelled" : "Refunded", `We sent ${pounds(o.back!)} back to the card you paid with${o.backAt && o.key !== justCancelled ? ` on ${day(o.backAt)}` : ""}. Banks usually take 5 to 10 working days.`];
+    case "stuck":
+      return ["Your refund didn't arrive", "Your bank sent the money back to us, often because the card has been closed. Email us and we'll pay you another way."];
     case "ending":
       return ["Stopped", `You won't be charged again. It's yours until ${until}.`];
     case "unpaid":
-      return ["Your last payment didn't go through", "Put in a new card to carry on, or stop paying. Your players stay where they are either way."];
+      return ["Your last payment didn't go through", `Pay ${pounds(o.pence!)} with a new card to carry on, or stop paying. Your players stay where they are either way.`];
     case "ended":
       return ["This has ended", "You won't be charged again. Your players stay where they are."];
     case "unfinished":
@@ -69,7 +80,8 @@ function block(o: Order, first: boolean): HTMLElement {
 
   /** Does one thing, then draws what Stripe says is true now. */
   const act = async (what: "cancel" | "resume", b: HTMLButtonElement) => {
-    for (const each of box.querySelectorAll("button")) each.disabled = true;
+    const all = box.querySelectorAll("button");
+    for (const each of all) each.disabled = true;
     b.textContent = "One moment";
     const got = await ask<Order>(what, { key: o.key });
     if (got.ok) {
@@ -78,8 +90,9 @@ function block(o: Order, first: boolean): HTMLElement {
       orders.set(o.key, got);
       draw(o.key);
     } else {
+      for (const each of all) each.disabled = false;
       rest();
-      said.textContent = sayWhy(got.why);
+      tell(said, got.why, o.number);
     }
   };
   /** Asks once more, in place, before anything is cancelled. */
@@ -94,12 +107,13 @@ function block(o: Order, first: boolean): HTMLElement {
     if (o.state === "ending") all.push(button("Keep paying after all", (b) => void act("resume", b)));
     if (o.state === "unpaid")
       all.push(
-        button("Put in a new card", async (b) => {
+        button("Pay with a new card", async (b) => {
           b.disabled = true;
+          said.textContent = "";
           const got = await ask<{ url: string }>("card", { key: o.key });
           if (got.ok && goToStripe(got.url)) return;
           b.disabled = false;
-          said.textContent = got.ok ? DOWN : sayWhy(got.why);
+          said.textContent = !got.ok && got.why === "busy" ? BUSY : "We couldn't open Stripe's page. Nothing has been charged. Try again in a minute.";
         }),
       );
     if (o.receipt?.startsWith("https://")) all.push(el("a", { className: "button plain", href: o.receipt, target: "_blank", rel: "noopener noreferrer" }, "Receipt"));
@@ -111,9 +125,10 @@ function block(o: Order, first: boolean): HTMLElement {
   }
   rest();
 
-  box.append(first ? el("h1", { tabIndex: -1 }, title) : el("h2", { tabIndex: -1 }, title), el("p", {}, words), facts(o), actions, said);
+  box.append(first ? el("h1", { tabIndex: -1 }, title) : el("h2", { tabIndex: -1 }, title), ...(words ? [el("p", {}, words)] : []), facts(o), actions, said);
+  if (o.state === "stuck") actions.prepend(el("a", { className: "button", href: mail("", o.number).href }, "Email us"));
   if (o.offer.money && o.state === "paid") box.append(el("p", { className: "small" }, `${o.offer.money} `, mail("Email us", o.number)));
-  if (o.state === "paid" && !o.open) box.append(el("p", { className: "small" }, `Your time to change your mind ended on ${day(o.until!)}.`));
+  if (o.state === "paid" && !o.open) box.append(el("p", { className: "small" }, `Your time to change your mind ended on ${day(o.until!)}. The `, el("a", { href: `../${o.offer.terms}/` }, "terms"), " say when you can still have your money back."));
   if (o.state !== "unfinished")
     box.append(
       el(
@@ -154,14 +169,14 @@ function finder(first: boolean) {
     said.textContent = "";
     const got = await ask<Order>("find", { number: number.value, email: email.value });
     go.disabled = false;
-    if (!got.ok) return void (said.textContent = got.why === "down" ? "We couldn't reach Stripe. Try again in a minute." : sayWhy(got.why));
+    if (!got.ok) return void (said.textContent = got.why === "none" ? "We couldn't find an order with that number and that email. Check both against your receipt. If you've only just paid, wait a few minutes and try again." : got.why === "busy" ? BUSY : "We can't look that up right now. Try again in a minute.");
     keys = withKey(keys, got.key);
     saveKeys(keys);
     orders.set(got.key, got);
     draw(got.key);
   });
   return first
-    ? el("section", { className: "one" }, el("h1", { tabIndex: -1 }, "Find your order"), el("p", {}, "The number is on your receipt, and starts with RG."), form)
+    ? el("section", { className: "one" }, el("h1", { tabIndex: -1 }, "Find your order"), el("p", {}, "The number starts with RG. It's on your receipt, and on the page you saw when you'd paid."), form)
     : el("details", { className: "one" }, el("summary", {}, "Find another order"), form);
 }
 
@@ -176,15 +191,24 @@ function draw(at?: string) {
 
 async function start() {
   const here = new URL(window.location.href);
-  const paid = here.searchParams.get("paid");
-  if (paid !== null) window.history.replaceState(null, "", here.pathname);
-  if (isKey(paid)) {
-    justPaid = paid;
-    keys = withKey(keys, paid);
+  const [paid, order, card] = ["paid", "order", "card"].map((k) => here.searchParams.get(k));
+  if (here.search) window.history.replaceState(null, "", here.pathname);
+  const from = isKey(paid) ? paid : isKey(order) && isKey(card) ? order : null; // the order they've just come back from Stripe with
+  if (from) {
+    if (from === paid) justPaid = from;
+    keys = withKey(keys, from);
     saveKeys(keys);
   }
   if (!keys.length) return draw();
-  page.replaceChildren(el("section", { className: "one" }, el("h1", {}, "Your order"), el("p", { role: "status" }, "Looking it up.")));
+  const wait = (words: string) => page.replaceChildren(el("section", { className: "one" }, el("h1", {}, "Your order"), el("p", { role: "status" }, words)));
+  let refused: Why | null = null;
+  if (from && from !== paid) {
+    wait("Paying with your new card.");
+    const got = await ask<Order>("charge", { key: from, card });
+    if (got.ok) justCharged = from;
+    else refused = got.why;
+  }
+  wait("Looking it up.");
   const got = await Promise.all(keys.map(async (key) => ({ key, answer: await ask<Order>("look", { key }) })));
   const down = got.some(({ answer }) => !answer.ok && answer.why !== "none");
   // A payment page left half way isn't an order, unless it's the one they have just come from.
@@ -194,8 +218,10 @@ async function start() {
     saveKeys(keys.filter((k) => orders.get(k)?.state !== "unfinished"));
   } else if (!orders.size) {
     const again = button("Try again", () => window.location.reload());
-    return page.replaceChildren(el("section", { className: "one" }, el("h1", {}, "We can't look that up right now"), el("p", {}, "Stripe isn't answering. Your order is safe, and nothing about it has changed."), el("div", { className: "actions" }, again)));
+    return page.replaceChildren(el("section", { className: "one" }, el("h1", {}, "We can't look that up right now"), el("p", {}, "Your order is safe. Try again in a few minutes, or ", mail("email us"), " its number."), el("div", { className: "actions" }, again)));
   }
-  draw(justPaid ?? undefined);
+  draw(from ?? undefined);
+  const said = refused && page.querySelector<HTMLElement>(".said"); // the order they came back with is the first one
+  if (said) tell(said, refused!, orders.get(from!)?.number ?? "");
 }
 void start();

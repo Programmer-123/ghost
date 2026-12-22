@@ -15,16 +15,18 @@ export const KEPT = [{ at: "privacy", file: "kept.md", link: "What stays on your
 export const legalFor = (seller) => (seller ? LEGAL : KEPT);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** An address for questions, on its own or as part of the seller's details. */
-export const emailFrom = (env) => (EMAIL.test(env.SELLER_EMAIL?.trim() ?? "") ? env.SELLER_EMAIL.trim() : "");
+const setting = (env, k) => (env[k] ?? "").trim().replace(/\s+/g, " ");
+/** Who to write to, before there is a seller: an email, and the name of whoever runs the site once that is given too. */
+export const contactFrom = (env) => ({ name: setting(env, "SELLER_NAME"), email: setting(env, "SELLER_EMAIL") });
 
-/** Name, address and email, or null when there is no more than an email. A half-filled set is a mistake, so it stops the build. */
+/** Name, address and email, or null until all three are there. They come in the order email, name, address. One given
+ *  without those before it is a mistake, so it stops the build. */
 export function sellerFrom(env) {
-  const [name, address, email, ico] = ["SELLER_NAME", "SELLER_ADDRESS", "SELLER_EMAIL", "SELLER_ICO"].map((k) => (env[k] ?? "").trim().replace(/\s+/g, " "));
-  const given = [name, address, email].filter(Boolean).length;
+  const { name, email } = contactFrom(env);
+  const [address, ico] = ["SELLER_ADDRESS", "SELLER_ICO"].map((k) => setting(env, k));
   if (email && !EMAIL.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
-  if (given === 0 || (given === 1 && email)) return null;
-  if (given < 3) throw new Error("set all of SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL, only SELLER_EMAIL, or none of them");
+  if ((name && !email) || (address && !name)) throw new Error("set SELLER_EMAIL first, then SELLER_NAME, then SELLER_ADDRESS");
+  if (!address) return null;
   return { name, address, email, ico: ico ? ` We're registered with the Information Commissioner's Office, number ${ico}.` : "" };
 }
 
@@ -53,8 +55,8 @@ export function html(markdown) {
   }).join("\n");
 }
 
-/** Lines that start with [pay] are only for a site that takes payments, [no pay] for one that doesn't, and [email] for
- *  one with an address to write to. */
+/** Lines that start with [pay] are only for a site that takes payments, [no pay] for one that doesn't, [email] for
+ *  one with an address to write to, and [name] for one that says who runs it. */
 export const only = (words, is) =>
   words.split("\n").flatMap((l) => {
     const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
@@ -94,9 +96,9 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css, { pay = false, email = seller?.email ?? "", more = [] } = {}) {
+export async function legalPages(dir, seller, css, { pay = false, contact = seller ?? { name: "", email: "" }, more = [] } = {}) {
   return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
-    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, email }), seller ?? { email }));
+    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, email: contact.email, name: contact.name }), seller ?? contact));
     return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, more, "../")}` }) };
   }));
 }
