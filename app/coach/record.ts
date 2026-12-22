@@ -2,7 +2,7 @@
 // it says how many weren't, because a total that leaves people out says nothing. It says the counts moved, never that
 // the lessons moved them. No React, so record.test.ts can run it.
 
-import { DAY_MS, firstOf, movedTo, rate, retestOf, type Count, type Plan, type Verdict } from "./plan";
+import { DAY_MS, firstOf, movedTo, rate, type Count, type Plan, type Verdict } from "./plan";
 import { SAMPLE_RECORD } from "./sample";
 import { outcome } from "./words";
 
@@ -34,11 +34,11 @@ export function totalOf(all: readonly Plan[], now: number): Total {
   const plans = mock ? SAMPLE_RECORD : real;
   const rows = plans.flatMap((plan) => {
     const o = outcome(plan);
-    return o ? [{ plan, ...o }] : [];
+    return o && o.means !== "short" ? [{ plan, ...o }] : []; // a re-test stopped after a few balls says nothing either way
   }).sort((a, b) => b.after.at - a.after.at);
   const missed = (p: Plan) => {
     const first = firstOf(p);
-    if (!first || retestOf(p)) return false;
+    if (!first || (outcome(p)?.means ?? "short") !== "short") return false;
     const due = first.at + p.gap * 7 * DAY_MS;
     if (!p.ended) return due < now;
     return (movedTo(plans, p)?.made ?? Infinity) >= due;
@@ -72,7 +72,7 @@ export const LINE_WORDS = "Each line is one player's shot. The thick one is all 
 /** Who is in it and who isn't. */
 export function whoWords({ rows, missing }: Total): string {
   const n = rows.length;
-  return `Every re-test is counted, up or down: ${n} in all.${missing ? ` ${missing} more ${missing === 1 ? "wasn't" : "weren't"} re-tested.` : ""}`;
+  return `Every full re-test is counted, up or down: ${n} in all.${missing ? ` ${missing} more ${missing === 1 ? "wasn't" : "weren't"} re-tested in full.` : ""}`;
 }
 
 /** "Dec 2026", "Nov to Dec 2026" or "Dec 2026 to Mar 2027". */

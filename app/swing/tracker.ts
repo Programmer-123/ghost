@@ -33,7 +33,7 @@ const READ_RATE = 30;
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; hit: number; of: number };
 export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[] };
 export class ClipError extends Error {
-  constructor(readonly why: "tracker" | "video" | "no-hits", detail = "") {
+  constructor(readonly why: "tracker" | "video" | "black" | "no-hits", detail = "") {
     super(detail || why);
   }
 }
@@ -99,15 +99,34 @@ async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: (
   video.playsInline = true;
   video.preload = "auto";
   video.src = url;
+  // Safari's engine copies only black from a video that isn't on the page, so it sits there while it is read, a dot
+  // nobody can see or reach. `display: none` would bring the black back.
+  video.tabIndex = -1;
+  video.setAttribute("aria-hidden", "true");
+  Object.assign(video.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px", opacity: "0.01", pointerEvents: "none" });
+  document.body.append(video);
+  const done = () => { video.remove(); video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); };
   await new Promise<void>((ok, fail) => {
     video.onloadeddata = () => ok();
     video.onerror = () => fail(new ClipError("video"));
-  });
+  }).catch((e: unknown) => { done(); throw e; });
   // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
   await video.play().catch(() => {});
   video.pause();
-  return { video, done: () => { video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); } };
+  return { video, done };
 }
+
+/** True when a copied picture is nothing but black: the browser didn't hand the video over. No court is that dark. */
+function isBlack(from: HTMLCanvasElement): boolean {
+  const c = document.createElement("canvas");
+  c.width = c.height = 16;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(from, 0, 0, 16, 16);
+  const d = ctx.getImageData(0, 0, 16, 16).data;
+  return d.every((v, i) => i % 4 === 3 || v <= 2);
+}
+/** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
+const BLACK = 6;
 
 function seek(video: HTMLVideoElement, s: number): Promise<void> {
   return new Promise((ok) => {
@@ -159,13 +178,18 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext("2d")!;
-    let hit = 0;
+    let hit = 0, black = 0;
     for (const k of frames) {
       while (hit < hits.length - 1 && k * frame > hits[hit] + AFTER_MS) hit += 1;
       onStep({ stage: "read", hit: hit + 1, of: hits.length });
       const t = (k + 0.5) * frame; // the middle of the picture's time on screen, so the seek lands on it
       await seek(video, t / 1000);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (black >= 0) {
+        black = isBlack(canvas) ? black + 1 : -1; // one real picture and it isn't looked at again
+        if (black >= Math.min(BLACK, frames.length)) throw new ClipError("black");
+        if (black > 0) continue;
+      }
       const got = landmarker.detect(canvas);
       const p = got.landmarks[0], w = got.worldLandmarks[0];
       if (p) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
@@ -186,6 +210,7 @@ export async function frameAt(file: Blob, ms: number, longest = 960): Promise<Bl
     c.width = Math.round(video.videoWidth * scale);
     c.height = Math.round(video.videoHeight * scale);
     c.getContext("2d")!.drawImage(video, 0, 0, c.width, c.height);
+    if (isBlack(c)) throw new ClipError("black");
     return await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new ClipError("video"))), "image/jpeg", 0.85));
   } finally {
     done();

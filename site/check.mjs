@@ -122,6 +122,7 @@ await check("a coach's players and their pictures come across in one tap, and on
     };
   }));
   assert.ok(picture?.w === 1600 && picture.bytes > 1000);
+  assert.equal(await at(page, PLANS), null, "nobody's counts stay behind at the old address");
   await page.goto(`${OLD}#/new`); // the next old link doesn't ask again
   await page.waitForURL(`${NEW}#/new`);
 }, { [PLANS]: two }, true);
@@ -204,7 +205,7 @@ await check("the terms and the privacy notice are one tap from the front page, w
     await shot(page, link.toLowerCase().replace(" ", "-"));
   }
   await page.goto(NEW);
-  await page.getByRole("link", { name: "Set up a player" }).first().waitFor();
+  await page.getByRole("link", { name: /^I coach/ }).first().waitFor();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   if (shots) await page.screenshot({ path: path.join(shots, "front-foot.png") });
 });

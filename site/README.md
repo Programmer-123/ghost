@@ -1,6 +1,6 @@
 # site
 
-The public website, which customers know as Regroove (Ghost is the project and the code): the coach page at its own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
+The public website, which customers know as Regroove (Ghost is the project and the code): the front page, a page each for coaches, players and teams, and the coach's and player's screens, at their own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
 
 | File | Job |
 |---|---|
@@ -15,7 +15,7 @@ The public website, which customers know as Regroove (Ghost is the project and t
 | `pay/` | Taking payments. Switched off: [pay/README.md](pay/README.md) |
 | `check.mjs` | Plays the whole move in a browser, with made-up players |
 
-Nothing under `app/coach` is changed by any of this. `build.mjs` runs the coach page's own build, then adds the pages beside it and one line of links under it.
+Nothing under `app/coach` or `app/front` is changed by any of this. `build.mjs` runs their own build, then adds the pages beside them and one line of links under each. A wrong address gets `404.html` (`not_found_handling` in `wrangler.jsonc`).
 
 ## The seller's details
 
