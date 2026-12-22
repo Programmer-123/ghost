@@ -2,7 +2,7 @@
 
 ## Was the phone tipped between two videos? (`level.ts`)
 
-A lean is measured against the picture's own upright. Lean the phone over and the lean moves by the same amount. On aryan's side-on forehands (clip 5382, 15 hits), tipping the picture gave this:
+A lean is measured against the picture's own upright. Lean the phone over and the lean moves by the same amount. On aryan's forehands from the front quarter (clip 5382, 15 hits), tipping the picture gave this:
 
 | Phone tipped by | Lean read (6° when level) | What the body check called |
 |---|---|---|

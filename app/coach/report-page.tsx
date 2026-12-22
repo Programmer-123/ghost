@@ -10,11 +10,12 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import type { MetricId } from "../swing/measure";
 import { getBody } from "../swing/store";
+import { tiltBetween } from "../swing/tilt";
 import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { Field, Part } from "./fix-fields";
 import { sendFile, sharesPdf } from "./picture";
 import { LIMITS, TEST_BALLS, encode, lessonOn, putLesson, type Lesson, type Plan } from "./plan";
-import { LEADS, flat, has, lessonFor, measured, names, pickerAt, pictured, shapeOf, tidy, written, type PartId, type Shape, type Sources } from "./report";
+import { LEADS, flat, has, lessonFor, measured, names, pickerAt, pictured, shapeOf, tidy, whyNone, written, type PartId, type Shape, type Sources } from "./report";
 import { choiceWords, makeReport } from "./report-picture";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { forget, urlOf } from "./stage";
@@ -44,9 +45,10 @@ function useSources(plan: Plan): Sources | null {
   useEffect(() => {
     let here = true;
     const made = sampleSwings(plan);
-    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(
-      ([a, b, before, after, reply]) => here && setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, stills: { before, after, reply } }),
-    );
+    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(async ([a, b, before, after, reply]) => {
+      const tilt = a && b ? await tiltBetween(a, b) : null;
+      if (here) setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, tilt, stills: { before, after, reply } });
+    });
     return () => {
       here = false;
     };
@@ -111,7 +113,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
   const lesson = useMemo(() => tidy(settled), [settled]);
   useKeptLesson(plan, typed, settled, onPlan);
 
-  const real = useMemo(() => measured(src.swings), [src]);
+  const real = useMemo(() => measured(src), [src]);
   const top = real.find((c) => c.id === picked) ?? null;
   const shape = shapeOf(src, photos);
   const there = has(plan, src, photos);
@@ -187,7 +189,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
                       ))}
                     </fieldset>
                   ) : (
-                    <p className={SMALL}>No number under it. Nothing at the hit moved by more than their swings normally vary.</p>
+                    <p className={SMALL}>No number under it. {whyNone(src)}</p>
                   )
                 )}
               </PartRow>
