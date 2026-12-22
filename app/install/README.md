@@ -16,7 +16,7 @@ Apple has no button, so `#/app` gives the steps. Three things are different, and
 | **Links tapped in a chat open in Safari**, not in it | It has a **Paste a link** button, which takes the whole message |
 | It has to be **opened once with a signal** before it works without one | The last step says so |
 
-There's no manifest on Apple's devices (`../front/boot.ts`), because with one the icon would open the front page and not the address it was made from.
+There's no manifest on Apple's devices (`../front/boot.ts`), because with one the icon would open the front page and not the address it was made from. Both were tried in Apple's iPhone simulator (iOS 27.2, 22 December 2026): without a manifest the icon opened the whole address, all 600 characters after the `#`, and with one it lost them.
 
 The icon opens the same address every day. So each time, `fromIcon` puts what it holds with what's already there: nothing is added twice, anyone who took themselves off stays off, and the coach's newer words win over the icon's old ones.
 

@@ -27,10 +27,10 @@ function Steps({ way, what }: { way: Way; what: string }) {
     return (
       <ol className="flex flex-col">
         <Step>
-          Tap <b>Share</b>, the box with an arrow. Can&apos;t see it? Tap the button beside the address first.
+          Tap <b>Share</b>, the box with an arrow. Can&apos;t see it? It&apos;s in the menu button at one end of the address.
         </Step>
         <Step>
-          Scroll down and tap <b>Add to Home Screen</b>.
+          Tap <b>Add to Home Screen</b>. It may be further down, or under <b>View More</b>.
         </Step>
         <Step>
           Leave <b>Open as Web App</b> on, if it&apos;s there, and tap <b>Add</b>.
