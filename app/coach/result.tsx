@@ -64,7 +64,7 @@ function Card({ plan }: { plan: Plan }) {
 }
 
 /** The coach's screen: the card, whether the player's name is on it, and the ways to send it. */
-export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing one of the two swings. */ pick?: Side; onPlan: (p: Plan) => void }) {
+export function CardScreen({ plan, pick, onPlan, onSent }: { plan: Plan; /** Choosing one of the two swings. */ pick?: Side; onPlan: (p: Plan) => void; /** The result has gone to somebody. */ onSent: () => void }) {
   const named = !plan.nameOff;
   const [before, setBefore] = useStill(plan.id, "before");
   const [kept, setAfter] = useStill(plan.id, "after");
@@ -124,7 +124,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
         </section>
         <section className="flex flex-col gap-3">
           <Label>Send the link</Label>
-          <SendBox text={resultMessage(shown, link("result", encode(shown)))} label="Send it" />
+          <SendBox text={resultMessage(shown, link("result", encode(shown)))} label="Send it" onSent={onSent} />
         </section>
         <section className="flex flex-col gap-4">
           <Label>Or a picture to post</Label>

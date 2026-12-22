@@ -7,14 +7,16 @@ import { ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, S
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
-import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { AfterRetest, BeforeThis } from "./after-retest";
+import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { Back } from "./menu";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, daysBetween, encode, filmsToo, firstOf, fixesBefore, justCounts, nextFix, stateOf, tapped, type Ask, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { messaged, toldWords } from "./week";
+import { STATE_WORDS, countWords, day, lineFor, nudge, outcome, ownOf, planMessage, retestName, shotWords, who } from "./words";
 
-export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
+export function PlayerScreen({ plan, store, now, news, onPlan, onTold, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; /** A message about this has gone to them. */ onTold: (about: Ask) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
   const link = useLink();
   const state = stateOf(plan, now);
@@ -22,6 +24,10 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   const result = o && (state === "waiting" || state === "done"); // the result is what the top of the page is about
   const here = `#/p/${plan.id}`;
   const url = link("plan", encode(plan));
+  const own = ownOf(store);
+  const said = (state === "quiet" || state === "retest") && plan.told && messaged(plan, state, now) ? ` ${toldWords(plan.told, now)}.` : "";
+  // Their next fix has just been set, from the count they already had: it does nothing until they've been told it.
+  const fresh = state === "practising" && Boolean(plan.cue) && plan.counts.every((c) => c.at < plan.made) && daysBetween(plan.made, now) < 2;
   const begin = (kind: Kind, words: string) => {
     const n = tapped(store, plan.id, kind);
     return n ? countWords(kind, n) : words;
@@ -59,7 +65,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {state === "start" && plan.remote && (
               <>
                 <Next title={`Send ${who(plan)} the link.`}>{plan.noVideo ? `It counts their first ${TEST_BALLS}, and they send you the number.` : `It shows them how to film, and counts their first ${TEST_BALLS}. Both come back to you.`}</Next>
-                <SendBox text={nudge(plan, now, url)} label={`Send it to ${who(plan)}`} />
+                <SendBox text={nudge(plan, now, url, own)} label={`Send it to ${who(plan)}`} onSent={() => onTold("start")} />
                 {filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Send it to their parent, and wait for a yes before anyone films.</p>}
               </>
             )}
@@ -73,8 +79,8 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             )}
             {(state === "practising" || state === "quiet") && (
               <>
-                <Next title={state === "quiet" ? `${who(plan)} has gone quiet.` : "Practising."}>{lineFor(plan, now)}.</Next>
-                <SendBox text={state === "quiet" ? nudge(plan, now, url) : planMessage(plan, url)} label={`Message ${who(plan)}`} quiet={state !== "quiet"} />
+                <Next title={state === "quiet" ? `${who(plan)} has gone quiet.` : fresh ? `Send ${who(plan)} the new one.` : "Practising."}>{lineFor(plan, now)}.{said}</Next>
+                <SendBox text={state === "quiet" ? nudge(plan, now, url, own) : planMessage(plan, url)} label={`Message ${who(plan)}`} quiet={state !== "quiet" && !fresh} onSent={state === "quiet" ? () => onTold("quiet") : undefined} />
                 {justCounts(plan) && (
                   <LinkButton variant="outline" href={`${here}/edit`} className="self-start">
                     Give them one thing to work on
@@ -85,33 +91,20 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {state === "look" && <Next title={`Pick what ${who(plan)} does next.`}>Their counts have gone as far as they can on their own.</Next>}
             {state === "retest" && (
               <>
-                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.</Next>
+                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.{said}</Next>
                 {plan.remote ? (
-                  <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
+                  <SendBox text={nudge(plan, now, url, own)} label={`Ask ${who(plan)}`} onSent={() => onTold("retest")} />
                 ) : (
                   <>
                     <LinkButton href={`${here}/count/retest`} className="h-14">
                       {begin("retest", `Count ${TEST_BALLS} now`)}
                     </LinkButton>
-                    <SendBox text={nudge(plan, now, url)} label="Book it in" quiet />
+                    <SendBox text={nudge(plan, now, url, own)} label="Book it in" quiet onSent={() => onTold("retest")} />
                   </>
                 )}
               </>
             )}
-            {result && (
-              <>
-                <BeforeAfter plan={plan} />
-                <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means)} ${lineFor(plan, now)}.` : nextWords(plan, o.means)}</Next>
-                <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <LinkButton href={`${here}/report`} className="h-14 sm:px-7!">
-                    Write the lesson report
-                  </LinkButton>
-                  <LinkButton variant="outline" href={`#/new/${plan.id}`} className="h-14 sm:px-7!">
-                    Set the next fix
-                  </LinkButton>
-                </div>
-              </>
-            )}
+            {result && <AfterRetest plan={plan} next={nextFix(store, plan)} own={own} now={now} onTold={() => onTold("result")} />}
           </section>
 
           {plan.cue && firstOf(plan) && !plan.ended && state !== "done" && <PracticeSteps plan={plan} onPlan={onPlan} />}
@@ -124,6 +117,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             </section>
           )}
           {plan.lessons && <Lessons id={plan.id} lessons={plan.lessons} />}
+          <BeforeThis plans={fixesBefore(store, plan)} hrefOf={(p) => `#/p/${p.id}`} />
         </div>
 
         <section className="flex min-w-0 flex-col gap-5">
@@ -137,11 +131,9 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
       <section className="flex flex-col gap-3">
         <Label>{`More for ${who(plan)}`}</Label>
         <ul className="grid gap-x-20 border-b lg:grid-cols-2 lg:border-b-0">
-          {!result && (
-            <Tool href={`${here}/report`} icon={<FileText />} title="Lesson report">
-              Your cue, their count and what to practise, as a PDF
-            </Tool>
-          )}
+          <Tool href={`${here}/report`} icon={<FileText />} title="Lesson report">
+            Your cue, their count and what to practise, as a PDF
+          </Tool>
           {plan.cue && !plan.ended && (
             <Tool href={`${here}/reply`} icon={<Video />} title="Reply to a video">
               Stop it on a frame, draw on it, send it back

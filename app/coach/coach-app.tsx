@@ -28,12 +28,15 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Ask, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
+import { SaysScreen } from "./says-form";
+import { WeekScreen } from "./week-page";
+import { tell, untell, waitingOn, weekOf } from "./week";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
@@ -128,12 +131,19 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     else if (kept) add();
   }, [route, kept, add]);
 
+  // The share sheet can be open for minutes, and what comes of it is noted on the players as they are by then.
+  const latest = useRef(store);
+  useEffect(() => {
+    latest.current = store;
+  }, [store]);
+  const told = (id: string, about?: Ask) => setStore(about ? tell(latest.current, id, about, clock()) : untell(latest.current, id));
+
   // What the coach's players look like now, for the header.
-  const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
+  const waiting = waitingOn(store, now).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
   const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
-  const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const due = waiting > 0 && !["home", "players", "week"].includes(route.to); // the lists say it in their headings
   const loose = own ? { href: "#/players", label: "Players" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
@@ -207,7 +217,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         />
       );
     }
-    if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} onPlan={(p) => setStore(putPlan(store, p))} />;
+    if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} onPlan={(p) => setStore(putPlan(store, p))} onSent={() => told(plan.id, "result")} />;
     if (plan && route.to === "swing") {
       const first = firstOf(plan), last = retestOf(plan);
       return (
@@ -243,6 +253,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           now={now}
           news={route.to === "player" ? route.news : 0}
           onPlan={(p) => setStore(putPlan(store, p))}
+          onTold={(about) => told(plan.id, about)}
           onDropCount={(c) => setStore(putPlan(store, dropCount(plan, c)))}
           onDrop={() => {
             const all = plansOf(store, plan);
@@ -252,6 +263,14 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           }}
         />
       );
+    }
+    if (route.to === "week") {
+      if (!route.words) return <WeekScreen store={store} now={now} onStore={setStore} onTold={told} />;
+      const save = (s: Store) => {
+        setStore(s);
+        go("/week");
+      };
+      return <SaysScreen store={store} at={route.say} onStore={save} />;
     }
     if (!any) return page("coach");
     if (route.to === "record") return <Record store={store} now={now} />;
@@ -269,7 +288,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
-      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} />
+      <Header players={any} waiting={waiting} week={any ? weekOf(store, now).left.length : 0} due={due} mine={mine} seen={seen} />
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         <Mended at={hash}>{screen()}</Mended>
@@ -314,18 +333,20 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
           )}
           {!compare && kind === "first" && <SendBox text={planMessage(plan, link("plan", encode(plan)))} label={`Send ${who(plan)} the plan`} />}
           {!compare && kind === "retest" && (
-            <LinkButton href={`#${here}/report`} className="h-14">
-              Write the lesson report
+            <LinkButton href={`#${here}`} className="h-14">
+              See what to do next
             </LinkButton>
           )}
-          {!compare && kind === "first" && (
+          {!compare && kind !== "practice" && (
             <LinkButton variant="outline" href={`#${here}/report`} className="h-14">
               Write the lesson report
             </LinkButton>
           )}
-          <LinkButton variant="outline" href={`#${here}`} className={cn(kind === "practice" && "h-14")}>
-            Back to {who(plan)}
-          </LinkButton>
+          {(compare || kind !== "retest") && (
+            <LinkButton variant="outline" href={`#${here}`} className={cn(kind === "practice" && "h-14")}>
+              Back to {who(plan)}
+            </LinkButton>
+          )}
         </>
       )}
     />
@@ -403,5 +424,5 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} mine={mine} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }

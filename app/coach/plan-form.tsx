@@ -93,7 +93,7 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2">
       <div className="flex flex-col gap-3">
         <Back href={from ? `#/p/${from.id}` : "#/players"}>{from ? who(from) : "Players"}</Back>
-        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : from ? "Change the words." : "Set up a player."}</h1>
+        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player ? `${from.player}'s` : "The"} next fix.` : from ? "Change the words." : "Set up a player."}</h1>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">

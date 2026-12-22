@@ -78,6 +78,10 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `home.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. The form shows what changes from player to player and folds the rest, with its answer said in a line. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `players.tsx` | Who needs the coach first, then who has still to start, then who is on track. Finished players fold away, and past eight there is a box to find one |
+| `week.ts`, `week-page.tsx` | **This week** (`#/week`): who to get back to, why, and the message for each. A player who has been messaged steps aside for a week. It knows only what has come back to this phone |
+| `says.ts`, `says-form.tsx` | The three messages a coach can put in their own words (`#/week/words`), and how a name and numbers drop into them |
+| `ics.ts` | The calendar file for every Monday at nine. It holds nobody's name |
+| `after-retest.tsx` | What comes after a re-test: the coach's next step, the player asking for theirs, and the fixes before this one |
 | `join.tsx` | What a player sees from the team's link |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
 | `shot-fields.tsx` | Which shot and what counts as In, for a player or a team |

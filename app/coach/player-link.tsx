@@ -11,8 +11,9 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
-import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { BeforeThis, YourResult } from "./after-retest";
+import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, RowLink, SendBox } from "./bits";
+import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, fixesBefore, justCounts, lastOf, nextFix, nextRetest, practiceOf, theirNext, type Kind, type Plan, type Store } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
@@ -22,6 +23,8 @@ import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestNam
 type Props = {
   /** The plan with this phone's own counts in it. */
   plan: Plan;
+  /** Everything of theirs on this phone. */
+  mine: Store;
   /** How many of its counts came in the link. */
   sent: number;
   /** Balls already tapped in a set of each kind that was left half done. */
@@ -36,7 +39,7 @@ type Props = {
   onForget?: () => void;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
+export function PlayerLink({ plan, mine, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
   const link = useLink();
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
@@ -46,6 +49,11 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const coach = coachName(plan);
   const only = justCounts(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
+  const newer = nextFix(mine, plan, true);
+  // The re-test is the last thing they counted, so it's what the page is about. A team's goes to its captain as it is.
+  const result = Boolean(firstOf(plan) && lastOf(plan)?.kind === "retest" && next !== "retest" && !newer && !captain && !plan.team && !only);
+  // Without the counts: this phone has them, and a link that holds them says the coach has been sent them.
+  const back = (p: Plan) => `#plan=${encode({ ...p, counts: [] })}`;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
@@ -78,7 +86,16 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
-          {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
+          {newer && (
+            <RowLink href={back(newer)}>
+              <span className="flex flex-col gap-1.5">
+                <span className="text-[17px] leading-snug">{capital(coach)} has set you a new one since.</span>
+                {newer.cue && <span className="ghost-voice text-[20px] leading-snug text-(--soft) wrap-anywhere">{newer.cue}</span>}
+              </span>
+            </RowLink>
+          )}
+          {result && <YourResult plan={plan} now={now} />}
+          {latest && waiting > 0 && next !== "retest" && !result && !(newer && latest.at < newer.made) && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
               {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
               {captain ? (
@@ -130,6 +147,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               <ByHand />
             </section>
           )}
+          <BeforeThis plans={fixesBefore(mine, plan, true)} hrefOf={back} />
           <div className="flex flex-col gap-1">
             <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them, and an iPhone forgets a page you haven&apos;t opened for a week. So send each one when it&apos;s done. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
             {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
@@ -139,7 +157,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
       {next && (
         <div className="sticky bottom-0 z-10 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <div className="flex gap-2.5 sm:max-w-md">
-            <Button onClick={() => onStart(next)} className={STICKY}>
+            <Button variant={result ? "outline" : "default"} onClick={() => onStart(next)} className={STICKY}>
               {countWords(next, tapped(next))}
             </Button>
             <Button variant="outline" onClick={() => onFilm(next)} className={STICKY}>
