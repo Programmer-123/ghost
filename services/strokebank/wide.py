@@ -34,8 +34,9 @@ from strokebank.cuejudge import best_judgements
 from strokebank.learners import for_adults
 
 CHANNELS = "channels.jsonl"
-SHARE = {"squash": 100, "tennis": 60, "golf": 60, "badminton": 40, "cricket": 40, "boxing": 40, "baseball": 30,
-         "padel": 30}  # videos in one round, in this order
+# videos in one round, in this order. aryan, 22 Dec: "tennis and golf are much bigger markets by orders of magnitude"
+SHARE = {"tennis": 100, "golf": 80, "squash": 40, "badminton": 30, "cricket": 30, "boxing": 30, "baseball": 30,
+         "padel": 30}
 SEARCHES_A_ROUND, CHANNELS_A_ROUND, NEWEST = 6, 3, 400
 EVERY_S, SLOWEST_S = 18.0, 72.0
 PER_QUERY = 60
@@ -71,6 +72,16 @@ MORE_STROKES = {
                  "softball pitching", "softball hitting", "softball windmill pitch", "slow pitch softball swing"],
     "padel": ["padel footwork", "padel backhand volley", "padel chiquita", "padel grip", "padel defence", "padel double glass",
               "padel positioning at the net", "padel slice"]}
+# asked before anything else in their sport, and their videos captioned first
+FIRST = {
+    "tennis": ["tennis serve toss", "tennis serve trophy position", "tennis serve pronation", "tennis serve racket drop",
+               "tennis serve leg drive", "tennis serve contact point", "tennis serve rhythm", "tennis serve grip",
+               "tennis serve stance", "tennis second serve", "tennis kick serve", "tennis slice serve", "tennis flat serve",
+               "tennis serve power", "tennis serve consistency", "tennis serve shoulder tilt", "tennis serve hip rotation",
+               "tennis serve follow through", "tennis serve waiter's tray", "tennis serve into the net",
+               "tennis serve placement", "tennis serve for beginners"]}
+FIRST_TITLE = {"tennis": re.compile(r"\b(serv(e|es|er|ing)|pronat\w*|ball toss|trophy (pose|position))\b", re.I)}
+NOT_FIRST = re.compile(r"\breturn(s|ing)?\b", re.I)  # a return of serve is another stroke
 # how players get to the ball and back: aryan, 22 Dec, "footwork and efficient movement is a huge part of the game"
 MOVING = {
     "squash": ["squash split step", "squash movement patterns", "squash lunge technique",
@@ -89,7 +100,8 @@ MORE_WAYS = ["{s} technique", "{s} drills", "{s} masterclass", "improve your {s}
              "{s} in slow motion explained", "{s} coach explains", "stop doing this {s}"]
 QUERIES = {sport: [t.format(s=s) for t in yt.TEMPLATES[:1] + MORE_WAYS + yt.TEMPLATES[1:] for s in more]
            + [t.format(s=s) for t in MORE_WAYS for s in yt.STROKES[sport]]
-           for sport, more in ((sport, MOVING[sport] + more) for sport, more in MORE_STROKES.items())}
+           for sport, more in ((sport, list(dict.fromkeys(FIRST.get(sport, []) + MOVING[sport] + more)))
+                               for sport, more in MORE_STROKES.items())}
 
 TEACHES = re.compile(r"\b(how to|tips?|tutorials?|drills?|techniques?|lessons?|learn|fix(es|ing)?|improve|mistakes?|"
                      r"mechanics|basics|fundamentals|secrets?|master(class)?|coach(ing|es)?|practice|exercises?|explained|"
@@ -104,8 +116,19 @@ OF_SPORT = {"squash": r"squash", "tennis": r"tennis", "golf": r"golf", "badminto
             "cricket": r"cricket|bowling|batting|batsman|batter|wicket", "boxing": r"box(ing|er)|jab|hook|uppercut|punch",
             "baseball": r"baseball|softball|pitch(ing|er)|hitting|bat speed", "padel": r"p[aá]del"}
 
+# games with the same words as ours
+OTHER_SPORT = re.compile(r"\b(?:hockey|lacrosse|pickleball|table tennis|ping pong|disc golf|frisbee|soccer|football|"
+                         r"basketball|volleyball|bowling (?:ball|alley|pins?)|ten ?pin|polo|hurling|wii|minecraft)\b",
+                         re.I)
+
 
 # ---------------------------------------------------------------- what is worth asking for
+def of_another_sport(title: str, sport: str) -> bool:
+    """The title or channel names another sport and not this one: YouTube answers "tennis serve" with volleyball and padel."""
+    return bool(OTHER_SPORT.search(title)) or not re.search(OF_SPORT[sport], title, re.I) and any(
+        re.search(rf"\b{s}\b", title, re.I) for s in OF_SPORT if s != sport)
+
+
 def usefulness() -> dict[tuple[str, str], tuple[int, int]]:
     """(channel, sport) -> its clips Claude called usable, and all it looked at."""
     channel = {f"{r['skeleton']}#{r['advice_t'][0]}": r["channel"] for r in yt._read_jsonl(yt.WORK / "labels.jsonl")}
@@ -121,8 +144,11 @@ def worth(c: dict, useful: dict) -> float:
     """How much of a video like this is likely to be coaching: its channel's record, and its title."""
     good, seen = useful.get((c["channel"], c["sport"]), (0, 0))
     title = c.get("title") or ""
+    first = FIRST_TITLE.get(c["sport"])
     return (good + 1.5) / (seen + 3) * (1.0 if TEACHES.search(title) else 0.6) * (
-        0.2 if NOT_TEACHING.search(title) else 1.0)
+        0.2 if NOT_TEACHING.search(title) or of_another_sport(
+            f"{title} | {c['channel']}", c["sport"]) else 1.0) * (
+        2.0 if first and first.search(title) and not NOT_FIRST.search(title) else 1.0)
 
 
 def best_first(cands: list[dict], sport: str, useful: dict) -> list[dict]:

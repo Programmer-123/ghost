@@ -813,6 +813,38 @@ def test_a_bad_night_does_not_mark_videos_as_captionless(tmp_path, monkeypatch):
     assert waits == [300, 3600, 3600] and {p.name for p in (tmp_path / "subs").iterdir()} == {"a.none", "b.none", "c.none"}
 
 
+def test_one_caption_track_is_asked_for_and_never_a_machine_translation(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    def track(q):
+        return [{"ext": "vtt", "url": f"https://x/{q}"}]
+
+    heard = {"en-orig": track("lang=en"), "en": track("lang=en"), "fr": track("lang=en&tlang=fr")}
+    assert yt.one_track({"subtitles": {"de": track(""), "en-GB": track("")}, "automatic_captions": heard}) == "en-GB"
+    assert yt.one_track({"subtitles": {}, "automatic_captions": heard}) == "en-orig"
+    spanish = {"automatic_captions": {"es-orig": track("lang=es"), "en": track("lang=es&tlang=en")}}
+    assert yt.one_track(spanish) == yt.one_track({}) == ""
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    pages, asked = {"a": {"automatic_captions": heard, "webpage_url": "u"}, "b": spanish}, []
+
+    def run(cmd, **k):
+        asked.append(cmd)
+        out = ""
+        if "-J" in cmd:
+            out = json.dumps(pages[cmd[-1]])
+        else:  # the page is not asked for again if the track fails
+            assert "webpage_url" not in json.loads(open(cmd[cmd.index("--load-info-json") + 1]).read())
+            assert cmd[cmd.index("--sub-langs") + 1] == "en-orig"
+            (tmp_path / "subs" / "a.en-orig.vtt").write_text("WEBVTT")
+        return type("R", (), {"stderr": "", "stdout": out, "returncode": 0})()
+
+    monkeypatch.setattr(yt.subprocess, "run", run)
+    assert yt.fetch_captions({"id": "a", "url": "a"}) and not yt.fetch_captions({"id": "b", "url": "b"})
+    assert len(asked) == 3 and {p.name for p in (tmp_path / "subs").iterdir()} == {"a.vtt", "b.none"}
+    assert "translation" in (tmp_path / "subs" / "b.none").read_text()
+
+
 def test_learner_search_survives_the_plan_limit_and_a_silent_answer(tmp_path, monkeypatch):
     from strokebank import cuejudge
     from strokebank.planclaude import PlanLimit
@@ -1174,6 +1206,8 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "drill_id", "body",
                                     "coaches", "checked"}
     assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]
+    assert json.loads((tmp_path / rg.BACKING).read_text()) == {"sq-racket-up-1": ["1", "2", "8"],
+                                                               "sq-racket-up-2": ["4", "5"]}
 
     # the drill: the first linked one that fits the page, for entries whose card has one
     drill = {"sport": "squash", "short": "Drive ten into the box.", "dose_said": [{"dose": "ten", "channels": 1}]}
@@ -1321,6 +1355,24 @@ def test_many_questions_come_from_other_channels_and_the_repeat_turns_them_round
     wrong = ma.other_stills(ma.ready(None))
     assert all(w["frames"][0][:2] != w["video"] for w in wrong)
 
+    # a list picked by another model: what "run" has not asked, eight about a clip in a call, half of the clips each
+    new = {k: {**rows["v0_0.npz#1.0"], "key": k, "skeleton": k[:7]} for k in (f"w{i:02}.npz#1.0" for i in range(12))}
+    rows.update(new)
+    pairs = {f"p{i}": {"asked_key": f"p{i}", "fault_looks": f"bent {i}", "fix_looks": f"straight {i}",
+                       "body_part": "elbow", "phase": "contact"} for i in range(9)}
+    monkeypatch.setattr(ma, "bank", lambda r: pairs)
+    old = got["run"][0]
+    asks = [{"key": k, "asked_key": q} for k in new for q in pairs] + [{"key": "gone", "asked_key": "p1"},
+                                                                      {k: old[k] for k in ("key", "asked_key")}]
+    (tmp_path / "asks.jsonl").write_text("\n".join(map(json.dumps, asks)))
+    for share in ("1/2", "2/2"):
+        assert ma.main(["list", str(tmp_path / "asks.jsonl"), "--share", share]) == 0
+    more = [json.loads(x) for x in (tmp_path / ma.MORE).read_text().splitlines()]
+    assert {(r["key"], r["asked_key"]) for r in more} == {(k, q) for k in new for q in pairs} and len(more) == 108
+    assert set(more[0]) == set(old) and [t.count("Question") for t in asked[n:]].count(8) == 12  # 8 and then 1
+    n = len(asked)
+    assert ma.main(["list", str(tmp_path / "asks.jsonl")]) == 0 and len(asked) == n
+
 
 # ---------------------------------------------------------------- the widest search within YouTube's limits
 def test_wide_search_spreads_over_coaches_keeps_its_pace_and_waits_when_told(tmp_path, monkeypatch):
@@ -1350,6 +1402,13 @@ def test_wide_search_spreads_over_coaches_keeps_its_pace_and_waits_when_told(tmp
     assert [c["id"] for c in wide.best_first(cands, "squash", useful)] == ["g1", "n1", "g2"]
     many = [cand(f"m{n:02}", "Good", "How to hit") for n in range(30)] + [cand("n9", "Other", "How to hit")]
     assert "n9" in [c["id"] for c in wide.best_first(many, "squash", useful)][5:15]  # not after all thirty
+    # tennis: the serve before the other strokes, but not a return of serve or a match
+    tennis = [cand(i, i, t, "tennis") for i, t in (("a", "Fix your forehand"), ("b", "Fix your serve"),
+                                                   ("c", "Fix your return of serve"), ("d", "Best serves highlights"),
+                                                   ("e", "Fix your padel serve"), ("f", "Volleyball serve tips"),
+                                                   ("Pong Table Tennis", "Backhand serve tips"))]
+    assert [c["id"] for c in wide.best_first(tennis, "tennis", {})] == ["b", "a", "c",
+                                                                              "Pong Table Tennis", "e", "f", "d"]
 
     now, slept, asked = [0.0], [], []
 
