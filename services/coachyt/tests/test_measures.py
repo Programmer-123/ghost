@@ -50,7 +50,8 @@ def test_every_measurement_moves_the_way_its_description_says():
     def lift(joints, dx=0.0, dy=0.0, dz=0.0):  # camera frame: y points down, z away from the camera
         return lambda w: w.__setitem__((slice(None), list(joints)), w[:, list(joints)] + (dx, dy, dz))
 
-    assert np.isfinite(usual[:, ST["contact"]:]).all() and usual.shape == (len(measures.COLUMNS), len(measures.STATS))
+    assert usual.shape == (len(measures.COLUMNS), len(measures.STATS))
+    assert np.isfinite(usual[:, ST["contact"]:ST["spoken"]]).all()
     assert grow("lean_side", lift(range(23), dx=0.2)) > 0.2 and grow("lean_side", lift(range(23), dx=-0.2)) > 0.2
     assert grow("lean_forward", lift(range(23), dz=-0.2)) > 0.2
     assert grow("head_height", lift(range(11), dy=0.1)) < -0.1
@@ -62,6 +63,19 @@ def test_every_measurement_moves_the_way_its_description_says():
         assert grow(f"elbow_gap:{side}", lift(elbow[1:], dx=0.2 * sign)) > 0.1, side
 
 
+def test_the_moment_the_coach_speaks_is_read_by_itself():
+    w = np.zeros((120, 33, 3))
+    for i, q in fixture._BASE.items():
+        w[:, i] = q
+    ramp = np.clip((np.arange(120) - 60) / 15, 0, 1)[:, None]
+    w[:, :23, 0] += 0.3 * ramp  # upright for four seconds, then leaning sideways
+    x, m = pack.pack_clip({"t": np.arange(120) / 15.0, "world": w})
+    row, col = AT["lean_side"], ST["spoken"]
+    early, late = (measures.clip_table(x, m, a)[row, col] for a in ((0.5, 2.0), (6.0, 7.5)))
+    assert early < 0.05 and late > 0.4 and np.isnan(measures.clip_table(x, m)[row, col])
+    assert np.isnan(measures.clip_table(x, m, (30.0, 31.0))[row, col])
+
+
 def test_a_clip_that_sits_in_the_faults_direction_scores_above_one_that_does_not():
     rng = np.random.default_rng(0)
     t = np.stack([_table() + rng.normal(0, 0.1, (len(measures.COLUMNS), len(measures.STATS))) for _ in range(60)])
@@ -71,9 +85,10 @@ def test_a_clip_that_sits_in_the_faults_direction_scores_above_one_that_does_not
     lines = [[["knee:other", "contact", 1]], [["knee:other", "contact", 1]], [["knee:other", "whole", -1]], []]
     d = measures.directed(z[[0, 1, 1, 0]], lines)
     a = measures.average(d)
-    assert a[0] > 3 and a[1] < -3 and a[2] > 3 and np.isnan(a[3]) and d[:, 4].tolist() == [1, 1, 1, 0]
+    assert a[0] > 3 and a[1] < -3 and a[2] > 3 and np.isnan(a[3]) and d[:, -1].tolist() == [1, 1, 1, 0]
     said = measures.asked(lines)
-    assert said[0, AT["knee:other"]] == 1 and said[2, AT["knee:other"]] == -1 and not said[3].any()
+    assert said[0, AT["knee:other"]] == 1 and said[2, AT["knee:other"]] == -1 and not said[3, :-2].any()
+    assert said[:, -2].tolist() == [1, 1, 1, 0] and said[:, -1].tolist() == [0, 0, 0, 1]
 
 
 def test_a_rare_stroke_is_compared_with_the_whole_sport_and_nothing_is_learned_from_the_test_side():
@@ -101,6 +116,8 @@ def test_asking_resumes_and_stops_at_the_plans_limit(mock_root, tmp_path):
     run.pack_all(mock_root, tmp_path, log=str)
     good = run.test(mock_root, tmp_path, None, k=2, rounds=20, times=30, log=str, use_words=False, use_measures=True)
     assert good["measures_used"] and good["scores"]["fault"]["models"]["measured"]["auc"] > 0.9
+    assert good["scores"]["fault_measured"]["rows"] <= good["scores"]["fault"]["rows"]
+    assert good["scores"]["fault_measured_same_video"]["models"]["measured"]["right"] > 0.9
     assert good["scores"]["fault_same_video"]["models"]["measured"]["right"] > 0.9
 
 

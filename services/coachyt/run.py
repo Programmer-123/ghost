@@ -268,6 +268,7 @@ def _same_video(p: dict, y: np.ndarray, use: np.ndarray, rows: list[dict], times
 
 
 def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000) -> dict:
+    """Every score, for the pick and for each method. p[task][method] has one line per row, from its own fold."""
     groups = np.array([r["group"] for r in rows])
     one = np.array([r["on_screen"] in folds.SINGLE for r in rows])
     play = np.array([r["on_screen"] in folds.PLAYING for r in rows])
@@ -282,6 +283,10 @@ def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000)
            "fault_learners": _fault(p["fault"], d["fault"], ff & learner, groups, times),
            "fault_playing": _fault(p["fault"], d["fault"], ff & play, groups, times),
            "fault_same_video": _same_video(p["fault"], d["fault"], ff, rows, times)}
+    if "measured" in p["fault"]:  # only rows whose fault could be said in measurements; the rest sit at exactly 0.5
+        said = ff & (np.abs(p["fault"]["measured"][:, 1] - 0.5) > 1e-6)
+        out["fault_measured"] = _fault(p["fault"], d["fault"], said, groups, times)
+        out["fault_measured_same_video"] = _same_video(p["fault"], d["fault"], said, rows, times)
     if agreed.sum() >= 100:
         out["body_agreed"] = _multi(p["body"], d["body"], one & agreed, groups, "blind", times)
         out["fault_agreed"] = _fault(p["fault"], d["fault"], ff & agreed, groups, times)
@@ -339,7 +344,7 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
     said = None
     if use_measures:
         lines = {r["key"]: r["measures"] for r in files.read_jsonl(work / "measured.jsonl")}
-        said = np.stack([measures.clip_table(a, m) for a, m in zip(d["x"], d["mask"])]), [
+        said = np.stack([measures.clip_table(a, m, r["advice_in_clip"]) for a, m, r in zip(d["x"], d["mask"], rows)]), [
             lines.get(r["key"], []) for r in rows]
         log(f"{sum(bool(v) for v in said[1])} rows whose fault can be said in measurements")
     f = folds.assign([r["group"] for r in rows], [bool(v) for v in d["fault"] == 1], k)

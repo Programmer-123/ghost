@@ -109,3 +109,28 @@ professionals, who are playing and not explaining, is smaller and only just clea
 **Control: everyone else's movement.** The same test with the skeletons shuffled between clips (simple models only)
 finds nothing, as it must: body part 0.6 points worse than without the movement (-1.4 to 0.1), the right cue out of
 ten 10.6% (9.8% to 11.5%), sport 23%. So the gains above come from the movement and not from a leak in the test.
+
+## 6. With the coach's words hidden (22 Dec 2026, code 17c5730)
+
+Added after the first result, so nothing here is a passed bar. The cue sentence was hidden from every method and the
+rest left as it was, to see what the movement alone says.
+
+| Fault or fix, area under the curve | Without the movement | With the movement |
+|---|---|---|
+| All 3,355 rows | 0.588 | the pick 0.586, the network alone 0.601 |
+| Learners and professionals (273 rows) | 0.630 | the pick 0.553, the network alone 0.618 |
+| Learners only (74 rows) | 0.598 | the pick 0.605, range 0.443 to 0.747 |
+
+**The movement alone does not tell a fault from a fix here.** The pick's gain is -0.002 (-0.030 to 0.025). Of two
+clips from the same video, one of each, the network scores the fault higher 55% of the time (49% to 61%), and a coin
+would manage 50%. So the 0.86 in section 5 came from the words.
+
+Three possible reasons, each being tested next:
+
+1. **The label.** The checker read the caption. If its answer changes when the caption is hidden, the label was never
+   about the body. A separate blind check of 300 clips is running.
+2. **The question.** The network was asked "is this a fault?" without being told which way the fault goes. Now every
+   fault is said in measurements first (`measures.py`), for example elbow to ribs, hitting side, at contact, lower.
+   The code measures that one thing and says how far the clip sits in that direction.
+3. **The people.** Coaches act a fault out for a moment and then show the right way in the same ten seconds.
+   Real learners repeat theirs. A search for learner clips is running.

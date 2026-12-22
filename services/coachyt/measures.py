@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from coachyt import features, files
-from coachyt.pack import AT, MIRROR, velocity
+from coachyt.pack import AT, FPS, MIRROR, velocity
 
 SIDED = {
     "elbow": "elbow angle in degrees, 180 is a straight arm",
@@ -50,7 +50,7 @@ PLAIN = {
 }
 SIDES, MOMENTS = ("hitting", "other"), ("before", "contact", "after", "whole")
 COLUMNS = tuple(f"{m}:{s}" for m in SIDED for s in SIDES) + tuple(PLAIN)
-STATS = ("before", "contact", "after", "p10", "p50", "p90")
+STATS = ("before", "contact", "after", "p10", "p50", "p90", "spoken")
 _WINDOW = {"before": (-14, -5), "contact": (-1, 2), "after": (3, 10)}  # frames of 1/15 s around the fastest hand
 
 SYSTEM = """You turn a coach's fault into body measurements that code can check on a skeleton.
@@ -119,8 +119,12 @@ def save(out: Path, got: dict[str, list]) -> None:
             f.write(json.dumps({"key": k, "measures": v, **files.PROVENANCE}) + "\n")
 
 
-def clip_table(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Every column at every moment for one packed clip: (columns, stats). NaN where the clip cannot say."""
+def clip_table(x: np.ndarray, mask: np.ndarray, advice: tuple[float, float] | None = None) -> np.ndarray:
+    """Every column at every moment for one packed clip: (columns, stats). NaN where the clip cannot say.
+
+    advice: seconds into the clip at which the coach says the cue. "spoken" is the middle value around that time,
+    because a ten-second clip often shows the wrong way and the right way one after the other.
+    """
     out = np.full((len(COLUMNS), len(STATS)), np.nan, np.float32)
     if mask.sum() < 8:
         return out
@@ -151,7 +155,11 @@ def clip_table(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
         i = i[mask[i]]
         if len(i):
             out[:, k] = v[:, i].mean(1)
-    out[:, 3:] = np.percentile(v[:, mask], (10, 50, 90), axis=1).T
+    out[:, 3:6] = np.percentile(v[:, mask], (10, 50, 90), axis=1).T
+    if advice is not None:
+        near = mask & (np.abs(np.arange(len(mask)) / FPS - sum(advice) / 2) <= (advice[1] - advice[0]) / 2 + 0.5)
+        if near.sum() >= 4:
+            out[:, 6] = np.median(v[:, near], axis=1)
     return out
 
 
@@ -176,7 +184,7 @@ def usual(table: np.ndarray, places: list[np.ndarray], train: np.ndarray, least:
     return np.clip(out, -4, 4)
 
 
-DIRECTED = ("at_moment", "contact", "middle", "extreme", "measures")
+DIRECTED = ("at_moment", "contact", "middle", "extreme", "spoken", "measures")
 
 
 def directed(z: np.ndarray, lines: list[list]) -> np.ndarray:
@@ -184,27 +192,34 @@ def directed(z: np.ndarray, lines: list[list]) -> np.ndarray:
     at, st = {c: i for i, c in enumerate(COLUMNS)}, {s: i for i, s in enumerate(STATS)}
     out = np.full((len(z), len(DIRECTED)), np.nan, np.float32)
     for i, ms in enumerate(lines):
-        out[i, 4] = len(ms)
+        out[i, -1] = len(ms)
         if ms:
             v = np.array([[z[i, at[c], st["p50" if m == "whole" else m]] * d, z[i, at[c], st["contact"]] * d,
-                           z[i, at[c], st["p50"]] * d, z[i, at[c], st["p90" if d > 0 else "p10"]] * d]
+                           z[i, at[c], st["p50"]] * d, z[i, at[c], st["p90" if d > 0 else "p10"]] * d,
+                           z[i, at[c], st["spoken"]] * d]
                           for c, m, d in ms])
             ok = np.isfinite(v)
-            out[i, :4] = np.where(ok.any(0), np.where(ok, v, 0).sum(0) / np.maximum(ok.sum(0), 1), np.nan)
+            out[i, :-1] = np.where(ok.any(0), np.where(ok, v, 0).sum(0) / np.maximum(ok.sum(0), 1), np.nan)
     return out
 
 
 def average(d: np.ndarray) -> np.ndarray:
-    """One number from the four readings, NaN when no measurement was named or none could be read."""
-    ok = np.isfinite(d[:, :4])
-    return np.where(ok.any(1), np.where(ok, d[:, :4], 0).sum(1) / np.maximum(ok.sum(1), 1), np.nan)
+    """One number from the readings, NaN when no measurement was named or none could be read."""
+    v = d[:, :-1]
+    ok = np.isfinite(v)
+    return np.where(ok.any(1), np.where(ok, v, 0).sum(1) / np.maximum(ok.sum(1), 1), np.nan)
 
 
 def asked(lines: list[list]) -> np.ndarray:
-    """Which measurements were named and which way: known without looking at the clip, so every method gets it."""
+    """Which measurements were named, which way, and how many: known without the clip, so every method gets it.
+
+    The count matters. A fix is more often written down without the fault it cures, so having no measurement already
+    hints at "fix", and that hint must not be credited to the movement.
+    """
     at = {c: i for i, c in enumerate(COLUMNS)}
-    out = np.zeros((len(lines), len(COLUMNS)), np.float32)
+    out = np.zeros((len(lines), len(COLUMNS) + 2), np.float32)
     for i, ms in enumerate(lines):
+        out[i, -2:] = len(ms), not ms
         for c, _, d in ms:
             out[i, at[c]] = d
     return out

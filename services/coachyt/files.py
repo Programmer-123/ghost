@@ -113,6 +113,7 @@ def load_rows(root: Path, usable_only: bool = True, before: Path | None = None) 
         same = None if a is None or b is None else all(a.get(f) == b.get(f) for f in ("usable", "frames_show"))
         rows.append({"key": key_of(lab), "agreed": same, "skeleton": lab["skeleton"], "video": str(lab["video"]),
                      "group": group[str(lab["video"])], "advice_t": [float(x) for x in lab["advice_t"]],
+                     "advice_in_clip": [float(x) - float((lab.get("window_s") or [0.0])[0]) for x in lab["advice_t"]],
                      "searched_sport": lab.get("sport", ""), "lane": lab.get("lane", ""),
                      "blind": blind.get(key_of(lab)), "fresh": bool(before) and group[str(lab["video"])] not in known,
                      **{f: j.get(f) for f in JUDGED_FIELDS}})
