@@ -31,7 +31,7 @@ const STEPS: [string, string][] = [
 ];
 
 const KITS: [string, string][] = [
-  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} finds the hits by their sound, ready to mark In or Out.`],
+  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} listens for the hits and you mark them In or Out. In a loud hall, or for soft shots, tap them as the video plays.`],
   ["2 or more", `Every side of the same ball, side by side. ${BRAND} lines the videos up by their sound.`],
   ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];
@@ -173,7 +173,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         <div className="flex flex-col gap-3 border-t pt-7">
           <ByHand />
           <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">
-            {BRAND} can find the hits in a video by their sound. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
+            {BRAND} can find the hits in a video by their sound, though not in every hall, and not every soft shot. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
           </p>
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player

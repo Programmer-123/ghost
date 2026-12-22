@@ -46,6 +46,8 @@ const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ defa
 
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+/** How the body check knows when to measure, and when not to trust it. */
+const FOUND = "It listens for each hit and measures the body at that moment, on this phone. A loud hall, somebody hitting on the next court or a very soft shot can fool it, so film somewhere quiet with one player hitting.";
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
@@ -151,7 +153,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       return (
         <Suspense>
           <SwingCheck id={LOOSE} title="Compare two swings." back={loose}>
-            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. {FOUND}</p>
           </SwingCheck>
         </Suspense>
       );
@@ -223,7 +225,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
             back={{ href: `#/p/${plan.id}`, label: who(plan) }}
             counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)) } : null}
           >
-            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. {FOUND}</p>
           </SwingCheck>
         </Suspense>
       );
