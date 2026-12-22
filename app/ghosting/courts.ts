@@ -5,7 +5,7 @@
 export type Sport = "squash" | "tennis";
 /** Two letters each, because a link holds them. Never rename one. */
 export type SpotId = "fl" | "fr" | "ml" | "mr" | "bl" | "br" | "sl" | "sr" | "wl" | "wr" | "dl" | "dr";
-export type Spot = { id: SpotId; /** The first word said. */ depth: string; side: "left" | "right"; x: number; z: number };
+export type Spot = { id: SpotId; /** The first word said. */ depth: string; side: "left" | "right"; x: number; z: number; /** How often a rally goes there, out of 1. */ share?: number };
 type Line = [x1: number, z1: number, x2: number, z2: number];
 export type Court = {
   label: string;
@@ -24,9 +24,9 @@ export type Court = {
   phone: string;
 };
 
-const pair = (id: string, depth: string, x: number, z: number): Spot[] => [
-  { id: `${id}l` as SpotId, depth, side: "left", x: -x, z },
-  { id: `${id}r` as SpotId, depth, side: "right", x, z },
+const pair = (id: string, depth: string, x: number, z: number, share?: number): Spot[] => [
+  { id: `${id}l` as SpotId, depth, side: "left", x: -x, z, share },
+  { id: `${id}r` as SpotId, depth, side: "right", x, z, share },
 ];
 /** Both halves of a line that is the same on each side. */
 const both = (...l: Line): Line[] => [l, [-l[0], l[1], -l[2], l[3]]];
@@ -35,8 +35,9 @@ export const SPORTS: Record<Sport, Court> = {
   squash: {
     label: "Squash",
     what: "ghosting",
-    base: { x: 0, z: 5.9, name: "the T" },
-    spots: [...pair("f", "front", 2.25, 1.35), ...pair("m", "middle", 2.45, 4.75), ...pair("b", "back", 2.2, 8.4)],
+    base: { x: 0, z: 6, name: "the T" },
+    // Where the hitting foot lands, with room to swing: the ball is nearer the wall. The shares are README.md's.
+    spots: [...pair("f", "front", 1.5, 1.9, 0.05), ...pair("m", "middle", 1.8, 5.2, 0.155), ...pair("b", "back", 1.6, 7.9, 0.295)],
     half: 3.2,
     length: 9.75,
     lines: [[-3.2, 5.465, 3.2, 5.465], [0, 5.465, 0, 9.75], ...both(1.6, 5.465, 1.6, 7.14), ...both(1.6, 7.14, 3.2, 7.14)],
@@ -56,6 +57,8 @@ export const SPORTS: Record<Sport, Court> = {
   },
 };
 export const isSport = (v: unknown): v is Sport => typeof v === "string" && Object.hasOwn(SPORTS, v);
+/** This sport has a count of where a rally goes. */
+export const knowsRallies = (sport: Sport) => SPORTS[sport].spots.every((s) => s.share);
 export const spotOf = (sport: Sport, id: SpotId) => SPORTS[sport].spots.find((s) => s.id === id)!;
 
 /** "Front" and "left", or "front" and "backhand" for a player who thinks in strokes. */

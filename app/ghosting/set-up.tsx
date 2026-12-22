@@ -14,10 +14,13 @@ import { FIELD, Field, Part } from "../coach/fix-fields";
 import { linkUrl } from "../front/pages";
 import { useBase } from "../front/share";
 import { CourtPlan } from "./court";
-import { SPORTS, namesOf, type SpotId, type Sport } from "./courts";
-import { FAST, LIMITS, PACE_STEP, REST_STEP, encodeDrill, fit, leastRest, lengthOf, mostCalls, mostSets, ready, workOf, type Drill } from "./drill";
+import { SPORTS, knowsRallies, namesOf, type SpotId, type Sport } from "./courts";
+import { FAST, LIMITS, PACE_STEP, REST_STEP, encodeDrill, fit, leastRest, lengthOf, mostCalls, mostSets, ready, speedOf, workOf, type Drill } from "./drill";
 import { PRESETS, drillFrom } from "./presets";
 import { drillMessage, minutes, secs } from "./words";
+
+/** Metres a second, elite men on average: README.md. */
+const PRO_RALLY_SPEED = 1.4;
 
 export function SetUp({ drill: d, onDrill }: { drill: Drill; onDrill: (d: Drill) => void }) {
   const base = useBase();
@@ -32,6 +35,7 @@ export function SetUp({ drill: d, onDrill }: { drill: Drill; onDrill: (d: Drill)
   const used = court.spots.filter((s) => d.spots.includes(s.id));
   const ok = ready(d);
   const code = encodeDrill(d);
+  const tooFast = d.sport === "squash" && speedOf(d) > PRO_RALLY_SPEED;
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-16 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-9">
@@ -64,13 +68,14 @@ export function SetUp({ drill: d, onDrill }: { drill: Drill; onDrill: (d: Drill)
           </div>
         </Part>
         <Part title="Where they go">
-          <Segments aria-label="Order" className="[&>*]:flex-1">
-            <Segment pressed={d.order === "called"} onClick={() => set({ order: "called" })}>At random</Segment>
+          <Segments aria-label="Order" className="[&>*]:min-w-0! [&>*]:flex-1 [&>*]:px-2!">
+            <Segment pressed={d.order === "called"} onClick={() => set({ order: "called" })}>Random</Segment>
+            {knowsRallies(d.sport) && <Segment pressed={d.order === "rally"} onClick={() => set({ order: "rally" })}>Rally</Segment>}
             <Segment pressed={d.order === "set"} onClick={() => set({ order: "set" })}>In order</Segment>
           </Segments>
           <CourtPlan drill={d} onTap={tap} className="mx-auto w-full max-w-[340px]" />
           <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-            <p className="text-[14px] leading-relaxed text-(--soft)">{d.order === "set" ? "Tap them in the order you want. The order repeats." : "Tap a position to add it or take it out."}</p>
+            <p className="text-[14px] leading-relaxed text-(--soft)">{d.order === "set" ? "Tap them in the order you want. The order repeats." : d.order === "rally" ? "Called at random, mostly to the back, as in professional men's matches." : "Tap a position to add it or take it out."}</p>
             {d.order === "set" && (
               <Button variant="ghost" disabled={!d.spots.length} onClick={() => set({ spots: d.spots.slice(0, -1) })} className="px-0!">
                 <Undo2 aria-hidden /> Undo
@@ -115,8 +120,9 @@ export function SetUp({ drill: d, onDrill }: { drill: Drill; onDrill: (d: Drill)
             {minutes(workOf(d))} of moving in each set. About {minutes(lengthOf(d))} in all.
           </p>
           <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">
-            There and back in that time, balanced. If they can&apos;t stay balanced, it&apos;s too fast.{d.pace < FAST && " This fast, sets stay under a minute and the rest is at least as long as the work."}
+            There and back in that time, balanced. If they can&apos;t stay balanced, it&apos;s too fast. New to it: about two seconds slower. Under 12: three seconds slower, and three sets at most.{d.pace < FAST && " This fast, sets stay under a minute and the rest is at least as long as the work."}
           </p>
+          {tooFast && <p className="text-[14px] leading-relaxed text-pretty text-foreground">That&apos;s quicker than professional men move on average in a rally.</p>}
         </Part>
         <Part title="Your words">
           <Field id={ids.cue} label="One thing to think about (optional)">
