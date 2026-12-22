@@ -8,19 +8,20 @@ Regroove has no accounts and no database of players. What you type or film stays
 
 They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
 
-An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and it isn't locked, so keep it where you'd keep a register.
+An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
 ## Videos
 
-A video you open here is never uploaded. The page plays it from your phone. It keeps only the still picture you choose, and the body check's measurements if you use it. The program that finds the body is downloaded from this site and runs on your phone.
+A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. The program that finds the body is downloaded from this site and runs on your phone.
 
 If you send a video on WhatsApp or by email, that app handles it, by its own rules. Regroove never sees it.
 
 ## Links
 
-When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the shot, the note and the counts. It never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. It never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
 
-- **Anyone who has the link can read it.** Send it to the player or their parent, not to a group.
+- **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
+- A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
 
@@ -32,7 +33,11 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 ## Deleting
 
-On the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. Clearing this site's data in your browser settings removes everything at once. Copies you've saved and links you've sent are yours to delete.
+**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. Opening an old link of theirs brings them back.
+
+**A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
+
+Copies you've saved and links you've sent are yours to delete.
 
 ## What we do see
 
