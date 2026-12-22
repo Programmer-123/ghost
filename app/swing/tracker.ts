@@ -92,7 +92,7 @@ export function loadTracker(onShare: (share: number) => void = () => {}): Promis
 }
 
 /** A video element playing this file, ready to seek. */
-async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: () => void }> {
+export async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: () => void }> {
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.muted = true;
@@ -128,7 +128,7 @@ function isBlack(from: HTMLCanvasElement): boolean {
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
 
-function seek(video: HTMLVideoElement, s: number): Promise<void> {
+export function seek(video: HTMLVideoElement, s: number): Promise<void> {
   return new Promise((ok) => {
     const done = () => { video.removeEventListener("seeked", done); ok(); };
     video.addEventListener("seeked", done);

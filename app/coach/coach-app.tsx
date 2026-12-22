@@ -36,6 +36,7 @@ import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
+const ShotsApp = lazy(() => import("../shots/shots-app").then((m) => ({ default: m.ShotsApp })).catch(() => ({ default: NotLoaded })));
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
@@ -104,6 +105,7 @@ export function CoachApp() {
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "shots") return <Suspense><ShotsApp back={{ href: "#", label: "Back" }} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>

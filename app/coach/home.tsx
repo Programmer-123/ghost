@@ -110,6 +110,9 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
         <LinkButton variant="outline" href="#/swing" className="h-14 self-start px-7! max-sm:w-full">
           Compare two swings
         </LinkButton>
+        <a href="#/shots" className="ghost-inlineLink self-start">
+          Or find just the backhands in a long practice video
+        </a>
       </section>
 
       <section className="mx-auto grid w-full max-w-[1240px] gap-10 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
