@@ -2,7 +2,7 @@
 
     python -m bounce.box count --clip <video> --box box.yaml --out <new folder>
     python -m bounce.box mock --world tidy --seed 7001 --out <new folder>      (a MOCK set, end to end)
-    python -m bounce.box click --clip <video> --out box.yaml [--frame N]       (the corner page, local only)
+    python -m bounce.box click --clip <video> --out box.yaml [--frame N]       (the box page, local only)
     python -m bounce.box review --count <folder> --out review.json             (the blind review page, local only)
     python -m bounce.box score --count <folder> --review review.json [--hand N]
     python -m bounce.box pixels --clip <video> --hits <hits table> --out <new folder>   (DIAGNOSTIC, see below)
@@ -16,9 +16,10 @@ pixel goes through the box's own map and the call is IN, OUT, UNSURE (the 2 SD r
 with corners hand-clicked by a named person; otherwise PREDICTED. report_only is always true: nothing in coach,
 measure, model or the trial code reads it, and it never writes docs/showcase/results.json.
 
-Refusals, each with its reason: a corner missing or out of the frame, a box map failing its own side wall check, a
-clip whose frame size is not the still's, a frame rate below 60, no sound or slowed sound, an --out that already
-holds outputs, or one inside a raw, trials or session folder or docs/showcase.
+Refusals, each with its reason: a corner missing or out of the frame, a box map failing its own checks (the side
+wall's floor edge, the service box's back line, a pinhole fit), a clip whose frame size is not the still's, a frame
+rate below 60, no sound or slowed sound, an --out that already holds outputs, or one inside a raw, trials or session
+folder or docs/showcase.
 
 pixels (DIAGNOSTIC, never MEASURED, in no bar): the finder's kink pixel and time per hit of a hit table, with no box
 and no metres, for checking the finder by eye on real footage that has no taped box (BOXCOUNT.md, "A first look").
@@ -289,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--size", default="standard", choices=("small", "standard", "big"))
     k.add_argument("--hand", default="right", choices=("right", "left"))
     k.add_argument("--port", type=int, default=8771)
+    k.add_argument("--lens", default="1x", choices=("1x", "0.5x"), help="the lens the clip was filmed on")
     r = sub.add_parser("review", help="the blind review page (127.0.0.1 only)")
     r.add_argument("--count", required=True, help="a count folder (count.json)")
     r.add_argument("--out", required=True, help="the new review file")
@@ -317,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "click":
             from bounce.boxpage import serve_click
 
-            serve_click(a.clip, a.out, frame=a.frame, size=a.size, hand=a.hand, port=a.port)
+            serve_click(a.clip, a.out, frame=a.frame, size=a.size, hand=a.hand, port=a.port, lens=a.lens)
         elif a.cmd == "review":
             from bounce.boxpage import serve_review
 

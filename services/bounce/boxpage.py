@@ -111,6 +111,9 @@ def _write_checked(path: Path, text: str, check: Any) -> None:
 # ---- the click page --------------------------------------------------------------------------------------------------
 
 
+PHONE_RANGE = {"from_forehand_wall_m": (0.0, 6.4), "from_front_wall_m": (0.0, 9.75), "height_m": (0.2, 3.0)}
+
+
 class ClickApp:
     def __init__(self, clip: str | Path, out: str | Path, frame: int | None = None, size: str = "standard",
                  hand: str = "right", lens: str = "1x"):
@@ -147,8 +150,14 @@ class ClickApp:
         line = [_px(q) for q in (body.get("line") or [])][:12]
         phone = body.get("phone")
         ph = None
-        if isinstance(phone, dict) and phone:
-            ph = {k: float(phone[k]) for k in ("from_forehand_wall_m", "from_front_wall_m", "height_m")}
+        if isinstance(phone, dict) and any(phone.get(k) not in (None, "") for k in PHONE_RANGE):
+            try:
+                ph = {k: float(phone[k]) for k in PHONE_RANGE}
+            except (KeyError, TypeError, ValueError) as exc:
+                raise PageError("the phone's place: give all three tape-measure numbers in metres, or none") from exc
+            for k, (lo, hi) in PHONE_RANGE.items():
+                if not (np.isfinite(ph[k]) and lo <= ph[k] <= hi):
+                    raise PageError(f"the phone's place: {k.replace('_', ' ')} {ph[k]:g} is not {lo:g} to {hi:g} m")
         return BoxFile(self.plan, corners, self.size, edge, lens=self.lens, feed=str(body.get("feed") or "drop"),
                        phone=ph, clip=self.clip.name, frame=self.frame,
                        provenance={"clicked_by": name, "source": "hand-clicked on the bounce box page"},
@@ -353,8 +362,8 @@ def _run(app: Any, page: str, port: int, what: str) -> None:
         app.frames.close()
 
 
-def serve_click(clip: str, out: str, *, frame: int | None, size: str, hand: str, port: int) -> None:
-    _run(ClickApp(clip, out, frame, size, hand), CLICK_PAGE, port, "the box corner page")
+def serve_click(clip: str, out: str, *, frame: int | None, size: str, hand: str, port: int, lens: str = "1x") -> None:
+    _run(ClickApp(clip, out, frame, size, hand, lens), CLICK_PAGE, port, "the box corner page")
 
 
 def serve_review(count_dir: str, out: str, *, reviewer: str, port: int) -> None:
@@ -382,12 +391,17 @@ service box's back line (click its back edge, the one nearer the back wall, past
 the last line click.</p>
 <div id="pick"></div>
 <label>Your name <input id="who" autocomplete="name"></label>
+<p>The lens's place by tape measure, in metres (recommended: the count's ball arcs need it):
+<label>from the forehand side wall <input id="pfh" inputmode="decimal" size="5"></label>
+<label>from the front wall <input id="pfr" inputmode="decimal" size="5"></label>
+<label>height <input id="ph" inputmode="decimal" size="5"></label></p>
 <button id="save">Save box.yaml</button>
 <div id="msg" role="status" aria-live="polite"></div>
 <canvas id="c" aria-label="the still: click to place the chosen point"></canvas>
 <script>
 const names=["wall_near","wall_far","open_far","open_near"];let st=null,cur=0,pts={},edge=[],line=[],img=new Image();
 const c=document.getElementById("c"),g=c.getContext("2d");
+function val(id){const t=document.getElementById(id).value.trim();return t===""?null:t;}
 function dots(a,col){a.forEach(q=>{g.strokeStyle=col;g.beginPath();g.arc(q[0]+.5,q[1]+.5,4,0,7);g.stroke();});}
 function draw(){c.width=img.width;c.height=img.height;g.drawImage(img,0,0);g.lineWidth=2;
  names.forEach((n,i)=>{if(pts[n]){g.strokeStyle="#fff";g.beginPath();g.arc(pts[n][0]+.5,pts[n][1]+.5,6,0,7);g.stroke();
@@ -406,7 +420,8 @@ document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;if(
  else return;pick();draw();});
 document.getElementById("save").onclick=async()=>{const m=document.getElementById("msg");
  const r=await fetch("/api/save",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({corners:pts,edge:edge,line:line,clicked_by:document.getElementById("who").value})});
+ body:JSON.stringify({corners:pts,edge:edge,line:line,clicked_by:document.getElementById("who").value,
+ phone:{from_forehand_wall_m:val("pfh"),from_front_wall_m:val("pfr"),height_m:val("ph")}})});
  m.textContent=r.ok?(await r.json()).message:await r.text();};
 fetch("/api/state").then(r=>r.json()).then(s=>{st=s;document.getElementById("what").textContent=
  s.box+" ("+s.clip+", frame "+s.frame+")";img.onload=draw;img.src="/frame";pick();});

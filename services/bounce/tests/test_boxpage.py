@@ -141,12 +141,22 @@ def test_click_page_writes_a_checked_box(tmp_path):
     bad = dict(corners, open_far=[999.0, 50.0])
     with pytest.raises(boxpage.PageError, match="not saved"):
         app.post("/api/save", {"corners": bad, "clicked_by": "aryan"})
-    msg, _ = app.post("/api/save", {"corners": corners, "clicked_by": "aryan"})
-    assert msg.startswith("saved box.yaml")
+    with pytest.raises(boxpage.PageError, match="height m 7 is not 0.2 to 3 m"):
+        app.post("/api/save", {"corners": corners, "clicked_by": "aryan",
+                               "phone": {"from_forehand_wall_m": "3.2", "from_front_wall_m": "3.2", "height_m": "7"}})
+    with pytest.raises(boxpage.PageError, match="all three"):
+        app.post("/api/save", {"corners": corners, "clicked_by": "aryan", "phone": {"height_m": "1.7"}})
+    msg, _ = app.post("/api/save", {"corners": corners, "clicked_by": "aryan",
+                                    "phone": {"from_forehand_wall_m": None, "from_front_wall_m": "", "height_m": None}})
+    assert msg.startswith("saved box.yaml") and "service line not clicked" in msg
     b = read_box(out)
-    assert b.label() == "MEASURED" and b.frame == 10 and all(k in b.corners_px for k in CORNERS)
+    assert b.label() == "MEASURED" and b.frame == 10 and all(k in b.corners_px for k in CORNERS) and b.phone is None
     with pytest.raises(boxpage.PageError, match="already exists"):
         boxpage.ClickApp(clip, out)
+    out2 = tmp_path / "box2.yaml"
+    boxpage.ClickApp(clip, out2, frame=10).post("/api/save", {"corners": corners, "clicked_by": "aryan", "phone": {
+        "from_forehand_wall_m": "3.2", "from_front_wall_m": "3.25", "height_m": "1.7"}})
+    assert read_box(out2).phone == {"from_front_wall_m": 3.25, "from_forehand_wall_m": 3.2, "height_m": 1.7}
 
 
 def _mock_box_file(tmp_path, bs):
