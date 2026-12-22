@@ -76,6 +76,7 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
       ...(reword && from.nameOff ? { nameOff: true } : {}),
       ...(reword && from.out ? { out: from.out } : {}),
       ...(reword && from.lessons ? { lessons: from.lessons } : {}),
+      ...(reword && from.told ? { told: from.told } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});

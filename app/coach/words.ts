@@ -6,7 +6,8 @@ import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Says, type SayId, type Team, type Verdict } from "./plan";
+import { SAYS, fill, joinUp, type Values } from "./says";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -107,11 +108,11 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
 };
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
-  if (means === "up") return "Send them the report, then pick the next shot.";
+  if (means === "up") return justCounts(p) ? "Pick what they count next." : "Pick the next fix, so there's something to come back for.";
   if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
-  if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
-  return "Check it was the same feed and target. If it was, change the fix.";
+  if (means === "level") return "Keep the fix and count again, or change the cue.";
+  return "Check it was the same feed and target. If it was, change the cue.";
 }
 
 /** The first count beside the newest re-test, with what it means. */
@@ -132,20 +133,51 @@ export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitt
 export const planMessage = (p: Plan, url: string) =>
   p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}"${/[.!?\u2026]$/.test(p.cue) ? "" : "."} Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}` : `${hi(p)}next time you're on, count ${PRACTICE_BALLS} balls on your ${shotWords(p)} and send me the number. ${url}`;
 
+/** What is the coach's own in a message: their wording, and the page a player books on, when they have given them. */
+export type Own = { says?: Says; book?: string };
+/** Their wording, filled in for this player. One that comes to nothing is as good as none, so ours stands in. */
+function say(p: Plan, id: SayId, own: Own, more: Values = {}): string {
+  const [first, last] = [firstOf(p), lastOf(p)];
+  const values: Values = { name: p.player, shot: shotWords(p), "first count": first && of(first), "last count": last && of(last), ...more };
+  return fill(own.says?.[id] ?? "", values) || fill(SAYS[id].ours, values);
+}
+/** The end of a message that needs the two of them on court. */
+export const meet = ({ book }: Own) => (book ? `Book a time here: ${book}` : "When are you next free?");
+
 /** Coach to player: what fits where they are. */
-export function nudge(p: Plan, now: number, url: string): string {
+export function nudge(p: Plan, now: number, url: string, own: Own = {}): string {
   const s = stateOf(p, now);
-  const first = firstOf(p);
   if (s === "start" && filmsToo(p)) return filmMessage(p, url);
   if (s === "start" && p.remote) return `${hi(p)}count ${TEST_BALLS} of your ${shotWords(p)} at the target and send me the number. ${url}`;
-  if (s === "retest" && first && p.remote) {
-    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${TEST_BALLS} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;
-  }
-  if (s === "retest" && first) {
-    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. It's time to count again and see if it moved. When are you next free?`;
-  }
-  if (s === "quiet") return `${hi(p)}how's the ${shotWords(p)} going? Next time you're on, count ${PRACTICE_BALLS} balls and send me the number. ${url}`;
+  if (s === "start") return `${hi(p)}let's find a time to count your first ${TEST_BALLS} on your ${shotWords(p)}. ${meet(own)}`;
+  if (s === "retest") return againMessage(p, url, own);
+  if (s === "quiet") return joinUp(say(p, "quiet", own), `Next time you're on, count ${PRACTICE_BALLS} balls and send me the number. ${url}`);
   return planMessage(p, url);
+}
+/** Coach to player: time for the re-test, or nearly. */
+export function againMessage(p: Plan, url: string, own: Own = {}): string {
+  const alone = filmsToo(p) ? `Film ${FILM_SWINGS} from the same spot first, then count ${TEST_BALLS}, and send me both. ${url}` : `Count ${TEST_BALLS} and send me the number. ${url}`;
+  return joinUp(say(p, "retest", own), p.remote ? alone : meet(own));
+}
+/** Coach to player: what they did well. `did` is a count of theirs, in words (week.ts). */
+export const praiseMessage = (p: Plan, did: string, own: Own = {}) => say(p, "praise", own, { "what went well": did });
+
+/** Coach to player: how a re-test went, in both counts, and what happens now. */
+export function resultNote(p: Plan, now: number, url: string, own: Own = {}): string {
+  const o = outcome(p);
+  if (!o) return planMessage(p, url);
+  if (o.means === "up") return joinUp(praiseMessage(p, `your ${shotWords(p)} went from ${of(o.before)} to ${of(o.after)}`, own), p.remote ? "I'll send you the next thing to work on." : own.book ? `Let's start on the next thing. ${meet(own)}` : "When are you next free to start on the next thing?");
+  const due = nextRetest(p);
+  const counts = `${hi(p)}your ${shotWords(p)} re-test is in: ${of(o.before)} the first time, ${of(o.after)} this time.`;
+  const again = due === null ? "" : `We count again around ${day(Math.max(due, now))}. `;
+  if (o.means === "level" && due !== null) return `${counts} That's too close to call, so ${p.cue ? "keep going with the same cue" : "keep going"}. ${again}${url}`;
+  if (o.means === "short") return `${counts} That's too few balls to compare. ${p.remote ? `Count all ${TEST_BALLS} next time. ${again}${url}` : `Let's count a full ${TEST_BALLS}. ${meet(own)}`}`;
+  return `${counts} ${o.means === "level" ? "That's too close to call. " : ""}Let's look at it together. ${p.remote ? "Send me a video when you're next on." : meet(own)}`;
+}
+/** Coach to player: both checks are done and nothing is set after them. */
+export function whatNext(p: Plan, own: Own = {}): string {
+  const o = outcome(p);
+  return `${hi(p)}that's both checks done on your ${shotWords(p)}${o ? `: ${of(o.before)} at the start, ${of(o.after)} now` : ""}. What do you want to work on next?${p.remote ? "" : ` ${meet(own)}`}`;
 }
 
 /** Coach to player, or to a parent: the result. */

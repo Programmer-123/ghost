@@ -29,7 +29,7 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, note: 420, when: 60, lessons: 60, sets: 60, gone: 500, out: 40 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, note: 420, when: 60, lessons: 60, sets: 60, gone: 500, out: 40, say: 240 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
@@ -88,7 +88,18 @@ export type Plan = {
   out?: CountId[];
   /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
   nameOff?: boolean;
+  /** The last time the coach messaged them, or their team, and what about (week.ts). Never put in a link either. */
+  told?: Told;
 };
+/** What a coach's message was about: the first count they still owe, a quiet spell, a re-test that's due, a good count,
+ *  how a re-test went, or what comes next. */
+export const ASKS = ["start", "quiet", "retest", "praise", "result", "next"] as const;
+export type Ask = (typeof ASKS)[number];
+export type Told = { at: number; about: Ask };
+/** The messages a coach can put in their own words, once for everyone (says.ts). */
+export const SAY_IDS = ["quiet", "retest", "praise"] as const;
+export type SayId = (typeof SAY_IDS)[number];
+export type Says = Partial<Record<SayId, string>>;
 /** One lesson, in the coach's words: what they said (a line for each thing), what to practise until the next one, and
  *  when that is, as the phone's own date picker gives it ("2027-01-06T18:00"). */
 export type Lesson = { at: number; note: string; next: string; when: string };
@@ -341,6 +352,8 @@ export type Route =
   /** A page for someone new (app/front), whoever is on this phone. */
   | { to: "page"; page: PageId }
   | { to: "players" }
+  /** Who needs a message this week; `words` = the coach's own wording of them. */
+  | { to: "week"; words: boolean }
   /** Every re-test added up. */
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
@@ -375,6 +388,7 @@ export function parseRoute(hash: string): Route {
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
+  if (a === "week") return { to: "week", words: b === "words" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
   if (a === "gone") return { to: "gone" };
@@ -442,7 +456,7 @@ export function peopleOf(plans: readonly Plan[]): number {
 }
 
 /** A team as its link sets it, made from one of its players. Their fix may be theirs alone, so it stays behind. */
-export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined });
+export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined, told: undefined });
 
 /** What the team is asked for now, on a player's plan that has no fix of its own. */
 export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(p.aim, t.aim) ? p : { ...p, fix: t.fix, cue: t.cue, drill: t.drill, noVideo: t.noVideo });
@@ -544,6 +558,20 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
   return shot ? { on: "court", stroke: a.stroke === "backhand" ? "backhand" : "forehand", shot, size: SIZE_IDS.find((z) => z === a.size) ?? "standard" } : null;
 }
 
+function readTold(v: unknown): Told | null {
+  const t = (v ?? {}) as Record<string, unknown>;
+  const at = time(t.at);
+  const about = ASKS.find((a) => a === t.about);
+  return at === null || !about ? null : { at, about };
+}
+
+/** The coach's own wordings, less any that have nothing in them. */
+function readSays(v: unknown): Says | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const says = SAY_IDS.map((id) => [id, cleanLines(o[id], LIMITS.say)] as const).filter(([, text]) => text);
+  return says.length ? Object.fromEntries(says) : null;
+}
+
 function readLesson(v: unknown): Lesson[] {
   const l = (v ?? {}) as Record<string, unknown>;
   const at = time(l.at);
@@ -567,6 +595,7 @@ export function readPlan(v: unknown): Plan | null {
   const counts = (Array.isArray(o.counts) ? o.counts.slice(0, LIMITS.counts * 2) : []).flatMap(readCount);
   const team = readTeam(o.team);
   const practice = readPractice(o.practice);
+  const told = readTold(o.told);
   const plan: Plan = {
     id: o.id,
     made,
@@ -587,6 +616,7 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.nameOff === true ? { nameOff: true } : {}),
     ...(team ? { team } : {}),
     ...(practice ? { practice } : {}),
+    ...(told ? { told } : {}),
   };
   const out = (Array.isArray(o.out) ? o.out.slice(-LIMITS.out) : []).flatMap(readCountId);
   const lessons = (Array.isArray(o.lessons) ? o.lessons.slice(-LIMITS.lessons) : []).flatMap(readLesson);
@@ -600,7 +630,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[]; /** What the coach says in the messages they send most, where they have changed it. */ says?: Says };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -615,12 +645,14 @@ export function parseStore(raw: string | null): Store {
   const o = v as Record<string, unknown>;
   const plans = (Array.isArray(o.plans) ? o.plans : []).slice(0, LIMITS.players).flatMap((p) => readPlan(p) ?? []);
   const teams = (Array.isArray(o.teams) ? o.teams : []).slice(0, LIMITS.teams).map(readPlan).filter(isTeam);
+  const says = readSays(o.says);
   const store: Store = {
     coach: clean(o.coach, LIMITS.coach),
     plans: plans.filter((p, i) => plans.findIndex((q) => q.id === p.id) === i),
     open: null,
     ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
     ...(teams.length ? { teams: teams.filter((t, i) => teams.findIndex((o) => o.id === t.id) === i) } : {}),
+    ...(says ? { says } : {}),
   };
   const gone = (Array.isArray(o.gone) ? o.gone : []).filter((id): id is string => typeof id === "string" && ID.test(id));
   return withSets(markGone(store, [...new Set(gone)]), [o.open, ...(Array.isArray(o.held) ? o.held.slice(0, LIMITS.sets) : [])].flatMap(readOpen));
@@ -661,6 +693,14 @@ export const plansOf = (s: Store, p: Plan) =>
  *  Without a name there is nothing to tell them by, so it is this plan alone. */
 export const theirs = (s: Store, p: Plan) =>
   s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
+/** The fix they moved on to from this one, on the same shot, when this phone has it. With two players of one name both
+ *  still going, nobody can say whose it is, and there is none. */
+export function nextFix(s: Store, p: Plan): Plan | undefined {
+  const since = theirs(s, p).filter((o) => o.made > p.made && !o.ended && sameAim(o.aim, p.aim));
+  return since.length === 1 ? since[0] : undefined;
+}
+/** The fixes they finished before this one, on the same shot, the newest first. */
+export const fixesBefore = (s: Store, p: Plan) => newestFirst(plansOf(s, p).filter((o) => o.id !== p.id && o.made < p.made));
 export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
 

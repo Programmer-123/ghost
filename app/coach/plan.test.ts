@@ -9,7 +9,7 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, fixesBefore, nextFix, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { countMessage } from "./practice-words";
 import { samplePlans } from "./sample";
@@ -548,4 +548,41 @@ test("the sport is guessed from a shot in the coach's own words", () => {
   const of = (shot: string) => sportOf({ aim: { on: "words", shot, target: "In" } });
   assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(of), ["golf", "golf", "tennis", "tennis", "other", "other"]);
   assert.equal(sportOf(plan()), "squash");
+});
+
+test("when a player was last messaged, and the coach's own wording, are kept on this phone and go in no link", () => {
+  const told = { at: day(3), about: "quiet" as const };
+  const p = plan({ counts: [count(0, "first", 14)], told });
+  const kept = parseStore(JSON.stringify({ coach: "Sam", plans: [p], says: { quiet: "  Hi [name]\r\nall good?  ", retest: "", praise: 7, made_up: "x" } }));
+  assert.deepEqual(kept.plans[0].told, told);
+  assert.deepEqual(kept.says, { quiet: "Hi [name]\nall good?" }, "one with nothing in it is ours again");
+  assert.equal(encode(p), encode({ ...p, told: undefined }));
+  assert.equal(decode(encode(p))!.told, undefined);
+  assert.deepEqual(merge(p, decode(encode(addCount(p, count(4, "practice", 9))))!).told, told, "a count coming in leaves it as it was");
+  assert.equal(teamFrom({ ...p, team: { id: "team0001", name: "Seconds" } }).told, undefined);
+  for (const odd of [null, 7, "x", {}, { at: "now", about: "quiet" }, { at: NaN, about: "quiet" }, { at: day(1), about: "<b>" }, { about: "quiet" }]) {
+    assert.equal(readPlan({ ...p, told: odd })?.told, undefined, JSON.stringify(odd));
+  }
+  assert.equal(parseStore(JSON.stringify({ plans: [], says: { quiet: "x".repeat(LIMITS.say * 3) } })).says?.quiet?.length, LIMITS.say);
+  for (const odd of [null, 7, "x", [], { quiet: {} }]) assert.equal(parseStore(JSON.stringify({ plans: [], says: odd })).says, undefined);
+});
+
+test("the week has an address of its own, and so does its wording", () => {
+  assert.deepEqual(parseRoute("#/week"), { to: "week", words: false });
+  assert.deepEqual(parseRoute("#/week/words"), { to: "week", words: true });
+});
+
+test("a finished fix knows the one after it, and that one knows the ones before", () => {
+  const old = plan({ id: "old00001", made: day(-30), ended: true, counts: [count(-30, "first", 14), count(-16, "retest", 25)] });
+  const next = plan({ id: "new00001", made: day(-15), counts: carryOver(old, old.aim) });
+  const s: Store = { ...EMPTY_STORE, plans: [old, next] };
+  assert.equal(nextFix(s, old)?.id, next.id);
+  assert.equal(nextFix(s, next), undefined);
+  assert.deepEqual(fixesBefore(s, next).map((p) => p.id), [old.id]);
+  assert.deepEqual(fixesBefore(s, old), []);
+  assert.deepEqual(next.counts, [{ ...old.counts[1], kind: "first" }], "the last re-test is where the next one starts");
+  // Two players called Zoë on the same shot, or none with a name: nobody can say whose it is.
+  assert.equal(nextFix({ ...s, plans: [old, next, plan({ id: "twin0001", made: day(-10) })] }, old), undefined);
+  assert.equal(nextFix({ ...s, plans: [{ ...old, player: "" }, { ...next, player: "" }] }, { ...old, player: "" }), undefined);
+  assert.equal(nextFix({ ...s, plans: [old, { ...next, aim: { ...golf.aim } }] }, old), undefined, "a fix on another shot is another thing");
 });
