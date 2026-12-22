@@ -53,8 +53,8 @@ SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "crick
 CHUNK = 30
 NEAR = 25  # cues outside an entry's card that are looked at when its coaches are counted
 TRIES = 3
-DRILL_FIELDS = ("id", "name", "sport", "stroke", "short", "steps", "fixes", "feel", "easier", "harder", "target",
-                "equipment", "needs", "alone_or_feed", "home_ok", "safety", "levels", "page_ok")
+DRILL_FIELDS = ("id", "name", "sport", "stroke", "footwork", "footwork_main", "short", "steps", "fixes",
+                "feel", "easier", "harder", "target", "equipment", "needs", "alone_or_feed", "home_ok", "safety", "levels", "page_ok")
 
 
 class Entry(BaseModel):
