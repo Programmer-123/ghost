@@ -1,9 +1,10 @@
 // A ghosting drill: which positions the phone calls, in what order, how fast and for how long. The whole drill travels in
 // a link, after the "#", so it never reaches a server. No React, so ghosting.test.ts can run it.
 
-import { SPORTS, isSport, namesOf, type SpotId, type Sport } from "./courts";
+import { SPORTS, isSport, knowsRallies, namesOf, spotOf, type SpotId, type Sport } from "./courts";
 
-export type Order = "called" | "set";
+/** At random evenly, at random as often as a rally goes there, or always the same. */
+export type Order = "called" | "rally" | "set";
 export type Drill = {
   sport: Sport;
   name: string;
@@ -53,11 +54,12 @@ const tidy = (v: unknown, most: number) => (typeof v === "string" ? v.replace(/[
 export function fit(d: Drill): Drill {
   const known = SPORTS[d.sport].spots.map((s) => s.id);
   let spots = d.spots.filter((s) => known.includes(s));
-  if (d.order === "called") spots = known.filter((s) => spots.includes(s));
+  const order: Order = d.order === "set" ? "set" : d.order === "rally" && knowsRallies(d.sport) ? "rally" : "called";
+  if (order !== "set") spots = known.filter((s) => spots.includes(s));
   const pace = clamp(near(num(d.pace, 6), PACE_STEP), ...LIMITS.pace);
   const calls = clamp(Math.round(num(d.calls, 8)), LIMITS.calls[0], mostCalls(pace));
   return {
-    sport: d.sport, name: tidy(d.name, LIMITS.name), spots: spots.slice(0, LIMITS.order), order: d.order === "set" ? "set" : "called", pace, calls,
+    sport: d.sport, name: tidy(d.name, LIMITS.name), spots: spots.slice(0, LIMITS.order), order, pace, calls,
     sets: clamp(Math.round(num(d.sets, 4)), LIMITS.sets[0], mostSets({ pace, calls })),
     rest: clamp(near(num(d.rest, 45), REST_STEP), leastRest({ pace, calls }), LIMITS.rest[1]),
     say: d.say === "strokes" ? "strokes" : "sides", hand: d.hand === "left" ? "left" : "right",
@@ -67,6 +69,17 @@ export function fit(d: Drill): Drill {
 }
 /** Enough positions to be a drill: one alone is only a run there and back. */
 export const ready = (d: Drill) => new Set(d.spots).size >= 2;
+
+/** Metres a second, there and back, on average: the straight line to where the foot lands. */
+export function speedOf(d: Drill): number {
+  const { base } = SPORTS[d.sport];
+  const trips = d.spots.map((id) => {
+    const s = spotOf(d.sport, id);
+    return { m: 2 * Math.hypot(s.x - base.x, s.z - base.z), n: d.order === "rally" ? s.share! : 1 };
+  });
+  const n = trips.reduce((a, t) => a + t.n, 0);
+  return n ? trips.reduce((a, t) => a + t.m * t.n, 0) / n / d.pace : 0;
+}
 
 /** What the phone says for one call. */
 export function callWords(d: Drill, spot: SpotId): string {
@@ -83,7 +96,7 @@ const unb64 = (s: string) => new TextDecoder("utf-8", { fatal: true }).decode(Ui
 
 export function encodeDrill(drill: Drill): string {
   const d = fit(drill);
-  const flags = (d.order === "set" ? 1 : 0) + (d.say === "strokes" ? 2 : 0) + (d.hand === "left" ? 4 : 0);
+  const flags = (d.order === "set" ? 1 : 0) + (d.say === "strokes" ? 2 : 0) + (d.hand === "left" ? 4 : 0) + (d.order === "rally" ? 8 : 0);
   return b64(JSON.stringify([VERSION, SPORT_IDS.indexOf(d.sport), flags, d.spots.join(""), d.pace, d.calls, d.sets, d.rest, d.name.trim(), d.cue.trim(), d.from.trim(), d.shots]));
 }
 
@@ -99,7 +112,7 @@ export function decodeDrill(code: string): Drill | null {
     if (!sport || typeof spots !== "string") return null;
     const d = readDrill({
       sport, name, spots: spots.match(/../g) ?? [], pace, calls, sets, rest, cue, from, shots,
-      order: flags & 1 ? "set" : "called", say: flags & 2 ? "strokes" : "sides", hand: flags & 4 ? "left" : "right",
+      order: flags & 1 ? "set" : flags & 8 ? "rally" : "called", say: flags & 2 ? "strokes" : "sides", hand: flags & 4 ? "left" : "right",
     });
     return d && ready(d) ? d : null;
   } catch {
