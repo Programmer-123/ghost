@@ -111,7 +111,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
               <Button type="button" onClick={() => file && sendFile(file)} disabled={!file} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
                 <Send aria-hidden /> Send the picture
               </Button>
-              <p className="max-w-[24em] text-[14px] leading-relaxed text-(--soft)">No names are on it. It says the counts moved, not why.</p>
+              <p className="max-w-[24em] text-[14px] leading-relaxed text-(--soft)">No players&apos; names are on it. It says the counts moved, not why.</p>
             </>
           ) : (
             <p className="max-w-[24em] text-[15px] leading-relaxed text-(--soft)">{more === 1 ? "One more re-test" : `${more} more re-tests`} and there&apos;s a picture here for players you haven&apos;t met yet.</p>
