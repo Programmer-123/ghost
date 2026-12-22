@@ -38,7 +38,8 @@ const FILM_IT = [
   "Film at normal speed, 60 pictures a second if your phone has it, in good light.",
 ];
 
-type Opened = { file: File; fps: number; at: number };
+/** `seconds` is how long it is by the file's own word, so the slider works before the video has loaded. 0 when it doesn't say. */
+type Opened = Ball & { seconds: number };
 type Step = { at: "start"; trouble?: string } | { at: "pick"; which: Which } | { at: "reading"; doing: Doing | null } | { at: "stopped"; trouble: string } | { at: "nobody" } | { at: "seen"; films: Record<Which, Film> };
 
 export function OverScreen({ hand, name, fix, back }: { /** Which hand they play with, when it's known. */ hand?: Hand; name?: string; /** Where the coach picks the fix. */ fix: string; back: { href: string; label: string } }) {
@@ -54,9 +55,9 @@ export function OverScreen({ hand, name, fix, back }: { /** Which hand they play
   useWakeLock(step.at === "reading");
 
   const open = async (which: Which, file: File) => {
-    const run = (go.current += 1), fps = (await readMovie(file))?.video?.fps ?? 0;
+    const run = (go.current += 1), film = (await readMovie(file))?.video, fps = film?.fps ?? 0;
     if (run !== go.current) return;
-    setBalls((was) => ({ ...(which === "good" ? {} : was), [which]: { file, fps: fps > 5 ? fps : 30, at: 0 } }));
+    setBalls((was) => ({ ...(which === "good" ? {} : was), [which]: { file, fps: fps > 5 ? fps : 30, seconds: film?.seconds ?? 0, at: 0 } }));
     setStep({ at: "pick", which });
   };
   const read = async (two: Record<Which, Ball>) => {
@@ -84,7 +85,7 @@ export function OverScreen({ hand, name, fix, back }: { /** Which hand they play
           <h1 className={cn(DISPLAY, "text-[clamp(27px,7.4vw,44px)] leading-[1.06] text-balance")}>
             {which === "good" ? <>Stop it at the hit on a <span className="text-(--ghost)">good one</span>.</> : <>Now stop it at the hit on a <span className="text-(--you)">miss</span>.</>}
           </h1>
-          <FindMoment key={which} file={ball.file} name={which === "good" ? "The good one" : "The miss"} seconds={0} at={ball.at} little={1 / Math.min(60, ball.fps)} tall="max-h-[50svh]" onAt={(t) => setBalls((was) => ({ ...was, [which]: { ...was[which]!, at: t } }))} />
+          <FindMoment key={which} file={ball.file} name={which === "good" ? "The good one" : "The miss"} seconds={ball.seconds} at={ball.at} little={1 / Math.min(60, ball.fps)} tall="max-h-[50svh]" onAt={(t) => setBalls((was) => ({ ...was, [which]: { ...was[which]!, at: t } }))} />
           {which === "good" ? (
             <Button type="button" disabled={ball.at === 0} onClick={() => { setBalls((was) => ({ ...was, miss: { ...ball } })); setStep({ at: "pick", which: "miss" }); }} className="h-14 w-full">
               This is the hit

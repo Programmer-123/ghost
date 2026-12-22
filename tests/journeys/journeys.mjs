@@ -579,7 +579,11 @@ export const JOURNEYS = {
     await p.heading(/Stop it at the hit on a good one/);
     const hit = p.btn("This is the hit");
     assert.ok(await hit.isDisabled(), "a hit can be marked before the video has been moved");
-    const slide = async (t) => { await p.page.getByRole("slider").fill(String(t)); await p.page.waitForTimeout(400); };
+    const slide = async (t) => {
+      await p.page.waitForFunction(() => document.querySelector("video")?.readyState >= 2, null, { timeout: 15_000 }); // a slow machine is still opening it
+      await p.page.getByRole("slider").fill(String(t));
+      await p.page.waitForTimeout(400);
+    };
     await slide(1.5);
     await p.look();
     await hit.click();
