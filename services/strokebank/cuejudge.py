@@ -181,20 +181,20 @@ def plan_todo(labels: list[dict]) -> list[dict]:
     return sorted((r for r in labels if key_of(r) not in done), key=order)
 
 
-def plan_rows(todo: list[dict], model: str, effort: str, workers: int) -> tuple[int, str]:
-    """Judge these label rows on the plan, saving each batch as it lands. Returns how many, and why it stopped
+def in_batches(todo: list[dict], ask_batch, save, workers: int, size: int = CLI_BATCH) -> tuple[int, str]:
+    """Ask Claude about rows, `size` to a question, saving each batch as it lands. ask_batch(rows) returns
+    ({key: answer}, token use); save(key, answer) keeps one. Returns how many answers came back, and why it stopped
     early ('' if it did not)."""
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
     from strokebank.planclaude import PlanLimit
 
-    print(f"{len(todo)} clips for {model} at {effort} effort, {workers} at a time", flush=True)
-    batches = iter([todo[i:i + CLI_BATCH] for i in range(0, len(todo), CLI_BATCH)])
+    batches = iter([todo[i:i + size] for i in range(0, len(todo), size)])
     n, fails, total, stop = 0, 0, {"in": 0, "out": 0, "list_price_usd": 0.0}, ""
     with ThreadPoolExecutor(max_workers=workers) as pool:
         def fill(running: set) -> set:
             while not stop and len(running) < workers and (b := next(batches, None)) is not None:
-                running.add(pool.submit(judge_batch_plan, b, model, effort))
+                running.add(pool.submit(ask_batch, b))
             return running
 
         running = fill(set())
@@ -213,13 +213,12 @@ def plan_rows(todo: list[dict], model: str, effort: str, workers: int) -> tuple[
                         stop = "STOPPED after 5 failed batches in a row"
                     continue
                 fails = 0
-                for k, j in got.items():
-                    _append(PLAN_OUT, {"key": k, "model": f"plan:{model}", "effort": effort, "label": LABEL,
-                                       "commercial_ok": False, **PROVENANCE, **j})
+                for k, answer in got.items():
+                    save(k, answer)
                 n += len(got)
                 for k in total:
                     total[k] += use[k]
-                if (n // CLI_BATCH) % 10 == 0:
+                if (n // size) % 10 == 0:
                     print(f"  {n}/{len(todo)}  {total['in']:,} in, {total['out']:,} out", flush=True)
             running = fill(running)
     print(f"{n} judged; tokens {total['in']:,} in, {total['out']:,} out (${total['list_price_usd']:.2f} at list price, "
@@ -227,6 +226,15 @@ def plan_rows(todo: list[dict], model: str, effort: str, workers: int) -> tuple[
     if stop:
         print(stop, flush=True)
     return n, stop
+
+
+def plan_rows(todo: list[dict], model: str, effort: str, workers: int) -> tuple[int, str]:
+    """Judge these label rows on the plan -> judged_opus.jsonl."""
+    print(f"{len(todo)} clips for {model} at {effort} effort, {workers} at a time", flush=True)
+    return in_batches(todo, lambda rows: judge_batch_plan(rows, model, effort),
+                      lambda k, j: _append(PLAN_OUT, {"key": k, "model": f"plan:{model}", "effort": effort,
+                                                      "label": LABEL, "commercial_ok": False, **PROVENANCE, **j}),
+                      workers)
 
 
 def plan(limit: int | None, model: str, effort: str, workers: int) -> int:

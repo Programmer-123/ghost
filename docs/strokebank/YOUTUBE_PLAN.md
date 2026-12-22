@@ -53,6 +53,12 @@ anything built on it can be found and taken out. This replaces every "research o
    on screen" is Claude's reading of four stills, so a person checks a sample before it is called a test on real
    players.
 
+7. `strokebank.blind`: is "fault or fix" in the picture, or only in the coach's words? A text-only model guesses that
+   label almost as well as one that also sees the movement, and the checker reads the caption while it decides. So
+   Claude is asked again with only the stills and two neutral descriptions in coin-flip order: 300 comparison clips,
+   half labelled fault and half fix, plus every clip with a learner on screen. A control repeats it with another
+   clip's stills. Answers go to judged_blind.jsonl; no existing label is changed.
+
 First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 10,000 checked, 7,015 usable, 12,860
 pro strokes. The second run uses 564 searches.
 

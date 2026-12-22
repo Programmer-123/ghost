@@ -725,3 +725,84 @@ def test_learner_search_survives_the_plan_limit_and_a_silent_answer(tmp_path, mo
     monkeypatch.setattr(cuejudge, "judge_batch_plan", lambda *a: ({}, {"in": 0, "out": 0, "list_price_usd": 0.0}))
     (tmp_path / "judged_opus.jsonl").unlink()
     assert _collect() == 0  # Claude never answers: let go after three tries, no endless loop
+
+
+# ---------------------------------------------------------------- the blind fault-or-fix check
+def _blind_bank(tmp_path, monkeypatch, n=20):
+    from strokebank import blind, cuejudge
+
+    judged = [_judged(f"v{i}_0.npz#1.0", frames_show="fault" if i % 4 == 0 else "fix",
+                      on_screen="student" if i >= n - 2 else "coach_demo") for i in range(n)]
+    labels = _bank(tmp_path, monkeypatch, judged)
+    (tmp_path / "frames").mkdir()
+    for r in labels:
+        r["frames"], r["title"] = [f"{r['video']}_{q}.jpg" for q in range(4)], "SECRET TITLE"
+        for f in r["frames"]:
+            (tmp_path / "frames" / f).write_bytes(f.encode())
+    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
+    return blind, cuejudge
+
+
+def test_blind_question_carries_no_words_about_the_clip_and_flips_a_fair_coin(tmp_path, monkeypatch):
+    blind, _ = _blind_bank(tmp_path, monkeypatch)
+    rows = [{**r, "key": k, "fault_looks": "At contact the elbow is on the ribs", "fix_looks": "At contact the elbow is clear"}
+            for k, r in blind.pool().items()]
+    text = " ".join(b["text"] for b in blind.look_content(rows) if b["type"] == "text")
+    for word in ("SECRET", "late preparation", "Get the racket back", "Forehand", "squash", "fault", "fix", "coach"):
+        assert word.lower() not in text.lower(), word
+    flips = [blind.swapped(f"v{i}_0.npz#1.0") for i in range(400)]
+    assert 150 < sum(flips) < 250
+    for k in ("v1_0.npz#1.0", "v2_0.npz#1.0", "v3_0.npz#1.0", "v4_0.npz#1.0"):
+        first = "fix" if blind.swapped(k) else "fault"
+        assert blind.as_label(k, "A") == first and blind.as_label(k, "B") != first
+        assert blind.as_label(k, "neither") == "neither"
+
+
+def test_blind_run_balances_tops_up_and_resumes(tmp_path, monkeypatch, capsys):
+    from strokebank.planclaude import PlanLimit
+
+    blind, cuejudge = _blind_bank(tmp_path, monkeypatch, n=40)
+    asked = []
+
+    def ask(content, out, system, model, effort):
+        use = {"in": 1, "out": 1, "list_price_usd": 0.0}
+        if out is blind.Pairs:
+            lines = content.split("\n")
+            asked.append(len(lines))
+            words = ["elbow on the ribs", "elbow clear of the ribs"]
+            return blind.Pairs(pairs=[blind.Pair(item=i, visible=i % 5 != 0, fault_looks=words[0] if i % 7 else
+                                                 "elbow too low", fix_looks=words[1]) for i in range(len(lines))]), use
+        if limited:
+            raise PlanLimit("later")
+        n = sum(b["type"] == "text" for b in content) - 1
+        return blind.Looks(clips=[blind.Look(clip=i, seen="x", answer="A", marked=False) for i in range(n)]), use
+
+    limited = [1]
+    monkeypatch.setattr(blind, "ask", ask)
+    assert blind.run(12, "m", "low", 1, control=False) == 3
+    limited.clear()
+    before = len(asked)
+    assert blind.run(12, "m", "low", 1, control=False) == 0
+    rows, pairs = blind.pool(), {p["key"]: p for p in cuejudge._read_jsonl(tmp_path / blind.PAIRS)}
+    ok = [k for k, p in pairs.items() if p["ok"] and rows[k]["group"] == "comparison"]
+    assert sum(rows[k]["frames_show"] == "fix" for k in ok) >= 6
+    assert any(p["why_not"] == "gives it away" for p in pairs.values())
+    got = cuejudge._read_jsonl(tmp_path / blind.OUT)
+    assert {r["key"] for r in got} == {k for k, p in pairs.items() if p["ok"]}
+    assert {r["answer"] for r in got} <= {"fault", "fix"} and all(r["derived_from"] == "youtube_poc" for r in got)
+    assert blind.run(12, "m", "low", 1, control=True) == 0
+    control = cuejudge._read_jsonl(tmp_path / blind.CONTROL)
+    assert {r["key"] for r in control} == set(ok)
+    assert "control, wrong stills" in capsys.readouterr().out and len(asked) >= before
+    assert cuejudge._read_jsonl(tmp_path / "judged.jsonl")[0]["cue"] == "Get the racket back early"  # nothing else changed
+
+
+def test_blind_control_never_shows_the_clips_own_stills_and_kappa_is_zero_for_a_constant():
+    from strokebank import blind
+
+    rows = [{"key": f"k{i}", "video": f"v{i // 2}", "sport": "golf" if i < 6 else "squash", "stroke": "drive",
+             "frames": [f"v{i // 2}_{i}.jpg"]} for i in range(12)]
+    for r in blind.with_other_stills(rows):
+        assert not r["frames"][0].startswith(r["video"] + "_")
+    assert blind.kappa([("fault", "fix"), ("fix", "fix")] * 10) == 0.0
+    assert blind.kappa([("fault", "fault"), ("fix", "fix")] * 10) == 1.0
