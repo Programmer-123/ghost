@@ -85,11 +85,15 @@ export function playerReminder(p: Plan, url: string): Reminder | null {
   };
 }
 
-/** The day a captain gets everyone to count again. */
-export const teamReminder = (t: Team, on: number, url: string): Reminder => ({
+/** The day a captain gets everyone to count again. The link has the whole list in it (list-link.ts), because an iPhone
+ *  has cleared the page by then if nobody has tapped it for a week. A list too long for one is only the team's link. */
+export const teamReminder = (t: Team, on: number, url: string, whole: boolean): Reminder => ({
   uid: `${t.id}-${dayOf(on)}@${BRAND_FILE}`, on, url,
   title: `${t.team.name}: count ${TEST_BALLS} again`,
-  notes: [`Everyone counts ${TEST_BALLS} of the same shot at the same target, and you see if the team moved.`, "On the phone that has the team on it, open this, tap Open your list, then Run a session:"],
+  notes: [
+    `Everyone counts ${TEST_BALLS} of the same shot at the same target, and you see if the team moved.`,
+    whole ? "Open this, then Run a session. It brings back everyone's counts if your phone has forgotten them, so it's for you and not for the team's chat:" : "On the phone that has the team on it, open this, tap Open your list, then Run a session:",
+  ],
 });
 
 /** An iPhone, or an iPad, which says it is a Mac. */

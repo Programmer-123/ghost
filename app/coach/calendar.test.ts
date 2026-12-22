@@ -67,7 +67,7 @@ test("long lines are folded at 75 bytes, and never through a letter", () => {
 test("a team's name can't break the file or add to it", () => {
   const nasty = "A\\B; C,\r\nEND:VEVENT\nBEGIN:VEVENT\u0000 🎾";
   const team = { ...plan(), id: "team0001", player: "", counts: [], team: { id: "team0001", name: nasty } } as Team;
-  const text = calendarText(teamReminder(team, T0 + 14 * DAY_MS, `${site}team=abc`), T0);
+  const text = calendarText(teamReminder(team, T0 + 14 * DAY_MS, `${site}team=abc`, false), T0);
   const lines = text.replace(/\r\n[ \t]/g, "").split("\r\n");
   assert.equal(lines.filter((l) => l === "END:VEVENT").length, 1);
   assert.equal(plain(read(text).get("SUMMARY")!), "A\\B; C,\nEND:VEVENT\nBEGIN:VEVENT  🎾: count 40 again");

@@ -13,6 +13,8 @@ import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { Mended } from "./mended";
 import { JoinScreen } from "./join";
+import { ListBack } from "./list-back";
+import { bringList, decodeList, missing } from "./list-link";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { ScanBack } from "./code";
@@ -103,6 +105,14 @@ export function CoachApp() {
     else if (kept) add();
   }, [route, kept, add]);
 
+  // The reminder in a captain's calendar. A phone that still has everyone on it goes straight to the team.
+  const list = useMemo(() => (route.to === "list" ? decodeList(route.code) : null), [route]);
+  const back = list ? missing(store, book, list) : [];
+  const nobody = list !== null && back.length === 0;
+  useEffect(() => {
+    if (list && nobody) swap(`/team/${list.team.id}`);
+  }, [list, nobody]);
+
   // What the coach's players look like now, for the header.
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
@@ -119,6 +129,15 @@ export function CoachApp() {
     if (hash === null) return null;
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
+    if (route.to === "list") {
+      if (!list) return <BadLink />;
+      const open = () => swap(`/team/${list.team.id}`);
+      const bring = () => {
+        setStore(bringList(store, book, list));
+        open();
+      };
+      return nobody ? null : <ListBack list={list} gone={back} some={membersOf(store, list.team.id).length > 0} onBring={bring} onOpen={open} />;
+    }
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (

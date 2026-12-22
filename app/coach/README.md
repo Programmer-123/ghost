@@ -18,7 +18,7 @@ The last screen says how many counted, what the team got in together and who's s
 
 **One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If the typed one has no counts it gives up its place without a word. If both have counts, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice.
 
-**Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back.
+**Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back. A captain's holds the whole list (`list-link.ts`): an iPhone clears a page nobody has tapped for a week and the re-test is after two, so on the day it offers to bring back whoever that phone has forgotten, with their counts. It has every name and count in it, so it only ever goes in the captain's own calendar, and the page says so next to the button. Whoever the phone still has is left as they are. A list past about 150 players doesn't fit, and then the page asks for a copy instead.
 
 **Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
 
@@ -37,7 +37,7 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 ## How it works with no server
 
-A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures, as one file. There is no login, no cookie and no tracking.
+A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Three things bring players back: the last link a player sent holds that player whole, a captain's calendar reminder holds the team, and **Keep a copy** on the players screen saves everyone, with their swing pictures, as one file. There is no login, no cookie and no tracking.
 
 A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. Anyone else who opens it, in the team's chat say, sees the count and is asked if they are the captain before anything is added (`keepsFor` in `plan.ts`). A player whose phone was cleared can open the last link they sent and tap **I'm Beth. Open my page**, which carries on from its counts; if they join again by name instead, they are a new entry, which the captain can join to the old one. Anyone can take themselves off a phone, from their own page or from the team's link (`dropPlayer`): their name, every count and any set half done go, and so do the balls marked in videos, which carry nobody's name. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
 
@@ -61,6 +61,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx` | Who's here, the courts, and what it came to |
 | `twins.ts`, `twin-ask.tsx` | One person on the list twice |
 | `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar |
+| `list-link.ts`, `list-back.tsx` | A captain's whole list in that reminder's link, and bringing it back on the day |
 | `code.tsx`, `screen-code.ts` | A code on a screen, and when it's too fine to show |
 | `move-pictures.ts` | Swing pictures, moved along when two entries become one |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |

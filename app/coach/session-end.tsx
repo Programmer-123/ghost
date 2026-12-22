@@ -10,11 +10,10 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, LinkButton, SendBox } from "./bits";
 import { putSession, type Book, type Session } from "./book";
-import { teamReminder } from "./calendar";
 import { encode, rate, type Store, type Team } from "./plan";
 import { ENOUGH, LINE_WORDS, clearWords, headline, whoWords } from "./record";
 import { Slopes } from "./record-page";
-import { Remember } from "./remember";
+import { RememberTeam } from "./remember";
 import { dueDay, isLive, movedOf, placeWords, sessionMessage, tallyOf } from "./session";
 import { Tick } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
@@ -116,7 +115,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
               <p className="text-[14px] leading-relaxed text-(--soft)">No player&apos;s own count is in it.</p>
             </section>
           )}
-          {due !== null && <Remember reminder={teamReminder(team, due, url)} said="Count everyone again on" className="border-t pt-6" />}
+          {due !== null && <RememberTeam team={team} store={store} on={due} className="border-t pt-6" />}
         </div>
       </div>
 

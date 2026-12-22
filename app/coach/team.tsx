@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
 import type { Book } from "./book";
 import { BRAND_FILE } from "./brand";
-import { teamReminder } from "./calendar";
 import { Code } from "./code";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
@@ -20,7 +19,7 @@ import { PlayerRow } from "./players";
 import { qrOf } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
-import { Remember } from "./remember";
+import { RememberTeam } from "./remember";
 import { dueDay, isLive, sessionOf, tallyOf } from "./session";
 import { TwinAsk } from "./twin-ask";
 import { useLink } from "./use-page";
@@ -95,7 +94,7 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
           )}
           <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
-          {due !== null && <Remember reminder={teamReminder(team, due, url)} said="Count everyone again on" className="border-t pt-5" />}
+          {due !== null && <RememberTeam team={team} store={store} on={due} className="border-t pt-5" />}
         </section>
       </div>
 

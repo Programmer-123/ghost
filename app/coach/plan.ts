@@ -220,12 +220,12 @@ export const courtSide = (hand: Hand, stroke: Stroke): Hand => ((hand === "right
 
 // ---- links --------------------------------------------------------------------------------------------------------
 
-const b64 = (s: string) => {
+export const b64 = (s: string) => {
   let bin = "";
   for (const byte of new TextEncoder().encode(s)) bin += String.fromCharCode(byte);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const unb64 = (s: string) => {
+export const unb64 = (s: string) => {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 };
@@ -239,7 +239,9 @@ const VERSION = 1;
  * A whole plan as text for a link, as short as it can be: the times are minutes from when the plan was made, and a cue
  * or drill straight from the fix list is left out, since the page that opens the link has the same list.
  */
-export function encode(p: Plan): string {
+export const encode = (p: Plan): string => b64(JSON.stringify(pack(p)));
+/** The same before it's made into text, for a link that holds more than one. */
+export function pack(p: Plan): unknown[] {
   const a = p.aim;
   const made = min(p.made);
   const fix = fixOf(p.fix);
@@ -247,18 +249,19 @@ export function encode(p: Plan): string {
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])]));
+  return [VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])];
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
 export function decode(code: string): Plan | null {
   if (code.length > 12_000) return null;
-  let v: unknown;
   try {
-    v = JSON.parse(unb64(code));
+    return unpack(JSON.parse(unb64(code)));
   } catch {
     return null;
   }
+}
+export function unpack(v: unknown): Plan | null {
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
   const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
@@ -306,12 +309,13 @@ export type Route =
   | { to: "swing"; id?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
-  | { to: "plan" | "counts" | "result" | "join"; code: string };
+  /** A captain's whole list in one link, from the reminder in their own calendar. */
+  | { to: "plan" | "counts" | "result" | "join" | "list"; code: string };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, "");
-  const link = /^(plan|counts|result)=([\w-]+)$/.exec(h);
-  if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
+  const link = /^(plan|counts|result|list)=([\w-]+)$/.exec(h);
+  if (link) return { to: link[1] as "plan" | "counts" | "result" | "list", code: link[2] };
   const join = /^team=([\w-]+)$/.exec(h);
   if (join) return { to: "join", code: join[1] };
   const [a, b, c, d, e, f] = h.replace(/^\//, "").split("/");
