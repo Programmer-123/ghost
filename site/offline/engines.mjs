@@ -1,38 +1,86 @@
-// The same few moves in two browsers, for check.mjs: Chromium through Playwright, and WebKitGTK, which runs the engine
-// Safari is built on, through its own driver. Neither is an iPhone.
+// The same few moves in two browsers, for check.mjs: Chromium, and WebKitGTK, which runs the engine Safari is built on.
+// Neither is an iPhone. Each is driven through its own front door and not through Playwright, which stops every new worker
+// to look at it: when a worker took over while a page was opening, that hung the page 13 times in 36, and never without it.
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Runs in the page: `fn` with its arguments, whatever it returns or throws brought back. */
 const inPage = (fn, args) => `return (${fn})(...${JSON.stringify(args)})`;
 
-export async function chrome() {
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+export async function chrome(port) {
+  const app = process.env.CHROMIUM ?? (await import("playwright")).chromium.executablePath();
+  const home = await mkdtemp(path.join(tmpdir(), "regroove-chromium-"));
+  const browser = spawn(app, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--window-size=390,844", `--user-data-dir=${home}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+  const stop = () => browser.kill();
+  process.on("exit", stop);
+  let at;
+  for (let i = 0; !at; i++) {
+    at = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json(), () => null);
+    if (i > 80) throw new Error(`${app} didn't start`);
+    if (!at) await wait(100);
+  }
+  const line = new WebSocket(at.webSocketDebuggerUrl);
+  await new Promise((up) => (line.onopen = up));
+  let n = 0;
+  const asked = new Map(), loaded = new Map();
+  line.onmessage = ({ data }) => {
+    const { id, error, result, method, sessionId } = JSON.parse(data);
+    if (method === "Page.loadEventFired") loaded.get(sessionId)?.();
+    if (!asked.has(id)) return;
+    const [done, failed] = asked.get(id);
+    asked.delete(id);
+    if (error) failed(new Error(error.message));
+    else done(result);
+  };
+  const ask = (method, params = {}, sessionId) => new Promise((done, failed) => {
+    asked.set(++n, [done, failed]);
+    line.send(JSON.stringify({ id: n, method, params, sessionId }));
+  });
   return {
-    name: "Chromium",
-    /** A phone that has never been here. */
+    /** A phone that has never been here. Its tabs open a page afresh each time, even one they are already on. */
     async phone() {
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const { browserContextId } = await ask("Target.createBrowserContext");
       const tab = async () => {
-        const page = await context.newPage();
-        page.setDefaultTimeout(15_000);
+        const { targetId } = await ask("Target.createTarget", { url: "about:blank", browserContextId });
+        const { sessionId } = await ask("Target.attachToTarget", { targetId, flatten: true });
+        await ask("Page.enable", {}, sessionId);
         return {
-          open: (url) => page.goto(url, { waitUntil: "load" }).then(() => {}),
-          run: (fn, ...args) => page.evaluate(`(async()=>{${inPage(fn, args)}})()`),
-          close: () => page.close(),
+          async open(url) {
+            const load = async (method, params) => {
+              const there = new Promise((done) => loaded.set(sessionId, done));
+              const { errorText, loaderId } = await ask(method, params, sessionId);
+              if (errorText) throw new Error(`${errorText} at ${url}`);
+              if (method === "Page.navigate" && !loaderId) return load("Page.reload"); // only the part after the # was new
+              if ((await Promise.race([there, wait(15_000).then(() => "late")])) === "late") throw new Error(`${url} was still loading after 15 s`);
+            };
+            await load("Page.navigate", { url });
+          },
+          async run(fn, ...args) {
+            const { result, exceptionDetails: threw } = await ask("Runtime.evaluate", { expression: `(async()=>{${inPage(fn, args)}})()`, awaitPromise: true, returnByValue: true }, sessionId);
+            if (threw) throw new Error(threw.exception?.description ?? threw.text);
+            return result.value;
+          },
+          close: () => ask("Target.closeTarget", { targetId }),
         };
       };
-      return { tab, close: () => context.close() };
+      return { tab, close: () => ask("Target.disposeBrowserContext", { browserContextId }) };
     },
-    close: () => browser.close(),
+    async close() {
+      const gone = new Promise((done) => browser.on("exit", done));
+      stop();
+      await gone;
+      await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+    },
   };
 }
 
 /** Needs: apt-get install webkit2gtk-driver xvfb dbus-x11. Null when it isn't installed. */
-export async function webkit(port = 4640) {
+export async function webkit(port) {
   const app = ["/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser", "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser"].find((f) => existsSync(f));
   if (!app || !existsSync("/usr/bin/WebKitWebDriver")) return null;
   const driver = spawn("xvfb-run", ["-a", "-s", "-screen 0 500x1000x24", "dbus-run-session", "--", "WebKitWebDriver", `--port=${port}`], { stdio: "ignore", detached: true, env: { ...process.env, WEBKIT_DISABLE_COMPOSITING_MODE: "1", no_proxy: "127.0.0.1,localhost" } });
@@ -56,7 +104,6 @@ export async function webkit(port = 4640) {
     await wait(250);
   }
   return {
-    name: "WebKit",
     async phone() {
       const begin = () => ask("POST", "/session", { capabilities: { alwaysMatch: { pageLoadStrategy: "normal", "webkitgtk:browserOptions": { binary: app, args: ["--automation"] } } } });
       const { sessionId } = await begin().catch(() => wait(1500).then(begin)); // the last one can take a moment to go
@@ -71,7 +118,12 @@ export async function webkit(port = 4640) {
           return what(...a);
         };
         return {
-          open: here((url) => ask("POST", `${s}/url`, { url })),
+          open: here(async (url) => {
+            const page = (u) => u.split("#")[0];
+            const same = page(await ask("GET", `${s}/url`)) === page(url); // then only the part after the # is new
+            await ask("POST", `${s}/url`, { url });
+            if (same) await ask("POST", `${s}/refresh`, {});
+          }),
           run: here(async (fn, ...args) => {
             const got = await ask("POST", `${s}/execute/async`, { script: `const done=arguments[0];(async()=>{${inPage(fn, args)}})().then((v)=>done({v}),(e)=>done({e:String(e)}))`, args: [] });
             if (got.e) throw new Error(got.e);

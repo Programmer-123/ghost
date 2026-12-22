@@ -3,6 +3,7 @@
 //   node site/offline/check.mjs                       # builds the site first; both browsers side by side
 //   node site/offline/check.mjs --built               # the site already in out/coach
 //   CHROMIUM=/path/to/chromium node site/offline/check.mjs --only chromium
+//   CHECK="slow line" node site/offline/check.mjs      # only the checks with those words in their name
 //
 // Releases A, B and C are the same site with a different mark in them, and OFF is what the switch builds. A real iPhone
 // still has to be tried by hand: site/offline/README.md says which parts.
@@ -59,7 +60,7 @@ async function headersFor(dir, at) {
   return out;
 }
 async function site(port) {
-  const s = { from: A, signal: "up", asked: [], broken: null };
+  const s = { from: A, signal: "up", asked: [], broken: null, dir: path.join(TMP, String(port)) }; // dir: room for a check's own releases
   const server = createServer(async (req, res) => {
     const at = new URL(req.url, "http://x").pathname;
     s.asked.push(at);
@@ -301,6 +302,22 @@ const CHECKS = {
     assert.deepEqual(await keptNow(tab), [C.id, A.id]);
   },
 
+  async "a new worker taking over while a page is opening never holds it up"(phone, s) {
+    const tab = await ready(phone, s, "#/players");
+    for (const pause of [0, 5, 10, 20, 40, 80]) {
+      const dir = path.join(s.dir, `worker-${pause}`);
+      await cp(A.dir, dir, { recursive: true });
+      await writeFile(path.join(dir, "sw.js"), `${await readFile(path.join(A.dir, "sw.js"), "utf8")}\n// ${pause}`);
+      s.from = { dir, id: A.id };
+      await tab.run(async () => void (await (await navigator.serviceWorker.getRegistration()).update()));
+      await wait(pause);
+      const from = Date.now();
+      await tab.open(`${s.url}?${pause}#/players`);
+      await see(tab, "Maya");
+      assert.ok(Date.now() - from < 4000, `it took ${Date.now() - from} ms`);
+    }
+  },
+
   async "a release never interrupts a count, and takes over after it"(phone, s) {
     const tab = await ready(phone, s, COUNT);
     await see(tab, "Out");
@@ -423,7 +440,7 @@ const CHECKS = {
     const tab = await ready(phone, s);
     // The worst mistake this could ship: the page and its scripts answered from the phone for ever.
     const bad = "self.addEventListener('install',(e)=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',(e)=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',(e)=>{if(!e.request.url.endsWith('/blank'))e.respondWith(new Response('<title>STUCK</title>stuck',{headers:{'content-type':'text/html'}}))});";
-    const worse = path.join(TMP, `stuck-${s.url.split(":")[2].slice(0, 4)}`);
+    const worse = path.join(s.dir, "stuck");
     await cp(A.dir, worse, { recursive: true });
     await writeFile(path.join(worse, "sw.js"), bad);
     s.from = { dir: worse, id: A.id };
@@ -433,14 +450,11 @@ const CHECKS = {
       return tab.run(() => document.title === "STUCK");
     });
     s.from = OFF;
-    await tab.open(s.url); // stuck still, but the browser has now seen the switch
     await until("the phone to be free", async () => {
-      await wait(500);
-      await tab.open(`${s.url}#/players`);
-      await tab.run(() => location.reload());
-      await wait(500);
+      await tab.open(`${s.url}?${Date.now()}#/players`); // stuck the first time, while the browser looks for a new sw.js behind it
+      await wait(2500); // Chromium looks a second after the page has opened, and starts that second again at each open
       return (await mark(tab)) === "OFF";
-    });
+    }, 20_000);
     await see(tab, "Maya");
   },
 
@@ -458,22 +472,26 @@ const CHECKS = {
 
 // ---- both browsers, side by side --------------------------------------------------------------------------------------
 
-async function runAll(engine, port) {
-  if (!engine) return ["skipped"];
-  const failed = [];
+/** Two lanes for each browser, each with its own site and its own browser, so it all takes half as long. */
+const LANES = 2;
+async function lane(name, start, n, port) {
+  const mine = Object.entries(CHECKS).filter(([what], i) => i % LANES === n && (!process.env.CHECK || what.includes(process.env.CHECK)));
+  if (!mine.length) return 0;
+  const engine = await start(port + 10);
+  if (!engine) return null;
   const s = await site(port);
-  for (const [what, check] of Object.entries(CHECKS)) {
-    if (process.env.CHECK && !what.includes(process.env.CHECK)) continue;
+  let failed = 0;
+  for (const [what, check] of mine) {
     const from = Date.now();
     Object.assign(s, { from: A, signal: "up", broken: null, asked: [] });
     let phone;
     try {
       phone = await engine.phone();
       await check(phone, s);
-      console.log(`ok    ${engine.name}: ${what} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
+      console.log(`ok    ${name}: ${what} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
     } catch (e) {
-      failed.push(what);
-      console.log(`FAIL  ${engine.name}: ${what}\n      ${String(e.stack ?? e).split("\n").slice(0, 6).join("\n      ")}`);
+      failed++;
+      console.log(`FAIL  ${name}: ${what}\n      ${String(e.stack ?? e).split("\n").slice(0, 6).join("\n      ")}`);
     }
     await phone?.close().catch(() => {});
   }
@@ -482,9 +500,11 @@ async function runAll(engine, port) {
   return failed;
 }
 const start = Date.now();
-const [c, w] = await Promise.all([only === "webkit" ? [] : chrome().then((e) => runAll(e, 4631)), only === "chromium" ? [] : webkit().then((e) => runAll(e, 4632))]);
+const PORT = Number(process.env.PORT ?? 4630);
+const lanes = [["chromium", "Chromium", chrome], ["webkit", "WebKit", webkit]].filter(([id]) => !only || id === only).flatMap(([, name, begin], e) => Array.from({ length: LANES }, (_, n) => lane(name, begin, n, PORT + e * LANES + n)));
+const done = await Promise.all(lanes);
 await rm(TMP, { recursive: true, force: true });
-if (w[0] === "skipped") console.log("WebKit isn't installed here, so Safari's engine was NOT checked: apt-get install webkit2gtk-driver xvfb dbus-x11");
-const bad = [...c, ...w.filter((x) => x !== "skipped")].length;
+if (done.includes(null)) console.log("WebKit isn't installed here, so Safari's engine was NOT checked: apt-get install webkit2gtk-driver xvfb dbus-x11");
+const bad = done.reduce((n, f) => n + (f ?? 0), 0);
 console.log(bad ? `${bad} FAILED` : `all passed in ${Math.round((Date.now() - start) / 1000)} s`);
 process.exit(bad ? 1 : 0);

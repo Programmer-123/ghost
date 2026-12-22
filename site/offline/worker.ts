@@ -141,10 +141,13 @@ async function open(e: Asked, path: string): Promise<Response> {
     });
     if (res.status >= 500 || res.status === 429) throw new NoSignal(`the site said ${res.status}`);
     if (!have || !res.ok) return res;
-    const id = idOf(await res.clone().text().catch((x: unknown) => {
+    const html = await res.text().catch((x: unknown) => {
       throw new NoSignal(String(x));
-    }));
-    if (!id || id === have.id) return res;
+    });
+    // In one piece, so none of it still has to come through this worker if a newer one takes over now.
+    const whole = copyOf(res, html);
+    const id = idOf(html);
+    if (!id || id === have.id) return whole;
     // A new release. Its page is only shown once the rest of it is here too.
     try {
       await keep(id);
@@ -152,7 +155,7 @@ async function open(e: Asked, path: string): Promise<Response> {
     } catch (x) {
       if (x instanceof NoSignal) throw x;
     }
-    return res;
+    return whole;
   })();
   e.waitUntil(fresh.catch(() => {}));
   if (!have) return fresh;
