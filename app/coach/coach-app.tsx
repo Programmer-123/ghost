@@ -120,7 +120,9 @@ export function CoachApp() {
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
       const drop = () => {
-        void dropStills(membersOf(store, team.id).map((p) => p.id));
+        const gone = membersOf(store, team.id).map((p) => p.id);
+        void dropStills(gone);
+        void dropBodies(gone);
         setStore(dropTeam(store, team.id));
         go("/players");
       };
