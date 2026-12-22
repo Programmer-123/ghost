@@ -13,7 +13,7 @@ const WORKER = ["Cache-Control: no-cache", "Content-Security-Policy: default-src
 export function policyOf({ at, page }) {
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1];
   if (!policy) throw new Error(`${at} has no security policy`);
-  const others = policy.split(";").flatMap((rule) => rule.trim().split(/\s+/).slice(1)).filter((from) => !/^('(none|self|wasm-unsafe-eval)'|blob:|data:)$/.test(from));
+  const others = policy.split(";").flatMap((rule) => rule.trim().split(/\s+/).slice(1)).filter((from) => !/^('(none|self|wasm-unsafe-eval|sha256-[\w+/=]+)'|blob:|data:)$/.test(from));
   if (others.length || !policy.startsWith("default-src 'none'")) throw new Error(`${at} may load or send something elsewhere: ${others.join(" ") || policy}`);
   return policy;
 }

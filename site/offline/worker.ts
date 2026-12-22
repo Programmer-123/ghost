@@ -7,7 +7,7 @@
 //   3. It knows nothing about any one release. release.json lists the files, so this script hardly ever changes, and one
 //      that has slept through ten releases still picks up the eleventh.
 // If the site answers but the release can't be kept (no room, or two releases caught mid-swap), the page goes through
-// untouched, as if there were no worker.
+// untouched, as if there were no worker. The one exception is a release whose scripts aren't all there: that is no signal.
 //
 // It never reads, sends or clears anything a coach or a player has saved, and leaves /api/ alone.
 
@@ -40,7 +40,7 @@ const ONLINE_ONLY = /^(api|pay|order|move)(\/|$)/;
  *  reading it as one would spoil it. */
 const NOT_A_PAGE = /\.(?!html$)\w+$/;
 
-/** The phone couldn't reach the site at all, as opposed to the site saying something unexpected. */
+/** The phone couldn't reach the site, or not all of it, as opposed to the site saying something unexpected. */
 class NoSignal extends Error {}
 class SwitchedOff extends Error {}
 
@@ -58,15 +58,20 @@ const get = (path: string, cache: RequestCache = "no-cache") =>
     throw new NoSignal(String(e));
   });
 
+/** Everything one release has in the cache. */
+const keysOf = (r: Release) => [listKey(r.id), ...Object.values(r.files).map(fileKey), ...r.pages.map((p) => pageKey(r.id, p))];
+
 /** The releases whole on this phone, newest first. Remembered while this worker is awake. */
 let known: Promise<Kept[]> | null = null;
 const kept = () =>
   (known ??= (async () => {
     if (!(await caches.has(SITE_CACHE))) return []; // opening it would make it again, after the off switch
     const cache = await caches.open(SITE_CACHE);
-    const lists = (await cache.keys()).filter((k) => k.url.startsWith(listKey("")));
+    const here = new Set((await cache.keys()).map((k) => k.url));
+    const lists = [...here].filter((k) => k.startsWith(listKey("")));
     const all = await Promise.all(lists.map(async (k) => (await (await cache.match(k))?.json()) as Kept | undefined));
-    return all.filter((r) => r !== undefined).sort((a, b) => b.at - a.at);
+    // Counted, not taken on trust: one page missing here is a page that won't open on court.
+    return all.filter((r): r is Kept => r !== undefined && keysOf(r).every((k) => here.has(k))).sort((a, b) => b.at - a.at);
   })().catch((e: unknown) => {
     known = null;
     throw e;
@@ -79,6 +84,13 @@ function copyOf(res: Response, body: BodyInit) {
   const headers = new Headers(res.headers);
   for (const h of ["content-encoding", "content-length", "vary"]) headers.delete(h);
   return new Response(body, { headers });
+}
+
+/** Safari's engine can keep the name of something it has lost, after a first visit that was cut short. It can't be read, and
+ *  writing over it does nothing. So the name goes first. */
+async function store(cache: Cache, key: string, res: Response) {
+  await cache.delete(key);
+  await cache.put(key, res);
 }
 
 /** One at a time, across this worker and the one replacing it, so a tidy-up never takes a file still being gathered. */
@@ -99,23 +111,27 @@ function keep(want?: string): Promise<string> {
       ...Object.entries(release.files).map(async ([path, hash]) => {
         if (await cache.match(fileKey(hash))) return;
         const res = await get(path);
+        // While a release is going live its page can be there before its scripts. Without them the page is no use to anyone.
+        if (!res.ok && /\.(js|css)$/.test(path)) throw new NoSignal(`${path} isn't there yet: ${res.status}`);
         const body = await res.arrayBuffer().catch((e: unknown) => {
           throw new NoSignal(String(e));
         });
         if (!res.ok || hex(await crypto.subtle.digest("SHA-256", body)) !== hash) throw new Error(`${path} isn't the one in the list`);
-        await cache.put(fileKey(hash), copyOf(res, body));
+        await store(cache, fileKey(hash), copyOf(res, body));
       }),
       ...release.pages.map(async (path) => {
+        if (await cache.match(pageKey(release.id, path))) return;
         const res = await get(path);
         const html = await res.text().catch((e: unknown) => {
           throw new NoSignal(String(e));
         });
         if (!res.ok || idOf(html) !== release.id) throw new Error(`/${path} is from another release`);
-        await cache.put(pageKey(release.id, path), copyOf(res, html));
+        await store(cache, pageKey(release.id, path), copyOf(res, html));
       }),
     ]);
-    await cache.put(listKey(release.id), Response.json({ ...release, at: Date.now() } satisfies Kept)); // last, so a list means all of it
+    await store(cache, listKey(release.id), Response.json({ ...release, at: Date.now() } satisfies Kept)); // last, so a list means all of it
     known = null;
+    if ((await kept())[0]?.id !== release.id) throw new Error("not all of it stayed on the phone");
     await tidy(cache);
     return release.id;
   });
@@ -124,7 +140,7 @@ function keep(want?: string): Promise<string> {
 async function tidy(cache: Cache) {
   const all = await kept();
   const stay = all.slice(0, LEAVE + 1);
-  const wanted = new Set(stay.flatMap((r) => [listKey(r.id), ...Object.values(r.files).map(fileKey), ...r.pages.map((p) => pageKey(r.id, p))]));
+  const wanted = new Set(stay.flatMap(keysOf));
   await Promise.all((await cache.keys()).filter((k) => !wanted.has(k.url)).map((k) => cache.delete(k)));
   known = Promise.resolve(stay);
 }

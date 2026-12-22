@@ -94,7 +94,7 @@ const outside = (html) =>
  *  first opened. In a single file there is nowhere to fetch them from, so they all go in it. */
 async function scripts() {
   const target = ["es2020", "safari15"];
-  const [made, boot] = await Promise.all([
+  const [made, boot, again] = await Promise.all([
     build({
       ...plain, target,
       stdin: {
@@ -105,12 +105,12 @@ async function scripts() {
       ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: "coach-[hash]", chunkNames: "part-[hash]",
       metafile: true,
     }),
-    build({ ...plain, target, entryPoints: [path.join(ROOT, "app/front/boot.ts")], format: "iife" }),
+    ...["boot", "again"].map((f) => build({ ...plain, target, entryPoints: [path.join(ROOT, `app/front/${f}.ts`)], format: "iife" })),
   ]);
   const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
   if (next.length) throw new Error(`the coach page pulls in Next.js (${next[0]}), so it can't stand alone`);
   const all = made.outputFiles.map((f) => ({ name: path.basename(f.path), text: f.text }));
-  return { main: all.find((f) => f.name.startsWith("coach-")), all, boot: boot.outputFiles[0].text };
+  return { main: all.find((f) => f.name.startsWith("coach-")), all, boot: boot.outputFiles[0].text, again: again.outputFiles[0].text.trim() };
 }
 
 /** The site's own stylesheet, with only the utility classes these files use. */
@@ -148,8 +148,8 @@ function page({ card, at, body = "", head, tail }) {
   const { path: folder, title, about, picture } = card;
   const link = at === "link";
   const meta = [["og:title", title], ["og:description", about], ["og:site_name", BRAND], ["og:type", "website"], ["og:locale", "en_GB"], ...(url ? [["og:url", url + folder], ["og:image", url + picture], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", title]] : [])];
-  // 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
-  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
+  // The sha256 lets in the one script written in the page (app/front/again.ts); 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
+  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-${createHash("sha256").update(js.again).digest("base64")}'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
   const known = { "@context": "https://schema.org", "@graph": [
     { "@type": "WebSite", "@id": `${url}#site`, url, name: BRAND, description: about, inLanguage: "en-GB" },
     { "@type": "WebApplication", name: BRAND, url, description: about, applicationCategory: "SportsApplication", operatingSystem: "Any, in a web browser", image: url + picture, isPartOf: { "@id": `${url}#site` } },
@@ -157,7 +157,7 @@ function page({ card, at, body = "", head, tail }) {
   return `<!DOCTYPE html>
 <html lang="en-GB"${single ? "" : ` data-at="${at}"`}>
 <head>
-<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}${folder ? '\n<base href="../">' : ""}
+<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">\n<script>${js.again}</script>`}${folder ? '\n<base href="../">' : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#000000">${single ? "" : `\n${APP}`}

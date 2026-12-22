@@ -79,7 +79,9 @@ async function site(port) {
     if (s.signal === "hang") return; // connected, and nothing ever comes
     if (s.signal === "error") return res.writeHead(503).end("busy");
     if (s.signal === "slow") await wait(page ? 200 : SLOW_MS);
-    let body = await readFile(path.join(dir, at.endsWith("/") ? `${at}index.html` : at)).catch(() => null);
+    // "half": a release is going live, and its scripts haven't reached this part of the world yet.
+    const half = s.signal === "half" && /^\/(coach|part|boot)-\w+\.(js|css)$/.test(at);
+    let body = half ? null : await readFile(path.join(dir, at.endsWith("/") ? `${at}index.html` : at)).catch(() => null);
     if (s.broken?.test(at) && body) body = Buffer.concat([body, Buffer.from(" ")]);
     res.writeHead(body ? 200 : 404, { "content-type": TYPES[path.extname(at) || ".html"] ?? "text/plain", "cache-control": "public, max-age=0, must-revalidate", ...(await headersFor(dir, at)) }).end(body ?? "not found");
   });
@@ -128,11 +130,13 @@ const empty = async () => {
 const see = (tab, t) => until(`"${t}"`, () => tab.run(hasText, t));
 const mark = (tab) => tab.run(() => globalThis.MARK ?? null);
 const stored = (tab, key) => tab.run((k) => JSON.parse(localStorage.getItem(k) ?? "null"), key);
+/** The releases whole on the phone, newest first. Every file and page is looked for, whatever the worker's own list says. */
 const keptNow = (tab) => tab.run(async () => {
   if (!(await caches.keys()).some((n) => n.startsWith("regroove-site"))) return [];
   const cache = await caches.open("regroove-site-1");
-  const lists = await Promise.all((await cache.keys()).filter((k) => k.url.includes("/kept/release/")).map(async (k) => (await cache.match(k)).json()));
-  return lists.sort((a, b) => b.at - a.at).map((r) => r.id);
+  const here = new Set((await cache.keys()).map((k) => new URL(k.url).pathname));
+  const lists = await Promise.all([...here].filter((k) => k.includes("/kept/release/")).map(async (k) => (await cache.match(k)).json()));
+  return lists.filter((r) => [...r.pages.map((p) => `/kept/page/${r.id}/${p}`), ...Object.values(r.files).map((h) => `/kept/file/${h}`)].every((k) => here.has(k))).sort((a, b) => b.at - a.at).map((r) => r.id);
 });
 const holds = (tab, r) => until(`release ${path.basename(r.dir)} on the phone`, async () => (await keptNow(tab))[0] === r.id);
 const controlled = (tab) => until("the worker", () => tab.run(() => Boolean(navigator.serviceWorker?.controller)));
@@ -267,6 +271,54 @@ const CHECKS = {
     await tab.open(`${s.url}#/players`);
     await see(tab, "Maya");
     assert.equal(await mark(tab), "B");
+  },
+
+  async "a release still going live: a phone with a copy opens that, and a first visit mends itself"(phone, s) {
+    s.signal = "half";
+    const first = await phone.tab();
+    await first.open(s.url);
+    await wait(1500);
+    assert.equal(await mark(first), null);
+    assert.deepEqual(await keptNow(first), [], "half a release is never kept");
+    s.signal = "up";
+    await until("the page to open again by itself", async () => (await mark(first)) === "A");
+    await holds(first, A);
+    await first.run(async () => {
+      for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+      for (const n of await caches.keys()) await caches.delete(n);
+    });
+    await first.close();
+
+    await (await ready(phone, s)).close();
+    s.from = B;
+    s.signal = "half";
+    const tab = await phone.tab();
+    await tab.open(`${s.url}#/players`);
+    await see(tab, "Maya");
+    assert.equal(await mark(tab), "A");
+    s.signal = "up";
+    await tab.open(`${s.url}blank`);
+    await tab.open(`${s.url}#/players`);
+    await see(tab, "Maya");
+    assert.equal(await mark(tab), "B");
+  },
+
+  async "a first visit cut short leaves no hole in what's kept later"(phone, s) {
+    s.signal = "pages";
+    const tab = await phone.tab();
+    await tab.open(s.url);
+    await until("the worker to try", () => s.asked.includes("/release.json") && s.asked.includes("/sw.js"));
+    await wait(500);
+    s.signal = "up";
+    await tab.open(`${s.url}blank`);
+    await tab.open(s.url);
+    await holds(tab, A);
+    s.signal = "down";
+    for (const at of ["coach/", "plan/", ""]) {
+      await tab.open(`${s.url}blank`).catch(() => {});
+      await tab.open(s.url + at);
+      await until(`/${at} to start`, () => mark(tab));
+    }
   },
 
   async "a slow line shows the old page at once and changes to the new one by itself"(phone, s) {
