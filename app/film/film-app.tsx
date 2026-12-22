@@ -34,6 +34,8 @@ const useEars = storedHook(EARS_KEY, parseEars);
 type Item = { id: number; file: File; state: "waiting" | "listening" | "done"; clip: Clip; why: Listened["why"] };
 type Step = "kit" | "clips" | "balls" | "result";
 type Where = Pick<Shot, "take" | "t">;
+/** A file this browser can't show. `film` when it is one all the same, in a kind this browser lacks, as an iPhone's is on some laptops. */
+type NotShown = { name: string; film: boolean };
 /** What the result sent the player back to the balls for: the hits that listening harder found, or to add one. */
 type Sent = { more: More } | { add: Added };
 
@@ -82,8 +84,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const sport = shot?.sport ?? ownSport;
   const [step, setStep] = useState<Step>("kit");
   const [items, setItems] = useState<Item[]>([]);
-  /** Files that turned out not to be videos this browser can open, by name. */
-  const [shut, setShut] = useState<readonly string[]>([]);
+  const [shut, setShut] = useState<readonly NotShown[]>([]);
   const [share, setShare] = useState(0);
   const [watch, setWatch] = useState<{ name: string; read: Watch | null } | "reading" | null>(null);
   const [said, setSaid] = useState<Said>(NOTHING);
@@ -152,11 +153,11 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       patch({ state: "listening" });
       const [got, opened] = await Promise.all([listen(file, (s) => !left.current && setShare(s)), opening(file)]);
       const n = all.current.findIndex((i) => i.id === id);
-      if (opened.as === "nothing" || (opened.as === "sound" && !got.movie?.video)) {
+      if (opened.as === "nothing" || opened.as === "sound") {
         if (left.current || n < 0) continue;
         put(all.current.filter((i) => i.id !== id));
         setSaid((s) => without(s, [], n));
-        setShut((list) => [...list, file.name]);
+        setShut((list) => [...list, { name: file.name, film: Boolean(got.movie?.video) || (got.heard !== null && !/^audio\//.test(file.type)) }]);
         continue;
       }
       const clip: Clip = { heard: got.heard, seconds: got.heard?.seconds ?? got.movie?.video?.seconds ?? opened.seconds };
@@ -264,7 +265,7 @@ function Picker({ accept, multiple = false, onFiles, children, className, varian
 
 type ClipsProps = {
   items: readonly Item[];
-  shut: readonly string[];
+  shut: readonly NotShown[];
   takes: readonly Take[];
   shots: readonly Shot[];
   share: number;
@@ -296,7 +297,7 @@ function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listen
     >
       <h1 className={cn(DISPLAY, "text-[clamp(40px,11.4vw,64px)] leading-[1.0] text-balance")}>{heading}</h1>
 
-      {items.length === 0 && shut.length > 0 && <Shut names={shut} />}
+      {items.length === 0 && shut.length > 0 && <Shut files={shut} />}
       {items.length === 0 && (
         <div className="ghost-hud relative flex flex-col items-center gap-5 px-6 py-12 text-center">
           <Picker accept="video/*" multiple variant="default" onFiles={onAdd} className="h-14 w-60">
@@ -345,7 +346,7 @@ function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listen
             ))}
           </ul>
         )}
-        {items.length > 0 && shut.length > 0 && <Shut names={shut} leftOut />}
+        {items.length > 0 && shut.length > 0 && <Shut files={shut} leftOut />}
       </div>
 
       {(kitWatch || watch) && items.length > 0 && (
@@ -393,14 +394,14 @@ function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listen
 }
 
 /** The files that couldn't be opened, and that they aren't part of this. */
-function Shut({ names, leftOut = false }: { names: readonly string[]; leftOut?: boolean }) {
+function Shut({ files, leftOut = false }: { files: readonly NotShown[]; leftOut?: boolean }) {
   return (
     <div role={leftOut ? undefined : "alert"}>
       <ul className="flex flex-col">
-        {names.map((name, i) => (
+        {files.map(({ name, film }, i) => (
           <li key={i} className="flex min-w-0 flex-col border-t py-3 last:border-b">
             <span className={cn(mono.value, "truncate text-[12px] leading-relaxed text-muted-foreground")}>{name}</span>
-            <span className="text-[13.5px] leading-relaxed text-balance text-(--soft)">This isn&apos;t a video this browser can open{leftOut && ", so it's left out"}.</span>
+            <span className="text-[13.5px] leading-relaxed text-balance text-(--soft)">{film ? "This browser can't show this kind of video" : "This isn't a video this browser can open"}{leftOut && ", so it's left out"}.{film && " Try it on the phone that filmed it."}</span>
           </li>
         ))}
       </ul>
