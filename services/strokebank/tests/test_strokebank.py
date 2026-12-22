@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -1153,3 +1154,33 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert [(c["id"], c["cue"]) for c in doc["cards"]] == [
         ("sq-racket-up-3", "new"), ("sq-racket-up-2", "longer"), ("sq-racket-up-1", "earlier")]
     assert "youtube" not in json.dumps(doc).lower()
+
+
+# ---------------------------------------------------------------- searching again without asking twice
+def test_search_skips_what_was_asked_and_stops_when_told_to_slow_down(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    monkeypatch.setattr(yt, "QUERIES", {"squash": ["old", "empty", "new", "blocked", "never"], "padel": ["lob"]})
+    yt._write_jsonl(tmp_path / "candidates.jsonl", [{"id": "a", "sport": "squash", "query": "old"}])
+    yt._write_jsonl(tmp_path / yt.SEARCHES, [{"query": "empty", "sport": "squash", "new": 0}])
+    asked = []
+
+    def run(cmd, **_):
+        q = cmd[-1].split(":", 1)[1]
+        asked.append(q)
+        out = "\n".join(json.dumps({"id": i, "duration": 100, "title": "t", "channel": "c"}) for i in ("a", f"v{q}"))
+        return subprocess.CompletedProcess(cmd, 0, "" if q == "blocked" else out,
+                                           "ERROR: confirm you're not a bot" if q == "blocked" else "")
+
+    monkeypatch.setattr(yt.subprocess, "run", run)
+    assert yt.main(["search", "--sports", "squash"]) == 4
+    assert asked == ["new", "blocked"]  # what found something, or nothing, before is not asked again
+    assert yt.main(["search", "--sports", "padel"]) == 0
+    assert [(r["id"], r["sport"]) for r in yt._read_jsonl(tmp_path / "candidates.jsonl")] == [
+        ("a", "squash"), ("vnew", "squash"), ("vlob", "padel")]
+
+    fetched = []
+    monkeypatch.setattr(yt, "fetch_captions", lambda c: fetched.append(c["id"]))
+    yt.main(["subs", "--sports", "padel", "squash", "--limit", "2"])
+    assert fetched == ["vlob", "a"]

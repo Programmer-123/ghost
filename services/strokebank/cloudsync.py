@@ -34,7 +34,7 @@ PART = 8_000_000
 SHOWN = ("fault", "fix", "both_side_by_side")
 CAPTIONS = 400  # videos in one part
 PRO, PRO_PACK = "pro/labels.jsonl", "text_pro_labels.jsonl.gz"  # which professional played each reference stroke
-SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball")
+SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball", "padel")
 # files both machines may add answers to: joined by key, never replaced
 JOINED = ("judged_opus.jsonl", "blind_pairs.jsonl", "judged_blind.jsonl", "judged_blind_control.jsonl",
           "cuelibrary_cache.jsonl")

@@ -32,7 +32,7 @@ IDS = "regroove_ids.json"
 SQUASH_SHOTS = ("straight-drive", "cross-court-drive", "drop", "boast", "lob", "volley-drive", "volley-drop", "any")
 MAX = {"fault": 48, "cue": 90, "when": 90}
 SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "cricket": "cr", "boxing": "bo",
-         "baseball": "bb", "softball": "so"}
+         "baseball": "bb", "softball": "so", "padel": "pa"}
 CHUNK = 30
 TRIES = 3
 

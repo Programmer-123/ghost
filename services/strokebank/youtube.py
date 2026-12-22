@@ -44,6 +44,7 @@ SOURCE = "youtube_poc"
 SCHEMA = "advice-clip-v1"
 WORK = OUT_ROOT / SOURCE
 RAW = REPO / "data" / "raw" / SOURCE
+SEARCHES = "searches.jsonl"
 LABEL = ("YOUTUBE-DERIVED: may train and improve Ghost's coaching model; the videos and stills are never shown in "
          "the product (aryan, 21 Dec 2026); YouTube terms risk accepted by aryan")
 # Every row, judgement and model that draws on this data carries this tag, so it can be separated out later.
@@ -59,10 +60,15 @@ STROKES = {
     "boxing": ["boxing jab", "boxing cross", "boxing hook", "boxing uppercut", "boxing footwork",
                "boxing slip and roll", "boxing combination", "boxing guard"],
     "squash": ["squash forehand drive", "squash backhand drive", "squash boast", "squash volley",
-               "squash serve", "squash drop shot"],
+               "squash serve", "squash drop shot",
+               # 22 Dec: no boast, lob or return cards in the first library
+               "squash lob", "squash return of serve", "squash volley drop", "squash backhand", "squash kill shot",
+               "squash movement"],
     "badminton": ["badminton smash", "badminton clear", "badminton drop shot", "badminton net shot",
                   "badminton backhand", "badminton footwork"],
     "baseball": ["baseball swing", "pitching mechanics", "softball swing"],
+    "padel": ["padel forehand", "padel backhand", "padel volley", "padel bandeja", "padel vibora", "padel smash",
+              "padel lob", "padel serve", "padel return of serve", "padel back glass shot"],
 }
 TEMPLATES = ["{s} lesson", "{s} common mistakes fix", "{s} technique correction coach",
              "{s} before and after lesson", "{s} drill for beginners", "{s} swing analysis",
@@ -125,11 +131,21 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 # ---------------------------------------------------------------- search
 def search(sports: list[str], per_query: int) -> int:
+    """Searches not done yet. Stops when YouTube asks to slow down; run it again later to go on."""
     seen = {r["id"]: r for r in _read_jsonl(WORK / "candidates.jsonl")}
+    # searches run before the list was kept count as done if they found anything
+    done = {r["query"] for r in seen.values()} | {r["query"] for r in _read_jsonl(WORK / SEARCHES)}
     for sport in sports:
         for q in QUERIES[sport]:
+            if q in done:
+                continue
             cmd = _ytdlp() + ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{q}"]
             res = subprocess.run(cmd, capture_output=True, text=True)
+            try:
+                raise_if_not_the_videos_fault(res.stderr)
+            except (Blocked, Offline) as exc:
+                print(f"stopping, run search again later: {exc}", flush=True)
+                return 4
             n = 0
             for line in res.stdout.splitlines():
                 try:
@@ -145,6 +161,8 @@ def search(sports: list[str], per_query: int) -> int:
                 n += 1
             print(f"{sport}: '{q}' +{n}", flush=True)
             _write_jsonl(WORK / "candidates.jsonl", list(seen.values()))
+            with (WORK / SEARCHES).open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"query": q, "sport": sport, "new": n}) + "\n")
     print(f"{len(seen)} candidates")
     return 0
 
@@ -198,9 +216,13 @@ def fetch_captions(c: dict) -> bool:
     return False
 
 
-def subs(limit: int | None, sleep=time.sleep) -> int:
+def subs(limit: int | None, sleep=time.sleep, sports: list[str] | None = None) -> int:
+    """Captions still missing, `limit` of them. sports: only these, in this order; else all, as they were found."""
     d = WORK / "subs"
-    todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not has_captions_answer(c["id"])][:limit]
+    todo = [c for c in _read_jsonl(WORK / "candidates.jsonl") if not has_captions_answer(c["id"])]
+    if sports:
+        todo = sorted((c for c in todo if c["sport"] in sports), key=lambda c: sports.index(c["sport"]))
+    todo = todo[:limit]
     i = blocks = 0
     while i < len(todo):
         try:
@@ -456,7 +478,7 @@ def status() -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.youtube")
     ap.add_argument("step", choices=("search", "subs", "moments", "clips", "labels", "status"))
-    ap.add_argument("--sports", nargs="*", default=list(QUERIES))
+    ap.add_argument("--sports", nargs="*", choices=list(QUERIES), help="search and subs: only these, in this order")
     ap.add_argument("--per-query", type=int, default=40)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--per-video", type=int, default=6)
@@ -465,9 +487,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     print(LABEL)
     if a.step == "search":
-        return search(a.sports, a.per_query)
+        return search(a.sports or list(QUERIES), a.per_query)
     if a.step == "subs":
-        return subs(a.limit)
+        return subs(a.limit, sports=a.sports)
     if a.step == "moments":
         return moments()
     if a.step == "clips":
