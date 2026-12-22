@@ -74,7 +74,7 @@ const swings = (across: number): Pose[] => Array.from({ length: 180 }, (_, i) =>
 }));
 const bodyFrom = (across: number) => bodyOf(swings(across), [990, 2970, 4950], "right", 16 / 9, 30, false, NOW);
 const body = bodyFrom(0.01);
-const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2 } };
+const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2, frozen: 1 } };
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
 /** The body without the numbers the page is holding back, which a copy leaves out. */
@@ -99,11 +99,11 @@ test("a body check comes back exactly as it was kept, less the numbers the page 
 
 test("a copy made before left-out swings were counted opens, and an impossible count is dropped", async () => {
   const file = JSON.parse(await writeCopy(store, [], [check]));
-  const [{ left, ...older }] = file.bodies;
-  assert.equal(left, 2);
-  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n }))]) {
+  const [{ left, frozen, ...older }] = file.bodies;
+  assert.deepEqual([left, frozen], [2, 1]);
+  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n, frozen: n }))]) {
     const back = await readCopy(new Blob([JSON.stringify({ ...file, bodies: [was] })]));
-    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept], [1, false]);
+    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept, "frozen" in back!.bodies[0].kept], [1, false, false]);
   }
 });
 

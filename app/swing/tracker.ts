@@ -24,8 +24,11 @@ import { inSight, openFilm, wait } from "./video";
 
 export { ClipError, Stopped } from "./trouble";
 
-/** The most hits read from one clip: enough for a spread, few enough to finish while the coach waits. */
-export const MOST_HITS = 12;
+/**
+ * The most hits read from one clip. Only half to two thirds of hits give a front knee, so twelve often left too few to
+ * call a change on. Twenty now cost under half the pictures twelve did when every picture was read (README).
+ */
+export const MOST_HITS = 20;
 /** The long side of the picture the tracker is given, and of the one kept to show. */
 const LONGEST = 1280, KEPT_LONGEST = 960;
 /**
@@ -54,6 +57,8 @@ export type Picture = {
   body: boolean;
   /** How many people it found: 0, 1, or 2 for two or more. It often misses the second one, so 1 is not proof. */
   people: 0 | 1 | 2;
+  /** The same number for two pictures read one after the other that looked exactly alike: the video hadn't moved on. */
+  look: number;
 };
 export type Clip = {
   aspect: number;
@@ -72,7 +77,7 @@ export type Clip = {
   played: Pose[];
   /** Every picture read, in the order read. */
   pictures: Picture[];
-  /** The hits left out because the tracker may have followed somebody else (alone.ts), and why. No pose here is theirs. */
+  /** The hits left out, and why (alone.ts): mostly because the tracker may have followed somebody else. No pose here is theirs. */
   leftOut: LeftOut[];
   /** True when that is so many of them that nothing in this clip should be used. With `hand`, reading stops as soon as it is. */
   heldBack: boolean;
@@ -277,10 +282,10 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const ctx = canvas.getContext("2d")!;
-    let losses = 0, black = 0;
+    let losses = 0, black = 0, showing = 0;
     const copy = async (t: number) => {
       await inSight(stop);
-      await orStop(film.goTo(t, 1000 / fps), stop);
+      showing = await orStop(film.goTo(t, 1000 / fps), stop);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     };
     /** Black, and still black when asked again: a phone can need a moment, at the start or after it has been locked. */
@@ -304,7 +309,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         onPicture?.(canvas, t, hit);
       }
       plan.saw(k, got.look);
-      clip.pictures.push({ t, hit, body: !!got.look, people: got.people });
+      clip.pictures.push({ t, hit, body: !!got.look, people: got.people, look: showing });
     };
     /** Everything read so far, without the swings that have to be left out. */
     const sift = () => {
@@ -351,6 +356,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     }
     if (black === clip.pictures.length) throw new ClipError("black");
     clip.poses = clip.played = sift();
+    if (clip.leftOut.length === hits.length && clip.leftOut.every((o) => o.why === "same")) throw new ClipError("stuck", "the same picture every time");
 
     for (let shown = draw?.(clip); shown !== null && shown !== undefined; shown = draw?.(clip)) {
       onStep({ stage: "draw" });

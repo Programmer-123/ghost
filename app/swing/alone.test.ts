@@ -11,13 +11,13 @@ function body(t: number, x: number, y: number, torso: number, aspect: number): P
 }
 /** One hit's pictures, 33 ms apart: `path` says where the hips are in each, or null for nobody, or "two" for two people. */
 function clip(paths: (number | null | "two")[][], { torso = 0.14, aspect = 16 / 9, each = 33 } = {}): SeenIn {
-  const pictures: { t: number; hit: number; people: number }[] = [], played: Pose[] = [];
+  const pictures: { t: number; hit: number; people: number; look: number }[] = [], played: Pose[] = [];
   paths.forEach((path, hit) => path.forEach((x, i) => {
     const t = hit * 3000 + i * each;
-    pictures.push({ t, hit, people: x === null ? 0 : x === "two" ? 2 : 1 });
+    pictures.push({ t, hit, people: x === null ? 0 : x === "two" ? 2 : 1, look: pictures.length });
     if (x !== null) played.push(body(t, x === "two" ? 0.8 : x, 0.6, torso, aspect));
   }));
-  return { aspect, pictures, played };
+  return { aspect, hits: paths.map((_, hit) => hit * 3000 + each), pictures, played };
 }
 const still = [0.8, 0.805, 0.81, 0.812, 0.815];
 
@@ -69,4 +69,12 @@ test("a clip is held back at one swing in five once two people were seen, and at
 
 test("the limit grows with the time between pictures", () => {
   assert.ok(canMove(17) < canMove(33) && canMove(33) < canMove(133));
+});
+
+test("a swing whose pictures round the hit are all the same one goes, and that never says somebody else was there", () => {
+  const c = clip([still, still, still]), frozen = (hit: number, n: number) => ({ ...c, pictures: c.pictures.map((p, i) => (p.hit === hit && i % 5 < n ? { ...p, look: 99 } : p)) });
+  assert.deepEqual(leftOut(frozen(1, 4)), [{ hit: 1, why: "same" }]);
+  // Two alike beside a different one: a clip that dropped to fewer pictures a second in dim light has those.
+  assert.deepEqual(leftOut(frozen(1, 2)), []);
+  assert.equal(heldBack([0, 1, 2].map((hit) => ({ hit, why: "same" as const })), 3), false);
 });

@@ -11,6 +11,8 @@ export type Kept = {
   frame: Blob;
   /** Swings left out because the tracker may have followed somebody else. Not there on a clip read before that was checked. */
   left?: number;
+  /** Swings left out because the browser went on showing one picture round the hit. Only there when there were some. */
+  frozen?: number;
 };
 /** The compare screen that isn't any player's. */
 export const LOOSE = "compare";
