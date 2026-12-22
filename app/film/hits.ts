@@ -23,7 +23,7 @@ const SOON_DB = 20;
 
 /** Every sharp sound in a take, once each, however many phones heard it. */
 export function momentsOf(take: Take, heard: readonly Heard[]): Moment[] {
-  const all = take.clips.flatMap((p) => heard[p.clip].impacts.map((x) => ({ ...x, t: onTake(p, x.t), clip: p.clip }))).sort((a, b) => a.t - b.t);
+  const all = take.clips.flatMap((p) => heard[p.clip].impacts.map((x) => ({ ...x, jump: x.jump ?? 0, fall: x.fall ?? 0, t: onTake(p, x.t), clip: p.clip }))).sort((a, b) => a.t - b.t);
   const out: (Moment & { of: Set<number>; sum: number })[] = [];
   for (const x of all) {
     const last = out[out.length - 1];
@@ -70,14 +70,24 @@ const FALL_DB = 4;
 /** Loudness matters less for a sound that passes both, so it may be this much quieter still than a typical loud one, dB. */
 const ROOM_DB = 10;
 /** Asking for more, or for fewer, eases or tightens both by the same dB as the reach. */
-const likeStruck = (m: Moment, reach: number) => m.jump >= JUMP_DB + REACH.usual - reach && m.fall >= FALL_DB + REACH.usual - reach;
+const likeStruck = (m: Moment, reach: number, rings: boolean) => m.jump >= JUMP_DB + REACH.usual - reach && (rings || m.fall >= FALL_DB + REACH.usual - reach);
+/** In a hard room everything rings on, hits too, so the second check says nothing there. This many sudden sounds, with
+ *  under a quarter of them passing it, is such a room: a squash court is one, and an indoor range or tennis hall may be. */
+const RINGS_LEAST = 10;
+function ringing(moments: readonly Moment[]): boolean {
+  const sudden = moments.filter((m) => m.jump >= JUMP_DB);
+  return sudden.length >= RINGS_LEAST && 4 * sudden.filter((m) => m.fall >= FALL_DB).length < sudden.length;
+}
+const stepsTo = (reach: number) => Array.from({ length: Math.max(0, Math.ceil((reach - REACH.usual) / REACH.step)) + 1 }, (_, i) => Math.min(reach, REACH.usual + i * REACH.step));
 
 /** The moment of each shot, in order. */
 export function shotsIn(moments: readonly Moment[], { apart, reach, struck }: Finding): Moment[] {
-  // With `struck`, the sounds most like a hit take their places first, so asking for more only ever adds. When not one
-  // sound in the take is like a hit, the loudest are offered as they are for squash, since a stop too many is one tap.
-  const rounds = struck && moments.some((m) => likeStruck(m, REACH.usual)) ? [Math.min(reach, REACH.usual), reach].map((r) => moments.filter((m) => likeStruck(m, r))) : [moments];
-  const room = rounds.length > 1 ? ROOM_DB : 0;
+  // With `struck`, the sounds most like a hit take their places first, then the next most, a step of the reach at a time,
+  // so asking for more only ever adds. When not one sound in the take is like a hit, the loudest are offered, as they
+  // are for squash: a stop too many is one tap.
+  const rings = !!struck && ringing(moments);
+  const rounds = struck && moments.some((m) => likeStruck(m, REACH.usual, rings)) ? stepsTo(reach).map((r) => moments.filter((m) => likeStruck(m, r, rings))) : [moments];
+  const room = rounds[0] === moments ? 0 : ROOM_DB;
   const taken: { m: Moment; from: readonly Moment[] }[] = [];
   let level = -Infinity;
   for (const from of rounds) {
