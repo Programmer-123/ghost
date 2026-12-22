@@ -34,6 +34,8 @@ The rule and the pass mark were written down before the final test: right on at 
 
 Not tried yet: a real iPhone, a real lesson, a squash backhand filmed by us, a left-hander playing. Slow-motion video mostly comes out as "Not sure", because the swing is spread over more time than the rule looks at.
 
+**Pictures that don't change.** Safari's engine can say a video has jumped and still show the old picture (WebKit bug 236604). An early version named nine copies of one picture as a backhand. A hit now needs at least six different pictures out of nine or it isn't named, and when the first two hits both fail the page says the browser can't read the video. The copy of Safari's engine used for testing here can't decode a real practice reliably, so how a real iPhone does is still unknown.
+
 ## Where the test videos came from
 
 The set tennis strokes are the THETIS dataset, and the public clips are from the Kinetics-400 validation and test lists. Both were used for choosing the method and testing it only. No clip, picture, skeleton or trained weight from either is in this repo or in the product.

@@ -4,10 +4,12 @@
 const refused = new Set<string>();
 const CHANGED = "ghost:saving";
 
-/** `what` was kept, or it wasn't and lasts only as long as the page is open. */
+/** `what` was kept, or it wasn't and lasts only as long as the page is open. While anything is, <html> has data-unsaved, so
+ *  a newer release waits instead of reloading it away (site/offline/page.ts). */
 export function noteKept(what: string, ok: boolean): boolean {
   if (ok ? refused.delete(what) : !refused.has(what)) {
     if (!ok) refused.add(what);
+    document.documentElement.toggleAttribute("data-unsaved", refused.size > 0);
     window.dispatchEvent(new Event(CHANGED));
   }
   return ok;

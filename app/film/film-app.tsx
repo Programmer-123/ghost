@@ -12,7 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
 import { BRAND } from "../coach/brand";
-import { FILM_KEY } from "../coach/plan";
+import { EARS_KEY, FILM_KEY } from "../coach/plan";
 import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
@@ -21,38 +21,44 @@ import { REACH } from "./hits";
 import { KIT_KEY, KitScreen, parseKit, type Court } from "./kit";
 import { onClip, paired, type Take } from "./line-up";
 import { listen, type Listened } from "./listen";
+import { foundWords, harder, hits, maybeMissed, parseEars, reachFor, remember, wasAsked, type More } from "./missed";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Clip, type Mark, type Said, type Shot } from "./session";
+import { NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
 const useKept = storedHook(FILM_KEY, parseKept);
+const useEars = storedHook(EARS_KEY, parseEars);
 
 type Item = { id: number; file: File; state: "waiting" | "listening" | "done"; clip: Clip; why: Listened["why"] };
 type Step = "kit" | "clips" | "balls" | "result";
 type Where = Pick<Shot, "take" | "t">;
+/** A file this browser can't show. `film` when it is one all the same, in a kind this browser lacks, as an iPhone's is on some laptops. */
+type NotShown = { name: string; film: boolean };
+/** What the result sent the player back to the balls for: the hits that listening harder found, or to add one. */
+type Sent = { more: More } | { add: Added };
 
 const isWatch = (f: File) => /\.(zip|csv)$/i.test(f.name);
 const blink = () => new Promise<void>((done) => window.setTimeout(done, 0));
-const balls = (n: number) => (n === 1 ? "1 ball" : `${n} balls`);
 const long = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-/** How long a clip runs, for one whose sound couldn't be read. */
-function lengthOf(file: File): Promise<number> {
+/** Whether this browser can open a file, and how long it runs: "sound" has no picture in it, and null didn't say in time. */
+function opening(file: File): Promise<{ as: "video" | "sound" | "nothing" | null; seconds: number }> {
   return new Promise((done) => {
     const v = document.createElement("video");
     const url = URL.createObjectURL(file);
-    const end = () => {
+    const end = (as: "video" | "sound" | "nothing" | null) => {
       window.clearTimeout(timer);
-      done(Number.isFinite(v.duration) ? v.duration : 0);
+      v.onloadedmetadata = v.onerror = null;
+      done({ as, seconds: Number.isFinite(v.duration) ? v.duration : 0 });
       v.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-    const timer = window.setTimeout(end, 5000);
+    const timer = window.setTimeout(() => end(null), 5000);
     v.preload = "metadata";
-    v.onloadedmetadata = end;
-    v.onerror = end;
+    v.onloadedmetadata = () => end(v.videoWidth ? "video" : "sound");
+    v.onerror = () => end("nothing");
     v.src = url;
   });
 }
@@ -73,14 +79,19 @@ type Props = {
 export default function FilmApp({ shot, question = "Did it go in?", goal, most = 40, onUse, onLeave }: Props) {
   const [kit, setKit] = useKit();
   const [kept, setKept] = useKept();
+  const [ears, setEars] = useEars();
   const [ownSport, setSport] = useState<Sport>("squash");
   const sport = shot?.sport ?? ownSport;
   const [step, setStep] = useState<Step>("kit");
   const [items, setItems] = useState<Item[]>([]);
+  const [shut, setShut] = useState<readonly NotShown[]>([]);
   const [share, setShare] = useState(0);
   const [watch, setWatch] = useState<{ name: string; read: Watch | null } | "reading" | null>(null);
   const [said, setSaid] = useState<Said>(NOTHING);
   const [reach, setReach] = useState<number>(REACH.usual);
+  const [sent, setSent] = useState<Sent | null>(null);
+  /** The newest list, for what runs after a wait. */
+  const all = useRef<readonly Item[]>([]);
   const queue = useRef<Item[]>([]);
   const heard = useRef<{ id: number; clip: Clip }[]>([]);
   const busy = useRef(false);
@@ -103,11 +114,32 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const takes = useMemo(() => takesOf(clips, said.byHand), [clips, said.byHand]);
   const felt = watch && watch !== "reading" ? watch.read : null;
   const worn = useMemo(() => (felt && !listening ? wornFor(felt, takes, clips) : []), [felt, listening, takes, clips]);
+  const byWatch = useMemo(() => new Set(worn.map((w) => w.take)), [worn]);
   const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, worn }), [takes, clips, sport, reach, said, worn]);
 
+  const sizes = items.map((i) => i.file.size);
   const say = (next: Said) => {
     setSaid(next);
-    setKept(keep(kept, items.map((i) => i.file.size), next));
+    setKept(keep(kept, sizes, next));
+  };
+  /** Kept with the clips, so hits marked after listening harder are there again next time, and nobody is asked twice. */
+  const listenAt = (r: number, asked: boolean) => {
+    setReach(r);
+    setEars(remember(ears, sizes, { reach: r, asked }));
+  };
+  const listenHarder = () => {
+    const more = harder({ takes, clips, marks: said.marks, added: said.added, worn }, sport, reach);
+    listenAt(more?.reach ?? reach, true);
+    return more;
+  };
+  const show = (next: "balls" | "result", why: Sent | null = null) => {
+    setSent(why);
+    setStep(next);
+  };
+
+  const put = (next: readonly Item[]) => {
+    all.current = next;
+    setItems([...next]);
   };
 
   // One clip at a time, in the order they were chosen: a phone can't hold two clips' sound at once.
@@ -116,11 +148,19 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
     busy.current = true;
     for (let item = queue.current.shift(); item && !left.current; item = queue.current.shift()) {
       const { id, file } = item;
-      const patch = (p: Partial<Item>) => !left.current && setItems((list) => list.map((i) => (i.id === id ? { ...i, ...p } : i)));
+      const patch = (p: Partial<Item>) => !left.current && put(all.current.map((i) => (i.id === id ? { ...i, ...p } : i)));
       setShare(0);
       patch({ state: "listening" });
-      const got = await listen(file, (s) => !left.current && setShare(s));
-      const clip: Clip = { heard: got.heard, seconds: got.heard?.seconds ?? got.movie?.video?.seconds ?? (await lengthOf(file)) };
+      const [got, opened] = await Promise.all([listen(file, (s) => !left.current && setShare(s)), opening(file)]);
+      const n = all.current.findIndex((i) => i.id === id);
+      if (opened.as === "nothing" || opened.as === "sound") {
+        if (left.current || n < 0) continue;
+        put(all.current.filter((i) => i.id !== id));
+        setSaid((s) => without(s, [], n));
+        setShut((list) => [...list, { name: file.name, film: Boolean(got.movie?.video) || (got.heard !== null && !/^audio\//.test(file.type)) }]);
+        continue;
+      }
+      const clip: Clip = { heard: got.heard, seconds: got.heard?.seconds ?? got.movie?.video?.seconds ?? opened.seconds };
       for (const other of heard.current) {
         if (left.current) break;
         if (other.clip.heard && clip.heard) paired(other.clip.heard, clip.heard); // worked out here, a pair at a time, so the page never freezes
@@ -134,11 +174,14 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
 
   const add = async (files: readonly File[]) => {
     const recording = files.find(isWatch);
-    const fresh = files.filter((f) => !isWatch(f) && !items.some((i) => i.file.size === f.size && i.file.name === f.name));
+    const already = all.current;
+    const fresh = files.filter((f) => !isWatch(f) && !already.some((i) => i.file.size === f.size && i.file.name === f.name));
     if (fresh.length) {
       const more = fresh.map((file): Item => ({ id: (ids.current += 1), file, state: "waiting", clip: { heard: null, seconds: 0 }, why: null }));
-      const before = more.map((i, n) => recall(kept, i.file.size, items.length + n));
-      setItems([...items, ...more]);
+      const before = more.map((i, n) => recall(kept, i.file.size, already.length + n));
+      put([...already, ...more]);
+      setShut([]);
+      setReach(reachFor(ears, fresh.map((f) => f.size), already.length ? reach : null));
       setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)] }));
       queue.current.push(...more);
       void work();
@@ -154,34 +197,51 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
     queue.current = queue.current.filter((i) => i.id !== id);
     heard.current = heard.current.filter((i) => i.id !== id);
     setSaid(without(said, takes, n));
-    setItems(items.filter((i) => i.id !== id));
+    put(items.filter((i) => i.id !== id));
   };
 
   const files = items.map((i) => i.file);
   const film = { takes, clips, files, shots };
-  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onReach={setReach} byWatch={worn.length > 0} onClose={() => setStep("clips")} onEnd={() => setStep("result")} />;
+  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onSofter={() => listenAt(reach - REACH.step, false)} onHarder={listenHarder} felt={byWatch} sent={sent} onClose={() => setStep("clips")} onEnd={() => show("result")} />;
+  const missed = maybeMissed({ takes, clips, shots, felt: byWatch }, (c) => wasAsked(ears, sizes[c]));
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter)">
       <div className="flex min-h-11 items-center justify-between gap-4">
-        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : () => setStep(step === "clips" ? "kit" : "balls")} className="px-0!">
+        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : step === "clips" ? () => setStep("kit") : () => show("balls")} className="px-0!">
           <ArrowLeft aria-hidden /> Back
         </Button>
         {shot && <Label className="truncate">{shot.words}</Label>}
       </div>
       <div className="flex-1 pb-10">
         {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
-        {step === "clips" && <Clips items={items} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} worn={worn.length > 0} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
-        {step === "result" && <ResultScreen film={film} goal={goal ?? null} most={most} onUse={onUse} onBack={() => setStep("balls")} />}
+        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
+        {step === "result" && (
+          <ResultScreen
+            film={film}
+            goal={goal ?? null}
+            most={most}
+            onUse={onUse}
+            onBack={() => show("balls")}
+            missed={missed}
+            onHarder={() => {
+              const more = listenHarder();
+              if (more) show("balls", { more });
+              return more !== null;
+            }}
+            onAdd={() => show("balls", { add: startAt(film) })}
+            onAll={() => listenAt(reach, true)}
+          />
+        )}
       </div>
-      {step !== "result" && (
+      {(step === "kit" || (step === "clips" && items.length > 0)) && (
         <div className="sticky bottom-0 z-10 -mx-(--ghost-gutter) border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           {step === "kit" ? (
             <Button type="button" onClick={() => setStep("clips")} className="h-14 w-full text-[12px]! sm:max-w-sm">
               I&apos;ve filmed it
             </Button>
           ) : (
-            <Button type="button" disabled={listening || items.length === 0} onClick={() => setStep("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
-              {listening ? "Listening for your balls" : shots.length ? `Go through ${balls(shots.length)}` : "Mark them by hand"}
+            <Button type="button" disabled={listening} onClick={() => show("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
+              {listening ? "Listening for hits" : shots.length ? `Go through ${hits(shots.length)}` : "Mark them by hand"}
             </Button>
           )}
         </div>
@@ -205,12 +265,14 @@ function Picker({ accept, multiple = false, onFiles, children, className, varian
 
 type ClipsProps = {
   items: readonly Item[];
+  shut: readonly NotShown[];
   takes: readonly Take[];
   shots: readonly Shot[];
   share: number;
   kitWatch: boolean;
   watch: { name: string; read: Watch | null } | "reading" | null;
-  worn: boolean;
+  /** The takes the watch was on for. */
+  felt: ReadonlySet<number>;
   listening: boolean;
   onAdd: (f: File[]) => void;
   onDrop: (id: number) => void;
@@ -218,11 +280,12 @@ type ClipsProps = {
   onMatch: (m: { clip: number; with: number; shift: number }) => void;
 };
 
-function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
+function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
   const [matching, setMatching] = useState<number | null>(null);
   const done = items.flatMap((i, n) => (i.state === "done" ? [n] : []));
   const ready = takes.map((t, n) => ({ t, n })).filter(({ t }) => t.clips.every((p) => done.includes(p.clip)));
   const soFar = items.filter((i) => i.state !== "done");
+  const heading = !items.length ? (shut.length === 0 ? "Choose your videos." : shut.length === 1 ? "That didn't open." : "Those didn't open.") : listening ? "Listening." : shut.length ? `Got ${items.length === 1 ? "one" : "some"} of them.` : takes.length === 1 && items.length > 1 ? "All lined up." : "Got them.";
   return (
     <div
       className="flex max-w-[760px] flex-col gap-8"
@@ -232,8 +295,9 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
         onAdd([...e.dataTransfer.files]);
       }}
     >
-      <h1 className={cn(DISPLAY, "text-[clamp(40px,11.4vw,64px)] leading-[1.0] text-balance")}>{items.length ? (listening ? "Listening." : takes.length === 1 && items.length > 1 ? "All lined up." : "Got them.") : "Choose your videos."}</h1>
+      <h1 className={cn(DISPLAY, "text-[clamp(40px,11.4vw,64px)] leading-[1.0] text-balance")}>{heading}</h1>
 
+      {items.length === 0 && shut.length > 0 && <Shut files={shut} />}
       {items.length === 0 && (
         <div className="ghost-hud relative flex flex-col items-center gap-5 px-6 py-12 text-center">
           <Picker accept="video/*" multiple variant="default" onFiles={onAdd} className="h-14 w-60">
@@ -245,13 +309,13 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
 
       <div aria-live="polite" className="flex flex-col gap-7">
         {ready.map(({ t, n }) => {
-          const found = shots.filter((s) => s.take === n).length;
+          const found = shots.filter((s) => s.take === n);
           return (
             <section key={t.clips[0].clip} className="flex flex-col gap-3">
               <h2 className="flex flex-wrap items-baseline justify-between gap-3 text-[18px] leading-tight">
-                {t.clips.length === 1 ? "One clip" : `${t.clips.length} clips of the same balls`}
-                <span className={cn(mono.value, "text-[14px]")} style={{ color: found ? YOU_COLOUR : undefined }}>
-                  {balls(found)} found
+                {t.clips.length === 1 ? "One clip" : `${t.clips.length} clips of the same hits`}
+                <span className={cn(mono.value, "text-[14px]")} style={{ color: found.length ? YOU_COLOUR : undefined }}>
+                  {foundWords(found, felt.has(n))}
                 </span>
               </h2>
               <ul className="flex flex-col">
@@ -260,10 +324,10 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
                   const alone = t.clips.length === 1;
                   return (
                     <Row key={item.id} n={p.clip} item={item} onDrop={onDrop}>
-                      {item.why === "silent" ? `No sound in this one, so ${BRAND} can't find its balls.` : item.why === "unread" ? `This browser can't read its sound, so ${BRAND} can't find its balls.` : alone && listening ? "Read. It's compared with the others once they're read too." : alone ? (items.length > 1 ? "On its own. It doesn't sound like the same balls as the others." : "Read all the way through.") : p.by ? `Lined up by ${p.by.same} sounds.` : p.shift === 0 && p.rate === 1 ? "Lined up." : "Put beside the others by you."}
+                      {item.why === "silent" ? `No sound in this one, so ${BRAND} can't hear the hits.` : item.why === "unread" ? `This browser can't read its sound, so ${BRAND} can't hear the hits.` : alone && listening ? "Read. It's compared with the others once they're read too." : alone ? (items.length > 1 ? "On its own. It doesn't sound like the same hits as the others." : "Read all the way through.") : p.by ? `Lined up by ${p.by.same} sounds.` : p.shift === 0 && p.rate === 1 ? "Lined up." : "Put beside the others by you."}
                       {alone && !listening && done.length > 1 && (
                         <button type="button" onClick={() => setMatching(p.clip)} className="ml-1 min-h-8 underline underline-offset-4">
-                          Same balls? Match it up.
+                          Same hits? Match it up.
                         </button>
                       )}
                     </Row>
@@ -282,13 +346,14 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
             ))}
           </ul>
         )}
+        {items.length > 0 && shut.length > 0 && <Shut files={shut} leftOut />}
       </div>
 
       {(kitWatch || watch) && items.length > 0 && (
         <section className="flex flex-col gap-3 border-t pt-6">
           <h2 className="flex items-baseline justify-between gap-3 text-[18px] leading-tight">
             Watch
-            {worn && <Tag tone="you">MEASURED</Tag>}
+            {felt.size > 0 && <Tag tone="you">MEASURED</Tag>}
           </h2>
           {watch === null ? (
             <Picker accept=".zip,.csv,application/zip,text/csv" onFiles={onAdd} className="h-12 self-start">
@@ -298,7 +363,7 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
             <p className="text-[15px] text-(--soft)">Reading it.</p>
           ) : (
             <p className="text-[15px] leading-relaxed text-(--soft)">
-              {!watch.read ? `${BRAND} can't read that file. Export it from Sensor Logger as a zipped CSV, with Wrist Motion switched on.` : listening ? `${watch.read.knocks.length} hits felt. Waiting for the videos.` : worn ? `Lined up with your videos. It felt ${watch.read.knocks.length} hits, so you'll only be shown your own.${watch.read.turning ? "" : " Wrist Motion wasn't switched on, so it has how hard your swing pulled, not how fast your wrist turned."}` : "It doesn't match these videos. Check it's from the same practice."}{" "}
+              {!watch.read ? `${BRAND} can't read that file. Export it from Sensor Logger as a zipped CSV, with Wrist Motion switched on.` : listening ? "Read. Waiting for the videos." : felt.size > 0 ? `Lined up with your videos. You'll only be shown the hits it felt, which are your own.${watch.read.turning ? "" : " Wrist Motion wasn't switched on, so it has how hard your swing pulled, not how fast your wrist turned."}` : "It doesn't match these videos. Check it's from the same practice."}{" "}
               <button type="button" onClick={onDropWatch} className="min-h-8 underline underline-offset-4">
                 Take it away
               </button>
@@ -324,6 +389,22 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** The files that couldn't be opened, and that they aren't part of this. */
+function Shut({ files, leftOut = false }: { files: readonly NotShown[]; leftOut?: boolean }) {
+  return (
+    <div role={leftOut ? undefined : "alert"}>
+      <ul className="flex flex-col">
+        {files.map(({ name, film }, i) => (
+          <li key={i} className="flex min-w-0 flex-col border-t py-3 last:border-b">
+            <span className={cn(mono.value, "truncate text-[12px] leading-relaxed text-muted-foreground")}>{name}</span>
+            <span className="text-[13.5px] leading-relaxed text-balance text-(--soft)">{film ? "This browser can't show this kind of video" : "This isn't a video this browser can open"}{leftOut && ", so it's left out"}.{film && " Try it on the phone that filmed it."}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -416,28 +497,34 @@ type BallsProps = {
   said: Said;
   onSay: (s: Said) => void;
   reach: number;
-  onReach: (r: number) => void;
-  /** The balls shown are the ones a watch felt. */
-  byWatch: boolean;
+  onSofter: () => void;
+  onHarder: () => More | null;
+  /** The takes a watch was on for, whose balls are the ones it felt. */
+  felt: ReadonlySet<number>;
+  sent: Sent | null;
   onClose: () => void;
   onEnd: () => void;
 };
 
 /** The balls, one at a time. */
-function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, onEnd }: BallsProps) {
+function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, sent, onClose, onEnd }: BallsProps) {
   const { takes, clips, files, shots } = film;
-  const [where, setWhere] = useState<Where | null>(null);
+  const [where, setWhere] = useState<Where | null>(sent && "more" in sent ? sent.more.first : null);
   const [zooms, setZooms] = useState<Zooms>({});
   const [liked, setLiked] = useState<readonly number[]>([]);
-  const [adding, setAdding] = useState<{ clip: number; t: number } | null>(null);
+  const [adding, setAdding] = useState<Added | null>(sent && "add" in sent ? sent.add : null);
+  /** What the last listen found, until the next answer. */
+  const [news, setNews] = useState<string | null>(sent && "more" in sent ? newsOf(sent.more) : null);
 
   // Kept as a moment, not a number, so finding more balls doesn't jump to another one.
   const first = Math.max(0, shots.findIndex((s) => !s.mark));
   const n = where ? shots.reduce((best, s, i) => (gap(s, where) < gap(shots[best], where) ? i : best), 0) : first;
   const shot: Shot | undefined = shots[n];
+  const byWatch = shot !== undefined && felt.has(shot.take);
   const to = (i: number) => shots[i] && setWhere({ take: shots[i].take, t: shots[i].t });
   const mark = (m: Mark) => {
     if (!shot) return;
+    setNews(null);
     onSay({ ...said, marks: answer(said.marks, takes, shot, m) });
     const next = [...shots.keys()].filter((i) => i !== n && !shots[i].mark);
     const on = next.find((i) => i > n) ?? next[0];
@@ -468,10 +555,12 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
     const from = seen.find((s) => s.clip === best) ?? seen[0];
     setAdding(from ? { clip: from.clip, t: from.at } : { clip: 0, t: 0 });
   };
+  // Sent here only to add one: closing that without adding goes back to the count.
+  const notAdding = () => (sent && "add" in sent && !where ? onEnd() : setAdding(null));
 
   if (adding) {
     return (
-      <Over title={`Find the ball ${BRAND} missed.`} onClose={() => setAdding(null)}>
+      <Over title={shots.length ? `Find the hit ${BRAND} missed.` : "Find a hit."} onClose={notAdding}>
         {files.length > 1 && (
           <div role="group" aria-label="Look in" className="flex flex-wrap gap-2">
             {files.map((_, c) => (
@@ -487,7 +576,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
           onClick={() => {
             const take = takes.findIndex((t) => t.clips.some((p) => p.clip === adding.clip));
             const p = takes[take].clips.find((x) => x.clip === adding.clip)!;
-            onSay({ ...said, added: [...said.added, adding] });
+            onSay({ ...said, added: addOne(said.added, takes, adding) });
             setWhere({ take, t: adding.t * p.rate + p.shift });
             setAdding(null);
           }}
@@ -515,7 +604,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
             )}
           </span>
         ) : (
-          "No balls found."
+          "No hits heard."
         )
       }
     >
@@ -525,12 +614,20 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
           <Angles seen={seen} zooms={zooms} onZoom={(c, at) => setZooms({ ...zooms, [c]: at })} first={best} onFirst={(c) => setLiked([...liked.filter((x) => x !== c), c])} />
         ) : (
           <div className="flex flex-1 flex-col justify-center gap-4">
-            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">{BRAND} listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through it and pick out each ball yourself.</p>
+            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">{BRAND} listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through {files.length === 1 ? "it" : "them"} and pick out each hit yourself.</p>
+            <Button type="button" onClick={byHand} className="h-14 w-full sm:max-w-sm">
+              <Plus aria-hidden /> Add one myself
+            </Button>
           </div>
         )}
         <div className={cn("flex flex-col gap-4", shot && "mt-auto lg:mt-0")}>
           {shot && (
             <div className="flex flex-col gap-2.5 [touch-action:manipulation]">
+              {news && (
+                <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
+                  {news}
+                </p>
+              )}
               <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
                 {question}
                 {shot.turn !== null ? (
@@ -559,27 +656,49 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
               </div>
             </div>
           )}
-          <details className="border-t" open={shots.length === 0 || undefined}>
-            <Summary>Balls missing, or too many stops?</Summary>
-            <div className="flex flex-col gap-3 pb-3">
-              <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : `${BRAND} stops at the loud hits. Softer shots need it to listen harder, and then it stops at more things that aren't yours.`}</p>
-              <div className="flex flex-wrap gap-2">
-                {!byWatch && (
-                  <>
-                    <Button type="button" variant="outline" disabled={reach >= REACH.most} onClick={() => holdThen(shot, setWhere, () => onReach(reach + REACH.step))}>
-                      Listen harder
-                    </Button>
-                    <Button type="button" variant="outline" disabled={reach <= REACH.least} onClick={() => holdThen(shot, setWhere, () => onReach(reach - REACH.step))}>
-                      Only the loudest
-                    </Button>
-                  </>
-                )}
-                <Button type="button" variant="outline" onClick={byHand}>
-                  <Plus aria-hidden /> Add one myself
-                </Button>
+          {shot && (
+            <details className="border-t">
+              <Summary>Hits missing, or too many stops?</Summary>
+              <div className="flex flex-col gap-3 pb-3">
+                <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : `${BRAND} stops at loud, sharp sounds. Softer hits need it to listen harder, and then it stops at more things that aren't yours.`}</p>
+                <div className="flex flex-wrap gap-2">
+                  {!byWatch && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={reach >= REACH.most}
+                        onClick={() =>
+                          holdThen(shot, setWhere, () => {
+                            const more = onHarder();
+                            setNews(more ? newsOf(more) : "No more hits heard.");
+                          })
+                        }
+                      >
+                        Listen harder
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={reach <= REACH.least}
+                        onClick={() =>
+                          holdThen(shot, setWhere, () => {
+                            setNews(null);
+                            onSofter();
+                          })
+                        }
+                      >
+                        Only the loudest
+                      </Button>
+                    </>
+                  )}
+                  <Button type="button" variant="outline" onClick={byHand}>
+                    <Plus aria-hidden /> Add one myself
+                  </Button>
+                </div>
               </div>
-            </div>
-          </details>
+            </details>
+          )}
           {answered > 0 && letters && (
             <Button type="button" variant="ghost" onClick={onEnd} className="self-start px-0!">
               Stop here and see the count
@@ -591,6 +710,12 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
   );
 }
 
+const newsOf = ({ more }: More) => `${more} more ${more === 1 ? "hit" : "hits"} heard.`;
+/** Where to start looking for a hit that was missed: the first ball, on the first clip that saw it. */
+function startAt({ takes, clips, shots }: BallsProps["film"]): Added {
+  const p = shots[0] && anglesAt(takes[shots[0].take], clips, shots[0].t)[0];
+  return p ? { clip: p.clip, t: onClip(p, shots[0].t) } : { clip: 0, t: 0 };
+}
 /** How far a ball is from a moment. Another take is further than anything in this one. */
 const gap = (s: Where, w: Where) => (s.take === w.take ? 0 : 1e6) + Math.abs(s.t - w.t);
 /** Stays on this ball while the list round it changes. */
