@@ -34,10 +34,12 @@ export function targetWords(p: Pick<Plan, "aim">): string {
   return `First bounce in the box: ${deep ? "deep, behind the service box" : "short, at the front wall"}, by the ${far ? "far " : ""}side wall`;
 }
 
-/** How to mark the box out on a squash court. */
+/** How to mark the box out on a squash court, and what to call a ball on its edge. */
 export function tapeWords(p: Pick<Plan, "aim">): string | null {
   if (p.aim.on === "words") return null;
-  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${boxOf(p.aim.shot).deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles.`;
+  const { deep } = boxOf(p.aim.shot);
+  // A deep box starts where the painted line ends, so the line itself is outside it.
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
 }
 
 /** What whoever is tapping is asked for each ball. */
