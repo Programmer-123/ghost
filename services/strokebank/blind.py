@@ -94,14 +94,14 @@ def as_label(key: str, answer: str) -> str:
 
 
 def pool() -> dict[str, dict]:
-    """Label rows with a usable fault or fix label, both texts, and enough stills to look at."""
+    """Label rows with a usable fault or fix label, both texts, and enough stills to look at on this machine."""
     best = cuejudge.best_judgements()
     out = {}
     for r in _read_jsonl(cuejudge.WORK / "labels.jsonl"):
         k = cuejudge.key_of(r)
         j = best.get(k)
         if (j and j["usable"] and j["frames_show"] in ("fault", "fix") and j["fault"].strip() and j["cue"].strip()
-                and len(r.get("frames", [])) >= MIN_STILLS):
+                and len(r.get("frames", [])) >= MIN_STILLS and cuejudge.stills_here(r)):
             out[k] = {**r, "fault": j["fault"], "cue": j["cue"], "body_part": j["body_part"], "phase": j["phase"],
                       "stroke": j["stroke"], "frames_show": j["frames_show"], "group": "learner" if j["on_screen"] == "student" else "comparison"}
     return out

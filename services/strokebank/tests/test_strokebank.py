@@ -850,3 +850,53 @@ def test_blind_control_never_shows_the_clips_own_stills_and_kappa_is_zero_for_a_
         assert not r["frames"][0].startswith(r["video"] + "_")
     assert blind.kappa([("fault", "fix"), ("fix", "fix")] * 10) == 0.0
     assert blind.kappa([("fault", "fault"), ("fix", "fix")] * 10) == 1.0
+
+
+# ---------------------------------------------------------------- moving the data to a cloud machine
+def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made_here(tmp_path, monkeypatch, capsys):
+    from strokebank import cloudsync, cuejudge
+
+    mac, packs, cloud = tmp_path / "mac", tmp_path / "packs", tmp_path / "cloud"
+    (mac / "frames").mkdir(parents=True)
+    judged = [_judged(f"v{i}_0.npz#1.0", usable=i != 4) for i in range(5)]
+    plan = [_judged("v0_0.npz#1.0", frames_show="fix", on_screen="student"),
+            _judged("v1_0.npz#1.0", frames_show="unclear")]
+    labels = _bank(mac, monkeypatch, judged, plan=plan)
+    for r in labels:
+        r["frames"] = [f"{r['video']}_0_{q}.jpg" for q in range(4)]
+        for f in r["frames"]:
+            (mac / "frames" / f).write_bytes(f.encode())
+    (mac / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
+    (mac / "judged.jsonl").write_text("\n".join(json.dumps(j) for j in judged if j["key"] != "v3_0.npz#1.0"))
+    want = {t: sorted({f[:2] for f in fs}) for t, fs in cloudsync.wanted(mac).items()}
+    assert want == {1: ["v0"], 3: ["v2"], 4: ["v3"], 5: ["v4"]}  # v1 is judged and not needed again
+
+    monkeypatch.setattr(cloudsync, "PART", 5000)
+    assert cloudsync.pack(mac, packs) == 0
+    parts = sorted(p.name for p in packs.glob("stills_*.tar"))
+    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p5.tar")
+    cloudsync.pack(mac, packs)
+    assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
+
+    cloud.mkdir()
+    here = _judged("v2_0.npz#1.0", cue="Judged in the cloud")
+    (cloud / "judged_opus.jsonl").write_text(json.dumps(here))  # no newline at the end: a write that was cut short
+    late = packs / parts[-1]
+    held = late.read_bytes()
+    late.unlink()
+    broken = packs / parts[0]
+    good = broken.read_bytes()
+    broken.write_bytes(good[:-1] + b"x")
+    assert cloudsync.unpack(packs, cloud) == 1
+    out = capsys.readouterr().out
+    assert "1 parts not here yet" in out and f"BROKEN, copy again: {parts[0]}" in out
+    for m in ("WORK", "PLAN_OUT", "OUT"):
+        monkeypatch.setattr(cuejudge, m, cloud / {"WORK": "", "PLAN_OUT": "judged_opus.jsonl", "OUT": "judged.jsonl"}[m])
+    # v4's stills are not here, so it waits instead of being judged without them
+    assert [r["video"] for r in cuejudge.plan_todo(cuejudge._read_jsonl(cloud / "labels.jsonl"))] == ["v3"]
+    broken.write_bytes(good)
+    late.write_bytes(held)
+    assert cloudsync.unpack(packs, cloud) == 0
+    assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"] if r["video"] != "v1"}
+    rows = {r["key"]: r for r in cuejudge._read_jsonl(cloud / "judged_opus.jsonl")}
+    assert len(rows) == 3 and rows["v2_0.npz#1.0"]["cue"] == "Judged in the cloud"

@@ -104,6 +104,10 @@ def key_of(row: dict) -> str:
     return f"{row['skeleton']}#{row['advice_t'][0]}"
 
 
+def stills_here(row: dict) -> bool:
+    return all((WORK / "frames" / f).exists() for f in row.get("frames", []))
+
+
 def judge_one(client, row: dict, model: str) -> CueJudgement:
     import anthropic
 
@@ -168,7 +172,8 @@ def best_judgements() -> dict[str, dict]:
 
 def plan_todo(labels: list[dict]) -> list[dict]:
     """What Opus looks at next: videos from the learner search, then clips the first pass kept, then clips nobody has
-    judged, then the ones it dropped; within each, the sports Ghost coaches first."""
+    judged, then the ones it dropped; within each, the sports Ghost coaches first. Clips whose stills have not
+    reached this machine yet wait: without them the answer would always be "not usable"."""
     first = {r["key"]: r for r in _read_jsonl(OUT)}
     done = {r["key"] for r in _read_jsonl(PLAN_OUT)}
     rank = {s: i for i, s in enumerate(SPORT_ORDER)}
@@ -178,7 +183,7 @@ def plan_todo(labels: list[dict]) -> list[dict]:
         return (r.get("lane") != "learner", 1 if f is None else 0 if f["usable"] else 2,
                 rank.get(r["sport"], len(rank)))
 
-    return sorted((r for r in labels if key_of(r) not in done), key=order)
+    return sorted((r for r in labels if key_of(r) not in done and stills_here(r)), key=order)
 
 
 def in_batches(todo: list[dict], ask_batch, save, workers: int, size: int = CLI_BATCH) -> tuple[int, str]:
