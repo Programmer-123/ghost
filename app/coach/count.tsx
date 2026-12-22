@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
-import { addCount, ballsFor, countOf, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { addCount, ballsFor, countOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
 type Props = {
@@ -54,14 +54,14 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const plan = planOf(store, id);
   if (!plan) return null;
   const goal = ballsFor(kind);
-  const mine = store.open?.id === id && store.open.kind === kind && Boolean(store.open.other) === other;
-  const marks = mine && store.open ? store.open.marks : "";
-  const keep = (next: string): Store => ({ ...store, open: next ? { id, kind, marks: next, ...(other ? { other: true as const } : {}) } : null });
+  const set = { id, kind, ...(other ? { other: true as const } : {}) };
+  const marks = marksIn(store, set);
+  const keep = (next: string, s: Store = store): Store => keepOpen(s, { ...set, marks: next });
 
   const finish = (all: string) => {
     if (!all) return;
     const count = countOf(all, kind, other);
-    onStore({ ...putPlan(store, addCount(plan, count)), open: null });
+    onStore(keep("", putPlan(store, addCount(plan, count))));
     setEnded({ marks: all, count });
     setStopping(false);
   };
@@ -73,7 +73,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const undoLast = () => {
     if (!ended) return onStore(keep(marks.slice(0, -1)));
     const counts = plan.counts.filter((c) => !(c.at === ended.count.at && c.kind === kind && Boolean(c.other) === other));
-    onStore({ ...putPlan(store, { ...plan, counts }), open: keep(ended.marks.slice(0, -1)).open });
+    onStore(keep(ended.marks.slice(0, -1), putPlan(store, { ...plan, counts })));
     setEnded(null);
   };
 

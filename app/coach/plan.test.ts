@@ -9,7 +9,7 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepsFor, membersOf, peopleIn, planOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, planOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
 import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
@@ -405,6 +405,25 @@ test("a set left half done says so on its button", () => {
   assert.equal(countWords("practice", tapped(store, "abcd1234", "practice")), "Count 20 balls");
   assert.equal(countWords("first", tapped(store, "efgh5678", "first")), "Count 40 balls");
   assert.equal(tapped({ ...store, open: { ...store.open!, other: true } }, "abcd1234", "first"), 0);
+});
+
+test("starting one player's count leaves another's as it was", () => {
+  const people = ["Ali", "Bea", "Cal"].map((name) => ({ ...joined(team, name, "right"), made: T0 }));
+  const [ali, bea, cal] = people;
+  let s: Store = people.reduce(putPlan, putTeam(EMPTY_STORE, team));
+  s = keepOpen(s, { id: ali.id, kind: "first", marks: "iio" });
+  s = keepOpen(s, { id: bea.id, kind: "first", marks: "o" });
+  s = keepOpen(s, { id: ali.id, kind: "practice", marks: "ii" });
+  assert.deepEqual([tapped(s, ali.id, "first"), tapped(s, bea.id, "first"), tapped(s, ali.id, "practice"), tapped(s, cal.id, "first")], [3, 1, 2, 0]);
+  assert.equal(marksIn(s, { id: ali.id, kind: "first", other: true }), "", "the shot that isn't coached is a set of its own");
+  assert.deepEqual(parseStore(JSON.stringify(s)), s, "all of them are still there after a reload");
+  const over = keepOpen(s, { id: ali.id, kind: "practice", marks: "" }); // finished, or every ball undone
+  assert.deepEqual([tapped(over, ali.id, "practice"), tapped(over, ali.id, "first"), tapped(over, bea.id, "first")], [0, 3, 1]);
+  assert.deepEqual([dropOpen(s, ali.id), dropPlan(s, ali.id)].map((x) => [tapped(x, ali.id, "first"), tapped(x, ali.id, "practice"), tapped(x, bea.id, "first")]), [[0, 0, 1], [0, 0, 1]]);
+  const none = dropTeam(s, team.id);
+  assert.deepEqual([none.open, none.held, none.plans], [null, undefined, []]);
+  const lies = parseStore(JSON.stringify({ ...s, held: [{ id: 4, kind: "first", marks: "i" }, { id: "abcd1234", kind: "first", marks: "i".repeat(41) }, "x", null] }));
+  assert.equal(lies.held, undefined);
 });
 
 test("the message to a team says what it needs next, and never one player's number", () => {

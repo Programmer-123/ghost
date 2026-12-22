@@ -22,7 +22,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -271,7 +271,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
   if (filming) {
     const use = (marks: string) => {
       const count = countOf(marks, filming);
-      onMine({ ...putPlan(here, addCount(all, count)), open: null });
+      onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, marks: "" }));
       setFilming(null);
       setCounting({ kind: filming, other: false, made: { marks, count } });
     };

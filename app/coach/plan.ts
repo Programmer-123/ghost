@@ -25,7 +25,7 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40, sets: 60 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
@@ -407,7 +407,7 @@ export const putTeam = (s: Store, t: Team): Store => ({
   ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams), plans: s.plans.map((p) => (p.team?.id === t.id ? asTeam(p, t) : p)),
 });
 /** A team gone, and everyone in it. */
-export const dropTeam = (s: Store, id: string): Store => ({ ...s, teams: (s.teams ?? []).filter((t) => t.id !== id), plans: s.plans.filter((p) => p.team?.id !== id), open: membersOf(s, id).some((p) => p.id === s.open?.id) ? null : s.open });
+export const dropTeam = (s: Store, id: string): Store => membersOf(s, id).reduce<Store>((left, p) => dropPlan(left, p.id), { ...s, teams: (s.teams ?? []).filter((t) => t.id !== id) });
 
 /** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it.
  *  Without it the team, the player's own code and the time of day come out of the link too, since any of them could be
@@ -498,7 +498,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -511,17 +511,22 @@ export function parseStore(raw: string | null): Store {
   }
   if (!v || typeof v !== "object") return EMPTY_STORE;
   const o = v as Record<string, unknown>;
-  const open = (o.open ?? {}) as Record<string, unknown>;
-  const kind = KINDS.find((k) => k === open.kind);
   const plans = (Array.isArray(o.plans) ? o.plans : []).slice(0, LIMITS.players).flatMap((p) => readPlan(p) ?? []);
   const teams = (Array.isArray(o.teams) ? o.teams : []).slice(0, LIMITS.teams).map(readPlan).filter(isTeam);
-  return {
+  const store: Store = {
     coach: clean(o.coach, LIMITS.coach),
     plans: plans.filter((p, i) => plans.findIndex((q) => q.id === p.id) === i),
-    open: typeof open.id === "string" && kind && typeof open.marks === "string" && /^[io]{1,40}$/.test(open.marks) ? { id: open.id, kind, marks: open.marks, ...(open.other === true ? { other: true as const } : {}) } : null,
+    open: null,
     ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
     ...(teams.length ? { teams: teams.filter((t, i) => teams.findIndex((o) => o.id === t.id) === i) } : {}),
   };
+  return withSets(store, [o.open, ...(Array.isArray(o.held) ? o.held.slice(0, LIMITS.sets) : [])].flatMap(readOpen));
+}
+function readOpen(v: unknown): Open[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const kind = KINDS.find((k) => k === o.kind);
+  if (typeof o.id !== "string" || !kind || typeof o.marks !== "string" || !/^[io]{1,40}$/.test(o.marks)) return [];
+  return [{ id: o.id, kind, marks: o.marks, ...(o.other === true ? { other: true as const } : {}) }];
 }
 
 export const planOf = (s: Store, id: string) => s.plans.find((p) => p.id === id);
@@ -530,7 +535,27 @@ export function putPlan(s: Store, p: Plan): Store {
   const rest = p.sample ? s.plans : s.plans.filter((o) => !o.sample);
   return { ...s, plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
 }
-export const dropPlan = (s: Store, id: string): Store => ({ ...s, plans: s.plans.filter((p) => p.id !== id), open: s.open?.id === id ? null : s.open });
+export const dropPlan = (s: Store, id: string): Store => dropOpen({ ...s, plans: s.plans.filter((p) => p.id !== id) }, id);
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
+
+// ---- sets left half done ------------------------------------------------------------------------------------------
+
+/** Which set: whose, which count, and whether it's the shot that isn't coached. */
+type Which = Omit<Open, "marks">;
+const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other;
+const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
+function withSets(s: Store, sets: Open[]): Store {
+  const [open = null, ...held] = sets.filter((o, i) => sets.findIndex((q) => isSet(o, q)) === i).slice(0, LIMITS.sets);
+  const next: Store = { ...s, open, held };
+  if (!held.length) delete next.held;
+  return next;
+}
+
+/** The balls tapped so far in this set, a letter for each, or "" when there are none. */
+export const marksIn = (s: Store, w: Which) => setsOf(s).find((o) => isSet(o, w))?.marks ?? "";
+/** A set as it stands after a tap. Everybody else's stay as they were left. One with no balls in it is over. */
+export const keepOpen = (s: Store, o: Open): Store => withSets(s, [...(o.marks ? [o] : []), ...setsOf(s).filter((q) => !isSet(o, q))]);
+/** One player's half-done sets gone. */
+export const dropOpen = (s: Store, id: string): Store => withSets(s, setsOf(s).filter((o) => o.id !== id));
 /** Balls already tapped in this set, when it was left half done. */
-export const tapped = ({ open }: Store, id: string, kind: Kind) => (open?.id === id && open.kind === kind && !open.other ? open.marks.length : 0);
+export const tapped = (s: Store, id: string, kind: Kind) => marksIn(s, { id, kind }).length;
