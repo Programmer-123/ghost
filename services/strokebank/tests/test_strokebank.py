@@ -1119,7 +1119,7 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
         (tmp_path / "cuelibrary.json").write_text(json.dumps(doc))
         (tmp_path / "cuelibrary_members.json").write_text(json.dumps({i: cues for i, *_, cues in cards}))
 
-    asked, looks = [], []
+    asked, looks, bodies = [], [], []
 
     def objects(line, turn):
         return ""
@@ -1134,6 +1134,11 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
             return rg.Looks(entries=[rg.Look(entry=int(line.split(" | ")[0]), why="no",
                                              verdict=objects(line, len(looks)) or "good")
                                      for line in text.splitlines()[1:]])
+        if out is rg.Bodies:  # the two readings agree on the knee only
+            bodies.append(text)
+            other = rg.Moves(number="lean", way="more" if len(bodies) % 2 else "less")
+            return rg.Bodies(entries=[rg.Body(entry=0, moves=[rg.Moves(number="knee", way="more"), other]),
+                                      rg.Body(entry=99, moves=[other])])
         asked.append(text)
         again = "did not fit" in text
         rows = []
@@ -1152,7 +1157,18 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     got = [(c["id"], c["cue"], c["when"], c["coaches"]) for c in doc["cards"]]
     # vague and one-coach cards are out; of two that cannot be told apart the one with fewer coaches goes
     assert got == [("sq-racket-up-1", "early", "near the wall", 5), ("sq-racket-up-2", "long", "mid court", 3)]
-    assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "coaches"}
+    assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "drill_id", "body",
+                                    "coaches"}
+    assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]
+
+    # the drill: the first linked one that fits the page, for entries whose card has one
+    drill = {"sport": "squash", "short": "Drive ten into the box."}
+    (tmp_path / "drillbook_all.json").write_text(json.dumps({"cards": [
+        {**drill, "id": "d1", "page_ok": False}, {**drill, "id": "d2", "page_ok": True}]}))
+    (tmp_path / "cue_drills.json").write_text(json.dumps({"aa": ["gone", "d1", "d2"], "bb": ["d1"]}))
+    assert rg.main(["drills", "--out", str(tmp_path / "out")]) == 0
+    doc = json.loads((tmp_path / "out" / "squash.json").read_text())
+    assert [(c["drill"], c["drill_id"]) for c in doc["cards"]] == [("Drive ten into the box.", "d2"), ("", "")]
 
     # a rebuild: new wording and new card ids, the same cues behind them, and one new card
     library([("zz", "new", 9, ["9"]), ("b2", "longer", 4, ["4", "5", "10"]), ("a2", "earlier", 2, ["1", "2", "11"])])
