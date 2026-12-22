@@ -60,7 +60,7 @@ export function html(markdown) {
 export const only = (words, is) =>
   words.split("\n").flatMap((l) => {
     const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
-    return !what || !(what in is) ? [l] : Boolean(is[what]) === !not ? [only(rest, is)] : [];
+    return !what || !(what in is) ? [l] : Boolean(is[what]) === !not ? [only(rest, is)].filter(Boolean) : [];
   }).join("\n");
 
 /** The words with the seller's details in. A placeholder nothing fills stops the build. */

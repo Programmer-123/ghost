@@ -3,7 +3,7 @@
 // Which shot, and what counts as In: the same for one player or a whole team. Squash shots come with a box on the
 // court; every other sport is in the coach's own words.
 
-import { Segment, Segments } from "@/components/ghost/blocks";
+import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Input } from "@/components/ghost/controls";
 import { SHOTS } from "../ghost/target/shots";
 import { Aim } from "./bits";
@@ -92,15 +92,20 @@ export function ShotFields({ d, onShot, onSport, hand, onHand, ids, missing }: P
               </Segment>
             ))}
           </div>
-          <Aim plan={{ aim, hand }} className="max-w-[460px] self-center pt-1" />
-          <Segments aria-label="Size of the box" className="[&>*]:flex-1">
-            {SIZE_IDS.map((s) => (
-              <Segment key={s} pressed={d.size === s} onClick={() => onShot({ size: s })}>
-                {s}
-              </Segment>
-            ))}
-          </Segments>
-          <p className="text-[14px] leading-relaxed text-(--soft)">{tapeWords({ aim })}</p>
+          <Aim plan={{ aim, hand }} className="w-full max-w-[300px] self-center pt-1 sm:max-w-[420px]" />
+          <details className="border-y">
+            <Summary className="w-full!">Target: {d.size} box</Summary>
+            <div className="flex flex-col gap-3.5 pt-1 pb-4">
+              <Segments aria-label="Size of the box" className="[&>*]:flex-1">
+                {SIZE_IDS.map((s) => (
+                  <Segment key={s} pressed={d.size === s} onClick={() => onShot({ size: s })}>
+                    {s}
+                  </Segment>
+                ))}
+              </Segments>
+              <p className="text-[14px] leading-relaxed text-(--soft)">{tapeWords({ aim })}</p>
+            </div>
+          </details>
         </>
       ) : (
         <>

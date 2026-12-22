@@ -57,7 +57,8 @@ async function poseModel() {
   await writeFile(kept, data);
   return data;
 }
-const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
+const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg", "coach/example-report-1.jpg", "coach/example-report-2.jpg"]; // as sample.ts names them, from the page
+const REPORT = "coach/example-report.pdf";
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
 const define = { "process.env.NODE_ENV": '"production"', "process.env.SITE_FOLDERS": single ? '""' : '"1"', "process.env.COACH_ASK": JSON.stringify((!single && process.env.COACH_ASK) || "") }; // COACH_ASK comes from site/build.mjs once payments are on
 const plain = { bundle: true, minify: true, write: false, jsx: "automatic", define, legalComments: "none", logLevel: "warning" };
@@ -86,7 +87,7 @@ const outside = (html) =>
 
 /** The page's script, and beside it the parts only some people need, such as the video counter, each fetched when it's
  *  first opened. In a single file there is nowhere to fetch them from, so they all go in it. */
-async function scripts(tag) {
+async function scripts() {
   const target = ["es2020", "safari15"];
   const [made, boot] = await Promise.all([
     build({
@@ -96,7 +97,7 @@ async function scripts(tag) {
         resolveDir: ROOT,
         loader: "tsx",
       },
-      ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: `coach-${tag}`, chunkNames: "part-[hash]",
+      ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: "coach-[hash]", chunkNames: "part-[hash]",
       metafile: true,
     }),
     build({ ...plain, target, entryPoints: [path.join(ROOT, "app/front/boot.ts")], format: "iife" }),
@@ -104,14 +105,14 @@ async function scripts(tag) {
   const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
   if (next.length) throw new Error(`the coach page pulls in Next.js (${next[0]}), so it can't stand alone`);
   const all = made.outputFiles.map((f) => ({ name: path.basename(f.path), text: f.text }));
-  return { main: all.find((f) => f.name === `coach-${tag}.js`).text, all, boot: boot.outputFiles[0].text };
+  return { main: all.find((f) => f.name.startsWith("coach-")), all, boot: boot.outputFiles[0].text };
 }
 
 /** The site's own stylesheet, with only the utility classes these files use. */
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -160,16 +161,14 @@ ${tail}
 `;
 }
 
-// A new name for each build of the script and styles, so a phone never mixes an old one with a new page.
-const tag = Date.now().toString(36);
 const { PAGES, PAGE_IDS, LINKS, LINK_IDS, draw } = await front();
 const pages = PAGE_IDS.map((at) => ({ at, card: PAGES[at], body: single ? "" : outside(draw(at)) }));
 const links = LINK_IDS.map((id) => ({ at: "link", card: LINKS[id] }));
-const [js, css] = await Promise.all([scripts(tag), styles()]); // after the pages, whose styles go in the stylesheet
+const [js, css] = await Promise.all([scripts(), styles()]); // after the pages, whose styles go in the stylesheet
 await mkdir(OUT, { recursive: true });
 if (single) {
   const file = path.join(OUT, "coach.html");
-  let whole = js.main;
+  let whole = js.main.text;
   for (const p of PICTURES) whole = whole.replaceAll(p, `data:image/jpeg;base64,${(await readFile(path.join(ROOT, "public", p))).toString("base64")}`);
   await writeFile(file, page({ card: PAGES.front, at: "front", head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
@@ -178,8 +177,11 @@ if (single) {
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
-  const head = `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">\n<script src="boot-${tag}.js"></script>`;
-  const tail = `<script type="module" src="coach-${tag}.js"></script>`;
+  // Named by what is in them, so a phone never mixes an old one with a new page, and never fetches the same one twice.
+  const named = (what, text, ext) => `${what}-${createHash("sha256").update(text).digest("hex").slice(0, 8)}.${ext}`;
+  const sheet = named("coach", css, "css"), boot = named("boot", js.boot, "js");
+  const head = `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="${sheet}">\n<script src="${boot}"></script>`;
+  const tail = `<script type="module" src="${js.main.name}"></script>`;
   for (const p of [...pages, ...links]) {
     await mkdir(path.join(SITE, p.card.path), { recursive: true });
     await writeFile(path.join(SITE, p.card.path, "index.html"), page({ ...p, head, tail }));
@@ -190,8 +192,8 @@ if (single) {
   }
   await Promise.all([
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
-    writeFile(path.join(SITE, `coach-${tag}.css`), css),
-    writeFile(path.join(SITE, `boot-${tag}.js`), js.boot),
+    writeFile(path.join(SITE, sheet), css),
+    writeFile(path.join(SITE, boot), js.boot),
     ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
     // Named as app/swing/tracker.ts asks for them.
     // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
@@ -199,9 +201,9 @@ if (single) {
     ...["vision_wasm_internal.js", "vision_wasm_internal.wasm"].map((f) => cp(path.join(TRACKER, "wasm", f), path.join(SITE, "tracker", f))),
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
-    ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
+    ...[...PICTURES, REPORT].map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     ...[...pages, ...links].map(({ card }) => cp(path.join(ROOT, "public/coach", card.picture), path.join(SITE, card.picture))),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
   ]);
-  console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.main.length / 1024)} KB, ${Math.round(js.all.reduce((n, f) => n + f.text.length, 0) / 1024)} KB with every part, styles ${Math.round(css.length / 1024)} KB)`);
+  console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.main.text.length / 1024)} KB, ${Math.round(js.all.reduce((n, f) => n + f.text.length, 0) / 1024)} KB with every part, styles ${Math.round(css.length / 1024)} KB)`);
 }

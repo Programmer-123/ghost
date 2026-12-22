@@ -27,7 +27,7 @@ export function PayNote({ store }: { store: Store }) {
   return (
     <section aria-label="Paying for Regroove" className="flex flex-col gap-4 border-l border-(--line-strong) pl-4">
       <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-        You have {players} players.{free > 0 && ` ${free === 1 ? "The first is" : `The first ${free} are`} free.`} For as many as you like, it&apos;s {prices.join(" or ")}. Your players stay where they are either way.
+        You have {players} players{store.plans.some((p) => p.team) && " outside your teams"}.{free > 0 && ` ${free === 1 ? "The first is" : `The first ${free} are`} free.`} For as many as you like, it&apos;s {prices.join(" or ")}. Your players stay where they are either way.
       </p>
       <div className="flex flex-wrap gap-2.5">
         <LinkButton href="pay/" variant="outline">

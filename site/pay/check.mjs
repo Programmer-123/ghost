@@ -39,8 +39,9 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 const { CHROMIUM, WEBKIT } = process.env;
 const browser = await (WEBKIT ? webkit : chromium).launch({ executablePath: WEBKIT || CHROMIUM || undefined });
 const shots = process.env.SHOTS;
-// An answer that is meant to be "no". And taking a picture in Safari's engine tries to add a style, which the page refuses.
-const expected = shots && WEBKIT ? /status of [45]\d\d|ERR_FAILED|Refused to apply a stylesheet because its hash/ : /status of [45]\d\d|ERR_FAILED/;
+// An answer that is meant to be "no", or none at all, which Safari's engine has its own words for. There, taking a picture
+// also tries to add a style, which the page refuses.
+const expected = new RegExp(["status of [45]\\d\\d", "ERR_FAILED", ...(WEBKIT ? ["/api/pay/\\w+ due to access control checks"] : []), ...(shots && WEBKIT ? ["Refused to apply a stylesheet because its hash"] : [])].join("|"));
 if (shots) await mkdir(shots, { recursive: true });
 
 /** A pretend Stripe, and any number of phones that can only reach it and the site. */
@@ -72,12 +73,12 @@ function world(mode = "live", year = {}) {
     return route.fulfill({ status: body ? 200 : 404, contentType: TYPES[path.extname(file)] ?? "text/plain", body: body ?? "not found" });
   };
   shop.phone = async (size = { width: 390, height: 844 }) => {
-    const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, reducedMotion: "reduce" });
+    const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, reducedMotion: "reduce", serviceWorkers: "block" }); // the worker leaves all of this alone (../offline)
     const problems = [];
     await context.route("**/*", answer);
     await context.route("https://checkout.stripe.com/pretend-pay/**", (route) => route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><title>Paid</title><script>location.replace(${JSON.stringify(fake.payFor(new URL(route.request().url()).pathname.split("/").at(-1), shop.buyer))})</script>` }));
     context.on("page", (p) => {
-      p.on("pageerror", (e) => problems.push(String(e)));
+      p.on("pageerror", (e) => !expected.test(String(e)) && problems.push(String(e))); // Safari's engine tells of a lost request here
       p.on("console", (m) => m.type() === "error" && !expected.test(m.text()) && problems.push(m.text()));
     });
     const page = await context.newPage();
@@ -280,6 +281,43 @@ await check("a coach who already pays on this phone can't pay a second time, by 
   await heading(page, "You're all set");
 });
 
+await check("a coach is told the price at the fourth player, not before, and not once they pay", async ({ page, shop }) => {
+  const [like] = JSON.parse(JSON.parse(await readFile(path.join(ROOT, "tests/journeys/old-links.json"), "utf8")).saved["ghost.coach.plans.v1"]).plans;
+  const one = (player, more = {}) => ({ ...like, id: `check${player.toLowerCase()}`, player, team: undefined, sample: undefined, ...more });
+  const list = [one("Ana"), one("Ben"), one("Cat"), one("Dev", { team: { id: "checkteam1", name: "Firsts" } }), one("Eve", { sample: true })];
+  const see = async (plans) => {
+    await page.goto(SITE);
+    await page.evaluate((plans) => localStorage.setItem("ghost.coach.plans.v1", JSON.stringify({ coach: "Sam", plans, open: null })), plans);
+    await page.goto(`${SITE}/coach/#/players`);
+    await page.getByText("Ana", { exact: true }).waitFor();
+    await page.waitForTimeout(300);
+  };
+  const note = page.getByText("it's £19 a month or £190 a year");
+  await see(list);
+  assert.equal(await note.count(), 0); // a team's players and the made-up one don't count
+  await see([...list, one("Fay")]);
+  await page.getByText("You have 4 players outside your teams. The first 3 are free. For as many as you like, it's £19 a month or £190 a year.").waitFor();
+  await look(page, "26-fourth-player");
+  await press(page, "Not now");
+  await see([...list, one("Fay")]);
+  assert.equal(await note.count(), 0);
+  await see([...list, one("Fay"), one("Gus")]);
+  await note.waitFor();
+  assert.equal(await page.getByText("Fay", { exact: true }).count(), 1); // nothing is hidden
+  await page.getByRole("link", { name: "See the prices" }).click();
+  await heading(page, "Prices");
+  await press(page, "Pay £19 a month");
+  await page.locator("#pay").click();
+  await heading(page, "Paid. Thank you.");
+  await see([...list, one("Fay"), one("Gus")]);
+  assert.equal(await note.count(), 0);
+  assert.ok(await page.evaluate(() => Number(localStorage.getItem("regroove.paid.v1")) > Date.now())); // Stripe was asked, and said yes
+  shop.offline = true; // and with no signal, nobody who has paid is asked
+  await page.evaluate(() => localStorage.removeItem("regroove.paid.v1"));
+  await see([...list, one("Fay"), one("Gus")]);
+  assert.equal(await note.count(), 0);
+});
+
 await check("a refund that never arrived says so, and how to put it right", async ({ page, shop }) => {
   await buy(page, "Pay £60");
   await press(page, "Cancel and get a refund");
@@ -397,6 +435,19 @@ await check("in test mode there is a yellow band, a list of what is missing, and
   await page.getByText("Stripe is set up. Try a payment.").waitFor();
   await buy(page, "Pay £60");
   await page.getByText("No money moves here.").waitFor();
+}, "test");
+
+await check("while testing, no coach is asked for money", async ({ page }) => {
+  const saved = JSON.parse(await readFile(path.join(ROOT, "tests/journeys/old-links.json"), "utf8")).saved["ghost.coach.plans.v1"];
+  await page.goto(SITE);
+  await page.evaluate((saved) => {
+    const all = JSON.parse(saved);
+    localStorage.setItem("ghost.coach.plans.v1", JSON.stringify({ ...all, plans: ["Ana", "Ben", "Cat", "Dev", "Eve"].map((player) => ({ ...all.plans[0], id: `check${player.toLowerCase()}`, player })) }));
+  }, saved);
+  await page.goto(`${SITE}/coach/#/players`);
+  await page.getByText("Eve", { exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByRole("link", { name: "See the prices" }).count(), 0);
 }, "test");
 
 await browser.close();
