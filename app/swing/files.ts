@@ -37,6 +37,8 @@ export const LOADER: Piece = { url: FILES.loader.file, bytes: FILES.loader.bytes
 export const WASM: Piece = { url: FILES.wasm.file, bytes: FILES.wasm.bytes, sent: FILES.wasm.sent, type: "application/wasm" };
 export const MODEL = piecesOf(FILES.model);
 const ALL = [LOADER, WASM, ...MODEL];
+/** What the first download costs a coach's data, in MB. */
+export const DOWNLOAD_MB = Math.round(ALL.reduce((n, p) => n + p.sent, 0) / 1e6);
 
 /**
  * Whether the tracker is on the phone now: kept, or there was no room for it, or the browser keeps nothing for a page

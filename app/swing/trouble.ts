@@ -1,6 +1,6 @@
 // Everything that can stop a body check, and what the coach is told: what happened, then what to do next.
 
-export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "blank" | "stuck" | "silent" | "sound" | "too-big" | "no-hits";
+export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "black" | "stuck" | "silent" | "sound" | "too-big" | "no-hits";
 
 export class ClipError extends Error {
   constructor(readonly why: Why, detail: unknown = "") {
@@ -30,7 +30,7 @@ export const TROUBLE: Record<Why, string> = {
   tracker: "The body tracker didn't start. Close other apps and tabs, reload the page and try again.",
   file: "The phone couldn't read that file. If the video is in iCloud, open it in Photos first so it downloads, then choose it again.",
   video: "This browser can't play that video, so it can't be measured. Open it on the phone that filmed it. For next time on an iPhone: Settings, Camera, Formats, Most Compatible.",
-  blank: "The phone wouldn't show the pictures in this video. Turn off Low Power Mode, then open the video again.",
+  black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Turn off Low Power Mode if it's on, load the page again and retry, or try it in another browser.",
   stuck: "The video stopped part-way and wouldn't carry on. Try it again. If it stops again, trim it to about ten swings in Photos and use that.",
   silent: "This video has no sound, and the hits are found by their sound. If the original has sound, save it to Files (Share, Save to Files) and choose it from there, because an iPhone can change a video picked from Photos. Otherwise film again with the sound on.",
   sound: "This browser can't read the sound in this video, so it can't find the hits. Use the original from the phone's camera, not a screen recording or a copy from another app.",
