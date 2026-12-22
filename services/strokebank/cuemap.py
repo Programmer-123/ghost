@@ -248,6 +248,7 @@ def channel_sets(cards: list[dict]) -> dict[str, set[str]]:
     path = WORK / "cuelibrary_members.json"
     members = json.loads(path.read_text()) if path.exists() else {}
     who = {key_of(r): r.get("channel") or r["video"] for r in _read_jsonl(WORK / "labels.jsonl")}
+    who |= {r["key"]: r.get("channel") or r["video"] for r in _read_jsonl(WORK / "cues_text.jsonl")}  # no clip behind
     return {c["id"]: {who[k] for k in members.get(c["id"], []) if k in who} for c in cards}
 
 
