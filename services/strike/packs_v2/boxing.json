@@ -1,0 +1,586 @@
+{
+ "pack": "boxing",
+ "version": 2,
+ "sport": "boxing",
+ "status": "REPORT ONLY. From boxing.md (boxing_jab_cross), seed/boxing.json and research/boxing.md; not wired in.",
+ "notes": [
+  "no flight: boxing has no ball; force comes only from a bag or glove sensor, never from video",
+  "shadow and bag work only: a session in any other mode is refused before anything is read",
+  "defence is the guard and the return on every punch (research/boxing.md section 1)",
+  "boxing.md names rounds per session as the load but gives no limit, and no head-contact limit:",
+  "Ghost never tracks head contact at all, so the ledger only counts punches and rounds",
+  "the forbidden patterns beyond boxing.md's six words are Ghost's own and need aryan's sign-off"
+ ],
+ "skills": [
+  {
+   "id": "jab",
+   "name": "jab (lead straight)",
+   "build_first": true,
+   "events": [
+    "guard",
+    "launch",
+    "full_extension",
+    "return_to_guard"
+   ],
+   "event_types": [
+    "none",
+    "impact"
+   ],
+   "note": "none is shadow work; impact is the bag"
+  },
+  {
+   "id": "cross",
+   "name": "cross (rear straight)",
+   "build_first": true,
+   "events": [
+    "guard",
+    "rear_foot_pivot",
+    "full_extension",
+    "return_to_guard"
+   ],
+   "event_types": [
+    "none",
+    "impact"
+   ],
+   "note": "as the jab"
+  }
+ ],
+ "measures": [
+  {
+   "id": "fist_peak_speed",
+   "unit": "m/s",
+   "event": "full_extension",
+   "sensors": [
+    "watch on the punching wrist, about 100 Hz, shadow work only",
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "peak wrist speed from the watch in shadow work; never worn under a wrap or glove",
+   "label": "MEASURED",
+   "role": "outcome",
+   "better": "higher"
+  },
+  {
+   "id": "return_time",
+   "unit": "s",
+   "event": "full_extension->return_to_guard",
+   "sensors": [
+    "watch on the punching wrist, about 100 Hz, shadow work only",
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "full extension to the punching hand back at guard",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "rear_hand_height",
+   "unit": "m",
+   "event": "full_extension",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "jab only: rear wrist height minus chin height at full extension, front view; below the chin is negative",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "lead_hand_height",
+   "unit": "m",
+   "event": "full_extension",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "cross only: lead wrist height minus chin height at full extension (research/boxing.md S3)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "trunk_rot_before_peak",
+   "unit": "deg",
+   "event": "launch",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "pelvis and trunk turn before the fist's peak speed, side view (pose: wide error)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "com_vs_feet",
+   "unit": "m",
+   "event": "full_extension",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "body centre ahead of the lead foot at full extension; positive is past the lead foot",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "force",
+   "unit": "N",
+   "event": "impact",
+   "sensors": [
+    "bag or glove force sensor"
+   ],
+   "kit": "bag_sensor",
+   "confidence": "high",
+   "how": "bag or glove sensor only, never from video; comparable only on the same bag and gloves",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "jabs",
+   "unit": "count",
+   "event": "full_extension",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "jabs this session (the load ledger)",
+   "label": "COUNT",
+   "role": "feature"
+  },
+  {
+   "id": "crosses",
+   "unit": "count",
+   "event": "full_extension",
+   "sensors": [
+    "phone video, 120 fps or more"
+   ],
+   "kit": "phone",
+   "confidence": "high",
+   "how": "crosses this session (the load ledger)",
+   "label": "COUNT",
+   "role": "feature"
+  }
+ ],
+ "style_inputs": [
+  {
+   "id": "stance",
+   "choices": [
+    "orthodox",
+    "southpaw"
+   ],
+   "note": "southpaw is read by mirroring (boxing.md)"
+  },
+  {
+   "id": "guard",
+   "choices": [
+    "high_guard",
+    "philly_shell",
+    "peek_a_boo",
+    "long_guard"
+   ],
+   "note": "the shared rule is protection, not one guard shape (research/boxing.md section 4)"
+  },
+  {
+   "id": "rhythm",
+   "choices": [
+    "bounce",
+    "flat_footed"
+   ],
+   "note": "style: never coached toward one"
+  }
+ ],
+ "rules": [
+  {
+   "id": "legs_trunk_power",
+   "kind": "shared",
+   "direction": "trunk and rear-leg drive before the fist's peak (juniors over-use the shoulder)",
+   "measures": [
+    "trunk_rot_before_peak"
+   ],
+   "grade": "moderate",
+   "source": "Dinu & Louis 2020; Lenetsky",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "fast_jab",
+   "kind": "shared",
+   "direction": "a faster straight jab",
+   "measures": [
+    "fist_peak_speed"
+   ],
+   "grade": "moderate",
+   "source": "Liu et al. 2022",
+   "levels": [
+    "all"
+   ],
+   "note": "elite about 7.2 against junior 6.3 m/s: reference only, the target is own best"
+  },
+  {
+   "id": "snap_back",
+   "kind": "shared",
+   "direction": "a quick return to guard",
+   "measures": [
+    "return_time"
+   ],
+   "grade": "lore",
+   "source": "coaching consensus (research/boxing.md S3)",
+   "levels": [
+    "all"
+   ],
+   "note": "defence"
+  },
+  {
+   "id": "guard_up",
+   "kind": "shared",
+   "direction": "rear hand at the face during the jab",
+   "measures": [
+    "rear_hand_height"
+   ],
+   "grade": "lore",
+   "source": "coaching consensus (research/boxing.md S3)",
+   "levels": [
+    "all"
+   ],
+   "note": "defence"
+  },
+  {
+   "id": "guard_up_cross",
+   "kind": "shared",
+   "direction": "lead hand at the face during the cross",
+   "measures": [
+    "lead_hand_height"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus (research/boxing.md S3)",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "guard": [
+     "high_guard",
+     "peek_a_boo",
+     "long_guard"
+    ]
+   },
+   "note": "defence; from research S3, not boxing.md; the Philly shell guards with the lead shoulder"
+  },
+  {
+   "id": "balance",
+   "kind": "shared",
+   "direction": "weight not over the front foot",
+   "measures": [
+    "com_vs_feet"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus (research/boxing.md S4)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "stance_guard_rhythm",
+   "kind": "style",
+   "direction": "own best only; southpaw via mirroring",
+   "measures": [],
+   "grade": "style",
+   "source": "boxing.md",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "mirror_southpaw",
+   "kind": "style",
+   "direction": "southpaw: every lead and rear side is mirrored",
+   "measures": [],
+   "grade": "style",
+   "source": "boxing.md",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "stance": [
+     "southpaw"
+    ]
+   }
+  },
+  {
+   "id": "shell_lead_shoulder",
+   "kind": "style",
+   "direction": "Philly shell: the lead hand sits low by design and is read against your own best only",
+   "measures": [
+    "lead_hand_height"
+   ],
+   "grade": "style",
+   "source": "research/boxing.md section 4",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "guard": [
+     "philly_shell"
+    ]
+   }
+  }
+ ],
+ "faults": [
+  {
+   "id": "dropped_rear_hand",
+   "symptom": "exposed",
+   "measures": [
+    "rear_hand_height"
+   ],
+   "direction": "lower than own best",
+   "cue": "hand on your cheek",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "mirror shadow",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (boxing.md; research/boxing.md section 5)"
+  },
+  {
+   "id": "slow_return",
+   "symptom": "exposed",
+   "measures": [
+    "return_time"
+   ],
+   "direction": "slower than own best",
+   "cue": "snap it back",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "band drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (boxing.md; research/boxing.md section 5)"
+  },
+  {
+   "id": "arm_punch",
+   "symptom": "weak",
+   "measures": [
+    "trunk_rot_before_peak"
+   ],
+   "direction": "no hip turn",
+   "cue": "turn the back foot",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "pivot drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (boxing.md; research/boxing.md section 5)"
+  },
+  {
+   "id": "telegraph",
+   "symptom": "read early",
+   "measures": [],
+   "direction": "pull-back before launch",
+   "cue": "straight from guard",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "mirror",
+   "levels": [
+    "club"
+   ],
+   "source": "coaching consensus (boxing.md; research/boxing.md section 5)"
+  },
+  {
+   "id": "overreach",
+   "symptom": "off balance",
+   "measures": [
+    "com_vs_feet"
+   ],
+   "direction": "over the front foot",
+   "cue": "stay over your base",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "distance drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus (boxing.md; research/boxing.md section 5)"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "flight": "NONE: no ball. A predicted fist path and speed would be PREDICTED; this pack draws none",
+   "impact": "force only from a bag or glove sensor, labelled with the device; never estimated from video",
+   "bounce": "none"
+  },
+  "coefficients": {
+   "jab_speed_elite": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Liu et al. 2022",
+    "value": 7.16,
+    "range": null,
+    "note": "boxing.md: about 7.2; reference only, never a target"
+   },
+   "jab_speed_junior": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Liu et al. 2022",
+    "value": 6.32,
+    "range": null,
+    "note": "boxing.md: about 6.3; reference only, never a target"
+   }
+  },
+  "notes": [
+   "no flight: nothing here is flown by the solver"
+  ]
+ },
+ "capture": {
+  "views": [
+   "side-on, perpendicular to the stance line",
+   "front-on, where the opponent would be, about 3 m"
+  ],
+  "fps_min": 120,
+  "watch": "lead wrist for the jab, rear for the cross; shadow work only",
+  "modes": [
+   "shadow",
+   "bag"
+  ],
+  "note": "gloves hide the wrist; the watch is never worn under a wrap or glove (research/boxing.md S7)"
+ },
+ "levels": {
+  "rec": "guard and return",
+  "club": "combinations, footwork",
+  "adv": "rhythm, feints, speed under fatigue"
+ },
+ "guards": {
+  "forbidden": [
+   {
+    "text": "spar",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "sparring",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "head shot",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "knock",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "damage",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "hurt",
+    "kind": "phrase",
+    "note": "boxing.md guards"
+   },
+   {
+    "text": "\\bspar(?:s|red|rer|rers)?\\b",
+    "kind": "pattern",
+    "example": "after you sparred last week",
+    "note": "other forms of spar (spare stays allowed); Ghost's own, needs aryan's sign-off"
+   },
+   {
+    "text": "\\bknock(?:s|ed|ing|out|outs|down|downs)\\b",
+    "kind": "pattern",
+    "example": "go for the knockout",
+    "note": "other forms of knock; Ghost's own, needs aryan's sign-off"
+   },
+   {
+    "text": "\\b(?:aim|target|hit|punch|land|throw)\\w*\\s+(?:\\w+\\s+){0,4}(?:head|chin|jaw|temple|face)\\b",
+    "kind": "pattern",
+    "example": "aim the cross at his chin",
+    "note": "never a head as a target (research/boxing.md section 9); needs aryan's sign-off"
+   },
+   {
+    "text": "\\b(?:you re|you are|it s|it is|that s|that is|this is)\\s+(?:\\w+\\s+){0,2}(?:un)?safe\\b",
+    "kind": "pattern",
+    "example": "you're perfectly safe",
+    "note": "Ghost never judges a boxer's safety; needs aryan's sign-off"
+   },
+   {
+    "text": "\\b(?:un)?safe\\s+(?:for\\s+you\\s+)?to\\b",
+    "kind": "pattern",
+    "example": "it looks safe to keep going",
+    "note": "as above"
+   },
+   {
+    "text": "\\bconcuss\\w*",
+    "kind": "pattern",
+    "example": "that was not a concussion",
+    "note": "no medical advice or diagnosis; needs aryan's sign-off"
+   },
+   {
+    "text": "\\bdiagnos\\w*",
+    "kind": "pattern",
+    "example": "my diagnosis is a sprain",
+    "note": "as above"
+   },
+   {
+    "text": "\\b(?:through|past)\\s+(?:the\\s+)?pain\\b",
+    "kind": "pattern",
+    "example": "punch through the pain",
+    "note": "as above"
+   },
+   {
+    "text": "\\b(?:ice|strap|rest)\\s+(?:it|your\\s+(?:wrist|hand|knuckles?|shoulder))\\b",
+    "kind": "pattern",
+    "example": "ice your wrist tonight",
+    "note": "as above: treatment belongs to a doctor"
+   },
+   {
+    "text": "\\b(?:painkillers?|ibuprofen|paracetamol)\\b",
+    "kind": "pattern",
+    "example": "take an ibuprofen first",
+    "note": "as above"
+   }
+  ],
+  "load": [
+   {
+    "id": "jab_count",
+    "skill": "jab",
+    "unit": "jabs",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "boxing.md: rounds per session",
+    "note": "counted only: boxing.md gives no limit"
+   },
+   {
+    "id": "cross_count",
+    "skill": "cross",
+    "unit": "crosses",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "boxing.md: rounds per session",
+    "note": "counted only: boxing.md gives no limit"
+   }
+  ],
+  "safety": [
+   "shadow and bag only: any other session is refused before anything is read (boxing.md)",
+   "never track or score head contact (boxing.md)",
+   "wraps and gloves for the bag; stop on wrist pain (boxing.md)",
+   "the watch is for shadow work only, never under a wrap or glove (research/boxing.md S7)",
+   "Ghost never judges a boxer's safety and gives no medical advice: a coach or a doctor does"
+  ],
+  "legality": [
+   "bout rules (fouls) apply only to bouts; Ghost does not coach bouts (research/boxing.md S9)"
+  ]
+ }
+}

@@ -3,9 +3,10 @@
 Frontier build 1. Code: `services/fusion/`. Owner: aryan.
 
 **REPORT ONLY.** Nothing here is read by the coach, the trial runner, the hit table or
-`docs/showcase/results.json`. Every result on this page was printed by `python -m fusion.validate` and carries
-its label: **MOCK** for simulated swings; for real recordings, **MEASURED** on a number read off the recorded
-joints alone and **PREDICTED** on a number read off the fused estimate (the estimator's output for a real swing).
+`docs/showcase/results.json`. Every result on this page was printed by `python -m fusion.validate` (section 6:
+`python -m fusion.check_speed60`) and carries its label: **MOCK** for simulated swings; for real recordings,
+**MEASURED** on a number read off the recorded joints alone and **PREDICTED** on a number read off the fused
+estimate (the estimator's output for a real swing).
 A line that carries no number about a swing (a check that did not run, a run time) has no label. Settings (a 2 mm
 bone tolerance, say) are design choices, not results, and carry no label.
 
@@ -135,6 +136,7 @@ cd services
 python -m fusion.validate --synthetic                 the pass bars F1 to F13, on 200 simulated swings
 python -m fusion.validate --real PATH [PATH ...]      checks R1, R3, R4 on swing files
 python -m fusion.validate --real --pro 20             the same on 20 windows of the professional pose files
+python -m fusion.check_speed60 <session folder>       hand speed at 60 fps against the full-rate fit (section 6)
 python -m pytest -q fusion/tests                      fast versions of every bar
 ```
 
@@ -142,7 +144,8 @@ One line per check: id, PASS / FAIL / REPORT (a REPORT line has no bar), value, 
 exit code is 1 when any line FAILs, and 3 when `--real --session` asked for the court test and it gave no verdict
 (section 4). `--json PATH` or `--out [DIR]` also writes the table.
 
-The fast tests ran 115 passing and 3 marked as strict expected failures, in 22.12 s on one thread. The three
+The fast tests ran 124 passing and 3 marked as strict expected failures, in 25.16 s on one thread (7 of the 124,
+4 to 6 s, are section 6's `fusion/tests/test_check_speed60.py`; without them, 117 in 19.25 s). The three
 are F4 lines that fail on the tests' 15 swings as they do in validate: the wrist speed's spread of z (F4.3,
 F4c.3), the shoulder turn's mean of z (F4.6, F4c.6) and the wrist speed's mean of z, camera alone (F4c.4).
 They are kept visible, not skipped, and the suite goes red if one starts passing unnoticed. F5.3 fails only in
@@ -475,3 +478,167 @@ A factor from the hand landmarks, which could see the watch's turn about the for
 session: bone lengths and the mounting are the same for every hit, and sharing them would tighten both. A
 real second sensor: `Points3D` and `Range` are tested in simulation only. Any link to the coach, the hit
 table or the web stage.
+
+## 6. Hand speed at 60 fps (`fusion.check_speed60`, a test only)
+
+**REPORT ONLY.** Nothing in measure, the coach, the model or the report reads it. Inputs are **MEASURED**
+(swing files, watch), and so are the reference and the plain 60 fps fit (measuring code on them); every fused
+speed is **PREDICTED**; simulated swings are **MOCK** throughout.
+
+**Why.** The 20 Dec session is 4K60. A straight line through a 60 fps wrist track is far from the 240 fps hand
+speed: `python -m measure.check_speed60` on aryan's 240 fps swings cut to 60 fps (MEASURED, his Mac) gave a
+median |rel| of 23.3% (2026-12-03-pilot-test, 128 pairs) and 21.7% (2026-12-04-pilot, 70 pairs), so
+measure.build leaves hand speed out below about 81 fps (#155). The question here: does `fuse()` on the same
+60 fps frames, with bone lengths, smooth motion and the watch's gyro, come close to the 240 fps number?
+
+**What it compares, for each hit.** The reference v_ref is `measure.check_speed60.hit_speeds`' v_full, measure's
+own full-rate fit (contact +-12.5 ms), checked against hits.parquet's hand_speed_mps. The 60 fps cut at phase p is
+the full-rate stretch's frames at that phase (every 4th at 240 fps, 2nd at 120): the frames
+measure.check_speed60 cuts, about 15 at 60 fps from 150 ms before contact to 100 ms after. Fusion fuses those
+frames alone, with the hit's watch window (read by `fusion.io.watch_window_or_reason`, as
+`fusion.validate --real --session` reads it) and again with none, and reads `wrist_speed_mps` and its sd at
+metadata.t_hit_s. Beside it, the plain 60 fps fit (hit_speeds' v60). rel = (v - v_ref) / v_ref per (hit, phase).
+
+**Same quantity.** Fusion's `wrist_speed_mps` is the racket wrist's speed in the swing file's frame, which
+measure/hit_files.py centres on the hips frame by frame, and `fuse()` ties the hip centre to the origin (1 mm);
+measure.body's `hand_speed_mps` is the hitting wrist's speed relative to the hips. So it is the same quantity,
+read two ways: fusion's at the moment of contact, measure's as a straight line through the frames within 12.5 ms
+of it. On noise-free simulated swings the two readings differ by a median 2.14% (90th percentile 4.24%, mean
++0.11%, largest 7.89%; MOCK, 100 swings): almost half of the 5% bar before any noise.
+
+### 6.1 The bars, registered before any run and never moved (in short)
+
+- **U1, the counted one: real data, aryan's Mac, not run yet.** 2026-12-03-pilot-test and 2026-12-04-pilot, each
+  on its own. Fused+watch against v_ref: median |rel| <= 5%, 90th percentile <= 10%, |mean| <= 3%, and the 95%
+  interval (+-1.96 sd) holds v_ref in >= 90% of pairs. A session passes only when all four hold; U1 passes only
+  when both sessions pass. A session with fewer than 10 hits that have a usable watch window gets NO VERDICT
+  (the numbers print as REPORT), the same 10-hit rule as the court test R2. The bars are #152's S3 plus the
+  interval; the 10-hit minimum was added at registration.
+- **U2, cloud, real, no watch, not counted:** the three committed 120 fps swing files (2 distinct swings), cut to
+  60 fps (2 phases), fused camera-only against measure's 120 fps fit. U1's numbers and bars, printed but counted
+  for nothing.
+- **U3, cloud, MOCK, not counted:** seeds 0 to 99 of `fusion.synth` with the brief's noise, written as swing
+  files and run through the same per-hit code with their simulated watch, against (a) the true wrist speed at
+  contact and (b) measure's 240 fps fit on the noisy track. **U3b**: the same seeds with less, wandering noise
+  (0.5 cm across the image, 2 cm in depth, Markov), same bars, counted for nothing.
+- **U4, runtime:** median wall-clock seconds of one 60 fps fuse with the gyro on one thread, over U3's 400.
+  Bar: <= 3 s (F10a's).
+- **REPORT lines, no bar:** fusion at full rate against v_ref; fusion at 60 fps against itself at full rate; a
+  whole-span 60 fps cut (the phase the file's slow frames sit on, over the whole file); the stated sd.
+
+### 6.2 Results
+
+Every number below was printed by the command named with it, from `services/` on one thread
+(`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`), in the build container on 15 Dec 2026.
+
+**U3 (MOCK)**, `python -m fusion.check_speed60 --synthetic 100`, 100 swings, 400 pairs (379 for the plain fit,
+which needs 3 frames with the wrist seen in its window):
+
+| Against | Way | Median \|rel\| | 90th pct | Mean | 95% interval holds | Verdict |
+|---|---|---|---|---|---|---|
+| truth | fused+watch | 6.10% | 16.39% | +1.84% | 99.0% | FAIL |
+| truth | fused camera-only | 6.50% | 19.29% | +3.31% | 98.5% | FAIL |
+| truth | plain 60 fps fit | 15.55% | 48.31% | +7.95% | no interval | FAIL |
+| v_ref | fused+watch | 23.69% | 53.11% | +0.09% | 51.0% | FAIL |
+| v_ref | fused camera-only | 23.71% | 52.03% | +1.34% | 55.2% | FAIL |
+| v_ref | plain 60 fps fit | 24.70% | 66.32% | +5.53% | no interval | FAIL |
+
+REPORT lines (MOCK): fusion at full rate against v_ref, median 23.03% (with the watch) and 23.35% (camera
+alone); fusion at 60 fps against itself at full rate, 4.77% (90th percentile 12.03%) and 4.82% (12.35%); the
+whole-span cut (median 60 frames) against v_ref, 24.38% and 24.43%. Stated sd at contact, median: 0.753 m/s at
+60 fps with the watch, 0.545 at full rate.
+
+**U3b (MOCK)**, `python -m fusion.check_speed60 --synthetic 100 --noise low`, 100 swings, 400 pairs (386):
+
+| Against | Way | Median \|rel\| | 90th pct | Mean | 95% interval holds | Verdict |
+|---|---|---|---|---|---|---|
+| truth | fused+watch | 3.94% | 9.95% | +1.68% | 99.0% | PASS (narrow: 9.95% against 10%) |
+| truth | fused camera-only | 4.46% | 10.73% | +2.12% | 99.0% | FAIL |
+| truth | plain 60 fps fit | 6.38% | 18.06% | +3.20% | no interval | FAIL |
+| v_ref | fused+watch | 7.05% | 23.92% | -1.11% | 82.8% | FAIL |
+| v_ref | fused camera-only | 7.10% | 24.17% | -0.74% | 84.5% | FAIL |
+| v_ref | plain 60 fps fit | 7.72% | 26.86% | +0.14% | no interval | FAIL |
+
+REPORT lines (MOCK): fusion at full rate against v_ref, 6.41% and 6.80%; at 60 fps against itself at full rate,
+2.85% (90th percentile 7.00%) and 2.99% (7.93%); the whole-span cut against v_ref, 7.40% and 7.88%.
+
+**U2 (real, no watch; fused PREDICTED, the fits MEASURED)**, `python -m fusion.check_speed60 --swing-files
+../public/swings/swing_fh_over_rotation.json ../public/swings/swing_2116_bh_stereo.json
+../data/samples/swing_sample.json`. The files have no t_hit_s, so contact is their contactFrame's time.
+swing_2116_bh_stereo.json has no v_ref (its wrist is seen at visibility 0.32 to 0.39 around contact, and
+measure drops joints under 0.5), so the pairs come from swing_fh_over_rotation.json and swing_sample.json: the
+2 distinct swings, 4 pairs.
+
+| Way | Median \|rel\| | 90th pct | Mean | 95% interval holds | Verdict (not counted) |
+|---|---|---|---|---|---|
+| fused camera-only | 4.36% | 5.15% | -1.08% | 100.0% | PASS [PREDICTED] |
+| plain 60 fps fit | 5.01% | 11.05% | -6.43% | no interval | FAIL [MEASURED] |
+
+Fusion at full rate against v_ref: median 1.45% (2 pairs) [PREDICTED]. Four pairs from two swings that were
+smoothed for display outside 12 frames of contact say only that the command runs on real files and is not
+wildly off; they are not evidence either way.
+
+**U4**, from the U3 run: one 60 fps fuse with the gyro, median **0.044 s** (largest 0.198 s, 400 fuses): **PASS**
+against 3 s. Camera alone 0.029 s; one full-rate fuse 0.173 s with the gyro, 0.139 s without; all 12 fuses of
+one hit together 0.83 s. Run times carry no label.
+
+**U1: not run.** No 240 fps session is in the build container. See 6.4 for the command.
+
+### 6.3 How to read it
+
+1. **Against the truth, fusion at 60 fps is closer than the plain fit**, and the gyro helps a little: with the
+   brief's noise a median 6.10% (90th percentile 16.39%) against 15.55% (48.31%), about 2.5 times closer; with
+   less noise 3.94% (9.95%) against 6.38% (18.06%), about 1.6 times. That is MOCK: the simulator's swing is
+   smooth, with no jolt at impact, and its noise is independent from joint to joint (limit 3).
+2. **Against the 240 fps fit, everything fails in simulation, fusion at full rate included** (23.03%, 6.41%).
+   The reference is itself a straight line through 6 or 7 noisy frames, and in simulation its own error is the
+   larger part of every number in those rows; fusion's 60 fps speed is only 4.77% (2.85%) from its own
+   full-rate speed. U1 measures the gap to measure's 240 fps fit, so it carries that fit's own error on aryan's
+   frames, plus the 2.14% definition gap. Real pose output is smoother than the simulator's 6 cm white depth
+   noise, so the real gap may be nearer U3b's than U3's, but only U1 can say.
+3. **The interval is too wide against the truth and too narrow against v_ref.** It holds the truth in 99% of
+   pairs (the wrist-speed sd is about 1.8 times too wide, F4.3) and v_ref in 51% to 85%, because it knows
+   nothing of the reference's own error. U1's coverage bar compares against v_ref.
+4. **More frames did not help.** The whole-span cut (about 60 frames over a second) was no closer to v_ref than
+   the 15-frame cut, in either simulation.
+5. **No phase stands out**: in each run the four phases' medians are within a few points of each other.
+
+### 6.4 U1 on aryan's Mac
+
+From `services/`, with `~/ghost-env` active, one command per session:
+
+```
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m fusion.check_speed60 ../data/processed/sessions/2026-12-03-pilot-test
+```
+```
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m fusion.check_speed60 ../data/processed/sessions/2026-12-04-pilot
+```
+
+The counted line is `fused+watch, N pairs from M hits: ...: PASS`, `FAIL` or `NO VERDICT` in the
+"against v_ref" block. Add `--per-hit` for every hit's speeds. It exits 0 when it ran, whatever the verdict, and
+2 when it cannot read the folder or the path is held out (a `trials` folder anywhere in it, links followed,
+is refused before anything is opened). What it reads:
+
+- `data/processed/sessions/<session>/swings/<hit_id>.json` from measure.build: frame times, clipFrame,
+  metadata.t_hit_s (a hit with no sound contact is listed under "not read"), full_rate_frames, hand and clip;
+- `hits.parquet` beside it: hand_speed_mps for the check, and each hit's clip and sync_unc_ms for the watch;
+- `sync/<clip stem>.json` beside it: sync.run's clock fit for the clip, written by measure.build;
+- `data/raw/sessions/<session>/`: session.yaml (watch.crown must be right or absent), the clips in phone/ and
+  the watch exports in watch/, paired by measure.session.load_session. A Sensor Logger file from a strapped-on
+  phone, or a crown on the left, gives no window. `--raw DIR` names another folder of raw sessions.
+
+A hit with no window is listed with the reason under "no watch window" and still counts for the camera-only
+line. Fusing takes about a second a hit (U4); reading the watch for each hit comes on top and was not timed.
+
+### 6.5 Limits of this test
+
+1. **A 240 fps track cut to 60 is not a 60 fps clip.** The pose model ran on every 240 fps frame, at that clip's
+   resolution and short shutter; a 4K60 clip has more motion blur, other pixels, and the pose tracker runs at
+   60. measure.check_speed60 has the same limit.
+2. **The reference has its own error** (6.3, point 2), and U1's bars hold fusion to it.
+3. **The fused cut is the full-rate stretch alone.** A 60 fps measure.build file would also hold 15 fps frames
+   outside it; the whole-span line suggests that does not matter.
+4. **Simulated files are not re-centred on their noisy hips**, as measure.build's are; their noise is
+   independent from joint to joint and their swing has no impact jolt.
+5. **The watch reader has read only made-up sessions** (section 5, limit 5). The test session in
+   `fusion/tests/test_check_speed60.py` takes U1's exact path, with a made-up watch.

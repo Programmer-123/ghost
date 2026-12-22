@@ -122,6 +122,32 @@ map in pilot_eye.yaml; only A or B are accepted); `watch.crown` (the Digital Cro
 sign). Optional: `warmup_end: "10:12"` (local time the warm-up ended; without it the build prints "Warm-up end: not
 known", which stops nothing) and `temperature_c: 12` (sound speed; 343 m/s without it).
 
+Optional, for target practice: a `targets:` map gives each block its own box on the front wall (block name to a
+target; a block with none uses `target:` above). Add it under `blocks:` in the same file, for example:
+
+```
+targets:
+  B1:
+    from_forehand_wall_m: 0.8
+    height_m: 1.78
+  B2:
+    from_forehand_wall_m: 0.5
+    height_m: 2.28
+    half_width_m: 0.3
+```
+
+`half_width_m` (default 0.40) and `half_height_m` (default 0.50) are optional; the web page /ghost/target draws the
+box on the court and writes this snippet for you (under For developers). Then check it reads the way you meant:
+
+```
+python -m targetmode check ../data/raw/sessions/2026-12-20-data1
+```
+
+It prints one line per block in plain words. MOCK (the two targets above): "Block B1: 0.80 m from the forehand side
+wall, 1.78 m high (on the service line); the zone reaches 0.40 m either side and 0.50 m above and below." and the
+same for B2 with "0.30 m either side ... (not shotq's standard box)". With no `targets:` the session is judged as
+before, against `target:`.
+
 ## 2. Check each clip
 
 ```
@@ -266,7 +292,9 @@ python -m shotq reel --session ../data/raw/sessions/2026-12-20-data1 --hits ../d
 ```
 
 They write `labels.json` and `.md`, `contrast.json` and `.md`, and `reel.mp4` with `reel.json` and the worst and best
-shots' clips, all in the session's `shotq/` folder, where the report finds them. `--wall-hand-clicked` because the
+shots' clips, all in the session's `shotq/` folder, where the report finds them. With a `targets:` map (step 1) the
+report also runs `shotq label` once per block against that block's own box by itself in step 13, so nothing more
+is needed here. `--wall-hand-clicked` because the
 wall map is aryan's clicks. MOCK: label 1.2 s, contrast 1.1 s, reel 73 s (485 MB peak). Check the label line's
 counts (MOCK: good 0, bad 6, uncertain 1, unlabelled 19). `contrast` exits with code 3 and "not enough data" when
 too few drives are good or bad: that is expected on a first session and the report says so.
@@ -288,9 +316,15 @@ Reads the processed session folder, bounces.json, the shotq files and the clips.
 MOCK at 60 fps with `fix/handspeed-60-out` (the same 5 clean as with `feat/handspeed-60`): it ran, 24 s, 392 MB
 peak, `report: MOCK, fix: no fix backed; 4 items under "could not measure"`. Hand speed is one of the 4, with no
 number on the page or in report.json; every other number in report.json was the same as with `feat/handspeed-60`.
-The reason the page gives for it is wrong until services/report reads the hand speed's own flag: it says `speed uses
-the taped hitting spot`, and the real reason is the frame rate (item 1). Before `feat/handspeed-60` the report
-stopped in 0.6 s (0 of 26 clean).
+Since PR #157 the page gives the right reason: "Hand speed at contact: hand speed not measured at this frame rate
+(too coarse for it)". Before `feat/handspeed-60` the report stopped in 0.6 s (0 of 26 clean).
+
+With `targets:` in session.yaml (MOCK, main b0e6267, 36.7 s, 471 MB peak) the checklist adds `[found] targets:
+session.yaml has targets: for B1, B2; each block is judged against its own` and one `[ran] shotq label, block B1:
+against its own target` line per block, and page 1 gets a Target practice part per block (MOCK: B1 1 in the zone
+against 5 misses, B2 1 against 6). One wording on the page is still wrong there: in "What we measured", the
+distance-from-target row says it is missing on 14 shots because "speed uses the taped hitting spot" (the report fix on `fix/report-reason-miss` changes it); the real cause
+is that those drives have no wall point.
 
 Check the checklist it prints (each line `ok`, `found`, `ran`, `done`, or `skipped` with a reason), then open the
 page and read the "could not measure" list against the session:
@@ -346,6 +380,8 @@ Times on a shared 4-core Linux box, one thread; peak is the process's peak memor
 | 13 | report session, `fix/handspeed-60-out`, the flag's first wording | 3 | 23.5 s | 391 MB | stopped: "the page shows numbers that are not in report.json: 81, 60" (the flag said "below 81 fps (60 fps ...)") |
 | 5+11+13 | the same, the flag with no digit | 0 | 269 s + 67 s + 24 s | 1.2 GB, 486 MB, 392 MB | 5 clean; report.html written; hand speed under "could not measure", every other report.json number as with `feat/handspeed-60` |
 | 5 | measure.build, one 16 s 120 fps clip, 3 drives | 0 | 52 s | 1.05 GB | 3 of 3 clean, every body number |
+| 1 | targetmode check, two `targets:` (main b0e6267) | 0 | 0.2 s | 27 MB | one line per block, as in step 1 |
+| 13 | report session with `targets:` (main b0e6267, after #157) | 0 | 36.7 s | 471 MB | report.html written; shotq label run per block; Target practice per block; hand speed's reason right |
 | 6 | bounce, the same 120 fps clip | 0 | 108 s | 3.6 GB | found 2 of 3 |
 
 Against the renderer's truth (MOCK): racket sound time within 0.10 ms, wall sound within 0.31 ms; the 12 wall points

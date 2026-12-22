@@ -4,6 +4,7 @@ struct WatchView: View {
     @EnvironmentObject private var rec: WatchRecorder
 
     private let cyan = Color(red: 0x5B / 255, green: 0xE7 / 255, blue: 0xF0 / 255)
+    private let orange = Color(red: 0xFF / 255, green: 0x8A / 255, blue: 0x3D / 255)
 
     var body: some View {
         ScrollView {
@@ -14,6 +15,9 @@ struct WatchView: View {
                         .font(.body.monospacedDigit())
                     Text(String(format: "%d samples, %.0f Hz", rec.samples, rec.rateHz))
                         .font(.caption2.monospacedDigit())
+                    if !rec.buzzStatus.isEmpty {
+                        Text(rec.buzzStatus).font(.caption2).foregroundStyle(orange)
+                    }
                 }
                 Text(rec.phoneReachable ? "Phone connected" : "Phone not connected")
                     .font(.caption2)
@@ -31,7 +35,24 @@ struct WatchView: View {
                 Text("Wrist down: \(rec.keeperName)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if rec.phase == .idle || rec.phase == .armed { buzzControls }
             }
+        }
+    }
+
+    /// The buzz test (services/buzz): off unless switched on here.
+    @ViewBuilder private var buzzControls: some View {
+        Toggle("Buzz test", isOn: $rec.buzzOn)
+            .font(.caption)
+            .tint(orange)
+            .accessibilityHint("Buzzes at random on some swings and logs which")
+        if rec.buzzOn {
+            Text("On: random buzzes in every block").font(.caption2).foregroundStyle(orange)
+            Button("Buzz type: \(rec.buzzHaptic)") { rec.nextBuzzHaptic() }
+                .font(.caption2)
+            Button("Buzz check, arm still") { rec.startBuzzCheck() }
+                .font(.caption2)
+                .accessibilityHint("Half a minute of buzzes with your arm still on a table")
         }
     }
 

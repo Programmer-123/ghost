@@ -1,0 +1,87 @@
+// The terms and the privacy notice as pages, from the words in site/legal. The seller's own details are never in the
+// repository: they come from build settings, and without all three there are no such pages, because terms that don't
+// say who is selling are worse than none.
+
+import { readFile } from "node:fs/promises";
+
+export const LEGAL = [
+  { at: "terms", file: "player-terms.md", link: "Player terms" },
+  { at: "coach-terms", file: "coach-terms.md", link: "Coach terms" },
+  { at: "privacy", file: "privacy.md", link: "Privacy" },
+];
+
+/** Name, address and email, or null when any is missing. A half-filled set is a mistake, so it stops the build. */
+export function sellerFrom(env) {
+  const [name, address, email, ico] = ["SELLER_NAME", "SELLER_ADDRESS", "SELLER_EMAIL", "SELLER_ICO"].map((k) => (env[k] ?? "").trim().replace(/\s+/g, " "));
+  const given = [name, address, email].filter(Boolean).length;
+  if (given === 0) return null;
+  if (given < 3) throw new Error("set all of SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL, or none of them");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
+  return { name, address, email, ico: ico ? ` We're registered with the Information Commissioner's Office, number ${ico}.` : "" };
+}
+
+export const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const inline = (s) =>
+  escape(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[(.+?)\]\(((?:https:\/\/|\.\.\/)[^\s)]*)\)/g, '<a href="$2">$1</a>')
+    .replace(/(^|[\s(])([^\s@<>"(]+@[^\s@<>"]+\.[a-z]{2,})(?=[\s.,)]|$)/gi, '$1<a href="mailto:$2">$2</a>');
+const cells = (row) => row.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+/** Just what site/legal uses: headings, paragraphs, one-line list items, quotes and tables. */
+export function html(markdown) {
+  return markdown.trim().split(/\n{2,}/).map((block) => {
+    const lines = block.split("\n");
+    const heading = /^(#{1,2}) (.+)$/.exec(block);
+    if (heading) return `<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`;
+    if (lines.every((l) => l.startsWith("- "))) return `<ul>${lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>`;
+    if (lines.every((l) => /^\d+\. /.test(l))) return `<ol>${lines.map((l) => `<li>${inline(l.replace(/^\d+\. /, ""))}</li>`).join("")}</ol>`;
+    if (lines.every((l) => l.startsWith(">"))) return `<blockquote>${html(lines.map((l) => l.replace(/^> ?/, "")).join("\n"))}</blockquote>`;
+    if (lines[0].startsWith("|")) {
+      const [head, , ...rows] = lines.map(cells);
+      return `<div class="table"><table><thead><tr>${head.map((c) => `<th scope="col">${inline(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td data-label="${escape(head[i])}">${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    }
+    return `<p>${inline(lines.join(" "))}</p>`;
+  }).join("\n");
+}
+
+/** The words with the seller's details in. A placeholder nothing fills stops the build. */
+export function fill(words, seller) {
+  return words.replace(/\{(\w+)\}/g, (_, k) => {
+    if (!(k in seller)) throw new Error(`nothing to put in {${k}}`);
+    return seller[k];
+  });
+}
+
+export const links = (up) => LEGAL.map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
+
+/** One plain page. `up` is the way back to the front page, which is also where the styles and fonts are. */
+export function shell({ title, up, css, body, script = "", index = true }) {
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">${index ? "" : '\n<meta name="robots" content="noindex">'}
+<title>${escape(title)}</title>
+<link rel="icon" href="${up}favicon.ico">
+<link rel="stylesheet" href="${up}${css}">
+</head>
+<body class="site">
+${body}${script ? `\n<script src="${script}"></script>` : ""}
+</body>
+</html>
+`;
+}
+
+export async function legalPages(dir, seller, css) {
+  return Promise.all(LEGAL.map(async ({ at, file, link }) => {
+    const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller));
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../")}</footer>` }) };
+  }));
+}
+
+export const footer = (seller) => `<footer class="foot"><span>Regroove is run by ${escape(seller.name)}.</span>${links("")}</footer>`;

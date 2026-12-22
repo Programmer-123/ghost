@@ -1,0 +1,609 @@
+{
+ "pack": "tennis_serve",
+ "version": 2,
+ "sport": "tennis",
+ "status": "REPORT ONLY. Ported from seed/tennis.json (spec, 15 Dec 2026); not wired into the product.",
+ "skills": [
+  {
+   "id": "serve",
+   "name": "serve",
+   "build_first": true,
+   "events": [
+    "start",
+    "release_toss",
+    "loading",
+    "cocking(max ER)",
+    "acceleration",
+    "impact",
+    "deceleration",
+    "finish"
+   ],
+   "event_types": [
+    "impact"
+   ],
+   "note": "Kovacs & Ellenbecker 8 stages"
+  },
+  {
+   "id": "fh_drive",
+   "name": "forehand drive",
+   "build_first": false,
+   "events": [
+    "unit_turn",
+    "backswing",
+    "forward_swing",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact"
+   ]
+  },
+  {
+   "id": "bh_one_hand",
+   "name": "one-handed backhand",
+   "build_first": false,
+   "events": [
+    "turn",
+    "backswing",
+    "forward_swing",
+    "impact",
+    "finish"
+   ],
+   "event_types": [
+    "impact"
+   ]
+  }
+ ],
+ "measures": [
+  {
+   "id": "peak_order",
+   "unit": "ms before impact",
+   "event": "acceleration",
+   "sensors": [
+    "phone video, 240 fps",
+    "watch on the racket wrist"
+   ],
+   "kit": "phone+watch",
+   "confidence": "medium",
+   "how": "pelvis/trunk/arm peak times",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "front_knee_flex_trophy",
+   "unit": "deg",
+   "event": "loading",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "pose knee angle",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "contact_height_ratio",
+   "unit": "fraction of standing reach",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "contact height / reach",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "toss_drift",
+   "unit": "m",
+   "event": "release_toss",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "toss apex vs front foot",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "wrist_angle_bh",
+   "unit": "deg",
+   "event": "impact",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "low",
+   "how": "pose wrist ext(+)/flex(-)",
+   "label": "MEASURED",
+   "role": "feature"
+  },
+  {
+   "id": "serve_landing",
+   "unit": "m",
+   "event": "external_reference",
+   "sensors": [
+    "phone video, 240 fps"
+   ],
+   "kit": "phone",
+   "confidence": "medium",
+   "how": "hand-marked serve table (services/serve)",
+   "label": "MEASURED",
+   "role": "outcome"
+  },
+  {
+   "id": "ball_speed",
+   "unit": "m/s",
+   "event": "impact",
+   "sensors": [
+    "radar gun"
+   ],
+   "kit": "radar",
+   "confidence": "high",
+   "how": "radar or tracked path",
+   "label": "MEASURED",
+   "role": "outcome"
+  }
+ ],
+ "rules": [
+  {
+   "id": "serve_chain",
+   "kind": "shared",
+   "direction": "pelvis then trunk then arm; pelvis ~-75 ms, trunk ~-57 ms (elite)",
+   "measures": [
+    "peak_order"
+   ],
+   "grade": "strong",
+   "source": "Landlinger; Kovacs & Ellenbecker 2011",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "knee_load",
+   "kind": "shared",
+   "direction": "front knee > 15 deg at trophy",
+   "measures": [
+    "front_knee_flex_trophy"
+   ],
+   "grade": "moderate",
+   "source": "Kovacs & Ellenbecker",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "contact_high_front",
+   "kind": "shared",
+   "direction": "high and in front",
+   "measures": [
+    "contact_height_ratio",
+    "toss_drift"
+   ],
+   "grade": "moderate",
+   "source": "coaching consensus",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "bh_wrist_extended",
+   "kind": "shared",
+   "direction": "wrist extended at contact (experts ~23 ext vs novices ~13 flex)",
+   "measures": [
+    "wrist_angle_bh"
+   ],
+   "grade": "moderate",
+   "source": "one-handed backhand studies; tennis-elbow",
+   "levels": [
+    "all"
+   ],
+   "when": {
+    "backhand": [
+     "one_hand"
+    ]
+   }
+  },
+  {
+   "id": "repeatable_toss",
+   "kind": "shared",
+   "direction": "low toss spread",
+   "measures": [
+    "toss_drift"
+   ],
+   "grade": "moderate",
+   "source": "not given in the spec (to find)",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "grip",
+   "kind": "style",
+   "direction": "sets contact height and elbow targets",
+   "measures": [],
+   "grade": "style",
+   "source": "Reid 2013",
+   "levels": [
+    "all"
+   ],
+   "note": "the grip picks which own-best targets apply; no textbook height"
+  },
+  {
+   "id": "layback",
+   "kind": "style",
+   "direction": "never coach more",
+   "measures": [],
+   "grade": "style",
+   "source": "",
+   "levels": [
+    "all"
+   ]
+  },
+  {
+   "id": "cand_bh_hip_range",
+   "kind": "candidate",
+   "direction": "experts larger backhand hip-turn range",
+   "measures": [
+    "peak_order"
+   ],
+   "grade": "candidate",
+   "source": "THETIS via stroke-bank",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_bh_elbow_bent",
+   "kind": "candidate",
+   "direction": "experts more bent elbow at peak (split 1H/2H)",
+   "measures": [],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_fh_reach",
+   "kind": "candidate",
+   "direction": "experts less reach at peak (keep contact in front)",
+   "measures": [],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_fh_wrist_high",
+   "kind": "candidate",
+   "direction": "experts higher wrist and faster wrist/hips at peak",
+   "measures": [],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_serve_trunk",
+   "kind": "candidate",
+   "direction": "more trunk lean at peak; more knee bend on kick serve",
+   "measures": [
+    "front_knee_flex_trophy"
+   ],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  },
+  {
+   "id": "cand_sequence",
+   "kind": "candidate",
+   "direction": "segments in order on smash and slice serve",
+   "measures": [
+    "peak_order"
+   ],
+   "grade": "candidate",
+   "source": "THETIS",
+   "levels": [
+    "all"
+   ],
+   "tag": "FROM RESEARCH, TO BE TESTED ON COURT",
+   "hypothesis": "pending",
+   "note": "docs/strokebank/HYPOTHESES.md is not pushed yet, so the hypothesis id is pending"
+  }
+ ],
+ "faults": [
+  {
+   "id": "waiters_tray",
+   "symptom": "weak, flat serve, shoulder strain",
+   "measures": [
+    "peak_order"
+   ],
+   "direction": "palm up at cocking",
+   "cue": "edge of the racket leads",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "throwing drill",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "toss_behind",
+   "symptom": "double faults, back strain",
+   "measures": [
+    "toss_drift"
+   ],
+   "direction": "behind own best",
+   "cue": "toss into the court",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "toss-only practice",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "no_leg_drive",
+   "symptom": "low serve speed",
+   "measures": [
+    "front_knee_flex_trophy"
+   ],
+   "direction": "less bend than own best",
+   "cue": "bend and push up",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "trophy-pose holds",
+   "levels": [
+    "rec",
+    "club"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "late_fh",
+   "symptom": "late contact, mishits",
+   "measures": [
+    "contact_height_ratio"
+   ],
+   "direction": "later than own best",
+   "cue": "meet it in front",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "drop-feed",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  },
+  {
+   "id": "bh_flexed_wrist",
+   "symptom": "elbow pain, weak backhand",
+   "measures": [
+    "wrist_angle_bh"
+   ],
+   "direction": "flexed at contact",
+   "cue": "show the knuckles to the net",
+   "cue_status": "LORE",
+   "signed_off_by": null,
+   "drill": "shadow backhands",
+   "levels": [
+    "rec"
+   ],
+   "source": "coaching consensus"
+  }
+ ],
+ "physics": {
+  "plugins": {
+   "impact": "none yet (racket speed values are reference only)",
+   "flight": "shared solver: gravity, drag and lift (Magnus) from spin",
+   "bounce": "court restitution is the user's input (ITF court pace)"
+  },
+  "coefficients": {
+   "ball_mass": {
+    "unit": "kg",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "ITF",
+    "value": null,
+    "range": [
+     0.056,
+     0.0594
+    ]
+   },
+   "ball_diameter": {
+    "unit": "m",
+    "label": "ASSUMED",
+    "basis": "SPEC",
+    "source": "ITF",
+    "value": null,
+    "range": [
+     0.0654,
+     0.0686
+    ]
+   },
+   "drag_cd": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cross & Lindsey",
+    "value": 0.507,
+    "range": null
+   },
+   "lift_cl": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Cross & Lindsey",
+    "value": null,
+    "range": [
+     0.1,
+     0.3
+    ],
+    "note": "rises with spin"
+   },
+   "racket_speed_pro": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": 33,
+    "range": null
+   },
+   "racket_speed_club": {
+    "unit": "m/s",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Reid 2013",
+    "value": null,
+    "range": [
+     21,
+     24
+    ]
+   },
+   "max_er": {
+    "unit": "deg",
+    "label": "ASSUMED",
+    "basis": "PUBLISHED",
+    "source": "Kovacs & Ellenbecker",
+    "value": 172,
+    "range": null,
+    "note": "pros; reference only, never a target (more layback is forbidden)"
+   },
+   "cor_court": {
+    "unit": "",
+    "label": "ASSUMED",
+    "basis": "USER_INPUT",
+    "source": "ITF court pace",
+    "value": null,
+    "range": null,
+    "note": "the user picks the court type"
+   },
+   "air_density": {
+    "unit": "kg/m^3",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "dry air near 20 C at sea level",
+    "value": 1.2,
+    "range": null,
+    "note": "added in the port: the solver needs it; not in the seed"
+   },
+   "gravity": {
+    "unit": "m/s^2",
+    "label": "ASSUMED",
+    "basis": "PHYSICS",
+    "source": "standard gravity",
+    "value": 9.81,
+    "range": null,
+    "note": "added in the port: the solver needs it; not in the seed"
+   }
+  },
+  "notes": []
+ },
+ "capture": {
+  "views": [
+   "side-on for serve",
+   "behind for groundstrokes"
+  ],
+  "fps_min": 240,
+  "watch": "racket wrist",
+  "kit_tiers": [
+   "radar for ball speed"
+  ],
+  "note": "SwingVision ITF-approved but accuracy not certified: not ground truth"
+ },
+ "levels": {
+  "rec": "toss or leg drive (one fix)",
+  "club": "repeatable toss and contact",
+  "adv": "placement and patterns"
+ },
+ "style_inputs": [
+  {
+   "id": "grip",
+   "choices": [
+    "continental",
+    "eastern",
+    "semi_western",
+    "western"
+   ],
+   "note": "Reid 2013: the grip sets contact height and elbow targets; each still from own best"
+  },
+  {
+   "id": "handedness",
+   "choices": [
+    "right",
+    "left"
+   ]
+  },
+  {
+   "id": "backhand",
+   "choices": [
+    "one_hand",
+    "two_hand"
+   ]
+  }
+ ],
+ "guards": {
+  "forbidden": [
+   {
+    "text": "more layback",
+    "kind": "phrase"
+   },
+   {
+    "text": "more external rotation",
+    "kind": "phrase"
+   },
+   {
+    "text": "force pronation",
+    "kind": "phrase"
+   },
+   {
+    "text": "\\bforc\\w*\\s+(?:\\w+\\s+){0,3}pronat\\w*",
+    "kind": "pattern",
+    "example": "force your pronation through contact",
+    "note": "force pronation with words between"
+   }
+  ],
+  "load": [
+   {
+    "id": "serve_count",
+    "skill": "serve",
+    "unit": "serves",
+    "reps_per_unit": 1,
+    "limits": [],
+    "source": "tennis.md: serve count in ledger",
+    "note": "counted only: the spec gives no published serve limit"
+   }
+  ],
+  "safety": [
+   "flag flexed one-handed backhand as elbow risk"
+  ],
+  "legality": [
+   "foot fault note only"
+  ]
+ }
+}

@@ -1,0 +1,206 @@
+// The coach page's plain logic. Run from the repo root:
+//   JITI_JSX=1 JITI_ALIAS="{\"@/\":\"$PWD/\"}" node --import jiti/register --test app/coach/plan.test.ts
+// Every player and count here is made up for the tests.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SHOT_IDS } from "../ghost/target/target";
+import { FIXES, FIX_IDS } from "./fixes";
+import {
+  DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
+  planOf, putPlan, readPlan, retestOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan,
+} from "./plan";
+import { samplePlans } from "./sample";
+import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, targetWords } from "./words";
+
+const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
+const day = (n: number) => T0 + n * DAY_MS;
+const count = (n: number, kind: Kind, hit: number, of = kind === "practice" ? 20 : 40): Count => ({ at: day(n), kind, hit, of });
+const plan = (over: Partial<Plan> = {}): Plan => ({
+  id: "abcd1234", made: T0, coach: "Sam", player: "Zoë", hand: "right", aim: { on: "court", stroke: "backhand", shot: "drop", size: "big" },
+  fix: "firm_wrist", cue: FIXES.find((f) => f.id === "firm_wrist")!.cue, drill: "My own drill", gap: 2, other: "", counts: [], ...over,
+});
+const golf = plan({ id: "golf0001", aim: { on: "words", shot: "7-iron", target: "Within 10 yards of the flag" }, fix: null, cue: "Finish tall.", drill: "", hand: "left" });
+
+test("a player moves from the first count to the re-test to the second check", () => {
+  const at = (p: Plan, n: number) => stateOf(p, day(n));
+  assert.equal(at(plan(), 0), "start");
+  const first = plan({ counts: [count(0, "first", 14)] });
+  assert.equal(at(first, QUIET_DAYS - 1), "practising");
+  assert.equal(at(first, QUIET_DAYS), "quiet");
+  assert.equal(at(addCount(first, count(7, "practice", 9)), QUIET_DAYS), "practising");
+  assert.equal(nextRetest(first), day(14));
+  assert.equal(at(first, 14), "retest");
+  assert.equal(retestName(first), "Re-test");
+  const second = addCount(first, count(15, "retest", 25));
+  assert.equal(nextRetest(second), day(28), "the second check is counted from the first count, not from a late re-test");
+  assert.equal(at(second, 20), "waiting");
+  assert.equal(at(second, 28), "retest");
+  assert.equal(retestName(second), "Second check");
+  assert.equal(at(addCount(second, count(29, "retest", 26)), 60), "done");
+  assert.equal(at({ ...first, ended: true }, 14), "done");
+  assert.equal(nextRetest(plan({ gap: 4, counts: [count(0, "first", 14)] })), day(28));
+});
+
+test("days are counted by the calendar, not in blocks of 24 hours", () => {
+  const time = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+  const evening = { ...golf, counts: [{ at: time(1, 19), kind: "first" as const, hit: 9, of: 40 }] };
+  assert.equal(lineFor(evening, time(2, 8)), "Last count yesterday, re-test in 13 days");
+  assert.equal(stateOf(evening, time(14, 23)), "quiet");
+  assert.equal(stateOf(evening, time(15, 7)), "retest", "due from the morning of its day, though the first count was at 7 pm");
+  assert.equal(lineFor(evening, time(15, 7)), "Re-test is due today");
+  assert.equal(lineFor(evening, time(16, 7)), "Re-test was due 15 Dec");
+});
+
+test("whoever needs the coach comes first", () => {
+  const p = (id: string, ...counts: Count[]) => plan({ id, counts });
+  const list = [p("going", count(-2, "first", 10)), p("quiet", count(-9, "first", 10)), p("start"), p("due1", count(-15, "first", 10)), p("later", count(-15, "first", 10), count(-1, "retest", 12))];
+  assert.deepEqual(sortPlans(list, day(0)).map((x) => x.id), ["due1", "quiet", "start", "going", "later"]);
+});
+
+test("a change is only called one when luck rarely gives it", () => {
+  const v = (a: number, b: number) => verdict(count(0, "first", a), count(14, "retest", b));
+  assert.equal(v(14, 25), "up"); // Fisher's exact test, two-sided: p = 0.025
+  assert.equal(v(18, 20), "level");
+  assert.equal(v(25, 14), "down");
+  assert.equal(v(14, 14), "level");
+});
+
+test("a player on their own films and counts first, and the coach answers before they practise", () => {
+  const p = { ...golf, remote: true, cue: "", drill: "", counts: [] as Count[] };
+  assert.deepEqual([stateOf(p, day(0)), theirNext(p, day(0)), needsYou(stateOf(p, day(0)))], ["start", "first", false]);
+  assert.match(nudge(p, day(0), "u"), /^Hi Zoë, film yourself hitting your 7-iron 10 times, then count 40 at the target, and send me both\./);
+  const sent = { ...p, counts: [count(0, "first", 9)] };
+  assert.deepEqual([stateOf(sent, day(1)), theirNext(sent, day(1)), needsYou(stateOf(sent, day(1)))], ["fix", null, true]);
+  assert.equal(lineFor(sent, day(1)), "Their first count came yesterday");
+  assert.equal(countMessage(sent, sent.counts[0], "u"), "Zoë: 9 of 40 in, 7-iron. My video is on its way. u");
+  const set = { ...sent, cue: "Finish tall." };
+  assert.deepEqual([stateOf(set, day(1)), theirNext(set, day(1))], ["practising", "practice"]);
+  assert.deepEqual([stateOf(set, day(14)), theirNext(set, day(14))], ["retest", "retest"]);
+  assert.match(nudge(set, day(14), "u"), /Film 10 from the same spot first/);
+  // A player whose coach counts with them is only ever asked for practice.
+  assert.deepEqual([theirNext(plan(), day(0)), theirNext({ ...golf, counts: [count(0, "first", 9)] }, day(14))], ["practice", "practice"]);
+});
+
+test("a plan survives its link, whole", () => {
+  const p = plan({ other: "forehand drop", counts: [count(0, "first", 14), { ...count(0, "first", 20), other: true }, count(3, "practice", 0), count(14, "retest", 40), { ...count(14, "retest", 21), other: true }] });
+  for (const x of [p, golf, { ...p, sample: true, ended: true }, { ...golf, remote: true, cue: "", drill: "" }, ...samplePlans(day(40))]) {
+    assert.deepEqual(decode(encode(x)), x);
+    assert.match(encode(x), /^[\w-]+$/);
+  }
+  assert.deepEqual(otherOf(p) && [otherOf(p)!.before.hit, otherOf(p)!.after.hit], [20, 21]);
+  assert.equal(firstOf(p)?.hit, 14, "the shot that isn't coached never stands in for the one that is");
+  assert.equal(retestOf(p)?.hit, 40);
+  assert.ok(encode(plan({ drill: FIXES.find((f) => f.id === "firm_wrist")!.drill })).length < 160, "a plan from the list makes a short link");
+});
+
+test("the name comes off a result, and out of its link", () => {
+  const p = plan({ player: "Zebedee", counts: [count(0, "first", 14), count(14, "retest", 25)] });
+  const bare = nameless(p);
+  assert.equal(decode(encode(bare))!.player, "");
+  assert.ok(!Buffer.from(encode(bare), "base64url").toString().includes("Zebedee"));
+  assert.ok(!resultMessage(bare, "u").includes("Zebedee"));
+});
+
+test("a link that was cut, made up or stuffed is refused or cleaned", () => {
+  const code = encode(plan({ counts: [count(0, "first", 14)] }));
+  const raw = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  for (const bad of ["", "x", code.slice(0, -9), raw([]), raw({}), raw([2, "abcd1234"]), raw([1, "../../x", 29_000_000, 0, "", "", [0, "drop", 1]]), raw([1, "abcd1234", 29_000_000, 0, "", "", [0, "smash", 1]]), raw(null), "A".repeat(20_000)]) assert.equal(decode(bad), null, bad.slice(0, 30));
+  const odd = decode(raw([1, "abcd1234", 29_000_000, 0, "S\u202eam\n\u0000", "x".repeat(500), [0, "drop", 7], "nope", "<b>hi</b>", 5, 99, {}, [[0, "f", 41, 40], [0, "f", -1, 40], [0, "f", 5, 900], [0, "z", 5, 40], [0, "f", 5, 40], "x", [1e99, "p", 1, 20]]]))!;
+  assert.equal(odd.coach, "S am");
+  assert.equal(odd.player.length, LIMITS.name);
+  assert.equal(odd.cue, "<b>hi</b>", "kept as plain text: the page never draws it as HTML");
+  assert.deepEqual([odd.fix, odd.drill, odd.gap, odd.other, odd.aim.on === "court" && odd.aim.size], [null, "", 2, "", "standard"]);
+  assert.deepEqual(odd.counts.map((c) => c.hit), [5]);
+});
+
+test("counts from two phones come together once each", () => {
+  const coach = plan({ cue: "New words", counts: [count(0, "first", 14)] });
+  const player = plan({ cue: "Old words", counts: [count(0, "first", 14), count(3, "practice", 9), count(6, "practice", 12)] });
+  const both = merge(coach, player);
+  assert.equal(both.cue, "New words");
+  assert.deepEqual(both.counts.map((c) => c.hit), [14, 9, 12]);
+  assert.equal(gained(coach, both), 2);
+  assert.equal(gained(both, merge(both, player)), 0);
+});
+
+test("the next fix on the same shot starts from the last re-test", () => {
+  const p = plan({ counts: [count(0, "first", 14), count(14, "retest", 18)] });
+  assert.deepEqual(carryOver(p, { ...p.aim }), [{ ...count(14, "retest", 18), kind: "first" }]);
+  assert.deepEqual(carryOver(p, { on: "court", stroke: "backhand", shot: "drop", size: "small" }), [], "a different box is a different count");
+  assert.deepEqual(carryOver(plan(), plan().aim), []);
+});
+
+test("the address picks the screen", () => {
+  const to = (h: string) => parseRoute(h);
+  assert.deepEqual(to(""), { to: "home" });
+  assert.deepEqual(to("#/players"), { to: "players" });
+  assert.deepEqual(to("#/new"), { to: "new" });
+  assert.deepEqual(to("#/new/abcd1234"), { to: "new", from: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234"), { to: "player", id: "abcd1234", news: 0 });
+  assert.deepEqual(to("#/p/abcd1234/new/2"), { to: "player", id: "abcd1234", news: 2 });
+  assert.deepEqual(to("#/p/abcd1234/new/x"), { to: "player", id: "abcd1234", news: 0 });
+  assert.deepEqual(to("#/p/abcd1234/result"), { to: "card", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/result/after"), { to: "card", id: "abcd1234", pick: "after" });
+  assert.deepEqual(to("#/p/abcd1234/result/x"), { to: "card", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/reply"), { to: "reply", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/edit"), { to: "new", edit: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/count/retest/other"), { to: "count", id: "abcd1234", kind: "retest", other: true });
+  assert.deepEqual(to("#/p/abcd1234/count/zz"), { to: "count", id: "abcd1234", kind: "practice", other: false });
+  assert.deepEqual(to("#counts=ab-_9"), { to: "counts", code: "ab-_9" });
+  assert.deepEqual(to("#nonsense"), { to: "home" });
+});
+
+test("what this browser keeps is read back, and anything broken is left out", () => {
+  const s = { coach: "Sam", plans: [plan(), golf], open: { id: golf.id, kind: "practice" as const, marks: "iio" } };
+  assert.deepEqual(parseStore(JSON.stringify(s)), s);
+  for (const raw of [null, "", "{", "3", "null"]) assert.deepEqual(parseStore(raw), EMPTY_STORE);
+  const mixed = parseStore(JSON.stringify({ coach: 4, plans: [plan(), { id: "bad" }, plan(), null], open: { id: "abcd1234", kind: "practice", marks: "xyz" } }));
+  assert.deepEqual([mixed.coach, mixed.plans.length, mixed.open], ["", 1, null]);
+  assert.equal(readPlan({ ...plan(), made: "2026" }), null);
+});
+
+test("the first real player clears the made-up ones away", () => {
+  const s = { ...EMPTY_STORE, plans: samplePlans(day(40)) };
+  assert.equal(putPlan(s, { ...s.plans[0], cue: "x" }).plans.length, s.plans.length);
+  assert.deepEqual(putPlan(s, golf).plans.map((p) => p.id), [golf.id]);
+  assert.equal(planOf(putPlan(putPlan(s, golf), { ...golf, cue: "New" }), golf.id)?.cue, "New");
+});
+
+test("the made-up players show one of each thing the page is for", () => {
+  const now = day(40);
+  const states = samplePlans(now).map((p) => stateOf(p, now));
+  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "waiting"]);
+  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, undefined, "up", "level"]);
+  assert.ok(samplePlans(now).every((p) => p.sample));
+});
+
+test("every box is on the court, and bigger is bigger", () => {
+  for (const shot of SHOT_IDS) {
+    const [small, standard, big] = SIZE_IDS.map((size) => floorFor({ shot, size }));
+    assert.ok(small.half_width_m < standard.half_width_m && standard.half_width_m < big.half_width_m, shot);
+    for (const f of [small, standard, big]) assert.ok(f.x_m - f.half_width_m > -0.06 && f.x_m + f.half_width_m < 6.46, `${shot} ${JSON.stringify(f)}`);
+    assert.deepEqual(targetOf({ on: "court", stroke: "forehand", shot, size: "standard" }).parts, ["floor"]);
+  }
+  assert.deepEqual([courtSide("right", "forehand"), courtSide("right", "backhand"), courtSide("left", "forehand"), courtSide("left", "backhand")], ["right", "left", "left", "right"]);
+});
+
+test("the words say what the plan says, in any sport", () => {
+  assert.equal(shotWords(plan()), "backhand drop");
+  assert.match(targetWords(plan()), /short, near the front wall, by the side wall/);
+  assert.equal(targetWords(golf), "Within 10 yards of the flag");
+  const due = { ...golf, counts: [count(0, "first", 9)] };
+  assert.equal(nudge(due, day(14), "u"), "Hi Zoë, your first 7-iron count was 9 of 40. It's time to count again and see if it moved. When are you next free?");
+  assert.equal(lineFor(due, day(14)), "Re-test is due today");
+  assert.equal(lineFor(due, day(0)), "Last count today, re-test in 14 days");
+  assert.match(lineFor(due, day(16)), /^Re-test was due \d+ \w+$/);
+  assert.equal(planMessage(golf, "u"), 'Hi Zoë, here\'s your one thing to work on: "Finish tall." Count 20 balls twice a week and send me the number. u');
+  assert.equal(countMessage(golf, count(3, "practice", 9), "u"), "Zoë: 9 of 20 in, 7-iron. u");
+  assert.equal(resultMessage({ ...due, counts: [...due.counts, count(14, "retest", 21)] }, "u"), "Zoë's 7-iron: 9 of 40, then 21 of 40. u");
+  assert.equal(capital(""), "");
+});
+
+test("every fix has words that fit the form", () => {
+  assert.deepEqual(FIXES.map((f) => f.id), [...FIX_IDS]);
+  for (const f of FIXES) assert.ok(f.cue.length <= LIMITS.cue && f.drill.length <= LIMITS.drill, f.id);
+});

@@ -1,0 +1,88 @@
+// Builds the public site for its own web address, and the page left behind at the old one. Customers see the name Regroove;
+// Ghost is the project.
+//
+//   node site/build.mjs          # out/coach/: the coach page, the terms and privacy notice, and /move/
+//   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
+//
+// The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
+// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
+const asUrl = (v, name) => {
+  const url = new URL(v);
+  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") throw new Error(`${name} must start with https://`);
+  return url.href.replace(/\/*$/, "/");
+};
+const OLD = asUrl(process.env.OLD_SITE_URL || address.old, "the old address");
+const given = process.env.COACH_SITE_URL || address.new;
+const NEW = given ? asUrl(given, "the new address") : "";
+
+const styles = await readFile(path.join(ROOT, "site/site.css"), "utf8");
+const name = (what, text, ext) => `${what}-${createHash("sha256").update(text).digest("hex").slice(0, 8)}.${ext}`;
+const css = name("site", styles, "css");
+
+async function script(file, define) {
+  const made = await build({
+    entryPoints: [path.join(ROOT, "site/move", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
+    define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
+  });
+  return made.outputFiles[0].text;
+}
+const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
+
+async function newSite() {
+  const site = path.join(ROOT, "out/coach");
+  const seller = sellerFrom(process.env);
+  if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
+  if (coach.status !== 0) throw new Error("the coach page didn't build");
+  await writeFile(path.join(site, css), styles);
+
+  const js = await script("receive.ts", { OLD_SITE: OLD });
+  const file = name("receive", js, "js");
+  await mkdir(path.join(site, "move"));
+  await writeFile(path.join(site, "move", file), js);
+  await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
+  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n");
+
+  if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
+    await mkdir(path.join(site, at));
+    await writeFile(path.join(site, at, "index.html"), page);
+  }
+  // The coach page itself isn't edited: its own build writes it, and this adds a line under it.
+  const front = path.join(site, "index.html");
+  const was = await readFile(front, "utf8");
+  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
+  if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the terms links have nowhere to go");
+  await writeFile(front, now);
+  console.log("wrote out/coach/ with terms and a privacy notice");
+}
+
+async function oldSite() {
+  if (!NEW) throw new Error("site/address.json has no new address yet, so there is nowhere to send anyone");
+  const site = path.join(ROOT, "out/old");
+  await rm(site, { recursive: true, force: true });
+  await mkdir(path.join(site, "fonts"), { recursive: true });
+  const js = await script("send.ts", { NEW_SITE: NEW });
+  const file = name("send", js, "js");
+  await Promise.all([
+    writeFile(path.join(site, css), styles),
+    writeFile(path.join(site, file), js),
+    writeFile(path.join(site, "index.html"), mover("Ghost is now Regroove", "", file)),
+    cp(path.join(ROOT, "app/favicon.ico"), path.join(site, "favicon.ico")),
+    ...["sora-latin.woff2", "sora-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(site, "fonts", f))),
+  ]);
+  console.log(`wrote out/old/, which sends everyone on to ${NEW}`);
+}
+
+await (process.argv.includes("--old") ? oldSite() : newSite());

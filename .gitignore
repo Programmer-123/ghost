@@ -17,6 +17,7 @@
 
 # next.js
 /.next/
+/certificates/
 
 # Static exports and generated backup demo recordings (never commit videos).
 /out/

@@ -1,0 +1,161 @@
+"use client";
+
+// One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
+
+import { useState } from "react";
+import { ArrowLeft, Pencil, Trash2, Video } from "lucide-react";
+import { Tag } from "@/components/ghost/blocks";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { PRACTICE_BALLS, TEST_BALLS, encode, stateOf, type Plan } from "./plan";
+import { useLink } from "./use-page";
+import { NEXT_WORDS, STATE_WORDS, VERDICT_WORDS, lineFor, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+
+export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: number; /** Counts that have just come in from their link. */ news: number; onDrop: () => void }) {
+  const [sure, setSure] = useState(false);
+  const link = useLink();
+  const state = stateOf(plan, now);
+  const o = outcome(plan);
+  const here = `#/p/${plan.id}`;
+  const url = link("plan", encode(plan));
+  return (
+    <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
+      <header className="flex flex-col gap-3">
+        <a href="#/players" className="ghost-inlineLink self-start">
+          <ArrowLeft aria-hidden className="size-4" /> Players
+        </a>
+        {news > 0 && (
+          <p role="status">
+            <Tag tone="you">{news === 1 ? "1 NEW COUNT" : `${news} NEW COUNTS`}</Tag>
+          </p>
+        )}
+        <h1 className={cn(DISPLAY, "text-[clamp(48px,14vw,84px)] leading-[0.95] wrap-anywhere")}>{who(plan)}</h1>
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5 text-[15px] text-(--soft)">
+          {shotWords(plan)} <Tag tone="plain">{STATE_WORDS[state]}</Tag>
+        </p>
+        {plan.sample && <MadeUp className="mt-2" />}
+      </header>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2 lg:gap-x-20">
+        <div className="flex min-w-0 flex-col gap-10">
+          <section aria-label="What to do next" className="flex flex-col gap-5">
+            {state === "fix" && (
+              <>
+                <Next title={`What's the one fix for ${who(plan)}?`}>{lineFor(plan, now)}. Open their video, stop on the moment that matters, and draw on it.</Next>
+                <LinkButton href={`${here}/reply`} className="h-14">
+                  Open their video
+                </LinkButton>
+                <LinkButton variant="outline" href={`${here}/edit`}>
+                  Just write it
+                </LinkButton>
+              </>
+            )}
+            {state === "start" && plan.remote && (
+              <>
+                <Next title={`Send ${who(plan)} the link.`}>It shows them how to film, and counts their first {TEST_BALLS}. Both come back to you.</Next>
+                <SendBox text={nudge(plan, now, url)} label={`Send it to ${who(plan)}`} />
+              </>
+            )}
+            {state === "start" && !plan.remote && (
+              <>
+                <Next title={`Count the first ${TEST_BALLS} together.`}>You tap In or Out for each ball. It gives you both a number to move.</Next>
+                <LinkButton href={`${here}/count/first`} className="h-14">
+                  Start counting
+                </LinkButton>
+              </>
+            )}
+            {(state === "practising" || state === "quiet") && (
+              <>
+                <Next title={state === "quiet" ? `${who(plan)} has gone quiet.` : "Practising."}>{lineFor(plan, now)}.</Next>
+                <SendBox text={state === "quiet" ? nudge(plan, now, url) : planMessage(plan, url)} label={`Message ${who(plan)}`} quiet={state !== "quiet"} />
+              </>
+            )}
+            {state === "retest" && (
+              <>
+                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, {TEST_BALLS} balls.</Next>
+                {plan.remote ? (
+                  <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
+                ) : (
+                  <>
+                    <LinkButton href={`${here}/count/retest`} className="h-14">
+                      Count {TEST_BALLS} now
+                    </LinkButton>
+                    <SendBox text={nudge(plan, now, url)} label="Book it in" quiet />
+                  </>
+                )}
+              </>
+            )}
+            {o && (state === "waiting" || state === "done") && (
+              <>
+                <BeforeAfter plan={plan} />
+                <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${NEXT_WORDS[o.means]} ${lineFor(plan, now)}.` : NEXT_WORDS[o.means]}</Next>
+                <div className="flex flex-col gap-2.5 sm:flex-row">
+                  <LinkButton href={`${here}/result`} className="h-14 sm:px-7!">
+                    Send the result
+                  </LinkButton>
+                  <LinkButton variant="outline" href={`#/new/${plan.id}`} className="h-14 sm:px-7!">
+                    Set the next fix
+                  </LinkButton>
+                </div>
+              </>
+            )}
+          </section>
+
+          {plan.counts.length > 0 && (
+            <section className="flex flex-col gap-5">
+              <CountsChart plan={plan} now={now} />
+              <CountRows plan={plan} />
+              <ByHand />
+            </section>
+          )}
+        </div>
+
+        <section className="flex min-w-0 flex-col gap-5">
+          <Label>{plan.cue ? `What ${who(plan)} is working on` : "What they're aiming at"}</Label>
+          <Cue plan={plan} />
+          <Aim plan={plan} className="max-w-[520px]" />
+          <PlanWords plan={plan} />
+        </section>
+      </div>
+
+      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t pt-4">
+        {plan.cue && !plan.ended && (
+          <LinkButton variant="ghost" href={`${here}/reply`} className="px-0!">
+            <Video aria-hidden /> Reply to a video
+          </LinkButton>
+        )}
+        {plan.remote && (state === "start" || state === "retest") && (
+          <LinkButton variant="ghost" href={`${here}/count/${state === "start" ? "first" : "retest"}`} className="px-0!">
+            Count {TEST_BALLS} with them
+          </LinkButton>
+        )}
+        {(state === "practising" || state === "quiet" || state === "waiting") && (
+          <>
+            <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
+              Count {PRACTICE_BALLS} with them
+            </LinkButton>
+            <LinkButton variant="ghost" href={`${here}/count/retest`} className="px-0!">
+              {retestName(plan)} early
+            </LinkButton>
+          </>
+        )}
+        <LinkButton variant="ghost" href={`${here}/edit`} className="px-0!">
+          <Pencil aria-hidden /> Change the words
+        </LinkButton>
+        <Button variant="ghost" className="px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onDrop() : setSure(true))}>
+          <Trash2 aria-hidden /> {sure ? "Tap again to remove" : `Remove ${who(plan)}`}
+        </Button>
+      </footer>
+    </div>
+  );
+}
+
+function Next({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">{title}</h2>
+      <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{children}</p>
+    </div>
+  );
+}

@@ -56,6 +56,7 @@ final class MotionRecorder {
     private var uptimeZero = 0.0
     private var uptimeToUnix = 0.0
     private var writeError: String?
+    private var onSample: ((Double, BuzzVec) -> Void)?  // the buzz test; nil in every other recording
 
     // What the screen shows, read from the main thread.
     private let liveLock = NSLock()
@@ -71,8 +72,9 @@ final class MotionRecorder {
     }
 
     /// Starts writing to `file`. seconds_elapsed counts from `uptimeZero` (watch uptime), and
-    /// `uptimeToUnix` turns uptime into the Unix time of the `time` column.
-    func start(file: URL, uptimeZero: Double, uptimeToUnix: Double) throws {
+    /// `uptimeToUnix` turns uptime into the Unix time of the `time` column. `onSample`, when given, gets every
+    /// written sample on the motion queue: seconds_elapsed and the total acceleration (user + gravity) in g.
+    func start(file: URL, uptimeZero: Double, uptimeToUnix: Double, onSample: ((Double, BuzzVec) -> Void)? = nil) throws {
         guard manager.isDeviceMotionAvailable else {
             throw RecorderError("This watch gives no device motion.")
         }
@@ -97,6 +99,7 @@ final class MotionRecorder {
             self.uptimeZero = uptimeZero
             self.uptimeToUnix = uptimeToUnix
             writeError = nil
+            self.onSample = onSample
             setLive(0, 0)
         }
         manager.deviceMotionUpdateInterval = 1.0 / Self.requestedRateHz
@@ -120,6 +123,7 @@ final class MotionRecorder {
                 try? h.close()
             }
             handle = nil
+            onSample = nil
             let sorted = intervals.sorted()
             let median = sorted.isEmpty ? nil : Double(sorted[sorted.count / 2])
             var duration = 0.0
@@ -151,6 +155,7 @@ final class MotionRecorder {
         pending += String(format: Self.rowFormat, ns, t - uptimeZero, r.x, r.y, r.z, a.x, a.y, a.z,
                           g.x, g.y, g.z, q.w, q.x, q.y, q.z)
         pendingRows += 1
+        onSample?(t - uptimeZero, BuzzVec(x: a.x + g.x, y: a.y + g.y, z: a.z + g.z))
         if pendingRows >= 100 { flush() }  // about once a second
         if count % 25 == 0, let f = firstT, t > f {
             setLive(count, Double(count - 1) / (t - f))
