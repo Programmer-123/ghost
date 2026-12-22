@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from coachyt import features, files, folds, pack, score, simple, vocab
+from coachyt import features, files, folds, measures, pack, score, simple, vocab
 
 SPORTS = ("badminton", "baseball", "boxing", "cricket", "golf", "squash", "tennis", "other")
 PHASES = ("stance", "preparation", "backswing", "forward_swing", "contact", "follow_through", "footwork", "recovery",
@@ -110,7 +110,8 @@ def _place(d: dict) -> np.ndarray:
 
 
 def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, cfg, dev, feats: np.ndarray,
-                 rounds: int, log, use_words: bool = True, named: np.ndarray | None = None) -> dict:
+                 rounds: int, log, use_words: bool = True, named: np.ndarray | None = None,
+                 said: tuple[np.ndarray, list] | None = None) -> dict:
     """Every model's answers for fold k, and which one the held-back channels pick for each task."""
     groups = [r["group"] for r in rows]
     test, train = f == k, f != k
@@ -125,6 +126,10 @@ def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, 
     out: dict = {"test": ti, "answers": {}, "held": {}, "picked": {}}
     where = np.c_[simple.onehot(d["sport"], SIZES["sport"]), simple.onehot(d["family"], SIZES["family"])]
     about = np.c_[where, simple.onehot(d["body"], SIZES["body"]), simple.onehot(d["phase"], SIZES["phase"]), words]
+    toward = None
+    if said is not None:  # how far each clip sits in its fault's direction, against training clips of the same stroke
+        toward = measures.directed(measures.usual(said[0], [place, d["sport"]], train), said[1])
+        about = np.c_[about, measures.asked(said[1])]
     for task in ("sport", "body", "phase", "fault"):
         t0, y, n = time.time(), d[task], 2 if task == "fault" else SIZES[task]
         has = y >= 0
@@ -145,9 +150,14 @@ def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, 
         moving = feats if task == "sport" else np.c_[feats, where if task != "fault" else about]
         if task == "fault" and named is not None:
             moving = np.c_[moving, named]
+        if task == "fault" and toward is not None:
+            moving = np.c_[moving, toward]
         for kind in ("linear", "trees"):
             model, held[kind] = simple.tuned(kind, moving, y, w, a, v, n, rounds)
             res[kind] = model.predict(moving[test], n)
+        if task == "fault" and toward is not None:  # no training at all: positive means towards the fault
+            lean = np.tanh(np.nan_to_num(measures.average(toward)) / 2)
+            res["measured"] = (np.c_[1 - lean, 1 + lean] / 2)[test]
         out["answers"][task], out["held"][task] = res, held
         log(f"  fold {k} {task}: simple models done in {time.time() - t0:.0f} s")
     if cfg is not None:
@@ -162,7 +172,8 @@ def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, 
             ok = side & ~np.isin(extra["group"], sorted(hid))
             start = net.practice(spare[ok], extra["mask"][ok], cfg, dev, 100 * k + c, log)
             use, everyone = train & ~vc, np.ones(len(rows), bool)
-            data = d | {"x": turned, "words": words} | {f"log_{t}": np.log(simple.shares(
+            told = words if toward is None else np.c_[words, np.nan_to_num(toward) / 2]
+            data = d | {"x": turned, "words": told} | {f"log_{t}": np.log(simple.shares(
                 pick_keys(use), d[t][use], w[use], pick_keys(everyone), SIZES[t])) for t in ("body", "phase")}
             hv, tv, ep = net.train(data, np.flatnonzero(use), np.flatnonzero(vc), ti, SIZES, start, cfg, dev,
                                    100 * k + c, log)
@@ -308,12 +319,14 @@ def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000)
 
 
 def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rounds: int = 200, shuffle: bool = False,
-         times: int = 1000, log=print, use_words: bool = True, look_at_part: bool = False, tag: str = "") -> dict:
+         times: int = 1000, log=print, use_words: bool = True, look_at_part: bool = False, tag: str = "",
+         use_measures: bool = False) -> dict:
     """Run the frozen test. shuffle=True gives every clip someone else's movement: the gains must then vanish.
 
     use_words=False hides the cue sentence from every method. It was added after the first result, to see what the
     movement alone says about fault or fix, so its numbers are a lead to follow, never a passed bar.
     look_at_part=True gives the simple models the named part's own columns for the fault question.
+    use_measures=True adds how far the clip sits in its fault's direction (see measures.py and ask.py).
     """
     t0 = time.time()
     rows, d, extra = prepare(root, work)
@@ -323,6 +336,12 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
     feats = features.table(d["x"], d["mask"])
     named = np.stack([features.named_part(a, m, vocab.BODY_GROUPS[b]) for a, m, b in zip(d["x"], d["mask"], d["body"])]
                      ) if look_at_part else None
+    said = None
+    if use_measures:
+        lines = {r["key"]: r["measures"] for r in files.read_jsonl(work / "measured.jsonl")}
+        said = np.stack([measures.clip_table(a, m) for a, m in zip(d["x"], d["mask"])]), [
+            lines.get(r["key"], []) for r in rows]
+        log(f"{sum(bool(v) for v in said[1])} rows whose fault can be said in measurements")
     f = folds.assign([r["group"] for r in rows], [bool(v) for v in d["fault"] == 1], k)
     dev = None
     if cfg is not None:
@@ -334,12 +353,13 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
     log(f"{len(rows)} rows, {len(set(r['group'] for r in rows))} channels, fold sizes {np.bincount(f).tolist()}")
     parts = []
     for i in range(k):
-        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log, use_words, named))
+        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log, use_words, named, said))
         log(f"fold {i} done at {time.time() - t0:.0f} s; picked {parts[-1]['picked']}")
     p, picked = gather(parts, len(rows))
     s = scores(rows, d, p, f, times)
     out = {"what": "coachyt first test on unseen channels", **files.PROVENANCE, "report_only": True,
-           "shuffled_control": shuffle, "cue_words_used": use_words, "looked_at_part": look_at_part, "rows": len(rows),
+           "shuffled_control": shuffle, "cue_words_used": use_words, "looked_at_part": look_at_part,
+           "measures_used": use_measures, "rows": len(rows),
            "channels": len({r["group"] for r in rows}),
            "dropped": extra["dropped"], "unlabelled_pieces": len(extra["x"]), "scores": s, "picked": picked,
            "bars": score.BARS, "verdict": score.verdict(s), "seconds": round(time.time() - t0)}

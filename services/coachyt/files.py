@@ -21,7 +21,7 @@ import numpy as np
 
 PROVENANCE = {"derived_from": "youtube_poc", "product_use": "coaching_model_only_no_media"}
 JUDGED_FIELDS = ("sport", "stroke", "body_part", "phase", "frames_show", "on_screen", "scope", "level_hint",
-                 "confidence", "caption_matches_frames", "usable", "cue")  # cue: used in memory only, never written
+                 "confidence", "caption_matches_frames", "usable", "cue", "fault")  # cue and fault stay in memory
 
 FOUND = ("candidates.jsonl", "learner_candidates.jsonl")
 

@@ -3,6 +3,7 @@
     python -m coachyt inventory --data <youtube_poc folder> [--out file.json] [--before <older copy>]
     python -m coachyt pack --data <youtube_poc folder> --work <own folder>
     python -m coachyt test --data <youtube_poc folder> --work <own folder> [--no-network] [--shuffle] [--device mps]
+    python -m coachyt measures --data <youtube_poc folder> --work <own folder>    (asks Claude, text only)
     python -m coachyt rescore --data <youtube_poc folder> --work <own folder> [--name results_no_words]
 """
 
@@ -46,11 +47,18 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--practice", type=int, default=15)
     q.add_argument("--named", action="store_true", help="the fault question looks straight at the named body part")
     q.add_argument("--pairs", type=float, default=0.0, help="weight of ranking a fault above a fix from its own video")
+    q.add_argument("--measures", action="store_true", help="use measured.jsonl, made by the measures command")
     q.add_argument("--tag", default="", help="added to the result's file name")
     q = sub.add_parser("rescore", help="score saved answers again, for a question added later")
     q.add_argument("--data", required=True)
     q.add_argument("--work", required=True)
     q.add_argument("--name", default="results", help="the result file's name without .json")
+    q = sub.add_parser("measures", help="ask Claude, on the signed-in plan, to say each fault in measurements")
+    q.add_argument("--data", required=True)
+    q.add_argument("--work", required=True)
+    q.add_argument("--model", default="opus")
+    q.add_argument("--effort", default="medium")
+    q.add_argument("--limit", type=int, default=0, help="ask about at most this many rows")
     a = ap.parse_args(argv)
     root = Path(a.data).expanduser()
     if not (root / "labels.jsonl").exists() or not (root / "judged.jsonl").exists():
@@ -74,6 +82,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "rescore":
         emit(run.rescore(root, work, a.name), None)
         return 0
+    if a.cmd == "measures":
+        from coachyt import ask
+
+        emit(ask.run(root, work, a.model, a.effort, limit=a.limit, log=say), None)
+        return 0
     cfg = None
     if not a.no_network:
         from coachyt import net
@@ -81,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = net.Config(copies=a.copies, epochs=a.epochs, practice_epochs=a.practice, named=a.named,
                          pairs=a.pairs)
     emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say, use_words=not a.no_words,
-                  look_at_part=a.named, tag=a.tag), None)
+                  look_at_part=a.named, tag=a.tag, use_measures=a.measures), None)
     return 0
 
 
