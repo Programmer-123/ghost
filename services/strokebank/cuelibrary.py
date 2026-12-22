@@ -11,7 +11,7 @@ alone: no stills, no measurements. Everything countable is done here in code:
 
 Steps (each resumes; the answers are cached in cuelibrary_cache.jsonl):
 
-    python -m strokebank.cuelibrary build [--sports squash tennis ...] [--min-channels 2]
+    python -m strokebank.cuelibrary build [--sports squash tennis ...] [--min-channels 2] [--workers 8]
         1. families  free-text stroke names -> a short list of strokes per sport
         2. group     cues of one stroke -> cards, 120 cues at a time
         3. merge     cards of one stroke that say the same thing -> one card, until nothing more merges
@@ -36,7 +36,9 @@ import hashlib
 import json
 import random
 import re
+import threading
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Callable, Literal, TypeVar
 
@@ -132,10 +134,13 @@ Judge only from the words."""
 
 # ---------------------------------------------------------------- asking, with a cache
 class Asker:
-    """Asks Opus on the plan and remembers every answer, so a stopped build carries on where it was."""
+    """Asks Opus on the plan and remembers every answer, so a stopped build carries on where it was. With workers > 1
+    that many questions are out at once; once the plan's limit is hit, no new one is sent."""
 
-    def __init__(self, model: str = OPUS, effort: str = "xhigh"):
+    def __init__(self, model: str = OPUS, effort: str = "xhigh", workers: int = 1):
         self.model, self.effort, self.path = model, effort, WORK / "cuelibrary_cache.jsonl"
+        self.workers, self.slots, self.lock = workers, threading.Semaphore(workers), threading.Lock()
+        self.limit: PlanLimit | None = None
         self.cache = {r["key"]: r["answer"] for r in _read_jsonl(self.path)}
         self.asked, self.tokens = 0, {"in": 0, "out": 0, "list_price_usd": 0.0}
 
@@ -145,13 +150,29 @@ class Asker:
             return out.model_validate(self.cache[key])
         from strokebank.planclaude import ask
 
-        got, use = ask(text, out, system, self.model, self.effort)
-        self.asked += 1
-        self.tokens = {k: self.tokens[k] + use[k] for k in self.tokens}
-        self.cache[key] = got.model_dump()
-        with self.path.open("a") as f:
-            f.write(json.dumps({"key": key, "answer": self.cache[key]}) + "\n")
+        with self.slots:
+            if self.limit:
+                raise self.limit
+            try:
+                got, use = ask(text, out, system, self.model, self.effort)
+            except PlanLimit as exc:
+                self.limit = exc
+                raise
+        with self.lock:
+            self.asked += 1
+            self.tokens = {k: self.tokens[k] + use[k] for k in self.tokens}
+            self.cache[key] = got.model_dump()
+            with self.path.open("a") as f:
+                f.write(json.dumps({"key": key, "answer": self.cache[key]}) + "\n")
         return got
+
+
+def together(ask: Callable, do: Callable, items: list) -> list:
+    """do(item) for each, in order; side by side when the asker allows several questions at once."""
+    if getattr(ask, "workers", 1) < 2 or len(items) < 2:
+        return [do(i) for i in items]
+    with ThreadPoolExecutor(len(items)) as pool:  # threads only wait here; the asker limits what is really sent
+        return list(pool.map(do, items))
 
 
 def each_once(claims: list[list[int]], n: int) -> tuple[list[list[int]], list[int]]:
@@ -206,45 +227,48 @@ def own_card(cue: dict) -> dict:
 
 
 def group(sport: str, stroke: str, cues: list[dict], ask: Callable) -> list[dict]:
-    cards = []
-    ordered = sorted(cues, key=lambda c: (c["phase"], norm(c["body_part"]), norm(c["applies_to"]), c["key"]))
-    for part in chunks(ordered, GROUP_CHUNK):
+    def cards_of(part: list[dict]) -> list[dict]:
         lines = [f"Sport: {sport}. Stroke: {stroke}.",
                  "Cues (id | what to do | fault | scope | applies to | when | level | phase | body part):"]
         lines += [f"{i} | {c['cue']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
                   f"{c['level_hint']} | {c['phase']} | {c['body_part']}" for i, c in enumerate(part)]
         drafts = ask(GROUP_SYSTEM, "\n".join(lines), CardDrafts).cards
         ids, left = each_once([d.members for d in drafts], len(part))
-        cards += [card_from(d, [part[i] for i in mine]) for d, mine in zip(drafts, ids) if mine]
-        cards += [own_card(part[i]) for i in left]
-    return cards
+        return ([card_from(d, [part[i] for i in mine]) for d, mine in zip(drafts, ids) if mine]
+                + [own_card(part[i]) for i in left])
+
+    ordered = sorted(cues, key=lambda c: (c["phase"], norm(c["body_part"]), norm(c["applies_to"]), c["key"]))
+    return [c for cards in together(ask, cards_of, chunks(ordered, GROUP_CHUNK)) for c in cards]
 
 
 def merge(sport: str, stroke: str, cards: list[dict], ask: Callable) -> list[dict]:
     """Join cards that say the same thing. Each round sorts them another way, so cards that sat in different pieces
     meet; it stops when a round joins almost nothing."""
+    def joined(part: list[dict]) -> list[dict]:
+        lines = [f"Sport: {sport}. Stroke: {stroke}.",
+                 "Draft cards (id | what to do | fault | scope | applies to | when | levels | phase | body part | "
+                 "cues behind it):"]
+        lines += [f"{i} | {c['fix']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
+                  f"{', '.join(c['levels'])} | {c['phase']} | {c['body_part']} | {len(c['members'])}"
+                  for i, c in enumerate(part)]
+        drafts = ask(MERGE_SYSTEM, "\n".join(lines), CardDrafts).cards
+        ids, left = each_once([d.members for d in drafts], len(part))
+        out = []
+        for d, mine in zip(drafts, ids):
+            if len(mine) == 1:  # nothing joined: keep the wording it already had
+                out.append(part[mine[0]])
+            elif mine:
+                out.append(card_from(d, [m for i in mine for m in part[i]["members"]]))
+        return out + [part[i] for i in left]
+
     orders = (lambda c: (norm(c["body_part"]), c["phase"], c["fix"]), lambda c: (c["phase"], norm(c["fix"])),
               lambda c: (norm(c["applies_to"]), norm(c["body_part"]), c["fix"]), lambda c: (norm(c["fault"]), c["fix"]))
     for r in range(MERGE_ROUNDS):
         if len(cards) < 2:
             break
-        before, one_piece, out = len(cards), len(cards) <= MERGE_CHUNK, []
-        for part in chunks(sorted(cards, key=orders[r % len(orders)]), MERGE_CHUNK):
-            lines = [f"Sport: {sport}. Stroke: {stroke}.",
-                     "Draft cards (id | what to do | fault | scope | applies to | when | levels | phase | body part | "
-                     "cues behind it):"]
-            lines += [f"{i} | {c['fix']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
-                      f"{', '.join(c['levels'])} | {c['phase']} | {c['body_part']} | {len(c['members'])}"
-                      for i, c in enumerate(part)]
-            drafts = ask(MERGE_SYSTEM, "\n".join(lines), CardDrafts).cards
-            ids, left = each_once([d.members for d in drafts], len(part))
-            for d, mine in zip(drafts, ids):
-                if len(mine) == 1:  # nothing joined: keep the wording it already had
-                    out.append(part[mine[0]])
-                elif mine:
-                    out.append(card_from(d, [m for i in mine for m in part[i]["members"]]))
-            out += [part[i] for i in left]
-        cards = out
+        before, one_piece = len(cards), len(cards) <= MERGE_CHUNK
+        parts = chunks(sorted(cards, key=orders[r % len(orders)]), MERGE_CHUNK)
+        cards = [c for out in together(ask, joined, parts) for c in out]
         if one_piece or len(cards) > 0.95 * before:
             break
     return cards
@@ -300,35 +324,42 @@ def cue_rows() -> list[dict]:
 
 # ---------------------------------------------------------------- steps
 def build(sports: list[str], min_channels: int, ask: Callable) -> int:
-    rows, cards, members, stopped = cue_rows(), [], {}, ""
+    rows, cards, members, stopped = cue_rows(), [], {}, []
     old = _load("cuelibrary_all.json")
-    try:
-        for sport in sports:
-            mine = [r for r in rows if r["sport"] == sport]
-            if not mine:
-                continue
+    saving = threading.Lock()
+
+    def one_sport(sport: str) -> None:
+        mine = [r for r in rows if r["sport"] == sport]
+        if not mine or stopped:
+            return
+        try:
             fam = families(sport, mine, ask)
             by: dict[str, list[dict]] = defaultdict(list)
             for r in mine:
                 by[fam[norm(r["stroke"]) or "general"]].append(r)
-            done = []
-            for stroke, cues in sorted(by.items(), key=lambda x: (-len(x[1]), x[0])):
-                made = join_identical(sport, stroke, merge(sport, stroke, group(sport, stroke, cues, ask), ask))
-                for c in made:
+            strokes = sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
+            made = together(ask, lambda s: join_identical(sport, s[0], merge(
+                sport, s[0], group(sport, s[0], s[1], ask), ask)), strokes)
+        except PlanLimit as exc:
+            stopped.append(f"STOPPED on the plan's limit or login: {exc}. Finished sports are saved; run it again to "
+                           "go on.")
+            return
+        with saving:  # a sport goes in whole or not at all
+            for (stroke, cues), mine_made in zip(strokes, made):
+                for c in mine_made:
                     f = finish(sport, stroke, c)
-                    done.append(f)
+                    cards.append(f)
                     members[f["id"]] = [m["key"] for m in c["members"]]
-                print(f"{sport}/{stroke}: {len(cues)} cues -> {len(made)} cards, "
-                      f"{sum(support(c['members'])['channels'] >= min_channels for c in made)} said by "
+                print(f"{sport}/{stroke}: {len(cues)} cues -> {len(mine_made)} cards, "
+                      f"{sum(support(c['members'])['channels'] >= min_channels for c in mine_made)} said by "
                       f"{min_channels}+ channels", flush=True)
-            cards += done  # a sport goes in whole or not at all
             _save(cards, old, members, min_channels, rows)
-    except PlanLimit as exc:
-        stopped = f"STOPPED on the plan's limit or login: {exc}. Finished sports are saved; run it again to go on."
+
+    together(ask, one_sport, sports)
     if isinstance(ask, Asker):
         print(f"{ask.asked} questions to {ask.model}, {ask.tokens['in']:,} tokens in, {ask.tokens['out']:,} out")
     if stopped:
-        print(stopped, flush=True)
+        print(stopped[0], flush=True)
     return 3 if stopped else 0
 
 
@@ -467,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
     ap.add_argument("--model", default=OPUS)
     ap.add_argument("--effort", default="xhigh")
+    ap.add_argument("--workers", type=int, default=1, help="questions out at once")
     ap.add_argument("--min-channels", type=int, default=2)
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--sport")
@@ -475,9 +507,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     print(CARD_LABEL)
     if a.step == "build":
-        return build(a.sports, a.min_channels, Asker(a.model, a.effort))
+        return build(a.sports, a.min_channels, Asker(a.model, a.effort, a.workers))
     if a.step == "audit":
-        return audit(a.n, Asker(a.model, a.effort))
+        return audit(a.n, Asker(a.model, a.effort, a.workers))
     if a.step == "approve":
         return approve(a.ids, a.by) if a.ids and a.by else ap.error("approve needs card ids and --by NAME")
     cards = [c for c in load_cards(for_player=False) if a.sport in (None, c["sport"]) and a.stroke in c["stroke"]]

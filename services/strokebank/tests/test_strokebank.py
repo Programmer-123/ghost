@@ -590,6 +590,41 @@ def test_library_answers_are_cached_so_a_stopped_build_resumes(tmp_path, monkeyp
     assert calls == ["q", "q"]
 
 
+def test_questions_asked_side_by_side_stay_in_order_and_stop_at_the_limit(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from strokebank import cuelibrary as cl, planclaude
+
+    monkeypatch.setattr(cl, "WORK", tmp_path)
+    now, most, sent, lock = [0], [0], [], threading.Lock()
+
+    def ask(text, out, *a):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            sent.append(text)
+        time.sleep(0.02)
+        with lock:
+            now[0] -= 1
+        if text == "stop":
+            raise planclaude.PlanLimit("resets later")
+        return cl.PairVerdicts(pairs=[cl.PairVerdict(pair=int(text), verdict="same")]), {
+            "in": 1, "out": 1, "list_price_usd": 0.0}
+
+    monkeypatch.setattr(planclaude, "ask", ask)
+    asker = cl.Asker(workers=3)
+    got = cl.together(asker, lambda t: asker("sys", t, cl.PairVerdicts).pairs[0].pair, [str(i) for i in range(9)])
+    assert got == list(range(9)) and 1 < most[0] <= 3
+    assert len((tmp_path / "cuelibrary_cache.jsonl").read_text().splitlines()) == asker.asked == 9
+    with pytest.raises(planclaude.PlanLimit):
+        asker("sys", "stop", cl.PairVerdicts)
+    with pytest.raises(planclaude.PlanLimit):  # nothing new is sent once the limit is known
+        asker("sys", "10", cl.PairVerdicts)
+    assert sent[-1] == "stop"
+    assert asker("sys", "3", cl.PairVerdicts).pairs[0].pair == 3  # an answer already on file still comes back
+
+
 def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
     from strokebank import cueset
 
