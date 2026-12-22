@@ -8,6 +8,8 @@ Regroove has no accounts and no database of players. What you type or film stays
 
 They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
 
+A captain can put a reminder in their own calendar. It holds every player's name and counts, so they go wherever that calendar goes, such as iCloud or Google, and anyone who can see the calendar can open them. There is a reminder without names too, with only the day and the team's link.
+
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
 Movement drills keep the last drill and the last 30 sessions: when, how many calls, and what the player said about how it went.
@@ -45,13 +47,13 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 ## Deleting
 
-**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. Opening an old link of theirs brings them back.
+**A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. The page asks before an old link of theirs puts them back. To know which links to ask about, the browser keeps a short code for each player you remove, with no name in it. A reminder in your calendar keeps what was in it until you delete it there.
 
 **A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
 
 **From the Home Screen:** on an iPhone that version keeps its own players and counts, apart from Safari's. Deleting the icon deletes them.
 
-Copies you've saved and links you've sent are yours to delete.
+Copies you've saved, links you've sent and reminders in a calendar are yours to delete.
 
 ## What we do see
 

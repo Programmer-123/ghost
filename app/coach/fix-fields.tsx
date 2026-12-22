@@ -13,7 +13,7 @@ import type { Said } from "./said";
 import { SaidBefore } from "./said-before";
 
 export const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
-const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! aria-invalid:border-destructive!";
+export const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! aria-invalid:border-destructive!";
 
 export function Part({ title, children }: { title: string; children: ReactNode }) {
   return (

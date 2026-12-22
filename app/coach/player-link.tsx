@@ -15,8 +15,11 @@ import { BRAND } from "./brand";
 import { AddLink } from "../install/add";
 import { useApple, useInside } from "../install/phone";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { playerReminder } from "./calendar";
+import { ScanBack } from "./code";
 import { FIELD, Field } from "./fix-fields";
 import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { Remember } from "./remember";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
@@ -61,6 +64,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
+  const reminder = plan.remote && next === "practice" ? playerReminder(plan, link("plan", encode(plan))) : null;
   const step = next === "practice" ? practiceNow(plan) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
@@ -73,6 +77,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
           : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
+      : next === "retest"
+        ? [`Count ${TEST_BALLS} again.`, `Same shot, same target. See if it moved. You don't have to wait for ${coach}'s answer first.`]
       : waiting > 0
         ? [`Send it to ${coach}.`, "Your count first, then your video. They'll send you back one thing to work on."]
         : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];
@@ -105,6 +111,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                 <>
                   <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
                   {plan.team && <WhereToSend coach={coach} again />}
+                  <ScanBack plan={plan} url={link("counts", encode(plan))} />
                 </>
               )}
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
@@ -141,6 +148,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               </h2>
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
+              {reminder && <Remember reminder={reminder} said={`Count ${TEST_BALLS} again on`} className="border-t pt-5" />}
             </section>
           )}
           {plan.counts.length > 0 && (

@@ -21,7 +21,7 @@ const TAKEN = "taken";
 /** No hand picked yet. */
 const HANDLESS = "hand";
 
-export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine: Store; onJoin: (p: Plan) => void; /** Takes one player's name and counts off this phone. */ onForget: (p: Plan) => void }) {
+export function JoinScreen({ team, mine, onJoin, onForget, runs, onRun }: { team: Team; mine: Store; onJoin: (p: Plan) => void; /** Takes one player's name and counts off this phone. */ onForget: (p: Plan) => void; /** This phone has the captain's list for it. */ runs: boolean; onRun: () => void }) {
   const id = useId();
   const before = joinedBefore(mine, team);
   // Everyone it has kept, with anybody from when the team was on another shot.
@@ -65,6 +65,11 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
             How many of your next {TEST_BALLS} go in? Count your {shotWords(team)} now, and again in {team.gap === 1 ? "a week" : `${team.gap} weeks`}, and see if it moved.
           </p>
         </div>
+        {runs && !removing && (
+          <Button type="button" onClick={onRun} className="h-14 w-full sm:max-w-sm">
+            Open your list
+          </Button>
+        )}
         {removed && (
           <p role="status" className="text-[15px] leading-relaxed text-(--soft)">
             {removed} is off this phone, counts and all. Any they&apos;ve sent are still with {coach}.
@@ -97,7 +102,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
         {!removing && before.length > 0 && (
           <div className="flex flex-col gap-2.5">
             {before.slice(0, 5).map((p) => (
-              <Button key={p.id} type="button" onClick={() => back(p)} className="h-14 w-full sm:max-w-sm">
+              <Button key={p.id} type="button" variant={runs ? "outline" : "default"} onClick={() => back(p)} className="h-14 w-full sm:max-w-sm">
                 Carry on as {p.player}
               </Button>
             ))}
@@ -150,7 +155,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
                 )}
               </div>
             )}
-            <Button type="submit" className="h-14 w-full">
+            <Button type="submit" variant={runs ? "outline" : "default"} className="h-14 w-full">
               Start
             </Button>
           </form>
@@ -172,6 +177,11 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
             </div>
           ))}
         </dl>
+        {!runs && (
+          <Button type="button" variant="ghost" onClick={onRun} className="self-start px-0!">
+            Running this team? Keep its list here
+          </Button>
+        )}
       </div>
       <div className="flex min-w-0 flex-col gap-6">
         <Cue plan={team} />

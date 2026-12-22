@@ -141,7 +141,7 @@ export function verdict(before: Count, after: Count): Verdict {
 /** A finished set as a count: `marks` has a letter a ball, "i" for in. */
 export const countOf = (marks: string, kind: Kind, other = false, step?: Step): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) });
 
-const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
+export const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 const without = (counts: readonly Count[], out: readonly CountId[] = []) => counts.filter((c) => !out.some((o) => same(o, c)));
 /** A count added, or put back when it is already there (same time). */
 export function addCount(p: Plan, c: Count): Plan {
@@ -170,10 +170,13 @@ export function merge(mine: Plan, theirs: Plan): Plan {
 }
 
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
+ *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. Nor does one
+ *  from before they had a fix, such as the one in their calendar: it knows less, it isn't the coach taking the fix back. */
 export function refresh(kept: Plan, link: Plan): Plan {
-  const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const { fix, cue, drill, noVideo } = kept;
+  const before = Boolean(cue && !link.cue);
+  const older = kept.practice && (before || (link.practice && kept.practice.at > link.practice.at));
+  const next = { ...link, ...(before ? { fix, cue, drill, noVideo } : {}), ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
 
@@ -205,13 +208,18 @@ const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
  *  morning of its day. Rounded, because the clocks changing makes one day 23 or 25 hours long. */
 export const daysBetween = (from: number, to: number) => Math.round((midnight(to) - midnight(from)) / DAY_MS);
 
+/** Their next re-test's day has come. */
+const isDue = (p: Plan, now: number) => {
+  const due = nextRetest(p);
+  return due !== null && daysBetween(now, due) <= 0;
+};
+
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
   if (!p.cue && !p.noVideo) return "fix"; // their count is in, and the coach still owes them the one thing to work on
-  const due = nextRetest(p);
-  if (due === null) return "done";
-  if (daysBetween(now, due) <= 0) return "retest";
+  if (nextRetest(p) === null) return "done";
+  if (isDue(p, now)) return "retest";
   if (asksCoach(p)) return "look";
   if (retestOf(p)) return "waiting";
   return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
@@ -230,7 +238,7 @@ export function theirNext(p: Plan, now: number): Kind | null {
   const s = stateOf(p, now);
   if (!p.remote) return "practice"; // the coach is there for the first count and the re-test
   if (s === "start") return "first";
-  if (s === "fix") return null;
+  if (s === "fix") return isDue(p, now) ? "retest" : null; // a re-test on its day doesn't wait for the coach's answer
   return s === "retest" ? "retest" : "practice";
 }
 
@@ -276,12 +284,12 @@ export const courtSide = (hand: Hand, stroke: Stroke): Hand => ((hand === "right
 
 // ---- links --------------------------------------------------------------------------------------------------------
 
-const b64 = (s: string) => {
+export const b64 = (s: string) => {
   let bin = "";
   for (const byte of new TextEncoder().encode(s)) bin += String.fromCharCode(byte);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const unb64 = (s: string) => {
+export const unb64 = (s: string) => {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 };
@@ -295,7 +303,9 @@ const VERSION = 1;
  * A whole plan as text for a link, as short as it can be: the times are minutes from when the plan was made, and a cue
  * or drill straight from the fix list is left out, since the page that opens the link has the same list.
  */
-export function encode(p: Plan): string {
+export const encode = (p: Plan): string => b64(JSON.stringify(pack(p)));
+/** The same before it's made into text, for a link that holds more than one. */
+export function pack(p: Plan): unknown[] {
   const a = p.aim;
   const made = min(p.made);
   const fix = fixOf(p.fix);
@@ -304,18 +314,19 @@ export function encode(p: Plan): string {
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0) + (p.solo ? 32 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
+  return [VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])];
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
 export function decode(code: string): Plan | null {
   if (code.length > 12_000) return null;
-  let v: unknown;
   try {
-    v = JSON.parse(unb64(code));
+    return unpack(JSON.parse(unb64(code)));
   } catch {
     return null;
   }
+}
+export function unpack(v: unknown): Plan | null {
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
   const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
@@ -361,6 +372,8 @@ export type Route =
   | { to: "new-team"; id?: string }
   /** A captain's team; `from` = the player whose count has just come in from their link. */
   | { to: "team"; id: string; from?: string }
+  /** Everyone in it counting together, now; `who` = whose court to show, or the player a count or a code is for. */
+  | { to: "session"; id: string; on: "courts" | "at" | "count" | "code" | "end"; who?: string; kind?: Kind }
   /** A new plan; `from` = the player's last plan (the next fix), `edit` = the plan being reworded. */
   | { to: "new"; from?: string; edit?: string }
   /** `news` = how many counts have just come in from their link. */
@@ -380,20 +393,21 @@ export type Route =
   | { to: "live"; setup?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
-  | { to: "plan" | "counts" | "result" | "join"; code: string };
+  /** A captain's whole list in one link, from the reminder in their own calendar. */
+  | { to: "plan" | "counts" | "result" | "join" | "list"; code: string };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, "");
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
-  const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
-  if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const link = /^(plan|counts|result|list|team)(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result" | "list"), code: link[2] };
   const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
   if (icon) return { to: "app", icon: icon[1] };
   const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
   if (drill) return { to: "ghosting", code: drill[1] };
   const live = /^live(?:=|%3[dD])([\w-]*)/.exec(h);
   if (live) return { to: "live", setup: live[1] };
-  const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
+  const [a, b, c, d, e, f] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
@@ -408,6 +422,10 @@ export function parseRoute(hash: string): Route {
   if (a === "swing") return { to: "swing" };
   if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
+  if (a === "team" && b && c === "session") {
+    const on = (["at", "count", "code", "end"] as const).find((x) => x === d) ?? "courts";
+    return { to: "session", id: b, on, ...(e ? { who: e } : {}), ...(on === "count" ? { kind: KINDS.find((k) => k === f) } : {}) };
+  }
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
@@ -700,8 +718,8 @@ export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_B
 /** Which set: whose, which count, and whether it's the shot that isn't coached. */
 type Which = Omit<Open, "marks">;
 const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other;
-const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
-function withSets(s: Store, sets: Open[]): Store {
+export const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
+export function withSets(s: Store, sets: Open[]): Store {
   const [open = null, ...held] = sets.filter((o, i) => sets.findIndex((q) => isSet(o, q)) === i).slice(0, LIMITS.sets);
   const next: Store = { ...s, open, held };
   if (!held.length) delete next.held;

@@ -47,5 +47,6 @@ export const useNotKept = () => useSyncExternalStore(onSaving, notKept, () => ""
 
 /** The address of a plan, a count, a result or a team, for a link to send. */
 export function useLink() {
-  return useCallback((what: LinkId, code: string) => linkUrl(what, code, document.baseURI), []);
+  // A captain's whole list goes in their own calendar and never in a chat, so it has no preview and no address of its own.
+  return useCallback((what: LinkId | "list", code: string) => (what === "list" ? new URL(`#list=${code}`, document.baseURI).href : linkUrl(what, code, document.baseURI)), []);
 }
