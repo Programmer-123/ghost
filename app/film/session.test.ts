@@ -8,7 +8,7 @@ import { momentsOf, shotsIn } from "./hits";
 import { impactsIn } from "./impacts";
 import { lineUpWatch, onClip, onTake } from "./line-up";
 import { dice, hearing, practice, wristFile, type Noise, type Phone } from "./make-sound";
-import { ENOUGH, NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
+import { ENOUGH, NOTHING, addOne, answer, anglesAt, findingFor, guess, hitBeforeTap, keep, lettersOf, luck, markPlaying, parseKept, recall, shotsOf, takeBack, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Said, type Shot } from "./session";
 import { asHeard, openWatch, readWatch } from "./watch";
 import { unzip } from "./zip";
 
@@ -30,6 +30,39 @@ test("a hit added twice in one place is one ball, whichever phone it was found o
   const added = [{ clip: 0, t: 12 }, { clip: 0, t: 12.05 }, { clip: 1, t: 7.02 }, { clip: 0, t: 14 }].reduce<ReturnType<typeof addOne>>((all, one) => addOne(all, takes, one), []);
   const shots = shotsOf({ takes, clips, finding: findingFor("squash"), marks: answer([], takes, { take: 0, t: 12.02 }, "in"), added, worn: [] });
   assert.deepEqual(shots.map((s) => [s.t, s.mark]), [[12.02, "in"], [14, null]]);
+});
+
+test("marked as it plays: what was heard isn't asked about, a ball watched again isn't counted twice, and it's all kept", () => {
+  const p = practice(dice(64), 8);
+  const heard = ear(p, { from: 0, seconds: 40 }, 65);
+  const clips: Clip[] = [{ heard, seconds: 40 }, { heard: null, seconds: 60 }];
+  const takes = takesOf(clips);
+  const look = (s: Said) => shotsOf({ takes, clips, finding: findingFor("squash"), marks: s.marks, added: s.added, own: s.own, worn: [] });
+  const all = look(NOTHING);
+  assert.equal(all.length, 8);
+  // One was answered before the player gave up on the sound: that answer stays, and the other seven go.
+  let said: Said = { ...NOTHING, marks: [...answer([], takes, all[0], "in"), ...answer([], takes, all[1], "not")] };
+  const tap = (clip: number, t: number, mark: "in" | "out") => { said = markPlaying(said, takes, look(said), { clip, t }, mark); };
+  tap(0, 30, "out");
+  assert.deepEqual(look(said).map((s) => s.mark), ["in", "out"]);
+  assert.deepEqual(said.own, [0], "only the clip they're watching");
+  tap(0, 30.6, "in"); // went back to check, and tapped a little later this time
+  assert.deepEqual(look(said).map((s) => [s.t > 29.9 && s.t < 30.1, s.mark]), [[false, "in"], [true, "in"]]);
+  tap(0, 31.2, "out"); // the next ball
+  assert.equal(lettersOf(look(said), 40), "iio");
+  // The other clip has no sound at all, and is marked the same way.
+  tap(1, 5, "in");
+  tap(1, 9, "out");
+  assert.equal(lettersOf(look(said), 40), "iioio");
+  const kept = parseKept(JSON.stringify(keep([], [100, 200], said)));
+  const back = [recall(kept, 100, 0), recall(kept, 200, 1)];
+  const again: Said = { ...NOTHING, marks: back.flatMap((b) => b.marks), added: back.flatMap((b) => b.added), own: back.flatMap((b) => b.own) };
+  assert.equal(lettersOf(look(again), 40), "iioio");
+  assert.deepEqual(without(said, takes, 0).own, [0], "the second clip is the first one now");
+  // Taken back one at a time, the last one gives the clip back to what was heard.
+  for (let last = look(said).filter((s) => s.take === 0 && s.mark).at(-1); last; last = look(said).filter((s) => s.take === 0 && (s.mark === "in" || s.mark === "out")).at(-1)) said = takeBack(said, takes, look(said), last);
+  assert.deepEqual([said.own, look(said).filter((s) => s.take === 0).length], [[1], 8]);
+  assert.ok(hitBeforeTap(10, 2) < hitBeforeTap(10, 1) && hitBeforeTap(0.5, 1) === 0);
 });
 
 test("filmed from behind, a wall much louder than the strings doesn't take their place, and a soft bounce before the hit doesn't either", () => {
@@ -222,8 +255,8 @@ test("the same clips chosen again bring their answers back", () => {
   const said = { ...NOTHING, marks: [{ clip: 1, t: 3.25, mark: "in" as const }, { clip: 0, t: 1, mark: "not" as const }], added: [{ clip: 1, t: 9 }] };
   const kept = parseKept(JSON.stringify(keep([], [100, 200, 300], said)));
   assert.equal(kept.length, 2);
-  assert.deepEqual(recall(kept, 200, 5), { marks: [{ clip: 5, t: 3.25, mark: "in" }], added: [{ clip: 5, t: 9 }] });
-  assert.deepEqual(recall(kept, 999, 0), { marks: [], added: [] });
+  assert.deepEqual(recall(kept, 200, 5), { marks: [{ clip: 5, t: 3.25, mark: "in" }], added: [{ clip: 5, t: 9 }], own: [] });
+  assert.deepEqual(recall(kept, 999, 0), { marks: [], added: [], own: [] });
   assert.deepEqual(parseKept('[{"size":1,"marks":[[1,"maybe"]],"added":["x"]},7]'), [{ size: 1, marks: [], added: [] }]);
   assert.deepEqual(parseKept("{"), []);
 });

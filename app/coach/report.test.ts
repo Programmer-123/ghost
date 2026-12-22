@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Body } from "../swing/body";
+import { show } from "../swing/compare";
 import { LM, summarise, type MetricId, type SwingRead } from "../swing/measure";
 import { DAY_MS, lessonOn, merge, parseRoute, putLesson, readPlan, type Count, type Kind, type Lesson, type Plan } from "./plan";
-import { aimFor, angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, measured, names, noteLines, pickerAt, plainly, shapeOf, startBasis, tidy, typical, whenWords, whyNone, written, type Sources } from "./report";
+import { aimFor, angleOf, asOf, askCount, basis, betweenWords, changeWords, dueWords, figureOf, fileName, has, lessonFor, measured, names, noteLines, pickerAt, shapeOf, startBasis, tidy, typical, whenWords, whyNone, written, type Sources } from "./report";
 import { SAMPLE_RESULT, samplePlans } from "./sample";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { VERDICT_WORDS } from "./words";
@@ -29,13 +30,13 @@ function body(values: Partial<Record<MetricId, number[]>>): Body {
   return { made: T0, hand: "right", aspect: 1, fps: 60, byHand: false, swings, summary: summarise(swings), refused: [], view: { turn: 0, arm: "near" }, shown: { t: 0, points, forward: 1 } };
 }
 const around = (v: number) => [-3, -2, -1, 0, 0, 1, 2, 3].map((d) => v + d);
-const src = (before: Body | null, after: Body | null): Sources => ({ swings: { before: before && { body: before, frame: null }, after: after && { body: after, frame: null } }, stills: { reply: null, before: null, after: null }, tilt: null });
+const src = (before: Body | null, after: Body | null): Sources => ({ swings: { before: before && { body: before, frame: null }, after: after && { body: after, frame: null } }, stills: { reply: null, before: null, after: null } });
 
 
 test("only a change the body check calls real is shown as one", () => {
   const m = measured(src(body({ knee: around(30), bodyLean: around(8) }), body({ knee: around(55), bodyLean: around(9) })));
-  assert.deepEqual(m.map((r) => [r.id, plainly(r.id, r.before), plainly(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
-  assert.match(basis(m[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\.$/);
+  assert.deepEqual(m.map((r) => [r.id, show(r.id, r.before), show(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
+  assert.match(basis(m[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\. The knee is a coarse number/);
   assert.doesNotMatch(basis(m[0], false), /count/, "with no count that moved beside it there is nothing to disown");
 });
 
@@ -55,30 +56,33 @@ test("two videos read as different hands are never compared", () => {
   assert.deepEqual(measured(src(body({ knee: around(30) }), { ...body({ knee: around(60) }), hand: "left" })), []);
 });
 
-test("a phone tipped between the two videos isn't told to a player as a lean", () => {
-  const two = src(body({ bodyLean: around(8) }), body({ bodyLean: around(20) }));
-  assert.deepEqual(measured({ ...two, tilt: 12 }), []);
-  const [c] = measured({ ...two, tilt: 3 });
-  assert.equal(plainly(c.id, c.after), "17°");
-  assert.match(basis(c, false), /tipped 3° between the two videos, and that has been taken off/);
-  assert.doesNotMatch(basis(measured(two)[0], false), /tipped/);
-});
-
-test("over a tipped picture the lean is drawn from the hall's upright", () => {
-  const b = body({ bodyLean: around(8) }), turnOf = (tilt: number, left: number) => {
-    const a = angleOf("bodyLean", figureOf(b, tilt)!, "right", left)!, up = (d: { x: number; y: number }) => Math.atan2(d.x - a.at.x, d.y - a.at.y);
-    return ((up(a.to) - up(a.from)) * 180) / Math.PI;
+test("two videos that can't be compared give no number, and say why", () => {
+  const [a, b] = [body({ knee: around(30) }), body({ knee: around(60) })];
+  const why = (before: Body, after: Body) => {
+    assert.deepEqual(measured(src(before, after)), []);
+    return whyNone(src(before, after));
   };
-  assert.ok(Math.abs(turnOf(5, 0) - turnOf(0, 5)) < 1e-6 && Math.abs(turnOf(0, 0) - turnOf(0, 5) - 5) < 1e-6);
+  assert.match(why(a, { ...b, hand: "left" }), /right-handed/);
+  assert.match(why(a, { ...b, view: { turn: 40, arm: "near" } }), /same spot/);
+  assert.match(why({ ...a, view: undefined }, b), /older version/);
+  assert.match(why({ ...a, refused: undefined }, b), /older version/);
+  assert.match(why(body({ knee: [30, 31] }), b), /6 swings/);
+  assert.match(why(a, body({ knee: around(33) })), /normally vary/);
 });
 
-test("when there is no number, the coach is told the true reason", () => {
-  const a = body({ knee: around(30) });
-  assert.match(whyNone(src(a, { ...body({ knee: around(60) }), view: { turn: 60, arm: "near" } })), /different angles/);
-  assert.match(whyNone(src(a, { ...body({ knee: around(60) }), view: undefined })), /older version/);
-  assert.match(whyNone(src(a, { ...body({ knee: around(60) }), refused: undefined })), /older version/);
-  assert.match(whyNone(src(a, body({ knee: [60, 61, 62] }))), /Too few swings/);
-  assert.match(whyNone(src(a, body({ knee: around(31) }))), /enough to be sure/);
+test("the phone's own tip is taken off a lean, off the drawing, and the player is told", () => {
+  const two = { ...src(body({ bodyLean: around(8) }), body({ bodyLean: around(30) })), tilt: 5 };
+  const [c] = measured(two);
+  assert.deepEqual([show("bodyLean", c.before), show("bodyLean", c.after)], ["8°", "25°"]);
+  assert.match(basis(c, false), /tipped 5° between/);
+  assert.doesNotMatch(basis(measured({ ...two, tilt: 0 })[0], false), /tipped/);
+  // On a picture the dashed line leans with it. On lines alone the body is stood up and the dashed line is straight.
+  const lean = (tilt: number, still: number) => {
+    const { at, from, to } = angleOf("bodyLean", figureOf(two.swings.after!.body, tilt)!, "right", still)!;
+    const way = (d: { x: number; y: number }) => (Math.atan2(d.x - at.x, d.y - at.y) * 180) / Math.PI;
+    return way(to) - way(from);
+  };
+  assert.ok(Math.abs(lean(0, 5) - lean(5, 0)) < 1e-9 && Math.abs(lean(0, 0) - lean(0, 5) - 5) < 1e-9);
 });
 
 test("one video is where they are starting from, not a change", () => {
@@ -92,10 +96,6 @@ test("one video is where they are starting from, not a change", () => {
 test("the biggest change is offered first", () => {
   const m = measured(src(body({ knee: around(20), bodyLean: around(2) }), body({ knee: around(60), bodyLean: around(20) })));
   assert.deepEqual(m.map((c) => c.id), ["knee", "bodyLean"]);
-});
-
-test("numbers read the way a player would say them", () => {
-  assert.deepEqual([plainly("bodyLean", -6), plainly("bodyLean", 11), plainly("bodyLean", -0.3), plainly("knee", 57.4), plainly("ready", 750)], ["6°", "11°", "0°", "57°", "0.75 s"]);
 });
 
 const still = { image: new Blob(), w: 4, h: 5, view: { zoom: 1, x: 0.5, y: 0.5 }, marks: [{ ink: "do" as const, tool: "line" as const, at: [[0, 0], [1, 1]] as [number, number][] }] };
@@ -208,7 +208,7 @@ test("the report has an address of its own", () => {
 test("the made-up player's report has a real change in it, and is made up only for them", () => {
   const maya = samplePlans(day(20)).find((p) => p.id === SAMPLE_RESULT)!;
   const swings = sampleSwings(maya);
-  assert.deepEqual(measured({ swings, tilt: null }).map((r) => r.id), ["knee"]);
+  assert.deepEqual(measured({ swings }).map((r) => r.id), ["knee"]);
   assert.ok(angleOf("knee", figureOf(swings.after!.body)!, maya.hand));
   assert.ok(typical(swings.after!.body, "knee"));
   assert.ok(sampleLesson(maya, 0));
@@ -229,4 +229,11 @@ test("the angle is drawn on the leg the number was read from, whichever way they
   const kneeAt = (forward: -1 | 0 | 1) => angleOf("knee", figureOf({ ...b, shown: { t: 0, points, forward } })!, "right")!.at.x;
   assert.ok(kneeAt(1) > 0 && kneeAt(-1) < 0);
   assert.ok(kneeAt(0) < 0, "with no way to tell, the leg opposite the hand");
+});
+
+test("the elbow is drawn from the side of the body to the upper arm of the arm they hit with", () => {
+  const f = figureOf(body({ elbowOut: around(45) }))!;
+  for (const [hand, shoulder, hip, elbow] of [["right", LM.rShoulder, LM.rHip, LM.rElbow], ["left", LM.lShoulder, LM.lHip, LM.lElbow]] as const) {
+    assert.deepEqual(angleOf("elbowOut", f, hand), { at: f.pts[shoulder], from: f.pts[hip], to: f.pts[elbow] });
+  }
 });

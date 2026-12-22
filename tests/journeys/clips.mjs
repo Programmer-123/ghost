@@ -76,10 +76,12 @@ export async function clips(root, engine) {
   };
   const [film, body] = await Promise.all([
     make("three-balls", [1.5, 5.4, 9.5], 12, ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]),
-    // One hit near the start and 15 pictures a second, the fewest the body check reads: the tracker takes seconds a picture
-    // without a graphics chip. The page measures nothing unless the player's hand moves fast until the hit, so the picture
-    // is turned round on the player's own hips for two pictures and back just before it, which moves the hand across them.
-    // It also drifts by two dots a picture, because a hit whose pictures are all the same one is left out.
+    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip. 15 a second is the fewest
+    // the body check reads: with fewer, no picture may be near enough to the hit. The hit is early because the second before
+    // each one is read too, and here most of that second is before the video starts.
+    // The page measures nothing unless the player's hand moves fast until the hit, so the picture is turned round on the
+    // player's own hips for two pictures and back just before it, which moves the hand across them. It also drifts by two
+    // dots a picture, because a hit whose pictures are all the same one is left out.
     make("a-swing-moving", [0.5], 2, ["-loop", "1", "-framerate", "15", "-i", path.join(root, "public/coach/example-swing.jpg")], ["-vf", "crop=1000:912:58+2*n:0,hflip=enable='between(t,0.3,0.45)'"]),
   ]);
   return { film, body };

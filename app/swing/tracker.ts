@@ -15,7 +15,7 @@
 import type { PoseLandmarker, PoseLandmarkerResult } from "@mediapipe/tasks-vision";
 import { REACH, momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
-import { heldBack, leftOut, type LeftOut } from "./alone";
+import { heldBack, leftOut, twoPeople, type LeftOut } from "./alone";
 import { contacts, type Film, type Refused, type Sound } from "./contact";
 import { LOADER, trackerFiles } from "./files";
 import type { Hand, Pose } from "./measure";
@@ -61,7 +61,7 @@ export type Picture = {
   hit: number;
   /** Whether the tracker found a body in it. */
   body: boolean;
-  /** How many people it found: 0, 1, or 2 for two or more. It often misses the second one, so 1 is not proof. */
+  /** How many people it found: 0, 1, or 2 for two or more (alone.ts). It often misses the second one, so 1 is not proof. */
   people: 0 | 1 | 2;
   /** The same number for two pictures read one after the other that looked exactly alike: the video hadn't moved on. */
   look: number;
@@ -204,9 +204,16 @@ function rest() {
   idle = setTimeout(closeTracker, IDLE_MS);
   document.addEventListener("visibilitychange", closeWhenHidden);
 }
-function work() {
+/** How many are using it. */
+let using = 0;
+function take() {
+  using += 1;
   clearTimeout(idle);
   document.removeEventListener("visibilitychange", closeWhenHidden);
+}
+function giveBack() {
+  using -= 1;
+  if (!using) rest();
 }
 
 /**
@@ -214,8 +221,8 @@ function work() {
  * for only to know when somebody else is there: the first is the same one that asking for one gives, and nothing says
  * which of two is the player, so a swing with two is left out (alone.ts).
  */
-function bodyIn(found: PoseLandmarkerResult): { look: Look; people: Picture["people"] } {
-  const p = found.landmarks[0], w = found.worldLandmarks[0], people = Math.min(2, found.landmarks.length) as Picture["people"];
+function bodyIn(found: PoseLandmarkerResult, aspect: number): { look: Look; people: Picture["people"] } {
+  const [p, other] = found.landmarks, w = found.worldLandmarks[0], people = !p ? 0 : other && twoPeople(p, other, aspect) ? 2 : 1;
   return { people, look: p ? { p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q): [number, number, number] => [q.x, q.y, q.z]) } : null };
 }
 
@@ -263,6 +270,47 @@ function hitOf(t: number, hits: readonly number[], frame: number): number {
   return mine.sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0]?.i ?? -1;
 }
 
+type Reader = (canvas: HTMLCanvasElement) => Promise<PoseLandmarkerResult>;
+/** Finds bodies in one picture after another. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
+function reader(onStep: (s: Step) => void, stop?: AbortSignal): Reader {
+  let losses = 0;
+  return async (canvas) => {
+    for (;;) {
+      const now = await orStop(loadTracker(onStep, stop), stop);
+      let got: PoseLandmarkerResult | null = null, error: unknown;
+      try {
+        got = now.landmarker.detect(canvas);
+      } catch (e) {
+        error = e;
+      }
+      // The page gets a turn here: to draw the progress, to hear Stop, and to be told the graphics have gone.
+      await orStop(wait(0), stop);
+      if (got && !now.lost()) return got;
+      closeTracker();
+      losses += 1;
+      if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "stopped", error);
+      await inSight(stop);
+      await orStop(wait(500), stop);
+    }
+  };
+}
+
+/** The tracker for pictures from somewhere else. It is kept until `done`, and then let go as it is after a clip. */
+export type Held = { detect: Reader; done: () => void };
+export async function holdTracker(onStep: (s: Step) => void = () => {}, stop?: AbortSignal): Promise<Held> {
+  if (!graphicsWork()) throw new ClipError("graphics-off");
+  let mine = true;
+  const done = () => { if (mine) giveBack(); mine = false; };
+  take();
+  try {
+    await orStop(loadTracker(onStep, stop), stop);
+  } catch (e) {
+    done();
+    throw e;
+  }
+  return { detect: (canvas) => reader(onStep, stop)(canvas), done };
+}
+
 /** One clip at a time: two at once would need two of everything, and a phone has room for one. */
 let last: Promise<unknown> = Promise.resolve();
 let reading = 0;
@@ -274,14 +322,14 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, options: R
   last = new Promise<void>((ok) => { done = ok; });
   if (reading) onStep({ stage: "wait" });
   reading += 1;
+  take();
   try {
     await orStop(before, options.stop);
-    work();
     return await read(file, onStep, options);
   } finally {
     // After a stop while waiting, the clip before is still being read: the next one waits for that too.
     reading -= 1;
-    if (!reading) rest();
+    giveBack();
     void before.then(done);
   }
 }
@@ -304,7 +352,8 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const ctx = canvas.getContext("2d")!;
-    let losses = 0, black = 0, showing = 0;
+    const detect = reader(onStep, stop);
+    let black = 0, showing = 0;
     const copy = async (t: number) => {
       await inSight(stop);
       showing = await orStop(film.goTo(t, 1000 / fps), stop);
@@ -330,8 +379,8 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         black += 1;
         if (black >= BLACK) throw new ClipError("black");
       } else {
-        got = await detect();
-        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
+        got = bodyIn(await detect(canvas), clip.aspect);
+        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = bodyIn(await detect(canvas), clip.aspect);
         onPicture?.(canvas, t, hit);
       }
       const read = { ...got, showing };
@@ -351,27 +400,6 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
       const gone = new Set(clip.leftOut.map((o) => o.hit)), theirs = new Set(clip.pictures.filter((p) => gone.has(p.hit)).map((p) => p.t));
       return all.filter((p) => !theirs.has(p.t));
     };
-    /** The body in the canvas. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
-    const detect = async (): Promise<ReturnType<typeof bodyIn>> => {
-      for (;;) {
-        const now = await orStop(loadTracker(onStep, stop), stop);
-        let got: PoseLandmarkerResult | null = null, error: unknown;
-        try {
-          got = now.landmarker.detect(canvas);
-        } catch (e) {
-          error = e;
-        }
-        // The page gets a turn here: to draw the progress, to hear Stop, and to be told the graphics have gone.
-        await orStop(wait(0), stop);
-        if (got && !now.lost()) return bodyIn(got);
-        closeTracker();
-        losses += 1;
-        if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "stopped", error);
-        await inSight(stop);
-        await orStop(wait(500), stop);
-      }
-    };
-
     await orStop(loadTracker(onStep, stop), stop);
     if (hand) {
       // Which sound was the racket comes first, because which pictures the numbers need depends on it. What is read for

@@ -12,6 +12,8 @@
 
 import { LM, type Pose } from "./measure";
 
+type Points = readonly { x: number; y: number }[];
+
 /** Why a swing was left out: two people were seen in one of its pictures, the body jumped from one place to another, or
  *  its pictures were all the same one. */
 export type LeftOut = { /** Its place in the clip's hits, 0 is the first. */ hit: number; why: "two" | "jump" | "same" };
@@ -61,8 +63,26 @@ export function heldBack(all: readonly LeftOut[], hits: number): boolean {
   return out.some((o) => o.why === "two") ? out.length >= hits * SHARE : out.length > 1 && out.length >= hits * JUMPS_ALONE;
 }
 
-function hipsOf({ p }: Pose, aspect: number) {
+/** Somebody else's body middle is this far from the player's, in torsos, and the two boxes share less than this of their area. */
+const APART = 0.5, SHARED = 0.25; // from 520 hits on 200 public clips: 23 were flagged without it, at least 15 plainly one player twice
+const BOX = [LM.nose, LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip, LM.lKnee, LM.rKnee, LM.lAnkle, LM.rAnkle];
+/**
+ * Whether two bodies found in one picture are two people. The tracker often gives the same player twice, a little moved,
+ * so it takes both. Somebody close behind the player, or crossing them, counts as the player here. Then only the hips
+ * jumping from one to the other gives them away, and nothing does when those are under half a torso apart.
+ */
+export function twoPeople(a: Points, b: Points, aspect: number): boolean {
+  const [one, two] = [a, b].map((p) => {
+    const { x, y, sh, torso } = hipsOf({ p }, aspect), xs = BOX.map((i) => p[i].x * aspect), ys = BOX.map((i) => p[i].y);
+    return { x: (x + sh.x) / 2, y: (y + sh.y) / 2, torso, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  });
+  const area = (q: typeof one) => (q.x1 - q.x0) * (q.y1 - q.y0);
+  const both = Math.max(0, Math.min(one.x1, two.x1) - Math.max(one.x0, two.x0)) * Math.max(0, Math.min(one.y1, two.y1) - Math.max(one.y0, two.y0));
+  return Math.hypot(one.x - two.x, one.y - two.y) >= APART * Math.max(one.torso, two.torso) && both < SHARED * (area(one) + area(two) - both);
+}
+
+function hipsOf({ p }: { p: Points }, aspect: number) {
   const mid = (a: number, b: number) => ({ x: ((p[a].x + p[b].x) / 2) * aspect, y: (p[a].y + p[b].y) / 2 });
   const hip = mid(LM.lHip, LM.rHip), sh = mid(LM.lShoulder, LM.rShoulder);
-  return { ...hip, torso: Math.hypot(sh.x - hip.x, sh.y - hip.y) };
+  return { ...hip, sh, torso: Math.hypot(sh.x - hip.x, sh.y - hip.y) };
 }

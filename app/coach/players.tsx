@@ -8,6 +8,9 @@ import { Summary, Tag, type Tone } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { AddLink } from "../install/add";
+import { PasteLink } from "../install/paste-link";
+import { useApple, useInside } from "../install/phone";
 import { YOU_COLOUR } from "../ghost/colours";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { CopyDue, KeepCopy } from "./keep-copy";
@@ -84,6 +87,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const made = plans.some((p) => p.sample);
   const total = totalOf(store.plans, now);
   const players = peopleOf(store.plans);
+  const [inside, apple] = [useInside(), useApple()];
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex flex-col gap-9">
@@ -102,6 +106,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           </div>
         </header>
         <CopyDue store={store} now={now} />
+        {inside && apple && <PasteLink label="Paste a count you were sent" />}
         {teams.length > 0 && (
           <div className="flex flex-col">
             {teams.map((t) => {
@@ -163,6 +168,10 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
         <RowLink href="#/swing">
           <span className="text-[17px]">Compare two swings</span>
         </RowLink>
+        <RowLink href="#/shots">
+          <span className="text-[17px]">Find the backhands in a practice video</span>
+        </RowLink>
+        <AddLink className="-mt-4" />
         {made && (
           <div className="flex flex-col items-start gap-3">
             <MadeUp className="w-full" />

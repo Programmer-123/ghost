@@ -26,11 +26,12 @@ export type Change = {
 };
 
 /** Why two whole videos can't be compared, whatever their numbers say. */
-export type NotAlike = "view" | "old" | "hand";
+export type NotAlike = "view" | "old" | "hand" | "way";
 export const NOT_ALIKE: Record<NotAlike, string> = {
   view: "The two videos see the player from different angles, or their body is turned much further round in one. That alone moves these numbers. Film the next one from the same spot as the first.",
   old: "The page now checks where each video was filmed from and which sounds were their hits, and one of these was read before it did. Open that video again, below, to compare it.",
   hand: "One video was read as right-handed and the other as left-handed. Open the first one again to compare the two.",
+  way: "They were hitting to the left in one video and to the right in the other. If you told the page which way, check both answers below. If it's right, film the same stroke from the same spot.",
 };
 export type NotCalled = NotAlike | "tilt" | "few" | "small";
 
@@ -90,8 +91,13 @@ export function notAlike(before: Filmed, after: Filmed): NotAlike | null {
   // A clip with swings and no view was kept before the view was, and one with no `refused` before its sounds were checked:
   // some of its swings may be from when the ball reached the wall. One with no swings has nothing to compare anyway.
   if ([before, after].some((b) => (!b.view || !b.refused) && b.summary.some((s) => s.of > 0))) return "old";
-  return turnedBy(before, after) > SAME_VIEW ? "view" : null;
+  if (turnedBy(before, after) > SAME_VIEW) return "view";
+  // Hitting left in one and right in the other, the front leg of one is the back leg of the other, and a body that leans
+  // the same way into the ball leans the other way in the picture. One of them is another stroke, or a wrong answer.
+  return wayOf(before) * wayOf(after) < 0 ? "way" : null;
 }
+/** Which way across the picture a clip's hits went: -1 left, 1 right, 0 when nothing says. */
+const wayOf = (b: Filmed) => Math.sign(b.swings.reduce((n, s) => n + s.forward, 0));
 const turnedBy = (a: Filmed, b: Filmed) => (a.view && b.view ? apart(a.view.turn, b.view.turn) : 0);
 
 /**
@@ -143,13 +149,18 @@ export function showBy(id: MetricId, by: number): string {
 }
 /** True when it went from one side to the other, by numbers a coach can see. */
 export const crossed = (c: Change) => metric(c.id).across !== undefined && c.before * c.after < 0 && Math.min(Math.abs(c.before), Math.abs(c.after)) >= 0.5;
-/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. */
-export const moved = (c: Change) => (crossed(c) ? show(c.id, c.by) : showBy(c.id, c.by));
+/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. In degrees it
+ *  is the gap between the two numbers as they are shown, so nobody reads 48° to 50° as +3°. */
+export function moved(c: Change): string {
+  const by = metric(c.id).unit === "deg" ? Math.round(c.after) - Math.round(c.before) : c.by;
+  return crossed(c) ? show(c.id, by) : showBy(c.id, by);
+}
 /** Why a change isn't called, as the page says it beside the numbers. */
 export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   view: "not compared: filmed from different angles",
   old: "not compared: open the older video again",
   hand: "not compared: one was read as right-handed, the other as left-handed",
+  way: "not compared: they were hitting left in one video and right in the other",
   tilt: "not compared: the phone was tipped much further over in one video",
   few: `too few swings to call: it takes ${FEWEST} in each video`,
   small: "too small a change to call",
