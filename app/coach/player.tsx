@@ -119,7 +119,7 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
         </section>
       </div>
 
-      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t pt-4">
+      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1">
         {plan.cue && !plan.ended && (
           <LinkButton variant="ghost" href={`${here}/reply`} className="px-0!">
             <Video aria-hidden /> Reply to a video
