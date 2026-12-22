@@ -4,6 +4,7 @@
 // can open its share sheet. All are null or false while the page is drawn on the server.
 
 import { useCallback, useSyncExternalStore } from "react";
+import { linkUrl, type LinkId } from "../front/pages";
 import { storedHook } from "../ghost/target/on-court";
 import { PLANS_KEY, parseStore } from "./plan";
 
@@ -40,7 +41,7 @@ export const usePlayers = storedHook(PLANS_KEY, parseStore);
 /** A player's own copy of the plans they were sent, kept apart so a player's phone never looks like a coach's. */
 export const useMine = storedHook("ghost.coach.mine.v1", parseStore);
 
-/** The address of this page with something after "#", for a link to send. */
+/** The address of a plan, a count, a result or a team, for a link to send. */
 export function useLink() {
-  return useCallback((what: "plan" | "counts" | "result" | "team", code: string) => `${window.location.origin}${window.location.pathname}#${what}=${code}`, []);
+  return useCallback((what: LinkId, code: string) => linkUrl(what, code, document.baseURI), []);
 }
