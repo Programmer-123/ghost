@@ -68,6 +68,14 @@ test("a change is only called one when luck rarely gives it", () => {
   assert.equal(v(14, 14), "level");
 });
 
+test("a count stopped early is never called progress", () => {
+  const first = count(0, "first", 14);
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 4, of: 4 }), "short");
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 29, of: 29 }), "short");
+  assert.equal(verdict(first, { ...first, kind: "retest", hit: 24, of: 30 }), "up");
+  assert.equal(verdict({ ...first, hit: 1, of: 5 }, count(14, "retest", 38)), "short");
+});
+
 test("a player on their own films and counts first, and the coach answers before they practise", () => {
   const p = { ...golf, remote: true, cue: "", drill: "", counts: [] as Count[] };
   assert.deepEqual([stateOf(p, day(0)), theirNext(p, day(0)), needsYou(stateOf(p, day(0)))], ["start", "first", false]);
