@@ -23,7 +23,7 @@ export const POINTS = 5;
 /** Lengths of your shot: where the other player would meet it (m from the front wall). */
 const SHORT = 1.7, DEEP = 8.7;
 /** How far outside the good window a swing still touches the ball, as a multiple of it. */
-const EDGE = 2.2;
+export const EDGE = 2.2;
 /** A finish below this is stopping short, on purpose or not. */
 export const STOPPED = 0.4;
 
@@ -74,6 +74,7 @@ export interface Grade {
   ended: boolean;
   timing: number; length: number; drop: boolean; clean: boolean;
 }
+export type Tally = Record<Part, { good: number; of: number }>;
 export type Why = "missed" | "loose" | "winner" | "drop";
 export type Happening =
   | { kind: "serve" }
@@ -137,7 +138,7 @@ export class Match {
   pull = 0;
   over = false;
   /** Swings so far, and how many had each part right. Short balls are left out of "through". */
-  tally: Record<Part, { good: number; of: number }> = { up: { good: 0, of: 0 }, front: { good: 0, of: 0 }, through: { good: 0, of: 0 } };
+  tally: Tally = { up: { good: 0, of: 0 }, front: { good: 0, of: 0 }, through: { good: 0, of: 0 } };
   grades: Grade[] = [];
   balls = 0; points = 0; longest = 0; shots = 0; missed = 0;
   grade: Grade | null = null;

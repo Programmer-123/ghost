@@ -5,7 +5,7 @@
 import { momentsOf, shotsIn, REACH } from "../film/hits";
 import { listen } from "../film/listen";
 import type { Pose } from "../swing/measure";
-import { ClipError, loadTracker, openVideo, seek } from "../swing/tracker";
+import { ClipError, dropTracker, loadTracker, openVideo, seek } from "../swing/tracker";
 import { LOOK } from "./name";
 
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; done: number; of: number };
@@ -51,7 +51,15 @@ export async function readSession(file: Blob, onStep: (s: Step) => void, onShot:
         if (stop.aborted) return;
         if (!(await inTime(seek(video, t / 1000)))) continue;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const got = landmarker.detect(canvas), p = got.landmarks[0], w = got.worldLandmarks[0];
+        const got = (() => {
+          try {
+            return landmarker.detect(canvas);
+          } catch (e) {
+            dropTracker();
+            throw new ClipError("stopped", String(e));
+          }
+        })();
+        const p = got.landmarks[0], w = got.worldLandmarks[0];
         if (p && w) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w.map((q) => [q.x, q.y, q.z]) });
       }
       onShot({ t: hit, poses });

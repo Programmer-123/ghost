@@ -23,6 +23,7 @@ const TROUBLE: Record<ClipError["why"], string> = {
   tracker: "The body tracker didn't start. Check you're online for the first go (it's about 45 MB, once), then try again.",
   video: "This browser can't open that video. Try it on the phone that filmed it.",
   black: "This browser couldn't read the pictures in that video. Load the page again and retry, or try another browser.",
+  stopped: "Reading stopped part way through. The shots already found are still here. Load the page again to read the rest.",
   "no-hits": "No hits could be heard in this video. It needs its sound on, and a ball being hit.",
 };
 

@@ -9,16 +9,17 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { CopyDue, KeepCopy } from "./keep-copy";
-import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, peopleOf, type Plan, type State, type Store } from "./plan";
+import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
+import { asSet } from "./practice";
 import { headline, totalOf } from "./record";
 import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
-const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
+const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", look: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
 export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean; /** Somebody else here has the same name. */ twin?: boolean }) {
   const state = stateOf(plan, now);
-  const [first, last] = [firstOf(plan), lastOf(plan)];
+  const [first, last] = [firstOf(plan), lastOf({ ...plan, counts: plan.counts.filter(asSet) })]; // only counts that compare
   const moved = first && last && first !== last;
   const inside = (
     <span className="flex items-center justify-between gap-4">
