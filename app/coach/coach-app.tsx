@@ -8,19 +8,20 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
+import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
-import { PlayerLink, BadLink } from "./player-link";
+import { PlayerLink, BadLink, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -63,14 +64,10 @@ export function CoachApp() {
     main.current?.focus({ preventScroll: true });
   }, [hash]);
 
-  // A player's counts, opened on the coach's phone: added to that player, who is then shown. A player this phone
-  // doesn't have (a new phone, or a cleared one) comes back whole, because the link holds everything.
-  useEffect(() => {
-    if (route.to !== "counts" || !opened) {
-      read.current = null;
-      return;
-    }
-    if (read.current === route.code) return;
+  // A player's counts, added to that player, who is then shown. A player this phone doesn't have (a new phone, or a
+  // cleared one) comes back whole, because the link holds everything.
+  const add = useCallback(() => {
+    if (route.to !== "counts" || !opened || read.current === route.code) return;
     read.current = route.code;
     const known = planOf(store, opened.id);
     const next = known ? merge(known, opened) : opened;
@@ -78,6 +75,12 @@ export function CoachApp() {
     if (next.team) return swap(`/team/${next.team.id}/new/${next.id}`);
     swap(`/p/${next.id}/new/${known ? gained(known, next) : next.counts.length}`);
   }, [route, opened, store, setStore]);
+  // Opened on the coach's own phone, that happens by itself. Anyone else in the chat it was sent to only sees the count.
+  const kept = Boolean(opened && keepsFor(store, opened));
+  useEffect(() => {
+    if (route.to !== "counts") read.current = null;
+    else if (kept) add();
+  }, [route, kept, add]);
 
   // What the coach's players look like now, for the header.
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
@@ -88,7 +91,8 @@ export function CoachApp() {
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
-    if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
+    if (hash === null) return null;
+    if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
@@ -104,7 +108,7 @@ export function CoachApp() {
     if (route.to === "join") {
       const join = (p: Plan) => {
         setMine(putPlan(mine, p));
-        go(`plan=${encode(p)}`);
+        go(`plan=${encode({ ...p, counts: [] })}`); // this phone has the counts, and nothing says the coach has them yet
       };
       return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} /> : <BadLink />;
     }
@@ -174,6 +178,7 @@ export function CoachApp() {
         <PlayerScreen
           key={plan.id}
           plan={plan}
+          store={store}
           now={now}
           news={route.to === "player" ? route.news : 0}
           onDrop={() => {
@@ -290,11 +295,12 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
       return last ? (
         <>
           <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />
-          {kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+          {plan.team && <WhereToSend coach={coachName(plan)} />}
+          {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;
     };
     return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
   }
-  return <PlayerLink plan={all} sent={plan.counts.length} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} />;
+  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} />;
 }

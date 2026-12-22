@@ -5,7 +5,7 @@
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, filmsToo, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -65,6 +65,8 @@ export const who = (p: Plan) => p.player || "Your player";
 export const coachName = (p: Plan) => p.coach || "your coach";
 
 export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+/** When somebody joined, to the minute: what tells two players with one name apart. */
+export const joinedAt = (p: Pick<Plan, "made">) => `${day(p.made)}, ${new Date(p.made).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 export function ago(at: number, now: number): string {
   const d = daysBetween(at, now);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
@@ -101,11 +103,11 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   down: "Lower than the first count, by more than luck usually gives.",
 };
 /** What the coach might do about it. */
-export const NEXT_WORDS: Record<Verdict, string> = {
-  up: "Send them the result, then pick the next shot.",
-  level: "Give it longer, or change the fix.",
-  down: "Change the fix. This one isn't helping yet.",
-};
+export function nextWords(p: Plan, means: Verdict): string {
+  if (means === "up") return "Send them the result, then pick the next shot.";
+  if (justCounts(p)) return "Give them one thing to work on, then count again.";
+  return means === "level" ? "Give it longer, or change the fix." : "Change the fix. This one isn't helping yet.";
+}
 
 /** The first count beside the newest re-test, with what it means. */
 export function outcome(p: Plan): { before: Count; after: Count; means: Verdict } | null {
@@ -123,7 +125,7 @@ export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitt
 
 /** Coach to player: the plan. */
 export const planMessage = (p: Plan, url: string) =>
-  `${hi(p)}here's your one thing to work on${p.cue ? `: "${p.cue}"` : "."}${p.cue ? " " : ""}Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}`;
+  p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}" Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}` : `${hi(p)}next time you're on, count ${PRACTICE_BALLS} balls on your ${shotWords(p)} and send me the number. ${url}`;
 
 /** Coach to player: what fits where they are. */
 export function nudge(p: Plan, now: number, url: string): string {
@@ -147,6 +149,9 @@ export function resultMessage(p: Plan, url: string): string {
   return `${p.player ? `${p.player}'s ${shotWords(p)}` : capital(shotWords(p))}${o ? `: ${of(o.before)}, then ${of(o.after)}.` : "."} ${url}`;
 }
 
+/** On the button that starts a count, or goes back to one left half done. */
+export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
+
 /** Player to coach: a count. */
 export const countMessage = (p: Plan, c: Count, url: string) =>
   `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
@@ -155,7 +160,7 @@ export const countMessage = (p: Plan, c: Count, url: string) =>
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {
   const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it
   const firsts = on.flatMap((p) => firstOf(p) ?? []);
-  if (firsts.length === 0) return `${t.team.name}: how many of ${TEST_BALLS} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it. ${url}`;
+  if (firsts.length === 0) return `${t.team.name}: how many of ${TEST_BALLS} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it, and send me your number. ${url}`;
   if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${TEST_BALLS} again and see if it moved. Open this and tap your name. ${url}`;
   const [hit, all] = [firsts.reduce((n, c) => n + c.hit, 0), firsts.reduce((n, c) => n + c.of, 0)];
   return `${t.team.name}: ${firsts.length === 1 ? "the first count is" : `${firsts.length} first counts are`} in${firsts.length < 3 ? "" : `, ${rate({ hit, of: all })}% on target`}. Haven't done yours? ${url}`; // under three, the share would say whose it is
