@@ -7,15 +7,20 @@ import { ClipError, orStop } from "./trouble";
 
 /** The most a wait for the video may take, ms: a 4K, 240 a second clip needs up to a second or two for one picture. */
 const OPEN_MS = 20_000, SEEK_MS = 10_000;
-/** After the seek says it's done, how long the picture itself may take. It doesn't come at all when it hasn't changed. */
-const SHOW_MS = 250;
-/** A browser that has never said a picture was shown, after this many, isn't waited on that long again. */
-const NEVER_SHOWN = 4, SETTLE_MS = 40;
+/**
+ * After the seek says it's done, how long the right picture may take to arrive. A busy phone can be this far behind, and
+ * copying too soon gives the picture before: seen in Chromium, where it moved a knee by 2 degrees.
+ */
+const LATE_MS = 4000;
+/** Once a new picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
+const BETTER_MS = 250;
+/** A browser that has never said which picture it shows, after this many, isn't waited on that long again. */
+const NEVER_SAID = 3, SETTLE_MS = 40;
 
 export type Film = {
   video: HTMLVideoElement;
-  /** Puts the picture showing at `ms` on the video, ready to copy. */
-  goTo: (ms: number) => Promise<void>;
+  /** Puts the picture showing at `ms` on the video, ready to copy. `each` is how long one picture lasts, ms. */
+  goTo: (ms: number, each: number) => Promise<void>;
   close: () => void;
 };
 
@@ -49,6 +54,9 @@ function heard(video: HTMLVideoElement, type: string, ms: number, start: () => v
     start();
   });
 }
+
+/** Whether the picture that starts at `from` is the one showing at `at` (both s), in a clip with pictures `each` s long. */
+export const covers = (from: number, at: number, each: number) => at - from > -each * 0.1 && at - from < each * 1.1;
 
 export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   // A file the phone can't hand over (still in iCloud, or moved since) is a different trouble from one it can't play.
@@ -84,29 +92,34 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     close();
     throw e;
   }
-  let shows = 0, misses = 0;
-  const seek = async (s: number) => {
-    let id = 0;
-    const shown = "requestVideoFrameCallback" in video ? new Promise<boolean>((ok) => { id = video.requestVideoFrameCallback(() => ok(true)); }) : null;
+  // When the picture now showing starts, s, by the video's own clock: said by the browser each time it shows a new one.
+  let showing: number | null = null, quiet = 0, came = () => {};
+  const says = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+  const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; came(); listen(); });
+  if (says) listen();
+  const seek = async (s: number, each: number) => {
+    const was = showing;
     await heard(video, "seeked", SEEK_MS, () => { video.currentTime = s; });
-    if (!shown) return wait(SETTLE_MS);
-    if (await Promise.race([shown, wait(shows || misses < NEVER_SHOWN ? SHOW_MS : SETTLE_MS)])) shows += 1;
-    else {
-      misses += 1;
-      video.cancelVideoFrameCallback(id);
+    // Nothing is said when the picture hasn't changed, and nothing is needed: the right one is showing already.
+    const right = () => showing !== null && covers(showing, s, each);
+    for (let left = says && quiet < NEVER_SAID ? LATE_MS : SETTLE_MS; !right() && left > 0; ) {
+      const from = performance.now(), before = showing;
+      await Promise.race([new Promise<void>((ok) => { came = ok; }), wait(left)]);
+      left = showing === before ? left - (performance.now() - from) : BETTER_MS;
     }
+    quiet = right() || showing !== was ? 0 : quiet + 1;
   };
   return {
     video, close,
-    goTo: async (ms) => {
+    goTo: async (ms, each) => {
       try {
-        await seek(ms / 1000);
+        await seek(ms / 1000, each / 1000);
       } catch (e) {
         if (!(e instanceof ClipError) || e.why !== "stuck") throw e;
         // Once more from a standing start: waking a phone can leave a seek that never finishes.
         await video.play().catch(() => {});
         video.pause();
-        await seek(ms / 1000);
+        await seek(ms / 1000, each / 1000);
       }
     },
   };

@@ -248,7 +248,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked,
     let losses = 0, black = 0;
     const copy = async (t: number) => {
       await inSight(stop);
-      await orStop(film.goTo(t), stop);
+      await orStop(film.goTo(t, 1000 / fps), stop);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     };
     /** Black, and still black when asked again: a phone can need a moment, at the start or after it has been locked. */
