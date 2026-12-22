@@ -117,7 +117,7 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
           <DrawOn still={still} onStill={(next) => setStill((s) => (s ? next(s) : s))} />
           <div className="flex min-w-0 flex-col gap-6">
             <FixFields
-              court={plan.aim.on === "court"}
+              aim={plan.aim}
               fix={fix}
               onFix={(f) => {
                 const words = { ...fix, ...f };
