@@ -59,7 +59,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </div>
         <figure className="relative w-full max-w-[420px] border lg:w-[min(100%,calc((100svh-130px)*0.62))] lg:max-w-none lg:justify-self-end">
           {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
-          <img src={EXAMPLE_REPLY} width={900} height={1380} alt="A squash player at the moment of the hit, standing tall over a low ball. An orange line follows one leg, a cyan arrow points down, and the words under it say: Bend your knees. Get down to it." className="h-auto w-full" />
+          <img src={EXAMPLE_REPLY} width={900} height={1380} alt="A squash player at the moment of the hit, standing tall over a low ball. An orange line follows the front leg, which is nearly straight, a cyan arrow points down, and the words under it say: Bend your knees. Get down to it." className="h-auto w-full" />
           <figcaption className="absolute top-3 left-3 bg-black px-2.5 py-1.5">
             <Tag>EXAMPLE REPLY</Tag>
           </figcaption>
