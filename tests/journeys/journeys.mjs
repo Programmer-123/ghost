@@ -343,6 +343,7 @@ export const JOURNEYS = {
     assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40"]);
 
     await coach.link("Just write it").click();
+    await coach.heading("Maya's fix."); // not a form about a first count that has already come
     await coach.fill(/^What you.ll say to them/, "Throw it higher.");
     await coach.fill(/^Your name, as they know you/, "Coach Sam");
     await coach.btn("Save Maya").click();
