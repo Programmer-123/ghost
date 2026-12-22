@@ -8,6 +8,8 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **A whole team at once:** a captain or a coach names the team, picks the shot everyone counts, and gets one link, a code to scan and a picture for a noticeboard. Anyone who opens it types a first name and has their own page. Their counts come back in links, and the team's page lists who has counted and, from three re-tests, whether the team moved. The captain says what they want back: just the count (what a new team starts on), one fix for everyone, or a video from each player to answer. Only the last one asks anybody to film for the coach.
 
+**Getting around:** the name at the top goes to the front page (`#/about`) from everywhere, on anyone's phone, and Menu beside it opens everything else over the screen, so nothing half done is lost (`menu.tsx`). A new part of the site that people open by itself gets a line there, and a screen that belongs to another starts with `Back`. The site journeys fail if any screen they look at has no way out.
+
 **Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
@@ -21,7 +23,7 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 ## What it says, and doesn't
 
 - Every count is **COUNTED BY HAND** and labelled so. The only number from a camera is the body check's, on a lesson report, labelled **MEASURED FROM VIDEO** and new.
-- A report shows a swing as changed only when `compare` in `../swing` says the gap is bigger than the player's own swings vary, and never on one swing each. It goes out with no number until the coach picks one, because the body check has been tried on so few players. One video alone never has a number. When nothing changed it shows the two swings, and with a number it says a change in the swing doesn't prove why the count moved.
+- A report shows a swing as changed only when `compare` in `../swing` says the gap is bigger than the player's own swings vary, never on fewer than six swings each, and with the same correction for a tipped phone as the body check (`../swing/tilt.ts`). It goes out with no number until the coach picks one, because the body check has been tried on so few players. One video alone never has a number. When nothing changed it shows the two swings, and with a number it says a change in the swing doesn't prove why the count moved.
 - "A clear jump" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
 - What a coach draws on a frame is the coach's own opinion. The page measures nothing in the video and says nothing about it.
 - The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.

@@ -3,12 +3,12 @@
 // phones, and its rule that nothing leaves the phone, holds here too. The video is let go when this is done, and so
 // are its pictures: all that's left is lines.
 
-import { LM, forwardOf, type Hand, type Pose } from "../swing/measure";
+import { LM, wayOf, type Hand, type Pose } from "../swing/measure";
 import { ClipError, Stopped, readClip, type Clip, type Cutout, type Step } from "../swing/tracker";
 import { edges, soften, tidy, type Grid, type Ring } from "./outline";
 import { MOMENTS, placeOf, put, type Patch } from "./place";
 import { REACH, courtFrom, racketIn, type Colour, type Look } from "./racket";
-import type { Filmed } from "./trial";
+import { MOST_PAIRS, type Filmed } from "./trial";
 
 /** One moment of a swing: the lines round the player, and round the player with their racket. */
 export type Shape = { body: Ring[]; whole: Ring[] };
@@ -41,14 +41,16 @@ export async function readSwings(file: Blob, hand: Hand, onStep: (s: Step) => vo
   return { ...(await shapesOf(read, stop)), mark: `${file.size}.${Math.round(read.seconds * 1000)}` };
 }
 
+const wristOf = (hand: Hand) => (hand === "right" ? LM.rWrist : LM.lWrist);
+
 /** What was cut out of a video's pictures, `w` by `h`: everything the shapes are made from. */
-export type Read = Pick<Clip, "fps" | "seconds" | "hits" | "leftOut"> & { seen: ReadonlyMap<number, Seen>; looks: Look[]; w: number; h: number; wrist: number };
+export type Read = Pick<Clip, "fps" | "seconds" | "hits" | "leftOut"> & { seen: ReadonlyMap<number, Seen>; looks: Look[]; w: number; h: number; hand: Hand };
 
 export async function cutOuts(file: Blob, hand: Hand, onStep: (s: Step) => void, stop?: AbortSignal): Promise<Read> {
   const small = document.createElement("canvas");
   const ctx = small.getContext("2d", { willReadFrequently: true })!;
   const seen = new Map<number, Seen>(), looks: Look[] = [];
-  const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
+  const wrist = wristOf(hand);
   let w = 0, h = 0;
   const onShape = (cut: Cutout, body: { p: Pose["p"]; w?: Pose["w"] }, canvas: HTMLCanvasElement, t: number) => {
     if (!w) {
@@ -66,21 +68,21 @@ export async function cutOuts(file: Blob, hand: Hand, onStep: (s: Step) => void,
     if (seen.size % EVERY === 1) looks.push({ rgb: colours(ctx.getImageData(0, 0, w, h).data), player: grown(sure, w, h, 4) });
   };
   try {
-    const clip = await readClip(file, onStep, { stop, moments: MOMENTS, onShape });
+    const clip = await readClip(file, onStep, { stop, most: MOST_PAIRS, moments: MOMENTS, onShape });
     if (clip.heldBack) throw new ClipError("others");
     const { fps, seconds, hits, leftOut } = clip;
-    return { fps, seconds, hits, leftOut, seen, looks, w, h, wrist };
+    return { fps, seconds, hits, leftOut, seen, looks, w, h, hand };
   } finally {
     small.width = small.height = 0;
   }
 }
 
-export async function shapesOf({ fps, hits, leftOut, seen, looks, w, h, wrist }: Read, stop?: AbortSignal): Promise<Omit<Video, "mark">> {
+export async function shapesOf({ fps, hits, leftOut, seen, looks, w, h, hand }: Read, stop?: AbortSignal): Promise<Omit<Video, "mark">> {
   const turn = () => new Promise((ok) => setTimeout(ok, 30)); // the page gets one before each swing, so Stop works
   await turn();
-  const each = 1000 / fps, gone = new Set(leftOut.map((o) => o.hit));
+  const each = 1000 / fps, wrist = wristOf(hand), gone = new Set(leftOut.map((o) => o.hit));
   const court = courtFrom(looks, w, h);
-  const swings: Shape[][] = [], ways: number[] = [];
+  const swings: Shape[][] = [], used: number[] = [];
   let found = 0, asked = 0, cut = 0, all = 0;
   for (const [i, hit] of hits.entries()) {
     if (gone.has(i)) continue;
@@ -93,7 +95,7 @@ export async function shapesOf({ fps, hits, leftOut, seen, looks, w, h, wrist }:
     if (!place) continue;
     all += there.length;
     cut += there.filter(({ body: b }) => b.x < 2 || b.y < 2 || b.x + b.w > w - 2 || b.y + b.h > h - 2).length;
-    ways.push(forwardOf(poses, poses.findIndex((p) => p.t >= hit), wrist, w / h, place.body / h / 2.7));
+    used.push(hit);
     let last: Shape | null = null;
     const shapes = pictures.map((p): Shape | null => {
       if (!p) return last;
@@ -106,7 +108,7 @@ export async function shapesOf({ fps, hits, leftOut, seen, looks, w, h, wrist }:
     const first = shapes.find((s) => s !== null)!;
     swings.push(shapes.map((s) => s ?? first));
   }
-  const way = ways.filter((x) => x > 0).length > ways.length * 0.6 ? 1 : ways.filter((x) => x < 0).length > ways.length * 0.6 ? -1 : 0;
+  const way = wayOf([...seen.values()].map((p) => p.pose).sort((a, b) => a.t - b.t), used, hand, w / h);
   return { swings, racket: court.still && asked > 0 && found / asked >= RACKETS, way, cut: all ? cut / all : 0, fps };
 }
 

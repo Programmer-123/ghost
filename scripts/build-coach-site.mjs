@@ -47,10 +47,15 @@ const MODEL = {
   url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
   sha256: "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b",
 };
+/** The small one, which only follows the player while the live cues (app/live) wait for a swing. */
+const LITE = {
+  url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+  sha256: "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+};
 const fingerprint = (data) => createHash("sha256").update(data).digest("hex");
 /** Every tracker file the page asks for, by the name it asks with. */
 async function trackerFiles() {
-  const [model, loader, wasm] = await Promise.all([poseModel(), ...["js", "wasm"].map((ext) => readFile(path.join(TRACKER, `wasm/vision_wasm_internal.${ext}`)))]);
+  const [model, loader, wasm] = await Promise.all([poseModel(MODEL), ...["js", "wasm"].map((ext) => readFile(path.join(TRACKER, `wasm/vision_wasm_internal.${ext}`)))]);
   for (const [what, data] of Object.entries({ model, loader, wasm })) {
     const { file, bytes } = FILES[what], start = fingerprint(data).slice(0, 8);
     if (!file.includes(`-${start}`) || bytes !== data.length) throw new Error(`the tracker's ${what} has changed: app/swing/tracker-files.json should name it with ${start} and ${data.length} bytes. Check the body check's numbers before you change it.`);
@@ -60,14 +65,14 @@ async function trackerFiles() {
   const each = Math.ceil(model.length / FILES.model.pieces);
   return [[FILES.loader.file, loader], [FILES.wasm.file, wasm], ...Array.from({ length: FILES.model.pieces }, (_, i) => [`${FILES.model.file}.${i}.bin`, model.subarray(i * each, (i + 1) * each)])];
 }
-async function poseModel() {
-  const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${MODEL.sha256.slice(0, 12)}.bin`);
+async function poseModel({ url, sha256 }) {
+  const kept = path.join(ROOT, "node_modules/.cache/ghost-swing", `${sha256.slice(0, 12)}.bin`);
   const have = await readFile(kept).catch(() => null);
-  if (have && fingerprint(have) === MODEL.sha256) return have;
-  const res = await fetch(MODEL.url);
+  if (have && fingerprint(have) === sha256) return have;
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`the body tracker's model didn't download (${res.status})`);
   const data = Buffer.from(await res.arrayBuffer());
-  if (fingerprint(data) !== MODEL.sha256) throw new Error("the downloaded body tracker model isn't the one the body check was checked with");
+  if (fingerprint(data) !== sha256) throw new Error("the downloaded body tracker model isn't the one the body check was checked with");
   await mkdir(path.dirname(kept), { recursive: true });
   await writeFile(kept, data);
   return data;
@@ -127,7 +132,7 @@ async function scripts() {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/blind", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/install", "*.tsx"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/filming", "*.tsx"], ["app/blind", "*.tsx"], ["app/ghosting", "*.tsx"], ["app/live", "*.tsx"], ["app/shots", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
@@ -143,6 +148,15 @@ async function styles() {
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
 
+/** On a Home Screen (app/install). An iPhone goes by these alone; app/front/boot.ts gives other phones the manifest. */
+const APP = [["mobile-web-app-capable", "yes"], ["apple-mobile-web-app-capable", "yes"], ["apple-mobile-web-app-title", BRAND], ["apple-mobile-web-app-status-bar-style", "black"]].map(([k, v]) => `<meta name="${k}" content="${v}">`).join("\n");
+const ICONS = [["icon-192.png", 192, "any"], ["icon-512.png", 512, "any"], ["icon-round.png", 512, "maskable"]]; // as scripts/coach-art.mjs draws them
+const manifest = (about) => JSON.stringify({
+  id: "/", start_url: "/", scope: "/", name: BRAND, short_name: BRAND, description: about, lang: "en-GB", categories: ["sports"],
+  display: "standalone", background_color: "#000000", theme_color: "#000000",
+  icons: ICONS.map(([src, size, purpose]) => ({ src, sizes: `${size}x${size}`, type: "image/png", purpose })),
+}, null, 2);
+
 /** One page. `at` is which page is drawn in it, or "link" for the address of a link somebody was sent: its preview is
  *  its own, and app/front/boot.ts then carries on from the front page's address. */
 function page({ card, at, body = "", head, tail }) {
@@ -150,7 +164,7 @@ function page({ card, at, body = "", head, tail }) {
   const link = at === "link";
   const meta = [["og:title", title], ["og:description", about], ["og:site_name", BRAND], ["og:type", "website"], ["og:locale", "en_GB"], ...(url ? [["og:url", url + folder], ["og:image", url + picture], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", title]] : [])];
   // 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
-  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
+  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
   const known = { "@context": "https://schema.org", "@graph": [
     { "@type": "WebSite", "@id": `${url}#site`, url, name: BRAND, description: about, inLanguage: "en-GB" },
     { "@type": "WebApplication", name: BRAND, url, description: about, applicationCategory: "SportsApplication", operatingSystem: "Any, in a web browser", image: url + picture, isPartOf: { "@id": `${url}#site` } },
@@ -161,7 +175,7 @@ function page({ card, at, body = "", head, tail }) {
 <meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}${folder ? '\n<base href="../">' : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#000000">${single ? "" : `\n${APP}`}
 <title>${escape(title)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
 <meta name="description" content="${escape(about)}">${link ? '\n<meta name="robots" content="noindex">' : url ? `\n<link rel="canonical" href="${url}${folder}">` : ""}
 ${meta.map(([k, v]) => `<meta property="${k}" content="${escape(v)}">`).join("\n")}
@@ -188,7 +202,7 @@ if (single) {
   await writeFile(file, page({ card: PAGES.front, at: "front", head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
-  const tracker = await trackerFiles();
+  const [tracker, lite] = await Promise.all([trackerFiles(), poseModel(LITE)]);
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
@@ -209,8 +223,10 @@ if (single) {
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, sheet), css),
     writeFile(path.join(SITE, boot), js.boot),
-    ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
+    writeFile(path.join(SITE, "app.webmanifest"), manifest(PAGES.front.about)),
+    ...["favicon.ico", "touch-icon.png", ...ICONS.map(([f]) => f)].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
     ...tracker.map(([name, data]) => writeFile(path.join(SITE, name), data)),
+    writeFile(path.join(SITE, "tracker", `pose-lite-${LITE.sha256.slice(0, 8)}.bin`), lite), // as app/live/eyes.ts asks for it
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
     ...[...PICTURES, REPORT].map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),

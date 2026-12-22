@@ -1,24 +1,25 @@
 // Which pictures of a clip the body tracker has to look at. Every picture costs the phone the same, and most of the
-// ones round a hit turn out not to matter: once the hand is seen to come down from its backswing, nothing earlier is
-// looked at, and a swing whose hand is a blur for most of the way has no "hand up" time whatever the rest would show.
+// ones round a hit don't matter: the knee and the lean come from the few nearest the hit, and which way it went from the
+// last fifth of a second.
 //
 // Rather than repeat measure.ts's rules here, this asks measure.ts itself. The pictures that would be read if reading
 // were free are laid out round each hit, and the ones not read yet are filled in with made-up bodies as unlike each
 // other as possible: nobody there, a body nobody could see, a big one with its hands up, a small one with its hands
-// down, one facing the other way, hands sweeping across one way and then the other. While those give different numbers, the nearest picture that makes a difference is
-// read. When they all give the same numbers, nothing left to read could change them, and the hit is done. So the
-// numbers are the ones reading every picture would give, and a new measurement gets the pictures it needs by itself.
+// down, one facing the other way, hands sweeping across one way and then the other. While those give different numbers,
+// the nearest picture that makes a difference is read. When they all give the same numbers, nothing left to read could
+// change them, and the hit is done. So the numbers are the ones reading every picture would give, and a new measurement
+// gets the pictures it needs by itself.
 //
 // No browser calls, so pictures.test.ts can run it.
 
-import { LM, readSwing, type Hand, type Pose, type Spot, type Spot3, type SwingRead } from "./measure";
+import { LM, METRICS, acrossAt, readSwing, type Hand, type Pose, type Spot, type Spot3 } from "./measure";
 
 /** What may be read round each hit, ms: back far enough to see the hand go up, and a little past it. */
 export const BEFORE_MS = 1000, AFTER_MS = 100;
 /** Pictures a second across that window. The hit and its two neighbours are always in it, at the clip's own rate. */
 export const READ_RATE = 30;
-/** Hits either side whose pictures are laid out too: measure.ts looks back 1.5 s, which can reach the last hit's. */
-const NEIGHBOURS = 2;
+/** Hits either side whose pictures are laid out too, because hits close together share some. */
+const NEIGHBOURS = 1;
 
 /** At most `most` of a clip's hits, spread evenly through it. */
 export const spread = (hits: readonly number[], most: number): number[] =>
@@ -70,7 +71,7 @@ export function planFor({ hits, fps, seconds, aspect, hand, moments }: Clip): Pl
         const look = seen.has(k) ? seen.get(k)! : (k === one ? that : rest)(timeOf(k) - at);
         if (look) poses.push({ t: timeOf(k), ...look });
       }
-      return written(readSwing(poses, at, hand, aspect));
+      return written(poses, at, hits, hand, aspect);
     };
     const all = kinds.map((kind) => read(kind));
     if (all.every((x) => x === all[0])) return null;
@@ -92,8 +93,15 @@ export function planFor({ hits, fps, seconds, aspect, hand, moments }: Clip): Pl
   };
 }
 
-/** Everything readSwing says, so whatever it says next is covered too. */
-const written = (s: SwingRead | null) => JSON.stringify(s);
+/**
+ * Everything one hit gives to its clip's numbers, so whatever that is next is covered too. The way the whole clip's hits
+ * go decides which leg is in front, and the coach can be asked for it, so the swing is written down as read each way,
+ * with this hit's own say in it.
+ */
+function written(poses: readonly Pose[], at: number, hits: readonly number[], hand: Hand, aspect: number): string {
+  const across = [hits, [at]].map((h) => acrossAt(poses, at, hand, aspect, h));
+  return JSON.stringify([across, ...([-1, 0, 1] as const).map((way) => readSwing(poses, at, hand, aspect, hits, METRICS, way))]);
+}
 
 /** Somebody standing side on, for when nobody has been seen yet. Every point not named sits at the hips. */
 function somebody(): NonNullable<Look> {

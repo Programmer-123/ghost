@@ -4,17 +4,19 @@
 // shown is what is sent: the pages are drawn here, as they are typed, and nothing is uploaded.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Plus, Send } from "lucide-react";
+import { Check, Plus, Send } from "lucide-react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import type { MetricId } from "../swing/measure";
 import { getBody } from "../swing/store";
+import { tiltBetween } from "../swing/tilt";
 import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { Field, Part } from "./fix-fields";
 import { sendFile, sharesPdf } from "./picture";
+import { Back } from "./menu";
 import { LIMITS, TEST_BALLS, encode, lessonOn, putLesson, type Lesson, type Plan } from "./plan";
-import { LEADS, flat, has, lessonFor, measured, names, pickerAt, pictured, shapeOf, tidy, written, type PartId, type Shape, type Sources } from "./report";
+import { LEADS, flat, has, lessonFor, measured, names, pickerAt, pictured, shapeOf, tidy, whyNone, written, type PartId, type Shape, type Sources } from "./report";
 import { choiceWords, makeReport } from "./report-picture";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { forget, urlOf } from "./stage";
@@ -44,9 +46,10 @@ function useSources(plan: Plan): Sources | null {
   useEffect(() => {
     let here = true;
     const made = sampleSwings(plan);
-    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(
-      ([a, b, before, after, reply]) => here && setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, stills: { before, after, reply } }),
-    );
+    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(async ([a, b, before, after, reply]) => {
+      const tilt = a && b ? await tiltBetween(a, b) : null;
+      if (here) setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, tilt, stills: { before, after, reply } });
+    });
     return () => {
       here = false;
     };
@@ -111,7 +114,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
   const lesson = useMemo(() => tidy(settled), [settled]);
   useKeptLesson(plan, typed, settled, onPlan);
 
-  const real = useMemo(() => measured(src.swings), [src]);
+  const real = useMemo(() => measured(src), [src]);
   const top = real.find((c) => c.id === picked) ?? null;
   const shape = shapeOf(src, photos);
   const there = has(plan, src, photos);
@@ -146,9 +149,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
       <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-2 pb-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-9">
           <header className="flex flex-col gap-2">
-            <a href={`#/p/${plan.id}`} className="ghost-inlineLink self-start">
-              <ArrowLeft aria-hidden className="size-4" /> {player}
-            </a>
+            <Back href={`#/p/${plan.id}`}>{player}</Back>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,64px)] leading-none text-balance")}>{plan.player ? `${plan.player}'s lesson.` : "Their lesson."}</h1>
             {plan.sample && <MadeUp className="mt-3" />}
           </header>
@@ -187,7 +188,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
                       ))}
                     </fieldset>
                   ) : (
-                    <p className={SMALL}>No number under it. Nothing at the hit moved by more than their swings normally vary.</p>
+                    <p className={SMALL}>No number under it. {whyNone(src)}</p>
                   )
                 )}
               </PartRow>

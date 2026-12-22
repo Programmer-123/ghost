@@ -5,13 +5,14 @@
 // nothing on the screen to say which is old and which is new, and only then sees how often they picked the new one.
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Pause, Play, Undo2, Video as Film, X } from "lucide-react";
+import { Pause, Play, Undo2, Video as Film, X } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, SendBox } from "../coach/bits";
 import { FIELD } from "../coach/fix-fields";
+import { Back } from "../coach/menu";
 import { day } from "../coach/words";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { useWakeLock } from "../ghost/target/on-court";
@@ -23,7 +24,7 @@ import { putBlind, useBlind } from "./kept";
 import { MOMENTS } from "./place";
 import { readSwings, type Video } from "./read";
 import { SwingShape, useSwingClock } from "./shapes";
-import { FEWEST_PICKS, deal, scoreOf, tells, type Age, type Done, type Pair, type Pick } from "./trial";
+import { FEWEST_PICKS, MOST_PAIRS, deal, scoreOf, tells, type Age, type Done, type Pair, type Pick } from "./trial";
 import { blindMessage, verdictWords } from "./words";
 
 /** Before the reveal both swings are the same grey-white, whichever video they came from. */
@@ -58,7 +59,7 @@ export function BlindCheck({ id, player, hand: known, cue: told, back }: Props) 
   const cueId = useId();
   const top = useRef<HTMLDivElement>(null);
   const both = videos.old && videos.new ? { old: videos.old, new: videos.new } : null;
-  const pairs = both ? Math.min(12, both.old.swings.length, both.new.swings.length) : 0;
+  const pairs = both ? Math.min(MOST_PAIRS, both.old.swings.length, both.new.swings.length) : 0;
   const racket = Boolean(both?.old.racket && both.new.racket);
   const tell = both ? tells(both.old, both.new) : [];
   const same = both !== null && both.old.mark === both.new.mark;
@@ -89,9 +90,7 @@ export function BlindCheck({ id, player, hand: known, cue: told, back }: Props) 
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2 pb-14">
       <header className="flex flex-col gap-3">
-        <a href={back.href} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.label}
-        </a>
+        <Back href={back.href}>{back.label}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,64px)] leading-none text-balance")}>Blind check.</h1>
         <p className="max-w-[56ch] text-[16px] leading-relaxed text-pretty text-(--soft)">See if the change is real. You pick the better of two swings, up to twelve times, without knowing which one is new.</p>
         <p>
@@ -268,7 +267,7 @@ function Picking({ run, videos, racket, onDone, onLeave }: { run: Run; videos: R
             Yes, with some of them
           </Button>
         </div>
-        <Back onClick={() => { setStopped(false); if (!pair) setPicks(picks.slice(0, -1)); }}>{pair ? "Carry on picking" : "Undo the last pick"}</Back>
+        <Undo onClick={() => { setStopped(false); if (!pair) setPicks(picks.slice(0, -1)); }}>{pair ? "Carry on picking" : "Undo the last pick"}</Undo>
       </div>
     );
   }
@@ -278,7 +277,7 @@ function Picking({ run, videos, racket, onDone, onLeave }: { run: Run; videos: R
     <div className="flex flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <Label role="status">{`Pair ${n + 1} of ${run.pairs.length}`}</Label>
-        {n >= FEWEST_PICKS ? <Back onClick={() => setStopped(true)}>Stop here</Back> : <Back onClick={onLeave}>Leave</Back>}
+        {n >= FEWEST_PICKS ? <Undo onClick={() => setStopped(true)}>Stop here</Undo> : <Undo onClick={onLeave}>Leave</Undo>}
       </div>
       <h1 ref={heading} tabIndex={-1} className="flex flex-col gap-1 text-[16px] leading-snug text-(--soft) outline-none">
         {run.cue ? (
@@ -312,7 +311,7 @@ function Picking({ run, videos, racket, onDone, onLeave }: { run: Run; videos: R
   );
 }
 
-const Back = ({ onClick, children }: { onClick: () => void; children: string }) => (
+const Undo = ({ onClick, children }: { onClick: () => void; children: string }) => (
   <button type="button" onClick={onClick} className="ghost-inlineLink self-start">
     {children}
   </button>
