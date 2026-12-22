@@ -20,8 +20,11 @@ type Jump = { lands: number; shows: number } | "never" | "error";
 type Opens = "well" | "asleep" | "never" | "stalled" | "error";
 const EACH = 1000 / 30;
 
-/** A browser with just enough of a video in it, and a clock that is wound by hand so nothing here really waits. */
-function browser(t: TestContext, jumps: Jump[], opens: Opens = "well") {
+/**
+ * A browser with just enough of a video in it, and a clock that is wound by hand so nothing here really waits. Its
+ * pictures last `lasts` ms. A `silent` one says nothing when a jump lands on the picture already showing.
+ */
+function browser(t: TestContext, jumps: Jump[], opens: Opens = "well", { lasts = EACH, silent = false } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   t.mock.method(performance, "now", () => Date.now());
   const seen = { opened: 0, on: 0, showing: -1 };
@@ -57,10 +60,11 @@ function browser(t: TestContext, jumps: Jump[], opens: Opens = "well") {
       }
       setTimeout(() => this.dispatchEvent(new Event("seeked")), jump.lands);
       setTimeout(() => {
-        const k = Math.floor((s * 1000) / EACH), f = this.asked;
+        const k = Math.floor((s * 1000) / lasts), f = this.asked, same = k === seen.showing;
         seen.showing = k;
+        if (silent && same) return;
         this.asked = null;
-        f?.(0, { mediaTime: (k * EACH) / 1000 });
+        f?.(0, { mediaTime: (k * lasts) / 1000 });
       }, jump.lands + jump.shows);
     }
   }
@@ -111,6 +115,30 @@ test("a jump that says it has landed before the new picture is there is waited f
   await until(film.goTo(middle(101), EACH));
   assert.equal(seen.showing, 101, "not the picture before");
   assert.equal(seen.opened, 1);
+});
+
+for (const rate of [24, 10]) {
+  for (const silent of [false, true]) {
+    test(`a clip said to be 30 a second that shows ${rate}: the right pictures, without seconds of waiting${silent ? ", in a browser that says nothing about the same picture" : ""}`, async (t) => {
+      const lasts = 1000 / rate, { seen, until } = browser(t, [], "well", { lasts, silent });
+      const film = await until(openFilm(file)), from = Date.now(), n = 36;
+      for (let k = 100; k < 100 + n; k += 1) {
+        await until(film.goTo(middle(k), EACH));
+        assert.equal(seen.showing, Math.floor(middle(k) / lasts));
+      }
+      // The clock here is wound 250 ms at a time, so every jump takes at least that.
+      assert.ok(Date.now() - from < (silent ? 20_000 : 12_000), `${Date.now() - from} ms for ${n} jumps`);
+    });
+  }
+}
+
+test("a video that keeps failing is opened again three times in a clip, then that's the end of it", async (t) => {
+  const well = { lands: 20, shows: 0 }, { seen, until } = browser(t, ["error", well, "error", well, "error", well, "error", well]);
+  const film = await until(openFilm(file));
+  for (const k of [100, 101, 102]) await until(film.goTo(middle(k), EACH));
+  assert.equal(seen.opened, 4);
+  await assert.rejects(until(film.goTo(middle(103), EACH)), (e) => e instanceof ClipError && e.why === "stuck");
+  assert.equal(seen.opened, 4);
 });
 
 for (const [name, bad] of [["a jump that never lands", "never"], ["a video that fails part-way through a jump", "error"]] as const) {
