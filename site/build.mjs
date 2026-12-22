@@ -39,7 +39,9 @@ async function script(file, define) {
     entryPoints: [path.join(ROOT, "site", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
     define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
   });
-  return made.outputFiles[0].text;
+  const text = made.outputFiles[0].text;
+  if (text.includes("process.env")) throw new Error(`site/move/${file} asks for a build setting it isn't given, and would stop in a browser`);
+  return text;
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
@@ -51,26 +53,30 @@ async function newSite() {
   if (offers.mode === "live" && !seller) throw new Error("payments can't be live without SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL: a buyer has to know who is selling");
   if (offers.mode === "live" && !onSale(offers).length) console.warn("payments are live and nothing has a price, so nothing can be bought");
   const more = offers.mode === "live" ? PAY_LINKS : [];
-  if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
+  const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
+  if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
+  const keep = address.saving === true ? "on" : "off";
+  if (keep === "on" && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
+  if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
-  const js = await script("move/receive.ts", { OLD_SITE: OLD });
+  const js = await script("move/receive.ts", { OLD_SITE: OLD, "process.env.COACH_KEEP": keep });
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", contact, more })) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { pay: offers.mode === "live", contact, more, keep: keep === "on" })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
   if (offers.mode !== "off") {
-    const [buy, order, look] = await Promise.all([script("pay/buy.ts", {}), script("pay/order.ts", {}), readFile(path.join(ROOT, "site/pay/pay.css"), "utf8")]);
+    const [buy, order, look] = await Promise.all([script("pay/buy.ts", { "process.env.COACH_KEEP": keep }), script("pay/order.ts", { "process.env.COACH_KEEP": keep }), readFile(path.join(ROOT, "site/pay/pay.css"), "utf8")]);
     const at = { pay: name("buy", buy, "js"), order: name("order", order, "js"), look: name("pay", look, "css") };
-    for (const { at: where, page } of payPages(offers, { css: [css, `pay/${at.look}`], scripts: at, foot: footer(seller, more, "../"), email: contact.email })) {
+    for (const { at: where, page } of payPages(offers, { css: [css, `pay/${at.look}`], scripts: at, foot: footer(seller, { more, up: "../", keep: keep === "on" }), email: contact.email })) {
       await mkdir(path.join(site, where));
       await writeFile(path.join(site, where, "index.html"), page);
     }
@@ -82,7 +88,7 @@ async function newSite() {
     if (path.basename(file) !== "index.html") continue;
     const was = await readFile(path.join(site, file), "utf8");
     if (!was.includes("<!--foot-->")) continue;
-    await writeFile(path.join(site, file), was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace("<!--foot-->", footer(seller, more)));
+    await writeFile(path.join(site, file), was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace("<!--foot-->", footer(seller, { more, keep: keep === "on" })));
     filled.push(file);
   }
   if (!filled.includes("index.html") || filled.length < 2) throw new Error("scripts/build-coach-site.mjs changed, so the links under each page have nowhere to go");
@@ -99,7 +105,7 @@ async function oldSite() {
   const site = path.join(ROOT, "out/old");
   await rm(site, { recursive: true, force: true });
   await mkdir(path.join(site, "fonts"), { recursive: true });
-  const js = await script("move/send.ts", { NEW_SITE: NEW });
+  const js = await script("move/send.ts", { NEW_SITE: NEW, "process.env.COACH_KEEP": "off" });
   const file = name("send", js, "js");
   await Promise.all([
     writeFile(path.join(site, css), styles),

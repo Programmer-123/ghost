@@ -1,0 +1,265 @@
+// The whole of saving and signing in, in a real browser against the test store: a coach saves their players with a
+// passkey, loses the phone, signs in again, adds a laptop, and so on.
+//
+//   COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs [folder for screenshots]
+//
+// CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a
+// made-up passkey holder. Every player here is made up too. THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that
+// has the store, and THROUGH=https://getregroove.com in the real one, which it leaves empty again. Neither tries the
+// earlier days, which need a clock that can be moved on.
+
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+import { fakeStore } from "./fake.mjs";
+import { keep } from "./keep.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SITE = path.join(ROOT, "out/coach");
+const SHOTS = process.argv[2];
+const THROUGH = process.env.THROUGH;
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".ico": "image/x-icon" };
+const DAY = 86_400_000;
+const NOW = Math.round(Date.now() / 60_000) * 60_000;
+if (SHOTS) await mkdir(SHOTS, { recursive: true });
+
+const fake = fakeStore(Date.now());
+const server = { down: false, sent: [] };
+const web = createServer(async (q, r) => {
+  const { pathname } = new URL(q.url, "http://x");
+  if (pathname.startsWith("/api/keep/")) {
+    const body = Buffer.concat(await Array.fromAsync(q));
+    server.sent.push(body);
+    if (server.down) return void q.socket.destroy();
+    const headers = Object.fromEntries(Object.entries({ ...q.headers, "accept-encoding": "identity" }).filter(([k]) => k !== "host" && k !== "connection"));
+    const got = THROUGH ? await fetch(THROUGH + q.url, { method: q.method, headers, body: body.length ? body : undefined }) : await keep(new Request(`http://localhost${q.url}`, { method: q.method, headers: { ...q.headers, "cf-connecting-ip": "1.1.1.1" }, body: body.length ? body : undefined }), () => fake.store);
+    return void r.writeHead(got.status, Object.fromEntries(got.headers)).end(Buffer.from(await got.arrayBuffer()));
+  }
+  const file = path.join(SITE, pathname.replace(/\/$/, "/index.html"));
+  const found = await readFile(file).catch(() => null);
+  r.writeHead(found ? 200 : 404, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(found ?? "no");
+}).listen(0);
+await new Promise((done) => web.once("listening", done));
+const HOME = `http://localhost:${web.address().port}/`;
+
+const plan = (id, player, counts) => ({ id, made: NOW - 20 * DAY, coach: "Sam", player, hand: "right", aim: { on: "words", shot: "Serve", target: "In the back third" }, fix: null, cue: "Reach up to the ball", drill: "", gap: 2, other: "", counts });
+const PLAYERS = {
+  coach: "Sam", open: null,
+  plans: [plan("player01", "Maya", [{ at: NOW - 15 * DAY, kind: "first", hit: 12, of: 40 }, { at: NOW - 1 * DAY, kind: "retest", hit: 23, of: 40 }]), plan("player02", "Theo", [{ at: NOW - 9 * DAY, kind: "first", hit: 18, of: 40 }]), plan("player03", "Priya", [])],
+};
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+const problems = [];
+/** Somebody's phone or laptop, with a passkey holder that has nothing in it yet. */
+async function device(name, { wide = false, passkeys = true } = {}) {
+  const context = await browser.newContext({ viewport: wide ? { width: 1280, height: 900 } : { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", (e) => problems.push(`${name}: ${e}`));
+  if (passkeys) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true } });
+  }
+  const it = {
+    page,
+    tap: (words, opts) => page.getByRole("button", { name: words, ...opts }).first().click(),
+    sees: (words) => page.getByText(words).first().waitFor(),
+    open: (hash) => page.goto(`${HOME}${hash}`),
+    top: (words) => page.locator("header a[href='#/account']", { hasText: new RegExp(`^${words}$`, "i") }).waitFor({ state: "attached" }), // a phone with somebody waiting has no room to show it
+    shot: (file) => SHOTS && page.screenshot({ path: path.join(SHOTS, `${file}.png`), fullPage: true }),
+    names: () => page.evaluate(() => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join()),
+    has: (names) => page.waitForFunction((want) => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join() === want, names),
+    /** The page is looked at again, which is when it asks what the others have done. */
+    look: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+    wipe: async () => {
+      await page.goto(`${HOME}preview.png`);
+      await page.evaluate(async () => {
+        localStorage.clear();
+        for (const d of await indexedDB.databases()) await new Promise((done) => (indexedDB.deleteDatabase(d.name).onsuccess = done));
+      });
+    },
+    put: async (store) => {
+      await page.goto(`${HOME}preview.png`);
+      await page.evaluate((s) => localStorage.setItem("ghost.coach.plans.v1", JSON.stringify(s)), store);
+    },
+  };
+  return it;
+}
+let stepped = Date.now();
+const step = (words) => {
+  console.log(`ok  ${words} (${Date.now() - stepped} ms)`);
+  stepped = Date.now();
+};
+
+try {
+  const phone = await device("phone");
+  await phone.put(PLAYERS);
+  await phone.open("#/players");
+  await phone.top("Sign in");
+  await phone.shot("1-players");
+  // A swing picture, so there is one to bring back.
+  await phone.open("#/p/player01/result/before");
+  const [choose] = await Promise.all([phone.page.waitForEvent("filechooser"), phone.tap(/picture|video|open|choose/i)]);
+  await choose.setFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await readFile(path.join(ROOT, "public/coach/example-swing.jpg")) });
+  await phone.tap("Use this frame");
+  await phone.page.locator("img[alt*='swing' i]").first().waitFor();
+
+  await phone.open("#/account");
+  await phone.sees("On every phone you use.");
+  await phone.shot("2-save");
+  await phone.tap("Save my players");
+  await phone.sees("Now a spare key.");
+  await phone.shot("3-spare");
+  await phone.tap("Make a spare key");
+  await phone.sees("Anyone with this link");
+  await phone.shot("4-spare-key");
+  const spare = await phone.page.locator("main p", { hasText: "#key=" }).last().textContent();
+  await phone.tap("Copy");
+  await phone.tap("I've kept it");
+  await phone.sees("All saved.");
+  await phone.top("Saved");
+  await phone.page.waitForTimeout(400);
+  await phone.shot("5-saved");
+  step("saved with a passkey, and a spare key kept");
+
+  const all = Buffer.concat(server.sent).toString("latin1");
+  for (const secret of ["Maya", "Theo", "Priya", "Sam", "Reach up", "player01", spare.trim().slice(-43)]) assert.ok(!all.includes(secret), `the server was sent "${secret}"`);
+  assert.ok(!all.includes("\xff\xd8\xff"), "the server was sent a picture anyone could open");
+  assert.ok(server.sent.some((b) => b.length > 20_000), "no picture was sent");
+  step("nothing the server was sent can be read");
+
+  await phone.wipe();
+  await phone.open("");
+  await phone.top("Sign in");
+  await phone.shot("6-new-phone");
+  await phone.page.locator("header a[href='#/account']").click();
+  await phone.sees("The same players, here too.");
+  await phone.shot("7-sign-in");
+  await phone.tap("Sign in");
+  await phone.page.waitForURL("**/#/players");
+  await phone.has("Maya,Priya,Theo");
+  await phone.open("#/p/player01/result");
+  await phone.page.locator("img[alt*='swing' i]").first().waitFor();
+  step("a wiped phone signs in with the passkey and has everything back, its picture too");
+
+  await phone.open("#/account");
+  await phone.tap("Add a phone or laptop");
+  const add = (await phone.page.locator("main p", { hasText: "#add=" }).last().textContent()).trim();
+  await phone.shot("8-add");
+  const laptop = await device("laptop", { wide: true });
+  await laptop.page.goto(add);
+  await laptop.sees("Open your players here?");
+  await laptop.shot("9-open-here");
+  await laptop.tap("I made it, open them");
+  await laptop.page.waitForURL("**/#/players"); // and the link is out of the address
+  await laptop.has("Maya,Priya,Theo");
+  await laptop.shot("10-laptop");
+  const thief = await device("somebody else");
+  await thief.page.goto(add);
+  await thief.tap("I made it, open them");
+  await thief.sees("This link has run out, or it has been used.");
+  step("a laptop joins by link, once");
+
+  await laptop.open("#/p/player02/count/practice");
+  for (let i = 0; i < 20; i += 1) await laptop.tap(i % 3 ? /^In\b/ : /^Out\b/);
+  await laptop.sees("Theo, just now");
+  await phone.open("#/p/player02/edit");
+  await phone.page.getByLabel("What you'll say to them").fill("Snap the wrist");
+  await phone.page.locator("form button[type=submit]").click();
+  await laptop.top("Saved");
+  await phone.top("Saved");
+  await phone.look();
+  await laptop.look();
+  for (const d of [phone, laptop]) {
+    await d.page.waitForFunction(() => {
+      const theo = JSON.parse(localStorage.getItem("ghost.coach.plans.v1")).plans.find((p) => p.id === "player02");
+      return theo.cue === "Snap the wrist" && theo.counts.length === 2;
+    });
+  }
+  step("a count on one and new words on the other both reach both");
+
+  server.down = true;
+  await phone.open("#/p/player03/edit");
+  await phone.page.getByLabel("What you'll say to them").fill("Watch it onto the strings");
+  await phone.page.locator("form button[type=submit]").click();
+  await phone.top("Not saved");
+  await phone.open("#/account");
+  await phone.sees("Not saved yet.");
+  await phone.shot("11-offline");
+  const again = phone.page.getByRole("button", { name: "Try now" });
+  await again.waitFor();
+  server.down = false;
+  await again.click({ timeout: 1000 }).catch(() => {}); // unless it has just tried again by itself
+  await phone.sees("All saved.");
+  step("says when it isn't saved, and saves when it can");
+
+  if (!THROUGH) {
+    await fake.clock.pass(DAY);
+    await laptop.open("#/p/player03");
+    await laptop.tap("Remove Priya");
+    await laptop.tap("Tap again to remove");
+    await laptop.has("Maya,Theo");
+    await laptop.top("Saved");
+    await phone.look();
+    await phone.has("Maya,Theo");
+    step("a player removed on one is gone from the other");
+
+    await phone.page.getByText("Removed somebody by mistake?").click();
+    await phone.tap("Bring back");
+    await phone.shot("12-earlier");
+    await phone.tap("Tap again");
+    await phone.sees("1 player came back.");
+    await laptop.look();
+    await laptop.has("Maya,Priya,Theo");
+    step("and comes back from an earlier day");
+  }
+
+  const tablet = await device("tablet", { passkeys: false });
+  await tablet.put({ coach: "", open: null, plans: [plan("player09", "Ali", [])] });
+  await tablet.page.goto(spare.trim());
+  await tablet.sees("The player already here joins them.");
+  await tablet.shot("13-spare-open");
+  await tablet.tap("I made it, open them");
+  await tablet.has("Ali,Maya,Priya,Theo");
+  await phone.look();
+  await phone.has("Ali,Maya,Priya,Theo");
+  step("the spare key opens them on a third, whose own player joins");
+
+  await phone.page.getByText("Sign out, or delete it all").click();
+  await phone.shot("14-leaving");
+  await phone.tap("Sign out on this device");
+  await phone.tap("Tap again to sign out");
+  await phone.top("Sign in");
+  assert.equal(await phone.names(), "");
+  step("signing out takes them off that phone");
+
+  await laptop.open("#/account");
+  await laptop.has("Ali,Maya,Priya,Theo");
+  await laptop.page.getByText("Sign out, or delete it all").click();
+  await laptop.shot("15-account-laptop");
+  await laptop.tap("Delete everything saved");
+  await laptop.tap("Tap again to delete it all");
+  await laptop.sees("On every phone you use.");
+  assert.equal(await laptop.names(), "Ali,Maya,Priya,Theo");
+  await tablet.open("#/account");
+  await tablet.look();
+  await tablet.sees("Deleted elsewhere.");
+  await tablet.shot("16-gone");
+  await tablet.tap("Carry on without it");
+  await tablet.sees("On every phone you use.");
+  assert.equal(await tablet.names(), "Ali,Maya,Priya,Theo");
+  await phone.open("#/account");
+  await phone.tap("Sign in");
+  await phone.sees("Nothing is saved with that passkey any more.");
+  step("deleting it all closes every way in, and leaves each device its players");
+
+  assert.deepEqual(problems, []);
+  console.log("every step passed");
+} finally {
+  await browser.close();
+  web.close();
+}

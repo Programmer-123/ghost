@@ -12,7 +12,7 @@ export const LEGAL = [
 
 /** Until there is a seller: where names, videos and links go, at the address the full privacy notice will take over. */
 export const KEPT = [{ at: "privacy", file: "kept.md", link: "What stays on your phone" }];
-export const legalFor = (seller) => (seller ? LEGAL : KEPT);
+export const legalFor = (seller, keep = false) => (seller ? LEGAL : keep ? KEPT.map((k) => ({ ...k, link: "Privacy" })) : KEPT);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const setting = (env, k) => (env[k] ?? "").trim().replace(/\s+/g, " ");
@@ -55,12 +55,13 @@ export function html(markdown) {
   }).join("\n");
 }
 
-/** Lines that start with [pay] are only for a site that takes payments, [no pay] for one that doesn't, [email] for
- *  one with an address to write to, and [name] for one that says who runs it. */
+/** Lines that start with [pay] are only for a site that takes payments, [email] for one with an address to write to,
+ *  [name] for one that says who runs it, and [keep] for one where a coach can save their players. [no pay] and [no keep]
+ *  are for the others. */
 export const only = (words, is) =>
   words.split("\n").flatMap((l) => {
     const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
-    return !what ? [l] : !(what in is) ? [l] : Boolean(is[what]) === !not ? [rest] : [];
+    return !(what in is) ? [l] : Boolean(is[what]) === !not ? [only(rest, is)] : []; // a line can need two things
   }).join("\n");
 
 /** The words with the seller's details in. A placeholder nothing fills stops the build. */
@@ -72,7 +73,7 @@ export function fill(words, seller) {
 }
 
 /** `more` is other pages to link beside the legal ones: the prices, once anything is for sale. */
-export const links = (up, seller, more = []) => [...more, ...legalFor(seller)].map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
+export const links = (up, seller, { more = [], keep = false } = {}) => [...more, ...legalFor(seller, keep)].map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
 
 /** One plain page. `up` is the way back to the front page, which is also where the styles and fonts are. */
 export function shell({ title, up, css, body, script = "", index = true, connect = false }) {
@@ -96,11 +97,14 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css, { pay = false, contact = seller ?? { name: "", email: "" }, more = [] } = {}) {
-  return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
-    const words = html(fill(only(await readFile(new URL(file, dir), "utf8"), { pay, email: contact.email, name: contact.name }), seller ?? contact));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, more, "../")}` }) };
+export async function legalPages(dir, seller, css, { pay = false, contact = seller ?? { name: "", email: "" }, more = [], keep = false } = {}) {
+  const read = (file) => readFile(new URL(file, dir), "utf8");
+  const saved = keep ? await read("saved.md") : ""; // what is said about saving, the same wherever it's said
+  return Promise.all(legalFor(seller, keep).map(async ({ at, file, link }) => {
+    const all = (await read(file)).replace(/^\[saved\]$/m, () => saved.trim());
+    const words = html(fill(only(all, { pay, email: contact.email, name: contact.name, keep }), seller ?? contact));
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, { more, up: "../", keep })}` }) };
   }));
 }
 
-export const footer = (seller, more = [], up = "") => `<footer class="foot">${seller && !up ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links(up, seller, more)}</footer>`;
+export const footer = (seller, { more = [], up = "", keep = false } = {}) => `<footer class="foot">${seller && !up ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links(up, seller, { more, keep })}</footer>`;

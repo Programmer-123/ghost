@@ -309,6 +309,10 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Saving the players to the coach's other devices (../keep). */
+  | { to: "account" }
+  /** A link that signs this device in: a spare key, or one made for another device a moment ago. */
+  | { to: "key" | "add"; secret: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
@@ -319,11 +323,14 @@ export function parseRoute(hash: string): Route {
   if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
   const join = /^team=([\w-]+)$/.exec(h);
   if (join) return { to: "join", code: join[1] };
+  const way = /^(key|add)=([\w-]*)$/.exec(h);
+  if (way) return { to: way[1] as "key" | "add", secret: way[2] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
+  if (a === "account") return { to: "account" };
   if (a === "film") return { to: "film" };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };

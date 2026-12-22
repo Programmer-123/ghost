@@ -4,11 +4,11 @@ The public website, which customers know as Regroove (Ghost is the project and t
 
 | File | Job |
 |---|---|
-| `address.json` | The old address, the new one, and whether the move has happened |
+| `address.json` | The old address, the new one, whether the move has happened, and whether coaches can save their players here (`saving`) |
 | `build.mjs` | Builds `out/coach/` for the new address, or `out/old/` for the old one with `--old` |
 | `pages.mjs`, `site.css` | Turns the words into plain pages, in the coach page's look |
 | `headers.mjs` | What is sent beside each file: the page's security policy, and which files a phone may keep |
-| `legal/*.md` | The words of the terms and the privacy notice. A draft: no solicitor has read them |
+| `legal/*.md` | The words of the terms and the privacy notice. A draft: no solicitor has read them. Lines that start with `[keep]` are for when coaches can save their players, `[no keep]` for when they can't, and `saved.md` goes where it says `[saved]` |
 | `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
 | `move/receive.ts` | The new address's `/move/`: takes it in |
 | `move/saved.ts` | What is saved, and how two browsers' worth are joined. No page, so it has tests |
@@ -21,7 +21,7 @@ Nothing under `app/coach` or `app/front` is changed by any of this. `build.mjs` 
 
 UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. They can be set one at a time, in this order: with `SELLER_EMAIL`, `/privacy/` says where to write. With `SELLER_NAME` as well, it says who runs Regroove. `SELLER_ADDRESS` brings the terms. In any other order the build stops. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request.
 
-In `legal/`, a line that starts with `[pay]` is only there once payments are live, `[no pay]` only until then, and `[email]` only when there is an address to write to.
+In `legal/`, a line that starts with `[pay]` is only there once payments are live, `[no pay]` only until then, `[keep]` only when coaches can save their players, `[no keep]` only when they can't, and `[email]` only when there is an address to write to.
 
 ## Hosting on Cloudflare
 

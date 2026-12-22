@@ -16,7 +16,8 @@ import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
 import { compare, show, showBy, wordFor, type Change } from "./compare";
 import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
-import { getBody, putBody, type Kept, type Side } from "./store";
+import { SENT } from "../keep/client";
+import { SIDES, bodyName, getBody, putBody, type Kept, type Side } from "./store";
 
 const DISPLAY = "ghost-swing-display";
 const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
@@ -52,9 +53,14 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   const [kept, setKept] = useState<Record<Side, Kept | null> | null>(null);
   useEffect(() => {
     let live = true;
-    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => live && setKept({ before, after }));
+    const read = () => void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => live && setKept({ before, after }));
+    read();
+    // One from the coach's other phone, when it gets here while this is open.
+    const sent = (e: Event) => void (SIDES.some((side) => bodyName(id, side) === (e as CustomEvent<string>).detail) && read());
+    window.addEventListener(SENT, sent);
     return () => {
       live = false;
+      window.removeEventListener(SENT, sent);
     };
   }, [id]);
   if (!kept) return null;

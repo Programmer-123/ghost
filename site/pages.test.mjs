@@ -48,3 +48,17 @@ test("the terms say how to cancel here only once there is somewhere here to canc
   for (const text of [on, off]) assert.doesNotMatch(text, /\[(no )?(pay|email)\]|[{}]/);
   assert.equal(only("[pay] a\n[no pay] b\n[other] c\nd", { pay: true }), "a\n[other] c\nd");
 });
+
+test("the privacy page says what is stored when coaches can save their players, and nothing about it when they can't", async () => {
+  const seller = { name: "Test Seller", address: "1 Example Street, London", email: "hello@example.com", ico: "" };
+  const contact = { name: "Test Seller", email: "hello@example.com" };
+  for (const who of [null, seller]) {
+    const [on, off] = await Promise.all([true, false].map((keep) => legalPages(words, who, "site.css", { contact, keep })));
+    const privacy = (pages) => pages.find((p) => p.at === "privacy").page;
+    assert.match(privacy(on), /<h2>If a coach saves their players<\/h2>[^]*in the European Union[^]*<h2>What we promise a coach/);
+    assert.doesNotMatch(privacy(on), /no accounts|There is no account|nowhere else|never sent to us|What stays on your phone</);
+    for (const { page } of off) assert.doesNotMatch(page, /saves their players|save them with us|European Union/);
+    for (const { page } of [...on, ...off]) assert.doesNotMatch(page, /\[(no )?\w+\] |\[saved\]|\{\w+\}/);
+  }
+  assert.match(footer(null, { keep: true }), />Privacy</);
+});

@@ -1,12 +1,15 @@
 "use client";
 
-// Saving a copy of the coach's players as a file, and bringing one back. There is no server to keep them on, so this
-// is how they reach another phone, or come back to one that has cleared the page.
+// Saving a copy of the coach's players as a file, and bringing one back. It needs no account, so it is how the players of
+// somebody who hasn't signed in (../keep) reach another phone, or come back to one that has cleared the page.
 
 import { useRef, useState } from "react";
 import { ArrowDown, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
-import { getBody, putBody, type Side } from "../swing/store";
+import { useKeep } from "../keep/client";
+import { KEEPING } from "../keep/on";
+import { SIDES, getBody, putBody } from "../swing/store";
+import { LinkButton } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { sendFile } from "./picture";
@@ -15,9 +18,9 @@ import { SLOTS, getStill, putStill } from "./stills";
 import { go } from "./use-page";
 import { day } from "./words";
 
-type Props = { store: Store; onStore: (s: Store) => void };
+/** Both screens wait for a file or a share sheet, so what they store is worked out from what is there by then. */
+type Props = { store: Store; onStore: (s: (was: Store) => Store) => void };
 
-const SIDES: readonly Side[] = ["before", "after"];
 const SECTION = "keep-a-copy";
 
 const people = (n: number) => (n === 1 ? "1 player" : `${n} players`);
@@ -42,7 +45,7 @@ async function makeCopy(store: Store): Promise<File> {
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
-export function BringBack({ store, onStore }: Props) {
+export function BringBack({ onStore }: Pick<Props, "onStore">) {
   const [trouble, setTrouble] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const open = async (file: File | undefined) => {
@@ -53,9 +56,11 @@ export function BringBack({ store, onStore }: Props) {
     if (!some) return;
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
     for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
-    // In an empty browser the file is the whole of it, so it counts as the last copy.
-    const empty = store.plans.every((p) => p.sample) && !store.teams?.length;
-    onStore({ ...bring(store, copy.store), ...(empty ? { copied: Date.now() } : {}) });
+    onStore((was) => {
+      // In an empty browser the file is the whole of it, so it counts as the last copy.
+      const empty = was.plans.every((p) => p.sample) && !was.teams?.length;
+      return { ...bring(was, copy.store), ...(empty ? { copied: Date.now() } : {}) };
+    });
     go("/players");
   };
   return (
@@ -75,8 +80,9 @@ export function BringBack({ store, onStore }: Props) {
 
 /** A line above the players when a week's work is in this browser and nowhere else. */
 export function CopyDue({ store, now }: { store: Store; now: number }) {
+  const signed = useKeep().signed;
   const due = copyDue(store, now);
-  if (!due) return null;
+  if (!due || signed) return null;
   const down = () => {
     const section = document.getElementById(SECTION);
     section?.scrollIntoView({ block: "center" });
@@ -87,9 +93,15 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
       <p className="text-[15px] leading-relaxed text-(--soft)">
         {due.since === 0 ? "New players" : due.since === 1 ? "1 count" : `${due.since} counts`} since {store.copied ? `your last copy, ${day(store.copied)}` : "you started, and no copy yet"}. They&apos;re in this browser only.
       </p>
-      <Button type="button" variant="outline" onClick={down}>
-        <ArrowDown aria-hidden /> Save a copy
-      </Button>
+      {KEEPING ? (
+        <LinkButton variant="outline" href="#/account">
+          Save them
+        </LinkButton>
+      ) : (
+        <Button type="button" variant="outline" onClick={down}>
+          <ArrowDown aria-hidden /> Save a copy
+        </Button>
+      )}
     </div>
   );
 }
@@ -97,6 +109,7 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
 export function KeepCopy({ store, onStore }: Props) {
   const [made, setMade] = useState<{ of: Store["plans"]; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
+  const signed = useKeep().signed;
   const file = made?.of === store.plans ? made.file : null; // a player changed since then needs a new one
   const make = async () => {
     setBusy(true);
@@ -105,14 +118,17 @@ export function KeepCopy({ store, onStore }: Props) {
   };
   const save = async (f: File) => {
     await sendFile(f);
-    onStore({ ...store, copied: Date.now() });
+    onStore((was) => ({ ...was, copied: Date.now() }));
   };
   return (
     <section id={SECTION} className="flex flex-col gap-4 border-t pt-7">
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
+          {signed
+            ? "Your players are saved as you go. A copy is a file of your own as well, that opens without signing in."
+            : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week. Save a copy each week, or to move to another phone or laptop."}{" "}
+          A copy holds their names, counts, swing pictures and body checks, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -127,7 +143,7 @@ export function KeepCopy({ store, onStore }: Props) {
             <Download aria-hidden /> {busy ? "Making it" : "Make a copy"}
           </Button>
         )}
-        <BringBack store={store} onStore={onStore} />
+        <BringBack onStore={onStore} />
       </div>
       {store.copied && <p className="text-[14px] text-muted-foreground">Last copy: {day(store.copied)}</p>}
     </section>

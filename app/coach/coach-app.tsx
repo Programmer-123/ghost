@@ -33,6 +33,9 @@ import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
+import { useKeeping } from "../keep/client";
+import { AccountLink } from "../keep/links";
+import { KEEPING } from "../keep/on";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
 
@@ -40,6 +43,11 @@ import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
+
+// Signing in and saving to the coach's other devices, where the site has somewhere to save to. Written out in full, not
+// with KEEPING, or the build that has none would still carry the whole of it.
+const Account = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.Account })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
+const OpenKey = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.OpenKey })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
@@ -74,6 +82,10 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   }, [hash, at]);
   const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
 
+  /** The coach's side of the page, and not a player's or a parent's. */
+  const coachs = hash !== null && !["plan", "result", "join", "film", "gone"].includes(route.to);
+  useKeeping(coachs);
+
   // A new screen starts at its top. The first one stays where it is, for someone who began reading before it woke up.
   const last = useRef<string | null>(null);
   useEffect(() => {
@@ -106,8 +118,14 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
   const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && any;
-  const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && route.to !== "account" && any; // the account screen has its own way back
+  const due = nav && waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const players = nav && (
+    <a href="#/players" className="ghost-inlineLink">
+      <span className={cn(due && "max-sm:sr-only")}>Players</span>
+      {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
+    </a>
+  );
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
@@ -116,6 +134,8 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "home" && !own) return page("front");
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
+    if (KEEPING && route.to === "account") return <Suspense><Account store={store} now={now} /></Suspense>;
+    if (KEEPING && (route.to === "key" || route.to === "add")) return <Suspense><OpenKey key={hash} what={route.to} code={route.secret} store={store} /></Suspense>;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
@@ -218,7 +238,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const page = (id: PageId) => {
-    if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack onStore={setStore} />} />;
     return id === "play" ? <Play mine={mine} /> : id === "team" ? <Teams /> : <Front mine={mine} />;
   };
   const clearSamples = () => {
@@ -233,12 +253,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         <a href="#" className="site-brand" aria-label={`${BRAND}, front page`}>
           {BRAND.toUpperCase()}
         </a>
-        {nav && (
-          <a href="#/players" className="ghost-inlineLink">
-            <span className={cn(due && "max-sm:sr-only")}>Players</span>
-            {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
-          </a>
-        )}
+        {KEEPING && coachs ? <AccountLink also={due}>{players}</AccountLink> : players}
       </header>
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">

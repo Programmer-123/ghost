@@ -4,7 +4,8 @@
 // made from them, ready to send, whenever something it shows changes.
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { getStill, putStill, type Slot, type Still } from "./stills";
+import { SENT } from "../keep/client";
+import { getStill, putStill, stillName, type Slot, type Still } from "./stills";
 
 type Kept = Still | null | undefined;
 /** One kept picture: undefined while it is being read, null when there isn't one. */
@@ -12,9 +13,14 @@ export function useStill(id: string, slot: Slot): [Kept, Dispatch<SetStateAction
   const [still, setStill] = useState<Kept>(undefined);
   useEffect(() => {
     let here = true;
-    getStill(id, slot).then((s) => here && setStill(s));
+    const read = () => void getStill(id, slot).then((s) => here && setStill(s));
+    read();
+    // The one on the coach's other phone, when it gets here while this is open.
+    const sent = (e: Event) => void ((e as CustomEvent<string>).detail === stillName(id, slot) && read());
+    window.addEventListener(SENT, sent);
     return () => {
       here = false;
+      window.removeEventListener(SENT, sent);
     };
   }, [id, slot]);
   return [still, setStill];

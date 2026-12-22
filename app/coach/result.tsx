@@ -17,6 +17,7 @@ import { encode, nameless, otherOf, practiceOf, retestsOf, type Plan, type Side 
 import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
+import { useKeep } from "../keep/client";
 import { usePicture, useStill } from "./use-stills";
 import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
 
@@ -64,6 +65,7 @@ export function CardScreen({ plan, pick }: { plan: Plan; /** Choosing one of the
   const [named, setNamed] = useState(true);
   const [before, setBefore] = useStill(plan.id, "before");
   const [after, setAfter] = useStill(plan.id, "after");
+  const signed = useKeep().signed;
   const link = useLink();
   const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);
@@ -139,7 +141,7 @@ export function CardScreen({ plan, pick }: { plan: Plan; /** Choosing one of the
               />
             ))}
           </div>
-          <p className="text-[14px] leading-relaxed text-(--soft)">{swings ? "Kept on this phone only. Removing the player removes them." : "Add both swings to show them side by side, or post the numbers alone."}</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">{swings ? signed ? "Saved with your players. Removing the player removes them." : "Kept on this phone only. Removing the player removes them." : "Add both swings to show them side by side, or post the numbers alone."}</p>
           {file && (
             // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
             <img src={urlOf(file)} alt="The picture you'll send: the first count beside the re-test" className="w-full max-w-[360px] border" />
