@@ -19,7 +19,7 @@ export const planWords = (d: Drill): [string, string][] => [
   ["Calls", `${d.calls} a set, one every ${secs(d.pace)}`],
   ["Sets", `${d.sets}, about ${minutes(workOf(d))} each`],
   ...(d.sets > 1 ? ([["Rest", `${d.rest} seconds between sets`]] as [string, string][]) : []),
-  ["Order", d.order === "called" ? "Called at random" : "Always the same"],
+  ["Order", d.order === "set" ? "Always the same" : d.order === "rally" ? "At random, mostly the back, as in a match" : "Called at random"],
   ["Total", `About ${minutes(lengthOf(d))}`],
 ];
 
