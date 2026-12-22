@@ -41,4 +41,7 @@ export class KeepGate extends DurableObject {
   let(who) {
     return this.#gate.let(who);
   }
+  alarm() {
+    return this.#gate.alarm();
+  }
 }
