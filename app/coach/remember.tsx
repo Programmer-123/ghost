@@ -10,7 +10,7 @@ import { BRAND_FILE } from "./brand";
 import { calendarText, openInCalendar, teamReminder, type Reminder } from "./calendar";
 import { encodeList } from "./list-link";
 import { encode, membersOf, type Store, type Team } from "./plan";
-import { useLink } from "./use-page";
+import { useLink, useNow } from "./use-page";
 import { day } from "./words";
 
 /** The offer, with its day. `said` is what the day is, such as "Your re-test is". */
@@ -35,7 +35,7 @@ export function Remember({ reminder, said, holds, className }: { reminder: Remin
 /** The captain's own. The list goes in it, because their phone may not have it in two weeks. */
 export function RememberTeam({ team, store, on, className }: { team: Team; store: Store; on: number; className?: string }) {
   const link = useLink();
-  const list = encodeList(team, membersOf(store, team.id));
+  const list = encodeList(team, membersOf(store, team.id), useNow());
   const reminder = teamReminder(team, on, list ? link("list", list) : link("team", encode(team)), list !== null);
   return (
     <Remember

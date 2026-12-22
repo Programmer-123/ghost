@@ -18,7 +18,7 @@ import { Home } from "./home";
 import { Mended } from "./mended";
 import { JoinScreen } from "./join";
 import { ListBack } from "./list-back";
-import { bringList, decodeList, missing, teamRemoved } from "./list-link";
+import { bringList, decodeList, offers, teamRemoved } from "./list-link";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { ScanBack } from "./code";
@@ -34,7 +34,7 @@ import { Record } from "./record-page";
 import { Remember } from "./remember";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, dropPlayer, EARS_KEY, FILM_KEY, verdict, plansOf, clock, dropCount, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, dropPlayer, EARS_KEY, FILM_KEY, verdict, plansOf, clock, dropCount, putBack, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
@@ -144,9 +144,9 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     else if (kept) add();
   }, [route, kept, add]);
 
-  // The reminder in a captain's calendar. A phone that still has everyone on it goes straight to the team.
+  // The reminder in a captain's calendar. A phone that still has everything in it goes straight to the team.
   const list = useMemo(() => (route.to === "list" ? decodeList(route.code) : null), [route]);
-  const back = list ? missing(store, book, list) : [];
+  const back = list ? offers(store, book, list) : [];
   const nobody = list !== null && back.length === 0;
   useEffect(() => {
     if (list && nobody) swap(`/team/${list.team.id}`);
@@ -174,11 +174,22 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "list") {
       if (!list) return <BadLink />;
       const open = () => swap(`/team/${list.team.id}`);
-      const bring = () => {
-        setStore(bringList(store, book, list));
-        open();
-      };
-      return nobody ? null : <ListBack list={list} gone={back} some={membersOf(store, list.team.id).length > 0} removed={teamRemoved(store, list)} onBring={bring} onOpen={open} />;
+      return nobody ? null : (
+        <ListBack
+          key={hash}
+          list={list}
+          offers={back}
+          here={teams.some((t) => t.id === list.team.id)}
+          removed={teamRemoved(store, list)}
+          onBring={(picked) => {
+            const got = bringList(store, book, list, picked);
+            for (const [gone, next] of got.joined) void movePictures(gone, next);
+            saveBoth(got.store, got.book);
+            open();
+          }}
+          onOpen={open}
+        />
+      );
     }
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
@@ -200,7 +211,8 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       if (!isTeam(opened)) return <BadLink />;
       const runs = teams.some((t) => t.id === opened.id);
       const run = () => {
-        if (!runs) setStore(putTeam({ ...store, plans: store.plans.filter((p) => !p.sample) }, opened));
+        // Set up again by the captain themselves, so nothing says it was removed. Its players still were.
+        if (!runs) setStore(putTeam(putBack({ ...store, plans: store.plans.filter((p) => !p.sample) }, [opened.id]), opened));
         go(`/team/${opened.id}`);
       };
       return <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} onForget={(p) => forget(mine, setMine, p)} runs={runs} onRun={run} />;

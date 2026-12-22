@@ -3,11 +3,11 @@
 // everybody back with their counts. It has every player's name and counts in it, so it's only ever put there, never in
 // a message to the team. No React, so list-link.test.ts can run it.
 
-import { nowOf, type Book } from "./book";
-import { b64, isTeam, pack, planOf, putPlan, putTeam, sameAim, teamsOf, unb64, unpack, type Plan, type Store, type Team } from "./plan";
-import { takenOff } from "./twins";
+import { nowOf, type Book, type Pair } from "./book";
+import { b64, dropPlan, isTeam, pack, planOf, putTeam, sameAim, teamsOf, unb64, unpack, type CountId, type Plan, type Store, type Team } from "./plan";
+import { arrive, gather } from "./twins";
 
-export type List = { team: Team; plans: Plan[] };
+export type List = { /** When it was made: a count since then isn't in it. */ at: number; team: Team; plans: Plan[] };
 
 /** The longest one that is made: about 150 players with a count each. */
 const MOST = 12_000;
@@ -16,18 +16,24 @@ const MOST_PLAYERS = 200;
  *  their name and their counts. Everything else is nearly always the team's, so it's left out when it is. */
 const OWN = [1, 2, 3, 5, 12] as const;
 const isOwn = (i: number) => (OWN as readonly number[]).includes(i);
+const MINUTE = 60_000;
+const YEAR_2020 = 1_577_836_800_000;
+const isTime = (v: unknown): v is number => typeof v === "number" && v >= YEAR_2020 && v < YEAR_2020 * 2.5;
 
-/** Everyone on the shot the team counts now. Null when there is nobody, or too many for one link. */
-export function encodeList(team: Team, all: readonly Plan[]): string | null {
+/** Who goes in one: everyone on the shot the team counts now. */
+const listed = (team: Team, all: readonly Plan[]) => all.filter((p) => p.team?.id === team.id && !p.ended && !p.sample && sameAim(p.aim, team.aim));
+
+/** Null when nobody has counted, or there are too many for one link. */
+export function encodeList(team: Team, all: readonly Plan[], at: number): string | null {
   const shared = pack(team);
-  const plans = all.filter((p) => p.team?.id === team.id && !p.ended && !p.sample && sameAim(p.aim, team.aim));
+  const plans = listed(team, all);
   if (!plans.some((p) => p.counts.length)) return null;
   const rows = plans.map((p) => {
     const v = pack(p);
     const plain = v.length === shared.length && v.every((x, i) => isOwn(i) || JSON.stringify(x) === JSON.stringify(shared[i]));
     return plain ? OWN.map((i) => v[i]) : v;
   });
-  const code = b64(JSON.stringify([shared, ...rows]));
+  const code = b64(JSON.stringify([Math.round(at / MINUTE), shared, ...rows]));
   return code.length <= MOST ? code : null;
 }
 
@@ -40,29 +46,58 @@ export function decodeList(code: string): List | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(v) || !Array.isArray(v[0])) return null;
-  const [shared, ...rows] = v as [unknown[], ...unknown[]];
+  if (!Array.isArray(v) || !Array.isArray(v[1])) return null;
+  const [made, shared, ...rows] = v as [unknown, unknown[], ...unknown[]];
+  const at = typeof made === "number" ? Math.round(made) * MINUTE : 0;
   const team = unpack(shared);
-  if (!isTeam(team)) return null;
+  if (!isTime(at) || !isTeam(team)) return null;
   const plans = rows.slice(0, MOST_PLAYERS).flatMap((row) => {
     if (!Array.isArray(row)) return [];
     const p = unpack(row.length === OWN.length ? shared.map((x, i) => (isOwn(i) ? row[(OWN as readonly number[]).indexOf(i)] : x)) : row);
     return p?.team?.id === team.id && !p.sample ? [p] : [];
   });
-  return plans.length ? { team: { ...team, player: "", counts: [] }, plans: plans.filter((p, i) => plans.findIndex((o) => o.id === p.id) === i) } : null;
+  return plans.length ? { at, team: { ...team, player: "", counts: [] }, plans: plans.filter((p, i) => plans.findIndex((o) => o.id === p.id) === i) } : null;
 }
 
-/** Who in it this phone doesn't have. Somebody it has is left as they are: what is here is as new as the link or newer.
- *  One the captain removed stays removed, unless the whole team is gone and they're being asked about all of it. */
-export function missing(s: Store, b: Book, { team, plans }: List): Plan[] {
-  const here = teamsOf(s).some((t) => t.id === team.id);
-  return plans.filter((p) => !planOf(s, p.id) && !planOf(s, nowOf(b, p.id)) && !(here && takenOff(s, b, p)));
+/** What the link has for one player that this phone doesn't: all of them, or some counts. */
+export type Offer = { /** As the link has them. With `late`, only the counts that are missing here. */ plan: Plan; /** How many counts, for somebody who is here. 0 = they aren't. */ late: number; /** The captain took them off this phone, so they only come back if the captain says so. */ removed: boolean };
+
+/** A count can have become another kind here, when two entries were joined (twins.ts), so it goes by its time. */
+const sameTime = (a: CountId, b: CountId) => a.at === b.at && !a.other === !b.other;
+
+/** Everyone in it with something this phone doesn't have. It may have cleared itself since, and then had some of them
+ *  back from their own links or an old copy, so whoever is here can still be short of a count. */
+export function offers(s: Store, b: Book, { team, plans }: List): Offer[] {
+  const gone = s.gone ?? [];
+  // With the whole team gone the page says that once, for everyone who went with it. They were noted just after it.
+  const whole = teamsOf(s).some((t) => t.id === team.id) ? -1 : gone.indexOf(team.id);
+  return plans.flatMap((p): Offer[] => {
+    const here = planOf(s, p.id) ?? planOf(s, nowOf(b, p.id));
+    if (!here) {
+      const off = gone.findIndex((id) => id === p.id || id === nowOf(b, p.id));
+      return [{ plan: p, late: 0, removed: off >= 0 && (whole < 0 || off < whole) }];
+    }
+    const counts = p.counts.filter((c) => !here.out?.some((o) => sameTime(o, c)) && gather(here, [c]).counts.length > here.counts.length);
+    return counts.length ? [{ plan: { ...p, player: here.player, counts }, late: counts.length, removed: false }] : [];
+  });
 }
 /** The captain took this team off this phone, so it isn't the phone that forgot it. */
 export const teamRemoved = (s: Store, { team }: List) => Boolean(s.gone?.includes(team.id));
 
-/** The team and whoever was missing, put back. A team this phone still has keeps its own words. */
-export function bringList(s: Store, b: Book, list: List): Store {
+/** The ones that were picked, each added the way a link from that player is. Whoever wasn't has been taken off, so the
+ *  next time they aren't ticked. A team this phone still has keeps its own words. `joined` = plans with no counts that
+ *  gave up their place to somebody who came back. */
+export function bringList(s: Store, b: Book, list: List, picked: readonly Offer[]): { store: Store; book: Book; joined: Pair[] } {
+  const { team } = list;
   const real = { ...s, plans: s.plans.filter((p) => !p.sample) };
-  return missing(s, b, list).reduce(putPlan, s.teams?.some((t) => t.id === list.team.id) ? real : putTeam(real, list.team));
+  let [store, book] = [s.teams?.some((t) => t.id === team.id) ? real : putTeam(real, team), b];
+  const joined: Pair[] = [];
+  // Counts first: of two Sams in the link, the one who hasn't counted yet would give up their place to the other.
+  for (const { plan } of [...picked].sort((x, y) => Number(!x.plan.counts.length) - Number(!y.plan.counts.length))) {
+    const got = arrive(store, book, plan);
+    [store, book] = [got.store, got.book];
+    joined.push(...got.gone.map((id): Pair => [id, got.plan.id]));
+  }
+  const left = offers(s, b, list).filter((o) => !o.late && !picked.some((x) => x.plan.id === o.plan.id));
+  return { store: left.reduce((next, o) => dropPlan(next, o.plan.id), store), book, joined };
 }
