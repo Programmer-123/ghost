@@ -13,6 +13,7 @@ import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
+import { NotKept } from "./not-kept";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink } from "./player-link";
 import { PlayerScreen } from "./player";
@@ -208,6 +209,7 @@ export function CoachApp() {
           </a>
         )}
       </header>
+      <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         {screen()}
       </main>

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
+import { NotKept } from "./not-kept";
 import { addCount, ballsFor, countOf, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
@@ -84,6 +85,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
             <X aria-hidden />
           </Button>
         </div>
+        <NotKept />
 
         {ended ? (
           <div role="status" className="flex flex-1 flex-col justify-between gap-8 pt-4">
