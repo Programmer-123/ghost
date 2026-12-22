@@ -7,12 +7,12 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { SIGNED_IN } from "../coach/touched";
 import type { Engine, Status } from "./engine";
+import { DATABASE } from "./row";
 
-export const DATABASE = "ghost.coach.keep";
 /** A picture has come from another device, or gone because it was dropped there. Its name is the event's `detail`. */
 export const SENT = "ghost:keep:sent";
 
-export const NOT_YET: Status = { signed: null, busy: false, owed: false, at: null, trouble: null, pictures: 0 };
+export const NOT_YET: Status = { signed: null, busy: false, owed: false, at: null, trouble: null, pictures: 0, spare: null, shutting: false };
 let now = NOT_YET;
 const watchers = new Set<() => void>();
 const tell = (s: Status) => {

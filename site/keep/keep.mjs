@@ -6,6 +6,7 @@
 import { LIMITS } from "./book.mjs";
 
 const TOKEN = /^Bearer ([\w-]{43})$/;
+const SECRET = /^[\w-]{43}$/;
 const NAME = /^[0-9a-f]{64}$/; // a door's name, as the device works it out
 const PICTURE = /^[\w-]{22}$/;
 const LOCKED = /^[A-Za-z0-9_-]+$/;
@@ -56,12 +57,13 @@ async function sentJson(request, most) {
  * `find` finds the three kinds of object by name: { book(name), door(name), gate() }. Or null when the site isn't set up
  * to keep anything, and then every answer is 404. Whatever goes wrong in here, no page is touched by it.
  * `leaving(id)` is asked before a coach's box is deleted, with the id `who` gives them, so that a payment can be stopped
- * first. Unless it answers { ok: true } nothing is deleted.
+ * first, and `moving(from, to)` when a coach changes their key, and that id with it, so that a payment can go along.
+ * Unless they answer { ok: true } nothing is deleted.
  */
-export async function keep(request, find, { leaving } = {}) {
+export async function keep(request, find, { leaving, moving } = {}) {
   try {
     const store = find();
-    return store ? await answer(request, store, leaving) : no(404, "off");
+    return store ? await answer(request, store, { leaving, moving }) : no(404, "off");
   } catch (e) {
     // Busy, or Cloudflare's own limits: nothing was lost on the device, which tries again.
     return no(e instanceof Busy ? 429 : 503, e instanceof Busy ? "busy" : "later");
@@ -69,7 +71,7 @@ export async function keep(request, find, { leaving } = {}) {
 }
 class Busy extends Error {}
 
-async function answer(request, store, leaving) {
+async function answer(request, store, { leaving, moving }) {
   if (elsewhere(request)) return no(403, "elsewhere");
   const url = new URL(request.url);
   const [what, which, ...rest] = url.pathname.replace(/^\/api\/keep\//, "").split("/");
@@ -95,19 +97,29 @@ async function answer(request, store, leaving) {
     return got ? json(200, got) : no(404, "gone");
   }
   if (is("PUT", "book")) {
-    const v = await sentJson(request, LIMITS.book + 100_000);
+    const v = await sentJson(request, LIMITS.book + 200_000);
     if (!v) return no(413, "size");
     const { was, book, pictures } = v;
-    const fine = (was === null || (Number.isInteger(was) && was > 0)) && typeof book === "string" && LOCKED.test(book) && Array.isArray(pictures) && pictures.length <= LIMITS.pictures && pictures.every((p) => typeof p === "string" && PICTURE.test(p));
+    const fine = (was === null || (Number.isInteger(was) && was > 0)) && typeof book === "string" && LOCKED.test(book) && Array.isArray(pictures) && pictures.length <= LIMITS.named && pictures.every((p) => typeof p === "string" && PICTURE.test(p));
     if (!fine) return no(400, "what");
     if (book.length > LIMITS.book) return no(413, "size");
-    if (was === null && !(await store.gate().let(request.headers.get("cf-connecting-ip") ?? ""))) return no(429, "gate");
+    if (was === null && !(await ask("has")) && !(await store.gate().let(request.headers.get("cf-connecting-ip") ?? ""))) return no(429, "gate");
     const done = await ask("write", { name, was, book, pictures });
     if (done.gone) return no(404, "gone");
     return done.clash ? json(409, { error: "clash", version: done.clash }) : json(200, done);
   }
   if (is("DELETE", "book")) {
     if (leaving && (await ask("has")) && !(await leaving(await idOf(token)))?.ok) return no(503, "later");
+    await ask("erase");
+    return json(200, {});
+  }
+  // The coach has a new key, and everything is saved again under it: this box goes, and every device that only knows
+  // the old key is shut out.
+  if (is("POST", "move")) {
+    const to = (await sentJson(request, 2000))?.to;
+    if (typeof to !== "string" || !SECRET.test(to) || to === token) return no(400, "what");
+    if ((await store.book(await nameOf(to)).ask("has")) !== true) return no(409, "what");
+    if (moving && (await ask("has")) && !(await moving(await idOf(token), await idOf(to)))?.ok) return no(503, "later");
     await ask("erase");
     return json(200, {});
   }
@@ -121,7 +133,7 @@ async function answer(request, store, leaving) {
       const body = await sent(request, LIMITS.picture);
       if (!body?.byteLength) return no(body ? 400 : 413, body ? "what" : "size");
       const done = await ask("putPicture", which, body);
-      return done === "ok" ? json(200, {}) : no(done === "full" ? 507 : 404, done);
+      return done === "ok" ? json(200, {}) : no(done === "gone" ? 404 : 507, done);
     }
   }
 
@@ -143,15 +155,21 @@ async function answer(request, store, leaving) {
     if (request.method === "PUT") {
       const v = await sentJson(request, 2000);
       const minutes = v?.minutes ?? null;
-      const fine = v && KINDS.includes(v.kind) && typeof v.body === "string" && LOCKED.test(v.body) && v.body.length <= 200 && (minutes === null ? v.kind !== "device" : v.kind === "device" && Number.isInteger(minutes) && minutes > 0 && minutes <= LONGEST_MINUTES);
+      const fine = v && KINDS.includes(v.kind) && typeof v.body === "string" && LOCKED.test(v.body) && v.body.length <= 200 && (minutes === null ? v.kind !== "device" : v.kind === "device" && Number.isInteger(minutes) && minutes > 0 && minutes <= LONGEST_MINUTES) && (v.token === undefined || (typeof v.token === "string" && SECRET.test(v.token)));
       if (!fine) return no(400, "what");
       // In the box's list first: a door that is on the list and isn't there does no harm, one that is there and not on
       // the list could never be closed.
       const added = await ask("addDoor", which, v.kind, minutes);
-      if (!added) return no(409, "doors");
-      return (await store.door(which).put({ book: name, body: v.body, until: added.until, once: minutes !== null })) ? json(200, {}) : no(409, "taken");
+      if (!added) return no(404, "gone");
+      if (added.full) return no(409, "doors");
+      // Whoever can open a door may point it at their new box, so that a coach's passkey is never without one.
+      const own = v.token !== undefined && (await nameOf(v.token)) === which;
+      return (await store.door(which).put({ book: name, body: v.body, until: added.until, once: minutes !== null, own })) ? json(200, {}) : no(409, "taken");
     }
-    if (request.method === "DELETE") return (await ask("dropDoor", which)) ? json(200, {}) : no(404, "gone");
+    if (request.method === "DELETE") {
+      const done = await ask("dropDoor", which);
+      return done === "ok" ? json(200, {}) : no(done === "last" ? 409 : 404, done);
+    }
   }
   return no(404, "what");
 }

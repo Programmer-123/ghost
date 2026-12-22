@@ -28,7 +28,8 @@ const ASKED: [q: string, a: string, more?: string | null][] = [
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
   ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other." + (KEEPING ? " A coach can save theirs to use on another phone, locked so that only they can read them." : ""), KEPT_HREF],
-  ["What does it cost?", "Nothing. It's being tested, and it's free to use while it is. There's nothing to sign up for."],
+  ["What does it cost?", "Nothing. It's being tested, and it's free to use while it is. " + (KEEPING ? "You don't have to sign up for anything." : "There's nothing to sign up for.")],
+  ["Who's behind it?", "Made by aryan, a squash player at Imperial College London."], // aryan's choice of words, 22 December 2026
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 

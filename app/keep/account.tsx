@@ -22,13 +22,11 @@ import { LOOSE, dropBodies } from "../swing/store";
 import type { Way } from "./api";
 import { keeper, useKeep } from "./client";
 import type { Engine, EngineTrouble } from "./engine";
-import { random, readSecret, secretText } from "./lock";
+import { random, readSecret } from "./lock";
 import { PasskeyTrouble, askPasskey, canPasskey, makePasskey } from "./passkey";
-import { TROUBLE_WORDS, clockTime, savedWords } from "./words";
+import { TROUBLE_WORDS, clockTime, isSaved, savedWords, tappedWords } from "./words";
 
 type Bytes = Uint8Array<ArrayBuffer>;
-/** Coaches pay on this site (`mode` in site/pay/offers.json). */
-const PAYING = process.env.COACH_PAY === "on";
 
 const real = (s: Store) => s.plans.filter((p) => !p.sample).length;
 const people = (n: number) => (n === 1 ? "1 player" : `${n} players`);
@@ -44,7 +42,7 @@ const NO_PASSKEY = "This browser can't open players with a passkey. A spare key 
 function wordsFor(e: unknown): string {
   if (e instanceof PasskeyTrouble) return e.why === "can't" ? NO_PASSKEY : "That was closed, or there's no passkey for this page here. Nothing has changed.";
   const why = troubleOf(e);
-  return why ? TROUBLE_WORDS[why] : navigator.onLine ? TROUBLE_WORDS.later : "You're offline. Try again when you're back.";
+  return tappedWords(why ?? (navigator.onLine ? "later" : "offline"));
 }
 
 /** One thing at a time, with what is happening and what went wrong. */
@@ -178,7 +176,7 @@ function SpareKey({ secret, onDone }: { secret: string; onDone: () => void }) {
 
 // ---- not signed in ------------------------------------------------------------------------------------------------
 
-function SignIn({ store, onNew }: { store: Store; /** Saved for the first time. With the spare key, when that is what was made. */ onNew: (spare: string | null) => void }) {
+function SignIn({ store, onNew }: { store: Store; /** Saved for the first time, with a passkey. */ onNew: () => void }) {
   const { doing, trouble, setTrouble, run } = useDoing();
   const [able, setAble] = useState(true);
   const [again, setAgain] = useState<Bytes | null>(null); // a passkey that needs one more tap to give its secret
@@ -205,14 +203,9 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time. 
       await passkey(give);
       if (!made.current) return;
       await e.start("passkey", made.current);
-      onNew(null);
+      if (isSaved(e.status())) onNew();
     });
-  const saveWithKey = () =>
-    run("key", async (e) => {
-      const secret = random(32);
-      await e.start("spare", secret);
-      onNew(secretText(secret));
-    });
+  const saveWithKey = () => run("key", (e) => e.start("spare", random(32))); // and then it is shown
   const signIn = () =>
     run("in", async (e) => {
       const secret = await askPasskey().catch((t) => {
@@ -288,7 +281,7 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time. 
 function Status({ store, now }: { store: Store; now: number }) {
   const keep = useKeep();
   const n = real(store);
-  const lines = [keep.trouble && TROUBLE_WORDS[keep.trouble], keep.pictures > 0 && !keep.trouble && `${keep.pictures === 1 ? "1 swing picture is" : `${keep.pictures} swing pictures are`} still on the way.`].filter(Boolean);
+  const lines = [keep.trouble && TROUBLE_WORDS[keep.trouble], keep.pictures > 0 && !keep.trouble && `${keep.pictures === 1 ? "1 swing picture is" : `${keep.pictures} swing pictures are`} still on the way.`, keep.shutting && "Your other devices are being shut out. It carries on by itself."].filter(Boolean);
   return (
     <div role="status" className="flex flex-col gap-2">
       <p className="text-[16.5px] leading-relaxed">
@@ -346,7 +339,8 @@ function Ways({ store }: { store: Store }) {
   const [sure, setSure] = useState<string | null>(null);
   const [able, setAble] = useState(false);
   const load = async (e: Engine) => setWays((await e.ways()).filter((w) => w.kind !== "device"));
-  const up = useKeep().trouble === null; // asked again when the signal is back
+  const { trouble: wrong, shutting } = useKeep();
+  const up = wrong === null && !shutting; // asked again when the signal is back
   useEffect(() => {
     if (up) void keeper().then(load).catch(() => {});
   }, [up]);
@@ -368,7 +362,8 @@ function Ways({ store }: { store: Store }) {
       await load(e);
     });
   return (
-    <Section title="What opens your players" words="Lose the phone, and any one of these opens your players on the next. With none of them, nobody can, us included.">
+    <Section title="What opens your players" words="Lose the phone, and any one of these opens your players on the next. Without one, nobody can let you in, us included.">
+      {ways?.length === 0 && <Trouble>Nothing does yet. Add one now: if you lose this device, your players go with it.</Trouble>}
       {ways && (
         <ul className="flex flex-col">
           {ways.map((w) => (
@@ -414,10 +409,10 @@ function Earlier() {
   const back = (d: number) =>
     run("back", async (e) => {
       const was = real(parseStore(usePlayers.raw()));
-      await e.goBack(d);
+      const late = await e.goBack(d);
       const more = real(parseStore(usePlayers.raw())) - was;
       setSure(null);
-      setSaid(more > 0 ? `${people(more)} came back.` : "Nobody was missing. Any counts that were are back.");
+      setSaid(`${more > 0 ? `${people(more)} came back.` : "Nobody was missing. Any counts that were are back."}${late ? ` ${late === 1 ? "1 swing picture didn't" : `${late} swing pictures didn't`} come. Pick the day again for ${late === 1 ? "it" : "them"}.` : ""}`);
     });
   const clear = () =>
     run("clear", async (e) => {
@@ -462,16 +457,60 @@ async function clearHere() {
   await Promise.all([dropStills(ids), dropBodies([...ids, LOOSE])]);
 }
 
+/** Is this coach paying, by the month or by the year? "No" whenever that can't be known, such as while nothing is sold (site/pay). */
+async function pays(): Promise<boolean> {
+  try {
+    const authorization = await (await keeper()).bearer();
+    const got = authorization && (await fetch("/api/pay/plan", { headers: { authorization }, credentials: "omit" }));
+    return Boolean(got && got.ok && ((await got.json()) as { state?: string }).state === "active");
+  } catch {
+    return false;
+  }
+}
+
+/** For a lost phone, or a link that somebody else has. */
+function ShutOut() {
+  const { doing, trouble, run } = useDoing();
+  const [sure, setSure] = useState<"passkey" | "spare" | null>(null);
+  const [able, setAble] = useState(false);
+  const [done, setDone] = useState(false);
+  useEffect(() => void canPasskey().then(setAble), []);
+  const shut = (kind: "passkey" | "spare") =>
+    run(kind, async (e) => {
+      await e.shutOut(kind, kind === "passkey" ? await askPasskey() : random(32));
+      setSure(null);
+      setDone(true);
+    });
+  const button = (kind: "passkey" | "spare", words: string) => (
+    <Button variant={kind === "passkey" || !able ? "outline" : "ghost"} disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === kind ? void shut(kind) : setSure(kind))} className={cn("self-start", kind === "passkey" || !able ? "max-sm:w-full" : "px-0!")}>
+      {doing === kind ? "Shutting them out" : sure === kind ? "Tap again to shut them out" : words}
+    </Button>
+  );
+  return (
+    <details>
+      <Summary>Lost a phone, or a link got out?</Summary>
+      <div className="flex flex-col gap-4 pt-3 pb-2">
+        <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">A phone that&apos;s signed in stays signed in, whatever you remove above. This shuts out every device but this one, and every spare key and link. A lost phone keeps the players it had, and gets nothing new. On your own other devices, sign in again. The earlier days start again from today.</p>
+        {able && button("passkey", "Shut out all the others")}
+        {button("spare", able ? "Use a new spare key instead" : "Shut out all the others, and make a new spare key")}
+        {done && <p role="status">Done. Only this device is signed in now.</p>}
+        <Trouble>{trouble}</Trouble>
+      </div>
+    </details>
+  );
+}
+
 function Leaving() {
   const { doing, trouble, run } = useDoing();
   const [sure, setSure] = useState<"out" | "all" | null>(null);
+  const [paying, setPaying] = useState(false);
   const out = () => run("out", async (e) => {
     await e.leave(clearHere);
     go("");
   });
   const all = () => run("all", (e) => e.erase());
   return (
-    <details>
+    <details onToggle={(ev) => ev.currentTarget.open && void pays().then(setPaying)}>
       <Summary>Sign out, or delete it all</Summary>
       <div className="flex flex-col gap-6 pt-3">
         <div className="flex flex-col gap-2">
@@ -481,7 +520,7 @@ function Leaving() {
           </Button>
         </div>
         <div className="flex flex-col gap-2">
-          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. The players on this one stay here.{PAYING && " If you pay monthly, that stops too, at the end of the month you've paid for."}</p>
+          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. For up to 30 days the company that runs our server could still bring it back, locked as it was. The players on this device stay here.{paying && " Your payment stops too, at the end of the month or year you've paid for."}</p>
           <Button variant="outline" disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === "all" ? void all() : setSure("all"))} className="self-start max-sm:w-full">
             <Trash2 aria-hidden /> {doing === "all" ? "Deleting" : sure === "all" ? "Tap again to delete it all" : "Delete everything saved"}
           </Button>
@@ -496,14 +535,14 @@ function Signed({ store, now }: { store: Store; now: number }) {
   const keep = useKeep();
   const { doing, trouble, run } = useDoing();
   const stuck = keep.trouble === "gone" || keep.trouble === "newer" || keep.trouble === "locked";
-  const title = keep.trouble && (keep.owed || stuck) ? "Not saved yet." : keep.owed ? "Saving." : "All saved.";
+  const title = keep.trouble && (!isSaved(keep) || stuck) ? "Not saved yet." : isSaved(keep) ? "All saved." : "Saving.";
   return (
-    <Frame label="Your players" title={keep.trouble === "gone" ? "Deleted elsewhere." : title}>
+    <Frame label="Your players" title={keep.trouble === "gone" ? "Not saving here." : title}>
       <div className="flex flex-col gap-5">
         <Status store={store} now={now} />
         {keep.trouble === "gone" ? (
           <Button disabled={Boolean(doing)} onClick={() => void run("stop", (e) => e.forget())} className="h-14 self-start px-7! max-sm:w-full">
-            Carry on without it
+            Carry on
           </Button>
         ) : keep.trouble === "newer" ? (
           <Button onClick={() => window.location.reload()} className="h-14 self-start px-7! max-sm:w-full">
@@ -518,12 +557,18 @@ function Signed({ store, now }: { store: Store; now: number }) {
         )}
         <Trouble>{trouble}</Trouble>
       </div>
-      {keep.trouble !== "gone" && (
+      {keep.at === null && keep.trouble && keep.trouble !== "gone" && (
+        <Button variant="ghost" disabled={Boolean(doing)} onClick={() => void run("stop", (e) => e.erase())} className="self-start px-0!">
+          Don&apos;t save them after all
+        </Button>
+      )}
+      {keep.trouble !== "gone" && (keep.at !== null || keep.shutting) && (
         <>
-          <AddDevice />
+          <AddDevice key={String(keep.shutting)} />
           <Ways store={store} />
           <div className="flex flex-col gap-2 border-t pt-4">
-            <Earlier />
+            <Earlier key={String(keep.shutting)} />
+            <ShutOut />
             <Leaving />
           </div>
         </>
@@ -534,7 +579,7 @@ function Signed({ store, now }: { store: Store; now: number }) {
 
 export function Account({ store, now }: { store: Store; now: number }) {
   const keep = useKeep();
-  const [fresh, setFresh] = useState<{ spare: string | null } | null>(null);
+  const [fresh, setFresh] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     // Fetched before anything is tapped: a phone only asks for a passkey straight from a tap.
@@ -548,17 +593,20 @@ export function Account({ store, now }: { store: Store; now: number }) {
     );
   }
   if (keep.signed === null) return failed ? <Frame label="Your players" title="You're offline."><Words>Open this again when you&apos;re back. Your players are here as they were.</Words></Frame> : null;
-  if (!keep.signed) return <SignIn store={store} onNew={(spare) => setFresh({ spare })} />;
-  if (fresh) return <Fresh spare={fresh.spare} onDone={() => setFresh(null)} />;
+  if (!keep.signed) return <SignIn store={store} onNew={() => setFresh(true)} />;
+  if (keep.spare) return <Fresh key="spare" spare={keep.spare} onDone={() => void keeper().then((e) => e.kept())} />;
+  if (fresh) return <Fresh spare={null} onDone={() => setFresh(false)} />;
   return <Signed store={store} now={now} />;
 }
 
-/** Just saved for the first time, and one thing still to do while they are here. */
+/** Just saved for the first time, and one thing still to do while they are here. `spare` = the key that was just made,
+ *  which is shown until they've kept it, on another day too. */
 function Fresh({ spare, onDone }: { spare: string | null; onDone: () => void }) {
+  const keep = useKeep();
   const { doing, trouble, run } = useDoing();
   const [secret, setSecret] = useState(spare);
   return (
-    <Frame label="Saved" title={spare ? "Keep this key." : "Now a spare key."} back={false}>
+    <Frame label={isSaved(keep) ? "Saved" : "Not saved yet"} title={spare ? "Keep this key." : "Now a spare key."} back={false}>
       <Words>{spare ? "This link is what opens your players on another phone. We can't make you another if you lose it and this phone." : "Your passkey comes back with your Apple or Google account. If you ever lose that too, a spare key is the only other way in, and we can't make you one then."}</Words>
       {secret ? (
         <SpareKey secret={secret} onDone={onDone} />
@@ -572,7 +620,7 @@ function Fresh({ spare, onDone }: { spare: string | null; onDone: () => void }) 
           </Button>
         </div>
       )}
-      <Trouble>{trouble}</Trouble>
+      <Trouble>{trouble || (spare && keep.trouble && TROUBLE_WORDS[keep.trouble])}</Trouble>
     </Frame>
   );
 }

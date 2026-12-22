@@ -1,31 +1,18 @@
-// Which coach this is, for a page that isn't the coach page, such as /pay/. The same as engine.bearer(), read straight
-// from what this browser remembers, without starting any of the saving. No React.
+// Which signed-in coach this browser is, for a small page of our own that has no React and doesn't save anything, such as
+// a receipt. The coach page itself asks its engine (`bearer`).
 
-import { SIGNED_IN } from "../coach/touched";
-import { keysOf } from "./lock";
+import { tokenOf } from "./lock";
+import { openRow, readRow } from "./row";
 
-const DATABASE = "ghost.coach.keep"; // client.ts and disk.ts
-type Row = { master: Uint8Array<ArrayBuffer>; making?: boolean };
-
-const row = () =>
-  new Promise<Row | undefined>((done, fail) => {
-    const asked = indexedDB.open(DATABASE, 1);
-    asked.onupgradeneeded = () => asked.transaction?.abort(); // it wasn't there, so nobody is signed in: don't leave one behind
-    asked.onerror = asked.onblocked = () => fail(asked.error);
-    asked.onsuccess = () => {
-      const db = asked.result;
-      const got = db.transaction("keep", "readonly").objectStore("keep").get("saved");
-      got.onsuccess = () => (db.close(), done(got.result as Row | undefined));
-      got.onerror = () => (db.close(), fail(got.error));
-    };
-  });
-
-/** The `Authorization` header that says which coach this is, or null when nobody is signed in here. */
+/** The `Authorization` header that says which coach this is, or null when nobody is signed in, or anything goes wrong.
+ *  Only ever sent to our own address: whoever has it can save over the coach's box, though not read it. */
 export async function pass(): Promise<string | null> {
+  if (process.env.COACH_KEEP !== "on") return null;
   try {
-    if (!localStorage.getItem(SIGNED_IN)) return null;
-    const saved = await row();
-    return saved && !saved.making ? `Bearer ${(await keysOf(saved.master)).token}` : null;
+    const db = await openRow(false);
+    if (!db) return null;
+    const saved = await readRow(db).finally(() => db.close());
+    return saved && !saved.making ? `Bearer ${await tokenOf(saved.master)}` : null;
   } catch {
     return null;
   }

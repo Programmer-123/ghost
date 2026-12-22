@@ -19,10 +19,10 @@ const count = (min: number, hit = 9): Count => ({ at: NOW + min * 60_000, kind: 
 /** The server, and what is wrong with it now. `sent` is every request that reached it. */
 function world() {
   const fake = fakeStore(NOW);
-  const w = { ...fake, sent: [] as { method: string; path: string; body: string }[], down: false, /** Answers are lost after the server has done as it was asked. */ deaf: false };
+  const w = { ...fake, sent: [] as { method: string; path: string; body: string; token: string }[], down: false, /** Answers are lost after the server has done as it was asked. */ deaf: false };
   const fetch = async (path: string, init: RequestInit): Promise<Response> => {
     if (w.down) throw new TypeError("Failed to fetch");
-    w.sent.push({ method: init.method!, path, body: typeof init.body === "string" ? init.body : init.body ? Buffer.from(init.body as Uint8Array).toString("latin1") : "" });
+    w.sent.push({ method: init.method!, path, token: new Headers(init.headers).get("authorization") ?? "", body: typeof init.body === "string" ? init.body : init.body ? Buffer.from(init.body as Uint8Array).toString("latin1") : "" });
     const got = await keep(new Request(`https://getregroove.com${path}`, { method: init.method, headers: { ...(init.headers as object), "cf-connecting-ip": "1.1.1.1" }, body: init.body }), () => fake.store);
     if (w.deaf) throw new TypeError("Failed to fetch");
     return got;
@@ -102,7 +102,7 @@ async function signedIn(w = world()) {
 
 test("a coach saves their players on a phone and opens them on a laptop", async () => {
   const { phone, laptop } = await signedIn();
-  assert.deepEqual(phone.e.status(), { signed: true, busy: false, owed: false, at: NOW, trouble: null, pictures: 0 });
+  assert.deepEqual(phone.e.status(), { signed: true, busy: false, owed: false, at: NOW, trouble: null, pictures: 0, spare: null, shutting: false });
   assert.deepEqual(laptop.store, parseStore(JSON.stringify(both)));
   assert.deepEqual((await laptop.e.ways()).map((x) => x.kind), ["passkey"]);
 });
@@ -243,16 +243,211 @@ test("an answer that is lost on the way back doubles nothing", async () => {
   for (const d of [phone, laptop]) assert.deepEqual([d.names, planOf(d.store, maya.id)!.counts.length], [["Maya"], maya.counts.length + 1]);
 });
 
-test("when nothing can be saved at the start, the phone isn't signed in and still has its players", async () => {
+test("a first save with no signal is never called saved, and finishes by itself with the same passkey", async () => {
   const w = world();
   const phone = device(w, both);
-  w.down = true;
-  await assert.rejects(phone.e.start("passkey", random(32)), { why: "offline" });
-  assert.deepEqual([phone.saved(), phone.e.status().signed, phone.names], [null, false, ["Maya", "Theo"]]);
-  w.down = false;
   const secret = random(32);
+  w.down = true;
   await phone.e.start("passkey", secret);
-  assert.equal(phone.e.status().signed, true);
+  assert.deepEqual([phone.e.status().trouble, phone.e.status().owed, phone.e.status().at, phone.names], ["offline", true, null, ["Maya", "Theo"]]);
+  w.down = false;
+  await phone.e.sync();
+  assert.deepEqual([phone.e.status().trouble, phone.e.status().owed, phone.e.status().at], [null, false, NOW]);
+  const laptop = device(w);
+  await laptop.e.join(await laptop.e.look(secret));
+  assert.deepEqual(laptop.names, ["Maya", "Theo"]);
+});
+
+test("a first save whose answer is lost, with players changed since, makes one box and not two", async () => {
+  const w = world();
+  const phone = device(w, both);
+  const secret = random(32);
+  w.deaf = true;
+  await phone.e.start("passkey", secret);
+  assert.equal(phone.e.status().at, null);
+  w.deaf = false;
+  phone.set((s) => putPlan(dropPlan(s, theo.id), priya));
+  await phone.e.sync();
+  const laptop = device(w);
+  await laptop.e.join(await laptop.e.look(secret));
+  for (const d of [phone, laptop]) assert.deepEqual(d.names, ["Maya", "Priya"]);
+  assert.equal(new Set(w.sent.filter((s) => s.path.endsWith("/book")).map((s) => s.token)).size, 1);
+});
+
+test("nothing is called saved until something would open it on another phone", async () => {
+  const w = world();
+  const phone = device(w, both);
+  const secret = random(32);
+  let cut = true;
+  const fetch: typeof w.fetch = (path, init) => (cut && path.includes("doors/") ? Promise.reject(new TypeError("Failed to fetch")) : w.fetch(path, init));
+  const e = engine({ disk: phone.disk, fetch, now: () => w.clock.now });
+  await e.start("passkey", secret);
+  assert.deepEqual([e.status().trouble, e.status().owed, e.status().at], ["offline", true, null]);
+  await assert.rejects(device(w).e.look(secret), { why: "gone" });
+  await assert.rejects(e.leave(async () => assert.fail("it would be lost")), { why: "offline" });
+  cut = false;
+  await phone.e.sync(); // the page was closed, and opened again later
+  assert.deepEqual([phone.e.status().trouble, phone.e.status().owed, phone.e.status().at], [null, false, NOW]);
+  await device(w).e.look(secret);
+});
+
+test("a spare key is shown again until they say they've kept it", async () => {
+  const w = world();
+  const phone = device(w, both);
+  const secret = random(32);
+  await phone.e.start("spare", secret);
+  const again = engine({ disk: phone.disk, fetch: w.fetch, now: () => w.clock.now });
+  await again.sync();
+  assert.equal(again.status().spare, toText(secret));
+  await again.kept();
+  await phone.e.sync();
+  assert.deepEqual([again.status().spare, phone.e.status().spare, phone.saved()!.spare], [null, null, undefined]);
+});
+
+test("signing in never takes a player off either device, whatever was tidied away before", async () => {
+  const { w, phone, laptop, secret } = await signedIn();
+  await laptop.e.leave(async () => laptop.clear(true));
+  phone.set((s) => putPlan(dropPlan(s, theo.id), addCount(planOf(s, maya.id)!, count(1))));
+  await phone.e.sync();
+  const old = device(w, both); // a copy brought to this one months ago, and Maya removed there since
+  old.set((s) => dropPlan(s, maya.id));
+  await old.e.join(await old.e.look(secret));
+  await phone.e.sync();
+  for (const d of [phone, old]) assert.deepEqual([d.names, planOf(d.store, maya.id)!.counts.length], [["Maya", "Theo"], maya.counts.length + 1]);
+  old.set((s) => dropPlan(s, maya.id)); // from here on, removed is removed
+  await old.e.sync();
+  await phone.e.sync();
+  assert.deepEqual([old.names, phone.names], [["Theo"], ["Theo"]]);
+});
+
+test("a player removed, with the answer lost, then brought back before the next round, stays", async () => {
+  const { w, phone, laptop } = await signedIn();
+  const was = phone.store;
+  w.deaf = true;
+  phone.set((s) => dropPlan(s, maya.id));
+  await phone.e.sync();
+  w.deaf = false;
+  phone.set(() => ({ ...was, plans: was.plans.map((p) => (p.id === maya.id ? addCount(p, count(1)) : p)) }));
+  await phone.e.sync();
+  await laptop.e.sync();
+  for (const d of [phone, laptop]) assert.deepEqual([d.names, planOf(d.store, maya.id)!.counts.length], [["Maya", "Theo"], maya.counts.length + 1]);
+});
+
+test("pictures from before signing in stay, though the first save doesn't get through or somebody else's is first", async () => {
+  for (const what of ["lost", "clash"]) {
+    const { w, phone, secret } = await signedIn();
+    const [key, p] = [`s:${priya.id}:before`, random(300)];
+    const tablet = device(w, { plans: [priya] });
+    tablet.pics.set(key, p);
+    let once = true;
+    const fetch: typeof w.fetch = async (path, init) => {
+      if (init.method !== "PUT" || !once) return w.fetch(path, init);
+      once = false;
+      if (what === "lost") throw new TypeError("Failed to fetch");
+      phone.set((s) => putPlan(s, addCount(planOf(s, maya.id)!, count(1))));
+      await phone.e.sync();
+      return w.fetch(path, init);
+    };
+    const e = engine({ disk: tablet.disk, fetch, now: () => w.clock.now });
+    await e.join(await e.look(secret));
+    await e.sync();
+    await phone.e.sync();
+    assert.deepEqual([tablet.pics.get(key), phone.pics.get(key)], [p, p], what);
+  }
+});
+
+test("a picture stored before its player waits for them", async () => {
+  const { phone, laptop } = await signedIn();
+  const [key, p] = [`s:${priya.id}:before`, random(300)];
+  phone.draw(key, p);
+  await phone.e.sync(); // while a copy is still being brought back
+  assert.deepEqual(phone.pics.get(key), p);
+  phone.set((s) => putPlan(s, priya));
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([phone.pics.get(key), laptop.pics.get(key)], [p, p]);
+});
+
+test("shutting the other devices out: they get nothing more, no old key opens it, and nothing is lost", async () => {
+  const { w, phone, laptop, secret } = await signedIn();
+  const [key, p] = [`s:${maya.id}:before`, random(300)];
+  phone.draw(key, p);
+  const spare = readSecret(await phone.e.newSecret("spare"))!;
+  await phone.e.shutOut("passkey", secret);
+  assert.deepEqual([phone.e.status().trouble, phone.e.status().shutting, phone.e.status().owed], [null, false, false]);
+  phone.set((s) => putPlan(s, priya));
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([laptop.e.status().trouble, laptop.names], ["gone", ["Maya", "Theo"]]);
+  await assert.rejects(laptop.e.newSecret("device"), { why: "gone" });
+  await assert.rejects(device(w).e.look(spare), { why: "gone" });
+  await laptop.e.erase(); // whoever has it can only delete what isn't there any more
+  await laptop.e.join(await laptop.e.look(secret)); // and their own laptop signs in again, with the same passkey
+  await laptop.e.sync();
+  assert.deepEqual([laptop.names, laptop.pics.get(key)], [["Maya", "Priya", "Theo"], p]);
+  assert.deepEqual((await phone.e.ways()).map((x) => x.kind), ["passkey"]);
+});
+
+test("shutting out that is cut off anywhere is finished later, and the passkey opens it all the way through", async () => {
+  for (let stop = 1; stop < 9; stop += 1) {
+    const { w, phone, secret } = await signedIn();
+    phone.draw(`s:${maya.id}:before`, random(300));
+    await phone.e.sync();
+    let left = stop;
+    const fetch: typeof w.fetch = async (path, init) => {
+      if ((left -= 1) < 0) throw new TypeError("Failed to fetch");
+      const got = await w.fetch(path, init);
+      if (!left) throw new TypeError("Failed to fetch"); // done, and the answer lost
+      return got;
+    };
+    const e = engine({ disk: phone.disk, fetch, now: () => w.clock.now });
+    await e.shutOut("passkey", secret).catch(() => {});
+    const other = device(w);
+    await other.e.join(await other.e.look(secret));
+    assert.deepEqual(other.names, ["Maya", "Theo"], `cut off after ${stop}`);
+    await phone.e.sync();
+    assert.deepEqual([phone.e.status().trouble, phone.e.status().owed, phone.e.status().shutting], [null, false, false], `cut off after ${stop}`);
+    const last = device(w);
+    await last.e.join(await last.e.look(secret));
+    await last.e.sync();
+    assert.deepEqual([last.names, last.pics.size], [["Maya", "Theo"], 1], `cut off after ${stop}`);
+  }
+});
+
+test("too many pictures never stop a count being saved, and aren't sent again and again", async () => {
+  const { w, phone, laptop } = await signedIn();
+  const real = w.fetch;
+  let sent = 0;
+  const e = engine({ disk: phone.disk, now: () => w.clock.now, fetch: async (path, init) => (init.method === "PUT" && path.includes("pictures/") ? ((sent += 1), Response.json({ error: "soon" }, { status: 507 })) : real(path, init)) });
+  for (const slot of ["before", "after"]) phone.draw(`s:${maya.id}:${slot}`, random(300));
+  phone.set((s) => putPlan(s, priya));
+  await e.sync();
+  await e.sync();
+  assert.deepEqual([e.status().trouble, e.status().owed, sent], ["soon", false, 1]);
+  await laptop.e.sync();
+  assert.ok(laptop.names.includes("Priya"));
+  await w.clock.pass(2 * 3_600_000);
+  await e.sync();
+  assert.equal(sent, 2);
+});
+
+test("bringing back an earlier day says when their pictures didn't come, and a second try gets them", async () => {
+  const { w, phone } = await signedIn();
+  const [key, p] = [`s:${maya.id}:before`, random(300)];
+  phone.draw(key, p);
+  await phone.e.sync();
+  await w.clock.pass(20 * DAY); // and after a long break there is still a day to go back to
+  phone.set((s) => dropPlan(s, maya.id));
+  phone.draw(key, null);
+  await phone.e.sync();
+  let cut = true;
+  const e = engine({ disk: phone.disk, now: () => w.clock.now, fetch: (path, init) => (cut && path.includes("pictures/") ? Promise.reject(new TypeError("Failed to fetch")) : w.fetch(path, init)) });
+  const [day] = await e.days();
+  assert.equal(await e.goBack(day), 1);
+  assert.deepEqual([phone.names, phone.pics.has(key)], [["Maya", "Theo"], false]);
+  cut = false;
+  assert.equal(await e.goBack(day), 0);
+  assert.deepEqual(phone.pics.get(key), p);
 });
 
 test("pictures: sent once, fetched, changed, and dropped", async () => {

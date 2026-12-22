@@ -16,10 +16,10 @@ export class Door {
     return door && (door.until === null || door.until > this.#now()) ? door : null;
   }
 
-  /** False when it is already somebody else's. */
-  async put({ book, body, until, once }) {
+  /** False when it is already another box's, unless whoever asks has shown that they can open it (`own`). */
+  async put({ book, body, until, once, own }) {
     const has = this.#get();
-    if (has && has.book !== book) return false;
+    if (has && has.book !== book && !own) return false;
     this.#all("CREATE TABLE IF NOT EXISTS door (one INTEGER PRIMARY KEY CHECK (one = 1), book TEXT NOT NULL, body TEXT NOT NULL, until INTEGER, once INTEGER NOT NULL)");
     this.#all("INSERT OR REPLACE INTO door (one, book, body, until, once) VALUES (1, ?, ?, ?, ?)", book, body, until, once ? 1 : 0);
     if (until !== null) await this.#storage.setAlarm(until);

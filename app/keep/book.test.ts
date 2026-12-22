@@ -79,6 +79,14 @@ test("both changed the same words: this device's, and a cue never ends up with a
   assert.deepEqual([got.plans[0].fix, got.plans[0].cue, got.plans[0].drill], [maya.fix, "Mine", maya.drill]);
 });
 
+test("both put a player on a practice step: the later one, on whichever device it was", () => {
+  const on = (at: number, step: number) => book([{ ...maya, practice: { at: NOW + at, step } }, theo]);
+  const step = (b: Book) => (b.plans[0].practice as { step: number }).step;
+  assert.deepEqual([step(together(on(0, 1), on(1, 2), on(2, 3))), step(together(on(0, 1), on(2, 3), on(1, 2)))], [3, 3]);
+  assert.deepEqual([step(together(null, on(1, 2), on(2, 3))), step(together(null, on(2, 3), on(1, 2)))], [3, 3]);
+  assert.equal(step(together(on(0, 1), on(0, 1), on(1, 2))), 2);
+});
+
 test("ending a plan, and taking that back, both carry", () => {
   const ended = book([{ ...maya, ended: true }, theo]);
   assert.equal(together(base, ended, base).plans[0].ended, true);
@@ -153,7 +161,8 @@ test("the browser's own store: made-up players never leave it, and the set being
   const tapping = JSON.stringify({ coach: "Sam", plans: [maya, theo], open, held: [open] });
   assert.deepEqual(JSON.parse(writeLocal(tapping, book([maya]))).open, open);
   assert.deepEqual(JSON.parse(writeLocal(tapping, book([maya]))).held, [open]);
-  assert.equal(JSON.parse(writeLocal(tapping, book([theo]))).open, null);
+  const left = JSON.parse(writeLocal(tapping, book([theo])));
+  assert.deepEqual([left.open, left.held], [null, undefined]);
   assert.equal(readLocal(null), null);
   assert.equal(readLocal("not json"), null);
   assert.deepEqual(readLocal('{"coach":"","plans":[],"open":null}'), { coach: "", plans: [], teams: [], gone: [] });
