@@ -23,3 +23,34 @@ A bar missed is reported as missed. A link is not a cause: nothing here shows th
 - A serve is refused when that point is at the edge of the window, the hand is not above the head there, the trophy is under 150 or over 740 ms before it, a knee bends 130 degrees or more, the trunk leans 60 or more, or the hand's speed is 20 m/s or more. 5,168 of the 5,499 serves we could fetch are left (94%).
 - 467 of the 5,966 serves could not be fetched (the folder lists at most 5,500 files).
 - P-values treat each player as one unit (errors clustered by player).
+
+## Results (22 Dec 2026, second half run once)
+
+First half: 3,083 serves, 80 players. Second half: 2,085 serves, 63 players. Players can be in both halves, in different matches.
+
+**Bar 1, method works: MISSED.** First serves were 34 km/h faster than second serves, for every player with 10 or more of each (39 and 29 players). No body number moved the same way in 75% of them in either half (nearest: front knee 67% in the first half, 45% in the second). The hand's top speed did not go with ball speed either (r = 0.00 and 0.03 on first serves). So this body, from a broadcast camera at 60 pictures a second, does not see what makes a serve fast.
+
+**Bar 2, one rule for everyone: MISSED.** On first serves no number reached 0.15 in either half. The nearest, a straighter back knee with a faster serve (r = -0.11, p = 0.005 after Holm), was -0.04 (p = 1) in the second half. On second serves two came close, the same way in both halves: more trunk lean at the trophy (0.20, then 0.16) and less trunk tilt at the hit (-0.24, then -0.15), but neither passed in the second half (p = 0.29 and 0.36 after Holm).
+
+**Bar 3, each player's own fix: MISSED.** Split-half agreement of a player's own links was 0.38 at best in the first half (22 players; the 95% line for luck was 0.34, and we asked for 99%) and all were inside luck in the second (only 8 players).
+
+**Bar 4, before and after: HALF PASSED.** The product's rule, on six angles, up to 12 serves a side:
+
+| Compared | Pairs (first, second half) | Called a change |
+|---|---|---|
+| Same player, match and end, serves shuffled: nothing changed | 82, 46 | 2.4%, 0% |
+| Same, first part of the match against later part | 82, 46 | 11.0%, 6.5% |
+| Same player and match, one end against the other: only the camera's side changes | 67, 46 | 25.4%, 23.9% |
+| First against second serves | 67, 50 | 6.0%, 2.0% |
+| Two different players | 149, 149 | 83%, 83% |
+
+It stays quiet when nothing changed (passed). It could not be right about first against second serves, because no angle differed there (not passed, or not testable). The hitting elbow at the trophy moved by a middle value of 10 degrees with nothing changed, so it is too rough to use.
+
+## What it means for Regroove
+
+- Do not tell a player that a body angle will make their serve faster. 5,168 professional serves give no support for any single one.
+- The numbers do tell players apart (83%), so they carry something real about a person's serve; the differences inside one player are too small to see this way.
+- Before and after must be filmed from the same side: moving only the camera's side made false changes in one pair in four.
+- A re-test on another day will drift more than a shuffled one, so a serve number needs a floor from two sessions, not one.
+
+**Limits.** Professionals vary far less than club players, and only serves that went in are here. The 3D body was guessed from one camera and smoothed. A phone at 120 or 240 pictures a second close to the player may see more, and that is not tested here. "No link found" is not proof that none exists.
