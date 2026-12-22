@@ -1,6 +1,6 @@
 // Everything that can stop a body check, and what the coach is told: what happened, then what to do next.
 
-export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "black" | "stuck" | "silent" | "sound" | "too-big" | "no-hits" | "others";
+export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "black" | "stuck" | "stopped" | "cut-short" | "silent" | "sound" | "too-big" | "no-hits" | "others";
 
 export class ClipError extends Error {
   constructor(readonly why: Why, detail: unknown = "") {
@@ -32,6 +32,8 @@ export const TROUBLE: Record<Why, string> = {
   video: "This browser can't play that video, so it can't be measured. Open it on the phone that filmed it. For next time on an iPhone: Settings, Camera, Formats, Most Compatible.",
   black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Turn off Low Power Mode if it's on, load the page again and retry, or try it in another browser.",
   stuck: "The video stopped part-way and wouldn't carry on. Try it again. If it stops again, trim it to about ten swings in Photos and use that.",
+  stopped: "Reading stopped part way through, so nothing was measured. The video itself may be fine. Load the page again and retry.",
+  "cut-short": "This video was still being read when you left the page or it closed, so it stopped and nothing was kept. Open it again and stay on this page until it's done. If the page keeps closing by itself, close other apps and trim the video to about ten swings.",
   silent: "This video has no sound, and the hits are found by their sound. If the original has sound, save it to Files (Share, Save to Files) and choose it from there, because an iPhone can change a video picked from Photos. Otherwise film again with the sound on.",
   sound: "This browser can't read the sound in this video, so it can't find the hits. Use the original from the phone's camera, not a screen recording or a copy from another app.",
   "too-big": "This video would have to be loaded whole to hear the hits, and it's too big for that. Trim it to about ten swings, or use the original from the phone's camera.",

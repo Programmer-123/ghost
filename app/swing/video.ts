@@ -34,7 +34,7 @@ export async function inSight(stop?: AbortSignal): Promise<void> {
   }
 }
 
-/** One event, or an error after so long. The time only counts while the page is in sight. */
+/** One event, or an error when the video fails or it takes too long. The time only counts while the page is in sight. */
 function heard(video: HTMLVideoElement, type: string, ms: number, start: () => void): Promise<void> {
   return new Promise((ok, fail) => {
     let left = ms;
@@ -44,10 +44,10 @@ function heard(video: HTMLVideoElement, type: string, ms: number, start: () => v
       video.removeEventListener("error", no);
       what();
     };
-    const yes = () => end(ok), no = () => end(() => fail(new ClipError("video", video.error?.message)));
+    const yes = () => end(ok), no = () => end(() => fail(new Error(`${type}: ${video.error?.message || "the video failed"}`)));
     const clock = setInterval(() => {
       if (!document.hidden) left -= 250;
-      if (left <= 0) end(() => fail(new ClipError("stuck", type)));
+      if (left <= 0) end(() => fail(new Error(`${type}: took too long`)));
     }, 250);
     video.addEventListener(type, yes);
     video.addEventListener("error", no);
@@ -79,21 +79,24 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     video.load(); // lets go of the decoder now, not whenever the element is cleared away
     URL.revokeObjectURL(url);
   };
-  try {
-    await orStop(heard(video, "loadedmetadata", OPEN_MS, () => { video.src = url; video.load(); }).catch((e: ClipError) => {
-      throw new ClipError("video", e);
-    }), stop);
+  /** When the picture now showing starts, s, by the video's own clock: said by the browser each time it shows a new one. */
+  let showing: number | null = null;
+  const begin = async () => {
+    showing = null;
+    await heard(video, "loadedmetadata", OPEN_MS, () => { video.src = url; video.load(); });
     // A browser that knows the sound but not the picture (HEVC on many computers) opens it with no size.
-    if (!video.videoWidth || !video.videoHeight || !(video.duration > 0)) throw new ClipError("video", "no picture");
+    if (!video.videoWidth || !video.videoHeight || !(video.duration > 0)) throw new Error("no picture");
     // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
-    await orStop(Promise.race([video.play().catch(() => {}), wait(3000)]), stop);
+    await Promise.race([video.play().catch(() => {}), wait(3000)]);
     video.pause();
+  };
+  try {
+    await orStop(begin().catch((e: unknown) => { throw new ClipError("video", e); }), stop);
   } catch (e) {
     close();
     throw e;
   }
-  // When the picture now showing starts, s, by the video's own clock: said by the browser each time it shows a new one.
-  let showing: number | null = null, quiet = 0, came = () => {};
+  let quiet = 0, came = () => {};
   const says = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
   const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; came(); listen(); });
   if (says) listen();
@@ -114,12 +117,10 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     goTo: async (ms, each) => {
       try {
         await seek(ms / 1000, each / 1000);
-      } catch (e) {
-        if (!(e instanceof ClipError) || e.why !== "stuck") throw e;
-        // Once more from a standing start: waking a phone can leave a seek that never finishes.
-        await video.play().catch(() => {});
-        video.pause();
-        await seek(ms / 1000, each / 1000);
+      } catch {
+        // Opened afresh and asked once more. A phone that has been locked can leave a jump that never lands, and Safari's
+        // engine gives up on some videos part-way through one. It did open, so it's never said that it can't be played.
+        await begin().then(() => seek(ms / 1000, each / 1000)).catch((e: unknown) => { throw new ClipError("stuck", e); });
       }
     },
   };

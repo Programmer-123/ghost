@@ -74,7 +74,7 @@ export type Clip = {
   pictures: Picture[];
   /** The hits left out because the tracker may have followed somebody else (alone.ts), and why. No pose here is theirs. */
   leftOut: LeftOut[];
-  /** True when that is so many of them that nothing in this clip should be used. Reading stops as soon as it is. */
+  /** True when that is so many of them that nothing in this clip should be used. With `hand`, reading stops as soon as it is. */
   heldBack: boolean;
   /** The picture at the moment `draw` picked, as a JPEG. */
   frame: Blob | null;
@@ -315,7 +315,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         if (got && !now.lost()) return bodyIn(got);
         closeTracker();
         losses += 1;
-        if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "tracker", error);
+        if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "stopped", error);
         await inSight(stop);
         await orStop(wait(500), stop);
       }
@@ -325,15 +325,14 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     // Twice through, because reading a hit can show that the one before it needed another picture. It almost never does.
     reading: for (const again of [false, true]) {
       for (let i = 0; i < hits.length; i += 1) {
-        // Two people in one picture leave the swing out whatever the rest show, so the rest aren't read.
-        while (!clip.pictures.some((p) => p.hit === i && p.people > 1)) {
-          const k = plan.next(i);
-          if (k === null) break;
+        // Two people in one picture leave the swing out whatever the rest show, so the rest aren't read. Without a hand
+        // the pictures are wanted for themselves, not for numbers, so then every one of them is read.
+        for (let k = plan.next(i); k !== null && !(hand && clip.pictures.some((p) => p.hit === i && p.people > 1)); k = plan.next(i)) {
           onStep({ stage: "read", hit: again ? hits.length : i + 1, of: hits.length });
           await look(k, i);
         }
         if (!again) sift();
-        if (clip.heldBack) break reading;
+        if (hand && clip.heldBack) break reading;
       }
     }
     if (black === clip.pictures.length) throw new ClipError("black");

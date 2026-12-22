@@ -85,3 +85,31 @@ export async function dropBody(id: string, side: Side): Promise<void> {
 }
 
 export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => (["before", "after"] as const).map((side) => dropBody(id, side))));
+
+// ---- a reading that was cut short -----------------------------------------------------------------------------------
+
+/**
+ * Notes that a side's video is being read, and forgets it once that has ended in any way the coach saw. What is left is a
+ * reading cut short: they left the page, or the phone closed it. It's kept for this tab, so it outlives a reload.
+ */
+const note = (id: string, side: Side) => `ghost.body.reading.${key(id, side)}`;
+export function markReading(id: string, side: Side, on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(note(id, side), "1");
+    else sessionStorage.removeItem(note(id, side));
+  } catch {
+    // No room or not allowed: then a reading cut short just isn't mentioned.
+  }
+}
+/** The sides whose reading was cut short since this was last asked. */
+export function cutShort(id: string): Side[] {
+  try {
+    return (["before", "after"] as const).filter((side) => {
+      const was = sessionStorage.getItem(note(id, side)) !== null;
+      sessionStorage.removeItem(note(id, side));
+      return was;
+    });
+  } catch {
+    return [];
+  }
+}

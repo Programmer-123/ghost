@@ -13,13 +13,13 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
-import { compare, show, showBy, wordFor, type Change } from "./compare";
+import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
 import { useWakeLock } from "../ghost/target/on-court";
 import { DOWNLOAD_MB, isReady } from "./files";
-import { METRICS, NEVER, WHY, metric, type Hand, type Pose } from "./measure";
+import { ENOUGH, METRICS, NEVER, WHY, metric, type Hand, type Pose } from "./measure";
 import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
 import { TROUBLE } from "./trouble";
-import { LOOSE, dropBodies, getBody, putBody, type Kept, type Side } from "./store";
+import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
 
 const DISPLAY = "ghost-swing-display";
 const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
@@ -56,9 +56,15 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   const [reads, setReads] = useState(0);
   const [cleared, setCleared] = useState(0);
   const [sure, setSure] = useState(false);
+  /** The sides that were still being read when the coach last left this screen, or the phone closed it. */
+  const [cut, setCut] = useState<Side[]>([]);
   useEffect(() => {
     let live = true;
-    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => live && setKept({ before, after }));
+    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => {
+      if (!live) return;
+      setCut(cutShort(id));
+      setKept({ before, after });
+    });
     return () => {
       live = false;
     };
@@ -75,6 +81,8 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
     setSure(false);
     setKept({ before: null, after: null });
     setCleared(cleared + 1);
+    setCut([]);
+    (["before", "after"] as const).forEach((side) => markReading(id, side, false));
     void dropBodies([id]);
   };
   const both = kept.before && kept.after ? { before: kept.before, after: kept.after } : null;
@@ -105,7 +113,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
       <DownloadNote reads={reads} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
         {(["before", "after"] as const).map((side) => (
-          <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} onKept={(k) => set(side, k)} />
+          <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} cut={cut.includes(side)} onReading={(on) => markReading(id, side, on)} onKept={(k) => set(side, k)} />
         ))}
       </div>
       {/* A player's are cleared by removing the player. These belong to nobody, so they need a way out of their own. */}
@@ -151,11 +159,12 @@ function stepWords(s: Step | null): string {
   return s.stage === "read" ? `Reading swing ${s.hit} of ${s.of}` : "Nearly done";
 }
 
-function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: Kept | null; onKept: (k: Kept) => void }) {
+type SideProps = { side: Side; hand: Hand; kept: Kept | null; cut: boolean; onReading: (on: boolean) => void; onKept: (k: Kept) => void };
+function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
   const [step, setStep] = useState<Step | null>(null);
   /** The clip being read, which this stops. */
   const [run, setRun] = useState<AbortController | null>(null);
-  const [trouble, setTrouble] = useState<string | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(cut ? TROUBLE["cut-short"] : null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const busy = run !== null;
@@ -165,6 +174,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
     if (!file) return;
     const mine = new AbortController();
     setRun(mine);
+    onReading(true);
     setTrouble(null);
     setStep(null);
     const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand);
@@ -174,8 +184,13 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       // Every number is from the pictures the numbers need. The rest, read round one swing, only draw that swing.
       const body = measure(clip, clip.poses), { shown } = measure(clip, clip.played);
       onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length });
+      onReading(false);
     } catch (e) {
-      if (!(e instanceof Stopped)) setTrouble(TROUBLE[e instanceof ClipError ? e.why : "tracker"]);
+      // Stopped by the button, or by leaving, which is said when they come back.
+      if (!(e instanceof Stopped)) {
+        onReading(false);
+        setTrouble(TROUBLE[e instanceof ClipError ? e.why : "stopped"]);
+      }
     } finally {
       setRun((now) => (now === mine ? null : now));
       if (input.current) input.current.value = "";
@@ -204,7 +219,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since."} Up to {12} hits are measured, so a clip of about ten swings is right.
+          {side === "before" ? "Their video from before the fix." : "Their video since."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
         </p>
       )}
       {trouble && (
@@ -213,7 +228,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
         </p>
       )}
       {busy ? (
-        <Button type="button" variant="outline" onClick={() => run.abort()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
+        <Button type="button" variant="outline" onClick={() => { onReading(false); run.abort(); }} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
           <X aria-hidden /> Stop
         </Button>
       ) : (
@@ -261,7 +276,11 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           ))}
         </dl>
       ) : (
-        <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {body.swings.length < ENOUGH.swings
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+        </p>
       )}
     </div>
   );
@@ -269,12 +288,24 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
 
 // ---- the two together -----------------------------------------------------------------------------------------------
 
-function Changes({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
+function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
+  // The front leg and the hitting arm depend on the hand, so the same clip read both ways looks like a change.
+  if (props.before.hand !== props.after.hand)
+    return (
+      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
+        <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
+      </section>
+    );
+  return <Compared {...props} />;
+}
+
+function Compared({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
   const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
-  const single = before.byHand || after.byHand || before.swings.length < 3 || after.swings.length < 3;
+  const swings = Math.min(before.swings.length, after.swings.length);
+  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.few));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
@@ -292,7 +323,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {!changes.length ? "Nothing could be read in both videos." : single ? "Too few swings to say what changed." : "Nothing changed by enough to be sure of."}
+              {few ? "Too few swings to say what changed." : !changes.length ? "Nothing could be read in both videos." : "Nothing changed by enough to be sure of."}
             </p>
           )}
           {counts && (
@@ -306,7 +337,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
               </p>
             </div>
           )}
-          {single && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least three swings before a change is called, because one swing can differ from the next by that much.</p>}
+          {few && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
         </div>
       </div>
       <details className="border-t">
@@ -354,7 +385,7 @@ function Row({ c }: { c: Change }) {
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "too small a change to call"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : c.few ? "too few swings to call" : "too small a change to call"}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
