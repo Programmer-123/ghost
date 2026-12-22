@@ -44,6 +44,16 @@ export function lines(g: CanvasRenderingContext2D, text: string, max: number, mo
   return out.length > most ? [...out.slice(0, most - 1), `${out[most - 1]}…`] : out;
 }
 
+/** Words the coach wrote, as big as they can be and still all there: a cue with its end cut off is no cue. */
+function fitted(g: CanvasRenderingContext2D, face: string, text: string, max: number, sizes: readonly { size: number; most: number }[]) {
+  for (const { size, most } of sizes) {
+    g.font = `italic 400 ${size}px ${face}`;
+    const said = lines(g, text, max, Infinity);
+    if (said.length <= most) return { size, said };
+  }
+  return { size: sizes[sizes.length - 1].size, said: lines(g, text, max, sizes[sizes.length - 1].most) };
+}
+
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
 /** A black picture, with the two things every one of them draws the same way. */
 export function start(high: number, f: Faces) {
@@ -59,7 +69,9 @@ export function start(high: number, f: Faces) {
   const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
     g.font = `400 ${size}px ${f.mono}`;
     g.fillStyle = colour;
-    const chars = [...text.toUpperCase()];
+    const said = text.toUpperCase();
+    // Letters that join up, run the other way, or sit on one another only read right drawn together.
+    const chars = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Nd}\p{P}\p{Zs}\p{Sm}\p{Sc}]*$/u.test(said) ? [...said] : [said];
     const step = chars.map((c) => g.measureText(c).width + size * space);
     const wide = step.reduce((a, b) => a + b, 0);
     let at = right ? x - wide + size * space : x;
@@ -216,13 +228,12 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
   g.fillText(VERDICT_WORDS[o.means], M, swings ? 1142 : 1010, W - 2 * M);
   rule(swings ? 1168 : 1050);
   g.fillStyle = INK;
-  g.font = `italic 400 ${swings ? 50 : 62}px ${f.serif}`;
-  if (!swings) lines(g, plan.cue, W - 2 * M, 2).forEach((l, i) => g.fillText(l, M, 1132 + i * 68));
-  else if (g.measureText(plan.cue).width <= W - 2 * M) g.fillText(plan.cue, M, 1228);
-  else {
-    g.font = `italic 400 40px ${f.serif}`;
-    lines(g, plan.cue, W - 2 * M, 2).forEach((l, i) => g.fillText(l, M, 1208 + i * 42));
-  }
+  const cue = fitted(g, f.serif, plan.cue, W - 2 * M, swings
+    ? [{ size: 50, most: 1 }, { size: 40, most: 2 }, { size: 34, most: 2 }, { size: 28, most: 3 }]
+    : [{ size: 62, most: 2 }, { size: 50, most: 3 }, { size: 42, most: 3 }, { size: 36, most: 4 }]);
+  // The first line's place, then one line under another: two at 62, or three at 50, fill the same space.
+  const first = swings ? (cue.said.length === 1 ? 1228 : 1174 + cue.size * 0.85) : 1070 + cue.size;
+  cue.said.forEach((l, i) => g.fillText(l, M, first + i * cue.size * (swings ? 1.05 : 1.1)));
   label("[ counted by hand ]", M, H - 64);
   return canvas;
 }

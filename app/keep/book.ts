@@ -4,7 +4,8 @@
 // The rules: a field only one side changed is that side's. Counts, and any other list, keep what either side added. When
 // both changed the same words, this device's stay. A player removed on one device is removed on all of them, whatever
 // another had to say about them; but only when the page wrote down that they were removed (`gone`). A player who is just
-// missing, because the browser cleared itself or two screens saved at once, comes back.
+// missing, because the browser cleared itself or two screens saved at once, comes back. A count the coach took off (`out`)
+// goes the same way.
 //
 // It works on plans as they were stored, not as this page reads them, so a tab left open from before a new kind of field
 // existed can't lose it for everybody. No React and no browser, so book.test.ts can run it.
@@ -105,7 +106,15 @@ function plan(base: Raw, mine: Raw, theirs: Raw, wrote: readonly string[]): Raw 
     else if (there(k) && Array.isArray(mine[k]) && Array.isArray(theirs[k])) out[k] = lists(Array.isArray(base[k]) ? base[k] : [], mine[k], theirs[k]);
     else out[k] = mine[k];
   }
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+  return taken(Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)));
+}
+
+/** A count the coach has taken off stays off, whoever else still had it. */
+function taken(p: Raw): Raw {
+  if (!Array.isArray(p.out) || !Array.isArray(p.counts)) return p;
+  const which = (c: unknown) => stable([(c as Raw | null)?.at, (c as Raw | null)?.kind, Boolean((c as Raw | null)?.other)]);
+  const out = new Set(p.out.map(which));
+  return { ...p, counts: p.counts.filter((c) => !out.has(which(c))) };
 }
 
 const lastCount = (p: Raw) => Math.max(0, ...(Array.isArray(p.counts) ? p.counts : []).map((c) => Number((c as Raw | null)?.at) || 0));
@@ -113,7 +122,7 @@ const lastCount = (p: Raw) => Math.max(0, ...(Array.isArray(p.counts) ? p.counts
 /** The same player in two books that have never met: every count of both, the rest from whichever has the newest count. */
 function meet(mine: Raw, theirs: Raw): Raw {
   const [one, two] = lastCount(mine) > lastCount(theirs) ? [mine, theirs] : [theirs, mine];
-  return Object.fromEntries([...new Set([...Object.keys(one), ...Object.keys(two)])].map((k) => [k, Array.isArray(one[k]) && Array.isArray(two[k]) ? lists([], one[k], two[k]) : (one[k] ?? two[k])]));
+  return taken(Object.fromEntries([...new Set([...Object.keys(one), ...Object.keys(two)])].map((k) => [k, Array.isArray(one[k]) && Array.isArray(two[k]) ? lists([], one[k], two[k]) : (one[k] ?? two[k])])));
 }
 
 function plans(base: Raw[], mine: Raw[], theirs: Raw[], gone: Set<string>, wrote: readonly string[]): Raw[] {
@@ -158,7 +167,7 @@ export function together(base: Book | null, mine: Book, theirs: Book, { wrote = 
 
 /** What the browser has with an earlier day's book added to it. Nothing that is there now is taken away or reworded. */
 export function broughtBack(now: Omit<Book, "pics">, then: Book): Omit<Book, "pics"> {
-  const add = (l: Raw[], old: Raw[]) => [...l.map((p) => ({ ...p, counts: lists([], (p.counts ?? []) as unknown[], ((old.find((o) => o.id === p.id)?.counts as unknown[]) ?? [])) })), ...old.filter((o) => !l.some((p) => p.id === o.id))];
+  const add = (l: Raw[], old: Raw[]) => [...l.map((p) => taken({ ...p, counts: lists([], (p.counts ?? []) as unknown[], ((old.find((o) => o.id === p.id)?.counts as unknown[]) ?? [])) })), ...old.filter((o) => !l.some((p) => p.id === o.id))];
   const [plans, teams] = [add(now.plans, then.plans), add(now.teams, then.teams)];
   return { coach: now.coach || then.coach, plans, teams, gone: removed(now.gone, plans, teams) };
 }

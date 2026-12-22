@@ -344,10 +344,11 @@ function Ways({ store }: { store: Store }) {
   const [sure, setSure] = useState<string | null>(null);
   const [able, setAble] = useState(false);
   const load = async (e: Engine) => setWays((await e.ways()).filter((w) => w.kind !== "device"));
+  const up = useKeep().trouble === null; // asked again when the signal is back
   useEffect(() => {
-    void keeper().then(load).catch(() => {});
-    void canPasskey().then(setAble);
-  }, []);
+    if (up) void keeper().then(load).catch(() => {});
+  }, [up]);
+  useEffect(() => void canPasskey().then(setAble), []);
   const drop = (name: string) =>
     run("drop", async (e) => {
       await e.dropWay(name);

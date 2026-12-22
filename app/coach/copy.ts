@@ -6,7 +6,7 @@
 import { readBody } from "../swing/read-kept";
 import type { Kept, Side } from "../swing/store";
 import { INKS, TOOLS, keepIn, type Mark, type Point } from "./frame";
-import { DAY_MS, merge, parseStore, planOf, putPlan, putBack, type Plan, type Store } from "./plan";
+import { DAY_MS, merge, parseStore, planOf, putBack, putPlan, type Plan, type Store } from "./plan";
 import { SLOTS, type Slot, type Still } from "./stills";
 
 /** One picture, and whose it is. */
@@ -62,7 +62,7 @@ export function readDrawn(v: unknown): Omit<Still, "image"> | null {
   const view = (o.view ?? {}) as Record<string, unknown>;
   const [zoom, x, y] = [number(view.zoom), number(view.x), number(view.y)];
   if (!(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return null;
-  return { w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark) };
+  return { w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark), ...(Number.isNaN(number(o.of)) ? {} : { of: number(o.of) }) };
 }
 
 function readPicture(v: unknown): Owned[] {

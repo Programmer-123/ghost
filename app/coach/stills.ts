@@ -5,13 +5,17 @@
 
 import { noteKept } from "../ghost/saving";
 import type { Mark, Size, View } from "./frame";
-import type { Side } from "./plan";
+import type { Count, Side } from "./plan";
 import { touched } from "./touched";
 
-export type Still = Size & { image: Blob; view: View; marks: Mark[] };
+export type Still = Size & { image: Blob; view: View; marks: Mark[]; /** The time of the re-test it was filmed with, for an "after". */ of?: number };
 /** A player's three: the reply being worked on, and the two halves of their before and after. */
 export type Slot = "reply" | Side;
 export const SLOTS: readonly Slot[] = ["reply", "before", "after"];
+
+/** Is this "after" from the newest re-test? The one from the check before it can't stand beside the new number. One from
+ *  before that was written down is right while there has only been one re-test. */
+export const isLatest = (after: Still, retests: readonly Count[]) => (after.of === undefined ? retests.length < 2 : after.of === retests.at(-1)?.at);
 
 const key = (id: string, slot: Slot) => `${id}:${slot}`;
 /** The same picture's name on the coach's other devices. */

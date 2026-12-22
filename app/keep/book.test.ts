@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseStore, stamp, type Plan } from "../coach/plan";
+import { dropCount, parseStore, stamp, type Plan } from "../coach/plan";
 import { samplePlans } from "../coach/sample";
 import { EMPTY_BOOK, broughtBack, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
 import { FIELDS } from "./fields";
@@ -30,6 +30,16 @@ test("a count taken out on one device goes, even when the other added one", () =
   const got = together(base, book([less, theo]), book([plus(maya, count(2)), theo]));
   assert.equal((got.plans[0].counts as unknown[]).length, maya.counts.length);
   assert.ok(!stable(got.plans[0].counts).includes(stable(maya.counts[0])));
+});
+
+test("a count the coach took off stays off, whatever another device or an earlier day still has", () => {
+  const wrong = maya.counts[0];
+  const less = dropCount(maya, wrong);
+  const has = (b: Pick<Book, "plans">) => stable(b.plans[0].counts).includes(stable(wrong));
+  assert.ok(has(base));
+  assert.ok(!has(together(null, book([maya]), book([less]))) && !has(together(null, book([less]), book([maya])))); // two that never met
+  assert.ok(!has(together(base, book([less, theo]), book([plus(maya, count(2)), theo]))));
+  assert.ok(!has(broughtBack(book([less]), base)));
 });
 
 test("a player removed on one device goes from both, whatever the other did", () => {

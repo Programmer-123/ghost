@@ -59,6 +59,9 @@ are `{ error }`.
 `who(request, env)` in `keep.mjs` is for the rest of the site, such as a payment: a fixed random-looking id for the
 signed-in coach, or null. It opens nothing, and doesn't give away which box is theirs.
 
+Give `keep()` a `leaving(id)` and it is asked before a coach's box is deleted. Unless it answers `{ ok: true }`, such as when a
+payment couldn't be stopped, nothing is deleted and the coach is told to try again.
+
 ## Trying it
 
 ```

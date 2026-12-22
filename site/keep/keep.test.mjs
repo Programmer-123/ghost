@@ -283,3 +283,17 @@ test("who it is: the same for one coach's devices, different for another, nothin
   await device(store, token("b"))("PUT", "book", { was: null, book: "x", pictures: [] });
   assert.notEqual((await as(token("b"))).id, id);
 });
+
+test("deleting everything waits until a payment has been stopped", async () => {
+  const { store, coach } = await fresh();
+  const { id } = await who(new Request("https://getregroove.com/", { headers: { authorization: `Bearer ${token("a")}` } }), { KEEP_ANYWHERE: "yes", KEEP_BOOKS: { idFromName: (n) => n, get: store.book }, KEEP_DOORS: { idFromName: (n) => n, get: store.door }, KEEP_GATE: { idFromName: (n) => n, get: store.gate } });
+  const asked = [];
+  const remove = (t, leaving) => keep(new Request("https://getregroove.com/api/keep/book", { method: "DELETE", headers: { authorization: `Bearer ${token(t)}` } }), () => store, { leaving });
+  for (const answer of [{ ok: false }, undefined]) assert.equal((await remove("a", async (who) => (asked.push(who), answer))).status, 503);
+  assert.equal((await remove("a", async () => { throw new Error("Stripe is down"); })).status, 503);
+  assert.equal((await coach("GET", "book")).book, "one");
+  assert.deepEqual(asked, [id, id]);
+  assert.equal((await remove("b", async () => assert.fail("nobody to ask about"))).status, 200);
+  assert.equal((await remove("a", async () => ({ ok: true }))).status, 200);
+  assert.equal((await coach("GET", "book")).status, 404);
+});

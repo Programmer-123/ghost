@@ -8,11 +8,11 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, justCounts, stateOf, tapped, filmsToo, type Kind, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, justCounts, stateOf, tapped, type Count, type Kind, type Plan, type Store } from "./plan";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
-export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onDrop: () => void }) {
+export function PlayerScreen({ plan, store, now, news, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
   const link = useLink();
   const state = stateOf(plan, now);
@@ -115,7 +115,7 @@ export function PlayerScreen({ plan, store, now, news, onDrop }: { plan: Plan; /
           {plan.counts.length > 0 && (
             <section className="flex flex-col gap-5">
               <CountsChart plan={plan} now={now} />
-              <CountRows plan={plan} />
+              <CountRows plan={plan} onDrop={onDropCount} />
               <ByHand />
             </section>
           )}
