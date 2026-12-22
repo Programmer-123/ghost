@@ -146,16 +146,18 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
 }
 
 /** Every count in words, newest first. */
-export function CountRows({ plan }: { plan: Plan }) {
+export function CountRows({ plan, onDrop }: { plan: Plan; /** The coach can take one out. */ onDrop?: (c: Count) => void }) {
+  const [picking, setPicking] = useState(false);
+  const [sure, setSure] = useState<Count | null>(null);
   const rows = [...plan.counts].reverse();
   if (rows.length === 0) return null;
   let tests = retestsOf(plan).length;
-  return (
+  const list = (
     <ul className="flex flex-col">
       {rows.map((c, i) => {
         const name = c.kind === "retest" && !c.other ? retestName(plan, --tests) : KIND_WORDS[c.kind];
         return (
-          <li key={i} className="flex items-baseline justify-between gap-3 border-t py-2.5 text-[14px] last:border-b">
+          <li key={i} className={cn("flex justify-between gap-3 border-t text-[14px] last:border-b", picking ? "items-center py-1.5" : "items-baseline py-2.5")}>
             <span className="min-w-0">
               {name}
               <span className="text-(--soft)">
@@ -166,10 +168,34 @@ export function CountRows({ plan }: { plan: Plan }) {
             <span className={cn(mono.value, "shrink-0")}>
               <span style={{ color: YOU_COLOUR }}>{rate(c)}%</span> <span className="text-(--soft)">{`${c.hit}/${c.of}`}</span>
             </span>
+            {picking && (
+              <Button
+                variant="outline"
+                className="shrink-0 px-3!"
+                aria-label={`${sure === c ? "Tap again to remove" : "Remove"}: ${name}, ${day(c.at)}, ${c.hit} out of ${c.of}`}
+                onBlur={() => setSure(null)}
+                onClick={() => {
+                  if (sure !== c) return setSure(c);
+                  setPicking(false);
+                  onDrop?.(c);
+                }}
+              >
+                {sure === c ? "Sure?" : "Remove"}
+              </Button>
+            )}
           </li>
         );
       })}
     </ul>
+  );
+  if (!onDrop) return list;
+  return (
+    <div className="flex flex-col gap-1">
+      {list}
+      <Button variant="ghost" onClick={() => setPicking(!picking)} className="self-start px-0!">
+        {picking ? "Keep them all" : "Remove a wrong count"}
+      </Button>
+    </div>
   );
 }
 

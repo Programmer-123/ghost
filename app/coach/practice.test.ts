@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DAY_MS, addCount, decode, encode, merge, nameless, needsYou, readPlan, refresh, stateOf, type Count, type Plan } from "./plan";
+import { DAY_MS, addCount, decode, dropCount, encode, merge, nameless, needsYou, readPlan, refresh, stateOf, type Count, type Plan } from "./plan";
 import { asksCoach, practiceNow, reworded, setStep, type Step } from "./practice";
 import { coachWhy, nextUp, practiceLine, stepAim, stepWords, whyWords } from "./practice-words";
 
@@ -87,6 +87,14 @@ test("links carry it, and older ones open as they did", () => {
   assert.deepEqual(readPlan({ ...p, practice: { at: day(1), step: 9, hold: true, own: 4 } })?.practice, { at: day(1), step: null });
   assert.equal(readPlan({ ...p, practice: "x" })?.practice, undefined);
   assert.equal(readPlan({ ...p, counts: [{ ...did(2, 1, 5), step: 7 }] })?.counts[0].step, undefined);
+});
+
+test("a count the coach takes out stops steering, and travels beside the step", () => {
+  const p = plan([first(20), did(2, 1, 15), did(4, 1, 15)]);
+  assert.equal(at(p), "2 harder");
+  const less = dropCount(p, p.counts[2]);
+  assert.equal(at(less), "1 first-mid");
+  assert.deepEqual(decode(encode(less)), less);
 });
 
 test("an older link doesn't undo the coach's newer step, and a newer one brings it", () => {
