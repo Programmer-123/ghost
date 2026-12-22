@@ -14,7 +14,7 @@ The phone stands beside the player, watches each swing and says the coach's one 
 
 ## Choices
 
-- **Lean is worded as more or less upright, never "into the shot".** Its direction can't be trusted from every side.
+- **Lean is worded as more or less upright, never "into the shot".** Its direction can't be trusted from every side. It is the body check's own lean (`bodyLean`), counted as plus towards where the ball goes, which the finder knows here.
 - **Only front knee bend and lean.** They are the two numbers the body check shows (`app/swing/README.md`), read by the same code. Anything it holds back is held back here.
 - **The goal is the player's own.** 8 quiet swings set it: their middle, plus at least the number's floor (10°), further if their swings vary. No textbook angle.
 - **Judged on the middle of 3 swings (5 for a player who varies), never one.** One reading can be several degrees out.
