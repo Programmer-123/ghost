@@ -11,7 +11,7 @@ import type { List } from "./list-link";
 import { lastOf, type Plan } from "./plan";
 import { capital, coachName, day, shotWords, targetWords, who } from "./words";
 
-export function ListBack({ list, gone, some, onBring, onOpen }: { list: List; /** Those this phone doesn't have. */ gone: readonly Plan[]; /** It has the others. */ some: boolean; onBring: () => void; onOpen: () => void }) {
+export function ListBack({ list, gone, some, removed, onBring, onOpen }: { list: List; /** Those this phone doesn't have. */ gone: readonly Plan[]; /** It has the others. */ some: boolean; /** The captain took the team off it. */ removed: boolean; onBring: () => void; onOpen: () => void }) {
   const { team } = list;
   const n = gone.length;
   return (
@@ -24,7 +24,7 @@ export function ListBack({ list, gone, some, onBring, onOpen }: { list: List; /*
         </p>
       </header>
       <section aria-label="Who comes back" className="flex flex-col gap-4">
-        <h2 className="text-[21px] leading-snug text-pretty">{some ? `${n === 1 ? "1 player isn't" : `${n} players aren't`} on this phone any more.` : `This phone has forgotten your team. ${n === 1 ? "The player" : n === 2 ? "Both players" : `All ${n} players`} in this reminder can come back, counts and all.`}</h2>
+        <h2 className="text-[21px] leading-snug text-pretty">{some ? `${n === 1 ? "1 player isn't" : `${n} players aren't`} on this phone any more.` : `${removed ? "You removed this team from this phone." : "This phone has forgotten your team."} ${n === 1 ? "The player" : n === 2 ? "Both players" : `All ${n} players`} in this reminder can come back, counts and all.`}</h2>
         <ul className="flex flex-col">
           {gone.map((p) => (
             <li key={p.id} className="flex min-h-12 items-baseline justify-between gap-4 border-t py-3 text-[17px] last:border-b">

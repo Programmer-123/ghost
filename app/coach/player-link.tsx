@@ -109,7 +109,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
               {reminder && <Remember reminder={reminder} said={`Count ${TEST_BALLS} again on`} className="border-t pt-5" />}
             </section>

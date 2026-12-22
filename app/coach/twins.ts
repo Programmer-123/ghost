@@ -6,7 +6,7 @@
 // Joining never loses a count and never keeps one twice, whichever link comes first and however often it's opened.
 
 import { areApart, became, nowOf, type Book, type Pair } from "./book";
-import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, takeIn, wasRemoved, type Count, type Kind, type Plan, type Store } from "./plan";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
 export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
@@ -65,10 +65,15 @@ const withWordsOf = (keep: Plan, gone: Plan): Plan => ({
 function giveUp(s: Store, b: Book, keep: Plan, gone: Plan): { store: Store; book: Book; plan: Plan } {
   const plan = gather(withWordsOf(keep, gone), gone.counts);
   const sets = [s.open, ...(s.held ?? [])].flatMap((o) => (o?.id === gone.id ? [{ ...o, id: keep.id }] : []));
+  // Nobody was removed: a count still to come from the phone that has the other plan has to find its way in.
+  const left = putBack(dropPlan(s, gone.id), [gone.id]);
   // Of two sets of one count, the one with more balls in it is the one to carry on with.
-  const store = sets.reduce((st, o) => (marksIn(st, o).length < o.marks.length ? keepOpen(st, o) : st), dropPlan(s, gone.id));
+  const store = sets.reduce((st, o) => (marksIn(st, o).length < o.marks.length ? keepOpen(st, o) : st), left);
   return { store: takeIn(store, plan), book: became(b, gone.id, keep.id), plan };
 }
+
+/** Removed by the captain, under this id or the one it was joined into. */
+export const takenOff = (s: Store, b: Book, p: Plan) => wasRemoved(s, p) || (!planOf(s, p.id) && wasRemoved(s, { ...p, id: nowOf(b, p.id) }));
 
 export type Arrival = { store: Store; book: Book; plan: Plan; /** Counts it brought that weren't here. */ news: number; /** Plans that gave up their place to it. */ gone: string[] };
 

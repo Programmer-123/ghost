@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, became } from "./book";
-import { bringList, decodeList, encodeList, missing } from "./list-link";
-import { DAY_MS, EMPTY_STORE, b64, decode, encode, joined, membersOf, parseRoute, putPlan, putTeam, stateOf, unb64, type Count, type Plan, type Store, type Team } from "./plan";
+import { bringList, decodeList, encodeList, missing, teamRemoved } from "./list-link";
+import { DAY_MS, EMPTY_STORE, b64, decode, dropPlan, dropTeam, encode, joined, membersOf, parseRoute, putPlan, putTeam, stateOf, unb64, type Count, type Plan, type Store, type Team } from "./plan";
 
 const T0 = 29_000_000 * 60_000;
 const team: Team = { id: "team0001", team: { id: "team0001", name: "Imperial squash" }, made: T0, coach: "Alex", player: "", hand: "right", aim: { on: "court", stroke: "backhand", shot: "straight-drive", size: "standard" }, fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true };
@@ -37,6 +37,18 @@ test("whoever the phone still has is left as they are, and only the others come 
   // One who has since been joined into another entry isn't missing.
   const twin = became(EMPTY_BOOK, "play0002", "play0009");
   assert.deepEqual(missing(from(newer, player(9)), twin, list).map((p) => p.player), ["Player 3"]);
+});
+
+test("one the captain removed stays removed, and a whole team they removed is asked about", () => {
+  const was = from(player(1), player(2), player(3));
+  const list = decodeList(encodeList(team, was.plans)!)!;
+  assert.deepEqual(missing(dropPlan(was, "play0002"), EMPTY_BOOK, list), []);
+  const none = dropTeam(was, team.id);
+  assert.equal(teamRemoved(none, list), true);
+  assert.equal(teamRemoved(EMPTY_STORE, list), false, "a phone that was cleared doesn't say they removed it");
+  assert.equal(missing(none, EMPTY_BOOK, list).length, 3);
+  const back = bringList(none, EMPTY_BOOK, list);
+  assert.deepEqual([back.plans.length, back.teams?.length, teamRemoved(back, list), back.gone], [3, 1, false, undefined]);
 });
 
 test("who goes in it: everyone on the team's shot, and nobody's old shot or another team", () => {

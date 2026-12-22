@@ -4,7 +4,8 @@
 // a message to the team. No React, so list-link.test.ts can run it.
 
 import { nowOf, type Book } from "./book";
-import { b64, isTeam, pack, planOf, putPlan, putTeam, sameAim, unb64, unpack, type Plan, type Store, type Team } from "./plan";
+import { b64, isTeam, pack, planOf, putPlan, putTeam, sameAim, teamsOf, unb64, unpack, type Plan, type Store, type Team } from "./plan";
+import { takenOff } from "./twins";
 
 export type List = { team: Team; plans: Plan[] };
 
@@ -51,8 +52,14 @@ export function decodeList(code: string): List | null {
   return plans.length ? { team: { ...team, player: "", counts: [] }, plans: plans.filter((p, i) => plans.findIndex((o) => o.id === p.id) === i) } : null;
 }
 
-/** Who in it this phone doesn't have. Somebody it has is left as they are: what is here is as new as the link or newer. */
-export const missing = (s: Store, b: Book, { plans }: List): Plan[] => plans.filter((p) => !planOf(s, p.id) && !planOf(s, nowOf(b, p.id)));
+/** Who in it this phone doesn't have. Somebody it has is left as they are: what is here is as new as the link or newer.
+ *  One the captain removed stays removed, unless the whole team is gone and they're being asked about all of it. */
+export function missing(s: Store, b: Book, { team, plans }: List): Plan[] {
+  const here = teamsOf(s).some((t) => t.id === team.id);
+  return plans.filter((p) => !planOf(s, p.id) && !planOf(s, nowOf(b, p.id)) && !(here && takenOff(s, b, p)));
+}
+/** The captain took this team off this phone, so it isn't the phone that forgot it. */
+export const teamRemoved = (s: Store, { team }: List) => Boolean(s.gone?.includes(team.id));
 
 /** The team and whoever was missing, put back. A team this phone still has keeps its own words. */
 export function bringList(s: Store, b: Book, list: List): Store {

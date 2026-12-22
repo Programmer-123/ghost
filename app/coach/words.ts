@@ -2,10 +2,11 @@
 // the messages the coach and the player send each other. No numbers here but the counts themselves and the dates.
 // No React, so plan.test.ts can run it.
 
+import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, FEWEST, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -22,7 +23,7 @@ export type Sport = (typeof SPORTS)[number];
 export function sportOf({ aim }: Pick<Plan, "aim">): Sport {
   if (aim.on === "court") return "squash";
   if (/\b(iron|driver|wedge|putt\w*|pitch|chip\w*|bunker|fairway|hybrid|golf|tee)\b/i.test(aim.shot)) return "golf";
-  if (/\b(padel|badminton|pickleball|table)\b/i.test(aim.shot)) return "other";
+  if (/\b(padel|badminton|pickleball|table|squash|racketball)\b/i.test(aim.shot)) return "other";
   if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis)\b/i.test(aim.shot)) return "tennis";
   return "other";
 }
@@ -39,7 +40,7 @@ export function tapeWords(p: Pick<Plan, "aim">): string | null {
   if (p.aim.on === "words") return null;
   const { deep } = boxOf(p.aim.shot);
   // A deep box starts where the painted line ends, so the line itself is outside it.
-  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or flat markers. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
 }
 
 /** What whoever is tapping is asked for each ball. */
@@ -56,7 +57,7 @@ export const FILM_SWINGS = 10;
 /** How to film them, so a coach can see what they need to. */
 export const FILM_WORDS: readonly [string, string][] = [
   ["Where", "Behind you or side on, far enough back to see all of you, feet included."],
-  ["How", "Prop the phone up. Use slow motion if it has it."],
+  ["How", `Prop the phone up. Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
   ["Again", "Remember the spot. You'll film from there next time too."],
 ];
 
@@ -101,12 +102,14 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   up: "Up by more than luck usually gives.",
   level: "Not a clear change yet. A gap this size is often just luck.",
   down: "Lower than the first count, by more than luck usually gives.",
+  short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
+  if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (means === "up") return "Send them the result, then pick the next shot.";
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
-  return means === "level" ? "Give it longer, or change the fix." : "Change the fix. This one isn't helping yet.";
+  return means === "level" ? `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.` : "Check it was the same feed and target. If it was, change the fix.";
 }
 
 /** The first count beside the newest re-test, with what it means. */

@@ -27,7 +27,7 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40, sets: 60 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40, sets: 60, gone: 500 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
@@ -105,9 +105,13 @@ export function nextRetest(p: Plan): number | null {
   return f && n < RETESTS && !p.ended ? f.at + (n + 1) * p.gap * 7 * DAY_MS : null;
 }
 
-export type Verdict = "up" | "down" | "level";
+/** A count can be finished early, and stopping while it looks good makes luck look like progress: with no real change,
+ *  stopping at the best moment after 10 balls gives a false "up" 6 times in 100, after 30 about 3, at 40 fewer than 2. */
+export const FEWEST = 30;
+export type Verdict = "up" | "down" | "level" | "short";
 /** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page. */
 export function verdict(before: Count, after: Count): Verdict {
+  if (Math.min(before.of, after.of) < FEWEST) return "short";
   if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
   return after.hit / after.of > before.hit / before.of ? "up" : "down";
 }
@@ -376,13 +380,15 @@ export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?
 const alike = (a: Plan, b: Plan) => a.id !== b.id && !a.ended && !b.ended && sameName(a.player, b.player) && sameAim(a.aim, b.aim);
 export const hasTwin = (members: readonly Plan[], p: Plan) => members.some((o) => alike(o, p));
 
-/** How many people have counted. Somebody on their next fix or a new shot has a plan for each, and is one person. */
-export function peopleIn(members: readonly Plan[]): number {
-  const counted = members.filter((p) => p.counts.length > 0);
+/** How many people have counted. */
+export const peopleIn = (members: readonly Plan[]) => peopleOf(members.filter((p) => p.counts.length > 0));
+
+/** How many people these plans are for. Somebody on their next fix or a new shot has a plan for each, and is one person. */
+export function peopleOf(plans: readonly Plan[]): number {
   const names = new Map<string, number>();
-  for (const p of counted) {
-    const name = p.player.trim().toLowerCase();
-    names.set(name, Math.max(names.get(name) ?? 1, 1 + counted.filter((o) => alike(o, p)).length));
+  for (const p of plans) {
+    const name = `${p.team?.id ?? ""} ${p.player.trim().toLowerCase()}`;
+    names.set(name, Math.max(names.get(name) ?? 1, 1 + plans.filter((o) => o.team?.id === p.team?.id && alike(o, p)).length));
   }
   return [...names.values()].reduce((n, m) => n + m, 0);
 }
@@ -395,7 +401,7 @@ export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(
 
 /** Are this player's counts kept in this browser? A link with a count in it can be opened by anyone it was sent to. */
 export const keepsFor = (s: Store, p: Plan) =>
-  Boolean(planOf(s, p.id) || (p.team && teamsOf(s).some((t) => t.id === p.team!.id)) || (s.coach && sameName(s.coach, p.coach)));
+  !wasRemoved(s, p) && Boolean(planOf(s, p.id) || (p.team && teamsOf(s).some((t) => t.id === p.team!.id)) || (s.coach && sameName(s.coach, p.coach)));
 
 /** The plan a player in a team moved on to when the shot changed, if they have: the next they started, on another shot. */
 export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
@@ -424,7 +430,8 @@ export const putTeam = (s: Store, t: Team): Store => ({
   ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams), plans: s.plans.map((p) => (p.team?.id === t.id ? asTeam(p, t) : p)),
 });
 /** A team gone, and everyone in it. */
-export const dropTeam = (s: Store, id: string): Store => membersOf(s, id).reduce<Store>((left, p) => dropPlan(left, p.id), { ...s, teams: (s.teams ?? []).filter((t) => t.id !== id) });
+export const dropTeam = (s: Store, id: string): Store =>
+  membersOf(s, id).reduce<Store>((left, p) => dropPlan(left, p.id), { ...withGone(s, id), teams: (s.teams ?? []).filter((t) => t.id !== id) });
 
 /** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it.
  *  Without it the team, the player's own code and the time of day come out of the link too, since any of them could be
@@ -515,7 +522,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -537,7 +544,8 @@ export function parseStore(raw: string | null): Store {
     ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
     ...(teams.length ? { teams: teams.filter((t, i) => teams.findIndex((o) => o.id === t.id) === i) } : {}),
   };
-  return withSets(store, [o.open, ...(Array.isArray(o.held) ? o.held.slice(0, LIMITS.sets) : [])].flatMap(readOpen));
+  const gone = (Array.isArray(o.gone) ? o.gone : []).filter((id): id is string => typeof id === "string" && ID.test(id));
+  return withSets(markGone(store, [...new Set(gone)]), [o.open, ...(Array.isArray(o.held) ? o.held.slice(0, LIMITS.sets) : [])].flatMap(readOpen));
 }
 function readOpen(v: unknown): Open[] {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -547,12 +555,30 @@ function readOpen(v: unknown): Open[] {
 }
 
 export const planOf = (s: Store, id: string) => s.plans.find((p) => p.id === id);
-/** A plan saved. The first real player clears the made-up ones away. */
+/** A plan saved. The first real player clears the made-up ones away, and one who was removed is no longer gone. */
 export function putPlan(s: Store, p: Plan): Store {
   const rest = p.sample ? s.plans : s.plans.filter((o) => !o.sample);
-  return { ...s, plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
+  return { ...putBack(s, [p.id, p.team?.id]), plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
 }
-export const dropPlan = (s: Store, id: string): Store => dropOpen({ ...s, plans: s.plans.filter((p) => p.id !== id) }, id);
+/** A plan taken off this phone, and remembered as gone. The made-up ones aren't worth remembering. */
+export function dropPlan(s: Store, id: string): Store {
+  const left = dropOpen({ ...s, plans: s.plans.filter((p) => p.id !== id) }, id);
+  return planOf(s, id)?.sample ? left : withGone(left, id);
+}
+function markGone(s: Store, gone: string[]): Store {
+  const next: Store = { ...s, gone: gone.slice(-LIMITS.gone) };
+  if (!gone.length) delete next.gone;
+  return next;
+}
+const withGone = (s: Store, ...ids: string[]): Store => markGone(s, [...(s.gone ?? []).filter((x) => !ids.includes(x)), ...ids]);
+/** These are wanted again, so nothing says they were removed. */
+export const putBack = (s: Store, ids: readonly (string | undefined)[]): Store => markGone(s, (s.gone ?? []).filter((id) => !ids.includes(id)));
+/** Taken off this phone by its owner, or in a team that was. It only comes back when they say so. */
+export const wasRemoved = (s: Store, p: Plan) => !planOf(s, p.id) && Boolean(s.gone?.some((id) => id === p.id || id === p.team?.id));
+/** One player's plan with the finished ones that came before it on the same shot, so removing them leaves nothing. When
+ *  two players share a name, nobody can say whose the finished ones were, and only this one goes. */
+export const plansOf = (s: Store, p: Plan) =>
+  s.plans.filter((o) => o.id === p.id || (o.ended && p.player && !hasTwin(s.plans, p) && sameName(o.player, p.player) && o.team?.id === p.team?.id && sameAim(o.aim, p.aim)));
 /** One person on this phone: every plan they have from this coach or in this team, on this shot and the ones before it.
  *  Without a name there is nothing to tell them by, so it is this plan alone. */
 export const theirs = (s: Store, p: Plan) =>

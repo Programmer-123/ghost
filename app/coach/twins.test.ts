@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, decode, encode, firstOf, joined, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { arrive, gather, joinTwins, questions, twins, twoWords } from "./twins";
+import { DAY_MS, EMPTY_STORE, LIMITS, decode, dropPlan, encode, firstOf, joined, keepsFor, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { arrive, gather, joinTwins, questions, takenOff, twins, twoWords } from "./twins";
 
 const T0 = 29_000_000 * 60_000;
 const day = (n: number, minute = 0) => T0 + n * DAY_MS + minute * 60_000;
@@ -152,4 +152,16 @@ test("a player who was removed comes back under their own plan", () => {
 
 test("the question fits the name", () => {
   assert.deepEqual(["Sam", "Zoë", "James", "Max", "Josh", "Sam K", "Sam2"].map(twoWords), ["Two Sams.", "Two Zoës.", "Two called James.", "Two called Max.", "Two called Josh.", "Two called Sam K.", "Two called Sam2."]);
+});
+
+test("joining two isn't removing one, and removing the one they became takes both links with it", () => {
+  const old = sam("list0001", 0, count(0, "first", 14));
+  const b = yes(open(start(old), sam("phone001", 14, count(14, "first", 25))));
+  const later = { ...old, counts: [...old.counts, count(20, "practice", 9)] };
+  assert.equal(b.store.gone, undefined);
+  assert.equal(takenOff(b.store, b.book, later), false);
+  assert.equal(keepsFor(b.store, later), true, "the phone with the old plan on it can still send a count");
+  assert.equal(arrive(b.store, b.book, later).plan.counts.length, 3);
+  const none = dropPlan(b.store, "phone001");
+  assert.deepEqual([takenOff(none, b.book, later), takenOff(none, b.book, sam("phone001", 14))], [true, true]);
 });

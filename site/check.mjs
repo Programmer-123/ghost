@@ -122,6 +122,7 @@ await check("a coach's players and their pictures come across in one tap, and on
     };
   }));
   assert.ok(picture?.w === 1600 && picture.bytes > 1000);
+  assert.equal(await at(page, PLANS), null, "nobody's counts stay behind at the old address");
   await page.goto(`${OLD}#/new`); // the next old link doesn't ask again
   await page.waitForURL(`${NEW}#/new`);
 }, { [PLANS]: two }, true);
