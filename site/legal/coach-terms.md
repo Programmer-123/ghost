@@ -28,7 +28,7 @@ You decide what goes into Regroove about your players. Under data protection law
 
 - Use a first name or a nickname, and leave out health information.
 - Tell each player what you film, why, and how long you keep it.
-- For a player under 16, get a parent's or carer's written yes first, and ask the player too. A 16 or 17 year old can say yes for themselves, and it's good practice to tell a parent.
+- For a player under 18, get a parent's or carer's written yes before you film, and ask the player too.
 - Follow your club's and your governing body's rules on filming and safeguarding. For under-18s, message the parent, not the child.
 - Share a result picture only if the player, or their parent, is happy with it.
 - Remove a player when they ask, or when you stop coaching them.

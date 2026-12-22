@@ -6,7 +6,7 @@ Two videos of a player, before and after a fix, measured on the coach's own phon
 2. **What changed at the hit:** at most three numbers, big, and only the ones that moved by more than the player's own swings vary. Everything else is behind "Every number, both videos", with the reason any number couldn't be read.
 3. **The count beside it**, for a player with a first count and a re-test: "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other."
 
-If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than three readable swings in either video.
+If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than six readable swings in either video: with five each, the shuffle can't get under the bar however far apart they are.
 
 It opens from the coach page's home ("Compare two swings", `#/swing`) and from each player ("Body check", `#/p/<id>/swing`). It is fetched only when opened, and so is the tracker.
 
@@ -36,7 +36,7 @@ The three rules (`measure.ts`):
 
 The tracker is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in two halves, because Cloudflare serves no file over 25 MiB. The first body check downloads about 45 MB (model and tracker code), once. The page's security policy now allows WebAssembly and fetching its own files; it still blocks everything else, including the tracker's own usage report to Google (seen blocked in the browser test).
 
-What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
+What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. **Keep a copy** on the players screen takes them along; a new field in `Body` has to be read in `read-kept.ts` too, and a test fails until it is.
 
 ## What was checked
 

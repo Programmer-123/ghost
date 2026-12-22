@@ -9,7 +9,7 @@ import { SMALL, moved, type Small } from "./still";
 import { ASK_MS, Asking, standing } from "./stand";
 import { heard } from "./words";
 
-const LEAN: Setup = { what: "lean", way: "more", cue: "Lean into it.", hand: "right", from: "Sam" };
+const LEAN: Setup = { what: "lean", way: "more", cue: "Lean over a little more.", hand: "right", from: "Sam" };
 
 /** The same "random" numbers every run. */
 function dice(seed: number) {

@@ -9,8 +9,8 @@ import { chanceOf, CHANCE } from "../swing/compare";
 import { median, metric, type Why } from "../swing/measure";
 import type { Setup } from "./setup";
 
-/** Readable swings that make a quiet part, and the most swings it takes trying to get them. */
-export const QUIET = { want: 8, most: 16, least: 5 } as const;
+/** Readable swings that make a quiet part, and the most swings it takes trying to get them. `least` = the body check's FEWEST. */
+export const QUIET = { want: 8, most: 16, least: 6 } as const;
 /** Swings with cues. */
 export const WITH_CUES = 24;
 /**

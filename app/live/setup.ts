@@ -15,7 +15,7 @@ export type Choice = { what: What; way: Way; title: string; cue: string; view: s
 export const CHOICES: readonly Choice[] = [
   { what: "knee", way: "more", title: "Bend the front knee more", cue: "Bend your front knee.", view: "front knee" },
   { what: "knee", way: "less", title: "Bend the front knee less", cue: "Front leg a little straighter.", view: "front knee" },
-  { what: "lean", way: "more", title: "Lean into the shot more", cue: "Lean into it.", view: "lean" },
+  { what: "lean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
   { what: "lean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
 ];
 export const choiceOf = (s: Pick<Setup, "what" | "way">) => CHOICES.find((c) => c.what === s.what && c.way === s.way)!;

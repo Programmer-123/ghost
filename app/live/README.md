@@ -14,10 +14,11 @@ The phone stands beside the player, watches each swing and says the coach's one 
 
 ## Choices
 
+- **Lean is worded as more or less upright, never "into the shot".** Its direction can't be trusted from every side.
 - **Only front knee bend and lean.** They are the two numbers the body check shows (`app/swing/README.md`), read by the same code. Anything it holds back is held back here.
 - **The goal is the player's own.** 8 quiet swings set it: their middle, plus at least the number's floor (10°), further if their swings vary. No textbook angle.
 - **Judged on the middle of 3 swings (5 for a player who varies), never one.** One reading can be several degrees out.
-- **8 quiet, 24 with cues, 8 quiet.** Only the quiet swings are compared, because a player who can do it only while the phone talks hasn't learned it. "Changed" needs the floor and the shuffle test (p < 0.05). Even then the page says one practice doesn't show it will last.
+- **8 quiet, 24 with cues, 8 quiet.** Only the quiet swings are compared, because a player who can do it only while the phone talks hasn't learned it. "Changed" needs at least 6 readable swings each side, the floor and the shuffle test (p < 0.05). Even then the page says one practice doesn't show it will last.
 - **No microphone.** Asking an iPhone for one can turn its own sound down ([WebKit 218012](https://bugs.webkit.org/show_bug.cgi?id=218012)), and hearing the cue is the point.
 - **Only voices that live on the phone.** Others send the words to a server. With none, the player gets the notes.
 
@@ -45,7 +46,7 @@ On aryan's clips of 11 Dec 2026, 30 pictures a second, against hits timed by the
 | 5381, side on, swung wrong on purpose | 9 of 19 | |
 | from behind | 10 of 11 | 51 ms early |
 
-- **The same swing read live and at its sound-timed hit** (side on): lean 0.2 to 1.1° apart in the middle, 3.9° at worst; knee 0.2 to 1.0°, 5.5° at worst. Lean could be read on 52 of 59 swings, the knee on 29 of 59. From behind the knee was 11 to 13° out, so the page asks for side on.
+- **The same swing read live and at its sound-timed hit** (side on): lean 0.2 to 1.1° apart in the middle, 3.9° at worst; knee 0 to 1.0°, 4.7° at worst. Lean could be read on 52 of 59 swings. The knee could be read on only 23 of 59, since the body check stopped guessing which leg is in front, so knee cues come more seldom and a knee practice takes more swings. From behind neither can be trusted, so the page asks for side on.
 - **Made-up players who change nothing** (spread 2.3 to 14°): told "that's it" on under 15% of checks and called changed under 6% of the time (tests).
 - **Knocked phone:** no false alarm in 56 tries. A 6° tip was caught in 30 of 42 side-on pictures, never from behind. So often, not always.
 - **Raised hand:** no false ask in about 8 minutes of play.
