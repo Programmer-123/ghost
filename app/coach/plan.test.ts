@@ -256,7 +256,11 @@ test("a team's link puts each player in under their own name, and their count co
   const store = putPlan(putTeam(EMPTY_STORE, team), back);
   assert.deepEqual(membersOf(store, team.id).map((p) => p.player), ["Zoë"]);
   assert.deepEqual(parseStore(JSON.stringify(store)), store);
-  assert.deepEqual(dropTeam(store, team.id), { ...EMPTY_STORE, teams: [] });
+  const without = dropTeam(store, team.id);
+  assert.deepEqual(without, { ...EMPTY_STORE, teams: [], gone: [team.id, zoe.id] }); // written down, so an old link can't bring them back unasked
+  assert.deepEqual(parseStore(JSON.stringify(without)).gone, [team.id, zoe.id]);
+  assert.deepEqual(parseStore('{"gone":["<b>",7,"abcd1234"]}').gone, ["abcd1234"]);
+  assert.deepEqual(dropPlan({ ...store, gone: [zoe.id, "abcd1234"] }, zoe.id).gone, ["abcd1234", zoe.id]);
 });
 
 test("the team's link brings a player back to their own plan, until the shot changes", () => {
