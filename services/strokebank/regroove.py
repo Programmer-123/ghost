@@ -2,11 +2,22 @@
 Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel name or still goes in.
 
     python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
+    python -m strokebank.regroove drills --out DIR   # fill each entry's drill from strokebank.drills (link it first)
+    python -m strokebank.regroove checked ANSWERS.json --by NAME   # keep a person's answers from the checking page
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
-code counts the coaches, checks every length and list, and asks again for the entries that do not fit. A last question
-looks for two entries that would tell a coach opposite things. The coach who picks an entry, and may edit it, is the
-person who approves its words for a player.
+code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
+looks for two entries that would tell a coach opposite things. Then two readings that see only the entry, as a coach
+will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks
+an entry, and may edit it, is the person who approves its words for a player.
+
+`coaches` is counted again against the entry's own words, because a card also holds near misses: only channels that ask
+for exactly this change count, the most alike cues from outside the card are looked at too, and an entry with fewer than
+two is left out. `body` names the numbers of the page's swing check that should move if the player does the cue, and
+which way, so the page can say whether the body really changed; only what two readings agree on.
+
+A person can also check the entries (docs/strokebank/regroove_checked.json, kept in git). What they called wrong never
+comes back; what they approved or reworded goes out in exactly those words from then on, marked `checked`.
 
 An id never changes and is never used twice: regroove_ids.json in the strokebank folder remembers which cues stood
 behind each id, and a rebuilt card that rests mostly on the same cues keeps the id it had.
@@ -17,7 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Callable, Literal
@@ -27,13 +38,18 @@ from pydantic import BaseModel, Field
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
 from strokebank.planclaude import OPUS, PlanLimit
+from strokebank.rows import REPO
 
 IDS = "regroove_ids.json"
+FROM = "regroove_from.json"  # entry id -> the library card it was made from
+CHECKED = REPO / "docs" / "strokebank" / "regroove_checked.json"
+SAID = ("fault", "shots", "side", "cue", "when")  # what a person reads and stands behind
 SQUASH_SHOTS = ("straight-drive", "cross-court-drive", "drop", "boast", "lob", "volley-drive", "volley-drop", "any")
 MAX = {"fault": 48, "cue": 90, "when": 90}
 SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "cricket": "cr", "boxing": "bo",
          "baseball": "bb", "softball": "so", "padel": "pa"}
 CHUNK = 30
+NEAR = 25  # cues outside an entry's card that are looked at when its coaches are counted
 TRIES = 3
 
 
@@ -66,6 +82,39 @@ class Clashes(BaseModel):
     clashes: list[Clash]
 
 
+class Look(BaseModel):
+    entry: int
+    verdict: Literal["good", "wrong", "unclear"]
+    why: str = Field(description="Not good: what is the matter, in one short sentence. Good: ''")
+
+
+class Looks(BaseModel):
+    entries: list[Look]
+
+
+class Backing(BaseModel):
+    entry: int
+    same: list[int] = Field(description="Numbers of the coaches' lines that ask for the same change; often not all")
+
+
+class Backings(BaseModel):
+    entries: list[Backing]
+
+
+class Moves(BaseModel):
+    number: Literal["knee", "lean", "ahead", "armAway", "ready"]
+    way: Literal["more", "less"]
+
+
+class Body(BaseModel):
+    entry: int
+    moves: list[Moves] = Field(description="At most 2; empty for most entries")
+
+
+class Bodies(BaseModel):
+    entries: list[Body]
+
+
 SYSTEM = """You write the short list a sports coach picks from on a phone after watching a player's swing. You get
 cards made from what many coaches teach. For each card write one entry, using only what the card says.
 fault: what the coach sees, as a coach would say it courtside: "Toss too far behind". At most 48 characters.
@@ -87,6 +136,30 @@ player opposite things about the same moment of the same shot. Different advice 
 count. For each pair write for both when that one is right, from what the entries say or what the difference between the
 two plainly is (another shot, grip, spin, level or situation), at most 90 characters each. If nothing tells them apart,
 leave both ''. Return an empty list if there are none."""
+
+LOOK_SYSTEM = """You are an experienced {sport} coach who works with club players. Another coach will be offered these
+entries on a phone after watching a player: the shots, what is wrong, one cue for the player, and when it applies. Judge
+each one as it stands.
+good: you, or another good coach with a different style, could tell a player this for that fault.
+wrong: it is false, it would make that fault or the shot worse, it could hurt the player, or it is for another shot.
+unclear: a club player would not know what to do, or the cue has nothing to do with the fault.
+Coaches differ, so a style you would not choose is still good. Answer for every entry once."""
+
+BACKING_SYSTEM = """Each entry is a cue a coach may give a player, followed by numbered lines: what single coaches said,
+in our words, with the shot and the fault. For each entry list the lines that really teach it: a player who did what
+that coach says would make the same change, for a shot the entry is for. Leave out a line about the same body part that
+asks for something else, one that is only near it in subject, and one for another shot. Be strict: the count is shown to
+people as "taught by this many coaches". Answer for every entry once."""
+BODY_SYSTEM = """Each entry is a coach's cue for {sport}. A phone filming the player from the side can read five numbers
+at the moment of the hit. Say which of them must change if the player does exactly what the cue says, and which way.
+knee: how much the front knee is bent. more = more bent.
+lean: how far the upper body leans towards the ball. more = leaning in more, less = more upright.
+ahead: how far the hitting hand is in front of the front foot at the hit. more = further in front.
+armAway: how far the hitting elbow is from the body. more = further away.
+ready: how long before the hit the racket hand gets up. more = up earlier.
+Only when the cue itself asks for that change, at the hit (for ready: before it). Not a side effect, not a guess, and not
+for a cue about another moment, the grip, the racket face, the feet's direction, the hips' turn or the follow-through.
+Most entries move none of them: give an empty list. Answer for every entry once."""
 
 
 def problems(e: Entry, sport: str) -> list[str]:
@@ -155,6 +228,79 @@ def settle_clashes(entries: list[dict], sport: str, ask: Callable) -> list[dict]
     return [e for i, e in enumerate(entries) if i not in out]
 
 
+def second_look(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """The entries that at least one of two readings is happy with; `doubts` holds what was said against them. A
+    reading that skips an entry counts as unhappy with it."""
+    if not entries:
+        return []
+    said: list[dict[int, str]] = []
+    for turn in (1, -1):  # the second reading sees them in the other order and other company
+        order = list(range(len(entries)))[::turn]
+
+        def look(part: list[int]) -> dict[int, str]:
+            text = f"Sport: {sport}.\n" + "\n".join(
+                f"{i} | {', '.join(entries[i]['shots'])} | {entries[i]['side']} | {entries[i]['fault']} | "
+                f"{entries[i]['cue']} | {entries[i]['when'] or '-'}" for i in part)
+            got = {x.entry: "" if x.verdict == "good" else f"{x.verdict}: {x.why}"
+                   for x in ask(LOOK_SYSTEM.format(sport=sport), text, Looks).entries}
+            return {i: got.get(i, "no answer") for i in part}
+
+        said.append({i: v for got in cl.together(ask, look, cl.chunks(order, CHUNK)) for i, v in got.items()})
+    return [{**e, "doubts": [d[i] for d in said if d[i]]} for i, e in enumerate(entries)]
+
+
+def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """Sets `coaches` to the channels that teach exactly this entry, most first."""
+    if not entries:
+        return []
+    members = json.loads((cl.WORK / "cuelibrary_members.json").read_text())
+    stroke = {c["id"]: c["stroke"] for c in cl._load("cuelibrary_all.json")["cards"]}
+    of = {k: stroke[i] for i, keys in members.items() if i in stroke for k in keys}
+    cues = [c for c in cl.cue_rows() if c["sport"] == sport]
+    like = cl.likeness([f"{e['cue']} {e['fault']}" for e in entries] + [f"{c['cue']} {c['fault']}" for c in cues])
+    near = like[:len(entries)] @ like[len(entries):].T
+
+    def lines_for(n: int, e: dict) -> list[dict]:
+        mine = set(members.get(e["from"], []))
+        row = near[n].tocoo()
+        order = [cues[i] for _, i in sorted(zip(-row.data, row.col))]
+        more = [c for c in order if c["key"] not in mine and of.get(c["key"]) in (stroke.get(e["from"]), "general")]
+        return [c for c in cues if c["key"] in mine] + more[:NEAR]
+
+    looked = [lines_for(n, e) for n, e in enumerate(entries)]
+
+    def count(part: list[int]) -> list[dict]:
+        text = f"Sport: {sport}.\n\n" + "\n\n".join(
+            f"entry {i} | {', '.join(e['shots'])} | {e['side']} | {e['fault']} | {e['cue']} | {e['when'] or '-'}\n"
+            + "\n".join(f"  {n}: [{c['applies_to']}] {c['cue']} (fault: {c['fault'] or '-'})"
+                        for n, c in enumerate(looked[i])) for i, e in ((i, entries[i]) for i in part))
+        got = {b.entry: set(b.same) for b in ask(BACKING_SYSTEM, text, Backings).entries}
+        return [{**entries[i], "coaches": len({c["channel"] or c["video"] for n, c in enumerate(looked[i])
+                                               if n in got.get(i, ())})} for i in part]
+
+    parts = cl.chunks(list(range(len(entries))), 8)
+    return sorted((e for part in cl.together(ask, count, parts) for e in part), key=lambda e: -e["coaches"])
+
+
+def body_numbers(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """Adds `body`: the swing check's numbers the cue should move, kept only when two readings say the same."""
+    if not entries:
+        return []
+    said: list[dict[int, set]] = []
+    for turn in (1, -1):
+        def look(part: list[int]) -> dict[int, set]:
+            text = f"Sport: {sport}.\n" + "\n".join(
+                f"{i} | {', '.join(entries[i]['shots'])} | {entries[i]['fault']} | {entries[i]['cue']} | "
+                f"{entries[i]['when'] or '-'}" for i in part)
+            return {x.entry: {(m.number, m.way) for m in x.moves}
+                    for x in ask(BODY_SYSTEM.format(sport=sport), text, Bodies).entries if x.entry in part}
+
+        order = list(range(len(entries)))[::turn]
+        said.append({i: v for got in cl.together(ask, look, cl.chunks(order, CHUNK)) for i, v in got.items()})
+    return [{**e, "body": [{"number": n, "way": w} for n, w in sorted(said[0].get(i, set()) & said[1].get(i, set()))]}
+            for i, e in enumerate(entries)]
+
+
 def give_ids(sport: str, rows: list[tuple[str, str, list[str]]], known: dict[str, dict]) -> dict[str, str]:
     """rows: (library card id, tag, the cues behind it), best first -> library card id -> short id. A card keeps an old
     id when more than half of the smaller side's cues are shared. known is added to in place."""
@@ -202,36 +348,112 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
             rows = [{"from": cards[i]["id"], "tag": e.tag, "coaches": cards[i]["support"]["channels"],
                      **{f: getattr(e, f) for f in ("fault", "shots", "words", "side", "cue", "when")}}
                     for i, e in sorted(got.items())]
-            return sport, cards, settle_clashes(rows, sport, ask)
+            seen = second_look(settle_clashes(rows, sport, ask), sport, ask)
+            return sport, cards, body_numbers(count_coaches(seen, sport, ask), sport, ask)
         except PlanLimit as exc:
             print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
             return None
 
+    path = cl.WORK / "regroove_doubts.json"
+    doubted = json.loads(path.read_text()) if path.exists() else {}
+    from_file = cl.WORK / FROM
+    came = json.loads(from_file.read_text()) if from_file.exists() else {}
     done = cl.together(ask, one, sports)
     for got in done:
         if not got or not got[2]:
             continue
-        sport, cards, rows = got
-        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in rows], known)
+        sport, cards, seen = got
+        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in seen], known)
+        rows, person = [], checked()
+        for r in seen:
+            was = person.get(ids[r["from"]])
+            if was and was["verdict"] != "wrong":
+                rows.append({**r, **was["entry"], "checked": True})
+            elif not was and r["coaches"] >= 2 and len(r["doubts"]) < 2 and not any(
+                    d.startswith("wrong") for d in r["doubts"]):
+                rows.append({**r, "checked": False})
+        out_too = {r["from"] for r in seen} - {r["from"] for r in rows}
+        doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "doubts": r["doubts"],
+                           "left_out": r["from"] in out_too} for r in seen if r["doubts"]]
         doc = {"sport": sport, "made": date.today().isoformat(), "cards": [
             {"id": ids[r["from"]], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
-             "cue": r["cue"], "when": r["when"], "drill": "", "coaches": r["coaches"]} for r in rows]}
+             "cue": r["cue"], "when": r["when"], "drill": "", "drill_id": "", "body": r["body"],
+             "coaches": r["coaches"], "checked": r["checked"]} for r in rows]}
+        came = {i: c for i, c in came.items() if known.get(i, {}).get("sport") != sport} | {
+            ids[r["from"]]: r["from"] for r in rows}
+        from_file.write_text(json.dumps(came, indent=0))
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        print(f"{sport}: {len(rows)} entries from {len(cards)} cards", flush=True)
+        few = sum(r["coaches"] < 2 for r in seen if r["from"] in out_too)
+        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {few} left out because fewer than two coaches "
+              f"teach exactly that, {len(out_too) - few} after the second look or by a person, "
+              f"{sum(bool(r['doubts']) for r in rows)} kept with a doubt", flush=True)
+    path.write_text(json.dumps(doubted, indent=1, ensure_ascii=False))
     return 0 if all(done) else 3
+
+
+def checked() -> dict[str, dict]:
+    return json.loads(CHECKED.read_text()) if CHECKED.exists() else {}
+
+
+def take_answers(answers: list[dict], by: str) -> int:
+    """answers: [{"id", "verdict": approved | changed | wrong, "words": the cue as approved, "entry": what was on the
+    page}, ...]. A later answer for the same id replaces the earlier one."""
+    kept, sports = checked(), {i: k["sport"] for i, k in json.loads((cl.WORK / IDS).read_text()).items()}
+    for a in answers:
+        if a["id"] not in sports or a["verdict"] not in ("approved", "changed", "wrong"):
+            print(f"not taken, nothing saved: {a['id']} {a['verdict']}")
+            return 1
+        entry = {f: a["entry"][f] for f in SAID}
+        if a["verdict"] == "changed":
+            entry["cue"] = str(a["words"]).strip()
+        kept[a["id"]] = {"verdict": a["verdict"], "by": by, "on": date.today().isoformat(), "sport": sports[a["id"]],
+                         "entry": entry}
+    CHECKED.write_text(json.dumps(kept, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    n = Counter(k["verdict"] for k in kept.values())
+    print(f"{len(answers)} answers from {by}; in all {n['approved'] + n['changed']} good and {n['wrong']} wrong")
+    return 0
+
+
+def fill_drills(out: Path) -> int:
+    """Puts the best linked drill that fits the page into each entry: one a player can do alone or with a simple feed,
+    in at most 200 characters. `drill_id` points at the drill card; both stay empty when no coach's drill trains it."""
+    came = json.loads((cl.WORK / FROM).read_text())
+    links = json.loads((cl.WORK / "cue_drills.json").read_text())
+    drills = {d["id"]: d for f in ("drillbook_all.json", "drillbook.json") if (cl.WORK / f).exists()
+              for d in json.loads((cl.WORK / f).read_text())["cards"]}
+    for path in sorted(out.glob("*.json")):
+        doc = json.loads(path.read_text())
+        if path.stem not in SPORT_ORDER or not doc.get("cards"):
+            continue
+        for c in doc["cards"]:
+            fit = [d for i in links.get(came.get(c["id"], ""), []) if (d := drills.get(i)) and d.get("page_ok")]
+            c["drill"], c["drill_id"] = (fit[0]["short"], fit[0]["id"]) if fit else ("", "")
+        path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+        print(f"{path.stem}: {sum(bool(c['drill']) for c in doc['cards'])} of {len(doc['cards'])} entries have a drill")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.regroove")
-    ap.add_argument("step", choices=("make",))
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("step", choices=("make", "drills", "checked"))
+    ap.add_argument("answers", nargs="?", type=Path, help="checked: the answers file")
+    ap.add_argument("--by", help="checked: the person who gave the answers")
+    ap.add_argument("--out", type=Path, help="make and drills: the folder of the files")
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
     ap.add_argument("--per-stroke", type=int, default=30)
     ap.add_argument("--model", default=OPUS)
     ap.add_argument("--effort", default="xhigh")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
+    if a.step == "checked":
+        if not (a.answers and a.by):
+            ap.error("checked needs the answers file and --by NAME")
+        return take_answers(json.loads(a.answers.read_text()), a.by)
+    if not a.out:
+        ap.error(f"{a.step} needs --out DIR")
+    if a.step == "drills":
+        return fill_drills(a.out)
     return make(a.sports, a.per_stroke, a.out, cl.Asker(a.model, a.effort, a.workers))
 
 

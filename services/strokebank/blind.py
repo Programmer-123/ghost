@@ -135,13 +135,18 @@ def write_pairs(rows: list[dict], model: str, effort: str, key=cuejudge.key_of) 
     lines = [f"{i}. {r['sport']}, {r['stroke']}, {r['phase'].replace('_', ' ')}, {r['body_part']}. "
              f"Fault: {r['fault']}. Coach asks: {r['cue']}" for i, r in enumerate(rows)]
     got, use = ask("\n".join(lines), Pairs, PAIR_SYSTEM, model, effort)
+    return as_pairs(got, [key(r) for r in rows]), use
+
+
+def as_pairs(got: Pairs, keys: list[str]) -> dict[str, dict]:
+    """Key -> its two descriptions, and whether they may be used: a still can show them and the words do not tell."""
     out: dict[str, dict] = {}
     for p in got.pairs:
-        if 0 <= p.item < len(rows) and (k := key(rows[p.item])) not in out:
+        if 0 <= p.item < len(keys) and (k := keys[p.item]) not in out:
             tell = bool(TELLS.search(p.fault_looks) or TELLS.search(p.fix_looks))
             out[k] = {"fault_looks": p.fault_looks, "fix_looks": p.fix_looks, "ok": p.visible and not tell,
                       "why_not": "" if p.visible and not tell else "gives it away" if p.visible else "not visible"}
-    return out, use
+    return out
 
 
 def look_content(rows: list[dict]) -> list[dict]:

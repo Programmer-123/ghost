@@ -74,18 +74,48 @@ anything built on it can be found and taken out. This replaces every "research o
     says still by still which neutral description the body matches. It counts only when it is one person, not two bodies
     in one picture, and both descriptions are seen. The control uses another video's stills. Rows are `inside-pair-v1`.
 
-What the first blind check said (22 Dec, 347 clips): four stills settle fault or fix in 41% of clips. Where they do, the
-label made with the caption in view was right 81% of the time (45% with the wrong stills, which is chance). "Fix" labels
-held in 61 of 65, "fault" labels in 50 of 72: coaches often talk about a mistake while showing the right movement. So
-`cueset` rows now carry `body_shows` (the stills' answer where it is clear, else the label) and `body_shows_weight`.
+11. `strokebank.regroove`: the cards in the short form a coach picks from on the Regroove page (fault, cue, shot, when,
+    how many coaches). Only cards from two or more channels. Two readings that see only the entry judge it as a coach
+    would; one "wrong" or two objections take it out. The coach who picks an entry, and may edit it, approves its words.
+
+What the blind check said (22 Dec, all 1,697 fault and fix clips whose stills could be asked about): four stills settle
+it in 734 (43%). There, the label made with the caption in view was right 87% of the time (45% with the wrong stills,
+which is chance). "Fix" labels held in 465 of 504, "fault" labels in 171 of 230: coaches often talk about a mistake
+while showing the right movement. So `cueset` rows carry `body_shows` (the stills' answer where it is clear, else the
+label) and `body_shows_weight`.
+
+Fault and fix by the same person: 24 confirmed pairs from two clips of one video (1 false alarm in 79 shuffled pairs)
+and 105 inside one clip. Both sides of a pair belong in the same split.
+
+10. `strokebank.drills`: the drills coaches really teach, so a player's fix comes with one that has a source. The
+    clips above only used the sentences around an advice moment. Here Claude (Opus 5.6, on the plan) reads the whole
+    caption file of each video, squash first, and writes down in our own words the drills the coach sets and the cues
+    they give.
+    - `read` checks each answer in code: a time inside the video, no 8 words in a row copied, no number the coach did
+      not say. What fails is reworded once, then dropped. -> drills_read.jsonl
+    - `build` puts the same drill from several coaches on one card and counts its channels in code ->
+      drillbook_all.json, drillbook.json (2 or more channels), DRILLBOOK.md. Each card has a version of 200
+      characters or less (`short`) and `page_ok`: it fits the coach page and can be done alone or with a simple feed.
+      `easier`, `harder` and `target` (what makes one try good) are one coach's own note with how many channels say the
+      same, and empty when no coach on the card gives one.
+    - `link` names the drills that train each cue card's fix, or none -> cue_drills.json.
+    - `audit` asks blind whether a drill is in the captions it came from (half the time it is not), and whether a linked
+      drill beats a random one for the same stroke. The judge is also Claude, so a person still has to read a sample.
+    - `cues-out` writes the cues from the captions in the clip judgements' shape -> cues_text.jsonl. The cue library
+      does not use them yet.
+
+    No drill wording reaches a player until a person approves that exact text (`drills approve`, listed in
+    drill_approvals.json); any change of words needs a new approval. Titles about children, fitness work, injuries and
+    drills where the player is meant to be hit are left out.
 
 Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
 a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
 time, with 4 to 10 s between downloads. A request to slow down means waits of 1, 2, 4 and 8 hours and then stopping; no
 cookies, no other address. A dropped connection means waiting five minutes and asking again, never marking the video.
 
-First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 10,000 checked, 7,015 usable, 12,860
-pro strokes. The second run uses 564 searches.
+First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 12,860 pro strokes. Opus has checked
+all the clips: 7,649 usable cues. The second run uses 564 searches; captions come first for squash, whose library is
+thin, because captions alone are enough for drills and more cards.
 
 ## Why a small set, and what kind (original plan)
 
