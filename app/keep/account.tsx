@@ -46,13 +46,13 @@ function wordsFor(e: unknown): string {
   return tappedWords(why ?? (navigator.onLine ? "later" : "offline"));
 }
 
-/** Marks <html> with data-hold, so a newer release waits instead of reloading this away (site/offline/page.ts): a key
+/** Marks <html> with data-only-here, so a newer release waits instead of reloading this away (site/offline/page.ts): a key
  *  that is shown once, or a passkey made and not used yet, is only on this page. */
 let holding = 0;
 function useHold(on: boolean) {
   useEffect(() => {
     if (!on) return;
-    const count = (by: number) => document.documentElement.toggleAttribute("data-hold", (holding += by) > 0);
+    const count = (by: number) => document.documentElement.toggleAttribute("data-only-here", (holding += by) > 0);
     count(1);
     return () => void count(-1);
   }, [on]);
