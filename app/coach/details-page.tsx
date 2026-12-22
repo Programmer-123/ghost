@@ -113,7 +113,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
             </label>
           )}
           <Field id={ids.line} label="A line under it">
-            <Input id={ids.line} value={d.line} maxLength={LIMITS.line} autoComplete="organization-title" placeholder="Head coach, Wimbledon Squash" className={FIELD} onChange={(e) => set({ line: e.target.value })} />
+            <Input id={ids.line} value={d.line} maxLength={LIMITS.line} autoComplete="organization-title" placeholder="Head coach, your club" className={FIELD} onChange={(e) => set({ line: e.target.value })} />
           </Field>
 
           <section aria-label="Your photo or badge" className="flex flex-col gap-3">

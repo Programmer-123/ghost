@@ -13,7 +13,7 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
   id: "abcd1234", made: T0, coach: "Sam", player: "Zoë", hand: "right", aim: { on: "words", shot: "7-iron", target: "On the green" },
   fix: null, cue: "Finish tall.", drill: "", gap: 2, other: "", counts: [{ at: T0, kind: "first", hit: 14, of: 40 }], ...over,
 });
-const by = { line: "Head coach, Wimbledon Squash", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
+const by = { line: "Head coach, your club", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
 const store = (over: Partial<Store> = {}): Store => ({ ...EMPTY_STORE, coach: "Sam", plans: [plan()], ...over });
 /** What of it a link carries. */
 const ways = { phone: by.phone, book: by.book };

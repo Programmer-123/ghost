@@ -234,7 +234,7 @@ export const JOURNEYS = {
     await setUp(coach);
     await coach.open("#/players");
     await coach.link("Your details").click();
-    await coach.fill(/^A line/, "Head coach, Wimbledon Squash");
+    await coach.fill(/^A line/, "Head coach, your club");
     await coach.fill("WhatsApp number", "07700 900123");
     await coach.fill("Booking page", "javascript:alert(1)");
     await coach.btn("Save").click();
@@ -257,7 +257,7 @@ export const JOURNEYS = {
     await maya.open(link);
     await maya.says("www.yourclub.co.uk/lessons");
     await maya.says("WhatsApp +447700900123");
-    assert.doesNotMatch(await maya.text(), /Wimbledon/, "a link carried a club, which anybody could change");
+    assert.doesNotMatch(await maya.text(), /Head coach/, "a link carried a club, which anybody could change");
     const goes = async (name) => (await maya.link(name).getAttribute("href")) ?? "";
     assert.equal(await goes(/^Message Coach Sam/), "https://wa.me/447700900123");
     assert.equal(await goes(/^Book a lesson/), "https://www.yourclub.co.uk/lessons");
@@ -285,7 +285,7 @@ export const JOURNEYS = {
     await coach.btn("Tap again to remove").click();
     await coach.link("Your details").waitFor();
     const left = await coach.page.evaluate(() => JSON.stringify({ ...localStorage }));
-    assert.doesNotMatch(left, /Sam|7700|yourclub|Wimbledon/, "something of the coach's is still on the phone");
+    assert.doesNotMatch(left, /Sam|7700|yourclub|Head coach/, "something of the coach's is still on the phone");
     await coach.open("#/details");
     assert.equal(await coach.page.getByAltText("Your photo or badge").count(), 0, "the badge is still on the phone");
   },

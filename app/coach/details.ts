@@ -5,7 +5,7 @@
 // can run it and plan.ts can use it.
 
 export type Details = {
-  /** One line under the name: "Head coach, Wimbledon Squash". */
+  /** One line under the name: "Head coach, your club". */
   line?: string;
   /** Country code and number with nothing round them, as WhatsApp's own links want it: "447700900123". */
   phone?: string;

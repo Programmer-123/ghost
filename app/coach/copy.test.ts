@@ -147,7 +147,7 @@ test("the page asks for a copy once a week's work is in this browser alone, and 
 
 // ---- the coach's own details --------------------------------------------------------------------------------------
 
-const by = { line: "Head coach, Wimbledon Squash", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
+const by = { line: "Head coach, your club", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 test("the coach's details and photo come back with their players", async () => {
