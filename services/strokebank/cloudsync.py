@@ -33,6 +33,7 @@ from pathlib import Path
 PART = 8_000_000
 SHOWN = ("fault", "fix", "both_side_by_side")
 CAPTIONS = 400  # videos in one part
+HOLD_S = 2 * 3600  # captions that do not fill a part go once the oldest has waited this long
 PRO, PRO_PACK = "pro/labels.jsonl", "text_pro_labels.jsonl.gz"  # which professional played each reference stroke
 SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball", "padel")
 # files both machines may add answers to: joined by key, never replaced
@@ -79,6 +80,8 @@ def pack_captions(work: Path, packs: Path) -> None:
     todo = [p for p in sorted((work / "subs").glob("*.vtt")) if p.name not in packed]
     for i in range(0, len(todo), CAPTIONS):
         part, buf = todo[i:i + CAPTIONS], io.BytesIO()
+        if len(part) < CAPTIONS and time.time() - min(p.stat().st_mtime for p in part) < HOLD_S:
+            return
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             for p in part:
                 tar.add(p, arcname=p.name, recursive=False)

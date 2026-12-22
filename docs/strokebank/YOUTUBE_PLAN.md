@@ -118,6 +118,16 @@ and 105 inside one clip. Both sides of a pair belong in the same split.
     drill_approvals.json); any change of words needs a new approval. Titles about children, fitness work, injuries and
     drills where the player is meant to be hit are left out.
 
+## The wide search (22 Dec evening)
+
+aryan, 22 Dec 19:27: "trawl through 100000s of youtube clips for stuff on golf, tennis, squash and all the sports we are
+looking at". The first 5,000 videos held about 37,000 advice moments, so 100,000 moments is about 13,500 videos.
+`strokebank.wide` goes for captions first, for every sport, day and night: 3,000 more searches, the upload lists of
+channels that proved useful, then captions, the most promising video first and spread over many coaches. The limit is
+YouTube's own: about 300 videos an hour for a visitor who is not signed in, from one address. It asks for one every 18 s,
+about 200 an hour or 4,500 in a full day (ESTIMATE until the first day is in). Clips are cut later, where the words are
+worth it.
+
 Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
 a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
 time, with 4 to 10 s between downloads. A request to slow down means waits of 1, 2, 4 and 8 hours and then stopping; no

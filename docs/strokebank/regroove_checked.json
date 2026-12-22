@@ -1,0 +1,587 @@
+{
+ "sq-cocked-wrist-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Cock your wrist gently and keep it set so the racket feels steady.",
+   "fault": "Racket unsteady during the swing",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "Not when you want a neutral wrist, or to release the wrist through the shot",
+   "words": [
+    "forehand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-contact-in-front-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Hit the ball just in front of your shoulder.",
+   "fault": "Contact beside or behind the body",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Not when you mean to let the ball come in between hip and belly button",
+   "words": [
+    "backhand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-early-preparation-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Get ready really early, then bring your body into the shot.",
+   "fault": "Preparing late, waiting for the ball",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "",
+   "words": [
+    "backhand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-early-racket-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Get your racket up early and keep it up as you move to the ball.",
+   "fault": "Racket up too late",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "From the first step off the T. Some lift it gradually, or warn against going too high.",
+   "words": [
+    "forehand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "forehand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-early-racket-2": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Get your racket up early and keep it up, ready for the volley.",
+   "fault": "Racket too low before the volley",
+   "shots": [
+    "volley-drive",
+    "volley-drop"
+   ],
+   "side": "either",
+   "when": "Waiting on the T or in the middle, getting ready to volley.",
+   "words": [
+    "volley",
+    "volleys",
+    "volley drive",
+    "volley drop",
+    "drop volley"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-early-racket-3": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Set your racket early, before you step in to the ball.",
+   "fault": "Racket not set before stepping in",
+   "shots": [
+    "straight-drive"
+   ],
+   "side": "either",
+   "when": "When you lunge and step into the ball",
+   "words": [
+    "straight drive",
+    "drive",
+    "length",
+    "rail"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-elbow-lead-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Let your elbow lead as you swing forward through the ball.",
+   "fault": "Elbow not leading the forehand swing",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "With the racket up, as you step into the forehand",
+   "words": [
+    "forehand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-elbow-space-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Hold your racket up, with comfortable space between your elbow and your body.",
+   "fault": "Elbow tucked in against the body",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "The elbow is jammed against the body while preparing, before the hit",
+   "words": [
+    "forehand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-elbow-through-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your elbow low, then let it go through the ball.",
+   "fault": "Elbow not coming through the ball",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Not for a swing that keeps the elbow slightly lifted or lifts it through the ball",
+   "words": [
+    "backhand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-finish-to-target-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Finish with your racket pointing along the line to your target.",
+   "fault": "Follow-through not going to the target",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "On the follow-through. Some swing across in front instead, for control.",
+   "words": [
+    "forehand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "forehand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-firm-wrist-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your wrist firm and steady all the way through the swing.",
+   "fault": "Wrist breaking back in the swing",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Some use the wrist instead, to swing at the ball or flick it off the back wall.",
+   "words": [
+    "backhand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "backhand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-grip-pressure-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Hold the racket softly, as if you had a small bird in your hand.",
+   "fault": "Gripping the racket too tight",
+   "shots": [
+    "any"
+   ],
+   "side": "either",
+   "when": "",
+   "words": [
+    "grip",
+    "all shots",
+    "every shot",
+    "solo taps",
+    "ball taps"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-head-still-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your head down and still, and watch the ball until you hit it.",
+   "fault": "Head moving or eyes off the ball at contact",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Just before and at contact",
+   "words": [
+    "backhand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-open-face-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Let the strings tilt slightly upward as you hit the ball. Keep an open face.",
+   "fault": "Racket face not open at contact",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "At contact, solo practice too. Some keep the face slightly closed while preparing.",
+   "words": [
+    "forehand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "forehand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "changed"
+ },
+ "sq-open-racket-face-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Take the racket back with your knuckles facing up to the ceiling.",
+   "fault": "Racket face not open on the backswing",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "On the backswing, including short swings under pressure.",
+   "words": [
+    "backhand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "backhand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-racket-drop-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Start with your racket a bit lower so it doesn't need a big drop into the ball.",
+   "fault": "Racket starts too high, then drops a long way",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Not for a loop swing, where the racket is meant to drop over",
+   "words": [
+    "backhand drive",
+    "drive",
+    "length",
+    "rail",
+    "cross court",
+    "crosscourt"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-short-drop-backswing-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your backswing short so less energy goes into the ball.",
+   "fault": "Backswing too big on the drop",
+   "shots": [
+    "drop"
+   ],
+   "side": "either",
+   "when": "Any drop, including when you take the ball on the rise",
+   "words": [
+    "drop",
+    "drop shot",
+    "straight drop",
+    "short ball"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-shoulder-turn-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Wind up your shoulders and body early, then let them unwind into the ball.",
+   "fault": "All arm, no body turn",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "The swing is all arm, with no shoulder or body wind-up before the downswing",
+   "words": [
+    "backhand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "backhand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-shoulder-turn-2": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your distance from the ball and turn your shoulders well round before you hit.",
+   "fault": "Shoulders not turned, so they block the swing",
+   "shots": [
+    "straight-drive"
+   ],
+   "side": "either",
+   "when": "Straight drives, including solo drives from the back of the court",
+   "words": [
+    "straight drive",
+    "drive",
+    "length",
+    "rail",
+    "solo drives"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-stay-side-on-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep your shoulders and hips side-on as you swing through.",
+   "fault": "Shoulders and hips opening to the front wall",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "backhand",
+   "when": "Shoulders and hips are already swinging open to the front wall through the hit",
+   "words": [
+    "backhand drive",
+    "drive",
+    "rail",
+    "length",
+    "cross-court",
+    "backhand"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-still-body-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Turn early, then keep your body still and let your arm swing through.",
+   "fault": "Body still turning during the volley",
+   "shots": [
+    "volley-drive",
+    "volley-drop"
+   ],
+   "side": "backhand",
+   "when": "On high serve returns, some keep the body moving while tracking the ball.",
+   "words": [
+    "backhand volley",
+    "volley",
+    "volley drive",
+    "volley drop",
+    "drop volley"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-straight-finish-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Let your racket finish straight towards your target, with a quiet wrist.",
+   "fault": "Wristy finish, hooking the ball",
+   "shots": [
+    "straight-drive"
+   ],
+   "side": "either",
+   "when": "When hitting straight down the side wall or for length.",
+   "words": [
+    "straight drive",
+    "drive",
+    "rail",
+    "length",
+    "straight length",
+    "down the wall"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-swing-size-1": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Keep the swing simple and the finish plain.",
+   "fault": "Swing too fancy on the drop",
+   "shots": [
+    "drop",
+    "volley-drop"
+   ],
+   "side": "either",
+   "when": "",
+   "words": [
+    "drop shot",
+    "straight drop",
+    "soft drop",
+    "carved drop",
+    "volley drop",
+    "drop volley"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-swing-size-2": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Make it a short, compact swing and keep your racket where you can see it.",
+   "fault": "Volley swing too big, racket goes out of sight",
+   "shots": [
+    "volley-drive",
+    "volley-drop"
+   ],
+   "side": "either",
+   "when": "On the volley, when there is less time",
+   "words": [
+    "volley",
+    "volley drive",
+    "volley drop",
+    "volleying"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ },
+ "sq-swing-size-3": {
+  "by": "aryan",
+  "entry": {
+   "cue": "Take the racket back less, and keep it compact and close to you.",
+   "fault": "Backswing too big",
+   "shots": [
+    "straight-drive",
+    "cross-court-drive"
+   ],
+   "side": "forehand",
+   "when": "The backswing is too big, most of all when punching the ball or chasing power",
+   "words": [
+    "forehand drive",
+    "drive",
+    "punch drive",
+    "punch hit",
+    "rail",
+    "cross-court"
+   ]
+  },
+  "on": "2026-12-22",
+  "sport": "squash",
+  "verdict": "approved"
+ }
+}

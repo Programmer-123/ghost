@@ -4,7 +4,7 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
     python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
     python -m strokebank.regroove drills --out DIR   # fill each entry's drill from strokebank.drills (link it first)
                                                      # and write every drill to DIR/drills-<sport>.json
-    python -m strokebank.regroove checked ANSWERS.json --by NAME   # keep a person's answers from the checking page
+    python -m strokebank.regroove checked ANSWERS.json --by NAME [--out DIR]   # keep a person's answers
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
 code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
@@ -18,7 +18,8 @@ two is left out. `body` names the numbers of the page's swing check that should 
 which way, so the page can say whether the body really changed; only what two readings agree on.
 
 A person can also check the entries (docs/strokebank/regroove_checked.json, kept in git). What they called wrong never
-comes back; what they approved or reworded goes out in exactly those words from then on, marked `checked`.
+comes back; what they approved or reworded goes out in exactly those words from then on, marked `checked`, also when a
+rebuild has no card for it any more.
 
 An id never changes and is never used twice: regroove_ids.json in the strokebank folder remembers which cues stood
 behind each id, and a rebuilt card that rests mostly on the same cues keeps the id it had.
@@ -267,7 +268,8 @@ def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
         mine = set(members.get(e["from"], []))
         row = near[n].tocoo()
         order = [cues[i] for _, i in sorted(zip(-row.data, row.col))]
-        more = [c for c in order if c["key"] not in mine and of.get(c["key"]) in (stroke.get(e["from"]), "general")]
+        same = {stroke.get(e["from"]), "general"}  # an approved cue without a card is looked for in every stroke
+        more = [c for c in order if c["key"] not in mine and (not e["from"] or of.get(c["key"]) in same)]
         return [c for c in cues if c["key"] in mine] + more[:NEAR]
 
     looked = [lines_for(n, e) for n, e in enumerate(entries)]
@@ -325,6 +327,28 @@ def give_ids(sport: str, rows: list[tuple[str, str, list[str]]], known: dict[str
     return out
 
 
+def with_answers(rows: list[dict], sport: str, members: dict, known: dict[str, dict]) -> list[dict]:
+    """Gives every row its id, and what a person already checked their exact words. An answer follows its cues: when a
+    rebuild gave its id to no card, the card that shares the most of its cues (at least a third) takes the id, so an
+    approved cue is not shown twice and a wrong one does not come back under a new id. An approved cue that no card
+    carries any more is added at the end."""
+    ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in rows], known)
+    person = {i: a for i, a in checked().items() if a["sport"] == sport}
+    for i in person:
+        cues = set(known[i]["cues"])
+        near = [(len(cues & (m := set(members.get(card, [])))) / min(len(cues), len(m)), card)
+                for card, now in ids.items() if now not in person and cues and members.get(card)]
+        if i not in ids.values() and near and max(near)[0] >= 1 / 3:
+            ids[max(near)[1]] = i
+    out = [{**r, "id": ids[r["from"]], **said_by(person.get(ids[r["from"]]))} for r in rows]
+    return out + [{"from": "", "tag": "", "words": [], "doubts": [], "id": i, **said_by(a)} for i, a in person.items()
+                  if a["verdict"] != "wrong" and i not in ids.values()]
+
+
+def said_by(answer: dict | None) -> dict:
+    return {} if not answer or answer["verdict"] == "wrong" else answer["entry"]
+
+
 def best_cards(sport: str, per_stroke: int) -> list[dict]:
     by: dict[str, list[dict]] = defaultdict(list)
     for c in cl.load_cards(for_player=False):
@@ -352,6 +376,7 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
                      **{f: getattr(e, f) for f in ("fault", "shots", "words", "side", "cue", "when")}}
                     for i, e in sorted(got.items())]
             seen = second_look(settle_clashes(rows, sport, ask), sport, ask)
+            seen = with_answers(seen, sport, members, known)
             return sport, cards, body_numbers(count_coaches(seen, sport, ask), sport, ask)
         except PlanLimit as exc:
             print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
@@ -366,28 +391,26 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
         if not got or not got[2]:
             continue
         sport, cards, seen = got
-        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in seen], known)
-        rows, person = [], checked()
+        person, rows = checked(), []
         for r in seen:
-            was = person.get(ids[r["from"]])
-            if was and was["verdict"] != "wrong":
-                rows.append({**r, **was["entry"], "checked": True})
+            if (was := person.get(r["id"])) and was["verdict"] != "wrong":
+                rows.append({**r, "checked": True})
             elif not was and r["coaches"] >= 2 and len(r["doubts"]) < 2 and not any(
                     d.startswith("wrong") for d in r["doubts"]):
                 rows.append({**r, "checked": False})
-        out_too = {r["from"] for r in seen} - {r["from"] for r in rows}
+        out_too = {r["id"] for r in seen} - {r["id"] for r in rows}
         doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "doubts": r["doubts"],
-                           "left_out": r["from"] in out_too} for r in seen if r["doubts"]]
+                           "left_out": r["id"] in out_too} for r in seen if r["doubts"]]
         doc = {"sport": sport, "made": date.today().isoformat(), "cards": [
-            {"id": ids[r["from"]], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
+            {"id": r["id"], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
              "cue": r["cue"], "when": r["when"], "drill": "", "drill_id": "", "body": r["body"],
              "coaches": r["coaches"], "checked": r["checked"]} for r in rows]}
         came = {i: c for i, c in came.items() if known.get(i, {}).get("sport") != sport} | {
-            ids[r["from"]]: r["from"] for r in rows}
+            r["id"]: r["from"] for r in rows if r["from"]}
         from_file.write_text(json.dumps(came, indent=0))
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        few = sum(r["coaches"] < 2 for r in seen if r["from"] in out_too)
+        few = sum(r["coaches"] < 2 for r in seen if r["id"] in out_too)
         print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {few} left out because fewer than two coaches "
               f"teach exactly that, {len(out_too) - few} after the second look or by a person, "
               f"{sum(bool(r['doubts']) for r in rows)} kept with a doubt", flush=True)
@@ -399,15 +422,18 @@ def checked() -> dict[str, dict]:
     return json.loads(CHECKED.read_text()) if CHECKED.exists() else {}
 
 
-def take_answers(answers: list[dict], by: str) -> int:
+def take_answers(answers: list[dict], by: str, out: Path | None = None) -> int:
     """answers: [{"id", "verdict": approved | changed | wrong, "words": the cue as approved, "entry": what was on the
-    page}, ...]. A later answer for the same id replaces the earlier one."""
+    page}, ...]. A later answer for the same id replaces the earlier one. out: the files the page was made from, for
+    the tags the page does not show."""
+    files = [p for p in out.glob("*.json") if p.stem in SPORT_ORDER] if out else []
+    tags = {c["id"]: {"words": c["words"]} for p in files for c in json.loads(p.read_text())["cards"]}
     kept, sports = checked(), {i: k["sport"] for i, k in json.loads((cl.WORK / IDS).read_text()).items()}
     for a in answers:
         if a["id"] not in sports or a["verdict"] not in ("approved", "changed", "wrong"):
             print(f"not taken, nothing saved: {a['id']} {a['verdict']}")
             return 1
-        entry = {f: a["entry"][f] for f in SAID}
+        entry = {**tags.get(a["id"], {}), **{f: a["entry"][f] for f in SAID}}
         if a["verdict"] == "changed":
             entry["cue"] = str(a["words"]).strip()
         kept[a["id"]] = {"verdict": a["verdict"], "by": by, "on": date.today().isoformat(), "sport": sports[a["id"]],
@@ -454,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("step", choices=("make", "drills", "checked"))
     ap.add_argument("answers", nargs="?", type=Path, help="checked: the answers file")
     ap.add_argument("--by", help="checked: the person who gave the answers")
-    ap.add_argument("--out", type=Path, help="make and drills: the folder of the files")
+    ap.add_argument("--out", type=Path, help="the folder of the files; checked: the files the page was made from")
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
     ap.add_argument("--per-stroke", type=int, default=30)
     ap.add_argument("--model", default=OPUS)
@@ -464,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.step == "checked":
         if not (a.answers and a.by):
             ap.error("checked needs the answers file and --by NAME")
-        return take_answers(json.loads(a.answers.read_text()), a.by)
+        return take_answers(json.loads(a.answers.read_text()), a.by, a.out)
     if not a.out:
         ap.error(f"{a.step} needs --out DIR")
     if a.step == "drills":

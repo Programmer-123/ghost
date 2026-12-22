@@ -945,6 +945,8 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     assert cloudsync.pack(mac, packs) == 0
     parts = sorted(p.name for p in packs.glob("stills_*.tar"))
     assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p7.tar")
+    assert not list(packs.glob("captions_*"))  # one new video waits for more to fill the part
+    monkeypatch.setattr(cloudsync, "HOLD_S", 0)
     cloudsync.pack(mac, packs)
     assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
     assert [p.name for p in packs.glob("captions_*")] == ["captions_0000.tar.gz"]
@@ -1223,6 +1225,14 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     got = json.loads((tmp_path / "out" / "squash.json").read_text())["cards"]
     assert [(c["id"], c["cue"], c["fault"], c["shots"], c["checked"]) for c in got] == [
         ("sq-racket-up-2", "Racket up sooner", "Slow start", ["drop"], True)]
+
+    # a rebuild that spreads the cues over other cards: the approved cue stays, the wrong one does not come back
+    wrong = json.loads((tmp_path / "regroove_ids.json").read_text())["sq-racket-up-3"]["cues"]
+    library([("n1", "fresh", 3, ["50", "51", "52"]), ("n2", "again", 9, [wrong[0], "60", "61"])])
+    rg.make(["squash"], 30, tmp_path / "out", ask)
+    got = json.loads((tmp_path / "out" / "squash.json").read_text())["cards"]
+    assert {(c["cue"], c["checked"]) for c in got} == {("fresh", False), ("Racket up sooner", True)}
+    assert "n1" in json.loads((tmp_path / "regroove_from.json").read_text()).values()
     answers.write_text(json.dumps([{"id": "sq-nobody-1", "verdict": "approved", "words": "", "entry": entry}]))
     assert rg.main(["checked", str(answers), "--by", "A Person"]) == 1
 
@@ -1310,3 +1320,80 @@ def test_many_questions_come_from_other_channels_and_the_repeat_turns_them_round
     assert len(asked) == n  # nothing is asked twice
     wrong = ma.other_stills(ma.ready(None))
     assert all(w["frames"][0][:2] != w["video"] for w in wrong)
+
+
+# ---------------------------------------------------------------- the widest search within YouTube's limits
+def test_wide_search_spreads_over_coaches_keeps_its_pace_and_waits_when_told(tmp_path, monkeypatch):
+    from strokebank import cuejudge, wide
+    from strokebank import youtube as yt
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    monkeypatch.setattr(wide, "SHARE", {"squash": 3, "golf": 3})
+    monkeypatch.setattr(wide, "QUERIES", {"squash": ["old", "new"], "golf": []})
+    monkeypatch.setattr(wide, "SEARCHES_A_ROUND", 1)
+
+    def cand(i, channel, title, sport="squash"):
+        return {"id": i, "sport": sport, "query": "old", "title": title, "channel": channel, "duration": 90,
+                "url": f"https://www.youtube.com/watch?v={i}"}
+
+    yt._write_jsonl(tmp_path / "candidates.jsonl", [
+        cand("g1", "Good", "How to hit the drive"), cand("g2", "Good", "Final highlights"),
+        cand("n1", "New", "Drive tips"), cand("k1", "New", "Junior drive tips")])
+    yt._write_jsonl(tmp_path / "labels.jsonl", [
+        {"skeleton": f"g{n}_0.npz", "advice_t": [1.0], "channel": "Good"} for n in range(6)])
+    monkeypatch.setattr(wide, "best_judgements", lambda: {
+        f"g{n}_0.npz#1.0": {"usable": True, "sport": "squash"} for n in range(6)})
+    useful = wide.usefulness()
+    assert useful == {("Good", "squash"): (6, 6)}
+    cands = yt._read_jsonl(tmp_path / "candidates.jsonl")
+    # the proven channel first, then a new coach, then a match; a children's video never
+    assert [c["id"] for c in wide.best_first(cands, "squash", useful)] == ["g1", "n1", "g2"]
+    many = [cand(f"m{n:02}", "Good", "How to hit") for n in range(30)] + [cand("n9", "Other", "How to hit")]
+    assert "n9" in [c["id"] for c in wide.best_first(many, "squash", useful)][5:15]  # not after all thirty
+
+    now, slept, asked = [0.0], [], []
+
+    def sleep(s):
+        slept.append(s)
+        now[0] += s
+
+    def run(cmd, **_):
+        asked.append(cmd[-1])
+        now[0] += 5
+        if cmd[-1].endswith("/videos"):
+            infos = [("u1", "Squash lob lesson"), ("u2", "My holiday"), ("u3", "Learn this backhand"),
+                     ("u4", "Squash final highlights"), ("n1", "Drive tips")]
+        else:
+            infos = [("s1", "Boast")]
+        return subprocess.CompletedProcess(cmd, 0, "\n".join(json.dumps(
+            {"id": i, "title": t, "duration": 60, "channel": "Found"}) for i, t in infos), "")
+
+    fetched = []
+
+    def captions(c):
+        if len(fetched) == 1 and "blocked" not in asked:
+            asked.append("blocked")
+            raise yt.Blocked("not a bot")
+        fetched.append(c["id"])
+        now[0] += 5
+        (tmp_path / "subs").mkdir(exist_ok=True)
+        (tmp_path / "subs" / f"{c['id']}.vtt").touch()
+        return True
+
+    monkeypatch.setattr(wide.subprocess, "run", run)
+    monkeypatch.setattr(wide, "channel_url", lambda url: "https://www.youtube.com/@good")
+    monkeypatch.setattr(yt, "fetch_captions", captions)
+    assert wide.run(40, 18, sleep, lambda: now[0]) == 0
+    assert asked[:2] == [f"ytsearch{wide.PER_QUERY}:new", "https://www.youtube.com/@good/videos"]
+    assert sorted(fetched) == ["g1", "g2", "n1", "s1", "u1", "u3"] and "k1" not in fetched
+    assert 3600 in slept and {13.0} <= set(slept) and 31.0 in slept  # 18 s apart, 36 s apart after the warning
+    known = yt._read_jsonl(tmp_path / "candidates.jsonl")
+    assert len(known) == len({c["id"] for c in known}) == 7
+    asked.clear()
+    assert wide.run(40, 18, sleep, lambda: now[0]) == 0 and not asked  # nothing is asked twice
+
+    yt._write_jsonl(tmp_path / "candidates.jsonl", known + [cand("z", "New", "Lob tips")])
+    monkeypatch.setattr(yt, "fetch_captions", lambda c: (_ for _ in ()).throw(yt.Blocked("429")))
+    slept.clear()
+    assert wide.run(400, 18, sleep, lambda: now[0]) == 4
+    assert [s for s in slept if s >= 3600] == [3600, 7200, 14400, 28800]
