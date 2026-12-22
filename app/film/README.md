@@ -33,6 +33,9 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 4. `watch.ts` reads a Sensor Logger recording (`zip.ts` opens it) and lines it up by the knocks the wrist felt.
 5. `together.ts` keeps the videos in step while they play, by nudging their speed.
 6. In a clip marked as it plays, the taps are the hits and what was heard no longer counts. A person taps when the ball lands, so the hit is placed 1.1 s earlier, plus 0.4 s of film for each 1× of playing speed. That is close enough to loop a ball, not to line two swings up, and the result says so.
+7. A tap can be about a ball that's marked already, and then it changes that answer (`aboutBall`). Going back over a part, it's the nearest ball tapped there before. Carrying on, only a changed answer within 0.7 s by the clock is the same ball. A ball marked at the stops has its own time, so a tap up to 2.6 s after it was hit is about it, or 8 s in golf.
+
+`session.test.ts` has pretend players who go back over a tenth of the balls. In 5,400 more pretend films of 40 balls, with a ball every 3 s or slower, the count was right in at least 99 of 100 at every speed, changed answers included. With a ball every 2 s it was right in 92 or more at 1.5×, and wrong in a quarter of films or more at 2×, so the page asks for a slower speed there. The thumbs were made up: 0.4 s late, give or take 0.15 s. No real player has been timed.
 
 | File | Job |
 |---|---|

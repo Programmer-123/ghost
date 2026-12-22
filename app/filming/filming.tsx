@@ -73,7 +73,7 @@ export function Filming({ about: words, onLeave }: { /** The rest of the page's 
             rows={[
               ["Straight", "Stand it up straight. A phone that tips to one side makes you look like you're leaning."],
               ["Only you", "Nobody else in the picture. The body check can end up measuring them instead."],
-              ["Sound", "Normal video with the sound on, not slow motion. Each hit is found by its sound."],
+              ["Sound", "Normal video with the sound on, not slow motion. Hits are found by their sound, so film somewhere quiet."],
               ["Again", "Leave some tape or a bottle where it stood. The next video has to be from the same spot."],
             ]}
           />
