@@ -84,6 +84,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `qr.ts`, `poster.ts` | The code to scan, and the picture for a noticeboard |
 | `player-link.tsx`, `count.tsx` | The player's side, and the counter both use |
 | `reply.tsx`, `stage.tsx`, `fix-fields.tsx` | Answering a video: find the frame, draw on it, say the one thing |
+| [`../clip`](../clip/README.md) | Talking over a video and sending it as one |
 | `frame.ts` | The sums behind zooming, dragging, stepping and drawing |
 | `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, bringing one back, and saying when a new one is due |

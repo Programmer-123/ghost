@@ -138,7 +138,7 @@ export const JOURNEYS = {
     await coach.open("#/players");
     const player = await coach.page.getByRole("link", { name: /Maya/ }).first().getAttribute("href");
     const team = await coach.page.getByRole("link", { name: /Imperial seconds/ }).first().getAttribute("href");
-    for (const to of ["#/players", player, `${player}/reply`, `${player}/report`, `${player}/result`, `${player}/swing`, `${player}/edit`, team, "#/record", "#/new", "#/new-team", "#/film", "#/swing", "coach/", "play/", "team/", "#/about"]) {
+    for (const to of ["#/players", player, `${player}/reply`, `${player}/report`, `${player}/result`, `${player}/swing`, `${player}/clip`, `${player}/edit`, team, "#/record", "#/new", "#/new-team", "#/film", "#/swing", "#/clip", "coach/", "play/", "team/", "#/about"]) {
       await coach.open(to);
       await front(coach);
     }
@@ -347,7 +347,7 @@ export const JOURNEYS = {
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/clip", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

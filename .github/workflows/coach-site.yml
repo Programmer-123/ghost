@@ -13,6 +13,7 @@ on:
       - app/film/**
       - app/front/**
       - app/swing/**
+      - app/clip/**
       - app/ghost/target/**
       - app/ghost/colours.ts
       - components/ghost/**

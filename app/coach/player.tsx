@@ -3,7 +3,7 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { ArrowRight, CalendarCheck, FileText, Grid3x3, Mic, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -137,6 +137,9 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
       <section className="flex flex-col gap-3">
         <Label>{`More for ${who(plan)}`}</Label>
         <ul className="grid gap-x-20 border-b lg:grid-cols-2 lg:border-b-0">
+          <Tool href={`${here}/clip`} icon={<Mic />} title="Send a clip">
+            Talk over their video and draw on it. It goes as a normal video
+          </Tool>
           {!result && (
             <Tool href={`${here}/report`} icon={<FileText />} title="Lesson report">
               Your cue, their count and what to practise, as a PDF

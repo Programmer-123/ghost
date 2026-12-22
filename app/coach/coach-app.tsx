@@ -44,6 +44,7 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+const ClipPage = lazy(() => import("../clip/clip-page").then((m) => ({ default: m.ClipPage })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
@@ -153,6 +154,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
+    if (route.to === "clip" && !route.id) return clip(null, loose);
     if (route.to === "gone") return <Gone />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
@@ -232,6 +234,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
+    if (plan && route.to === "clip") return clip(plan, { href: `#/p/${plan.id}`, label: who(plan) });
     if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
@@ -257,6 +260,11 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
+  const clip = (p: Plan | null, back: typeof loose) => (
+    <Suspense>
+      <ClipPage key={p?.id ?? ""} plan={p} coach={store.coach} back={back} />
+    </Suspense>
+  );
   const page = (id: PageId) => {
     if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
     return id === "play" ? <Play mine={mine} seen={seen} /> : id === "team" ? <Teams /> : <Front mine={mine} seen={seen} waiting={own ? waiting : null} />;

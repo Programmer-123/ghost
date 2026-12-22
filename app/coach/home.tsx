@@ -5,6 +5,7 @@
 // reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
 import type { ReactNode } from "react";
+import { Mic } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
@@ -53,6 +54,9 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
               {onLookRound ? "Look round first" : "Your players"}
             </LinkButton>
           </div>
+          <a href="#/clip" className="ghost-inlineLink -mt-2 self-start">
+            <Mic aria-hidden className="size-4" /> Or talk over a video and send it
+          </a>
         </div>
         <figure className="relative w-full max-w-[420px] border lg:w-[min(100%,calc((100svh-130px)*0.62))] lg:max-w-none lg:justify-self-end">
           {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
