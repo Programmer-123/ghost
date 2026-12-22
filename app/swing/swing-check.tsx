@@ -177,6 +177,7 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const { body } = kept;
   const shown = shownOf(body);
+  const noWay = body.swings.filter((s) => !s.forward).length > body.swings.length / 2;
   return (
     <div className="flex flex-col gap-4">
       <figure className="relative border">
@@ -208,7 +209,9 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
             ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
-            : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+            : noWay
+              ? "It couldn't tell which way they were hitting in most of these swings, so the front leg and the lean aren't given. Filming may be fine: backhands are often read this way for now."
+              : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
         </p>
       )}
     </div>

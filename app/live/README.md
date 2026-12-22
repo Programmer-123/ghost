@@ -51,7 +51,8 @@ On aryan's clips of 11 Dec 2026, 30 pictures a second, against hits timed by the
 - **Knocked phone:** no false alarm in 56 tries. A 6° tip was caught in 30 of 42 side-on pictures, never from behind. So often, not always.
 - **Raised hand:** no false ask in about 8 minutes of play.
 - **Whole practice in Chromium** at iPhone size, with clip 5382 played in as the camera: 8 quiet swings, 20 with cues, 8 quiet, in under two minutes. The same swings looped, so nothing had changed, and it said so: no check called "there", the cues stopped after the 4th miss, 7° before, 7° after, no clear change. No request left the page's own address and nothing was posted. Each swing was read in 0.9 s, with the trackers on the computer's processor because it had no graphics chip; left on its slow stand-in for one, the page stopped and said the phone couldn't keep up, as it should.
+- **The same in Safari's engine** (WebKit on Linux, 22 Dec), with the clip fed in as a made-up camera, because it has none there: the pictures aren't black, the body and the swings were read, and the practice ran.
 
 ## Not checked
 
-Any real phone: speed, heat, battery, the voice, the silent switch, hearing it in a hall. Any other player. Safari. Indoors at night. Whether anyone learns faster. It doesn't tell a player who has gone too far. It can't see the racket face, grip or wrist, or where the ball went.
+Any real phone: speed, heat, battery, the voice, the silent switch, hearing it in a hall. Any other player. Safari itself, its camera and its sound. Indoors at night. Whether anyone learns faster. It doesn't tell a player who has gone too far. It can't see the racket face, grip or wrist, or where the ball went.

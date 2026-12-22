@@ -1,15 +1,18 @@
 // Builds the coach page (/coach) as a plain static site, so a coach or a player can open it with no server of ours:
 //
-//   npm run build:coach                 # writes out/coach/ (index.html, the scripts, one stylesheet, the fonts)
+//   npm run build:coach                 # writes out/coach/: a page for each address in app/front/pages.ts, the scripts,
+//                                       # one stylesheet and the fonts
 //   npm run build:coach -- --single     # writes out/coach.html, everything in one file, to look at. It says on the
 //                                       # page that it is a preview, because a link made in it has no address to open.
 //
-// COACH_SITE_URL, when set, is the address the site will live at; link previews need it for their picture. The page's
-// own security policy lets it load nothing from anywhere else and send nothing anywhere, which is what the page tells
-// a coach. The Next.js app serves the same components at /coach; this only packs them without it.
+// COACH_SITE_URL, when set, is the address the site will live at; link previews need it for their picture, and search
+// engines for the list of pages. The page's own security policy lets it load nothing from anywhere else and send nothing
+// anywhere, which is what the page tells a coach. The Next.js app serves the same components at /coach; this only packs
+// them without it.
 
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, transform } from "esbuild";
@@ -28,9 +31,7 @@ const FONTS = [
 ];
 // Read, not imported: older Node 22s can't import a .ts file.
 const BRAND = /BRAND = "([^"]+)"/.exec(await readFile(path.join(ROOT, "app/coach/brand.ts"), "utf8"))[1];
-const TITLE = `${BRAND} for coaches`;
-const ABOUT = "One fix, counted before and after.";
-const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
+const SEARCH = "A page for coaches, players and teams in black with fine lines. It opens on what it is, with an example to try. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
 const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
 
 const read = (...p) => readFile(path.join(ROOT, ...p), "utf8");
@@ -63,62 +64,100 @@ async function poseModel(MODEL) {
 }
 const PICTURES = ["coach/reply-example.jpg", "coach/example-swing.jpg"]; // as sample.ts names them, from the page
 const font = (file) => path.join(ROOT, "public/ghost/fonts", file);
+const define = { "process.env.NODE_ENV": '"production"', "process.env.SITE_FOLDERS": single ? '""' : '"1"' };
+const plain = { bundle: true, minify: true, write: false, jsx: "automatic", define, legalComments: "none", logLevel: "warning" };
+
+/** Every page and link this site has, and each page drawn as HTML (app/front/prerender.tsx). */
+async function front() {
+  const made = await build({ ...plain, entryPoints: [path.join(ROOT, "app/front/prerender.tsx")], platform: "node", format: "cjs", target: "node22" });
+  const file = path.join(ROOT, "node_modules/.cache/ghost-front", `${process.pid}.cjs`);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, made.outputFiles[0].text);
+  try {
+    return createRequire(import.meta.url)(file);
+  } finally {
+    await rm(file);
+  }
+}
+
+/** The page's policy allows no styles inside its HTML, so the ones React writes there go in the stylesheet. */
+const looks = new Map();
+const outside = (html) =>
+  html.replace(/ style="([^"]*)"/g, (_, style) => {
+    const css = style.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    if (!looks.has(css)) looks.set(css, looks.size.toString(36));
+    return ` data-look="${looks.get(css)}"`;
+  });
 
 /** The page's script, and beside it the parts only some people need, such as the video counter, each fetched when it's
  *  first opened. In a single file there is nowhere to fetch them from, so they all go in it. */
 async function scripts(tag) {
-  const made = await build({
-    stdin: {
-      contents: 'import { createRoot } from "react-dom/client"; import { CoachApp } from "@/app/coach/coach-app"; createRoot(document.getElementById("page")).render(<CoachApp />);',
-      resolveDir: ROOT,
-      loader: "tsx",
-    },
-    bundle: true, minify: true, write: false, ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: `coach-${tag}`, chunkNames: "part-[hash]", target: ["es2020", "safari15"], jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' }, legalComments: "none", logLevel: "warning",
-    metafile: true,
-  });
+  const target = ["es2020", "safari15"];
+  const [made, boot] = await Promise.all([
+    build({
+      ...plain, target,
+      stdin: {
+        contents: 'import { createRoot } from "react-dom/client"; import { CoachApp } from "@/app/coach/coach-app"; createRoot(document.getElementById("page")).render(<CoachApp at={document.documentElement.dataset.at} />);',
+        resolveDir: ROOT,
+        loader: "tsx",
+      },
+      ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: `coach-${tag}`, chunkNames: "part-[hash]",
+      metafile: true,
+    }),
+    build({ ...plain, target, entryPoints: [path.join(ROOT, "app/front/boot.ts")], format: "iife" }),
+  ]);
   const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
   if (next.length) throw new Error(`the coach page pulls in Next.js (${next[0]}), so it can't stand alone`);
   const all = made.outputFiles.map((f) => ({ name: path.basename(f.path), text: f.text }));
-  return { main: all.find((f) => f.name === `coach-${tag}.js`).text, all };
+  return { main: all.find((f) => f.name === `coach-${tag}.js`).text, all, boot: boot.outputFiles[0].text };
 }
 
 /** The site's own stylesheet, with only the utility classes these files use. */
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/live", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/front", "*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/live", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {
     const src = single ? `data:font/woff2;base64,${(await readFile(font(file))).toString("base64")}` : `fonts/${file}`;
     return `@font-face{font-family:"${family}";src:url("${src}") format("woff2");font-weight:${weight};font-style:${style};font-display:swap}`;
   }));
-  const vars = ':root{--ghost-body:"ghost-body";--ghost-mono:"ghost-mono";--ghost-serif:"ghost-serif"}html,body{background:#000}noscript{display:block;padding:24px;color:#edeff5}';
-  const made = await transform(`${faces.join("")}${vars}${tailwind.build(scanner.scan())}`, { loader: "css", minify: true, target: ["safari15", "chrome111"], logLevel: "error" });
+  const vars = ':root{--ghost-body:"ghost-body";--ghost-mono:"ghost-mono";--ghost-serif:"ghost-serif"}html,body{background:#000}noscript{display:block;padding:24px;color:#edeff5}.wait [data-drawn],.wait #page:has([data-drawn])~*{display:none}';
+  const drawn = [...looks].map(([css, n]) => `[data-look="${n}"]{${css}}`).join("");
+  const made = await transform(`${faces.join("")}${vars}${tailwind.build(scanner.scan())}${drawn}`, { loader: "css", minify: true, target: ["safari15", "chrome111"], logLevel: "error" });
   return made.code;
 }
 
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-function page({ head, tail }) {
-  const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
-  const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:site_name", BRAND], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
+const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
+
+/** One page. `at` is which page is drawn in it, or "link" for the address of a link somebody was sent: its preview is
+ *  its own, and app/front/boot.ts then carries on from the front page's address. */
+function page({ card, at, body = "", head, tail }) {
+  const { path: folder, title, about, picture } = card;
+  const link = at === "link";
+  const meta = [["og:title", title], ["og:description", about], ["og:site_name", BRAND], ["og:type", "website"], ["og:locale", "en_GB"], ...(url ? [["og:url", url + folder], ["og:image", url + picture], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", title]] : [])];
   // 'wasm-unsafe-eval' runs the body tracker; connect-src lets the page fetch its own files and nothing else.
-  const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'";
+  const policy = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri ${folder ? "'self'" : "'none'"}; form-action 'none'`;
+  const known = { "@context": "https://schema.org", "@graph": [
+    { "@type": "WebSite", "@id": `${url}#site`, url, name: BRAND, description: about, inLanguage: "en-GB" },
+    { "@type": "WebApplication", name: BRAND, url, description: about, applicationCategory: "SportsApplication", operatingSystem: "Any, in a web browser", image: url + picture, isPartOf: { "@id": `${url}#site` } },
+  ] };
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB"${single ? "" : ` data-at="${at}"`}>
 <head>
-<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}
+<meta charset="utf-8">${single ? "" : `\n<meta http-equiv="Content-Security-Policy" content="${policy}">`}${folder ? '\n<base href="../">' : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1${single ? "" : ", viewport-fit=cover"}">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#000000">
-<title>${escape(TITLE)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
-<meta name="description" content="${escape(ABOUT)}">
+<title>${escape(title)}</title>${single ? `\n<meta name="claude:search" content="${escape(SEARCH)}">` : ""}
+<meta name="description" content="${escape(about)}">${link ? '\n<meta name="robots" content="noindex">' : url ? `\n<link rel="canonical" href="${url}${folder}">` : ""}
 ${meta.map(([k, v]) => `<meta property="${k}" content="${escape(v)}">`).join("\n")}
-${url ? '<meta name="twitter:card" content="summary_large_image">\n' : ""}${head}
+${url ? '<meta name="twitter:card" content="summary_large_image">\n' : ""}${url && at === "front" ? `<script type="application/ld+json">${JSON.stringify(known).replace(/</g, "\\u003c")}</script>\n` : ""}${head}
 </head>
 <body>
-${single ? `<p style="margin:0;padding:12px 20px;border-bottom:1px solid #2a2e38;color:#8a92a3;font:400 13px/1.5 ghost-body,sans-serif">${escape(PREVIEW)}</p>\n` : ""}<div id="page"></div>
+${single ? `<p style="margin:0;padding:12px 20px;border-bottom:1px solid #2a2e38;color:#8a92a3;font:400 13px/1.5 ghost-body,sans-serif">${escape(PREVIEW)}</p>\n` : ""}<div id="page">${body && `<div data-drawn>${body}</div>`}</div>${single ? "" : "\n<!--foot-->"}
 <noscript><p>${BRAND} needs JavaScript to count your balls.</p></noscript>
 ${tail}
 </body>
@@ -128,23 +167,36 @@ ${tail}
 
 // A new name for each build of the script and styles, so a phone never mixes an old one with a new page.
 const tag = Date.now().toString(36);
-const [js, css] = await Promise.all([scripts(tag), styles()]);
+const { PAGES, PAGE_IDS, LINKS, LINK_IDS, draw } = await front();
+const pages = PAGE_IDS.map((at) => ({ at, card: PAGES[at], body: single ? "" : outside(draw(at)) }));
+const links = LINK_IDS.map((id) => ({ at: "link", card: LINKS[id] }));
+const [js, css] = await Promise.all([scripts(tag), styles()]); // after the pages, whose styles go in the stylesheet
 await mkdir(OUT, { recursive: true });
 if (single) {
   const file = path.join(OUT, "coach.html");
   let whole = js.main;
   for (const p of PICTURES) whole = whole.replaceAll(p, `data:image/jpeg;base64,${(await readFile(path.join(ROOT, "public", p))).toString("base64")}`);
-  await writeFile(file, page({ head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
+  await writeFile(file, page({ card: PAGES.front, at: "front", head: `<style>${css}</style>`, tail: `<script>${whole.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>` }));
   console.log(`wrote ${path.relative(ROOT, file)} (${Math.round((whole.length + css.length) / 1024)} KB)`);
 } else {
   const [model, lite] = await Promise.all([poseModel(MODEL), poseModel(LITE)]);
   await rm(SITE, { recursive: true, force: true });
   await mkdir(path.join(SITE, "fonts"), { recursive: true });
   await mkdir(path.join(SITE, "tracker"), { recursive: true });
+  const head = `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">\n<script src="boot-${tag}.js"></script>`;
+  const tail = `<script type="module" src="coach-${tag}.js"></script>`;
+  for (const p of [...pages, ...links]) {
+    await mkdir(path.join(SITE, p.card.path), { recursive: true });
+    await writeFile(path.join(SITE, p.card.path, "index.html"), page({ ...p, head, tail }));
+  }
+  if (url) {
+    await writeFile(path.join(SITE, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${url}sitemap.xml\n`);
+    await writeFile(path.join(SITE, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${url}${p.card.path}</loc></url>`).join("\n")}\n</urlset>\n`);
+  }
   await Promise.all([
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
-    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
+    writeFile(path.join(SITE, `boot-${tag}.js`), js.boot),
     ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
     // Named as app/swing/tracker.ts asks for them.
     // In two halves: Cloudflare serves no file over 25 MiB, and the page puts them back together (TRACKER.parts).
@@ -154,7 +206,7 @@ if (single) {
     cp(path.join(TRACKER, "LICENSE"), path.join(SITE, "tracker/LICENSE.txt")),
     cp(path.join(TRACKER, "NOTICE"), path.join(SITE, "tracker/NOTICE.txt")),
     ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
-    cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
+    ...[...pages, ...links].map(({ card }) => cp(path.join(ROOT, "public/coach", card.picture), path.join(SITE, card.picture))),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),
   ]);
   console.log(`wrote ${path.relative(ROOT, SITE)}/ (script ${Math.round(js.main.length / 1024)} KB, ${Math.round(js.all.reduce((n, f) => n + f.text.length, 0) / 1024)} KB with every part, styles ${Math.round(css.length / 1024)} KB)`);

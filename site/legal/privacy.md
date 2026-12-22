@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last changed: 21 December 2026
+Last changed: 22 December 2026
 
 {name}, trading as Regroove, decides how the information described here is used (the "controller"). Address: {address}. Email: {email}.{ico}
 
@@ -10,6 +10,7 @@ We don't collect anything about you. There is no account, no cookie and no track
 
 - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are never sent to us.
 - **Videos never leave your phone.** The page plays a clip from your phone and copies the one frame you pick. The body check also reads the swings in a clip, with a body tracker that runs on your phone, and keeps only the numbers and one frame there. Nothing is uploaded.
+- **Live cues don't record you.** If you switch them on, your phone reads the camera picture as you swing. No picture is saved or sent, and nothing is left of them when the practice ends. The microphone is never used. Only the before and after numbers are kept, in your own browser.
 - **Our web host sees what every web host sees.** Cloudflare delivers these pages, so it handles your internet address and browser type for a short time, to send the page and stop attacks.
 
 To clear everything, remove the player on the page, or clear this site's data in your browser.

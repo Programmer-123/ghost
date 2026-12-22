@@ -16,9 +16,13 @@ A video you open here is never uploaded. The page plays it from your phone. It k
 
 If you send a video on WhatsApp or by email, that app handles it, by its own rules. Regroove never sees it.
 
+## Live cues
+
+Live cues use your camera while you practise, and only after you say yes to it. Your phone reads each picture and throws it away within about a second. One tiny grey copy stays in its memory until the practice ends, to notice if the phone gets knocked. No picture is saved or sent, and the microphone is never used. What stays, in this browser only, is what to listen for and the numbers from the start and end of your last 30 practices. The live cues page has a button that clears them.
+
 ## Links
 
-When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. It never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
 - A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
