@@ -66,13 +66,14 @@ export type Together = {
   failed: ReadonlySet<string>;
 };
 
-export function useTogether(angles: readonly Angle[]): Together {
+/** `pace0` is how fast it plays until somebody picks another speed. */
+export function useTogether(angles: readonly Angle[], pace0 = 1): Together {
   const videos = useRef(new Map<string, HTMLVideoElement>());
   const [ready, setReady] = useState<ReadonlyMap<string, HTMLVideoElement>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [blocked, setBlocked] = useState(false);
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(pace0);
   const [off, setOff] = useState(-BEFORE_S);
   const pace = useRef(speed);
   const wanted = useRef<number | null>(null);

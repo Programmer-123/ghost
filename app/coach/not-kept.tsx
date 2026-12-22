@@ -22,7 +22,7 @@ export function NotKept({ className }: { className?: string }) {
   const refused = what.split(" ");
   const coach = refused.includes(PLANS_KEY); // a player's own phone has a count to send, and no copy to save
   const photo = refused.every((r) => r === "photo");
-  const pictures = refused.every((r) => r === "pictures" || r === "checks" || r === "photo");
+  const pictures = refused.every((r) => r === "pictures" || r === "checks" || r === "sets" || r === "photo");
   return (
     <div role="alert" className={className}>
       <p className="border border-destructive px-4 py-3 text-[14.5px] leading-relaxed text-pretty">

@@ -3,6 +3,7 @@
 // theirs with them. Where the browser has no database for the page (some private windows) they last until it closes.
 
 import { noteKept } from "../ghost/saving";
+import { dropSet } from "../why/kept";
 import type { Body } from "./body";
 
 export type Side = "before" | "after";
@@ -64,4 +65,5 @@ export async function dropBody(id: string, side: Side): Promise<void> {
   await ask("readwrite", (s) => s.delete(k)).catch(() => {});
 }
 
-export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => (["before", "after"] as const).map((side) => dropBody(id, side))));
+/** Everything read from these players' videos: their two body checks, and their set of good ones against misses. */
+export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => [...(["before", "after"] as const).map((side) => dropBody(id, side)), dropSet(id)]));

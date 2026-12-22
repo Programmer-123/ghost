@@ -108,18 +108,18 @@ const FPS = 30;
 const APART = 6200;
 
 /** A made-up set. `same`: every ball hit by the same swing, give or take. `different`: the front knee bent more on the good ones. */
-export function exampleOf(which: Which, made: number): Example {
+export function exampleOf(which: Which): Example {
   const rand = dice(which === "same" ? 11 : 7);
   const balls = Array.from({ length: 20 }, (_, i): Ball => ({ t: 4000 + i * APART + Math.round(rand.near() * 400), mark: MISSES.has(i) ? "out" : "in" }));
   const poses = balls.flatMap(({ t, mark }) => {
     const bent = which === "same" ? 37 : mark === "in" ? 45 : 27;
     return swingPoses({ knee: bent + rand.near() * 4.5, lean: 6 + rand.near() * 2.5, reach: 1 + rand.near() * 0.05, along: rand.near() * 0.025, slow: 1 + rand.near() * 0.05 }, t, FPS, { before: -FROM + 150, after: TO + 50 }, rand);
   });
-  const halves = halvesOf(poses, balls, "right", ASPECT, FPS, made), by = answerOf(halves, balls).different.map((c) => c.id);
+  const halves = halvesOf(poses, balls, "right", ASPECT, FPS, 0), by = answerOf(halves, balls).different.map((c) => c.id);
   const film = (mark: Ball["mark"]): Film => {
     const t = typical(halves[mark], by)!, hit = balls.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)).t;
     return { hit, aspect: ASPECT, poses: poses.filter((p) => p.t >= hit + FROM - 60 && p.t <= hit + TO + 60).map((p) => ({ t: p.t - hit, points: p.p })), times: [], pictures: [], crop: { x: 0, y: 0, w: 1, h: 1 } };
   };
-  return { made, balls, halves, films: { in: film("in"), out: film("out") } };
+  return { made: 0, balls, halves, films: { in: film("in"), out: film("out") } };
 }
 

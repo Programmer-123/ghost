@@ -170,11 +170,11 @@ test("a swing with nobody in it at the hit isn't laid over anything, and no body
 // ---- the examples, and how often it's wrong -------------------------------------------------------------------------
 
 test("the two made-up sets say what they are there to say", () => {
-  const same = exampleOf("same", 0), a = answerOf(same.halves, same.balls);
+  const same = exampleOf("same"), a = answerOf(same.halves, same.balls);
   assert.deepEqual([a.different, a.left, a.short, a.bunch], [[], [], null, null]);
-  const other = answerOf(exampleOf("different", 0).halves, exampleOf("different", 0).balls);
+  const other = answerOf(exampleOf("different").halves, exampleOf("different").balls);
   assert.deepEqual([other.different.map((c) => c.id), other.left, other.bunch], [["knee"], [], null]);
-  for (const e of [same, exampleOf("different", 0)]) {
+  for (const e of [same, exampleOf("different")]) {
     assert.ok(laid(e.films.in, e.films.out));
     assert.ok(e.films.in.poses[0].t < FROM && e.films.in.poses.at(-1)!.t > TO);
     // What's drawn is one of its own balls, marked as it says.

@@ -61,7 +61,7 @@ function Tile({ tall = "max-h-[min(48svh,640px)] lg:max-h-[64svh]", seen, with: 
 }
 
 /** Play, where in the shot, and how fast. */
-function Controls({ film }: { film: Together }) {
+export function Controls({ film }: { film: Together }) {
   const share = (film.off + BEFORE_S) / (AFTER_S + BEFORE_S);
   const hit = (100 * BEFORE_S) / (AFTER_S + BEFORE_S);
   return (
@@ -95,7 +95,7 @@ function Controls({ film }: { film: Together }) {
   );
 }
 
-function TapToPlay({ film }: { film: Together }) {
+export function TapToPlay({ film }: { film: Together }) {
   if (!film.blocked) return null;
   return (
     <Button type="button" onClick={film.unblock} className="h-14 w-full">
