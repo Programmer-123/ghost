@@ -61,6 +61,7 @@ export function BlindCheck({ id, player, hand: known, cue: told, back }: Props) 
   const pairs = both ? Math.min(12, both.old.swings.length, both.new.swings.length) : 0;
   const racket = Boolean(both?.old.racket && both.new.racket);
   const tell = both ? tells(both.old, both.new) : [];
+  const same = both !== null && both.old.mark === both.new.mark;
   const again = both !== null && kept?.videos[0] === both.old.mark && kept.videos[1] === both.new.mark;
   const screen = run ? "picking" : "videos";
   useEffect(() => {
@@ -142,8 +143,10 @@ export function BlindCheck({ id, player, hand: known, cue: told, back }: Props) 
             />
           ))}
         </div>
-        {!both && <p className="max-w-[60ch] text-[14.5px] leading-relaxed text-pretty text-(--soft)">Film about twelve swings each time, from the same spot, with only the player in the picture. Reading takes a minute or two a video. Nothing is uploaded.</p>}
-        {tell.includes("side") ? (
+        {!both && <p className="max-w-[60ch] text-[14.5px] leading-relaxed text-pretty text-(--soft)">Film about twelve swings each time, from the same spot, with only the player in the picture. It can take a few minutes to read each one. Nothing is uploaded.</p>}
+        {same ? (
+          <p role="alert" className="max-w-[60ch] text-[15px] leading-relaxed text-pretty text-destructive">That&apos;s the same video twice. Open the older one and the newer one.</p>
+        ) : tell.includes("side") ? (
           <p role="alert" className="max-w-[60ch] text-[15px] leading-relaxed text-pretty text-destructive">These were filmed from opposite sides, so you&apos;d know which was which. Use two filmed from the same side.</p>
         ) : both && pairs < FEWEST_PICKS ? (
           <p role="alert" className="max-w-[60ch] text-[15px] leading-relaxed text-pretty text-destructive">
@@ -428,7 +431,7 @@ function Replay({ run, videos, racket }: { run: Run; videos: Record<Age, Video>;
     <section className="flex flex-col gap-4" aria-label="The pairs again">
       <div className="flex items-baseline justify-between gap-4">
         <Label className="shrink-0">{`Pair ${n + 1} of ${count}`}</Label>
-        <span className="text-[14.5px] text-(--soft)">{pick === null ? "You couldn't tell" : <>You picked the <span style={{ color: COLOUR[pick] }}>{pick}</span> one</>}</span>
+        <span className="text-right text-[13.5px] text-(--soft)">{pick === null ? "You couldn't tell" : <>You picked the <span style={{ color: COLOUR[pick] }}>{pick}</span> one</>}</span>
       </div>
       <Two key={n} swings={[videos.old.swings[pair.old], videos.new.swings[pair.new]]} racket={racket} colours={[COLOUR.old, COLOUR.new]} names={["Old", "New"]} />
       <div className="flex gap-2.5">
@@ -448,7 +451,7 @@ function Limits() {
     <details className="border-t">
       <Disclosure>What this proves</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
-        <p>When you know which video is new, you see the change you hoped for. Everybody does. Here you don&apos;t know, so if you keep picking the new swing, the change is there to be seen.</p>
+        <p>When you know which video is new, it&apos;s easy to see the change you hoped for. Here you don&apos;t know, so if you keep picking the new swing, the change is there to be seen.</p>
         <p>Both videos are turned into plain shapes: the same size, the same colour, on the same floor line. Clothes, faces, the court and the date are gone. The body tracker that does it runs on this phone, and nothing is uploaded.</p>
         <p>It&apos;s only fair if the phone stood in the same spot both times. Filmed from somewhere else, the same swing makes a different shape, and you could be picking the camera.</p>
         <p>It says how the swing looks, to one coach. It doesn&apos;t say more balls go in. The count says that.</p>
