@@ -69,3 +69,39 @@ What may be said afterwards:
 
 Y4 cannot pass on this data (75 rows), so this version cannot be called good enough to speak to a player, whatever
 the other numbers say. It is here so the next version is held to it.
+
+## 5. First result (22 Dec 2026, code 488e770, run once with the frozen settings)
+
+7,305 rows from 720 channels, every one scored by models that never saw its channel. Dropped before the split: 63 rows
+with no nameable body part and 49 with too little movement. The full numbers are in the run's own result file.
+
+**Verdict by the frozen rule: not good enough to help a player yet.**
+
+| Question | Without the movement | With the movement (the pick) | Difference, 95% range |
+|---|---|---|---|
+| Which sport | 26.7% (always the commonest) | 66.0% | not needed |
+| Which body part the coach talks about | 31.4% | 36.0% | +4.6 points, 3.3 to 5.9 |
+| ... learners and professionals only (591 rows) | 27.2% | 31.0% | +3.7 points, 0.3 to 7.5 |
+| The right cue out of ten | 10% by chance | 19.4% | 18.3% to 20.5% |
+| Fault or fix, area under the curve | 0.857 | 0.860 | +0.003, -0.004 to 0.010 |
+
+| Bar | Result |
+|---|---|
+| Y1 skeletons carry information | passed |
+| Y2 where a coach would look | **failed**, 4.6 points against a bar of 5 |
+| Y2b the same when playing | passed, only just |
+| Y3 fault or fix | **failed**, the movement adds nothing over the cue's words |
+| Y4 learners | too few to tell, 74 rows |
+| Y5 trust | **failed**, 68% right against a bar of 80% |
+| Y6 right cue out of ten | passed |
+| K1 network needed | yes on both tasks: +1.5 points (0.6 to 2.5) and +0.031 (0.020 to 0.043) over the best simple model |
+
+**What went wrong with faults.** An area of 0.86 looks strong until it is set beside a linear model that only reads
+the cue sentence and scores the same. The label was made by a model that saw the coach's caption, so a sentence that
+warns against something was more likely to be labelled a fault. Until the labels are checked again without the caption,
+`frames_show` says what the coach was talking about, not what the body did. The network's gain over the simple
+movement models on this task is mostly that it uses the words better, so it is no evidence that it reads faults.
+
+**What the movement does tell us.** A little about where a coach looks, on channels never seen before. Part of that
+could still be a coach pointing at or exaggerating the part being talked about. The gain on learners and
+professionals, who are playing and not explaining, is smaller and only just clear of zero.
