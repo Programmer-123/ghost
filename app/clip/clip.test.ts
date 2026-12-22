@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALL, CLOSEST, GRADES, MOST_MS, ROOM, clock, dragTo, endedWords, fileName, fit, keepOn, mbFor, moments, nextGap, noMicFrom, noMicWords, panelOf, pickType, pinch, showing, sizeFor, sizeWords, snapTo, tapped, tidied, timer, under, type Stroke } from "./clip";
+import { GRADES, MOST_MS, ROOM, clock, dragTo, endedWords, fileName, fit, mbFor, nextGap, noMicFrom, noMicWords, panelOf, pickType, showing, sizeFor, sizeWords, tidied, timer, type Stroke } from "./clip";
 
 const knows = (...types: string[]) => (type: string) => types.includes(type);
 const AAC = "video/mp4;codecs=avc1.42E01E,mp4a.40.2";
@@ -13,10 +13,10 @@ test("only a file every phone plays is made", () => {
   assert.equal(pickType(knows("video/mp4"), true), "video/mp4", "an older Safari, which only answers to the plain name");
 });
 
-test("the picture is 720 on its short side, even, and never bigger than it was", () => {
+test("the picture is 720 on its short side, even, whatever came in", () => {
   assert.deepEqual(sizeFor(1080, 1920, 720), { w: 720, h: 1280 });
   assert.deepEqual(sizeFor(3840, 2160, 720), { w: 1280, h: 720 });
-  assert.deepEqual(sizeFor(480, 853, 720), { w: 480, h: 854 });
+  assert.deepEqual(sizeFor(480, 853, 720), { w: 720, h: 1280 });
   const odd = sizeFor(1170, 2532, 540);
   assert.ok(odd.w % 2 === 0 && odd.h % 2 === 0);
 });
@@ -69,20 +69,14 @@ test("a quick finger covers the video and a slow one finds a frame", () => {
   assert.ok(slow > 0.01 && slow < 0.02, `a pixel at a time moves about half a frame, and was ${slow}`);
   assert.equal(dragTo(0.1, -200, 50, 300, 20), 0);
   assert.equal(dragTo(3, 10, 0, 0, 0), 0, "a video with no length yet");
-  assert.equal(snapTo(4.1, [1, 4, 9], 0.3), 4);
-  assert.equal(snapTo(6, [1, 4, 9], 0.3), 6);
-  assert.equal(snapTo(6, [], 0.3), 6);
 });
 
-const line = (when: number | null, ink: Stroke["ink"] = "did"): Stroke => ({ ink, tool: "line", at: [[0, 0], [1, 1]], when });
-test("a line shows on its own frame while that is stopped, or all the time when it's kept on", () => {
-  const all = [line(2), line(5, "do"), line(null)];
-  assert.deepEqual(showing(all, 2, true, 1 / 30), [all[0], all[2]]);
-  assert.deepEqual(showing(all, 2, false, 1 / 30), [all[2]]);
-  assert.deepEqual(showing(all, 2 + 1 / 30, true, 1 / 30), [all[2]], "the next frame along has its own lines");
-  assert.deepEqual(moments([...all, line(2)]), [2, 5]);
-  assert.deepEqual(keepOn(all, [all[0]], true, 2).map((s) => s.when), [null, 5, null]);
-  assert.deepEqual(keepOn(all, [all[2]], false, 7).map((s) => s.when), [2, 5, 7]);
+test("a line shows on the frame it was drawn on, while that is stopped", () => {
+  const line = (when: number): Stroke => ({ ink: "did", tool: "line", at: [[0, 0], [1, 1]], when });
+  const all = [line(2), line(5)];
+  assert.deepEqual(showing(all, 2, true, 1 / 30), [all[0]]);
+  assert.deepEqual(showing(all, 2, false, 1 / 30), []);
+  assert.deepEqual(showing(all, 2 + 1 / 30, true, 1 / 30), [], "the next frame along has its own lines");
 });
 
 test("a nearly straight finger meant a line", () => {
@@ -92,16 +86,6 @@ test("a nearly straight finger meant a line", () => {
   assert.equal(tidied(round, 0.56).tool, "pen");
   assert.equal(tidied([[0.2, 0.2], [0.8, 0.2], [0.4, 0.2]], 1).tool, "pen", "out and back isn't a line");
   assert.equal(tidied([[0.2, 0.2], [0.2, 0.2]], 1).tool, "pen", "no length at all");
-});
-
-test("closer keeps what's under the finger under it, and never shows past the edge", () => {
-  const [px, py] = [0.7, 0.3];
-  const before = under(ALL, px, py), after = under(pinch(ALL, 2, px, py), px, py);
-  assert.ok(Math.abs(before[0] - after[0]) < 1e-9 && Math.abs(before[1] - after[1]) < 1e-9);
-  const corner = pinch(ALL, 100, 0, 0);
-  assert.equal(corner.zoom, CLOSEST);
-  assert.ok(corner.x - 0.5 / corner.zoom >= -1e-9 && corner.y - 0.5 / corner.zoom >= -1e-9);
-  assert.deepEqual(tapped(tapped(ALL, 0.5, 0.5), 0.2, 0.9), ALL);
 });
 
 test("whatever ended it has a plain sentence, and the usual end has none", () => {

@@ -19,6 +19,7 @@
   --soft: #a9b0be;
   --muted-foreground: #969eae;
   --faint: #4a5060;
+  --live: #ff4b3e; /* recording now */
   --you: #ff8a3d; /* what the player did */
   --ghost: #5be7f0; /* the fix */
   --mock: #ffd236; /* made up, to look round */

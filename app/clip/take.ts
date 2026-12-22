@@ -3,6 +3,7 @@
 // everything up to that second. Asking for it each second is also what stops Safari 26 from freezing the picture part
 // way (WebKit bug 315091). The microphone is let go of the moment a recording ends, however it ends.
 
+import type { Size } from "../coach/frame";
 import { SOUND_BITS, noMicFrom, pickType, type Ended, type NoMic, type Voice } from "./clip";
 import { whole } from "./whole";
 
@@ -44,7 +45,14 @@ export function listenTo(mic: MediaStreamTrack): Ear {
   }
 }
 
-export type Take = { file: File; ms: number; /** A picture from it, shown until it's played: an iPhone shows black otherwise. */ poster: string; voice: Voice; why: Ended; /** The phone lost the end of it. */ cut: boolean };
+/** What came out of the recorder. */
+export type Made = { blob: Blob; ms: number; why: Ended; /** The phone lost the end of it. */ cut: boolean };
+export type Take = Made & {
+  voice: Voice;
+  /** A picture from it, shown until it's played: an iPhone shows black otherwise. */
+  poster: Blob | null;
+  size: Size;
+};
 export type Recording = { /** When it began, by performance.now(). */ from: number; end: (why: Ended) => void };
 
 /** The last words are still on their way through the phone when stop is tapped. */
@@ -58,7 +66,7 @@ type Options = {
   canvas: HTMLCanvasElement;
   sound: MediaStreamTrack | null;
   bits: number;
-  onEnd: (made: { blob: Blob; ms: number; why: Ended; cut: boolean } | null) => void;
+  onEnd: (made: Made | null) => void;
 };
 
 /** Records the canvas, with the sound given, until `end`, or until the phone takes something away. */
@@ -108,3 +116,6 @@ export function record({ canvas, sound, bits, onEnd }: Options): Recording {
   recorder.start(1000);
   return { from, end };
 }
+
+/** A picture of what's on a canvas now. */
+export const posterOf = (canvas: HTMLCanvasElement) => new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.85));

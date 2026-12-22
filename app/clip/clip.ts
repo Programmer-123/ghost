@@ -34,9 +34,10 @@ export const GRADES = { full: { short: 720, bits: 1_400_000 }, light: { short: 5
 /** What a second of clip can take up, MB. */
 export const mbFor = (ms: number, bits: number) => ((bits + SOUND_BITS) * ms) / 8e9;
 
-/** The picture's size in the clip: `short` on its short side, both even, which H.264 needs. Never bigger than it was. */
+/** The picture's size in the clip: `short` on its short side, both even, which H.264 needs. A small video is made bigger,
+ *  so the words under it and the lines on it are still sharp. */
 export function sizeFor(w: number, h: number, short: number): { w: number; h: number } {
-  const k = Math.min(1, short / Math.min(w, h));
+  const k = short / Math.min(w, h);
   const even = (n: number) => Math.max(16, Math.round((n * k) / 2) * 2);
   return { w: even(w), h: even(h) };
 }
@@ -95,27 +96,14 @@ export function dragTo(at: number, dx: number, dt: number, wide: number, long: n
 }
 const hold = (t: number, long: number) => Math.min(Math.max(0, t), Math.max(0, long));
 
-/** A tap on the bar near a moment that was drawn on goes to exactly that moment. `reach` is in seconds. */
-export function snapTo(t: number, moments: readonly number[], reach: number): number {
-  const near = [...moments].sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0];
-  return near !== undefined && Math.abs(near - t) <= reach ? near : t;
-}
-
 // ---- what is drawn ------------------------------------------------------------------------------------------------
 
-/** A line, and the moment of the video it belongs to. Null = it stays on whatever the video does. */
-export type Stroke = Mark & { when: number | null };
+/** A line, and the moment of the video it was drawn on, seconds. */
+export type Stroke = Mark & { when: number };
 
-/** The lines on the picture at a moment: the ones drawn on this very frame, while it's stopped, and the ones that stay. */
+/** The lines on the picture at a moment: the ones drawn on this very frame, while it's stopped. */
 export const showing = (strokes: readonly Stroke[], at: number, still: boolean, step: number): Stroke[] =>
-  strokes.filter((s) => s.when === null || (still && Math.abs(s.when - at) < step * 0.55));
-
-/** The moments with something drawn on them, for the bar. */
-export const moments = (strokes: readonly Stroke[]): number[] => [...new Set(strokes.flatMap((s) => (s.when === null ? [] : [s.when])))].sort((a, b) => a - b);
-
-/** The lines in `on` stay on, or belong to this moment again. */
-export const keepOn = (strokes: readonly Stroke[], on: readonly Stroke[], keep: boolean, at: number): Stroke[] =>
-  strokes.map((s) => (on.includes(s) ? { ...s, when: keep ? null : at } : s));
+  still ? strokes.filter((s) => Math.abs(s.when - at) < step * 0.55) : [];
 
 /** How far a path may stray from the line between its ends, as a share of that line, and still have been meant as one. */
 const STRAIGHT = 0.045;
@@ -133,29 +121,6 @@ export function tidied(path: readonly Point[], shape: number): Pick<Mark, "tool"
   const far = at.reduce((n, p, i) => (i ? n + Math.hypot((p[0] - at[i - 1][0]) * shape, p[1] - at[i - 1][1]) : 0), 0);
   return long > 0 && !strays && far < long * 1.25 ? { tool: "line", at: [a, b] } : { tool: "pen", at };
 }
-
-// ---- close up -----------------------------------------------------------------------------------------------------
-
-/** What of the picture shows: how far in, and the point of it in the middle. The window has the picture's own shape. */
-export type Look = { zoom: number; x: number; y: number };
-export const ALL: Look = { zoom: 1, x: 0.5, y: 0.5 };
-export const CLOSEST = 5;
-const within = ({ zoom, x, y }: Look): Look => {
-  const z = Math.min(CLOSEST, Math.max(1, zoom));
-  const room = 0.5 / z;
-  const keep = (n: number) => Math.min(1 - room, Math.max(room, n));
-  return { zoom: z, x: keep(x), y: keep(y) };
-};
-/** The point of the picture under (px, py) of the window, all 0 to 1. */
-export const under = (l: Look, px: number, py: number): Point => [l.x + (px - 0.5) / l.zoom, l.y + (py - 0.5) / l.zoom];
-/** Closer by `by`, with what was under (px, py) now under (qx, qy): two fingers can pinch and drag at once. */
-export function pinch(l: Look, by: number, px: number, py: number, qx = px, qy = py): Look {
-  const zoom = Math.min(CLOSEST, Math.max(1, l.zoom * by));
-  const [x, y] = under(l, px, py);
-  return within({ zoom, x: x - (qx - 0.5) / zoom, y: y - (qy - 0.5) / zoom });
-}
-/** A double tap: in on what was tapped, or back out to all of it. */
-export const tapped = (l: Look, px: number, py: number): Look => (l.zoom > 1.05 ? ALL : pinch(l, 2.2, px, py, 0.5, 0.5));
 
 // ---- what is said -------------------------------------------------------------------------------------------------
 

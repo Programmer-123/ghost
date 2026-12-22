@@ -25,7 +25,7 @@
   --accent:#0e1015; --accent-foreground:#edeff5; --border:rgb(237 239 245 / .14); --input:rgb(237 239 245 / .26); --ring:#edeff5;
   --comparison:#9c86f2; --panel:#000; --studio:#000; --media:#000; --destructive:#ff8f8f;
   /* The look's own tokens. */
-  --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2; --mock:#ffd236;
+  --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2; --mock:#ffd236; --live:#ff4b3e;
   --soft:#a9b0be; --faint:#4a5060; --line:rgb(237 239 245 / .14); --line-strong:rgb(237 239 245 / .42);
   --radius:0px;
   --ghost-gutter:48px;
