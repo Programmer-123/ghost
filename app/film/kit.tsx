@@ -60,7 +60,7 @@ function Ground({ sport }: { sport: Sport }) {
         <rect x={43} y={20} width={154} height={234} {...line} />
         <path d="M43 20H197" stroke="var(--soft)" strokeWidth={3} />
         <path d="M43 150.6H197M120 150.6V254M43 189H81.4V150.6M158.6 150.6V189H197" {...line} />
-        <rect x={173} y={169} width={24} height={48} {...aim} />
+        <rect x={173} y={189} width={24} height={36} {...aim} />
       </>
     );
   }
