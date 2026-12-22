@@ -11,7 +11,7 @@ import { Shape } from "./shape";
 import { Sound } from "./sound";
 import { dayNumber, Store } from "./store";
 import { BodyReader, framing, raisedHand, type Body, type Hand, type Point } from "./swing";
-import { $, button, el, facts, fixOf, label, PART, progress, put, quiet, say, show, voice } from "./ui";
+import { $, button, el, facts, fixOf, label, onCourt, PART, progress, put, quiet, say, show, voice } from "./ui";
 import { Live, type LiveFlight } from "./live";
 import { Versus } from "./versus";
 
@@ -262,7 +262,7 @@ function matchEnd(m: Match, fix: Part | null) {
   actions = { one, both: rematch };
   show(label(`You ${m.score.you}, ${m.level.name} ${m.score.them}`), el("h1", {}, won ? `You beat ${m.level.name}.` : `${m.level.name} won that one.`),
     fix ? voice(`${PART[fix].fix}. ${countOf(m, fix)}`) : voice(m.grades.length > 3 ? "Nothing to fix there. Try someone harder." : "Too few swings to say anything about."),
-    facts(m.tally), sofa ? el("p", { class: "soft" }, "Played without a camera, so this was your timing and not your swing.") : null,
+    sofa ? null : onCourt(fix), facts(m.tally), sofa ? el("p", { class: "soft" }, "Played without a camera, so this was your timing and not your swing.") : null,
     gesture(one === teach ? "for ten balls on that" : one === onward ? `to play ${next.name}` : "to play again", "for a rematch"),
     el("div", { class: "row" }, button(one === teach ? "Ten balls on that" : one === onward ? `Play ${next.name}` : "Play again", one, true), one !== rematch ? button("Rematch", rematch) : null, teach && one !== teach ? button("Ten balls on that", teach) : null),
     quiet("Back to the start", home));
@@ -273,13 +273,13 @@ function lessonEnd(m: Match, l: Extract<Plan, { kind: "lesson" }>) {
   const now = m.tally[l.part], better = now.good / Math.max(1, now.of) > l.before.good / Math.max(1, l.before.of); sound.end(better); result!.fix = l.part;
   const rematch = () => { plan = { kind: "match" }; again(); }, more = () => lesson(l.part, { ...now }); actions = { one: rematch, both: more };
   show(label(`Ten balls: ${PART[l.part].name}`), el("p", { class: "total" }, `${now.good} of ${now.of}`), el("h2", {}, `It was ${l.before.good} of ${l.before.of} in your last game.`),
-    voice(better ? "That's it. Now do it in a match." : PART[l.part].how), gesture(`to play ${levelOf(level).name} again`, "for ten more"),
+    voice(better ? "That's it. Now do it in a match." : PART[l.part].how), onCourt(l.part), gesture(`to play ${levelOf(level).name} again`, "for ten more"),
     el("div", { class: "row" }, button(`Play ${levelOf(level).name}`, rematch, true), button("Ten more", more)), quiet("Back to the start", home));
 }
 function weekEnd(m: Match, fix: Part | null) {
   const week = weekOf(dayNumber()), was = store.best(week), best = store.week(week, m.points), retry = () => again(), teach = fix ? () => lesson(fix, { ...m.tally[fix] }) : null; sound.end(best); actions = { one: retry, both: teach ?? retry };
   show(label(best ? "Your best this week" : "This week's twelve"), el("p", { class: "total" }, String(m.points)), el("h2", {}, `Out of ${FULL_MARKS}.${was !== null && !best ? ` Your best is ${was}.` : ""}`),
-    fix ? voice(`${PART[fix].fix}. ${countOf(m, fix)}`) : voice("Nothing to fix there."), facts(m.tally), gesture("to go again", teach ? "for ten balls on that" : "to go again too"),
+    fix ? voice(`${PART[fix].fix}. ${countOf(m, fix)}`) : voice("Nothing to fix there."), onCourt(fix), facts(m.tally), gesture("to go again", teach ? "for ten balls on that" : "to go again too"),
     el("div", { class: "row" }, button("Go again", retry, true), teach ? button("Ten balls on that", teach) : null, button("Challenge someone", () => $("panel").append(copyLine("Everyone gets the same twelve balls until Monday:", `Ghost Rally, this week's twelve balls: ${m.points} of ${FULL_MARKS}. Your swing, no racket. Beat it by Sunday.`)))), quiet("Back to the start", home));
 }
 function duelEnd() {
