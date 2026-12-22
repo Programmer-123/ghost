@@ -1,10 +1,11 @@
 {
-  // Ghost's public site on Cloudflare: plain files, no server code. Cloudflare runs "node site/build.mjs" first, set in
-  // its own build settings (site/README.md). The web address is here and in site/address.json, and has to match.
+  // Ghost's public site on Cloudflare: plain files, no server code. "wrangler deploy" builds it first, so Cloudflare's own
+  // build settings need nothing (site/README.md). The web address is here and in site/address.json, and has to match.
   "name": "ghost",
   "compatibility_date": "2026-12-21",
   "routes": [{ "pattern": "getregroove.com", "custom_domain": true }],
   "workers_dev": false, // one address only: a browser keeps a coach's players apart for each address
   "preview_urls": false,
+  "build": { "command": "node site/build.mjs" },
   "assets": { "directory": "./out/coach" }
 }

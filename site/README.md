@@ -25,7 +25,7 @@ UK law wants the seller's name, address and email on the site. They are typed in
 
 | Setting | Value |
 |---|---|
-| Build command | `node site/build.mjs` |
+| Build command | empty: `wrangler.jsonc` runs `node site/build.mjs` before each deploy |
 | Deploy command | `npx wrangler deploy` (already there) |
 | Production branch | `main`, with builds for other branches off |
 | Build variables | the seller's details above |
