@@ -944,7 +944,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     monkeypatch.setattr(cloudsync, "PART", 5000)
     assert cloudsync.pack(mac, packs) == 0
     parts = sorted(p.name for p in packs.glob("stills_*.tar"))
-    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p6.tar")
+    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p7.tar")
     cloudsync.pack(mac, packs)
     assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
     assert [p.name for p in packs.glob("captions_*")] == ["captions_0000.tar.gz"]
@@ -952,7 +952,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     cloud.mkdir()
     here = _judged("v2_0.npz#1.0", cue="Judged in the cloud")
     (cloud / "judged_opus.jsonl").write_text(json.dumps(here))  # no newline at the end: a write that was cut short
-    late = packs / parts[-1]
+    late = packs / next(p for p in parts if p.endswith("_p6.tar"))
     held = late.read_bytes()
     late.unlink()
     broken = packs / parts[0]
@@ -968,7 +968,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     broken.write_bytes(good)
     late.write_bytes(held)
     assert cloudsync.unpack(packs, cloud) == 0
-    assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"] if r["video"] != "v1"}
+    assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"]}
     assert [p.name for p in (cloud / "subs").iterdir()] == ["v0.vtt"]
     assert (cloud / "pro" / "labels.jsonl").read_text() == '{"player": "A"}'
     rows = {r["key"]: r for r in cuejudge._read_jsonl(cloud / "judged_opus.jsonl")}
