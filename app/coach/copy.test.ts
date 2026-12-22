@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bring, readCopy, writeCopy, type Owned } from "./copy";
-import { EMPTY_STORE, planOf, type Store } from "./plan";
+import { bodyOf } from "../swing/body";
+import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
+import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { DAY_MS, EMPTY_STORE, planOf, type Store } from "./plan";
 import { samplePlans } from "./sample";
 
 const NOW = 1_800_000_000_000;
@@ -59,4 +61,81 @@ test("a captain's teams are in the copy, and one already here is left as it is",
   const next = bring({ ...EMPTY_STORE, teams: [team("team0002", "Mine")] }, back!.store);
   assert.deepEqual(next.teams?.map((t) => t.team.name), ["Mine", "Firsts"]);
   assert.equal(bring(EMPTY_STORE, store).teams, undefined);
+});
+
+// ---- body checks ----------------------------------------------------------------------------------------------------
+
+/** A made-up body standing side on, its hand crossing the picture from right to left as it hits. */
+const poses: Pose[] = Array.from({ length: 41 }, (_, i) => ({
+  t: i * 33,
+  p: Array.from({ length: 33 }, (_, k) => ({ x: k === LM.rWrist ? 0.9 - i * 0.02 : 0.5 + (k % 2) * 0.02, y: 0.1 + k * 0.025, v: 0.9 })),
+  w: Array.from({ length: 33 }, (_, k): Spot3 => [(k % 2) * 0.1, k * 0.05, 0]),
+}));
+const body = bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW);
+const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2 } };
+const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
+
+/** The body without the numbers the page is holding back, which a copy leaves out. */
+const shownOnly = (b: typeof body) => {
+  const keep = (o: object) => Object.fromEntries(Object.entries(o).filter(([id]) => METRICS.some((m) => m.id === id)));
+  return { ...b, swings: b.swings.map((s) => ({ ...s, values: keep(s.values), why: keep(s.why) })) };
+};
+
+test("a body check comes back exactly as it was kept, less the numbers the page holds back", async () => {
+  assert.ok(body.swings.length && body.shown, "the made-up swing is read, so there is something to lose");
+  const back = await readCopy(new Blob([await writeCopy(store, [], [check])]));
+  assert.equal(back?.bodies.length, 1);
+  const [{ id, side, kept }] = back!.bodies;
+  assert.deepEqual([id, side], ["sample05", "after"]);
+  // A new field in Body has to be read in app/swing/read-kept.ts too, or a copy would lose it: this is where that shows.
+  assert.deepEqual(plain(kept.body), plain(shownOnly(body)));
+  assert.deepEqual(new Uint8Array(await kept.frame.arrayBuffer()), JPEG);
+  // The same goes for anything kept beside the body, read in copy.ts.
+  assert.deepEqual({ ...kept, body: 0, frame: 0 }, { ...check.kept, body: 0, frame: 0 });
+});
+
+test("a copy made before left-out swings were counted opens, and an impossible count is dropped", async () => {
+  const file = JSON.parse(await writeCopy(store, [], [check]));
+  const [{ left, ...older }] = file.bodies;
+  assert.equal(left, 2);
+  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n }))]) {
+    const back = await readCopy(new Blob([JSON.stringify({ ...file, bodies: [was] })]));
+    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept], [1, false]);
+  }
+});
+
+test("a body check that has been changed can't break the page or put anything but numbers on it", async () => {
+  const file = JSON.parse(await writeCopy(store, [], [check]));
+  const [good] = file.bodies;
+  const read = async (b: unknown) => (await readCopy(new Blob([JSON.stringify({ ...file, bodies: [b] })])))!.bodies;
+  for (const bad of [null, 7, { ...good, id: "nobody1" }, { ...good, side: "reply" }, { ...good, frame: btoa("<svg onload=x>") }, { ...good, body: null }, { ...good, body: { ...good.body, aspect: 0 } }, { ...good, body: { ...good.body, summary: "x" } }]) {
+    assert.deepEqual(await read(bad), []);
+  }
+  const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "lean", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] } } });
+  assert.deepEqual(odd.kept.body.swings, []);
+  assert.equal(odd.kept.body.shown, null);
+  assert.deepEqual(odd.kept.body.summary.map((s) => s.id), METRICS.map((m) => m.id));
+  assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "lean"), { id: "lean", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
+});
+
+test("a copy saved before body checks existed still opens", async () => {
+  const { bodies, ...old } = JSON.parse(await writeCopy(store, [picture], [check]));
+  assert.equal(bodies.length, 1);
+  const back = await readCopy(new Blob([JSON.stringify(old)]));
+  assert.deepEqual([back?.stills.length, back?.bodies], [1, []]);
+});
+
+test("the page asks for a copy once a week's work is in this browser alone, and not before", () => {
+  const [p] = real;
+  const count = (days: number) => ({ at: NOW - days * DAY_MS, kind: "practice" as const, hit: 9, of: 20 });
+  const at = (made: number, counts: number[], copied?: number): Store => ({ ...EMPTY_STORE, plans: [{ ...p, made: NOW - made * DAY_MS, counts: counts.map(count) }], ...(copied === undefined ? {} : { copied: NOW - copied * DAY_MS }) });
+  assert.equal(copyDue(EMPTY_STORE, NOW), null);
+  assert.equal(copyDue({ ...EMPTY_STORE, plans: samplePlans(NOW) }, NOW), null, "made-up players are nothing to lose");
+  assert.equal(copyDue(at(2, [1]), NOW), null, "two days in");
+  assert.deepEqual(copyDue(at(8, []), NOW), { since: 0 }, "a player set up last week");
+  assert.deepEqual(copyDue(at(20, [9, 3]), NOW), { since: 2 }, "never copied");
+  assert.equal(copyDue(at(20, [9, 3], 2), NOW), null, "copied two days ago");
+  assert.equal(copyDue(at(20, [19], 10), NOW), null, "an old copy with nothing new since");
+  assert.equal(copyDue(at(20, [19, 1], 10), NOW), null, "one count yesterday can wait");
+  assert.deepEqual(copyDue(at(20, [19, 7, 1], 10), NOW), { since: 2 });
 });

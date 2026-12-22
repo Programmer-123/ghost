@@ -2,6 +2,7 @@
 // "before" and one "after" for each player, and one pair for the page's own two-clip compare. Removing a player takes
 // theirs with them. Where the browser has no database for the page (some private windows) they last until it closes.
 
+import { noteKept } from "../ghost/saving";
 import type { Body } from "./body";
 
 export type Side = "before" | "after";
@@ -71,16 +72,15 @@ export async function putBody(id: string, side: Side, kept: Kept): Promise<boole
     const row: Row = { ...kept, frame: await kept.frame.arrayBuffer() };
     await ask("readwrite", (s) => s.put(row, k));
     spare.delete(k);
-    return true;
   } catch {
     spare.set(k, kept);
-    return false;
   }
+  return noteKept("checks", spare.size === 0);
 }
 
 export async function dropBody(id: string, side: Side): Promise<void> {
   const k = key(id, side);
-  spare.delete(k);
+  if (spare.delete(k)) noteKept("checks", spare.size === 0);
   await ask("readwrite", (s) => s.delete(k)).catch(() => {});
 }
 
