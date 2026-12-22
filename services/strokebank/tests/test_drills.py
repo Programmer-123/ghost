@@ -14,8 +14,8 @@ USE = {"in": 1, "out": 1, "list_price_usd": 0.0}
 
 def drill(t=0, **kw) -> dr.DrillRead:
     return dr.DrillRead(**{**dict(
-        t=t, name="Shadow swing to a stop", steps="Swing without a ball and freeze at the finish.", fault="falling over",
-        feel="", stroke="Forehand drive", level_hint="any", equipment="", needs=["none"], home_ok=True, dose="",
+        t=t, name="Shadow swing to a stop", steps="Swing without a ball and freeze at the finish.",
+        short="Swing with no ball and freeze.", alone_or_feed=True, fault="falling over", feel="", stroke="Forehand drive", level_hint="any", equipment="", needs=["none"], home_ok=True, dose="",
         safety="", clear=True), **kw})
 
 
@@ -71,7 +71,7 @@ def test_full_captions_beat_moments_and_a_video_is_read_again_when_they_arrive(b
     asked = answers(monkeypatch, lambda text, out: reads(text))
     assert dr.read(None, "m", "medium", 2, ["squash"]) == 0
     assert set(dr.best_reads()) == {"v0", "v1", "v2", "v3"}  # never the video about children
-    assert len(asked) == 1 and "only some moments" in asked[0]  # short videos share a question
+    assert len(asked) == 2 and "only some moments" in asked[0]  # short videos share a question
     assert dr.to_read(["squash"]) == []
 
     (bank / "subs").mkdir()
@@ -112,19 +112,23 @@ def test_copied_words_are_written_again_once_and_then_dropped():
     said = "so what you do is swing slowly and stop your racket at the front wall ten times for me"
     v = {"id": "v", "channel": "Coach Club", "lines": [(30, said)]}
     copied = "Swing slowly and stop your racket at the front wall."
-    rows = [drill(30, steps=copied, dose="10 times").model_dump(), drill(30, steps=copied, dose="3 sets of 12").model_dump(),
-            drill(400).model_dump(), drill(30, name="Coach Club stop drill").model_dump()]
+    rows = [d.model_dump() for d in (
+        drill(30, steps=copied, dose="10 times"), drill(30, steps=copied, dose="3 sets of 12"), drill(400),
+        drill(30, name="Coach Club stop drill", short="Swing slowly. " * 20))]
     notes = []
 
     def reword(lines):
         notes.extend(lines)
         return {0: "Make a slow swing and hold it, racket pointing forward.", 1: copied, 2: "Slow swing with a stop"}
+        # nothing comes back for the text that is too long for the coach page
 
     kept, why = dr.checked(v, rows, reword)
-    assert len(notes) == 3 and "too close" in notes[0] and "names the channel" in notes[2]
+    assert notes[0].startswith("steps | copied words, 'swing slowly and stop your racket at the'")
+    assert "names the channel" in notes[2] and "180 characters" in notes[3] and len(notes) == 4
     assert [d["steps"][:4] for d in kept] == ["Make", "Swin"] and kept[1]["name"] == "Slow swing with a stop"
     assert [d["dose"] for d in kept] == ["10 times", ""]  # the second lost its steps; the third never had a dose
-    assert why == {"too close to the coach's own sentence": 1, "time outside the video": 1}
+    assert [d["short"] for d in kept] == ["Swing with no ball and freeze.", ""]  # the drill stands without it
+    assert why == {"steps: copied words": 1, "time outside the video": 1}
 
 
 def test_only_doses_and_numbers_the_coach_said_are_kept():
@@ -151,7 +155,7 @@ def library(monkeypatch, bank, join=True):
             return cl.Families(families=[cl.Family(stroke="forehand drive", names=[0])])
         n = len(text.splitlines()) - 2
         return drills.DrillDrafts(cards=[drills.DrillDraft(
-            name="Freeze the finish", steps="Swing with no ball and hold the finish.", fixes=["losing balance"], feel="",
+            name="Freeze the finish", steps="Swing with no ball and hold the finish.", short="x" * 201, fixes=["losing balance"], feel="",
             equipment="", safety="invented warning", members=list(range(n)) + [99])] if join else [])
 
     return ask
@@ -159,13 +163,14 @@ def library(monkeypatch, bank, join=True):
 
 def test_the_book_counts_channels_doses_and_needs_in_code(bank, monkeypatch):
     read_bank(bank, v0={"dose": "10 each side"}, v3={"dose": "10 each side"}, v1={"dose": "5 minutes", "needs": ["court"]},
-              v2={"home_ok": False, "level_hint": "beginner"})
+              v2={"home_ok": False, "level_hint": "beginner", "alone_or_feed": False})
     assert drills.build(["squash", "tennis"], library(monkeypatch, bank)) == 0
     [card] = json.loads((bank / "drillbook.json").read_text())["cards"]
     assert card["support"] == {"channels": 3, "videos": 4} and card["status"] == "candidate"
     assert card["dose_said"] == [{"dose": "10 each side", "channels": 1}, {"dose": "5 minutes", "channels": 1}]
     assert card["needs"] == ["none"] and card["home_ok"] and card["levels"] == ["any"]
     assert card["safety"] == ""  # no coach gave a warning, so there is none
+    assert card["short"] == "Swing with no ball and freeze." and card["page_ok"]  # Claude's was over 200 characters
     text = "".join((bank / f).read_text() for f in ("drillbook.json", "drillbook_all.json", "DRILLBOOK.md"))
     assert not any(x in text for x in ("v0", "Coach Club", "youtube.com")) and card["id"] not in (bank / "DRILLBOOK.md").read_text()
     assert json.loads((bank / "drillbook_members.json").read_text())[card["id"]] == ["v0@0#0", "v1@20#0", "v2@40#0", "v3@60#0"]
@@ -194,6 +199,15 @@ def test_players_see_only_drills_a_person_approved(bank, monkeypatch):
 
 
 # ---------------------------------------------------------------- links, audit, cues
+def test_squash_is_read_first_unless_it_is_a_small_sample(bank):
+    cands = [{"id": f"{s}{i}", "sport": s, "title": "t", "channel": "c"} for s in ("golf", "tennis", "squash") for i in (0, 1)]
+    save(bank / "candidates.jsonl", cands)
+    save(bank / "moments.jsonl", [{"video": c["id"], "t0": 0, "t1": 9, "text": talk("x")} for c in cands])
+    sports = ["squash", "tennis", "golf"]
+    assert [v["sport"] for v in dr.to_read(sports)] == ["squash", "squash", "tennis", "tennis", "golf", "golf"]
+    assert [v["sport"] for v in dr.to_read(sports, spread=True)] == sports * 2
+
+
 def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypatch):
     read_bank(bank, v0={"steps": "A"}, v1={"steps": "B"}, v2={"steps": "C"}, v3={"steps": "D"})
     drills.build(["squash"], library(monkeypatch, bank, join=False))

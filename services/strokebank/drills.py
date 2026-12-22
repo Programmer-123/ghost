@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
-from strokebank.drillread import best_reads, cues_out, lines_in, read, videos
+from strokebank.drillread import SHORT, best_reads, cues_out, lines_in, read, videos
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK
@@ -54,6 +54,8 @@ APPROVALS = REPO / "docs" / "strokebank" / "drill_approvals.json"
 class DrillDraft(BaseModel):
     name: str = Field(description="A short plain name that says what the player does, at most 7 words")
     steps: str = Field(description="How to do it, at most 45 words: how to set up, what to do, what to watch for")
+    short: str = Field(description="The same drill for a small card: one or two plain sentences, at most 180 "
+                                   "characters, still enough to go and do it")
     fixes: list[str] = Field(description="The faults members use it for, most common first, at most 4, each at most 9 "
                                          "words; empty if no member names one")
     feel: str = Field(description="What members say it should feel like or lead to, at most 16 words, or ''")
@@ -68,7 +70,7 @@ class DrillDrafts(BaseModel):
 
 class CueLink(BaseModel):
     cue: int
-    drills: list[int] = Field(description="Ids of the drills that train this fix, best first, at most 3; empty if none")
+    drills: list[int] = Field(description="Ids of the drills that train this fix, best first, at most 5; empty if none")
 
 
 class CueLinks(BaseModel):
@@ -107,7 +109,7 @@ MERGE_SYSTEM = ("You finish a library of practice drills. You get draft cards fo
 LINK_SYSTEM = """You match coaching fixes with practice drills for the same stroke. For each fix choose the drills that
 make a player practise exactly that change: doing the drill well should need the fix, or make the fault hard to do.
 Being about the same stroke or body part is not enough, and a drill that trains the opposite is wrong. Most fixes have
-no such drill on the list; then answer with an empty list. Best first, at most 3."""
+no such drill on the list; then answer with an empty list. Best first, at most 5."""
 TAUGHT_SYSTEM = """Each item is a stretch of captions from a coaching video and a description of a drill. Say if the
 coach teaches that drill in that stretch.
 taught: they teach this exercise there, and everything in the description is in their words
@@ -127,7 +129,7 @@ def drill_rows() -> list[dict]:
 
 
 def own_card(d: dict) -> dict:
-    return {**{k: d[k] for k in ("name", "steps", "feel", "equipment", "safety")},
+    return {**{k: d[k] for k in ("name", "steps", "short", "feel", "equipment", "safety")},
             "fixes": [d["fault"]] if d["fault"] else [], "members": [d]}
 
 
@@ -145,7 +147,7 @@ DRILLS = cl.Recipe(
 
 def drill_id(sport: str, stroke: str, c: dict) -> str:
     """Names the exact wording a player would see: change any of it and an earlier approval no longer covers it."""
-    shown = [c.get(k) for k in ("name", "steps", "fixes", "feel", "equipment", "safety", "needs", "home_ok")]
+    shown = [c.get(k) for k in ("name", "steps", "short", "fixes", "feel", "equipment", "safety", "needs", "home_ok")]
     doses = sorted(d["dose"] for d in c.get("dose_said", []))
     return hashlib.sha256(json.dumps([sport, stroke, shown, doses]).encode()).hexdigest()[:12]
 
@@ -157,13 +159,17 @@ def finish(sport: str, stroke: str, c: dict) -> dict:
     levels = {d["level_hint"] for d in m} - {"unclear"}
     doses = Counter(dose for _, dose in {(d["channel"] or d["video"], cl.norm(d["dose"])) for d in m if d["dose"]})
     warned = list(dict.fromkeys(d["safety"] for d in m if d["safety"]))  # never lost, never Claude's own
-    out = {"name": c["name"], "sport": sport, "stroke": stroke, "steps": c["steps"], "fixes": c["fixes"],
-           "feel": c["feel"], "equipment": c["equipment"], "needs": needs or ["none"],
+    short = min((s for s in [c["short"]] + [d["short"] for d in m] if 0 < len(s) <= SHORT), default="",
+                key=lambda s: s != c["short"])  # the card's own if it fits, else that of a drill behind it
+    out = {"name": c["name"], "sport": sport, "stroke": stroke, "steps": c["steps"], "short": short,
+           "fixes": c["fixes"], "feel": c["feel"], "equipment": c["equipment"], "needs": needs or ["none"],
            "home_ok": 2 * sum(d["home_ok"] for d in m) > len(m) and "court" not in needs,
            "dose_said": [{"dose": d, "channels": n} for d, n in sorted(doses.items(), key=lambda x: (-x[1], x[0]))],
            "safety": (c["safety"] or " ".join(warned)) if warned else "",
            "levels": ["any"] if not levels or "any" in levels else sorted(levels)}
     return {"id": drill_id(sport, stroke, out), **out, "status": "candidate",
+            # fits the coach page: short enough, and to be done alone or with a simple feed
+            "page_ok": bool(short) and 2 * sum(d["alone_or_feed"] for d in m) > len(m),
             "support": {"channels": len({d["channel"] or d["video"] for d in m}),
                         "videos": len({d["video"] for d in m})}}
 
@@ -226,7 +232,8 @@ def build(sports: list[str], ask: Callable) -> int:
             _save(cards, members)
             mine_made = [c for c in cards if c["sport"] == sport]
             print(f"{sport}: {len(mine)} drills -> {len(mine_made)} cards, "
-                  f"{sum(c['support']['channels'] >= 2 for c in mine_made)} taught by 2+ channels", flush=True)
+                  f"{sum(c['support']['channels'] >= 2 for c in mine_made)} taught by 2+ channels, "
+                  f"{sum(c['page_ok'] for c in mine_made)} fit the coach page", flush=True)
 
     cl.together(ask, one_sport, sports)
     return 0
@@ -266,7 +273,7 @@ def link(ask: Callable) -> int:
                          + [f"{i} | {say_drill(d)}" for i, d in enumerate(drills)]
                          + ["Fixes:"] + [f"{i} | {say_cue(c)}" for i, c in enumerate(cues)])
         got = {x.cue: x.drills for x in reversed(ask(LINK_SYSTEM, text, CueLinks).cues)}
-        return {c["id"]: [drills[k]["id"] for k in dict.fromkeys(got.get(i, [])) if 0 <= k < len(drills)][:3]
+        return {c["id"]: [drills[k]["id"] for k in dict.fromkeys(got.get(i, [])) if 0 <= k < len(drills)][:5]
                 for i, c in enumerate(cues)}
 
     qs = [(s, st, part, ds) for s, st, cues, ds in choices(ask) for part in cl.chunks(cues, 40)]
@@ -355,7 +362,7 @@ def approve(ids: list[str], by: str) -> int:
         return 1
     for i in ids:
         ok[i] = {"by": by, "on": date.today().isoformat(),
-                 **{k: cards[i][k] for k in ("sport", "stroke", "name", "steps", "fixes", "safety")}}
+                 **{k: cards[i][k] for k in ("sport", "stroke", "name", "steps", "short", "fixes", "safety")}}
     APPROVALS.write_text(json.dumps({"approved": ok}, indent=1) + "\n")
     print(f"{len(ids)} approved by {by}")
     return 0
