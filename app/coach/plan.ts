@@ -374,6 +374,8 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Movement called out loud: setting a drill, or the one in a link (`code`; app/ghosting/drill.ts reads it). */
+  | { to: "ghosting"; code?: string }
   /** What a player sees once they have taken themselves off this phone. */
   | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
@@ -385,6 +387,8 @@ export function parseRoute(hash: string): Route {
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
   const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
   if (icon) return { to: "app", icon: icon[1] };
+  const drill = /^drill(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (drill) return { to: "ghosting", code: drill[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
@@ -394,6 +398,7 @@ export function parseRoute(hash: string): Route {
   if (a === "app") return { to: "app" };
   if (a === "my-shot") return { to: "my-shot" };
   if (a === "shots") return { to: "shots" };
+  if (a === "ghosting") return { to: "ghosting" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };

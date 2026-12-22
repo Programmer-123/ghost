@@ -22,6 +22,7 @@ What someone sees who has never heard of Regroove, and a page each for coaches, 
 | `/#/about` | The front page, whoever it is |
 | `/coach/`, `/play/`, `/team/` | A page each, to send to a coach, a player or a captain |
 | `/plan/`, `/count/`, `/result/`, `/join/` | Nothing by themselves: each is where a kind of link can point, so a chat shows a preview that fits |
+| `/drill/` | A [movement drill](../ghosting/README.md) a coach has sent |
 | Anything after `#` | The same screen it always was, from any of these addresses |
 
 The part of a link after `#` never reaches the site, so a chat can't see what kind of link it is. Without folders of their own, a player's plan and a coach's page would show the same preview. `boot.ts` moves a link opened in a folder to the plain address, where every screen lives, so what a phone has saved is found.

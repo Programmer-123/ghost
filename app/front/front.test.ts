@@ -31,7 +31,7 @@ test("a page's address opens that page, in the app too, where there are no folde
 });
 
 test("a link keeps its code whole, and opens the same screen", () => {
-  const screens = { plan: "plan", counts: "counts", result: "result", team: "join" };
+  const screens = { plan: "plan", counts: "counts", result: "result", team: "join", drill: "ghosting" };
   for (const what of LINK_IDS) {
     const url = new URL(linkUrl(what, "ab-_9", `${SITE}#/p/abcd1234`));
     assert.equal(url.hash, `#${what}=ab-_9`);
