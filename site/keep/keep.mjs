@@ -55,11 +55,13 @@ async function sentJson(request, most) {
 /**
  * `find` finds the three kinds of object by name: { book(name), door(name), gate() }. Or null when the site isn't set up
  * to keep anything, and then every answer is 404. Whatever goes wrong in here, no page is touched by it.
+ * `leaving(id)` is asked before a coach's box is deleted, with the id `who` gives them, so that a payment can be stopped
+ * first. Unless it answers { ok: true } nothing is deleted.
  */
-export async function keep(request, find) {
+export async function keep(request, find, { leaving } = {}) {
   try {
     const store = find();
-    return store ? await answer(request, store) : no(404, "off");
+    return store ? await answer(request, store, leaving) : no(404, "off");
   } catch (e) {
     // Busy, or Cloudflare's own limits: nothing was lost on the device, which tries again.
     return no(e instanceof Busy ? 429 : 503, e instanceof Busy ? "busy" : "later");
@@ -67,7 +69,7 @@ export async function keep(request, find) {
 }
 class Busy extends Error {}
 
-async function answer(request, store) {
+async function answer(request, store, leaving) {
   if (elsewhere(request)) return no(403, "elsewhere");
   const url = new URL(request.url);
   const [what, which, ...rest] = url.pathname.replace(/^\/api\/keep\//, "").split("/");
@@ -105,6 +107,7 @@ async function answer(request, store) {
     return done.clash ? json(409, { error: "clash", version: done.clash }) : json(200, done);
   }
   if (is("DELETE", "book")) {
+    if (leaving && (await ask("has")) && !(await leaving(await idOf(token)))?.ok) return no(503, "later");
     await ask("erase");
     return json(200, {});
   }
