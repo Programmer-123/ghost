@@ -1239,7 +1239,9 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     (tmp_path / "drillbook_all.json").write_text(json.dumps({"cards": [
         {**drill, "id": "d1", "page_ok": False, "support": {"channels": 1, "videos": 1}},
         {**drill, "id": "d2", "page_ok": True, "support": {"channels": 3, "videos": 9}},
-        {**drill, "id": "d3", "sport": "golf", "support": {"channels": 3, "videos": 9}}]}))
+        {**drill, "id": "d3", "sport": "golf", "support": {"channels": 3, "videos": 9}},
+        {**drill, "id": "d4", "page_ok": False, "steps": "Pause the video.", "support": {"channels": 3, "videos": 9}},
+        {**drill, "id": "d5", "page_ok": True, "fixes": ["clip it"], "support": {"channels": 3, "videos": 9}}]}))
     (tmp_path / "cue_drills.json").write_text(json.dumps({"aa": ["gone", "d1", "d2"], "bb": ["d1"]}))
     assert rg.main(["drills", "--out", str(tmp_path / "out")]) == 0
     doc = json.loads((tmp_path / "out" / "squash.json").read_text())

@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
+from strokebank.drillwords import SOURCE
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 
@@ -187,7 +188,7 @@ def wording(text: str) -> list[str]:
     out = []
     if re.search(r"\b(left|right)[ -](hand|arm|foot|leg|knee|hip|shoulder|elbow|side|wrist)", text, re.I):
         out.append("says left or right, which is wrong for half the players")
-    if re.search(r"https?:|www\.|youtube|channel|video", text, re.I):
+    if re.search(r"https?:|www\.", text, re.I) or SOURCE.search(text):
         out.append("names a source")
     return out
 
@@ -517,6 +518,12 @@ def take_answers(answers: list[dict], by: str, out: Path | None = None) -> int:
     return 0
 
 
+def names_a_source(drill: dict) -> bool:
+    """The page's own checks stop on a drill that says video or clip."""
+    said = [drill.get(f) for f in DRILL_FIELDS]
+    return any(isinstance(t, str) and SOURCE.search(t) for v in said for t in (v if isinstance(v, list) else [v]))
+
+
 def fill_drills(out: Path) -> int:
     """Puts the best linked drill that fits the page into each entry: one a player can do alone or with a simple feed,
     in at most 200 characters. `drill_id` points at the drill card; both stay empty when no coach's drill trains it.
@@ -537,7 +544,7 @@ def fill_drills(out: Path) -> int:
             fit = [d for d in linked if d.get("page_ok")]
             c["drill"], c["drill_id"] = (fit[0]["short"], fit[0]["id"]) if fit else ("", "")
         path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        mine = sorted((d for d in drills.values() if d["sport"] == sport),
+        mine = sorted((d for d in drills.values() if d["sport"] == sport and not names_a_source(d)),
                       key=lambda d: (-d["support"]["channels"], -len(trains[d["id"]]), d["id"]))
         book = [{**{f: d.get(f, "") for f in DRILL_FIELDS}, "doses": [x["dose"] for x in d.get("dose_said", [])],
                  "coaches": d["support"]["channels"], "cues": trains[d["id"]], "checked": False} for d in mine]
