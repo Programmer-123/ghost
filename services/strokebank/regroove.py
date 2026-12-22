@@ -302,6 +302,22 @@ def tell_apart(rows: list[dict], sport: str, fixed: set[str], ask: Callable) -> 
     return rows
 
 
+def one_name(rows: list[dict]) -> list[dict]:
+    """"chip" and "chip shot" are one shot: every entry uses the name most entries use, and keeps the other as a word a
+    coach might type. Words a person approved stay as they are."""
+    def stem(s: str) -> str:
+        return re.sub(r" (shot|swing|stroke)$", "", s)
+
+    n = Counter(s for r in rows for s in r["shots"])
+    best = {stem(s): s for s, _ in sorted(n.items(), key=lambda x: (x[1], -len(x[0])))}
+    out = []
+    for r in rows:
+        shots = r["shots"] if r["checked"] else list(dict.fromkeys(best[stem(s)] for s in r["shots"]))
+        out.append({**r, "shots": shots, "words": list(dict.fromkeys(
+            r["words"] + [s for s in r["shots"] if s not in shots]))})
+    return out
+
+
 def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
     """Sets `coaches` to the channels that teach exactly this entry, most first."""
     if not entries:
@@ -450,6 +466,7 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
             elif not was and r["coaches"] >= 2 and len(r["doubts"]) < 2 and not any(
                     d.startswith("wrong") for d in r["doubts"]):
                 rows.append({**r, "checked": False})
+        rows = one_name(rows)
         out_too = {r["id"] for r in seen} - {r["id"] for r in rows}
         doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "doubts": r["doubts"],
                            "left_out": r["id"] in out_too} for r in seen if r["doubts"]]
