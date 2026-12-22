@@ -25,7 +25,7 @@ import { listen, type Listened } from "./listen";
 import { foundWords, harder, hits, maybeMissed, parseEars, reachFor, remember, wasAsked, type More } from "./missed";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, addOne, answer, anglesAt, findingFor, guess, isOwn, keep, lettersOf, markPlaying, parseKept, recall, shotsOf, takeBack, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
+import { NOTHING, addOne, answer, anglesAt, findingFor, guess, isOwn, keep, lettersOf, markPlaying, ownOf, parseKept, recall, shotsOf, takeBack, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot, type Tap } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
@@ -116,7 +116,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const felt = watch && watch !== "reading" ? watch.read : null;
   const worn = useMemo(() => (felt && !listening ? wornFor(felt, takes, clips) : []), [felt, listening, takes, clips]);
   const byWatch = useMemo(() => new Set(worn.map((w) => w.take)), [worn]);
-  const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, own: said.own, worn }), [takes, clips, sport, reach, said, worn]);
+  const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, tapped: said.tapped, worn }), [takes, clips, sport, reach, said, worn]);
 
   const sizes = items.map((i) => i.file.size);
   const say = (next: Said) => {
@@ -129,7 +129,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
     setEars(remember(ears, sizes, { reach: r, asked }));
   };
   const listenHarder = () => {
-    const more = harder({ takes, clips, marks: said.marks, added: said.added, own: said.own, worn }, sport, reach);
+    const more = harder({ takes, clips, marks: said.marks, added: said.added, tapped: said.tapped, worn }, sport, reach);
     listenAt(more?.reach ?? reach, more === null);
     return more;
   };
@@ -183,7 +183,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       put([...already, ...more]);
       setShut([]);
       setReach(reachFor(ears, fresh.map((f) => f.size), already.length ? reach : null));
-      setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)], own: [...s.own, ...before.flatMap((b) => b.own)] }));
+      setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)], tapped: [...s.tapped, ...before.flatMap((b) => b.tapped)] }));
       queue.current.push(...more);
       void work();
     }
@@ -204,16 +204,22 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const files = items.map((i) => i.file);
   const film = { takes, clips, files, shots };
   /** The player marked these while they watched, so that's what there is to go back to. */
-  const byThem = takes.length > 0 && takes.every((t) => isOwn(t, said.own));
+  const own = ownOf(said);
+  const byThem = takes.length > 0 && takes.every((t) => isOwn(t, own));
+  const tapped = (tap: Tap, mark: "in" | "out") => {
+    const next = markPlaying(said, takes, shots, sport, tap, mark);
+    say(next.said);
+    return next.ball;
+  };
   const back = () => show(byThem ? "playing" : "balls");
   if (step === "playing")
     return (
       <Over wide title="Mark them as it plays." onClose={() => setStep("clips")}>
-        <AsItPlays film={film} question={question} from={carryOn(film, said.own)} onMark={(at, m) => say(markPlaying(said, takes, shots, at, m))} onTakeBack={(s) => say(takeBack(said, takes, shots, s))} onDone={() => show("result")} />
+        <AsItPlays film={film} question={question} sport={sport} from={carryOn(film, own)} onMark={tapped} onTakeBack={(s) => say(takeBack(said, takes, s))} onDone={() => show("result")} />
       </Over>
     );
   if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onSofter={() => listenAt(reach - REACH.step, false)} onHarder={listenHarder} felt={byWatch} sent={sent} onClose={() => setStep("clips")} onEnd={() => show("result")} onPlaying={() => show("playing")} />;
-  const missed = maybeMissed({ takes, clips, shots, felt: byWatch, own: said.own }, (c) => wasAsked(ears, sizes[c]));
+  const missed = maybeMissed({ takes, clips, shots, felt: byWatch, own }, (c) => wasAsked(ears, sizes[c]));
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter)">
       <div className="flex min-h-11 items-center justify-between gap-4">
@@ -224,7 +230,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       </div>
       <div className="flex-1 pb-10">
         {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
-        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} own={said.own} byThem={byThem} onPlaying={() => show("playing")} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
+        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} own={own} byThem={byThem} onPlaying={() => show("playing")} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
         {step === "result" && (
           <ResultScreen
             film={film}
@@ -232,7 +238,6 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
             most={most}
             onUse={onUse}
             onBack={back}
-            own={said.own}
             missed={missed}
             onHarder={() => {
               const more = listenHarder();
@@ -753,11 +758,12 @@ function startAt({ takes, clips, shots }: BallsProps["film"]): Added {
   const p = shots[0] && anglesAt(takes[shots[0].take], clips, shots[0].t)[0];
   return p ? { clip: p.clip, t: onClip(p, shots[0].t) } : { clip: 0, t: 0 };
 }
-/** Where to start marking as it plays: the first clip nobody has been through, or after the last ball that was marked. */
+/** Where to start marking as it plays: in the first clip that isn't finished, after the last ball that was marked. */
 function carryOn({ takes, clips, shots }: BallsProps["film"], own: readonly number[]): Added {
-  const next = takes.find((t) => !isOwn(t, own));
-  if (next) return { clip: next.clips[0].clip, t: 0 };
-  const last = shots.filter((s) => s.mark && isOwn(takes[s.take], own)).at(-1);
+  const on = (i: number) => shots.filter((s) => s.take === i);
+  const next = takes.findIndex((t, i) => !isOwn(t, own) && !(on(i).length && on(i).every((s) => s.mark)));
+  const last = (next < 0 ? shots : on(next)).filter((s) => s.mark === "in" || s.mark === "out").at(-1);
+  if (next >= 0 && !last) return { clip: takes[next].clips[0].clip, t: 0 };
   const p = last && anglesAt(takes[last.take], clips, last.t)[0];
   return p ? { clip: p.clip, t: Math.min(onClip(p, last.t) + 1.5, clips[p.clip].seconds) } : { clip: 0, t: 0 };
 }

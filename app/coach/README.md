@@ -35,6 +35,7 @@ Between lessons a player's practice counts can move them along five steps (`prac
 - **The rule.** The first count picks the start: 35% or less starts easier, 70% or more starts one step on. After that a move takes 30 balls or more from at least two days, at 70% or more, or 35% or less. One full count with two or fewer in, or two or fewer out, moves by itself.
 - **Back to the coach** ("Your call"): too hard at the easiest step, everything in at the hardest, four counts with no move, or two moves back.
 - **The coach overrules all of it:** pick a step, keep them on it, say it in their own words, or turn it off. A new cue starts the counting again.
+- **Other drills.** Under the step, the coach can swap the drill for another one for the same fix; the list is open when the player is back with them. Squash and tennis only (`drills.ts`, `drills/`), and only when their cue or drill is from the list: a coach's own words get no guesses. Claude read the drills out of what coaches say, no person has checked them, and the page says so. A player only sees one their coach picked. Swapping while it's the coach's call starts that step's counting again.
 - **Old links** have no `practice` in them and work as they did: 20 balls, twice a week.
 
 **How often luck moves someone.** A made-up player whose true share never changes, on the coach's target, with four counts of 20 on four days (`SHOW=1` on `practice.test.ts` prints it). The second figure has good and bad days of about 10 points; nobody has measured the real spread.
@@ -75,6 +76,8 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `practice.ts`, `practice-words.ts`, `practice-view.tsx` | Practice between lessons: which step, what it says, and both phones' view of it |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |
+| `said.ts`, `said-before.tsx` | "You've said before" in a reply: this coach's own cues for the same shot, the one said to most players first. Read from the players already on the phone, so nothing more is kept; words with a player's name in them are left out |
+| `drills.ts`, `drills/` | Other drills for a card's fix. `drills/make.mjs` checks and writes them: run it again whenever the library is made again, and after new cards |
 | `home.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. The form shows what changes from player to player and folds the rest, with its answer said in a line. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `players.tsx` | Who needs the coach first, then who has still to start, then who is on track. Finished players fold away, and past eight there is a box to find one |

@@ -11,6 +11,7 @@ import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, SendBox } from "../coach/bits";
+import { Back } from "../coach/menu";
 import { ago } from "../coach/words";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
@@ -29,7 +30,10 @@ type Finished = { result: Result; checks: boolean[]; fps: number; took: number; 
 
 const Testing = () => <Tag className="self-start">NEW · BEING TESTED</Tag>;
 
-export function LiveApp({ linked: link }: { linked?: Setup }) {
+/** Where leaving goes: the players for a coach, the front page for anyone else. */
+type Out = { href: string; label: string };
+
+export function LiveApp({ linked: link, back }: { linked?: Setup; back: Out }) {
   const [linked] = useState(link); // read once: the page above may draw again in the middle of a practice
   const [memory, setMemory] = useMemory();
   const [draft, setDraft] = useState<Setup | null>(null);
@@ -41,8 +45,14 @@ export function LiveApp({ linked: link }: { linked?: Setup }) {
   const setup = draft ?? linked ?? memory.setup ?? START;
 
   useEffect(() => () => voice.stop(), [voice]);
+  // Each step is a new screen, and starts at its top. The first stays where it is.
+  const screen = finished ? "end" : step, shown = useRef(screen);
+  useEffect(() => {
+    if (shown.current !== screen) window.scrollTo(0, 0);
+    shown.current = screen;
+  }, [screen]);
 
-  if (finished) return <Outcome setup={setup} f={finished} onAgain={() => { setFinished(null); setStep("place"); }} />;
+  if (finished) return <Outcome back={back} setup={setup} f={finished} onAgain={() => { setFinished(null); setStep("place"); }} />;
   if (step === "run") {
     return (
       <Running
@@ -65,7 +75,7 @@ export function LiveApp({ linked: link }: { linked?: Setup }) {
     );
   }
   if (step === "setup") {
-    return <SetUp setup={setup} onSetup={(s) => { setDraft(s); setMemory({ ...memory, setup: s }); }} onNext={() => setStep("place")} past={memory.past.length > 0} onForget={() => { setDraft(null); setMemory({ setup: null, past: [] }); }} />;
+    return <SetUp back={back} setup={setup} onSetup={(s) => { setDraft(s); setMemory({ ...memory, setup: s }); }} onNext={() => setStep("place")} past={memory.past.length > 0} onForget={() => { setDraft(null); setMemory({ setup: null, past: [] }); }} />;
   }
   return (
     <Place
@@ -93,13 +103,13 @@ const Says = ({ children, className }: { children: ReactNode; className?: string
 
 // ---- what to listen for -------------------------------------------------------------------------------------------
 
-function SetUp({ setup, onSetup, onNext, past, onForget }: { setup: Setup; onSetup: (s: Setup) => void; onNext: () => void; past: boolean; onForget: () => void }) {
+function SetUp({ back, setup, onSetup, onNext, past, onForget }: { back: Out; setup: Setup; onSetup: (s: Setup) => void; onNext: () => void; past: boolean; onForget: () => void }) {
   const [sending, setSending] = useState(false);
   const chosen = choiceOf(setup), cue = setup.cue.trim() || chosen.cue;
   const clean = { ...setup, cue };
   return (
     <Page>
-      <a href="#" className="ghost-inlineLink self-start"><ArrowLeft aria-hidden className="size-4" /> Back</a>
+      <Back href={back.href} className="-mt-4 -mb-4">{back.label}</Back>
       <div className="flex flex-col gap-4">
         <Testing />
         <Title>One cue, while they swing.</Title>
@@ -114,7 +124,7 @@ function SetUp({ setup, onSetup, onNext, past, onForget }: { setup: Setup; onSet
             </Segment>
           ))}
         </Segments>
-        <p className="text-[14px] leading-relaxed text-(--soft)">Only these for now: they&apos;re the body numbers one phone has read reliably so far.</p>
+        <p className="text-[14px] leading-relaxed text-(--soft)">{setup.what === "knee" ? "The knee is harder to see than the lean. In our tests the phone could read it on fewer than half the swings, so this one takes more of them." : "Only these for now. They're what one phone beside you can see well enough."}</p>
       </fieldset>
       <label className="flex flex-col gap-2">
         <Label>What the phone says</Label>
@@ -392,7 +402,7 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
 
 // ---- what happened ------------------------------------------------------------------------------------------------
 
-function Outcome({ setup, f, onAgain }: { setup: Setup; f: Finished; onAgain: () => void }) {
+function Outcome({ back, setup, f, onAgain }: { back: Out; setup: Setup; f: Finished; onAgain: () => void }) {
   const { result: r, before: past } = f, m = metric(setup.what), there = f.checks.filter(Boolean).length;
   const [now] = useState(() => Date.now());
   const right = r.by !== null && (setup.way === "more" ? r.by > 0 : r.by < 0);
@@ -433,7 +443,7 @@ function Outcome({ setup, f, onAgain }: { setup: Setup; f: Finished; onAgain: ()
       )}
       <div className="flex flex-col gap-2.5 sm:flex-row">
         <Button onClick={onAgain} className="h-14 sm:flex-1">Go again</Button>
-        <LinkButton variant="outline" href="#" className="h-14 sm:flex-1">Finish</LinkButton>
+        <LinkButton variant="outline" href={back.href} className="h-14 sm:flex-1">Finish</LinkButton>
       </div>
       {read && <SendBox quiet text={`Live practice, "${setup.cue}" ${m.name}, quiet swings: ${show(setup.what, r.before!)} before any cue, ${show(setup.what, r.after!)} at the end. ${r.real ? (right ? "A clear change." : "A clear change, the wrong way.") : "No clear change."} Measured on my phone by something still being tested.`} label="Send it to my coach" />}
       <p className="text-[13px] leading-relaxed text-muted-foreground">Camera {Math.round(f.fps)} pictures a second. Each swing read in {(f.took / 1000).toFixed(1)} s. These numbers stay on this phone.</p>

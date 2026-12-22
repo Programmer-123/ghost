@@ -116,7 +116,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               <NextPractice plan={plan} now={step} />
               <section className="flex flex-col gap-3">
                 <Label>What the re-test is</Label>
-                <PlanWords plan={plan} />
+                <PlanWords plan={{ ...plan, drill: "" }} />
               </section>
             </>
           ) : (
@@ -224,23 +224,25 @@ function Forget({ coach, unsent, onForget }: { /** Null for a player on their ow
   return (
     <>
       <Button variant="ghost" className="self-start px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onForget() : setSure(true))}>
-        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove me from this phone"}
+        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : coach === null ? "Remove this shot" : "Remove me from this phone"}
       </Button>
       <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
-        {sure && (coach === null ? "Your counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
+        {sure && (coach === null ? "This shot and its counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
       </p>
     </>
   );
 }
 
-/** What a player sees once they have taken themselves off this phone. */
-export function Gone() {
+/** What a player sees once they have taken themselves, or a shot of their own, off this phone. */
+export function Gone({ shot }: { shot: boolean }) {
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
-      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>You&apos;re off this phone.</h1>
-      <p className="text-[16px] leading-relaxed text-(--soft)">Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that.</p>
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>{shot ? "That shot's off this phone." : "You're off this phone."}</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">
+        {shot ? "Its counts are gone from it too. Any you sent are still in your chat, and with whoever you sent them to." : "Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that."}
+      </p>
       <LinkButton variant="outline" href="#" className="self-start">
-        What is {BRAND}?
+        {shot ? "Carry on" : `What is ${BRAND}?`}
       </LinkButton>
     </div>
   );

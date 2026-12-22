@@ -9,7 +9,7 @@ import { dice, hearing, type Noise } from "./make-sound";
 import { foundWords, harder, heardWords, maybeMissed, parseEars, reachFor, remember, wasAsked } from "./missed";
 import { answer, findingFor, shotsOf, takesOf, type Clip, type Shot } from "./session";
 
-const shot = (p: Partial<Shot> = {}): Shot => ({ take: 0, t: 1, mark: null, byHand: false, turn: null, pull: null, ...p });
+const shot = (p: Partial<Shot> = {}): Shot => ({ take: 0, t: 1, mark: null, byHand: false, tapped: false, turn: null, pull: null, ...p });
 const loud = Array.from({ length: 9 }, (_, i) => 2 + 4 * i);
 const quiet = [8, 16.1];
 const noise = (t: number, dB: number): Noise => ({ t, loud: 0.8 * 10 ** (-dB / 20), ring: 0.007, hz: 3000 });
