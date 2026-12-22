@@ -7,6 +7,7 @@ The public website, which customers know as Regroove (Ghost is the project and t
 | `address.json` | The old address, the new one, and whether the move has happened |
 | `build.mjs` | Builds `out/coach/` for the new address, or `out/old/` for the old one with `--old` |
 | `pages.mjs`, `site.css` | Turns the words into plain pages, in the coach page's look |
+| `headers.mjs` | What is sent beside each file: the page's security policy, and which files a phone may keep |
 | `legal/*.md` | The words of the terms and the privacy notice. A draft: no solicitor has read them |
 | `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
 | `move/receive.ts` | The new address's `/move/`: takes it in |
@@ -52,7 +53,7 @@ JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test site
 ```
 
 ```
-node --test site/front-door.test.mjs
+node --test site/*.test.mjs
 ```
 
 ```

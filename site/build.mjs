@@ -9,10 +9,11 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { headersFor } from "./headers.mjs";
 import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,7 +53,6 @@ async function newSite() {
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
-  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n");
 
   for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
     await mkdir(path.join(site, at));
@@ -64,6 +64,10 @@ async function newSite() {
   const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
   if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the links under it have nowhere to go");
   await writeFile(front, now);
+
+  const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
+  const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
+  await writeFile(path.join(site, "_headers"), headersFor(pages, files));
   console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
 }
 
