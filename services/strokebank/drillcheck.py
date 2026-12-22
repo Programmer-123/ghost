@@ -65,10 +65,10 @@ different: neither
 Judge only from the words."""
 
 
-def audit(n: int, ask: Callable, sports: list[str]) -> int:
+def audit(n: int, ask: Callable, sports: list[str], seed: int = 0) -> int:
     """Three blind checks. Claude is not told which items are real, or that some are not. The drills it finds wrong are
     listed in drills_audit.json."""
-    rng, vs = random.Random(0), videos()
+    rng, vs = random.Random(seed), videos()
     rows = [d for d in drill_rows() if d["video"] in vs and d["sport"] in sports]
     items = []
     for i, d in enumerate(rng.sample(rows, min(n, len(rows)))):
@@ -91,13 +91,13 @@ def audit(n: int, ask: Callable, sports: list[str]) -> int:
     joined = asked(pairs_of(rows, n, rng), 20, SAME_SYSTEM, Sames, ask)
     res |= {"joined": tally(joined), "joined but not the same": [
         {"answer": a, "pair": x} for kind, x, a in joined if kind == "on one card" and a != "same"]}
-    path, book, pairs = WORK / "cue_drills.json", WORK / "drillbook_all.json", []
-    fresh = path.exists() and book.exists() and path.stat().st_mtime >= book.stat().st_mtime
-    links = json.loads(path.read_text()) if fresh else {}
-    for _, _, cues, ds in choices(ask) if links else []:
+    path, pairs, there = WORK / "cue_drills.json", [], {d["id"] for d in load_drills(for_player=False)}
+    links = json.loads(path.read_text()) if path.exists() else {}
+    links = {c: ds for c, ds in links.items() if there.issuperset(ds)}  # else the drills were built again since
+    for _, _, cues, ds in choices(ask, sports) if links else []:
         by = {d["id"]: d for d in ds}
         pairs += [(c, by[ok[0]], [d for d in ds if d["id"] not in ok]) for c in cues
-                  if c["sport"] in sports and (ok := links.get(c["id"])) and ok[0] in by]
+                  if (ok := links.get(c["id"])) and ok[0] in by]
     items = []
     for c, best, others in rng.sample(pairs, min(n, len(pairs))):
         if others:
@@ -110,7 +110,7 @@ def audit(n: int, ask: Callable, sports: list[str]) -> int:
     a, b = got.get("linked is A", {}), got.get("linked is B", {})
     res["link"] = {"linked wins": a.get("A", 0) + b.get("B", 0), "random wins": a.get("B", 0) + b.get("A", 0),
                    **{k: a.get(k, 0) + b.get(k, 0) for k in ("both", "neither")}}
-    if not fresh:
+    if not pairs:
         res["link"] = "not checked: the drills were built after the links, so run link first"
     put(WORK / "drills_audit.json", json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))

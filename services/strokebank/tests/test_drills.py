@@ -4,7 +4,6 @@ faked everywhere."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
@@ -284,6 +283,10 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
     drills.link(ask)
     assert stroke == "straight forehand drive"
     assert json.loads((bank / "cue_drills.json").read_text()) == {"c1": [fit[2]["id"], fit[0]["id"]]}
+    cards.append({**cards[0], "id": "t1", "sport": "tennis"})
+    (bank / "cue_drills.json").write_text(json.dumps({"c1": ["old"], "gone": ["old"], "t1": ["kept"]}))
+    drills.link(ask, ["squash"])  # one sport's links are replaced, another's stay, a card that is gone goes
+    assert json.loads((bank / "cue_drills.json").read_text()) == {"t1": ["kept"], "c1": [fit[2]["id"], fit[0]["id"]]}
     drillcheck.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert res["drill"] == {"from this video": {"taught": 2}, "from another video": {"taught": 2}}
@@ -295,7 +298,6 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
 def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than_the_book(bank, monkeypatch):
     read_bank(bank)
     (bank / "cue_drills.json").write_text('{"c1": ["gone"]}')
-    os.utime(bank / "cue_drills.json", (1, 1))
     drills.build(["squash"], library(monkeypatch, bank, join=False))
     monkeypatch.setattr(cl, "load_cards", lambda for_player: pytest.fail("the links are old"))
 
