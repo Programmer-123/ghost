@@ -265,7 +265,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     dropKept(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
   };
-  const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, plans: samplePlans(Date.now(), store.coach) });
+  const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, ...(store.says ? { says: store.says } : {}), plans: samplePlans(Date.now(), store.coach) });
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">

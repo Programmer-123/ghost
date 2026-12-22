@@ -30,7 +30,7 @@ async function toText(image: Blob): Promise<string> {
 export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = []): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
   const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame) })));
-  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
+  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), ...(store.says ? { says: store.says } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -83,29 +83,33 @@ export async function readCopy(file: Blob): Promise<Copied | null> {
     return null;
   }
   if (v?.ghost !== "players") return null;
-  const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams }));
+  const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams, says: v.says }));
   const known = (o: { id: string }) => Boolean(planOf(store, o.id));
   return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known) };
 }
 
-/** Two copies of one player: every count from both, this browser's words where it has some, and ended if either is. */
+/** Two copies of one player: every count from both, this browser's words where it has some, ended if either is, and
+ *  messaged when either last says. */
 function join(mine: Plan, theirs: Plan): Plan {
   const both = merge(mine, theirs);
+  const told = [mine.told, theirs.told].flatMap((t) => t ?? []).sort((a, b) => b.at - a.at)[0];
   return {
     ...both,
     ...(mine.cue ? {} : { fix: theirs.fix, cue: theirs.cue, drill: theirs.drill }),
     ...(mine.ended || theirs.ended ? { ended: true } : {}),
+    ...(told ? { told } : {}),
   };
 }
 
-/** This browser's players and teams with the copy's added to them. */
+/** This browser's players, teams and wording with the copy's added to them. */
 export function bring(store: Store, copy: Store): Store {
   const all = copy.plans.reduce((s, p) => {
     const mine = planOf(s, p.id);
     return putPlan(s, mine ? join(mine, p) : p);
   }, store);
   const teams = [...(store.teams ?? []), ...(copy.teams ?? []).filter((t) => !store.teams?.some((o) => o.id === t.id))];
-  return { ...putBack(all, teams.map((t) => t.id)), coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
+  const says = { ...copy.says, ...store.says };
+  return { ...putBack(all, teams.map((t) => t.id)), coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}), ...(Object.keys(says).length ? { says } : {}) };
 }
 
 /** How long a coach can go without a copy before the page says so: an iPhone may clear the page after seven days. */

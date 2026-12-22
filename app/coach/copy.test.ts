@@ -127,3 +127,13 @@ test("the page asks for a copy once a week's work is in this browser alone, and 
   assert.equal(copyDue(at(20, [19, 1], 10), NOW), null, "one count yesterday can wait");
   assert.deepEqual(copyDue(at(20, [19, 7, 1], 10), NOW), { since: 2 });
 });
+
+test("the coach's own wording comes back in a copy, and what this phone has stands", async () => {
+  const [p] = real;
+  const back = (await readCopy(new Blob([await writeCopy({ ...store, says: { quiet: "Oi [name]", praise: "Get in" }, plans: [{ ...p, told: { at: NOW - DAY_MS, about: "quiet" } }] }, [])])))!.store;
+  assert.deepEqual(bring(EMPTY_STORE, back).says, { quiet: "Oi [name]", praise: "Get in" });
+  assert.deepEqual(bring({ ...EMPTY_STORE, says: { quiet: "Hello [name]" } }, back).says, { quiet: "Hello [name]", praise: "Get in" });
+  assert.equal("says" in bring(EMPTY_STORE, (await readCopy(new Blob([await writeCopy(store, [])])))!.store), false, "a copy from before there was any");
+  const told = (mine?: number) => bring({ ...EMPTY_STORE, plans: [{ ...p, ...(mine === undefined ? {} : { told: { at: NOW - mine * DAY_MS, about: "retest" as const } }) }] }, back).plans[0].told?.about;
+  assert.deepEqual([told(), told(3), told(0)], ["quiet", "quiet", "retest"], "the last message is the one that counts");
+});
