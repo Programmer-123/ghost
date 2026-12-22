@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**'] # a release is where branches first meet
   push:
     branches: [main]
 
@@ -133,3 +133,31 @@ jobs:
           path: out/journeys/failed/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The coach site with no signal, new releases reaching phones, and the off switch (site/offline/README.md).
+  offline:
+    runs-on: ubuntu-24.04 # where webkit2gtk-driver is, and what the checks were written on
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Install Chromium and Safari's engine
+        run: |
+          npm exec --no -- playwright install --with-deps chromium
+          sudo apt-get install -y webkit2gtk-driver xvfb dbus-x11
+
+      - name: Play it with no signal
+        run: node site/offline/check.mjs
