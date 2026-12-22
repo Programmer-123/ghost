@@ -109,6 +109,7 @@ class Side(Rows):
     seen: np.ndarray  # (rows, 21) how sure the pose model was of each joint, 0 to 1, NaN not known
     stills: np.ndarray  # (rows, 4, 2) for up to four stills: seconds into the clip, and 1 fault, 0 fix, NaN can't tell
     near: np.ndarray  # (rows, 4, columns) signals.over_time around each still
+    clip: np.ndarray  # which clip of clips.npz, to find it in Spare.eyes
     w: np.ndarray
 
     def unlabelled(self) -> "Side":
@@ -121,6 +122,7 @@ class Asked(Rows):
     """Every question that was put to the four stills of a clip with one person, the ones nobody could answer too.
     From those a method can learn when a question can be answered at all."""
     near: np.ndarray  # as in Side
+    clip: np.ndarray
     say: np.ndarray  # (rows, 4) 1 fault, 0 fix, -1 can't tell
     view: np.ndarray
     sport: np.ndarray
@@ -135,16 +137,18 @@ class Asked(Rows):
 @dataclasses.dataclass
 class Spare:
     """What else there is to learn from, from channels the test does not hold: movement without labels (unlabelled
-    clips and professional strokes), and every question put to the stills."""
+    clips and professional strokes), and every question put to the stills. `eyes` is what an open picture model sees
+    in the stills of every clip, by `Side.clip`: a description to read, never a label."""
     x: np.ndarray
     mask: np.ndarray
     group: np.ndarray
     asked: Asked | None = None
+    eyes: np.ndarray | None = None  # eyes.py: (clips, 4, spots, width), NaN where there was no still
 
     def without(self, groups: set[str]) -> "Spare":
         keep, gone = ~np.isin(self.group, sorted(groups)), sorted(groups)
         return Spare(self.x[keep], self.mask[keep], self.group[keep], None if self.asked is None else
-                     self.asked.take(np.flatnonzero(~np.isin(self.asked.group, gone))))
+                     self.asked.take(np.flatnonzero(~np.isin(self.asked.group, gone))), self.eyes)
 
 
 def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
@@ -152,7 +156,8 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
     rows, d, extra = run.prepare(root, work)
     said = np.array([r["advice_in_clip"][:2] for r in rows], np.float32)
     code = b"".join((Path(m.__file__).read_bytes() for m in (features, measures, signals)))
-    hands, look = _hands(rows, work), _look(rows, work, d["mask"])
+    hands = left_hands([r["skeleton"] for r in rows], work)
+    look = _look(rows, work, d["mask"])
     stamp = hashlib.sha256(d["x"].tobytes() + said.tobytes() + code + repr(hands).encode()
                            + look["sure"].tobytes()).hexdigest()
     cache, got = work / "lab" / "cache.npz", None
@@ -198,13 +203,20 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
                 group=np.array([r["group"] for r in rows]), video=d["video"],
                 screen=np.array([str(r["on_screen"]) for r in rows]), fault=shown, clear=clear, marked=marked, w=w,
                 own=np.ones(len(rows), bool), stills=stills, near=near_stills(got["time"]), view=look["view"],
-                seen=look["seen"])
+                seen=look["seen"], clip=_clips(rows, work))
     asked = _asked(side, [r for r in many if r["key"] in at], at, work)
     if other:
         side = _with_others(side, other, at, *({r["key"]: r["lines"] for r in files.read_jsonl(work / f)}
                                                for f in ("lines2.jsonl", "lines3.jsonl")))
-    return side, Spare(extra["x"], extra["mask"], extra["group"], asked), np.array(
+    eyes = np.load(work / "eyes.npy", mmap_mode="r") if (work / "eyes.npy").exists() else None
+    return side, Spare(extra["x"], extra["mask"], extra["group"], asked, eyes), np.array(
         [*(locked(r) for r in rows), *(locked(rows[at[r["key"]]]) for r in other)], bool)
+
+
+def _clips(rows: list[dict], work: Path) -> np.ndarray:
+    with np.load(work / "clips.npz") as z:
+        at = {str(n): i for i, n in enumerate(z["names"])}
+    return np.array([at[r["skeleton"]] for r in rows])
 
 
 def _measure(x: np.ndarray, mask: np.ndarray, said: np.ndarray, hands: list, sure: np.ndarray) -> dict:
@@ -226,24 +238,21 @@ def _in_parts(f, data: tuple, n: int, size: int = 250) -> dict:
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
 
-def _hands(rows: list[dict], work: Path) -> list[bool | None]:
+def left_hands(clips: list[str], work: Path) -> list[bool | None]:
     """Does the player hit with the left hand? Read from the stills, or told by the player. None when nobody said."""
     if not (work / "hands.jsonl").exists():
-        return [None] * len(rows)
+        return [None] * len(clips)
     left = {r["skeleton"]: r["hand"] == "left" for r in files.read_jsonl(work / "hands.jsonl")}
-    return [left.get(r["skeleton"]) for r in rows]
+    return [left.get(c) for c in clips]
 
 
 def _look(rows: list[dict], work: Path, mask: np.ndarray) -> dict[str, np.ndarray]:
     """How the camera saw each clip. sure: (rows, frames, 21), 0 to 1. Without look.npz every joint counts as seen."""
     view, sure = np.full(len(rows), np.nan, np.float32), np.ones((*mask.shape, 21), np.float16)
     if (work / "look.npz").exists():
-        with np.load(work / "clips.npz") as z:
-            at = {str(n): i for i, n in enumerate(z["names"])}
         with np.load(work / "look.npz") as z:
             facing, seen, have = z["facing"], z["seen"], z["have"]
-        for i, r in enumerate(rows):
-            k = at[r["skeleton"]]
+        for i, k in enumerate(_clips(rows, work)):
             if have[k] and mask[i].any():
                 view[i], sure[i] = np.abs(np.sin(facing[k][mask[i]].astype(float))).mean(), seen[k] / 15
     mean = np.stack([a[m].astype(np.float32).mean(0) if m.any() else np.full(21, np.nan) for a, m in zip(sure, mask)])
@@ -269,7 +278,8 @@ def _asked(s: Side, many: list[dict], at: dict[str, int], work: Path) -> Asked:
     i, asks = np.array([at[r["key"]] for r in many], int), np.empty(len(many), object)
     asks[:] = [lines[r["asked"]] for r in many]
     say = np.array([[CLEAR.get(v, -1) for v in (r["say"] + [""] * 4)[:4]] for r in many], int).reshape(-1, 4)
-    return Asked(near=s.near[i], say=say, view=s.view[i], sport=s.sport[i], family=s.family[i], lines3=asks,
+    return Asked(near=s.near[i], clip=s.clip[i], say=say, view=s.view[i], sport=s.sport[i], family=s.family[i],
+                 lines3=asks,
                  body=np.array([vocab.BODY_GROUPS.index(vocab.body_group(r["body_part"])) for r in many], int),
                  phase=np.array([run.PHASES.index(r["phase"]) for r in many], int), group=s.group[i],
                  own=np.array([r["own"] for r in many], bool))

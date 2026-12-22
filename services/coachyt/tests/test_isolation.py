@@ -1,4 +1,4 @@
-"""coachyt stays apart, imports torch only in net.py, and its text follows the repo rules. Owner: aryan."""
+"""coachyt stays apart, imports torch only in the network files, and its text follows the repo rules. Owner: aryan."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def test_it_imports_no_other_package_here_and_never_the_network():
         if p.name != "test_isolation.py":
             for bad in ("from " + "causal", "import " + "causal", "suggest_next" + "_block", "import_module"):
                 assert bad not in text, (p.name, bad)
-        if p.name not in ("net.py", "test_net.py"):
+        if p.name not in ("net.py", "eyes.py", "stillnet.py", "test_net.py", "test_stillnet.py"):
             assert "torch" not in names, p.name
 
 
