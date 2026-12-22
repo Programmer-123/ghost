@@ -11,7 +11,7 @@
 // and nobody's hit when there was no burst at all (a bounce, a clap).
 //
 // Sounds are tried earliest first, one short run of pictures each, because reading a picture is the slow part on a
-// phone. Nearly always the first one tried is the racket, and its pictures are ones the swing's numbers need anyway.
+// phone. Nearly always the first one tried is the racket, and the first eight pictures of its run are enough to say so.
 // What this gets wrong: a foot or a bounce as sharp as a hit, 50 to 130 ms before the strings, is taken for them.
 //
 // No browser calls, so contact.test.ts can run it.
@@ -90,6 +90,18 @@ export function soundsRound(all: readonly Sound[], heard: number): Sound[] {
   return out;
 }
 
+/**
+ * The ones of those looked at first, by their place: every other one, then all from 67 ms before the sound to 67 after,
+ * most of which the numbers need anyway. The rest are only looked at when these don't make it plain.
+ */
+const FIRST: readonly number[] = [2, 4, 6, 8, 9, 10, 11, 12];
+/**
+ * What makes it plain that a sound was the racket: EARLIEST and SWINGING, but stricter. Set so that these pictures never
+ * say what all of them don't (README). Nothing else is ever plain: a hand that these see as still, or a sound tried after
+ * another was refused, can look different in all of them.
+ */
+const PLAIN = { wallAfter: 60, alone: 5, speed: 6.5 } as const;
+
 /** The times looked at for one sound, ms, in order. */
 export const lookAt = (t: number): number[] => Array.from({ length: Math.round((LOOK.before + LOOK.after) / LOOK.every) + 1 }, (_, i) => t - LOOK.before + i * LOOK.every);
 
@@ -156,15 +168,21 @@ export function handSays(poses: readonly Pose[], sound: number, hand: Hand, aspe
   return end.t < sound - earliest ? "after" : "racket";
 }
 
+/** Whether the first few pictures are enough to say that a sound was the racket. */
+function plainlyRacket(few: readonly Pose[], sound: number, hand: Hand, aspect: number, earliest: number): boolean {
+  const end = burstEnd(few, hand, aspect);
+  return !!end && end.speed >= PLAIN.speed && end.t >= sound - earliest;
+}
+
 /**
  * The body at a moment, ms, null when nobody is in the picture, or "others" when somebody else is too. Keep what it
  * reads: the same moments are asked for again.
  */
 export type PoseAt = (ms: number) => Promise<Pose | null | "others">;
 
-async function posesRound(t: number, poseAt: PoseAt): Promise<Pose[] | "others"> {
-  const poses: Pose[] = [];
-  for (const ms of lookAt(t)) {
+async function posesRound(t: number, poseAt: PoseAt, only?: readonly number[]): Promise<Pose[] | "others"> {
+  const poses: Pose[] = [], all = lookAt(t);
+  for (const ms of only ? only.map((i) => all[i]) : all) {
     const pose = await poseAt(ms);
     if (pose === "others") return pose;
     if (pose && pose.t > (poses[poses.length - 1]?.t ?? -Infinity)) poses.push(pose);
@@ -179,10 +197,14 @@ export type Film = { hand: Hand; aspect: number; fps: number; poseAt: PoseAt };
 export async function settle(all: readonly Sound[], heard: number, { hand, aspect, fps, poseAt }: Film): Promise<Settled> {
   const said = new Set<Said>();
   for (const s of soundsRound(all, heard)) {
-    const earliest = wallAfter(s, all) ? EARLIEST.wallAfter : EARLIEST.alone;
-    const poses = await posesRound(seenAt(s.t, fps), poseAt);
+    const kind = wallAfter(s, all) ? "wallAfter" : "alone";
+    const at = seenAt(s.t, fps), few = await posesRound(at, poseAt, FIRST);
+    if (few === "others") return { heard, t: s.t, others: true };
+    if (!said.size && plainlyRacket(few, s.t, hand, aspect, PLAIN[kind])) return { heard, t: s.t };
+    // With nobody in any of those there is no hit to measure, whoever walks in before or after.
+    const poses = few.length ? await posesRound(at, poseAt) : few;
     if (poses === "others") return { heard, t: s.t, others: true };
-    const what = handSays(poses, s.t, hand, aspect, earliest);
+    const what = handSays(poses, s.t, hand, aspect, EARLIEST[kind]);
     if (what === "racket") return { heard, t: s.t };
     said.add(what);
   }

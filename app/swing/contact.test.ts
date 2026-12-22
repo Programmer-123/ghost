@@ -207,6 +207,15 @@ test("the pictures looked at are ones the tracker reads round the hit anyway", a
   near(lookAt(1000).at(-1)!, 1000 + LOOK.after, 0.01);
 });
 
+test("eight pictures settle a plain hit, and one that isn't plain gets all of them", async () => {
+  const read = async (all: Sound[], heard: number, film: ReturnType<typeof filmed>) => (await settle(all, heard, film), film.read.size);
+  const all = drive(2000);
+  assert.equal(await read(all, all[0].t, filmed({ hits: [2000] })), 8);
+  assert.equal(await read(all, all[0].t, filmed({ hits: [2000], through: 6 })), 14); // only just a swing
+  assert.equal(await read([all[1]], all[1].t, filmed({ hits: [2000] })), 14); // only the wall was heard
+  assert.equal(await read([all[0]], all[0].t, filmed({ hits: [2000], gone: 0 })), 8); // nobody there at all
+});
+
 test("the sound's trip from the player is taken off, and the half picture put back", () => {
   near(seenAt(1000, 60), 1000 - 14.6 + 8.3, 0.1);
   near(seenAt(1000, 240), 1000 - 14.6 + 2.1, 0.1);
