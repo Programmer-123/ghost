@@ -78,9 +78,9 @@ class Match(BaseModel):
         description="fixes: following the card corrects that fault. opposes: the card asks for what the fault calls "
                     "wrong. '' if there is no fault")
     measures: list[Move] = Field(description="The measures that would show the card was followed, [] if none")
-    movement: bool = Field(description="True if the card asks for a movement or a position that a camera or a wrist "
-                                       "sensor could see. False if it is only about where to look, a feeling, an image, "
-                                       "breathing, tactics or shot choice")
+    movement: bool = Field(
+        description="True if the card asks for a movement or a position that a camera or a wrist sensor could see. "
+                    "False if it is only about where to look, a feeling, an image, breathing, tactics or shot choice")
 
 
 class Matches(BaseModel):
@@ -89,8 +89,8 @@ class Matches(BaseModel):
 
 STROKE_SYSTEM = """Ghost is an app that films a few strokes of each sport. You get the strokes it films and the stroke
 names used in a library of coaching cards. For each name say which Ghost strokes it goes with.
-It goes with a stroke when it is that stroke, another word for it, one kind of it (a cover drive is a front-foot
-drive) or a variant the list gives for it.
+It goes with a stroke when it is that stroke, another word for it, one kind of it (a cover drive is a
+front-foot drive) or a variant the list gives for it.
 A different stroke goes with none, however alike the coaching is: a forehand is not a serve, a drop is not a drive, a
 chip or a driver swing is not an iron swing, a two-handed backhand is not a one-handed one.
 A name that is not one stroke (general, grip, footwork, guard) goes with each Ghost stroke it is plainly part of.
@@ -188,7 +188,7 @@ def checked(m: Match, stroke: dict) -> dict | None:
     if (m.fault and (m.fault not in stroke["faults"] or not m.side)) or len(moves) < len(m.measures) \
             or any(k not in stroke["measures"] for k in moves):
         return None
-    return {"fault": m.fault, "side": m.side if m.fault else "", "moves": set(moves.items()), "movement": m.movement}
+    return {"fault": m.fault, "side": m.side if m.fault else "", "moves": moves, "movement": m.movement}
 
 
 def read(stroke: dict, cards: list[dict], reading: int, ask: Callable) -> tuple[dict[str, dict], int]:
@@ -228,12 +228,15 @@ def read(stroke: dict, cards: list[dict], reading: int, ask: Callable) -> tuple[
 def agree(a: dict | None, b: dict | None) -> dict:
     """What both readings say. 'none' (Ghost cannot measure it) also needs both; anything else is 'unsure'."""
     if a is None or b is None:
-        return {"verdict": "unsure", "fault": "", "side": "", "moves": [], "one_reading_only": [], "same": False,
+        return {"verdict": "unsure", "fault": "", "side": "", "moves": {}, "one_reading_only": [], "same": False,
                 "fault_settled": False, "movement": True}
     both = (a["fault"], a["side"]) == (b["fault"], b["side"])
-    moves = sorted(a["moves"] & b["moves"])
-    odd = [f"{x['fault']} ({x['side']})" for x in (a, b) if x["fault"] and not both]
-    odd += [f"{m} ({d})" for m, d in sorted(a["moves"] ^ b["moves"])]
+    x, y = a["moves"], b["moves"]
+    # the same measure, but one reading cannot tell which way it moves: keep the measure and leave the way open
+    moves = {m: x[m] if x[m] == y[m] else "unclear" for m in sorted(x.keys() & y.keys())
+             if x[m] == y[m] or "unclear" in (x[m], y[m])}
+    odd = [f"{r['fault']} ({r['side']})" for r in (a, b) if r["fault"] and not both]
+    odd += [f"{m} ({d})" for m, d in sorted((x.items() | y.items()) - (x.items() & y.items()) - moves.items())]
     fault = a["fault"] if both else ""
     return {"verdict": "fault" if fault else "measure" if moves else "unsure" if odd else "none", "fault": fault,
             "side": a["side"] if fault else "", "moves": moves, "one_reading_only": odd, "same": not odd,
@@ -255,7 +258,8 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
         return len(set().union(*(channels[c["id"]] for c in cs)))
 
     def most_said(cs: list[dict]) -> list[dict]:
-        return [{"card": c["id"], "fix": c["fix"], "channels": count([c])}
+        return [{"card": c["id"], "fix": c["fix"], "channels": count([c]),
+                 "only_for": c["applies_to"] if c["scope"] == "shot_specific" else ""}
                 for c in sorted(cs, key=lambda c: (-count([c]), c["id"]))]
 
     strokes = strokes_of(sport_packs)
@@ -270,7 +274,7 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
             named = any(x and (x["fault"] or x["moves"]) for x in (a.get(c["id"]), b.get(c["id"])))
             tally.update(asked=1, same_answer=int(got.pop("same")), matches_named=int(named),
                          matches_kept=int(got["verdict"] in ("fault", "measure")))
-            moves = [{"id": m, "direction": d, "kit": s["measures"][m]["kit"]} for m, d in got.pop("moves")]
+            moves = [{"id": m, "direction": d, "kit": s["measures"][m]["kit"]} for m, d in got.pop("moves").items()]
             found[c["id"]].append({"pack": s["pack"], "stroke": s["id"], **got, "measures": moves})
         tally.update(refused=ra + rb)
         print(f"{sport}/{s['name']}: {len(mine)} cards read twice", flush=True)
@@ -280,7 +284,7 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
         said = {m["verdict"] for m in found[c["id"]]}
         verdict = next((v for v in ("fault", "measure", "unsure", "none") if v in said),
                        "unsure" if fit[c["stroke"]] is None else "no_stroke")
-        rows.append({**{k: c[k] for k in ("id", "stroke", "fix", "applies_to", "disagreement", "status")},
+        rows.append({**{k: c[k] for k in ("id", "stroke", "fix", "scope", "applies_to", "disagreement", "status")},
                      "channels": count([c]), "verdict": verdict, "ghost": found[c["id"]]})
 
     faults, gaps = [], []
@@ -296,6 +300,7 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
                 "asked": any(s["pack"] == p["pack"] and f["id"] in s["faults"] for s in strokes),
                 "channels": count(back), "best": most_said(back),
                 "channels_against": count(against), "against": most_said(against),
+                "disagreement": [r["disagreement"] for r in back if r["disagreement"]],
                 "coaches_disagree": bool(against) or any(r["disagreement"] for r in back)
                 or any((m, "down") in ways for m, d in ways if d == "up")})
             if back and not f["measures"]:
@@ -316,7 +321,7 @@ def map_sport(sport: str, cards: list[dict], sport_packs: list[dict], channels: 
                       **{v: verdicts[v] for v in ("fault", "measure", "none", "no_stroke", "unsure")},
                       **{k: tally[k] for k in ("asked", "same_answer", "matches_named", "matches_kept", "refused")}},
             "stroke_names": {n: None if fit[n] is None else [strokes[i]["id"] for i in fit[n]] for n in sorted(fit)},
-            "left_to_the_player": [r["id"] for p in sport_packs for r in p["rules"] if r["kind"] == "style"],
+            "left_to_the_player": sorted({r["id"] for p in sport_packs for r in p["rules"] if r["kind"] == "style"}),
             "faults": sorted(faults, key=lambda f: (-f["channels"], f["pack"], f["fault"])),
             "gaps": sorted(gaps, key=lambda g: (-g["channels"], g["what"])), "cards": rows}
 
@@ -380,7 +385,8 @@ def markdown(doc: dict) -> str:
     out = ["# Ghost cue map", "", f"> {doc['label']}", ""]
 
     def words(best: list[dict], top: int = 3) -> str:
-        return "; ".join(f"\"{b['fix']}\" ({b['card']}, {_n(b['channels'], 'channel')})" for b in best[:top])
+        return "; ".join(f"\"{b['fix']}\" ({b['card']}, {_n(b['channels'], 'channel')}"
+                         + (f", only for: {b['only_for']})" if b["only_for"] else ")") for b in best[:top])
 
     def listing(title: str, rows: list[str]) -> None:
         if rows:
@@ -397,7 +403,7 @@ def markdown(doc: dict) -> str:
                     "No card backs it." if f["asked"] else "Not asked: another pack covers this stroke.")
             if f["against"]:
                 row += f" The opposite, from {_n(f['channels_against'], 'channel')}: {words(f['against'])}."
-            rows.append(row + (" Coaches disagree." if f["coaches_disagree"] else ""))
+            rows.append(" ".join([row, "Coaches disagree.", *f["disagreement"]]) if f["coaches_disagree"] else row)
         listing("Who backs the pack's faults", rows)
         todo = defaultdict(list)
         for g in d["gaps"]:

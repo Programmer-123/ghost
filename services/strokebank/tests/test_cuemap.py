@@ -67,25 +67,29 @@ OPEN_FACE = ("open_face", "fixes", {"face_angle_contact": "down"})
 def test_a_match_needs_both_readings_and_a_made_up_id_is_refused(tmp_path, monkeypatch):
     _library(tmp_path, monkeypatch, {
         "both": ([1, 2], {}), "one": ([1], {}), "madeup": ([1], {}), "way": ([1], {}), "nothing": ([1], {}),
-        "silent": ([1], {})})
+        "silent": ([1], {}), "vague": ([1], {})})
 
     def answers(fix, reading):
         return {"Advice both": OPEN_FACE, "Advice one": OPEN_FACE if reading == 1 else NOTHING,
                 "Advice madeup": ("lazy_feet", "fixes", {}), "Advice nothing": NOTHING, "Advice silent": None,
-                "Advice way": ("", "", {"front_knee_flex": "up" if reading == 1 else "down"})}[fix]
+                "Advice way": ("", "", {"front_knee_flex": "up" if reading == 1 else "down"}),
+                "Advice vague": ("", "", {"front_knee_flex": "up" if reading == 1 else "unclear"})}[fix]
 
     doc, ask = _build(tmp_path, answers)
     d = doc["sports"]["squash"]
     got = {c["id"]: c for c in d["cards"]}
     assert {i: c["verdict"] for i, c in got.items()} == {
-        "both": "fault", "one": "unsure", "madeup": "unsure", "way": "unsure", "nothing": "none", "silent": "unsure"}
+        "both": "fault", "one": "unsure", "madeup": "unsure", "way": "unsure", "nothing": "none", "silent": "unsure",
+        "vague": "measure"}
     assert got["both"]["ghost"][0]["measures"] == [
         {"id": "face_angle_contact", "direction": "down", "kit": "phone+tape"}]
     assert got["one"]["ghost"][0]["one_reading_only"] == ["open_face (fixes)", "face_angle_contact (down)"]
-    assert d["stats"] | {"asked": 6, "same_answer": 2, "matches_named": 3, "matches_kept": 1} == d["stats"]
+    assert got["vague"]["ghost"][0]["measures"] == [{"id": "front_knee_flex", "direction": "unclear", "kit": "phone"}]
+    assert got["vague"]["ghost"][0]["one_reading_only"] == ["front_knee_flex (up)"]
+    assert d["stats"] | {"asked": 7, "same_answer": 2, "matches_named": 4, "matches_kept": 2} == d["stats"]
     assert d["stats"]["refused"] == 4  # each reading asks once more about a card with no good answer
     # only what both readings called unmeasurable is on the to-do list
-    assert [g["what"] for g in d["gaps"]] == ["Advice nothing"]
+    assert [(g["needs"], g["what"]) for g in d["gaps"]] == [("measure", "Advice nothing"), ("fault", "Advice vague")]
     first, second = (next(t for t in ask.asked if t.startswith(f"Reading {r}.\n")).splitlines()[1:] for r in (1, 2))
     assert first != second and len(first) == len(second)  # the same question with everything in another order
 
@@ -118,7 +122,8 @@ def test_every_pack_item_named_in_code_exists_and_every_fault_has_a_stroke():
 
 def test_a_channel_behind_two_cards_counts_once_and_the_opposite_advice_is_not_backing(tmp_path, monkeypatch):
     _library(tmp_path, monkeypatch, {
-        "a": ([1, 2], {}), "b": ([4, 1], {}), "c": ([3], {})})  # videos 1 and 4 are the same channel
+        "a": ([1, 2], {}), "b": ([4, 1], {}),  # videos 1 and 4 are the same channel
+        "c": ([3], {"scope": "shot_specific", "applies_to": "lob"})})
 
     def answers(fix, reading):
         return ("open_face", "opposes", {"face_angle_contact": "up"}) if fix == "Advice c" else OPEN_FACE
@@ -127,6 +132,8 @@ def test_a_channel_behind_two_cards_counts_once_and_the_opposite_advice_is_not_b
     f = next(f for f in doc["sports"]["squash"]["faults"] if f["fault"] == "open_face")
     assert f["channels"] == 2 and [(b["card"], b["channels"]) for b in f["best"]] == [("a", 2), ("b", 1)]
     assert f["channels_against"] == 1 and [b["card"] for b in f["against"]] == ["c"] and f["coaches_disagree"]
+    text = (tmp_path / "CUEMAP.md").read_text()
+    assert "The opposite, from 1 channel: \"Advice c\" (c, 1 channel, only for: lob)" in text
     others = [x for x in doc["sports"]["squash"]["faults"] if x["fault"] != "open_face"]
     assert len(others) == 5 and not any(x["channels"] or x["coaches_disagree"] for x in others)
 
