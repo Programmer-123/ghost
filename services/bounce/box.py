@@ -146,7 +146,8 @@ def format_count(rep: dict[str, Any]) -> str:
              f"box: {rep['box']}",
              f"map: 4 taped corners; corner camera rms {cc['rms_px']} px, lens {cc['lens_from_forehand_wall_m']} m "
              f"from the forehand wall, {cc['lens_from_front_wall_m']} m from the front wall, {cc['lens_height_m']} m "
-             f"up; side wall check: {bmd['side_wall_check']['result']}",
+             f"up; side wall check: {bmd['side_wall_check']['result']}; service line check: "
+             f"{bmd['service_line_check']['result']}",
              f"wall moments: {wm['pairs']} racket and wall sound pairs, {wm['lonely_loud_sounds']} racket-loud "
              f"sounds with no wall sound (NOT SEEN)",
              "", f"{rep['label']}: {rep['line']}", ""]

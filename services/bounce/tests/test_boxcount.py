@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from bounce import boxcall, boxmap, boxwall
+from bounce import boxcall, boxmap, boxwall, court
 from bounce import boxsynth as bx
 from bounce.boxfile import BoxError, BoxFile, box_text, parse_box, plan_box, read_box
 from bounce.camera import Camera, aim, focal_from_fov
@@ -23,15 +23,20 @@ REPO = Path(__file__).resolve().parents[3]
 def test_plan_box_copies_the_app():
     shots = (REPO / "app" / "ghost" / "target" / "shots.ts").read_text(encoding="utf-8")
     plan = (REPO / "app" / "coach" / "plan.ts").read_text(encoding="utf-8")
+    target = (REPO / "app" / "ghost" / "target" / "target.ts").read_text(encoding="utf-8")
     line = next(ln for ln in shots.splitlines() if '"straight-drive"' in ln and "floor:" in ln)
-    assert "floor: [0.5, 7.2, 0.5, 1.0]" in line and "wall: [0.8, 1.78," in line
+    assert "wall: [0.8, 1.78," in line
+    assert '"straight-drive": { deep: true, far: false, wide: 1, long: 1.5 }' in plan  # PR #195's BOXES
     assert "SIZES = { small: 0.7, standard: 1, big: 1.4 }" in plan
-    assert re.search(r"f\[0\] - f\[2\] <= 0\.05", plan) and re.search(r"FLOOR\.width_m - 0\.05", plan)
+    assert "const [w, l] = [(wide * SIZES[size]) / 2, (long * SIZES[size]) / 2];" in plan
+    assert "x_m: far ? FLOOR.width_m - w : w, z_m: (deep ? FLOOR.box_end_m : 0) + l" in plan
+    assert re.search(r"box_end_m: 7\.14\b", target)
     s = plan_box("straight-drive", "standard", "right")
-    assert (s.lo_m, s.hi_m, s.near_m, s.far_m) == (0.0, 1.0, 6.2, 8.2) and s.on_wall
+    assert (s.lo_m, s.hi_m, s.near_m, s.far_m) == (0.0, 1.0, 7.14, 8.64) and s.on_wall
     sm, bg = plan_box(size="small"), plan_box(size="big")
-    assert (sm.lo_m, sm.hi_m, sm.near_m, sm.far_m) == (0.0, 0.7, 6.5, 7.9)
-    assert (bg.lo_m, bg.hi_m, bg.near_m, bg.far_m) == (0.0, 1.4, 5.8, 8.6)
+    assert (sm.lo_m, sm.hi_m, sm.near_m, sm.far_m) == (0.0, 0.7, 7.14, 8.18)  # JavaScript rounds 7.665 to 7.66
+    assert (bg.lo_m, bg.hi_m, bg.near_m, bg.far_m) == (0.0, 1.4, 7.14, 9.24)
+    assert abs(s.near_m - (court.BOX_BACK_Z + court.LINE_M / 2)) < 1e-9  # the painted line's far edge
     assert s.x_court(0.0) == 6.4 and plan_box(hand="left").x_court(0.0) == 0.0
     with pytest.raises(BoxError, match="only the straight drive"):
         plan_box("boast")
@@ -40,22 +45,24 @@ def test_plan_box_copies_the_app():
 def _camera(fh=4.0, front=9.45, h=1.7, hfov=70.0):
     s = bx.Setup(fh, front, h, 0.0, 0.0, hfov)
     C = np.array([6.4 - fh, h, front])
-    d = np.array([6.4 - 0.5, 0.0, 7.2]) - C
+    d = np.array([6.4 - 0.5, 0.0, 7.89]) - C
     d /= np.linalg.norm(d)
     R = aim(math.degrees(math.atan2(d[0], -d[2])), math.degrees(math.asin(d[1])))
     return Camera(focal_from_fov(1920, 1080, hfov), 959.5, 539.5, R, C, 1920, 1080), s
 
 
-def _box(cam, noise=0.0, edge_off_m=0.0, phone=True, seed=0, **prov):
+def _box(cam, noise=0.0, edge_off_m=0.0, phone=True, seed=0, line_off_m=0.0, line_fh=(0.5, 1.2, 1.5), **prov):
     rng = np.random.default_rng(seed)
     plan = plan_box()
     corners = {k: cam.project(v[None, :])[0] + rng.normal(0, noise, 2) if noise else cam.project(v[None, :])[0]
                for k, v in plan.corners_court().items()}
     x = plan.x_court(edge_off_m)
     edge = [cam.project(np.array([[x, 0.0, z]]))[0] for z in (5.0, 6.5, 8.5)]
+    line = [cam.project(np.array([[plan.x_court(a), 0.0, 7.14 + line_off_m]]))[0] for a in line_fh]
     ph = ({"from_forehand_wall_m": 6.4 - cam.C[0], "from_front_wall_m": cam.C[2], "height_m": cam.C[1]}
           if phone else None)
-    return BoxFile(plan, corners, (1920, 1080), edge, lens="1x", feed="drop", phone=ph, provenance=dict(prov))
+    return BoxFile(plan, corners, (1920, 1080), edge, lens="1x", feed="drop", phone=ph, provenance=dict(prov),
+                   near_line_px=line)
 
 
 def test_box_map_is_exact_through_the_corners():
@@ -85,6 +92,13 @@ def test_box_map_refusals():
         with pytest.raises(boxmap.BoxMapError, match="side wall check failed|fit no pinhole"):
             boxmap.build(_box(cam, edge_off_m=off))
     assert boxmap.build(_box(cam, edge_off_m=0.01)).edge_check["passed"]
+    ok = boxmap.build(_box(cam, line_off_m=0.01))  # PR #195: the near edge is the service box's back line
+    assert ok.line_check["passed"] and ok.line_check["clicked"] == 3
+    with pytest.raises(boxmap.BoxMapError, match="service line check failed: FAILED: line click 1 is -8.0 cm"):
+        boxmap.build(_box(cam, line_off_m=-0.08))  # the near tape is 8 cm behind the line, or a corner mis-clicked
+    with pytest.raises(boxmap.BoxMapError, match="off the service box's back line"):
+        boxmap.build(_box(cam, line_fh=(0.5, 2.4)))  # past the service box's inner line: no painted line there
+    assert "not clicked" in boxmap.build(_box(cam, line_fh=())).line_check["result"]
 
 
 def test_box_yaml_round_trip_and_labels(tmp_path):

@@ -20,9 +20,13 @@ What it adds:
   finder's wall rule then misreads the ball's direction, so the tape measure matters. It is started from
   H's own decomposition. Its fit is the map's own check: corners that no pinhole explains (wrong order, a wrong
   corner, a moved phone) are refused.
-- The check. When the forehand side wall's floor edge (the nick) is clicked, each click is mapped through H and must
-  lie on the wall line (x = 0 from the forehand wall) within EDGE_K of its own sd plus EDGE_SLACK_M; else the
-  corners and the wall disagree (a corner mis-clicked, the box not against the wall) and the map is refused.
+- The checks. When the forehand side wall's floor edge (the nick) is clicked, each click is mapped through H and
+  must lie on the wall line (x = 0 from the forehand wall) within EDGE_K of its own sd plus EDGE_SLACK_M; else the
+  corners and the wall disagree (a corner mis-clicked, the box not against the wall) and the map is refused. The
+  same for the service box's back line (PR #195 put the box's near edge on its back edge, 7.14 m from the front
+  wall): each near_line_px click must map to 7.14 m within the same allowance, and lie between the side wall and
+  the service box's inner line; else the near tape is off the painted line, or a corner is mis-clicked. Both lines'
+  clicks also join the corner camera's fit as points on a known floor line.
 - The map's local error: the corners are clicked to CLICK_SD_PX (ASSUMED), so H is drawn N_SAMPLES times from the
   corners moved by that much, and the floor point under a pixel scatters by `local_sd`. Near the box this is a few
   millimetres; far from the box it grows quickly, which is why the box decides only near itself.
@@ -41,7 +45,7 @@ import numpy as np
 
 from bounce import court
 from bounce import floor as fl
-from bounce.boxfile import CORNERS, BoxError, BoxFile, PlanBox
+from bounce.boxfile import BOX_END_M, CORNERS, LINE_END_FH_M, BoxError, BoxFile, PlanBox
 from bounce.camera import Camera, apply_h, focal_from_fov, rodrigues
 
 CLICK_SD_PX = 1.5  # a tape corner clicked on a 1080p still with the page's loupe. ASSUMED
@@ -93,6 +97,7 @@ class BoxMap:
     focal_prior_px: float
     edge_check: dict[str, Any] = field(default_factory=dict)
     samples_H: list[np.ndarray] = field(default_factory=list)
+    line_check: dict[str, Any] = field(default_factory=dict)
 
     @property
     def plan(self) -> PlanBox:
@@ -115,7 +120,8 @@ class BoxMap:
         """The corner camera as a bounce floor map, for the finder (its arcs are fitted in metres)."""
         label = fl.MEASURED_OK if self.box.label() == "MEASURED" else "PREDICTED"
         return fl.FloorMap(self.cam, self.cov, "box corners", label,
-                           f"4 taped box corners{' and the side wall edge' if self.box.edge_px else ''}",
+                           "4 taped box corners" + (" and the side wall edge" if self.box.edge_px else "") +
+                           (" and the service box's back line" if self.box.near_line_px else ""),
                            4, self.rms_px, {"focal_px": self.cam.f, "focal_prior_px": self.focal_prior_px,
                                             "lens_court_xyz": self.cam.C, "why_label": self.box.why_label(
                                                 self.box.label()), "provenance": self.box.provenance})
@@ -131,7 +137,8 @@ class BoxMap:
                                   "lens_from_forehand_wall_m": round(self.plan.from_forehand(float(c.C[0])), 3),
                                   "lens_height_m": round(float(c.C[1]), 3),
                                   "lens_from_front_wall_m": round(float(c.C[2]), 3)},
-                "side_wall_check": self.edge_check, "click_sd_px": CLICK_SD_PX}
+                "side_wall_check": self.edge_check, "service_line_check": self.line_check,
+                "click_sd_px": CLICK_SD_PX}
 
 
 def _focal_prior(box: BoxFile) -> tuple[float, float, str]:
@@ -208,6 +215,9 @@ def corner_camera(box: BoxFile, H: np.ndarray) -> tuple[Camera, np.ndarray, floa
     pts = [(cc[k], box.corners_px[k]) for k in CORNERS]
     a, b = plan.wall_line_court()
     lines = [(a, b, q) for q in box.edge_px]
+    if box.near_line_px:
+        a, b = plan.near_line_court()
+        lines += [(a, b, q) for q in box.near_line_px]
     phone = phone_court(box)
     best = None
     court_xz, _ = _fh_frame(plan)
@@ -238,6 +248,15 @@ def corner_camera(box: BoxFile, H: np.ndarray) -> tuple[Camera, np.ndarray, floa
     return cam, cov, rms, f0
 
 
+def _click_sd(bm: BoxMap, q: np.ndarray, axis: int) -> np.ndarray:
+    """sd of each click's floor coordinate (axis 0 = court x, 1 = z): the map's own scatter and the click's error,
+    half a pixel's step either way along u and v."""
+    sd_map = bm.local_sd(q, 0.0)[:, axis]
+    J = [(bm.floor_of(q + d, 0.0)[:, axis] - bm.floor_of(q - d, 0.0)[:, axis]) / 1.0
+         for d in (np.array([0.5, 0.0]), np.array([0.0, 0.5]))]
+    return np.hypot(sd_map, CLICK_SD_PX * np.hypot(J[0], J[1]))
+
+
 def _edge_check(bm: BoxMap) -> dict[str, Any]:
     box = bm.box
     if not box.edge_px:
@@ -245,14 +264,7 @@ def _edge_check(bm: BoxMap) -> dict[str, Any]:
                                         "points along the forehand side wall's floor edge)"}
     q = np.array(box.edge_px, float)
     fh = np.array([box.plan.from_forehand(x) for x in bm.floor_of(q, 0.0)[:, 0]])
-    sd_map = bm.local_sd(q, 0.0)[:, 0]
-    # the click's own error, carried to the floor: half a pixel's step either way along u and v
-    J = []
-    for d in (np.array([0.5, 0.0]), np.array([0.0, 0.5])):
-        J.append((bm.floor_of(q + d, 0.0)[:, 0] - bm.floor_of(q - d, 0.0)[:, 0]) / 1.0)
-    sd_click = CLICK_SD_PX * np.hypot(J[0], J[1])
-    sd = np.hypot(sd_map, sd_click)
-    lim = EDGE_K * sd + EDGE_SLACK_M
+    lim = EDGE_K * _click_sd(bm, q, 0) + EDGE_SLACK_M
     off = np.abs(fh)
     worst = int(np.argmax(off / lim))
     out = {"clicked": int(len(q)), "off_wall_m": [round(float(v), 4) for v in fh],
@@ -260,6 +272,33 @@ def _edge_check(bm: BoxMap) -> dict[str, Any]:
     out["result"] = ("passed: every edge click lies on the side wall's line in the box's map" if out["passed"] else
                      f"FAILED: edge click {worst + 1} is {100 * fh[worst]:+.1f} cm from the wall line in the box's "
                      f"map (allowed {100 * lim[worst]:.1f} cm)")
+    return out
+
+
+def _near_line_check(bm: BoxMap) -> dict[str, Any]:
+    box = bm.box
+    if not box.near_line_px:
+        return {"clicked": 0, "result": "not clicked: no check of the corners against the service box's back line "
+                                        "(click a few points along its back edge, past the box's open corner)"}
+    q = np.array(box.near_line_px, float)
+    xz = bm.floor_of(q, 0.0)
+    off = xz[:, 1] - BOX_END_M
+    fh = np.array([box.plan.from_forehand(x) for x in xz[:, 0]])
+    lim = EDGE_K * _click_sd(bm, q, 1) + EDGE_SLACK_M
+    along = (fh >= -EDGE_SLACK_M) & (fh <= LINE_END_FH_M + EDGE_SLACK_M)
+    worst = int(np.argmax(np.abs(off) / lim))
+    out = {"clicked": int(len(q)), "off_line_m": [round(float(v), 4) for v in off],
+           "from_forehand_wall_m": [round(float(v), 3) for v in fh], "allowed_m": [round(float(v), 4) for v in lim],
+           "passed": bool(np.all(np.abs(off) <= lim) and np.all(along))}
+    if out["passed"]:
+        out["result"] = "passed: every click lies on the service box's back line in the box's map"
+    elif not np.all(along):
+        k = int(np.argmin(along))
+        out["result"] = (f"FAILED: line click {k + 1} maps {fh[k]:.2f} m from the side wall, off the service box's "
+                         f"back line (it runs 0 to {LINE_END_FH_M:.2f} m)")
+    else:
+        out["result"] = (f"FAILED: line click {worst + 1} is {100 * off[worst]:+.1f} cm from the line's back edge "
+                         f"in the box's map (allowed {100 * lim[worst]:.1f} cm)")
     return out
 
 
@@ -287,10 +326,15 @@ def build(box: BoxFile, seed: int = 0) -> BoxMap:
     samples = [homography(court_xz, q + rng.normal(0.0, CLICK_SD_PX, q.shape)) for _ in range(N_SAMPLES)]
     bm = BoxMap(box, H, np.linalg.inv(H), cam, cov, rms, f0, {}, samples)
     bm.edge_check = _edge_check(bm)
+    bm.line_check = _near_line_check(bm)
     if box.edge_px and not bm.edge_check["passed"]:
         raise BoxMapError("the side wall check failed: " + bm.edge_check["result"] + ". Re-click the corners at "
                           "the tape's outer corners, and the edge on the wall's floor line, or retape the box "
                           "against the wall")
+    if box.near_line_px and not bm.line_check["passed"]:
+        raise BoxMapError("the service line check failed: " + bm.line_check["result"] + ". Re-click the corners "
+                          "at the tape's outer corners and the line on its back edge, or retape the box's near side "
+                          "just behind the service box's back line")
     return bm
 
 

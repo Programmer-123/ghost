@@ -1,19 +1,24 @@
 """The coach's taped floor box: the plan's box in metres, and box.yaml (its 4 corners clicked on a still). Owner: aryan.
 
-The plan's box is the coach page's (app/coach/plan.ts floorFor, with the shot presets of app/ghost/target/shots.ts),
-copied here as numbers and checked against those files' text by tests/test_boxfile.py (bounce never imports the
-web app, and nothing in the app imports bounce). A straight drive's standard box is 0 to 1.0 m from the forehand side
-wall and 6.2 to 8.2 m from the front wall; small and big boxes scale its half sizes by 0.7 and 1.4, and a box against
-a side wall grows away from it, so its outer side stays on the wall.
+The plan's box is the coach page's (app/coach/plan.ts BOXES and floorFor, as PR #195 left them), copied here as
+numbers in one place (SHOT_BOX below) and checked against the app's text by tests/test_boxcount.py (bounce never
+imports the web app, and nothing in the app imports bounce). A straight drive's standard box is 0 to 1.0 m from the
+forehand side wall and 7.14 to 8.64 m from the front wall: its near edge is the far edge of the service box's back
+line, a painted line. Small and big boxes are 0.7 and 1.4 times as wide and as long, and grow away from the side wall
+and from that line (big: 1.4 m wide, 7.14 to 9.24 m). /ghost/target and services/targetmode keep their older boxes
+(6.2 to 8.2 m); this count uses the coach page's.
 
 box.yaml says which box, on which still, and where its 4 corners are in that still's pixels (pixel centres, the top
 left pixel's centre is (0, 0), x right and y down as the video plays). A corner is the OUTER corner of the tape: the
-tape is part of the box, so a ball on the tape is in. The two corners on the forehand side wall's floor edge (the
-nick) are wall_near and wall_far (near or far from the front wall); the two out on the floor are open_near and
-open_far. side_wall_edge_px (optional, recommended) are a few clicks anywhere along the forehand side wall's floor
-edge, used as the floor map's check (boxmap.py). Provenance: clicked_by (a person's name) and source
-("hand-clicked ..."). A file whose source or clicked_by names a machine (bounce.floor.MACHINE_WORDS) can never make a
-MEASURED count; one that says mock is MOCK.
+tape is part of the box, so a ball on the tape is in. The box's near side is taped just behind the service box's
+back line, touching it, so wall_near and open_near sit on that painted line's back edge. The two corners on the
+forehand side wall's floor edge (the nick) are wall_near and wall_far (near or far from the front wall); the two out
+on the floor are open_near and open_far. side_wall_edge_px (optional, recommended) are a few clicks anywhere along
+the forehand side wall's floor edge, used as the floor map's check (boxmap.py). near_line_px (optional, recommended)
+are a few clicks along the back edge of the service box's back line, anywhere from the side wall to the service
+box's inner line (most use past open_near): the map's second check. Provenance: clicked_by (a person's name) and
+source ("hand-clicked ..."). A file whose source or clicked_by names a machine (bounce.floor.MACHINE_WORDS) can never
+make a MEASURED count; one that says mock is MOCK.
 
     box_version: 1
     shot: straight-drive          # the only shot supported so far
@@ -30,6 +35,7 @@ MEASURED count; one that says mock is MOCK.
       open_far: [1371.0, 973.0]
       open_near: [1012.0, 701.5]
     side_wall_edge_px: [[1290.0, 684.5], [1500.0, 790.0]]
+    near_line_px: [[980.0, 712.0], [760.0, 768.5]]
     phone: {from_front_wall_m: 9.5, from_forehand_wall_m: 3.2, height_m: 1.9}   # optional, by tape measure
     clicked_by: "aryan"
     source: "hand-clicked on the bounce box page"
@@ -48,13 +54,17 @@ import numpy as np
 from bounce import court
 from bounce.floor import machine_made
 
-# Copies of the app's numbers (tests/test_boxfile.py reads the two files and checks them):
-# app/ghost/target/shots.ts SHOTS straight-drive: floor [0.5, 7.2, 0.5, 1.0], wall [0.8, 1.78, ...];
-# app/coach/plan.ts SIZES { small: 0.7, standard: 1, big: 1.4 }.
-SHOT_FLOOR = {"straight-drive": (0.5, 7.2, 0.5, 1.0)}
+# The coach page's boxes, copied in this one place (tests/test_boxcount.py reads the app's files and checks them).
+# PR #195 (merged 22 Dec 2026, after BOXCOUNT_BARS.md was registered and before any bar run) moved them:
+# app/coach/plan.ts BOXES "straight-drive": { deep: true, far: false, wide: 1, long: 1.5 }, and floorFor puts a deep
+# box's near edge on app/ghost/target/target.ts FLOOR.box_end_m 7.14 (the service box's back line, far edge).
+# app/coach/plan.ts SIZES { small: 0.7, standard: 1, big: 1.4 }; the wall target stays app/ghost/target/shots.ts
+# SHOTS straight-drive wall [0.8, 1.78, ...] (a guide only; the count never uses it as a call).
+SHOT_BOX = {"straight-drive": {"deep": True, "far": False, "wide": 1.0, "long": 1.5}}
+BOX_END_M = 7.14  # target.ts FLOOR.box_end_m: the service box's back line ends this far from the front wall
+LINE_END_FH_M = court.BOX_INNER_X + court.LINE_M / 2  # that line runs from the side wall to here (1.65 m)
 SHOT_WALL = {"straight-drive": (0.8, 1.78)}
 SIZES = {"small": 0.7, "standard": 1.0, "big": 1.4}
-WALL_SNAP_M = 0.05  # plan.ts floorFor: a box within this of a side wall is against it
 CORNERS = ("wall_near", "wall_far", "open_far", "open_near")  # in order round the box
 HITTING_SPOT = {"from_front_wall_m": 8.0, "from_forehand_wall_m": 1.4, "contact_height_m": 0.6}  # ASSUMED
 FEEDS = ("tap", "drop", "none")
@@ -106,6 +116,15 @@ class PlanBox:
         x = self.x_court(0.0)
         return np.array([x, 0.0, 0.0]), np.array([x, 0.0, court.L])
 
+    @property
+    def near_on_line(self) -> bool:
+        """The box's near edge is the back edge of the service box's back line (a painted line)."""
+        return abs(self.near_m - BOX_END_M) < 1e-9
+
+    def near_line_court(self) -> tuple[np.ndarray, np.ndarray]:
+        """The painted line's back edge, side wall to the service box's inner line, as two court floor points."""
+        return (np.array([self.x_court(0.0), 0.0, BOX_END_M]), np.array([self.x_court(LINE_END_FH_M), 0.0, BOX_END_M]))
+
     def wall_target_court(self) -> np.ndarray:
         fh, h = SHOT_WALL[self.shot]
         return np.array([self.x_court(fh), h, 0.0])
@@ -117,19 +136,18 @@ class PlanBox:
 
 def plan_box(shot: str = "straight-drive", size: str = "standard", hand: str = "right") -> PlanBox:
     """The coach page's box for a shot and size (plan.ts floorFor, then target.ts onFloor and drawnFloor)."""
-    if shot not in SHOT_FLOOR:
-        raise BoxError(f"shot {shot!r}: only the straight drive is supported so far ({', '.join(SHOT_FLOOR)})")
+    if shot not in SHOT_BOX:
+        raise BoxError(f"shot {shot!r}: only the straight drive is supported so far ({', '.join(SHOT_BOX)})")
     if size not in SIZES:
         raise BoxError(f"size {size!r}: give one of {', '.join(SIZES)}")
     if hand not in ("right", "left"):
         raise BoxError(f"hand {hand!r}: give right or left")
-    fx, fz, fw, fl = SHOT_FLOOR[shot]
-    k = SIZES[size]
-    half = fw * k
-    left, right = fx - fw <= WALL_SNAP_M, fx + fw >= court.W - WALL_SNAP_M
-    x_m = half if left else court.W - half if right else fx
-    x_m, z_m = _round2(min(max(x_m, 0.0), court.W)), _round2(min(max(fz, 0.0), court.L))
-    hw, hl = _round2(min(max(half, 0.05), court.W / 2)), _round2(min(max(fl * k, 0.05), court.L / 2))
+    b, k = SHOT_BOX[shot], SIZES[size]
+    w, ln = b["wide"] * k / 2.0, b["long"] * k / 2.0
+    x_m = court.W - w if b["far"] else w
+    z_m = (BOX_END_M if b["deep"] else 0.0) + ln
+    x_m, z_m = _round2(min(max(x_m, 0.0), court.W)), _round2(min(max(z_m, 0.0), court.L))
+    hw, hl = _round2(min(max(w, 0.05), court.W / 2)), _round2(min(max(ln, 0.05), court.L / 2))
     return PlanBox(shot, size, hand, round(max(0.0, x_m - hw), 6), round(min(court.W, x_m + hw), 6),
                    round(max(0.0, z_m - hl), 6), round(min(court.L, z_m + hl), 6))
 
@@ -150,6 +168,7 @@ class BoxFile:
     provenance: dict[str, str] = field(default_factory=dict)
     mock: bool = False
     path: Path | None = None
+    near_line_px: list[np.ndarray] = field(default_factory=list)
 
     def corner_array(self) -> np.ndarray:
         return np.array([self.corners_px[k] for k in CORNERS], float)
@@ -227,6 +246,9 @@ def parse_box(data: dict[str, Any], path: Path | None = None) -> BoxFile:
                        "(a corner out of frame means the phone must be moved)")
     corners = {k: _pixel(raw[k], f"corners_px.{k}") for k in CORNERS}
     edge = [_pixel(q, "side_wall_edge_px") for q in (data.get("side_wall_edge_px") or [])]
+    near_line = [_pixel(q, "near_line_px") for q in (data.get("near_line_px") or [])]
+    if near_line and not plan.near_on_line:
+        raise BoxError("box.yaml near_line_px: this box's near edge is not on the service box's back line")
     lens = data.get("lens")
     hfov = data.get("hfov_deg")
     if hfov is not None:
@@ -252,7 +274,7 @@ def parse_box(data: dict[str, Any], path: Path | None = None) -> BoxFile:
     frame = data.get("frame")
     return BoxFile(plan, corners, (w, h), edge, None if lens is None else str(lens), hfov,
                    None if feed is None else str(feed).lower(), phone, spot, str(data.get("clip", "")),
-                   None if frame is None else int(frame), prov, bool(data.get("mock", False)), path)
+                   None if frame is None else int(frame), prov, bool(data.get("mock", False)), path, near_line)
 
 
 def read_box(path: str | Path) -> BoxFile:
@@ -294,6 +316,7 @@ def box_text(box: BoxFile, note: str = "") -> str:
     out.append("corners_px:")
     out += [f"  {k}: {_uv(box.corners_px[k])}" for k in CORNERS]
     out.append(f"side_wall_edge_px: [{', '.join(_uv(q) for q in box.edge_px)}]")
+    out.append(f"near_line_px: [{', '.join(_uv(q) for q in box.near_line_px)}]")
     if box.phone:
         out.append("phone: {" + ", ".join(f"{k}: {float(v):.3f}" for k, v in box.phone.items()) + "}")
     out.append("hitting_spot: {" + ", ".join(f"{k}: {float(v):.3f}" for k, v in box.hitting_spot.items()) + "}")

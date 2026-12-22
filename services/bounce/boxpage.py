@@ -144,13 +144,15 @@ class ClickApp:
             raise PageError(f"click all 4 corners: {', '.join(CORNERS)}")
         corners = {k: _px(raw[k]) for k in CORNERS}
         edge = [_px(q) for q in (body.get("edge") or [])][:12]
+        line = [_px(q) for q in (body.get("line") or [])][:12]
         phone = body.get("phone")
         ph = None
         if isinstance(phone, dict) and phone:
             ph = {k: float(phone[k]) for k in ("from_forehand_wall_m", "from_front_wall_m", "height_m")}
         return BoxFile(self.plan, corners, self.size, edge, lens=self.lens, feed=str(body.get("feed") or "drop"),
                        phone=ph, clip=self.clip.name, frame=self.frame,
-                       provenance={"clicked_by": name, "source": "hand-clicked on the bounce box page"})
+                       provenance={"clicked_by": name, "source": "hand-clicked on the bounce box page"},
+                       near_line_px=line)
 
     def post(self, path: str, body: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
         if path != "/api/save":
@@ -169,7 +171,8 @@ class ClickApp:
 
         _write_checked(self.out, text, check)
         self.saved = str(self.out)
-        return f"saved {self.out.name}: {bm.edge_check['result']}", {"rms_px": round(bm.rms_px, 2)}
+        return (f"saved {self.out.name}: side wall {bm.edge_check['result']}; service line "
+                f"{bm.line_check['result']}", {"rms_px": round(bm.rms_px, 2)})
 
 
 def _px(q: Any) -> np.ndarray:
@@ -372,34 +375,38 @@ label{margin-right:10px}
 
 CLICK_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Box corners</title>
 <style>""" + _STYLE + """</style></head><body>
-<h1>Click the tape's 4 outer corners, then the side wall's floor line</h1>
+<h1>Click the tape's 4 outer corners, then the side wall's floor line and the service box's back line</h1>
 <p id="what"></p>
-<p>Now clicking: <strong id="now"></strong>. Keys: 1 to 4 choose a corner, e for the wall line, z undoes the last
-wall-line click.</p>
+<p>Now clicking: <strong id="now"></strong>. Keys: 1 to 4 choose a corner, e the side wall's floor line, l the
+service box's back line (click its back edge, the one nearer the back wall, past the box's open corner too), z undoes
+the last line click.</p>
 <div id="pick"></div>
 <label>Your name <input id="who" autocomplete="name"></label>
 <button id="save">Save box.yaml</button>
 <div id="msg" role="status" aria-live="polite"></div>
 <canvas id="c" aria-label="the still: click to place the chosen point"></canvas>
 <script>
-const names=["wall_near","wall_far","open_far","open_near"];let st=null,cur=0,pts={},edge=[],img=new Image();
+const names=["wall_near","wall_far","open_far","open_near"];let st=null,cur=0,pts={},edge=[],line=[],img=new Image();
 const c=document.getElementById("c"),g=c.getContext("2d");
+function dots(a,col){a.forEach(q=>{g.strokeStyle=col;g.beginPath();g.arc(q[0]+.5,q[1]+.5,4,0,7);g.stroke();});}
 function draw(){c.width=img.width;c.height=img.height;g.drawImage(img,0,0);g.lineWidth=2;
  names.forEach((n,i)=>{if(pts[n]){g.strokeStyle="#fff";g.beginPath();g.arc(pts[n][0]+.5,pts[n][1]+.5,6,0,7);g.stroke();
- g.fillStyle="#fff";g.fillText(String(i+1),pts[n][0]+8,pts[n][1]-8);}});
- edge.forEach(q=>{g.strokeStyle="#ff0";g.beginPath();g.arc(q[0]+.5,q[1]+.5,4,0,7);g.stroke();});
- document.getElementById("now").textContent=cur<4?names[cur].replace("_"," "):"the side wall's floor line";}
+ g.fillStyle="#fff";g.fillText(String(i+1),pts[n][0]+8,pts[n][1]-8);}});dots(edge,"#ff0");dots(line,"#0ff");
+ document.getElementById("now").textContent=cur<4?names[cur].replace("_"," "):cur===4?"the side wall's floor line":
+ "the service box's back line (its back edge)";}
 function pick(){const d=document.getElementById("pick");d.innerHTML="";
- names.concat(["wall line"]).forEach((n,i)=>{const b=document.createElement("button");b.textContent=(i+1)+" "+n;
+ names.concat(["side wall line","service line"]).forEach((n,i)=>{const b=document.createElement("button");
+ b.textContent=(i<4?i+1:i===4?"e":"l")+" "+n;
  b.setAttribute("aria-pressed",String(cur===i));b.onclick=()=>{cur=i;pick();draw();};d.appendChild(b);});}
 c.addEventListener("click",e=>{const r=c.getBoundingClientRect(),u=(e.clientX-r.left)*c.width/r.width-.5,
- v=(e.clientY-r.top)*c.height/r.height-.5;if(cur<4){pts[names[cur]]=[u,v];cur=Math.min(4,cur+1);}else edge.push([u,v]);
- pick();draw();});
+ v=(e.clientY-r.top)*c.height/r.height-.5;if(cur<4){pts[names[cur]]=[u,v];cur=Math.min(4,cur+1);}
+ else(cur===4?edge:line).push([u,v]);pick();draw();});
 document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;if("1234".includes(e.key)){cur=+e.key-1;}
- else if(e.key==="e"){cur=4;}else if(e.key==="z"){edge.pop();}else return;pick();draw();});
+ else if(e.key==="e"){cur=4;}else if(e.key==="l"){cur=5;}else if(e.key==="z"){(cur===5?line:edge).pop();}
+ else return;pick();draw();});
 document.getElementById("save").onclick=async()=>{const m=document.getElementById("msg");
  const r=await fetch("/api/save",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({corners:pts,edge:edge,clicked_by:document.getElementById("who").value})});
+ body:JSON.stringify({corners:pts,edge:edge,line:line,clicked_by:document.getElementById("who").value})});
  m.textContent=r.ok?(await r.json()).message:await r.text();};
 fetch("/api/state").then(r=>r.json()).then(s=>{st=s;document.getElementById("what").textContent=
  s.box+" ("+s.clip+", frame "+s.frame+")";img.onload=draw;img.src="/frame";pick();});
