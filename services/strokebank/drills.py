@@ -60,14 +60,16 @@ class DrillDraft(BaseModel):
     name: str = Field(description="A short plain name that says what the player does, at most 7 words")
     steps: str = Field(description="How to do it, at most 45 words: how to set up, what to do, what to watch for")
     short: str = Field(description="The same drill for a small card: one or two plain sentences, at most 180 "
-                                   "characters, still enough to go and do it")
+                                   "characters, still enough to go and do it, with the target if the "
+                                   "card has one and it fits")
     fixes: list[str] = Field(description="The faults members use it for, most common first, at most 4, each at most 9 "
                                          "words; empty if no member names one")
     feel: str = Field(description="What members say it should feel like or lead to, at most 16 words, or ''")
     equipment: str
     safety: str = Field(description="Every safety warning a member gives, at most 25 words, or ''")
     easier: list[int] = Field(description="Ids of the members whose easier version is the same, for the one most of "
-                                          "them give, the best worded first; empty if no member has one")
+                                          "them give, the best worded first. Empty only if no member has one that fits "
+                                          "the drill as this card words it: a note about another shot does not")
     harder: list[int] = Field(description="The same for the harder version")
     target: list[int] = Field(description="The same for the target")
     members: list[int] = Field(description="Ids of everything on the list that belongs on this card")
@@ -111,6 +113,9 @@ They do not belong together when they are different exercises, even for the same
 to teach different things, or when they are for different shots.
 Word each card from what its members say, in the version most of them give. Add no step, reason, kit or number nobody
 said. Leave out no safety warning. Plain words, no names of people or channels.
+For easier, harder and target name the members whose note is the same and fits the drill as the card words it. A note
+about another shot or another part of a member's routine does not fit: leave it out. The short version says the target
+when it fits in the space.
 Answer only with cards that join two or more. Leave out whatever matches nothing: it keeps its own card."""
 GROUP_SYSTEM = "You build a library of practice drills that many coaches teach for one stroke in one sport.\n" + RULES
 MERGE_SYSTEM = ("You finish a library of practice drills. You get draft cards for one stroke in one sport, made from "
@@ -146,12 +151,11 @@ def own_card(d: dict) -> dict:
 
 def join(draft: DrillDraft, part: list[dict], mine: list[int], members: list[dict]) -> dict:
     """A card for drills or cards that are the same. Its easier, harder and target are always one coach's note, never
-    a blend, with the channels Claude says give the same one."""
+    a blend, with the channels Claude says give the same one. None if Claude names none: no note fits this card."""
     out = cl.card_from(draft, members)
     for k in EXTRAS:
         has = {i: c for i in mine if (c := part[i] if "members" in part[i] else own_card(part[i]))[k]}
         same = [has[i] for i in dict.fromkeys(getattr(draft, k)) if i in has]
-        same = same or sorted(has.values(), key=lambda c: -len(c[f"{k}_by"]))[:1]  # Claude forgot: the most said one
         out[k] = same[0][k] if same else ""
         out[f"{k}_by"] = sorted({w for c in same for w in c[f"{k}_by"]})
     return out

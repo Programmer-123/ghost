@@ -76,8 +76,10 @@ anything built on it can be found and taken out. This replaces every "research o
     - `read` checks each answer in code: a time inside the video, no 8 words in a row copied, no number the coach did
       not say. What fails is reworded once, then dropped. -> drills_read.jsonl
     - `build` puts the same drill from several coaches on one card and counts its channels in code ->
-      drillbook_all.json, drillbook.json (2 or more channels), DRILLBOOK.md. Each card has a version of 200 characters or less (`short`)
-      and `page_ok`: it fits the coach page and can be done alone or with a simple feed.
+      drillbook_all.json, drillbook.json (2 or more channels), DRILLBOOK.md. Each card has a version of 200
+      characters or less (`short`) and `page_ok`: it fits the coach page and can be done alone or with a simple feed.
+      `easier`, `harder` and `target` (what makes one try good) are one coach's own note with how many channels say the
+      same, and empty when no coach on the card gives one.
     - `link` names the drills that train each cue card's fix, or none -> cue_drills.json.
     - `audit` asks blind whether a drill is in the captions it came from (half the time it is not), and whether a linked
       drill beats a random one for the same stroke. The judge is also Claude, so a person still has to read a sample.

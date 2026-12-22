@@ -191,7 +191,7 @@ def test_easier_harder_and_target_are_a_coachs_own_note_with_its_channels(bank, 
     drills.build(["squash"], library(monkeypatch, bank))
     [card] = drills.load_drills(for_player=False)
     assert (card["harder"], card["harder_channels"]) == ("Shrink the target", 2)  # channels 1 and 0 say the same
-    assert (card["easier"], card["easier_channels"]) == ("Stand closer", 1)  # Claude named nobody: still not lost
+    assert (card["easier"], card["easier_channels"]) == ("", 0)  # Claude named nobody: no note fits this card
     assert (card["target"], card["target_channels"]) == ("", 0)  # the drill Claude named has none
     assert card["alone_or_feed"] and card["equipment"] == "" and not any(k.endswith("_by") for k in card)
     assert "Harder: Shrink the target." in drills.markdown([card])
