@@ -1382,6 +1382,13 @@ def test_wide_search_spreads_over_coaches_keeps_its_pace_and_waits_when_told(tmp
     assert [c["id"] for c in wide.best_first(cands, "squash", useful)] == ["g1", "n1", "g2"]
     many = [cand(f"m{n:02}", "Good", "How to hit") for n in range(30)] + [cand("n9", "Other", "How to hit")]
     assert "n9" in [c["id"] for c in wide.best_first(many, "squash", useful)][5:15]  # not after all thirty
+    # tennis: the serve before the other strokes, but not a return of serve or a match
+    tennis = [cand(i, i, t, "tennis") for i, t in (("a", "Fix your forehand"), ("b", "Fix your serve"),
+                                                   ("c", "Fix your return of serve"), ("d", "Best serves highlights"),
+                                                   ("e", "Fix your padel serve"), ("f", "Volleyball serve tips"),
+                                                   ("Pong Table Tennis", "Backhand serve tips"))]
+    assert [c["id"] for c in wide.best_first(tennis, "tennis", {})] == ["b", "a", "c",
+                                                                              "Pong Table Tennis", "e", "f", "d"]
 
     now, slept, asked = [0.0], [], []
 

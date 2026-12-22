@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Iterator
 
 from strokebank.learners import for_adults
-from strokebank.wide import NOT_TEACHING, TEACHES
+from strokebank.wide import NOT_TEACHING, OTHER_SPORT, TEACHES
 from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl
 
 OUT = "open_videos.jsonl"
@@ -71,10 +71,6 @@ STROKE = re.compile(r"\b(?:swing(?:s|ing)?|hips?|elbows?|wrists?|shoulders?|knee
 TITLE = re.compile(r"\b(tennis(?! elbow)|golf\w*|squash|badminton|cricket\w*|box(?:ing|er|ers)|muay thai|kickboxing|"
                    r"baseball|softball|p[aá]del|forehand|backhand|pitching|hitting|batting|bowling|putting|jab|"
                    r"uppercut)\b", re.I)
-# games with the same words as ours
-OTHER_SPORT = re.compile(r"\b(?:hockey|lacrosse|pickleball|table tennis|ping pong|disc golf|frisbee|soccer|football|"
-                         r"basketball|volleyball|bowling (?:ball|alley|pins?)|ten ?pin|polo|hurling|wii|minecraft)\b",
-                         re.I)
 
 
 def sport_of(title: str, text: str) -> str:
