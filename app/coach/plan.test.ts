@@ -246,6 +246,12 @@ test("the address of a team, a team's link and the video counter", () => {
   assert.deepEqual(parseRoute("#/film"), { to: "film" });
 });
 
+test("the pages for someone new, beside the team screen that has nearly the same address", () => {
+  assert.deepEqual(parseRoute("#/about"), { to: "page", page: "front" });
+  for (const page of ["coach", "play", "team"] as const) assert.deepEqual(parseRoute(`#/${page}`), { to: "page", page });
+  assert.deepEqual(parseRoute("#/team/team0001"), { to: "team", id: "team0001" });
+});
+
 test("what this browser keeps is read back, and anything broken is left out", () => {
   const s = { coach: "Sam", plans: [plan(), golf], open: { id: golf.id, kind: "practice" as const, marks: "iio" } };
   assert.deepEqual(parseStore(JSON.stringify(s)), s);

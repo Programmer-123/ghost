@@ -6,6 +6,7 @@
 // opening the latest one on any phone brings the player back. The part after "#" is never sent to the web server.
 // Every count is COUNTED BY HAND by whoever is tapping. Ghost measures nothing here.
 
+import type { PageId } from "../front/pages";
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
@@ -315,6 +316,8 @@ export type Side = "before" | "after";
 /** What is after "#" in the address: a screen of the coach's page, or a link somebody sent. */
 export type Route =
   | { to: "home" }
+  /** A page for someone new (app/front), whoever is on this phone. */
+  | { to: "page"; page: PageId }
   | { to: "players" }
   /** Every re-test added up. */
   | { to: "record" }
@@ -345,6 +348,8 @@ export function parseRoute(hash: string): Route {
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
+  if (a === "about") return { to: "page", page: "front" };
+  if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };

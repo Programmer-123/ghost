@@ -5,13 +5,13 @@
 // except this file.
 
 import type { Metadata } from "next";
-import { BRAND } from "./brand";
+import { PAGES } from "../front/pages";
 import { CoachApp } from "./coach-app";
 import "../ghost/swing-view.css";
 
 export const metadata: Metadata = {
-  title: `${BRAND} for coaches`,
-  description: "One fix, counted before and after. Set it at the end of a lesson, and two weeks later you both see if the number moved.",
+  title: PAGES.front.title,
+  description: PAGES.front.about,
   icons: { icon: "/coach/favicon.ico", apple: "/coach/touch-icon.png" },
 };
 
