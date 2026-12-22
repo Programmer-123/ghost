@@ -13,7 +13,7 @@ import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 import { WORD_SPORTS, type WordSport } from "./sport";
-import { spotOf, type Numbers } from "./spots";
+import { spotOf } from "./spots";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
@@ -680,10 +680,7 @@ export const plansOf = (s: Store, p: Plan) =>
 export const theirs = (s: Store, p: Plan) =>
   s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
 export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
-/** How many balls each part takes. The same for nearly every shot: spots.ts has the ones that can't be, and why. */
-const NUMBERS: Numbers = { test: TEST_BALLS, practice: PRACTICE_BALLS, warm: 10, like: 30 };
-export const numbersOf = (p: Pick<Plan, "aim">): Numbers => spotOf(p)?.numbers ?? NUMBERS;
-export const ballsFor = (k: Kind, p: Pick<Plan, "aim">) => numbersOf(p)[k === "practice" ? "practice" : "test"];
+export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
 
 // ---- sets left half done ------------------------------------------------------------------------------------------
 

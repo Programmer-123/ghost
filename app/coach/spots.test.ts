@@ -1,13 +1,13 @@
-// The ready-made shots in every sport but squash, and their drawings. Run from the repo root:
+// The ready-made shots in tennis and golf, and their drawings. Run from the repo root:
 //   JITI_JSX=1 JITI_ALIAS="{\"@/\":\"$PWD/\"}" node --import jiti/register --test app/coach/spots.test.ts
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { BADMINTON, CRICKET, PADEL, PICKLE, TABLE, TENNIS } from "./courts";
+import { HOLE, TENNIS } from "./courts";
 import { isFeed, libraryOf, pick } from "./cues";
-import { FEWEST, LIMITS, type Plan } from "./plan";
+import { LIMITS, type Plan } from "./plan";
 import { STEPS } from "./practice";
 import { WIDE, drawing } from "./scene";
 import { WORD_SPORTS } from "./sport";
@@ -20,7 +20,7 @@ test("every sport the form names has shots to start from, each with a name of it
   for (const sport of WORD_SPORTS) assert.ok(sport === "other" || spotsFor(sport).length >= 3, sport);
   assert.equal(new Set(SPOTS.map((s) => s.id)).size, SPOTS.length);
   assert.equal(new Set(SPOTS.map((s) => `${s.sport} ${s.shot}`)).size, SPOTS.length);
-  for (const s of SPOTS) assert.match(s.id, /^[a-z]{2}(-[a-z0-9]+)+$/, "short, and safe in a link");
+  for (const s of SPOTS) assert.match(s.id, /^(te|go)(-[a-z0-9]+)+$/, "short, and safe in a link");
 });
 
 test("a shot's id, name and target stay as they shipped, because links and phones hold them", () => {
@@ -36,7 +36,6 @@ test("everything a shot says fits where it is shown, and is a sentence a player 
     for (const words of [s.lay, s.play, ...ways(s).map((w) => w.how)]) assert.match(words, /^[A-Z].*\.$/, s.id);
     for (const w of ways(s)) assert.ok(w.how.length <= LIMITS.step && w.name.length <= 28 && w.did.length <= 40, `${s.id}: ${w.name}`);
     assert.doesNotMatch(JSON.stringify([s.shot, s.target, s.ask, s.lay, s.play, ...ways(s)]), /[\u2013\u2014!]|\bsimply\b/, s.id);
-    if (s.sport === "badminton") assert.doesNotMatch(JSON.stringify([s.target, s.lay, s.play, ...ways(s).map((w) => w.how)]), /\bballs?\b/, s.id);
   }
 });
 
@@ -64,12 +63,9 @@ test("every drawing holds its whole target, at every step, for either hand", () 
 });
 
 test("a target is inside its court, over the net, and on the line the words say", () => {
-  const courts = { tennis: { half: TENNIS.single, ...TENNIS }, padel: PADEL, badminton: { half: BADMINTON.double, ...BADMINTON }, "table tennis": TABLE, pickleball: PICKLE };
-  for (const [sport, c] of Object.entries(courts)) {
-    for (const s of spotsFor(sport as Spot["sport"])) {
-      for (const step of STEPS) {
-        for (const [x, z] of sceneOf(s, step).target.flat()) assert.ok(Math.abs(x) <= c.half + 1e-9 && z >= c.net - 1e-9 && z <= c.long + 1e-9, `${s.id} ${step}: ${x}, ${z}`);
-      }
+  for (const s of spotsFor("tennis")) {
+    for (const step of STEPS) {
+      for (const [x, z] of sceneOf(s, step).target.flat()) assert.ok(Math.abs(x) <= TENNIS.single + 1e-9 && z >= TENNIS.net - 1e-9 && z <= TENNIS.long + 1e-9, `${s.id} ${step}: ${x}, ${z}`);
     }
   }
   const spread = (id: string, step: 0 | 1 | 4 = 1) => {
@@ -82,14 +78,13 @@ test("a target is inside its court, over the net, and on the line the words say"
     about(spread(s.id).near, TENNIS.net, "and from the net");
     about(spread(s.id).wide, 2 * 0.6858, "a third of the box is two 27-inch rackets");
   }
-  about(spread("pa-lob").near - PADEL.net, 6.95, "a lob is in from the service line");
-  about(spread("ba-low-serve").near - BADMINTON.net, 1.98, "a low serve starts at the short line");
-  about(BADMINTON.long - spread("ba-high-serve").near, 0.76, "a high serve is between the two back lines");
-  about(spread("pb-dink").far - PICKLE.net, 2.13, "the kitchen is seven feet deep");
-  about(-spread("cr-seam").far, 6, "seam pitches 6 to 8 metres out");
-  about(-spread("cr-seam").near, 8, "seam pitches 6 to 8 metres out");
-  about(-spread("cr-spin").near, 6, "spin pitches 4 to 6 metres out");
-  about(spread("cr-straight-drive").far, CRICKET.long + 0.6, "the cones are level with the far stumps");
+  for (const id of ["te-forehand-cross", "te-backhand-cross", "te-volley", "te-return"]) about(spread(id).near - TENNIS.net, 6.4, `${id} is in from the service line`);
+  about(spread("go-putt-short").wide, 2 * HOLE, "the hole is its own size");
+  about(spread("go-putt-long").wide / 2, 0.87, "a putter is about 34 inches");
+  about(spread("go-chip").wide / 2, 2 * 1.14, "a driver is about 45 inches");
+  about(spread("go-pitch-40").wide / 2, 5 * 0.92, "five paces of a yard or so");
+  about(spread("go-7-iron").wide, 25 * 0.9144, "25 yards");
+  about(spread("go-driver").wide, 30 * 0.9144, "30 yards");
 });
 
 test("the harder target is the smaller one, and the easier the bigger", () => {
@@ -122,7 +117,7 @@ const cards = (sport: string) => JSON.parse(readFileSync(path.join(import.meta.d
 
 test("a ready-made shot is one tap from its own faults, and never another shot's", () => {
   const bare = SPOTS.filter((s) => s.cards.length === 0).map((s) => s.id);
-  assert.deepEqual(bare, ["go-putt-short", "go-putt-long", "pa-serve", "pa-lob", "pa-volley", "pa-bandeja", "pa-back-glass", "ba-high-serve", "tt-short-serve", "tt-long-serve", "tt-forehand-cross", "tt-backhand-cross", "pb-serve", "pb-third-shot-drop", "pb-dink"], "the ones with no cards for them yet, and no more");
+  assert.deepEqual(bare, ["go-putt-short", "go-putt-long"], "the ones with no cards for them yet, and no more");
   for (const s of SPOTS) {
     const aim = aimOf(s);
     if (bare.includes(s.id)) {
@@ -160,7 +155,7 @@ test("the faults at the top are the shot's own", () => {
     const all = cards(s.sport);
     return all.find((c) => c.id === pick(all, aimOf(s))[0].id)!.shots.join();
   };
-  for (const [id, own] of [["te-serve-1-t-ad", /serve/], ["te-serve-2-wide-deuce", /serve/], ["te-backhand-cross", /backhand/], ["te-volley", /volley/], ["te-return", /return/], ["go-chip", /chip/], ["go-7-iron", /iron/], ["go-driver", /driver/], ["ba-smash", /smash/], ["ba-drop", /drop/], ["cr-seam", /bowling/], ["cr-spin", /spin/], ["cr-cover-drive", /drive/], ["cr-pull", /pull/]] as const) assert.match(first(id), own, id);
+  for (const [id, own] of [["te-serve-1-t-ad", /serve/], ["te-serve-2-wide-deuce", /serve/], ["te-backhand-cross", /backhand/], ["te-volley", /volley/], ["te-return", /return/], ["go-chip", /chip/], ["go-7-iron", /iron/], ["go-driver", /driver/]] as const) assert.match(first(id), own, id);
 });
 
 test("a drawing only goes with the words it was drawn for", () => {
@@ -172,10 +167,4 @@ test("a drawing only goes with the words it was drawn for", () => {
   assert.equal(spotOf({ aim: { ...aim, sport: "golf" } }), null);
   assert.equal(spotOf({ aim: { on: "words", shot: s.shot, target: s.target } }), null, "the same words typed by hand");
   assert.equal(spotOf({ aim: { on: "court", stroke: "forehand", shot: "lob", size: "big" } }), null);
-});
-
-test("only a bowler counts fewer, and it is still enough for a verdict", () => {
-  const own = SPOTS.filter((s) => s.numbers);
-  assert.deepEqual(own.map((s) => s.id), ["cr-seam"]);
-  for (const s of own) assert.ok(s.numbers!.test >= FEWEST && s.numbers!.practice < s.numbers!.test, s.id);
 });

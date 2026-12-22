@@ -1,6 +1,6 @@
-// The ready-made shots: what a coach can pick in one tap in every sport but squash. Each has a target one person can
-// judge by eye with what is already there, a drawing of it to scale, how the ball is put in play and who counts, an
-// easier and a harder way to practise it, and the names of the cards its faults come from.
+// The ready-made shots: what a coach can pick in one tap in tennis and golf. Each has a target one person can judge by
+// eye with what is already there, a drawing of it to scale, how the ball is put in play and who counts, an easier and a
+// harder way to practise it, and the names of the cards its faults come from.
 //
 // The words are the player's: they read every one of them. The lines and sizes of the courts come from each sport's own
 // rules (courts.ts). How big a target is fair for a club player is OURS, and so is how a drill is fed: README.md lists
@@ -9,17 +9,15 @@
 // A shot's `id`, `shot` and `target` never change once it has shipped, because plans on people's phones hold them: a
 // better target is a new shot with a new id. No React, so spots.test.ts can run it.
 
-import { BADMINTON, HOLE, PADEL, PICKLE, TABLE, TENNIS, badminton, field, green, padel, pickleball, pitch, table, tennis } from "./courts";
+import { HOLE, TENNIS, green, tennis } from "./courts";
 import type { Plan } from "./plan";
 import type { Step } from "./practice";
-import { box, cone, flag, ring, round, seg, type At, type Scene, type Stroke } from "./scene";
+import { box, cone, flag, ring, round, seg, type At, type Scene } from "./scene";
 import type { WordSport } from "./sport";
 
 /** Another way to practise the shot. `did` follows a count made that way. `scene` = what changes in the drawing, when
  *  anything does. */
 export type Way = { name: string; did: string; how: string; scene?: Partial<Scene> };
-/** Balls in the first count and the re-test, in a practice count, and in the two parts of a practice before it. */
-export type Numbers = { test: number; practice: number; warm: number; like: number };
 
 /** Which side a serve is hit from, and which part of the box it goes to. */
 export const SIDES = ["deuce", "ad"] as const;
@@ -52,11 +50,10 @@ export type Spot = {
   cards: readonly string[];
   /** Cards filed there that don't fit this one. */
   not?: readonly string[];
-  numbers?: Numbers;
   scene: Scene;
 };
 
-const only = (target: readonly At[][]) => (target.length ? { scene: { target, wordAt: undefined } } : {});
+const only = (target: readonly At[][]) => (target.length ? { scene: { target } } : {});
 const bigger = (how: string, ...target: At[][]): Way => ({ name: "A bigger target", did: "on a bigger target", how, ...only(target) });
 const smaller = (how: string, ...target: At[][]): Way => ({ name: "A smaller target", did: "on a smaller target", how, ...only(target) });
 const nearer = (how: string, scene: Partial<Scene>): Way => ({ name: "From closer in", did: "from closer in", how, scene });
@@ -64,35 +61,7 @@ const further = (how: string, scene: Partial<Scene>): Way => ({ name: "From furt
 
 const T = TENNIS;
 const [T_LINE, T_MID] = [T.net + T.service, T.net + T.service / 2];
-const P = PADEL;
-const [P_LINE, P_MID] = [P.net + P.service, P.net + P.service / 2];
-const B = BADMINTON;
-const [B_SHORT, B_BACK] = [B.net + B.short, B.long - B.back];
-const K = PICKLE;
-const K_LINE = K.net + K.kitchen;
-const A4 = 0.297;
-const marks = (corners: readonly At[], size: number): Stroke[] => corners.map(([x, z]) => cone(x, z, size));
-/** The box a bowler aims at: a bat's length wide, from the outside of leg stump towards the off side, which is on the
- *  bowler's left when a right-hander bats. */
-const LEG = 0.114;
-const BAT = 0.9;
-const onLength = (near: number, far: number): Pick<Scene, "strokes" | "target" | "names"> => {
-  const target = box(LEG - BAT, -far, LEG, -near);
-  return { target: [target], strokes: [...pitch().strokes, ...marks(target, 0.12)], names: [...pitch().names!, ...[near, far].map((m) => ({ at: [0.35, -m - 0.05] as const, text: `${m} M` }))] };
-};
-/** Two cones for a batter to hit between: `far` away, `wide` apart, `turn` degrees round from straight (right is plus). */
-function gate(far: number, wide: number, turn: number): { target: At[]; cones: At[]; way: Stroke[] } {
-  const t = (turn * Math.PI) / 180;
-  const at = (across: number, out: number): At => [out * Math.sin(t) + across * Math.cos(t), out * Math.cos(t) - across * Math.sin(t)];
-  const cones = [at(-wide / 2, far), at(wide / 2, far)];
-  return { target: [at(-wide / 2, far - 0.6), at(wide / 2, far - 0.6), at(wide / 2, far + 0.6), at(-wide / 2, far + 0.6)], cones, way: cones.map((c) => seg("dash", [0, 0.6], c)) };
-}
 
-/** The same two cones closer together or further apart (`by`). */
-function through(far: number, wide: number, turn: number, by = 1): Pick<Scene, "strokes" | "target"> {
-  const { target, cones, way } = gate(far, wide * by, turn);
-  return { target: [target], strokes: [...field([0, 0], 0).strokes, ...way, ...marks(cones, 0.6)] };
-}
 /** A putt with no break in it, `far` from the hole. The picture is the longest one's, so it doesn't jump about. */
 function putt(far: number, words: string): Pick<Scene, "eye" | "frame" | "strokes" | "names" | "you"> {
   const from = 1.8 - far;
@@ -140,7 +109,6 @@ function serve(ball: "first" | "second", side: Side, to: To): Spot {
 const serves = (ball: "first" | "second") => SIDES.flatMap((side) => PLACES.map((to) => serve(ball, side, to)));
 
 const FULL_SWING = ["full swing", "any"];
-const BAT_BASICS = ["straight bat shots", "drive", "batting", "backlift", "batting stance", "batting grip"];
 
 export const SPOTS: readonly Spot[] = [
   // ---- tennis ---------------------------------------------------------------------------------------------------------
@@ -229,218 +197,17 @@ export const SPOTS: readonly Spot[] = [
     id: "go-7-iron", sport: "golf", shot: "7-iron", target: "Finishes between the two markers you picked, about 25 yards apart", ask: "Between your two markers?",
     lay: "At the range, pick two flags, posts or trees about as far apart as a green is wide. Use the same two every time. A ball you top along the ground is out.",
     play: "Hit on your own from a basket, the same club every time, and count each one as it finishes. Only the line counts, not how far it went.",
-    easier: { ...bigger("Pick two markers twice as far apart."), scene: range(46, 130, "50 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(11.5, 130, "12 YARDS") },
+    easier: { ...bigger("Pick two markers twice as far apart."), scene: range(45.72, 130, "50 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(10.97, 130, "12 YARDS") },
     cards: ["iron", ...FULL_SWING], not: ["go-level-swing-drill-1"],
-    scene: range(23, 130, "25 YARDS"),
+    scene: range(22.86, 130, "25 YARDS"),
   },
   {
     id: "go-driver", sport: "golf", shot: "driver", target: "Finishes between the two markers you picked, about 30 yards apart", ask: "Between your two markers?",
     lay: "At the range, pick two flags, posts or trees about as far apart as a fairway is wide. Use the same two every time. A ball you top along the ground is out.",
     play: "Hit on your own from a basket, and count each one as it finishes. Only the line counts, not how far it went.",
-    easier: { ...bigger("Pick two markers a bit further apart, about 45 yards."), scene: range(41, 180, "45 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(13.7, 180, "15 YARDS") },
+    easier: { ...bigger("Pick two markers a bit further apart, about 45 yards."), scene: range(41.15, 180, "45 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(13.72, 180, "15 YARDS") },
     cards: ["driver", ...FULL_SWING], not: ["go-shoulder-tilt-1"],
-    scene: range(27.4, 180, "30 YARDS"),
-  },
-
-  // ---- padel ----------------------------------------------------------------------------------------------------------
-  {
-    id: "pa-serve", sport: "padel", shot: "serve", target: "Bounces in the service box, in the half nearest the side wall", ask: "In the half by the wall?",
-    lay: "Put a cone on the far service line, halfway between the middle line and the side wall. A ball on a line is in.",
-    play: "Serve on your own from behind your service line, always from the right-hand side. Count your own.",
-    easier: bigger("The whole service box counts.", box(-P.half, P.net, 0, P_LINE)), harder: smaller("It has to bounce in that half and then touch the side glass. The fence doesn't count."),
-    cards: [],
-    scene: { ...padel(), target: [box(-P.half, P.net, -P.half / 2, P_LINE)], word: "LAND", you: [2, P.net - P.service - 0.4] },
-  },
-  {
-    id: "pa-lob", sport: "padel", shot: "lob", target: "Bounces past the service line, before it touches the back glass", ask: "Past the service line, before the glass?",
-    lay: "The lines do the job. A ball on the service line is in. One that hits the glass before it bounces is out.",
-    play: "Start behind your service line. Somebody feeds from the net, lets every lob go, and counts.",
-    easier: bigger("Put two cones halfway up the far service boxes, and count anything that bounces past them.", box(-P.half, P_MID, P.half, P.long)), harder: smaller("Only the half across from you counts, still past the service line.", box(-P.half, P_LINE, 0, P.long)),
-    cards: [],
-    scene: { ...padel(), target: [box(-P.half, P_LINE, P.half, P.long)], word: "LAND", wordAt: [0, P_LINE + 0.75], you: [1.6, 1.6] },
-  },
-  {
-    id: "pa-volley", sport: "padel", shot: "volley", target: "Bounces past the service line, before it touches a wall", ask: "Past the service line?",
-    lay: "The lines do the job. A ball on the service line is in.",
-    play: "Stand two or three steps back from the net. Somebody feeds from the other end, the same ball every time, and counts.",
-    easier: bigger("Put two cones halfway up the far service boxes, and count anything that bounces past them.", box(-P.half, P_MID, P.half, P.long)), harder: smaller("Say left or right before you hit it. Only that half counts, still past the service line."),
-    cards: [],
-    scene: { ...padel(), target: [box(-P.half, P_LINE, P.half, P.long)], word: "LAND", wordAt: [0, P_LINE + 0.75], you: [1.6, P.net - 2.4] },
-  },
-  {
-    id: "pa-bandeja", sport: "padel", shot: "bandeja", target: "Bounces in a back corner: past the service line, two metres or less from the side wall", ask: "In either back corner?",
-    lay: "Put a cone two big steps in from each side wall, on the far service line. Either corner counts. A ball on the line is in.",
-    play: "Start at the net. Somebody lobs you from the other end, about the same height every time, and counts.",
-    easier: { ...bigger("Anywhere past the service line counts."), scene: { target: [box(-P.half, P_LINE, P.half, P.long)], word: "LAND" } }, harder: smaller("Say which corner before you hit it. Only that one counts."),
-    cards: [],
-    scene: { ...padel(), target: [box(-P.half, P_LINE, -P.half + 2, P.long), box(P.half - 2, P_LINE, P.half, P.long)], word: "EITHER", wordAt: [0, P_LINE + 0.75], you: [0.8, P.net - 3.4] },
-  },
-  {
-    id: "pa-back-glass", sport: "padel", shot: "shot off the back glass", target: "Goes over the net and bounces past the far service line", ask: "Over, and past the service line?",
-    lay: "The lines do the job. A ball on the service line is in. A feed that doesn't reach your glass doesn't count, so leave it out.",
-    play: "Start behind your service line. Somebody feeds so the ball bounces and comes back off the glass behind you, and counts.",
-    easier: bigger("Anywhere over the net and in counts.", box(-P.half, P.net, P.half, P.long)), harder: smaller("Only the half across from you counts, still past the service line.", box(-P.half, P_LINE, 0, P.long)),
-    cards: [],
-    scene: { ...padel(), target: [box(-P.half, P_LINE, P.half, P.long)], word: "LAND", wordAt: [0, P_LINE + 0.75], you: [1.6, 1.2] },
-  },
-
-  // ---- badminton ------------------------------------------------------------------------------------------------------
-  {
-    id: "ba-low-serve", sport: "badminton", shot: "low serve", target: "Lands in the service box, a racket's length or less past the short line", ask: "In, and close to the short line?",
-    lay: "Lay a spare racket on the floor across the net, its handle on the short service line, to show how far that is. A shuttle on a line is in.",
-    play: "Serve on your own from the right-hand box, ten at a time, then go round and count where they landed. Better still, somebody watches and counts.",
-    easier: bigger("Two racket lengths past the short line counts.", box(-B.double, B_SHORT, 0, B_SHORT + 2 * B.racket)), harder: smaller("Only the half of that strip by the middle line counts.", box(-B.double / 2, B_SHORT, 0, B_SHORT + B.racket)),
-    cards: ["backhand serve"],
-    scene: { ...badminton(), target: [box(-B.double, B_SHORT, 0, B_SHORT + B.racket)], word: "LAND", you: [0.5, B.net - B.short - 0.35] },
-  },
-  {
-    id: "ba-high-serve", sport: "badminton", shot: "high serve", target: "Lands in the box across from you, between the two lines at the back", ask: "Between the two back lines?",
-    lay: "The lines do the job. In is inside the singles sideline. A shuttle on a line is in.",
-    play: "Serve on your own from the right-hand box, ten at a time, then go round and count where they landed. Better still, somebody watches and counts.",
-    easier: bigger("Two racket lengths or less from the back line counts.", box(-B.single, B.long - 2 * B.racket, 0, B.long)), harder: smaller("Only the half by the middle line counts, still between the two back lines.", box(-B.single / 2, B_BACK, 0, B.long)),
-    cards: [],
-    scene: { ...badminton(), target: [box(-B.single, B_BACK, 0, B.long)], word: "LAND", you: [0.5, B.net - B.short - 0.9] },
-  },
-  {
-    id: "ba-clear", sport: "badminton", shot: "clear", target: "Lands two racket lengths or less from the back line", ask: "Close to the back line?",
-    lay: "Stand a shuttle tube outside each sideline, two racket lengths in from the back. In is inside the singles lines. A shuttle on a line is in.",
-    play: "Start near your back line. Somebody lifts to you from the other side, the same height every time, and counts.",
-    easier: bigger("Three racket lengths or less from the back line counts.", box(-B.single, B.long - 3 * B.racket, B.single, B.long)), harder: smaller("Only between the two back lines counts.", box(-B.single, B_BACK, B.single, B.long)),
-    cards: ["clear", "forehand clear", "punch clear", "overhead forehand", "any"],
-    scene: { ...badminton(), target: [box(-B.single, B.long - 2 * B.racket, B.single, B.long)], word: "LAND", you: [0, 1.2] },
-  },
-  {
-    id: "ba-drop", sport: "badminton", shot: "drop shot", target: "Goes over the net and lands in front of the short service line", ask: "In front of the short line?",
-    lay: "The lines do the job. In is inside the singles lines. A shuttle on the short line is in.",
-    play: "Start near your back line. Somebody lifts to you from the net, the same height every time, and counts.",
-    easier: bigger("A racket's length past the short line counts too.", box(-B.single, B.net, B.single, B_SHORT + B.racket)), harder: smaller("Only two racket lengths or less from the net counts.", box(-B.single, B.net, B.single, B.net + 2 * B.racket)),
-    cards: ["drop shot", "drop", "slice drop", "sliced drop", "overhead forehand", "any"],
-    scene: { ...badminton(), target: [box(-B.single, B.net, B.single, B_SHORT)], word: "LAND", you: [0, 1.2] },
-  },
-  {
-    id: "ba-smash", sport: "badminton", shot: "smash", target: "Lands two racket lengths or less from the sideline straight ahead of you", ask: "Straight, and close to the line?", sided: true,
-    lay: "Stand two shuttle tubes two racket lengths in from the singles sideline, one by the short line and one at the back. A shuttle on a line is in.",
-    play: "Start near your back line, on your forehand side. Somebody lifts to you, the same height every time, and counts.",
-    easier: bigger("Anywhere in the half straight ahead of you counts.", box(0, B.net, B.single, B.long)), harder: smaller("Only one racket length or less from the sideline counts.", box(B.single - B.racket, B.net, B.single, B.long)),
-    cards: ["smash", "jump smash", "overhead forehand", "any"],
-    scene: { ...badminton(), target: [box(B.single - 2 * B.racket, B.net, B.single, B.long)], word: "LAND", you: [1.7, 1.2] },
-  },
-  {
-    id: "ba-net-shot", sport: "badminton", shot: "net shot", target: "Lands a racket's length or less from the net", ask: "Close to the net?",
-    lay: "Lay a spare racket on the floor across the net, its handle under the tape, to show how far that is. Level with its head is in.",
-    play: "Start in the middle and step in. Somebody throws shuttles over the tape to you, and counts.",
-    easier: bigger("Anywhere in front of the short service line counts.", box(-B.single, B.net, B.single, B_SHORT)), harder: smaller("Only the half straight ahead of you counts, still a racket's length or less from the net.", box(0, B.net, B.single, B.net + B.racket)),
-    cards: ["net shot", "spinning net shot", "net drop", "net play", "any"],
-    scene: { ...badminton(), target: [box(-B.single, B.net, B.single, B.net + B.racket)], word: "LAND", wordAt: [0, B.net + B.racket + 0.55], you: [0.8, B.net - 1.4] },
-  },
-
-  // ---- cricket --------------------------------------------------------------------------------------------------------
-  {
-    id: "cr-seam", sport: "cricket", shot: "seam bowling", target: "Pitches in the box: a good length, from leg stump to just outside off", ask: "Did it pitch in the box?",
-    lay: "Mark a box with four cones or chalk, 6 to 8 metres in front of the stumps. It starts in line with leg stump and is one bat wide. On the edge is in. The drawing is for a right-handed batter.",
-    play: "Bowl at the stumps with nobody batting, five overs with a rest after each one. Somebody stands where the umpire does and counts. Under 12, stop after four overs and finish another day.",
-    easier: { ...bigger("Make the box a metre longer at each end."), scene: onLength(5, 9) }, harder: { ...smaller("Make the box half as long, 6.5 to 7.5 metres from the stumps."), scene: onLength(6.5, 7.5) },
-    move: { name: "Change your pace", did: "at a different pace each time", how: "The same box. Take some pace off every other ball." },
-    mix: { name: "Mix in a slower ball", did: "with a slower ball in between", how: "The same box. Bowl one at half pace in between every one, and only count the others." },
-    cards: ["fast bowling", "seam bowling", "bowling"],
-    // Fast bowlers under 19 are limited by the ECB to a set number of overs in a spell and in a day, practice at full
-    // effort included (README.md). Thirty balls is five overs, and it's the fewest a verdict can be given on.
-    numbers: { test: 30, practice: 18, warm: 6, like: 12 },
-    scene: { ...pitch(), ...onLength(6, 8), word: "PITCH" },
-  },
-  {
-    id: "cr-spin", sport: "cricket", shot: "spin bowling", target: "Pitches in the box: a full length, from leg stump to just outside off", ask: "Did it pitch in the box?",
-    lay: "Mark a box with four cones or chalk, 4 to 6 metres in front of the stumps. It starts in line with leg stump and is one bat wide. On the edge is in. The drawing is for a right-handed batter.",
-    play: "Bowl at the stumps with nobody batting. Somebody stands where the umpire does and counts.",
-    easier: { ...bigger("Make the box a metre longer at each end."), scene: onLength(3, 7) }, harder: { ...smaller("Make the box half as long, 4.5 to 5.5 metres from the stumps."), scene: onLength(4.5, 5.5) },
-    move: { name: "Change your pace", did: "at a different pace each time", how: "The same box. Bowl one slower and the next one quicker." },
-    mix: { name: "Mix in another ball", did: "with another ball in between", how: "The same box. Bowl your other ball in between every one, and only count the stock ones." },
-    cards: ["leg spin", "leg spin bowling", "off spin", "bowling"],
-    scene: { ...pitch(), ...onLength(4, 6), word: "PITCH" },
-  },
-  {
-    id: "cr-straight-drive", sport: "cricket", shot: "straight drive", target: "Goes along the ground between two cones, either side of the far stumps", ask: "Along the ground, between the cones?",
-    lay: "Put a cone two big steps either side of the stumps at the bowler's end. A ball hit in the air is out, even between the cones.",
-    play: "Somebody rolls or drops the ball in from the side, well out of the way of the shot, and counts. Off a tee works too.",
-    easier: { ...bigger("Move the cones twice as far apart."), scene: through(20.12, 4, 0, 2) }, harder: { ...smaller("Move the cones half as far apart."), scene: through(20.12, 4, 0, 0.5) },
-    cards: ["straight drive", "front foot drive", "straight bat shot", "front foot shots", ...BAT_BASICS], not: ["cr-stand-further-forward-1"],
-    scene: { ...field([-4.6, 4.6], 22.6), ...through(20.12, 4, 0), word: "BETWEEN" },
-  },
-  {
-    id: "cr-cover-drive", sport: "cricket", shot: "cover drive", target: "Goes along the ground between two cones in the covers", ask: "Along the ground, between the cones?", sided: true,
-    lay: "Halfway between straight and square on your off side, take fifteen big steps from the bat. Put two cones there, five big steps apart. A ball hit in the air is out.",
-    play: "Somebody throws or rolls it from in front, a little outside off stump, the same ball every time, and counts. Off a tee works too.",
-    easier: { ...bigger("Move the cones twice as far apart."), scene: through(14, 5, 45, 2) }, harder: { ...smaller("Move the cones half as far apart."), scene: through(14, 5, 45, 0.5) },
-    cards: ["cover drive", "off drive", "front foot drive", "front foot shots", ...BAT_BASICS], not: ["cr-stand-further-forward-1"],
-    scene: { ...field([-3.4, 13], 21.6), ...through(14, 5, 45), word: "BETWEEN", wordAt: [12.6, 12.4] },
-  },
-  {
-    id: "cr-pull", sport: "cricket", shot: "pull shot", target: "Hits the ground, then goes between two cones on the leg side", ask: "Down, and between the cones?", sided: true,
-    lay: "Just in front of square on your leg side, take fifteen big steps from the bat. Put two cones there, eight big steps apart. A ball that clears them in the air is out.",
-    play: "Somebody throws it from in front so it bounces up to your chest, the same ball every time, and counts. Use a soft ball, or wear a helmet.",
-    easier: { ...bigger("Move the cones twice as far apart."), scene: { ...through(14, 7, -70, 2), frame: { x: [-21, 4], z: [-2, 21.6] }, wordAt: [-17.5, 9.5] } }, harder: { ...smaller("Move the cones half as far apart."), scene: through(14, 7, -70, 0.5) },
-    cards: ["pull shot", "pull", "short arm pull"],
-    scene: { ...field([-13.5, 4], 21.6), ...through(14, 7, -70), word: "BETWEEN", wordAt: [-16.4, 7.4] },
-  },
-
-  // ---- table tennis ---------------------------------------------------------------------------------------------------
-  {
-    id: "tt-short-serve", sport: "table tennis", shot: "short serve", target: "Bounces twice or more on the other side of the table", ask: "Two bounces on the far side?",
-    lay: "Nothing to put down. Let every ball run. One that clips the net and still bounces twice doesn't count, so leave it out.",
-    play: "Serve on your own from a box of balls, and count your own.",
-    easier: { name: "Only the first bounce", did: "counting only the first bounce", how: "It only has to bounce first in the front half of the far side.", scene: { target: [box(-TABLE.half, TABLE.net, TABLE.half, TABLE.net * 1.5)], word: "FIRST", wordAt: undefined } }, harder: smaller("Say left or right before you serve. Both bounces have to be on that side of the middle line."),
-    cards: [],
-    scene: { ...table(), target: [box(-TABLE.half, TABLE.net, TABLE.half, TABLE.long)], word: "TWICE", wordAt: [0, 2.12], you: [0.3, -0.2] },
-  },
-  {
-    id: "tt-long-serve", sport: "table tennis", shot: "long serve", target: "Lands a sheet of paper's length or less from the far end of the table", ask: "Close to the far end?",
-    lay: "Lay a sheet of A4 paper longways by each side of the table, level with the far end. Level with the paper is in, and so is the edge.",
-    play: "Serve on your own from a box of balls, and count your own.",
-    easier: bigger("Two sheets of paper from the end counts.", box(-TABLE.half, TABLE.long - 2 * A4, TABLE.half, TABLE.long)), harder: smaller("Say left or right before you serve. Only that side of the middle line counts."),
-    cards: [],
-    scene: { ...table(), target: [box(-TABLE.half, TABLE.long - A4, TABLE.half, TABLE.long)], word: "LAND", wordAt: [0, 2.2], you: [0.3, -0.2] },
-  },
-  {
-    id: "tt-forehand-cross", sport: "table tennis", shot: "forehand cross-court", target: "Lands in the back half of their side, in the box across from you", ask: "Deep, and across?", sided: true,
-    lay: "Stick a bit of tape on the side edge of the table, halfway between the net and the far end. In is past the tape and over the middle line. The far edge is in too.",
-    play: "Somebody feeds or blocks to your forehand, the same ball every time, and counts.",
-    easier: bigger("Anywhere in the box across from you counts.", box(-TABLE.half, TABLE.net, 0, TABLE.long)), harder: smaller("Lay a sheet of paper in that far corner. Only a ball that lands on it counts.", box(-TABLE.half, TABLE.long - A4, 0.21 - TABLE.half, TABLE.long)),
-    cards: [],
-    scene: { ...table(), target: [box(-TABLE.half, TABLE.net + TABLE.net / 2, 0, TABLE.long)], word: "LAND", you: [0.42, -0.2] },
-  },
-  {
-    id: "tt-backhand-cross", sport: "table tennis", shot: "backhand cross-court", target: "Lands in the back half of their side, in the box across from you", ask: "Deep, and across?", sided: true,
-    lay: "Stick a bit of tape on the side edge of the table, halfway between the net and the far end. In is past the tape and over the middle line. The far edge is in too.",
-    play: "Somebody feeds or blocks to your backhand, the same ball every time, and counts.",
-    easier: bigger("Anywhere in the box across from you counts.", box(0, TABLE.net, TABLE.half, TABLE.long)), harder: smaller("Lay a sheet of paper in that far corner. Only a ball that lands on it counts.", box(TABLE.half - 0.21, TABLE.long - A4, TABLE.half, TABLE.long)),
-    cards: [],
-    scene: { ...table(), target: [box(0, TABLE.net + TABLE.net / 2, TABLE.half, TABLE.long)], word: "LAND", you: [-0.42, -0.2] },
-  },
-
-  // ---- pickleball -----------------------------------------------------------------------------------------------------
-  {
-    id: "pb-serve", sport: "pickleball", shot: "serve", target: "Lands in the back half of the service box across from you", ask: "In the back half of the box?",
-    lay: "Put a cone on the far sideline, halfway between the kitchen line and the baseline. A ball on the sideline or the baseline is in.",
-    play: "Serve on your own from behind the baseline, always from the right-hand side. Count your own.",
-    easier: bigger("Anywhere in the service box counts. The kitchen line is out.", box(-K.half, K_LINE, 0, K.long)), harder: smaller("Only the back corner by the middle line counts.", box(-K.half / 2, (K_LINE + K.long) / 2, 0, K.long)),
-    cards: [],
-    scene: { ...pickleball(), target: [box(-K.half, (K_LINE + K.long) / 2, 0, K.long)], word: "LAND", you: [1.2, -0.3] },
-  },
-  {
-    id: "pb-third-shot-drop", sport: "pickleball", shot: "third-shot drop", target: "Goes over the net and lands in the kitchen", ask: "In the kitchen?",
-    lay: "The lines do the job. A ball on the kitchen line is in.",
-    play: "Stand at your baseline. Somebody feeds deep from the other kitchen line, the same ball every time, and counts.",
-    easier: nearer("The same target, from halfway between your baseline and your kitchen line.", { you: [1, (K.net - K.kitchen) / 2] }), harder: smaller("Only the half across from you counts, still in the kitchen.", box(-K.half, K.net, 0, K_LINE)),
-    cards: [],
-    scene: { ...pickleball(), target: [box(-K.half, K.net, K.half, K_LINE)], word: "LAND", you: [1, 0.3] },
-  },
-  {
-    id: "pb-dink", sport: "pickleball", shot: "cross-court dink", target: "Lands in the kitchen, in the half across from you", ask: "In the kitchen, across from you?",
-    lay: "The lines do the job. Follow the middle line up to the net with your eye. A ball on the kitchen line is in.",
-    play: "Stand at your kitchen line, right of the middle. Somebody feeds soft from the other kitchen line, and counts.",
-    easier: bigger("Anywhere in the kitchen counts.", box(-K.half, K.net, K.half, K_LINE)), harder: smaller("Only the outer half counts, by the sideline.", box(-K.half, K.net, -K.half / 2, K_LINE)),
-    cards: [],
-    scene: { ...pickleball(), target: [box(-K.half, K.net, 0, K_LINE)], word: "LAND", you: [1.5, K.net - K.kitchen - 0.3] },
+    scene: range(27.43, 180, "30 YARDS"),
   },
 ];
 

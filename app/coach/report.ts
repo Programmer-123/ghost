@@ -128,7 +128,7 @@ export const asOf = (p: Plan, l: Lesson): Plan => ({ ...p, drill: l.next || p.dr
 export function askCount(p: Plan, l: Lesson): { button: string; line: string } | null {
   const next = theirNext(p, l.at);
   if (!next) return null;
-  const n = ballsFor(next, p);
+  const n = ballsFor(next);
   const changing = next === "practice" ? practiceLine(p) : null;
   if (changing) return { button: `Count ${n} balls`, line: changing };
   const often = next === "practice" ? `${PRACTICE_BALLS} balls, twice a week,` : `${n} balls`;

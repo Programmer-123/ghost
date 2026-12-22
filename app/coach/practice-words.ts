@@ -2,9 +2,9 @@
 // called failing. No React, so practice.test.ts can run it.
 
 import { floorSize } from "../ghost/target/words";
-import { SIZE_IDS, ballsFor, filmsToo, floorFor, type Count, type Plan, type Size } from "./plan";
+import { SIZE_IDS, filmsToo, floorFor, type Count, type Plan, type Size } from "./plan";
 import { AS_SET, asSet, practiceNow, stepOf, type Now, type Step, type Why } from "./practice";
-import { ballWord, mannerOf } from "./sport";
+import { alone, mannerOf, sportOf } from "./sport";
 import { spotOf } from "./spots";
 import { capital, coachName, shotWords, targetWords } from "./words";
 
@@ -19,29 +19,24 @@ export function stepAim(p: Pick<Plan, "aim">, step: Step): Plan["aim"] {
   return { ...p.aim, size: resized(p.aim.size, step === 0 ? 1 : -1) ?? p.aim.size };
 }
 
-/** What to do on this step. A ready-made shot says how it gets easier and harder itself. */
+/** What to do on this step. A ready-made shot says itself how it gets easier and harder. */
 export function stepWords(p: Pick<Plan, "aim">, step: Step): Told {
   const court = p.aim.on === "court";
-  const manner = mannerOf(p);
-  const golf = manner === "golf" || manner === "putt";
+  const golf = sportOf(p) === "golf";
   const spot = spotOf(p);
-  const ball = ballWord(p, 1);
   if (step === 0 || step === 4) {
     const aim = stepAim(p, step);
     const moved = court && aim.on === "court" && p.aim.on === "court" && aim.size !== p.aim.size;
     if (moved && aim.on === "court") return { name: step === 0 ? "A bigger box" : "A smaller box", did: `on a ${step === 0 ? "bigger" : "smaller"} box`, how: `The box is ${floorSize(floorFor(aim))} for this one, in the same corner. The same feed every time.` };
     if (spot) return step === 0 ? spot.easier : spot.harder;
-    if (step === 0) return golf || manner === "bowl" ? { name: "A bigger target", did: "on a bigger target", how: "Make the target twice the size, and count those as in." } : { name: `An easier ${ball}`, did: `with an easier ${ball}`, how: manner === "serve" ? "The same target, from closer in." : "The same target, with a slower, simpler feed." };
+    if (step === 0) return golf ? { name: "A bigger target", did: "on a bigger target", how: "Make the target twice the size, and count those as in." } : { name: "An easier ball", did: "with an easier ball", how: mannerOf(p) === "serve" ? "The same target, from closer in." : "The same target, with a slower, simpler feed." };
     return court ? { name: "A tougher ball", did: "with a tougher ball", how: "The same target, with a quicker feed." } : { name: "A smaller target", did: "on a smaller target", how: "Aim for half the target, and only count those as in." };
   }
-  if (step === 1) return { name: "Your coach's target", did: "", how: manner !== "rally" ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
-  if (step === 2) {
-    if (spot?.move) return spot.move;
-    if (manner === "bowl") return { name: "Change your pace", did: "at a different pace each time", how: "The same target. Take some pace off every other ball." };
-    return { name: `Move every ${ball}`, did: "from a new spot each time", how: `The same target. ${golf ? "Step away after every ball, and set up again from a slightly different spot." : `Start each ${ball} from a different spot.`}` };
-  }
-  if (spot?.mix) return spot.mix;
-  return { name: "Mix in another shot", did: "with another shot in between", how: manner === "bowl" ? `The same target. Bowl something different in between every ball, and only count the ${shotWords(p)}.` : `The same target. Hit a different ${golf ? "club" : "shot"} in between every ${golf || court ? "ball" : ball}, and only count the ${shotWords(p)}.` };
+  if (step === 1) return { name: "Your coach's target", did: "", how: alone(p) ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
+  const own = step === 2 ? spot?.move : spot?.mix;
+  if (own) return own;
+  if (step === 2) return { name: "Move every ball", did: "from a new spot each time", how: `The same target. ${golf ? "Step away after every ball, and set up again from a slightly different spot." : "Start each ball from a different spot."}` };
+  return { name: "Mix in another shot", did: "with another shot in between", how: `The same target. Hit a different ${golf ? "club" : "shot"} in between every ball, and only count the ${shotWords(p)}.` };
 }
 
 /** The same, in the coach's own words while they're on the step those were written for. */
@@ -97,7 +92,7 @@ export function practiceLine(p: Plan): string | null {
   const now = practiceNow(p);
   if (!now) return null;
   const { name, how } = toldNow(p, now);
-  return `${now.step === AS_SET ? "" : `${name}. `}${how} Count ${ballsFor("practice", p)}, on two different days a week, and send ${coachName(p)} each number.`;
+  return `${now.step === AS_SET ? "" : `${name}. `}${how} Count 20, on two different days a week, and send ${coachName(p)} each number.`;
 }
 
 /** Coach to player: the step they've just been put on. */

@@ -29,7 +29,7 @@ export function parseKit(raw: string | null): Kit {
 
 /** A phone on the plan: where it stands, which way it looks (degrees, 0 = up the page), and what it is for. */
 type Spot = { at: [number, number]; look: number; where: string; sees: string };
-const SPOTS: Partial<Record<Sport, [Spot, Spot, Spot]>> & { squash: [Spot, Spot, Spot]; other: [Spot, Spot, Spot] } = {
+const SPOTS: Record<Sport, [Spot, Spot, Spot]> = {
   squash: [
     { at: [120, 262], look: 0, where: "Behind you", sees: "The whole shot, and where it lands. Outside the glass or up in the gallery is best." },
     { at: [54, 196], look: 90, where: "Side on", sees: "Your swing. On the floor by the other side wall, out of your way." },
@@ -51,7 +51,7 @@ const SPOTS: Partial<Record<Sport, [Spot, Spot, Spot]>> & { squash: [Spot, Spot,
     { at: [190, 34], look: 215, where: "Where it lands", sees: "In or out, close up." },
   ],
 };
-const YOU: Partial<Record<Sport, [number, number]>> & { squash: [number, number]; other: [number, number] } = { squash: [150, 196], tennis: [128, 236], golf: [98, 170], other: [120, 190] };
+const YOU: Record<Sport, [number, number]> = { squash: [150, 196], tennis: [128, 236], golf: [98, 170], other: [120, 190] };
 
 /** The squash shot being counted, so the plan shows its own box and side. */
 export type Court = { aim: CourtAim; hand: Hand };
@@ -113,7 +113,7 @@ function Box({ court }: { court: Court }) {
 /** Where the player stands and the phones go. On a squash court that follows the shot: the other side swaps them over,
  *  a drop is played from further up, and the phone on the floor keeps out of a cross-court's box. */
 function placed(sport: Sport, court?: Court): { you: [number, number]; spots: readonly Spot[] } {
-  if (sport !== "squash" || !court) return { you: (YOU[sport] ?? YOU.other), spots: (SPOTS[sport] ?? SPOTS.other) };
+  if (sport !== "squash" || !court) return { you: YOU[sport], spots: SPOTS[sport] };
   const { deep, far } = boxOf(court.aim.shot);
   const y = deep || far ? YOU.squash[1] : 122;
   const [back, side, corner] = SPOTS.squash;
@@ -216,7 +216,7 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
 }
 
 export function KitScreen({ sport, court, onSport, kit, onKit }: { sport: Sport; court?: Court; /** Given when no shot has been set, so the sport has to be asked. */ onSport?: (s: Sport) => void; kit: Kit; onKit: (k: Kit) => void }) {
-  const spots = (SPOTS[sport] ?? SPOTS.other).slice(0, kit.phones);
+  const spots = SPOTS[sport].slice(0, kit.phones);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">

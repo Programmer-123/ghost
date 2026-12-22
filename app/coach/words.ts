@@ -6,9 +6,9 @@ import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { alone, ballWord, mannerOf } from "./sport";
+import { alone, mannerOf } from "./sport";
 import { spotOf } from "./spots";
-import { FEWEST, RETESTS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -83,7 +83,7 @@ export function lineFor(p: Plan, now: number): string {
   const s = stateOf(p, now);
   const last = lastOf(p);
   const due = nextRetest(p);
-  if (s === "start") return p.remote ? `Waiting for their first ${ballsFor("first", p)}${filmsToo(p) ? " and a video" : ""}` : `Count the first ${ballsFor("first", p)} together`;
+  if (s === "start") return p.remote ? `Waiting for their first ${TEST_BALLS}${filmsToo(p) ? " and a video" : ""}` : `Count the first ${TEST_BALLS} together`;
   if (s === "fix") return `Their first count came ${last ? ago(last.at, now) : "in"}`;
   if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
   if (s === "look") return "Their practice needs you to pick what's next";
@@ -98,23 +98,14 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   up: "A clear jump. A gap this big rarely happens by chance.",
   level: "Too close to call. A gap this size often comes and goes by chance.",
   down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
-  short: `Too few to compare. It takes ${FEWEST} or more each time.`,
+  short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
-/** About how many more have to go in, out of this many, before luck is ruled out: worked out for a player who gets a
- *  third to a half in, where it takes the most. */
-export function aboutMore(of: number): number {
-  const hit = Math.round(0.4 * of);
-  let more = 1;
-  while (hit + more < of && verdict({ at: 0, kind: "first", hit, of }, { at: 0, kind: "retest", hit: hit + more, of }) !== "up") more++;
-  return more;
-}
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
-  const n = ballsFor("retest", p);
   if (means === "up") return "Send them the report, then pick the next shot.";
-  if (means === "short") return `Count a full ${n} to find out.`;
+  if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
-  if (means === "level") return `Give it longer. Out of ${n}, it takes about ${aboutMore(n)} more in to rule out luck.`;
+  if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
   return `Check it was the same ${alone(p) ? "spot" : "feed"} and target. If it was, change the fix.`;
 }
 
@@ -130,31 +121,25 @@ const of = (c: Count) => `${c.hit} of ${c.of}`;
 const hi = (p: Plan) => (p.player ? `Hi ${p.player}, ` : "Hi, ");
 
 /** Coach to player, before the first count: what to film and count on their own. */
-export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself ${doing(p)}, then count ${ballsFor("first", p)} at the target, and send me both. This shows you how: ${url}`;
-function doing(p: Plan): string {
-  const manner = mannerOf(p);
-  return manner === "bowl" ? `bowling ${FILM_SWINGS} balls` : manner === "putt" ? `hitting ${FILM_SWINGS} putts` : `hitting your ${shotWords(p)} ${FILM_SWINGS} times`;
-}
+export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitting ${mannerOf(p) === "putt" ? `${FILM_SWINGS} putts` : `your ${shotWords(p)} ${FILM_SWINGS} times`}, then count ${TEST_BALLS} at the target, and send me both. This shows you how: ${url}`;
 
 /** Coach to player: the plan. */
-export function planMessage(p: Plan, url: string): string {
-  const some = `count ${ballsFor("practice", p)} ${ballWord(p)}`;
-  return p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}"${/[.!?\u2026]$/.test(p.cue) ? "" : "."} ${capital(some)} twice a week and send me the number. ${url}` : `${hi(p)}next time you practise, ${some} on your ${shotWords(p)} and send me the number. ${url}`;
-}
+export const planMessage = (p: Plan, url: string) =>
+  p.cue ? `${hi(p)}here's your one thing to work on: "${p.cue}"${/[.!?\u2026]$/.test(p.cue) ? "" : "."} Count ${PRACTICE_BALLS} balls twice a week and send me the number. ${url}` : `${hi(p)}next time you're on, count ${PRACTICE_BALLS} balls on your ${shotWords(p)} and send me the number. ${url}`;
 
 /** Coach to player: what fits where they are. */
 export function nudge(p: Plan, now: number, url: string): string {
   const s = stateOf(p, now);
   const first = firstOf(p);
   if (s === "start" && filmsToo(p)) return filmMessage(p, url);
-  if (s === "start" && p.remote) return `${hi(p)}count ${ballsFor("first", p)} of your ${shotWords(p)} at the target and send me the number. ${url}`;
+  if (s === "start" && p.remote) return `${hi(p)}count ${TEST_BALLS} of your ${shotWords(p)} at the target and send me the number. ${url}`;
   if (s === "retest" && first && p.remote) {
-    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${ballsFor("retest", p)} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;
+    return `${hi(p)}your first count was ${of(first)} on your ${shotWords(p)}. Time to count ${TEST_BALLS} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;
   }
   if (s === "retest" && first) {
-    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. It's time to count again and see if it moved. When are you next free?`;
+    return `${hi(p)}your first count was ${of(first)} on your ${shotWords(p)}. It's time to count again and see if it moved. When are you next free?`;
   }
-  if (s === "quiet") return `${hi(p)}how's the ${shotWords(p)} going? Next time you practise, count ${ballsFor("practice", p)} ${ballWord(p)} and send me the number. ${url}`;
+  if (s === "quiet") return `${hi(p)}how's the ${shotWords(p)} going? Next time you're on, count ${PRACTICE_BALLS} balls and send me the number. ${url}`;
   return planMessage(p, url);
 }
 
@@ -165,14 +150,14 @@ export function resultMessage(p: Plan, url: string): string {
 }
 
 /** On the button that starts a count, or goes back to one left half done. */
-export const countWords = (kind: Kind, tapped: number, p: Pick<Plan, "aim">) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind, p)}` : `Count ${ballsFor(kind, p)} ${ballWord(p)}`);
+export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
 
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {
   const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it
   const firsts = on.flatMap((p) => firstOf(p) ?? []);
-  if (firsts.length === 0) return `${t.team.name}: how many of ${ballsFor("first", t)} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it, and send me your number. ${url}`;
-  if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${ballsFor("retest", t)} again and see if it moved. Open this and tap your name, or type it again if it isn't there. ${url}`;
+  if (firsts.length === 0) return `${t.team.name}: how many of ${TEST_BALLS} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it, and send me your number. ${url}`;
+  if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${TEST_BALLS} again and see if it moved. Open this and tap your name, or type it again if it isn't there. ${url}`;
   const [hit, all] = [firsts.reduce((n, c) => n + c.hit, 0), firsts.reduce((n, c) => n + c.of, 0)];
   return `${t.team.name}: ${firsts.length === 1 ? "the first count is" : `${firsts.length} first counts are`} in${firsts.length < 3 ? "" : `, ${rate({ hit, of: all })}% on target`}. Haven't done yours? ${url}`; // under three, the share would say whose it is
 }

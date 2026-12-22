@@ -1,5 +1,5 @@
-// A target drawn where it is: the court, table, pitch or green as seen from behind and above the player, to scale, with
-// what counts as in filled. One plain drawing for every sport but squash, worked out here as points and written down
+// A target drawn where it is: the court, the range or the green as seen from behind and above the player, to scale, with
+// what counts as in filled. One plain drawing for every sport with ready-made shots, worked out here as points and written down
 // twice, as SVG on the page (scene-view.tsx) and on a canvas in the report. No React, so spots.test.ts can run it.
 
 /** A place in metres: across (right is plus), away from the player, and up. */
@@ -7,7 +7,7 @@ export type At = readonly [x: number, z: number, up?: number];
 /** line = painted, or the edge of something. faint = there to place it by. dash = the way the ball goes. ink = a thing put down. */
 export type Tone = "line" | "faint" | "dash" | "ink";
 export type Stroke = { pts: readonly At[]; tone: Tone; closed?: true };
-export type Name = { at: At; text: string; /** Which side of the point the words go. */ side?: "left" | "right" | "middle" };
+export type Name = { at: At; text: string; /** Which side of the point the words go. */ side?: "left" | "right" };
 export type Scene = {
   /** Where it is seen from: metres behind z = 0, and above the floor. */
   eye: { back: number; up: number };
@@ -18,7 +18,6 @@ export type Scene = {
   target: readonly (readonly At[])[];
   /** The word on the target. */
   word: string;
-  wordAt?: At;
   /** Where they play it from. */
   you?: At;
   names?: readonly Name[];
@@ -53,12 +52,11 @@ export function drawing(s: Scene, flip = false): Drawing {
     high,
     strokes: s.strokes.map(({ pts, tone, closed }) => ({ pts: pts.map(put), tone, closed: Boolean(closed) })),
     target,
-    word: wordOn(target, s.word, s.wordAt && put(s.wordAt)),
+    word: wordOn(target, s.word),
     you: s.you ? youAt(put(s.you)) : null,
     names: (s.names ?? []).map(({ at, text, side = "right" }) => {
       const [x, y] = put(at);
-      const way = side === "middle" ? "middle" : (side === "right") !== flip ? "start" : "end";
-      return { x, y, text, anchor: way };
+      return { x, y, text, anchor: (side === "right") !== flip ? "start" : "end" };
     }),
   };
 }
@@ -67,8 +65,7 @@ export function drawing(s: Scene, flip = false): Drawing {
 const youAt = ([x, y]: Point) => ({ spot: [x, y] as const, x: x < WIDE / 2 - 1 ? x - 14 : x + 14, y: y + 6, text: "YOU", anchor: x < WIDE / 2 - 1 ? ("end" as const) : ("start" as const) });
 
 /** The word goes in the middle of what counts when there is room for it, under a wide strip, and beside anything else. */
-function wordOn(target: readonly Point[][], text: string, at?: Point): Said {
-  if (at) return { x: at[0], y: at[1], text, anchor: "middle" };
+function wordOn(target: readonly Point[][], text: string): Said {
   const all = target[0];
   const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])];
   const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -95,4 +92,3 @@ export const net = (z: number, half: number, high: number, middle: number): Stro
   seg("line", [-half, z], [-half, z, high], [0, z, middle], [half, z, high], [half, z]),
   seg("faint", [-half, z], [half, z]),
 ];
-export const stumps = (z: number): Stroke[] => [-1, 0, 1].map((i) => seg("ink", [i * 0.0953, z], [i * 0.0953, z, 0.711]));

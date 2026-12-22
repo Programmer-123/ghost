@@ -6,7 +6,7 @@
 import type { Shot } from "../ghost/target/shots";
 import { FIXES, type FixId } from "./fixes";
 import type { Plan } from "./plan";
-import { namedIn, sportOf } from "./sport";
+import { sportOf } from "./sport";
 import { spotOf } from "./spots";
 
 /** One thing to see, and one thing to say. `when` = where it applies, or where other coaches would say something else. */
@@ -20,6 +20,12 @@ const LIBRARY: Record<string, () => Promise<{ default: unknown }>> = {
   badminton: () => import("./cues/badminton.json"),
   cricket: () => import("./cues/cricket.json"),
 };
+/** Shots only one sport has, for a coach who types the shot and not the sport. Tennis and golf are told in sport.ts. */
+const TELLS: readonly [RegExp, string][] = [
+  [/\b(badminton|shuttle|shuttlecock|net (shot|kill|brush)|(backhand|forehand|punch) clear|jump smash)\b/, "badminton"],
+  [/\b(cricket|bowling|batting|forward defence|cover drive|off drive|on drive|(pull|sweep|hook|cut|flick) shot|leg spin|off spin|googly|yorker)\b/, "cricket"],
+];
+
 /** The nine squash fixes as a coach would see them, rather than as what to do about them. */
 const SEEN: Record<FixId, string> = {
   turn_shoulders_more: "Shoulders not turning enough",
@@ -124,8 +130,10 @@ export function pick(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
 export function libraryOf(aim: Plan["aim"]): string | null {
   if (aim.on === "court") return "squash";
   if (spotOf({ aim })?.cards.length === 0) return null;
-  // The sport they picked, or else what their words give away. "Other" is a pick too: a volleyball serve isn't tennis.
-  const sport = aim.sport && aim.sport !== "other" ? aim.sport : (namedIn(aim.shot) ?? sportOf({ aim }));
+  const typed = flat(aim.shot);
+  const named = Object.keys(LIBRARY).find((s) => s !== "squash" && typed.includes(` ${s} `)) ?? TELLS.find(([shots]) => shots.test(typed))?.[1];
+  // The sport they picked, or else what their words give away. In "other" only a sport they name has cards.
+  const sport = aim.sport && aim.sport !== "other" ? aim.sport : (named ?? sportOf({ aim }));
   return sport in LIBRARY && sport !== "squash" ? sport : null;
 }
 

@@ -57,7 +57,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const plan = planOf(store, id);
   const step = plan && kind === "practice" ? practiceNow(plan) : null;
   if (!plan) return null;
-  const goal = ballsFor(kind, plan);
+  const goal = ballsFor(kind);
   const set = { id, kind, ...(other ? { other: true as const } : {}) };
   const marks = marksIn(store, set);
   const keep = (next: string, s: Store = store): Store => keepOpen(s, { ...set, marks: next });

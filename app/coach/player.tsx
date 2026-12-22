@@ -24,7 +24,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   const url = link("plan", encode(plan));
   const begin = (kind: Kind, words: string) => {
     const n = tapped(store, plan.id, kind);
-    return n ? countWords(kind, n, plan) : words;
+    return n ? countWords(kind, n) : words;
   };
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
