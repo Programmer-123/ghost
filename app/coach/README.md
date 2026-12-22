@@ -18,7 +18,32 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **Your results:** every fix that has been counted again goes into one total, up or down, with how many were never re-tested. From three re-tests there is a picture to post, with no names on it. It says how many rose by more than luck usually gives, and never why.
 
-Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis, golf and any other sport use the coach's own words, such as "Within 10 yards of the flag".
+Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis and golf have ready-made shots, below, each with a drawing to scale. "Your own", and any other sport, use the coach's own words, such as "Within 10 yards of the flag".
+
+## Tennis and golf
+
+A coach taps the shot and gets the target, a drawing, how to lay it out, how to feed it, and an easier and a harder way to practise it. They are in `spots.ts`.
+
+| Sport | Shot | What counts as In |
+|---|---|---|
+| Tennis | First serve and second serve, each wide, body or T, from deuce or ad (12) | Lands in that third of the service box |
+| Tennis | Forehand cross-court, backhand cross-court | Lands past the service line, in the half across from you |
+| Tennis | Volley, return of serve | Lands past the service line, inside the singles lines |
+| Golf | 7-iron, driver | Finishes between two markers, about 25 or 30 yards apart |
+| Golf | 40-yard pitch | Stops within five paces of the flag |
+| Golf | Chip | Stops within two club lengths of the hole, or drops in |
+| Golf | 6-foot putt | Drops in the hole |
+| Golf | Long putt, from ten paces | Stops within a putter length of the hole, or drops in |
+
+- **A shipped shot never changes.** Its id, name and target are in links and on phones, so `spots.shipped.txt` holds them and a test compares. A better target is a new shot with a new id.
+- **Painted lines are the sport's own.** The tennis court is from [the ITF's Rules of Tennis 2026](https://www.world.tennis/media/7221/2026-rules-of-tennis-english.pdf), rule 1, and the hole from [the USGA's rule book](https://www.usga.org/etc/designs/usga/content/rule-book/rule-14253.html). A green's edge is only there to look like one.
+- **Everything else is OURS, for a coach to check.** No coach has yet:
+  - Serves: the box in thirds, the same for a first and a second serve. A third is 1.37 m, which is two rackets of 27 inches. A junior's racket is shorter, so their cones come out in the wrong place. Easier is the outer or inner half, or the whole box for the body. Harder is the back half of the same third.
+  - Other tennis shots: past the service line, and the easier and harder areas.
+  - Golf: how far apart the markers are (25 and 30 yards, then 50 or 45 for easier and 12 or 15 for harder), five paces for the pitch (ten, three), two club lengths for the chip (three, one), two putter lengths for a 6-foot putt (one and a half, three), and ten paces with a circle one putter round for a long putt (six, fifteen).
+  - How each is fed and who counts, and what changes in practice: "Swap sides", "Mix in a second serve", "Hit a first serve before it", "Move round the hole".
+- **Putting has no list of faults**, because there are no cards for it in `cues/`. The coach writes the cue.
+- No coach has checked which faults are listed under which tennis or golf shot.
 
 ## What it says, and doesn't
 
@@ -63,6 +88,8 @@ The order of the steps, the 60 balls, starting past the target after a strong fi
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures and body checks, as one file. The players screen says so when six days' work is in this browser alone. There is no login, no cookie and no tracking.
 
+A tennis or golf plan also keeps its sport, and the id of a ready-made shot, as `aim.sport` and `aim.spot`, and a link has them in place 17 of its list. Both are optional. The shot's own words are still where they always were, so a page from before this shows the words with no drawing. A drawing shows only while the id and the words agree (`spotOf`).
+
 A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. Anyone else who opens it, in the team's chat say, sees the count and is asked if they are the captain before anything is added (`keepsFor` in `plan.ts`). A player whose phone was cleared can open the last link they sent and tap **I'm Beth. Open my page**, which carries on from its counts; if they join again by name instead, they are a new entry. Anyone can take themselves off a phone, from their own page or from the team's link (`dropPlayer`): their name, every count and any set half done go, and so do the balls marked in videos, which carry nobody's name. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
 
 A player's video is sent in the coach's own chat with them, never through this page. The page plays it from the coach's phone, copies the one frame they pick, and keeps that frame in the phone's own storage (IndexedDB) until the player is removed. The site's security policy blocks it from sending anything anywhere.
@@ -75,6 +102,9 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `practice.ts`, `practice-words.ts`, `practice-view.tsx` | Practice between lessons: which step, what it says, and both phones' view of it |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |
+| `spots.ts`, `spots.shipped.txt` | The ready-made tennis and golf shots, and the ones already on people's phones |
+| `sport.ts` | Which sport a plan is in, and what that sport calls things: nobody feeds a putt |
+| `courts.ts`, `scene.ts`, `scene-view.tsx` | The tennis court and the green in metres, how they are drawn, and the drawing on the page. The report's pages draw the same one |
 | `home.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. The form shows what changes from player to player and folds the rest, with its answer said in a line. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `players.tsx` | Who needs the coach first, then who has still to start, then who is on track. Finished players fold away, and past eight there is a box to find one |
