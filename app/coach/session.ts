@@ -5,7 +5,7 @@
 // it. No React, so session.test.ts can run it.
 
 import { LONG_MS, MOST_COURTS, typed, type Book, type Session, type Setup } from "./book";
-import { LIMITS, TEST_BALLS, asTeam, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, tapped, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, TEST_BALLS, asTeam, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { ENOUGH, headline, totalOf, type Total } from "./record";
 import { day, sportOf } from "./words";
 
@@ -155,19 +155,7 @@ export function redeal(st: Store, s: Session, courts: number): Session {
   return { ...s, lanes: todo.map((l, i) => [...done[i], ...l]) };
 }
 
-// ---- sets half done -----------------------------------------------------------------------------------------------
-
-/** How many balls are tapped in and not finished for this player's next count. */
-export const ballsIn = (s: Store, b: Book, id: string, kind: Kind) => tapped(s, id, kind) || (b.parked.find((o) => o.id === id && o.kind === kind)?.marks.length ?? 0);
-
-/** Ready to tap for this player: whatever was half done for another is put down, and theirs picked up. */
-export function pickUp(s: Store, b: Book, id: string): { store: Store; book: Book } {
-  if (s.open?.id === id) return { store: s, book: b };
-  const parked = b.parked.filter((o) => o.id !== id && o.id !== s.open?.id);
-  return { store: { ...s, open: b.parked.find((o) => o.id === id) ?? null }, book: { ...b, parked: s.open && !s.open.other ? [...parked, s.open] : parked } };
-}
-/** Their count came another way, so the half-done one is over. */
-export const putDown = (s: Store, b: Book, id: string): { store: Store; book: Book } => ({ store: s.open?.id === id ? { ...s, open: null } : s, book: b.parked.some((o) => o.id === id) ? { ...b, parked: b.parked.filter((o) => o.id !== id) } : b });
+// ---- typed in ------------------------------------------------------------------------------------------------------
 
 /** Two numbers typed in, or what is wrong with them. */
 export function typedCount(hit: string, of: string): { hit: number; of: number } | { wrong: string; field: "hit" | "of" } {
@@ -178,6 +166,9 @@ export function typedCount(hit: string, of: string): { hit: number; of: number }
   if (h > n) return { wrong: `More went in than the ${n} that were hit.`, field: "hit" };
   return { hit: h, of: n };
 }
+
+/** Their count came another way, so the set being tapped in for them is over. */
+export const putDown = (s: Store, id: string): Store => (s.open?.id === id ? { ...s, open: null } : s);
 
 // ---- what it came to ----------------------------------------------------------------------------------------------
 

@@ -1,9 +1,8 @@
 // What a captain's browser remembers about running a team, apart from the players and their counts: who is here and on
-// which court, sets begun and put down for a moment, and which two players of one name turned out to be the same person
-// or not. It's kept under a key of its own, so the players' store and every link stay as they were. What is read back
+// which court, and which two players of one name turned out to be the same person or not. It's kept under a key of its own, so the players' store and every link stay as they were. What is read back
 // is checked, as a link is. No React, so session.test.ts can run it.
 
-import { KINDS, LIMITS, clean, stamp, type Open } from "./plan";
+import { LIMITS, clean, stamp } from "./plan";
 
 export const BOOK_KEY = "ghost.coach.session.v1";
 export const MOST_COURTS = 6;
@@ -19,14 +18,12 @@ export type Book = {
   /** One of each for a team: the session being put together, and the last one started. */
   setups: Setup[];
   sessions: Session[];
-  /** Sets begun on this phone and put down for another player's. The players' store holds only the newest. */
-  parked: Open[];
   /** A player's plan that was joined into another: the one that went, then the one it is now. */
   same: Pair[];
   /** Two of one name the captain has said are two people. */
   apart: Pair[];
 };
-export const EMPTY_BOOK: Book = { setups: [], sessions: [], parked: [], same: [], apart: [] };
+export const EMPTY_BOOK: Book = { setups: [], sessions: [], same: [], apart: [] };
 
 /** A typed name's place in `off`. */
 export const typed = (name: string) => `+${name.toLowerCase()}`;
@@ -58,12 +55,6 @@ function readSession(v: unknown): Session[] {
   return lanes.length ? [{ team: o.team, at: stamp(o.at), lanes, later: ids(o.later).filter((id) => seen.has(id)) }] : [];
 }
 
-function readOpen(v: unknown): Open[] {
-  const o = (v ?? {}) as Record<string, unknown>;
-  const kind = KINDS.find((k) => k === o.kind);
-  return isId(o.id) && kind && typeof o.marks === "string" && /^[io]{1,40}$/.test(o.marks) ? [{ id: o.id, kind, marks: o.marks }] : [];
-}
-
 export function parseBook(raw: string | null): Book {
   let v: unknown;
   try {
@@ -73,11 +64,9 @@ export function parseBook(raw: string | null): Book {
   }
   if (!v || typeof v !== "object") return EMPTY_BOOK;
   const o = v as Record<string, unknown>;
-  const parked = list(o.parked).slice(-MOST.people).flatMap(readOpen);
   return {
     setups: perTeam(list(o.setups).flatMap(readSetup)),
     sessions: perTeam(list(o.sessions).flatMap(readSession)),
-    parked: parked.filter((p, i) => parked.findLastIndex((x) => x.id === p.id) === i),
     same: pairs(o.same),
     apart: pairs(o.apart),
   };
@@ -103,7 +92,6 @@ export function became(b: Book, gone: string, now: string): Book {
       const both = s.lanes.some((l) => l.includes(now));
       return { ...s, lanes: s.lanes.map((l) => (both ? l.filter((id) => id !== gone) : l.map(to))), later: once(s.later.map(to)) };
     }),
-    parked: b.parked.map((o) => ({ ...o, id: to(o.id) })).filter((o, i, all) => !all.some((x, j) => x.id === o.id && (x.marks.length > o.marks.length || (x.marks.length === o.marks.length && j < i)))),
     same: [...same, [gone, now] as Pair].slice(-MOST.pairs),
     apart: b.apart.map(([x, y]): Pair => [to(x), to(y)]).filter(([x, y], i, all) => x !== y && all.findIndex((p) => p.includes(x) && p.includes(y)) === i),
   };

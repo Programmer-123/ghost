@@ -279,8 +279,8 @@ export type Route =
   | { to: "new-team"; id?: string }
   /** A captain's team; `from` = the player whose count has just come in from their link. */
   | { to: "team"; id: string; from?: string }
-  /** Everyone in it counting together, now; `who` = the player a count or a code is for, or whose has just come in. */
-  | { to: "session"; id: string; on: "courts" | "new" | "count" | "code" | "end"; who?: string; kind?: Kind }
+  /** Everyone in it counting together, now; `who` = whose court to show, or the player a count or a code is for. */
+  | { to: "session"; id: string; on: "courts" | "at" | "count" | "code" | "end"; who?: string; kind?: Kind }
   /** A new plan; `from` = the player's last plan (the next fix), `edit` = the plan being reworded. */
   | { to: "new"; from?: string; edit?: string }
   /** `news` = how many counts have just come in from their link. */
@@ -307,7 +307,7 @@ export function parseRoute(hash: string): Route {
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b && c === "session") {
-    const on = (["new", "count", "code", "end"] as const).find((x) => x === d) ?? "courts";
+    const on = (["at", "count", "code", "end"] as const).find((x) => x === d) ?? "courts";
     return { to: "session", id: b, on, ...(e ? { who: e } : {}), ...(on === "count" ? { kind: KINDS.find((k) => k === f) ?? "practice" } : {}) };
   }
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };

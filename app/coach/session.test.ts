@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, LONG_MS, became, forgetTeam, nowOf, parseBook, putSession, putSetup, typed, type Book, type Session } from "./book";
 import { DAY_MS, EMPTY_STORE, LIMITS, addCount, clock, firstOf, joined, planOf, putPlan, putTeam, stamp, takeIn, theirNext, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { addNames, ballsIn, begin, countIn, courtsOf, deal, dueDay, firstNames, goLater, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, pickUp, placeWords, putDown, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
+import { addNames, begin, countIn, courtsOf, deal, dueDay, firstNames, goLater, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, putDown, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
 
 const NOW = clock();
 const team: Team = { id: "team0001", team: { id: "team0001", name: "Imperial squash" }, made: NOW, coach: "Alex", player: "", hand: "right", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true };
@@ -139,18 +139,11 @@ test("a session has the counts from its own day, and no others", () => {
   assert.deepEqual([isLive(session, NOW), isLive(session, NOW + LONG_MS + 60_000), isLive(undefined, NOW)], [true, false, false]);
 });
 
-test("a set put down for somebody else's is picked up where it stopped", () => {
+test("a count typed in ends the set being tapped in for them, and nobody else's", () => {
   const { store } = run(2, 1);
-  const [ana, ben] = [named(store, "Ana").id, named(store, "Ben").id];
-  const half = { ...store, open: { id: ana, kind: "first" as const, marks: "iooi" } };
-  const one = pickUp(half, EMPTY_BOOK, ben);
-  assert.deepEqual([one.store.open, one.book.parked.length, ballsIn(one.store, one.book, ana, "first")], [null, 1, 4]);
-  const two = pickUp({ ...one.store, open: { id: ben, kind: "first", marks: "i" } }, one.book, ana);
-  assert.deepEqual([two.store.open?.marks, two.book.parked.map((o) => o.id)], ["iooi", [ben]]);
-  assert.equal(ballsIn(two.store, two.book, ana, "retest"), 0);
-  const done = putDown(two.store, two.book, ana);
-  assert.deepEqual([done.store.open, done.book.parked.length], [null, 1]);
-  assert.equal(putDown(done.store, done.book, ben).book.parked.length, 0);
+  const half = { ...store, open: { id: named(store, "Ana").id, kind: "first" as const, marks: "iooi" } };
+  assert.equal(putDown(half, named(store, "Ana").id).open, null);
+  assert.equal(putDown(half, named(store, "Ben").id).open, half.open);
 });
 
 test("two numbers typed in are checked", () => {
@@ -211,25 +204,24 @@ test("a place to hit from has the sport's own name", () => {
 });
 
 test("what the book keeps is read back, and anything broken is left out", () => {
-  const b: Book = { ...putSetup(putSession(EMPTY_BOOK, run(3, 2).session), { team: "team0001", courts: 3, off: ["abcd1234", "+sam"], names: ["Sam"] }), parked: [{ id: "abcd1234", kind: "first", marks: "iio" }], same: [["gone0001", "now00001"]], apart: [["sama0001", "samb0001"]] };
+  const b: Book = { ...putSetup(putSession(EMPTY_BOOK, run(3, 2).session), { team: "team0001", courts: 3, off: ["abcd1234", "+sam"], names: ["Sam"] }), same: [["gone0001", "now00001"]], apart: [["sama0001", "samb0001"]] };
   assert.deepEqual(parseBook(JSON.stringify(b)), b);
   for (const raw of [null, "", "{", "3", "null", "[]"]) assert.deepEqual(parseBook(raw), EMPTY_BOOK);
   const bad = parseBook(JSON.stringify({
     setups: [{ team: "../x" }, { team: "team0001", courts: 99, off: [4, "<b>", "abcd1234"], names: ["", 3, "S\u202eam", "x".repeat(99)] }, 7],
     sessions: [{ team: "team0001", at: "x", lanes: [] }, { team: "team0002", at: 1e12, lanes: [["abcd1234", "abcd1234", 4], ["abcd1234", "efgh5678"], "x"], later: ["nobody01", "efgh5678"] }],
-    parked: [{ id: "abcd1234", kind: "first", marks: "xyz" }, { id: "abcd1234", kind: "zz", marks: "i" }],
     same: [["abcd1234"], ["abcd1234", "abcd1234"], "x"], apart: "x",
   }));
   assert.deepEqual(bad.setups, [{ team: "team0001", courts: 6, off: ["abcd1234"], names: ["S am", "x".repeat(LIMITS.name)] }]);
   assert.deepEqual(bad.sessions.map((s) => [s.lanes, s.later]), [[[["abcd1234"], ["efgh5678"], []], ["efgh5678"]]]);
-  assert.deepEqual([bad.parked, bad.same, bad.apart], [[], [], []]);
+  assert.deepEqual([bad.same, bad.apart], [[], []]);
   assert.deepEqual(forgetTeam(b, "team0001").sessions, []);
 });
 
 test("a plan that became another is that one everywhere, however many times", () => {
   const session: Session = { team: "team0001", at: NOW, lanes: [["aaaa0001", "bbbb0001"], ["cccc0001"]], later: ["aaaa0001"] };
-  let b = became(putSession({ ...EMPTY_BOOK, apart: [["aaaa0001", "dddd0001"]], parked: [{ id: "aaaa0001", kind: "first", marks: "ii" }] }, session), "aaaa0001", "eeee0001");
-  assert.deepEqual([b.sessions[0].lanes[0], b.sessions[0].later, b.apart, b.parked[0].id], [["eeee0001", "bbbb0001"], ["eeee0001"], [["eeee0001", "dddd0001"]], "eeee0001"]);
+  let b = became(putSession({ ...EMPTY_BOOK, apart: [["aaaa0001", "dddd0001"]] }, session), "aaaa0001", "eeee0001");
+  assert.deepEqual([b.sessions[0].lanes[0], b.sessions[0].later, b.apart], [["eeee0001", "bbbb0001"], ["eeee0001"], [["eeee0001", "dddd0001"]]]);
   b = became(b, "eeee0001", "cccc0001");
   assert.deepEqual(b.sessions[0].lanes, [["bbbb0001"], ["cccc0001"]], "somebody already on a court isn't on two");
   assert.deepEqual([nowOf(b, "aaaa0001"), nowOf(b, "eeee0001"), nowOf(b, "zzzz0001")], ["cccc0001", "cccc0001", "zzzz0001"]);
