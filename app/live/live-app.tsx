@@ -431,7 +431,7 @@ function Outcome({ back, setup, f, onAgain }: { back: Out; setup: Setup; f: Fini
             <span style={{ color: r.real && right ? GHOST_COLOUR : YOU_COLOUR }}>{show(setup.what, r.after!)}</span>
           </p>
           <p className="text-[15px] leading-relaxed text-(--soft)">
-            The middle of your first {r.first.length} quiet swings, and of your last {r.last.length}. {r.real ? "That's a bigger gap than your own swings vary." : "Any gap that small can come from your own swings varying, or from the tracker."}
+            The middle of your first {r.first.length} quiet swings, and of your last {r.last.length}. {r.real ? `${setup.what === "bodyLean" && r.before! * r.after! < 0 ? "You leaned one way in the first and the other way in the last. " : ""}That's a bigger gap than your own swings vary.` : "Any gap that small can come from your own swings varying, or from the tracker."}
           </p>
           {f.checks.length > 0 && <p className="border-t pt-4 text-[15px] leading-relaxed text-(--soft)">It spoke up on {f.checks.length} {f.checks.length === 1 ? "check" : "checks"} in between. You had it on {there}.</p>}
         </section>

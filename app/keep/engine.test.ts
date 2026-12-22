@@ -6,6 +6,7 @@ import type { Touched } from "../coach/touched";
 import { fakeStore } from "../../site/keep/fake.mjs";
 import { keep } from "../../site/keep/keep.mjs";
 
+import { ME } from "./book";
 import { engine, type Disk, type Saved } from "./engine";
 import { FIELDS } from "./fields";
 import { random, readSecret, toText } from "./lock";
@@ -47,7 +48,7 @@ function device(w: ReturnType<typeof world>, store: Partial<Store> = {}) {
     sign: (on) => void (flag = on ? [...FIELDS] : null),
     touched: () => ({ ...touched }),
     untouch: (done) => void (touched = Object.fromEntries(Object.entries(touched).filter(([k, at]) => done[k] !== at))),
-    pictureKeys: (id) => [`s:${id}:before`, `s:${id}:after`, `b:${id}:before`],
+    pictureKeys: (id) => (id === ME ? [PHOTO] : [`s:${id}:before`, `s:${id}:after`, `b:${id}:before`]),
     picture: async (k) => pics.get(k) ?? null,
     putPicture: async (k, p, changed) => {
       pics.set(k, p);
@@ -90,6 +91,7 @@ function device(w: ReturnType<typeof world>, store: Partial<Store> = {}) {
   return d;
 }
 
+const PHOTO = "m:me:photo";
 const both = { coach: "Sam", plans: [maya, theo] };
 async function signedIn(w = world()) {
   const phone = device(w, both);
@@ -132,6 +134,35 @@ test("each device sees what the other did, and nothing is lost when both change 
     assert.equal(planOf(d.store, maya.id)!.cue, "Wrist firm");
     assert.equal(planOf(d.store, maya.id)!.counts.length, maya.counts.length + 1);
   }
+});
+
+test("the coach's number, booking page and photo reach the laptop, and go from both when they're taken off", async () => {
+  const w = world();
+  const by = { line: "Head coach", phone: "447700900123", book: "https://club.example/lessons" };
+  const phone = device(w, { ...both, by, was: ["Sammy"] });
+  const face = random(40);
+  phone.pics.set(PHOTO, face); // from before they signed in
+  const secret = random(32);
+  await phone.e.start("passkey", secret);
+  const laptop = device(w);
+  await laptop.e.join(await laptop.e.look(secret));
+  await laptop.e.sync();
+  assert.deepEqual([laptop.store.by, laptop.store.was, laptop.pics.get(PHOTO)], [by, ["Sammy"], face]);
+  const sent = w.sent.map((s) => s.body).join("\n");
+  for (const word of ["447700900123", "club.example", "Head coach", "Sammy"]) assert.ok(!sent.includes(word), word);
+
+  const badge = random(40);
+  laptop.set((s) => ({ ...s, by: { ...by, phone: "447700900456" } }));
+  laptop.draw(PHOTO, badge);
+  phone.set((s) => ({ ...s, by: { ...by, line: "Coach" } }));
+  for (const d of [laptop, phone, laptop]) await d.e.sync();
+  for (const d of [phone, laptop]) assert.deepEqual([d.store.by, d.pics.get(PHOTO)], [{ ...by, line: "Coach", phone: "447700900456" }, badge]);
+
+  phone.set((s) => ({ ...s, coach: "", by: undefined, was: undefined }));
+  phone.draw(PHOTO, null);
+  for (const d of [phone, laptop]) await d.e.sync();
+  for (const d of [phone, laptop]) assert.deepEqual([d.store.coach, d.store.by, d.store.was, d.pics.has(PHOTO)], ["", undefined, undefined, false]);
+  assert.deepEqual(laptop.names, ["Maya", "Theo"]);
 });
 
 test("removing a player removes them everywhere, and their pictures from the server in two weeks", async () => {

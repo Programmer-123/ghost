@@ -32,7 +32,7 @@ const STEPS: [string, string][] = [
 ];
 
 const KITS: [string, string][] = [
-  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} listens for the hits and you mark them In or Out. In a loud hall, or for soft shots, tap In or Out as they hit instead.`],
+  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} listens for the hits and you mark them In or Out. In a loud hall, or for soft shots, tap them as the video plays.`],
   ["2 or more", `Every side of the same ball, side by side. ${BRAND} lines the videos up by their sound.`],
   ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];

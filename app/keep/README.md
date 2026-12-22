@@ -1,7 +1,7 @@
 # Keeping a coach's players on every device
 
-A coach signs in once on each phone or laptop. Their players, counts and swing pictures are then the same on all of them,
-and safe if a browser clears itself or a phone is lost. Everything is locked on the device first, so the server
+A coach signs in once on each phone or laptop. Their players, counts and swing pictures, and what they say about
+themselves (name, line, number, booking page, photo), are then the same on all of them, and safe if a browser clears itself or a phone is lost. Everything is locked on the device first, so the server
 ([`site/keep`](../../site/keep/README.md)) holds something it can't read.
 
 It is **off** until `saving` is `true` in `site/address.json` and `wrangler.jsonc` has somewhere to save to. Off, none of
@@ -50,6 +50,8 @@ player and field by field. Counts from both are kept. The rules:
 - **Signing in takes nobody away**, from the new device or the others. Removals only count between devices that have met.
 - Changed on one device and removed on another: removed. **Earlier days** still has them for 14 days.
 - The same words changed on both before either could save: the last one to save wins.
+- **The coach's own details** go the same way, one by one. A name they no longer use is remembered on every device, because
+  their players' links still say it. An earlier day never brings a number or a photo back.
 - An old tab that has never heard of a field can't delete it. **A new field on `Plan` must be added to `fields.ts`.**
   TypeScript stops the build until it is.
 - Which player is open, a half-finished count and "copied" marks stay on the device.

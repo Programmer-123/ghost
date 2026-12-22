@@ -2,7 +2,7 @@
 
 A coach can choose to save their players with us, so they are on every phone and laptop the coach uses. It's off until they do.
 
-- **What we store:** the coach's name, and each player's first name, plan, notes, counts, swing pictures and body checks. Never a video.
+- **What we store:** the coach's name, and their line, photo, WhatsApp number and booking page if they've added them. Each player's first name, plan, notes, counts, swing pictures and body checks. Never a video.
 - **We can't read it.** The coach's phone locks it all before it leaves, with a key we never get. We can see how big it is, how many pictures there are, and when it was last saved and opened.
 [no pay] - **There is no email and no password.** So we don't know whose it is, and we can't let a coach back in who has lost every way in.
 [pay] - **There is no email and no password.** So we can't let a coach back in who has lost every way in.

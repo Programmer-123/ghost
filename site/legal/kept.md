@@ -11,6 +11,8 @@ Last changed: 22 December 2026
 [no keep] They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
 [keep] They are saved in the browser you use Regroove in. Unless a coach saves their players with us, we never receive them, so we can't pass them on or bring them back.
 
+A coach's own details (name, line, photo, WhatsApp number and booking page) are saved there too. The number and booking page go in the links and reports the coach sends. The line and photo go only on reports and pictures.
+
 An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and anyone who has it can open it, so keep it where you'd keep a register.
 
 Movement drills keep the last drill and the last 30 sessions: when, how many calls, and what the player said about how it went.
@@ -23,13 +25,13 @@ Your browser keeps a copy of the pages themselves, so they open with no signal. 
 
 ## Videos
 
-A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. When you count a video, it also remembers which balls were In and Out. It finds the same video again by the file's size, and keeps no name with it. The program that finds the body is downloaded from this site and runs on your phone.
+A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check, beside its measurements and where the joints were through one of the swings. When you count a video, it also remembers which balls were In and Out. It finds the same video again by the file's size, and keeps no name with it. The program that finds the body is downloaded from this site and runs on your phone.
 
 If you send a video on WhatsApp or by email, that app handles it, by its own rules. Regroove never sees it.
 
 ## Lesson reports
 
-A lesson report is a file a coach makes on their phone and sends, or saves, themselves. It has the player's name, the coach's name and note, the counts, and any picture the coach chose. With the name on, it has the player's own link too. The coach can leave the name off, and then the link isn't there either. We never receive a report, and once it's sent it can't be taken back.
+A lesson report is a file a coach makes on their phone and sends, or saves, themselves. It has the player's name, the coach's name and note, the counts, any picture the coach chose, and the coach's line, photo, WhatsApp number and booking page if they've added them. With the name on, it has the player's own link too. The coach can leave the name off, and then the link isn't there either. We never receive a report, and once it's sent it can't be taken back.
 
 ## Live cues
 
@@ -37,10 +39,10 @@ Live cues use your camera while you practise, and only after you say yes to it. 
 
 ## Links
 
-When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the coach's WhatsApp number and booking page if they've added them, the team's name if there is one, the shot, the note, and each count with its date and time. A live cue's link holds the cue, which hand the player uses and the coach's name. A link never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
-- A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
+- A team's link is made for a group. It has the team's and the coach's names in it, and no player's. If the coach has added a WhatsApp number or a booking page, it has those too, so everyone in the group can see them.
 - On an iPhone, a player's Home Screen icon is a link like these. Sharing the icon shares their plan and the counts it was made with.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.

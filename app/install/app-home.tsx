@@ -32,7 +32,7 @@ export function FromIcon({ icon, mine, onMine }: { icon: string; mine: Store; on
   return null;
 }
 
-export function AppHome({ mine, onStore }: { mine: Store; onStore: (s: (was: Store) => Store) => void }) {
+export function AppHome({ store, mine, onStore }: { store: Store; mine: Store; onStore: (s: (was: Store) => Store) => void }) {
   const [apple, what] = [useApple(), useDevice()];
   const plans = liveOf(mine);
   return (
@@ -77,7 +77,7 @@ export function AppHome({ mine, onStore }: { mine: Store; onStore: (s: (was: Sto
                 Sign in
               </LinkButton>
             )}
-            <BringBack onStore={onStore} />
+            <BringBack store={store} onStore={onStore} />
             <LinkButton variant="ghost" href="#/new" className="self-start px-0!">
               Or set up your first player
             </LinkButton>
