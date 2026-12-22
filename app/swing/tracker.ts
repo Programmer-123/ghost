@@ -15,7 +15,7 @@
 import type { PoseLandmarker, PoseLandmarkerResult } from "@mediapipe/tasks-vision";
 import { REACH, momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
-import { heldBack, leftOut, type LeftOut } from "./alone";
+import { heldBack, leftOut, twoPeople, type LeftOut } from "./alone";
 import { LOADER, trackerFiles } from "./files";
 import type { Hand, Pose } from "./measure";
 import { planFor, spread, type Look } from "./pictures";
@@ -55,7 +55,7 @@ export type Picture = {
   hit: number;
   /** Whether the tracker found a body in it. */
   body: boolean;
-  /** How many people it found: 0, 1, or 2 for two or more. It often misses the second one, so 1 is not proof. */
+  /** How many people it found: 0, 1, or 2 for two or more (alone.ts). It often misses the second one, so 1 is not proof. */
   people: 0 | 1 | 2;
   /** The same number for two pictures read one after the other that looked exactly alike: the video hadn't moved on. */
   look: number;
@@ -206,8 +206,8 @@ function giveBack() {
  * for only to know when somebody else is there: the first is the same one that asking for one gives, and nothing says
  * which of two is the player, so a swing with two is left out (alone.ts).
  */
-function bodyIn(found: PoseLandmarkerResult): { look: Look; people: Picture["people"] } {
-  const p = found.landmarks[0], w = found.worldLandmarks[0], people = Math.min(2, found.landmarks.length) as Picture["people"];
+function bodyIn(found: PoseLandmarkerResult, aspect: number): { look: Look; people: Picture["people"] } {
+  const [p, other] = found.landmarks, w = found.worldLandmarks[0], people = !p ? 0 : other && twoPeople(p, other, aspect) ? 2 : 1;
   return { people, look: p ? { p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q): [number, number, number] => [q.x, q.y, q.z]) } : null };
 }
 
@@ -353,8 +353,8 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         black += 1;
         if (black >= BLACK) throw new ClipError("black");
       } else {
-        got = bodyIn(await detect(canvas));
-        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = bodyIn(await detect(canvas));
+        got = bodyIn(await detect(canvas), clip.aspect);
+        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = bodyIn(await detect(canvas), clip.aspect);
         onPicture?.(canvas, t, hit);
       }
       plan.saw(k, got.look);
