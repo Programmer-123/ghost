@@ -4,8 +4,8 @@
 // answer under /api/pay/, once they are switched on (pay/offers.json).
 
 import address from "./address.json" with { type: "json" };
-import { keep, storeOf } from "./keep/keep.mjs";
-import { pay } from "./pay/pay.mjs";
+import { keep, storeOf, who } from "./keep/keep.mjs";
+import { leave, pay } from "./pay/pay.mjs";
 
 const HOME = new URL(address.new);
 
@@ -18,9 +18,9 @@ export default {
       url.host = HOME.host;
       return Response.redirect(url.href, 301); // a browser puts the part after # back on by itself, so a plan survives
     }
-    if (url.pathname.startsWith("/api/keep/")) return keep(request, () => storeOf(env)); // answers its own mistakes, and no page comes this way
+    if (url.pathname.startsWith("/api/keep/")) return keep(request, () => storeOf(env), { leaving: (id) => leave(env, id) }); // answers its own mistakes, and no page comes this way
     if (url.pathname.startsWith("/api/pay/")) {
-      const answer = await pay(request, env);
+      const answer = await pay(request, env, { who });
       if (answer) return answer;
     }
     const found = await env.ASSETS.fetch(request);

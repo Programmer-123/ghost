@@ -63,9 +63,15 @@ A refund doesn't give back Stripe's own fee.
 ## A payment and an account
 
 An order needs no account. When a coach is signed in, their payment carries `account`, the random id `who()` in
-`../keep/keep.mjs` gives. `GET /api/pay/plan` says whether whoever is signed in is paying, `POST /api/pay/link` puts an
-earlier payment on their account, where it stays, and `leave()` stops the payments before an account is deleted. If Stripe doesn't
-answer, it says so, and the account should stay until it does.
+`../keep/keep.mjs` gives. Only `start`, `plan` and `link` are told who is signed in.
+
+| Somebody | What they get |
+|---|---|
+| Signs in on another phone | Their monthly payment on `/order/`, from `GET /api/pay/plan`. It isn't kept on that phone, so signing out takes it away |
+| Paid before they signed in | **Add it to my account** on `/order/`, which asks `POST /api/pay/link`. Once it's on an account it stays there |
+| Signs in and pays twice | The second is refused |
+| Deletes everything saved | `leave()` stops the payment at the end of the month they've paid for, before anything is deleted. If Stripe doesn't answer, nothing is deleted |
+| Doesn't open Regroove for two years, and still pays | What they saved is deleted. The payment goes on, and the order number and their email still open it. Look for these in Stripe once a year |
 
 ## Trying it
 

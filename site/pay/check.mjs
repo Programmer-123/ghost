@@ -14,8 +14,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { fakeStore } from "../keep/fake.mjs";
+import { keep, storeOf, who } from "../keep/keep.mjs";
 import { FakeStripe } from "./fake-stripe.mjs";
-import { pay } from "./pay.mjs";
+import { leave, pay } from "./pay.mjs";
 import { settingsFrom } from "./rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -27,10 +29,10 @@ const scratch = await mkdtemp(path.join(tmpdir(), "pay-"));
 function build(env) {
   assert.equal(spawnSync(process.execPath, [path.join(ROOT, "site/build.mjs")], { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "inherit"] }).status, 0);
 }
-async function buildWith(settings) {
+async function buildWith(settings, more = {}) {
   const file = path.join(scratch, "offers.json");
   await writeFile(file, JSON.stringify(settings));
-  build({ OFFERS: file, SELLER_NAME: "Test Seller", SELLER_ADDRESS: "1 Example Street, London", SELLER_EMAIL: "hello@example.com" });
+  build({ OFFERS: file, SELLER_NAME: "Test Seller", SELLER_ADDRESS: "1 Example Street, London", SELLER_EMAIL: "hello@example.com", ...more });
 }
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ico": "image/x-icon", ".png": "image/png" };
@@ -44,6 +46,10 @@ function world(mode = "live") {
   const fake = new FakeStripe({ key });
   const settings = settingsFrom(priced(mode));
   const shop = { fake, buyer: { email: "maya@example.com" }, key, offline: false };
+  // The store coaches save their players in, under the names Cloudflare gives it (../keep/keep.mjs).
+  const { store } = fakeStore();
+  const kind = (get) => ({ idFromName: (name) => name, get });
+  const env = () => ({ STRIPE_KEY: shop.key, KEEP_ANYWHERE: "1", KEEP_BOOKS: kind(store.book), KEEP_DOORS: kind(store.door), KEEP_GATE: kind(store.gate) });
   const answer = async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -53,10 +59,13 @@ function world(mode = "live") {
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!DOCTYPE html><title>Pretend Stripe</title><link rel="icon" href="data:,"><h1>Pretend Stripe</h1><p>${(custom_text.terms_of_service_acceptance ?? custom_text.submit).message}</p><a id="pay" href="/pretend-pay/${id}">${what === "setup" ? "Save card" : "Pay"}</a> <a id="back" href="${cancel_url}">Back</a>` }).catch(() => {});
     }
     assert.equal(url.origin, SITE, `the page asked for something from ${url.origin}`);
-    if (url.pathname.startsWith("/api/pay/")) {
+    if (/^\/api\/(pay|keep)\//.test(url.pathname)) {
       if (shop.offline) return route.abort();
-      const got = await pay(new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() ?? undefined }), { STRIPE_KEY: shop.key }, { settings, fetch: fake.fetch, wait: 0, now: () => fake.clock });
-      return route.fulfill({ status: got.status, headers: Object.fromEntries(got.headers), body: await got.text() });
+      const sent = new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() ?? undefined });
+      const options = { settings, fetch: fake.fetch, wait: 0, now: () => fake.clock, who };
+      // As in ../front-door.mjs.
+      const got = url.pathname.startsWith("/api/keep/") ? await keep(sent, () => storeOf(env()), { leaving: (id) => leave(env(), id, options) }) : await pay(sent, env(), options);
+      return route.fulfill({ status: got.status, headers: Object.fromEntries(got.headers), body: Buffer.from(await got.arrayBuffer()) });
     }
     const file = path.join(ROOT, "out/coach", url.pathname.replace(/\/$/, "/index.html"));
     const body = await readFile(file).catch(() => null);
@@ -305,6 +314,67 @@ await check("the terms and the privacy notice say how to cancel here", async ({ 
   await buy(small.page, "Pay £19 a month");
   await look(small.page, "16-paid-small");
 }
+
+await buildWith(priced("live"), { SAVING: "on" });
+
+/** A coach with a player, who saves them with us. Gives back their spare key, a link. */
+async function saves(page) {
+  await page.goto(SITE);
+  await page.evaluate(() => localStorage.setItem("ghost.coach.plans.v1", JSON.stringify({ coach: "Sam", open: null, plans: [{ id: "player01", made: Date.now(), coach: "Sam", player: "Theo", hand: "right", aim: { on: "words", shot: "Serve", target: "In the back third" }, fix: null, cue: "Reach up", drill: "", gap: 2, other: "", counts: [] }] })));
+  const holder = await page.context().newCDPSession(page);
+  await holder.send("WebAuthn.enable");
+  await holder.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true } });
+  await page.goto(`${SITE}/#/account`);
+  await page.reload();
+  await press(page, "Save my players");
+  await press(page, "Make a spare key");
+  const spare = (await page.locator("main p", { hasText: "#key=" }).last().textContent()).trim();
+  await press(page, "Copy");
+  await press(page, "I've kept it");
+  await page.getByText("All saved.").first().waitFor();
+  return spare;
+}
+const accountOf = (shop) => [...shop.fake.subs.values()].map((s) => s.metadata.account);
+
+await check("a signed-in coach's payment is on every phone they sign in on, and can't be made twice", async ({ page, context, shop }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const spare = await saves(page);
+  await buy(page, "Pay £19 a month");
+  assert.match(accountOf(shop).join(), /^[0-9a-f]{32}$/);
+  await page.getByText("This is on your account").waitFor();
+  await look(page, "21-on-the-account");
+  const other = await shop.phone();
+  await other.page.goto(`${SITE}/order/`);
+  await heading(other.page, "Find your order");
+  await other.page.goto(spare);
+  await other.page.getByRole("button", { name: /open|sign in/i }).first().click();
+  await other.page.getByText("Theo").first().waitFor();
+  await other.page.goto(`${SITE}/order/`);
+  await heading(other.page, "You're all set");
+  assert.equal(await other.page.getByRole("button", { name: "Forget it on this phone" }).count(), 0);
+  assert.equal(await other.page.evaluate(() => localStorage.getItem("regroove.orders.v1")), null);
+  await look(other.page, "22-other-phone");
+  await other.page.goto(`${SITE}/pay/`);
+  await press(other.page, "Pay £19 a month");
+  await other.page.getByText("You already have this.").waitFor();
+  assert.equal(shop.fake.sessions.size, 1);
+  assert.deepEqual(other.problems, []);
+});
+
+await check("a coach who paid first, and signed in later, puts the payment on their account", async ({ page, context, shop }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await buy(page, "Pay £19 a month");
+  assert.equal(await page.getByRole("button", { name: "Add it to my account" }).count(), 0);
+  await saves(page);
+  await page.goto(`${SITE}/order/`);
+  await look(page, "23-not-on-the-account");
+  await press(page, "Add it to my account");
+  await page.getByText("This is on your account").waitFor();
+  assert.match(accountOf(shop).join(), /^[0-9a-f]{32}$/);
+  await page.reload();
+  await page.getByText("This is on your account").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Add it to my account" }).count(), 0);
+});
 
 await buildWith(priced("test"));
 await check("in test mode there is a yellow band, a list of what is missing, and no link to it", async ({ page, shop }) => {

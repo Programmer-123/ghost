@@ -1,6 +1,8 @@
 // What this browser remembers about orders, and how a page asks the server about one. A key is all that is kept: what
 // was bought, and whether it's paid, is always asked for again.
 
+import { pass } from "../../app/keep/pass";
+
 const ORDERS_KEY = "regroove.orders.v1";
 const KEY = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
@@ -52,12 +54,18 @@ export function saveKeys(keys: string[]): boolean {
   }
 }
 
+/** Which coach is signed in here, on a site where a coach can sign in. Only these questions are told: none of the others needs it. */
+export const coach = (): Promise<string | null> => (process.env.COACH_KEEP === "on" ? pass() : Promise.resolve(null));
+const TELL = ["start", "plan", "link"];
+
 /** Asks the server, and always gets an answer: silence for 45 seconds is "down". */
 export async function ask<T>(what: string, body?: object): Promise<Answer<T>> {
   const stop = new AbortController();
   const late = window.setTimeout(() => stop.abort(), 45_000);
   try {
-    const got = await fetch(`/api/pay/${what}`, { signal: stop.signal, ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const me = TELL.includes(what) ? await coach() : null;
+    const headers = { ...(body ? { "content-type": "application/json" } : {}), ...(me ? { authorization: me } : {}) };
+    const got = await fetch(`/api/pay/${what}`, { signal: stop.signal, headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
     const answer = (await got.json()) as Answer<T>;
     return typeof answer?.ok === "boolean" ? answer : { ok: false, why: "down" };
   } catch {
