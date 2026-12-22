@@ -11,7 +11,11 @@ a coin-flip order; no caption, title, stroke, or hint that one of them is a faul
     python -m strokebank.manyasks run   [--n 200]  # clips in a random but fixed order -> judged_many.jsonl
     python -m strokebank.manyasks wrong [--n 50]   # the first n again, with another clip's stills
     python -m strokebank.manyasks again [--n 50]   # the first n again, as they were but A and B the other way round
+    python -m strokebank.manyasks list ASKS.jsonl [--share 1/2]  # the questions in a file -> judged_more.jsonl
     python -m strokebank.manyasks stats
+
+`list` takes rows {"key": clip, "asked_key": whose pair of descriptions} in the order they matter, so another model can
+pick the questions most likely to have an answer. --share 1/2 and 2/2 split a file between two machines, by clip.
 
 What to trust: `again` should agree with `run` and `wrong` should agree with neither the label nor `run` beyond what a
 question's usual answer gives (nearly every server's arm goes up). An answer about another coach's pair has no label
@@ -24,9 +28,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import random
 import sys
 from collections import defaultdict
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -43,6 +49,7 @@ CUE_PAIRS = "cue_pairs.jsonl"
 OUT = {"run": "judged_many.jsonl", "wrong": "judged_many_wrong.jsonl", "again": "judged_many_again.jsonl"}
 ONE_PERSON = ("coach_demo", "student", "pro_player")
 OTHERS = 6
+MORE, MOST_IN_A_CALL = "judged_more.jsonl", 8
 
 CUE_PAIR_SYSTEM = blind.PAIR_SYSTEM.replace(
     "You turn a coach's fault and instruction into", "You turn a coach's instruction into").replace(
@@ -205,6 +212,53 @@ def other_stills(rows: list[dict]) -> list[dict]:
     return out
 
 
+def listed(asks: list[dict], rows: dict[str, dict], pairs: dict[str, dict], done: set[tuple[str, str]],
+           share: tuple[int, int] = (1, 1)) -> tuple[list[dict], int]:
+    """The questions of a list that can be asked and have not been, up to eight about one clip in a call, in the list's
+    order; and how many had no stills or no pair here."""
+    out, room, missing, seen = [], {}, 0, set(done)
+    for a in asks:
+        k, q = a["key"], a["asked_key"]
+        if hashlib.sha1(f"share:{k}".encode()).digest()[0] % share[1] != share[0] - 1 or (k, q) in seen:
+            continue
+        seen.add((k, q))
+        if k not in rows or q not in pairs:
+            missing += 1
+            continue
+        if k not in room or len(room[k]["asks"]) == MOST_IN_A_CALL:
+            room[k] = {**rows[k], "asks": []}
+            out.append(room[k])
+        room[k]["asks"].append(pairs[q])
+    return out, missing
+
+
+def as_row(r: dict, a: dict, effort: str) -> dict:
+    return {"schema": SCHEMA, "key": r["key"], "skeleton": r["skeleton"], "sport": r["sport"], "stroke": r["family"],
+            "on_screen": r["on_screen"], "still_t": still_times(r), **a, "model": f"plan:{OPUS}", "effort": effort,
+            "label": LABEL, "commercial_ok": False, **PROVENANCE}
+
+
+def run_list(path: str, share: str, n: int | None, effort: str, workers: int) -> int:
+    rows, out = rows_with_family(cl.Asker(OPUS, "xhigh", workers)), cuejudge.WORK / MORE
+    done = {(r["key"], r["asked_key"]) for name in (MORE, OUT["run"]) for r in _read_jsonl(cuejudge.WORK / name)}
+    part, of = map(int, share.split("/"))
+    asks = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    calls, missing = listed(asks, rows, bank(rows), done, (part, of))
+    print(f"{len(asks)} listed; share {share}: {sum(len(c['asks']) for c in calls)} questions to ask in {len(calls)} calls, "
+          f"{missing} left out (no stills or no pair of descriptions here)", flush=True)
+
+    def ask_one(b: list[tuple[int, dict]]) -> tuple[dict, dict]:
+        got, use = look(b[0][1], False, effort)
+        return {b[0][0]: got.get(b[0][1]["key"], [])}, use
+
+    _, stop = cuejudge.in_batches(list(enumerate(calls))[:n], ask_one, lambda i, answers: [
+        cuejudge._append(out, as_row(calls[i], a, effort)) for a in answers], workers, 1)
+    said = [verdict(r) for r in _read_jsonl(out)]
+    print(f"{MORE}: {len(said)} questions: " + ", ".join(
+        f"{v} {said.count(v)}" for v in ("fault", "fix", "both", "unclear")))
+    return 3 if stop else 0
+
+
 def run(step: str, n: int | None, effort: str, workers: int) -> int:
     rows = ready(cl.Asker(OPUS, "xhigh", workers))
     print(f"{len(rows)} clips, {sum(len(r['asks']) for r in rows)} questions", flush=True)
@@ -214,12 +268,8 @@ def run(step: str, n: int | None, effort: str, workers: int) -> int:
     by = {r["key"]: r for r in rows}
 
     def save(k: str, answers: list[dict]) -> None:
-        r = by[k]
         for a in answers:
-            cuejudge._append(path, {
-                "schema": SCHEMA, "key": k, "skeleton": r["skeleton"], "sport": r["sport"], "stroke": r["family"],
-                "on_screen": r["on_screen"], "still_t": still_times(r), **a, "model": f"plan:{OPUS}", "effort": effort,
-                "label": LABEL, "commercial_ok": False, **PROVENANCE})
+            cuejudge._append(path, as_row(by[k], a, effort))
 
     todo = [r for r in rows if r["key"] not in done]
     _, stop = cuejudge.in_batches(todo, lambda b: look(b[0], step == "again", effort), save, workers, 1)
@@ -268,8 +318,10 @@ def stats() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.manyasks")
-    ap.add_argument("step", choices=("pairs", *OUT, "stats"))
-    ap.add_argument("--n", type=int, help="only the first n clips")
+    ap.add_argument("step", choices=("pairs", *OUT, "list", "stats"))
+    ap.add_argument("file", nargs="?", help="list: the questions to ask")
+    ap.add_argument("--share", default="1/1", help="list: this machine's part of the file, for example 1/2")
+    ap.add_argument("--n", type=int, help="only the first n clips (list: calls)")
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--workers", type=int, default=2)
     a = ap.parse_args(argv)
@@ -278,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
         return stats()
     if a.step == "pairs":
         return write_missing_pairs(a.effort, a.workers)
+    if a.step == "list":
+        return run_list(a.file or ap.error("list needs a file of questions"), a.share, a.n, a.effort, a.workers)
     return run(a.step, a.n if a.step == "run" else a.n or 50, a.effort, a.workers)
 
 

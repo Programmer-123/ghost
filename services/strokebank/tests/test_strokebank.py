@@ -1353,6 +1353,24 @@ def test_many_questions_come_from_other_channels_and_the_repeat_turns_them_round
     wrong = ma.other_stills(ma.ready(None))
     assert all(w["frames"][0][:2] != w["video"] for w in wrong)
 
+    # a list picked by another model: what "run" has not asked, eight about a clip in a call, half of the clips each
+    new = {k: {**rows["v0_0.npz#1.0"], "key": k, "skeleton": k[:7]} for k in (f"w{i:02}.npz#1.0" for i in range(12))}
+    rows.update(new)
+    pairs = {f"p{i}": {"asked_key": f"p{i}", "fault_looks": f"bent {i}", "fix_looks": f"straight {i}",
+                       "body_part": "elbow", "phase": "contact"} for i in range(9)}
+    monkeypatch.setattr(ma, "bank", lambda r: pairs)
+    old = got["run"][0]
+    asks = [{"key": k, "asked_key": q} for k in new for q in pairs] + [{"key": "gone", "asked_key": "p1"},
+                                                                      {k: old[k] for k in ("key", "asked_key")}]
+    (tmp_path / "asks.jsonl").write_text("\n".join(map(json.dumps, asks)))
+    for share in ("1/2", "2/2"):
+        assert ma.main(["list", str(tmp_path / "asks.jsonl"), "--share", share]) == 0
+    more = [json.loads(x) for x in (tmp_path / ma.MORE).read_text().splitlines()]
+    assert {(r["key"], r["asked_key"]) for r in more} == {(k, q) for k in new for q in pairs} and len(more) == 108
+    assert set(more[0]) == set(old) and [t.count("Question") for t in asked[n:]].count(8) == 12  # 8 and then 1
+    n = len(asked)
+    assert ma.main(["list", str(tmp_path / "asks.jsonl")]) == 0 and len(asked) == n
+
 
 # ---------------------------------------------------------------- the widest search within YouTube's limits
 def test_wide_search_spreads_over_coaches_keeps_its_pace_and_waits_when_told(tmp_path, monkeypatch):
