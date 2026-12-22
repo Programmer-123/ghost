@@ -74,11 +74,13 @@ export const changeWords = (c: Change) => `${metric(c.id).name} at the hit. ${ca
 
 /** The body check says the same of a knee. */
 const COARSE = " The knee is a coarse number, and usually reads a little straighter than it really is.";
+/** Its lines aren't drawn on the body either (`angleOf`): on a flat picture they would show less than the number says. */
+const SOLID = " This is the lean in 3D, so a picture can show less of it.";
 const tipped = ({ tilt = 0 }: Change) => (Math.round(Math.abs(tilt)) ? ` The phone was tipped ${Math.round(Math.abs(tilt))}° between the two videos, and that has been taken off.` : "");
 const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
 /** What a change rests on, and what it doesn't say. Read by the player, and by a parent. */
 export const basis = (c: Moved, beside: boolean) =>
-  `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. The change is bigger than the gap between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}${c.id === "knee" ? COARSE : ""}${tipped(c)}`;
+  `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. The change is bigger than the gap between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}${c.id === "knee" ? COARSE : c.id === "lean3d" ? SOLID : ""}${tipped(c)}`;
 /** Under one swing. It has no numbers: one camera can't give a joint's true angle, only one to compare with the next
  *  video from the same spot. */
 export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}. We'll film from the same spot next time to see what has moved.`;

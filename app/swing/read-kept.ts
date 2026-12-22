@@ -2,7 +2,7 @@
 // be sure of is left out, and a number the page no longer shows is dropped. No React, so app/coach/copy.test.ts runs it.
 
 import type { Body, Moving, View } from "./body";
-import { LM, METRICS, WHY, type MetricId, type Spot, type Summary, type SwingRead, type Told, type Why } from "./measure";
+import { LM, METRICS, WHY, type MetricId, type Spot, type Summary, type SwingRead, type Told, type Trunk, type Why } from "./measure";
 
 type Loose = Record<string, unknown>;
 const obj = (v: unknown): Loose => (v && typeof v === "object" ? (v as Loose) : {});
@@ -10,6 +10,12 @@ const list = (v: unknown, most: number): unknown[] => (Array.isArray(v) ? v.slic
 const num = (v: unknown, from = -1e6, to = 1e6): number | null => (typeof v === "number" && v >= from && v <= to ? v : null);
 const why = (v: unknown): Why | null => (typeof v === "string" && Object.hasOwn(WHY, v) ? (v as Why) : null);
 const way = (v: unknown): -1 | 0 | 1 => (v === 1 ? 1 : v === -1 ? -1 : 0);
+
+/** The trunk's direction, one long, or nothing. */
+function readTrunk(v: unknown): Trunk | null {
+  const [x, up, z] = list(v, 3).map((n) => num(n, -1.001, 1.001));
+  return x != null && up != null && z != null && Math.abs(Math.hypot(x, up, z) - 1) < 0.01 ? [x, up, z] : null;
+}
 
 const TOLD: readonly Told[] = ["left", "right", "neither"];
 
@@ -36,10 +42,11 @@ function readSwing(v: unknown): SwingRead[] {
   const t = num(o.t, 0, DAY);
   if (t === null) return [];
   const turn = num(o.turn, -180, 180);
+  const trunk = readTrunk(o.trunk);
   const either = obj(o.either);
   const own = way(either.own);
   return [{
-    t, forward: way(o.forward), ...readNumbers(o), ...(turn !== null && { turn }),
+    t, forward: way(o.forward), ...readNumbers(o), ...(turn !== null && { turn }), ...(trunk && { trunk }),
     ...(either.left && either.right ? { either: { left: readNumbers(either.left), right: readNumbers(either.right), ...(own && { own }) } } : {}),
   }];
 }

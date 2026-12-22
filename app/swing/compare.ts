@@ -4,7 +4,7 @@
 // that the fix caused the change.
 
 import type { Body } from "./body";
-import { METRICS, apart, asShown, metric, type MetricId } from "./measure";
+import { METRICS, apart, asShown, leanOf, median, metric, type MetricId } from "./measure";
 
 export type Change = {
   id: MetricId;
@@ -21,6 +21,8 @@ export type Change = {
   p: number | null;
   /** Degrees taken off `after` because the phone was tipped between the two videos, when it was. */
   tilt?: number;
+  /** On a called lean in 3D that hardly shows in the picture: it is towards or away from the camera. */
+  deep?: true;
   /** Why it isn't called, when it isn't: WHY_NOT_CALLED has the words. Missing on a real change. */
   why?: NotCalled;
 };
@@ -33,7 +35,7 @@ export const NOT_ALIKE: Record<NotAlike, string> = {
   hand: "One video was read as right-handed and the other as left-handed. Open the first one again to compare the two.",
   way: "They were hitting to the left in one video and to the right in the other. If you told the page which way, check both answers below. If it's right, film the same stroke from the same spot.",
 };
-export type NotCalled = NotAlike | "tilt" | "few" | "small";
+export type NotCalled = NotAlike | "tilt" | "few" | "small" | "same";
 
 /** A small fixed sequence, so the same two clips always give the same answer. */
 function shuffler(seed: number) {
@@ -108,9 +110,13 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
   for (const m of METRICS) {
     const [a, b] = [before, after].map((side) => side.summary.find((s) => s.id === m.id)).map((s) => s && asShown(s));
     if (!a || !b || a.middle === null || b.middle === null) continue;
-    const tips = m.level !== undefined && tilt !== null, tooTipped = tips && Math.abs(tilt) > MOST_TIPPED;
-    // Turning a picture clockwise leans everybody in it that much more to the right.
-    const off = tips && !tooTipped && !unlike ? tilt : 0, values = b.values.map((v) => v - off), now = b.middle - off;
+    // The lean in 3D has a tip turned back swing by swing, so only in swings that kept their trunk. The picture's lean just
+    // moves by it: turning a picture clockwise leans everybody in it that much more to the right.
+    const read = after.swings.filter((s) => s.values[m.id] !== undefined), solid = m.id === "lean3d";
+    const tips = m.level !== undefined && tilt !== null && (!solid || (read.length === b.values.length && read.every((s) => s.trunk)));
+    const tooTipped = tips && Math.abs(tilt) > MOST_TIPPED, off = tips && !tooTipped && !unlike ? tilt : 0;
+    const values = solid && off ? read.map((s) => s.values[m.id]! + leanOf(s.trunk!, off) - leanOf(s.trunk!)) : b.values.map((v) => v - off);
+    const now = solid && off ? median(values) : b.middle - off;
     const by = now - a.middle, few = Math.min(a.values.length, values.length) < FEWEST, needed = (tips ? m.level! : m.floor) + VIEW_MOVES * turned;
     const never = unlike ?? (tooTipped ? "tilt" : few ? "few" : null);
     // The test is on the number as it was read, so leaning 8° one way and then 8° the other is 16° and not nothing. Only
@@ -131,6 +137,10 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
     if (!still) c.real = false;
   });
   for (const c of out) if (c.real) delete c.why;
+  // Two leans that both moved are one change to a coach, so the one that holds from more places says it.
+  const flat = out.find((c) => c.id === "bodyLean"), solid = out.find((c) => c.id === "lean3d" && c.real);
+  if (flat?.real && solid && !crossed(flat) && solid.by * flat.by > 0) Object.assign(flat, { real: false, why: "same" });
+  if (flat && solid && Math.abs(flat.by) < Math.abs(solid.by) / 2) solid.deep = true;
   // Real changes first, biggest against their floor, so the one that matters is on top.
   return out.sort((x, y) => Number(y.real) - Number(x.real) || Math.abs(y.by) / metric(y.id).floor - Math.abs(x.by) / metric(x.id).floor);
 }
@@ -163,11 +173,12 @@ export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   tilt: "not compared: the phone was tipped much further over in one video",
   few: `too few swings to call: it takes ${FEWEST} in each video`,
   small: "too small a change to call",
+  same: "changed too, with the lean in 3D",
 };
 /** "leaning over more", "more upright", or "no clear change" when it isn't called. */
 export function wordFor(c: Change): string {
   if (!c.real) return "no clear change";
   const m = metric(c.id);
   if (crossed(c)) return m.across!;
-  return c.by > 0 ? m.more : m.less;
+  return `${c.by > 0 ? m.more : m.less}${c.deep ? ", towards or away from the camera" : ""}`;
 }

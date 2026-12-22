@@ -29,7 +29,7 @@ export const LM = {
 } as const;
 
 /** Every number the code knows how to read. Only those in METRICS are read, shown or compared; LEFT_OUT says why not. */
-export type MetricId = "knee" | "bodyLean" | "elbowOut" | "armAway" | "elbow" | "ahead" | "ready";
+export type MetricId = "knee" | "bodyLean" | "lean3d" | "elbowOut" | "armAway" | "elbow" | "ahead" | "ready";
 export type Unit = "deg" | "leg" | "ms";
 
 export type MetricInfo = {
@@ -68,7 +68,11 @@ export const METRICS: readonly MetricInfo[] = [
   // shot, because one camera can't tell that from bending over the ball unless it is truly side on. Read against the
   // picture's own upright, so a phone tipped 6° between the two videos moves it by 6° (seen on aryan's clip). 10 covers a
   // phone leant on a bag. 7 is 6 for the tracker and 1 for the worst error level.ts made in telling the tip (0.83°).
-  { id: "bodyLean", name: "Body lean", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7, across: "leaning the other way" },
+  { id: "bodyLean", name: "Body lean across the picture", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7, across: "leaning the other way" },
+  // The same line in 3D, from the tracker's 3D points: how far over in any direction, so it doesn't hang on where the phone
+  // stood (docs/frontier/BODY3D.md). It has no direction, because which way failed that test. Each lean misses changes the
+  // other sees: the picture's one a bend towards or away from the camera, this one a sideways tip of a body already well over.
+  { id: "lean3d", name: "Body lean in 3D", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7 },
   // The angle at the shoulder between the upper arm and the side of the body. 10 is the worst two trackers were apart on
   // aryan's 25 hits filmed from behind (4.7), a hit timed 17 ms late (2.6), and what filming from up to 25° further round
   // adds past what VIEW_MOVES already asks for (2.4 at 15°).
@@ -112,7 +116,7 @@ export const WHY: Record<Why, string> = {
   mixed: "leans one way in some swings and the other way in others. Film one stroke at a time",
   behind: "can only be read from behind them, on their racket arm's side",
 };
-const PART: Record<MetricId, string> = { knee: "front leg", elbow: "hitting arm", elbowOut: "hitting arm", armAway: "hitting arm", bodyLean: "body", ahead: "hand and front foot", ready: "racket hand" };
+const PART: Record<MetricId, string> = { knee: "front leg", elbow: "hitting arm", elbowOut: "hitting arm", armAway: "hitting arm", bodyLean: "body", lean3d: "body", ahead: "hand and front foot", ready: "racket hand" };
 /** Why a number isn't shown, as the page says it after "Not shown:". */
 export function whyNot(id: MetricId, why: Why): string {
   if (why === "slow" || why === "wobble") return WHY[why];
@@ -300,6 +304,27 @@ function turnOf(poses: readonly (Pose | undefined)[]): number | undefined {
   return turns.length ? middleTurn(turns) : undefined;
 }
 
+/** The line from the hips to the shoulders in 3D, one long: right in the picture, up, and in depth. */
+export type Trunk = [x: number, up: number, z: number];
+function unit(v: readonly number[]): Trunk | null {
+  const size = Math.hypot(...v);
+  return size > 0 ? [v[0] / size, v[1] / size, v[2] / size] : null;
+}
+function trunkOf({ w }: Pose): Trunk | null {
+  const [ls, rs, lh, rh] = [LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip].map((i) => w?.[i]);
+  if (!ls || !rs || !lh || !rh) return null;
+  const along = (k: 0 | 1 | 2) => ls[k] + rs[k] - lh[k] - rh[k];
+  return unit([along(0), -along(1), along(2)]);
+}
+/**
+ * How far a trunk is from upright, whichever way, 0 to 180 degrees. `turned` is how far the scene is turned clockwise in
+ * its picture (level.ts). That sends an upright body's shoulders to the right, so it is turned back.
+ */
+export function leanOf([x, up]: Trunk, turned = 0): number {
+  const r = (turned * Math.PI) / 180;
+  return deg(Math.acos(Math.max(-1, Math.min(1, up * Math.cos(r) + x * Math.sin(r)))));
+}
+
 type Reading = { value: number } | { why: Why };
 
 /** Hip to ankle, in frame heights: the longer leg just before and at the hit, because a leg bent towards the camera looks
@@ -354,6 +379,10 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
       if (!need(s.shoulder, s.elbow, s.hip)) return { why: "unseen" };
       if (!flatEnough([s.shoulder, s.elbow], [s.shoulder, s.hip])) return { why: "plane" };
       return { value: between(sub(pts[s.elbow], pts[s.shoulder]), sub(pts[s.hip], pts[s.shoulder])) };
+    }
+    case "lean3d": {
+      const trunk = need(LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip) ? trunkOf(pose) : null;
+      return trunk ? { value: leanOf(trunk) } : { why: "unseen" };
     }
     case "bodyLean": {
       if (!need(LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip)) return { why: "unseen" };
@@ -420,6 +449,8 @@ export type SwingRead = {
   why: Partial<Record<MetricId, Why>>;
   /** Where the camera stood round the player at the hit, degrees (`turnOf`). Missing on swings kept before 22 Dec 2026. */
   turn?: number;
+  /** The trunk in 3D at the hit, whose angle `lean3d` is: with it a phone's tip can be taken off afterwards. */
+  trunk?: Trunk;
   /** Only when the clip couldn't show which way they were hitting: what hangs on that, read both ways, so the coach can say
    *  which without opening the video again (`tellWay`). `own` is this swing's own way, when it did show one plainly. */
   either?: { left: ByWay; right: ByWay; own?: -1 | 1 };
@@ -442,7 +473,7 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
   const pts = flat(poses[at], aspect), torso = torsoOf(pts);
   if (!(torso > 0.02)) return null;
   const s = sidesOf(hand, pts, forward), t0 = poses[at].t;
-  let leg: number | null = null;
+  let leg: number | null = null, trunk: Trunk | null = null;
   const values: SwingRead["values"] = {}, why: SwingRead["why"] = {};
   for (const m of which) {
     if (m.id === "ready") {
@@ -454,9 +485,9 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
       const off = Math.abs(p.t - t);
       if (off > NEAR.ms && (Math.abs(i - at) > 1 || off > BESIDE_MS)) return [];
       const q = flat(p, aspect), mine = sidesOf(hand, q, forward);
-      return [{ t: p.t - t, foot: mine.frontAnkle, ...readOne(m.id, p, q, mine, forward) }];
+      return [{ t: p.t - t, foot: mine.frontAnkle, pose: p, ...readOne(m.id, p, q, mine, forward) }];
     });
-    const read = got.filter((g): g is { t: number; foot: number; value: number } => "value" in g);
+    const read = got.filter((g): g is { t: number; foot: number; pose: Pose; value: number } => "value" in g);
     if (read.length < NEAR.least || !read.some((g) => g.t < -1) || !read.some((g) => g.t > 1)) {
       why[m.id] = usual(got.flatMap((g) => ("why" in g ? [g.why] : []))) ?? "unseen";
       continue;
@@ -467,10 +498,14 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
     const size = m.unit === "leg" ? leg! : 1, line = lineThrough(read);
     if (!(size > 0)) why[m.id] = "unseen";
     else if (read.some((g) => Math.abs(g.value - line(g.t)) > NEAR.off[m.unit === "leg" ? "leg" : "deg"] * size)) why[m.id] = "wobble";
-    else values[m.id] = line(0) / size;
+    else {
+      values[m.id] = line(0) / size;
+      const lines = m.id === "lean3d" ? read.map((g) => trunkOf(g.pose)!) : [];
+      if (lines.length) trunk = unit([0, 1, 2].map((k) => lines.reduce((sum, v) => sum + v[k], 0)));
+    }
   }
   const turn = turnOf([poses[at - 1], poses[at], poses[at + 1]].filter((p) => p && Math.abs(p.t - t0) <= BESIDE_MS));
-  return { t: t0, forward, values, why, ...(turn !== undefined && { turn }) };
+  return { t: t0, forward, values, why, ...(turn !== undefined && { turn }), ...(trunk && { trunk }) };
 }
 
 /**
