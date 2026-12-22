@@ -66,7 +66,7 @@ export type Plan = {
   counts: Count[];
   /** They film and count on their own, first time and re-test, and the coach answers from the video. */
   remote?: boolean;
-  /** The fix was set for a whole team, so their coach isn't waiting for a video from each of them. */
+  /** Set up for a whole team, with one fix for everyone or only a count, so their coach isn't waiting for a video. */
   noVideo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
@@ -142,15 +142,18 @@ export const daysBetween = (from: number, to: number) => Math.round((midnight(to
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
-  if (!p.cue) return "fix"; // their count is in, and the coach still owes them the one thing to work on
+  if (!p.cue && !p.noVideo) return "fix"; // their count is in, and the coach still owes them the one thing to work on
   const due = nextRetest(p);
   if (due === null) return "done";
   if (daysBetween(now, due) <= 0) return "retest";
   if (retestOf(p)) return "waiting";
-  return daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
+  return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
 }
 
 export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "quiet";
+
+/** Nobody is waiting on a fix: they count now and again at the re-test, and practise in between if they like. */
+export const justCounts = (p: Plan) => Boolean(p.noVideo && !p.cue);
 
 /** They film for the coach as well as counting. */
 export const filmsToo = (p: Plan) => Boolean(p.remote && !p.noVideo);
@@ -347,6 +350,31 @@ export const joinedBefore = (s: Store, t: Team) =>
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
 
+/** Somebody else on the same shot has the same name, and both are still going: two people, until a captain says not. */
+const alike = (a: Plan, b: Plan) => a.id !== b.id && !a.ended && !b.ended && sameName(a.player, b.player) && sameAim(a.aim, b.aim);
+export const hasTwin = (members: readonly Plan[], p: Plan) => members.some((o) => alike(o, p));
+
+/** How many people have counted. Somebody on their next fix or a new shot has a plan for each, and is one person. */
+export function peopleIn(members: readonly Plan[]): number {
+  const counted = members.filter((p) => p.counts.length > 0);
+  const names = new Map<string, number>();
+  for (const p of counted) {
+    const name = p.player.trim().toLowerCase();
+    names.set(name, Math.max(names.get(name) ?? 1, 1 + counted.filter((o) => alike(o, p)).length));
+  }
+  return [...names.values()].reduce((n, m) => n + m, 0);
+}
+
+/** A team as its link sets it, made from one of its players. Their fix may be theirs alone, so it stays behind. */
+export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], fix: null, cue: "", drill: "", ended: undefined });
+
+/** What the team is asked for now, on a player's plan that has no fix of its own. */
+export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(p.aim, t.aim) ? p : { ...p, fix: t.fix, cue: t.cue, drill: t.drill, noVideo: t.noVideo });
+
+/** Are this player's counts kept in this browser? A link with a count in it can be opened by anyone it was sent to. */
+export const keepsFor = (s: Store, p: Plan) =>
+  Boolean(planOf(s, p.id) || (p.team && teamsOf(s).some((t) => t.id === p.team!.id)) || (s.coach && sameName(s.coach, p.coach)));
+
 /** The plan a player in a team moved on to when the shot changed, if they have: the next they started, on another shot. */
 export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
   p.team && newestFirst(plans.filter((o) => o.team?.id === p.team!.id && o.made > p.made && sameName(o.player, p.player) && !sameAim(o.aim, p.aim))).at(-1);
@@ -354,7 +382,8 @@ export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
 /** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
  *  on the one before it. A second shot their coach gave them alone ends nothing. */
 export function takeIn(s: Store, p: Plan): Store {
-  const next = putPlan(s, p);
+  const set = s.teams?.find((t) => t.id === p.team?.id);
+  const next = putPlan(s, set ? asTeam(p, set) : p);
   const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
   if (!team || !sameAim(p.aim, team.aim)) return next;
   return { ...next, plans: next.plans.map((o) => (!o.ended && movedTo([p], o) ? { ...o, ended: true } : o)) };
@@ -364,11 +393,14 @@ export function takeIn(s: Store, p: Plan): Store {
 export function teamsOf(s: Store): Team[] {
   const teams = [...(s.teams ?? [])];
   for (const p of [...s.plans].sort((a, b) => b.made - a.made)) {
-    if (p.team && !teams.some((t) => t.id === p.team!.id)) teams.push({ ...p, id: p.team.id, team: p.team, player: "", counts: [], fix: null, cue: "", drill: "", ended: undefined });
+    if (p.team && !teams.some((t) => t.id === p.team!.id)) teams.push(teamFrom({ ...p, team: p.team }));
   }
   return teams;
 }
-export const putTeam = (s: Store, t: Team): Store => ({ ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams) });
+/** A team saved, and what it now asks for given to everyone in it who has no fix of their own. */
+export const putTeam = (s: Store, t: Team): Store => ({
+  ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams), plans: s.plans.map((p) => (p.team?.id === t.id ? asTeam(p, t) : p)),
+});
 /** A team gone, and everyone in it. */
 export const dropTeam = (s: Store, id: string): Store => ({ ...s, teams: (s.teams ?? []).filter((t) => t.id !== id), plans: s.plans.filter((p) => p.team?.id !== id), open: membersOf(s, id).some((p) => p.id === s.open?.id) ? null : s.open });
 
@@ -488,3 +520,5 @@ export function putPlan(s: Store, p: Plan): Store {
 }
 export const dropPlan = (s: Store, id: string): Store => ({ ...s, plans: s.plans.filter((p) => p.id !== id), open: s.open?.id === id ? null : s.open });
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
+/** Balls already tapped in this set, when it was left half done. */
+export const tapped = ({ open }: Store, id: string, kind: Kind) => (open?.id === id && open.kind === kind && !open.other ? open.marks.length : 0);

@@ -11,12 +11,12 @@ import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
 import { headline, totalOf } from "./record";
-import { STATE_WORDS, lineFor, shotWords, who } from "./words";
+import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
 const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
-export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean }) {
+export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean; /** Somebody else here has the same name. */ twin?: boolean }) {
   const state = stateOf(plan, now);
   const [first, last] = [firstOf(plan), lastOf(plan)];
   const moved = first && last && first !== last;
@@ -28,7 +28,7 @@ export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now:
           {plan.sample && <Tag tone="mock">MOCK</Tag>}
           {fresh && <Tag tone="you">JUST IN</Tag>}
         </span>
-        <span className="truncate text-[13.5px] text-(--soft)">{shotWords(plan)}</span>
+        <span className="truncate text-[13.5px] text-(--soft)">{twin ? `Joined ${joinedAt(plan)}. Not the only ${who(plan)}.` : shotWords(plan)}</span>
         <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
           <Tag tone={TONE[state]}>{STATE_WORDS[state]}</Tag>
           {lineFor(plan, now)}
