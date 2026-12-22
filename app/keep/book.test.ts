@@ -62,9 +62,9 @@ test("a tab from before a new kind of field existed doesn't lose it", () => {
   assert.deepEqual(got.plans[0].lessons, lessons);
   assert.equal((got.plans[0].counts as unknown[]).length, maya.counts.length + 1);
   // The same once that tab has gone and a page that knows the field finds what it left, here with one Plan has.
-  const alone = book([{ ...maya, remote: true }, theo]);
-  assert.equal(together(alone, old, alone, { wrote: FIELDS.filter((f) => f !== "remote") }).plans[0].remote, true);
-  assert.equal(together(alone, old, alone, { wrote: FIELDS }).plans[0].remote, undefined); // it knew, so it was taken out
+  const alone = book([{ ...maya, ended: true }, theo]);
+  assert.equal(together(alone, old, alone, { wrote: FIELDS.filter((f) => f !== "ended") }).plans[0].ended, true);
+  assert.equal(together(alone, old, alone, { wrote: FIELDS }).plans[0].ended, undefined); // it knew, so it was taken out
   // Lists it doesn't know still add up.
   const more = together(rich, book([{ ...maya, lessons: [...lessons, { at: NOW + 1, note: "Here" }] }, theo]), book([{ ...maya, lessons: [...lessons, { at: NOW + 2, note: "There" }] }, theo]));
   assert.deepEqual((more.plans[0].lessons as { note: string }[]).map((l) => l.note), ["Good session", "There", "Here"]);
