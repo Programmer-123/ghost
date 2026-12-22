@@ -6,7 +6,7 @@ import { OURS, idOf, type Answer, type Ask, type Off, type Release } from "./nam
 
 declare const SWITCHED_ON: boolean; // from switch.json, at build
 
-/** The page's storage hook puts this on <html> when the browser wouldn't save something, so it's only on this page. */
+/** app/ghost/saving.ts puts this on <html> while there's something the browser wouldn't save, so it's only on this page. */
 const UNSAVED = "unsaved";
 /** A phone in a pocket on court shouldn't ask over and over. */
 const ASK_EVERY_MS = 30_000;

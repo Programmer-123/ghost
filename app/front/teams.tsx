@@ -62,7 +62,7 @@ export function Teams() {
       <section className={cn(WRAP, "grid gap-6 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <h2 className={HEADING}>Nothing to sign up for.</h2>
         <div className="flex flex-col gap-6">
-          <p className={WORDS}>Any phone, no app, no login. A player&apos;s video stays on their own phone. Their count comes to you as a link, and nobody else sees it unless you show them.</p>
+          <p className={WORDS}>Any phone, no app, no login. A player&apos;s video stays on their own phone. Their count goes only where they send it: to you, or to the whole chat.</p>
           <LinkButton href="#/new-team" variant="outline" className="h-14 self-start px-7! max-sm:w-full">
             Set up a team
           </LinkButton>

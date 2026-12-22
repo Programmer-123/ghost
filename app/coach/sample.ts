@@ -9,12 +9,12 @@ type Row = { id: string; player: string; aim: Plan["aim"]; fix?: FixId; cue?: st
 
 const ROWS: Row[] = [
   { id: "sample05", player: "Alex", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, remote: true, counts: [[1, "first", 13, 40]] },
-  { id: "sample01", player: "Tom", aim: { on: "words", shot: "7-iron", target: "Within 10 yards of the flag" }, cue: "Finish with your weight on your front foot.", drill: "Hold the finish until the ball lands, every ball.",
+  { id: "sample01", player: "Tom", aim: { on: "words", shot: "7-iron", target: "Finishes on the green" }, cue: "Finish with your weight on your front foot.", drill: "Hold the finish until the ball lands, every ball.",
     counts: [[14, "first", 9, 40], [11, "practice", 5, 20], [7, "practice", 7, 20], [3, "practice", 8, 20]] },
   { id: "sample02", player: "Priya", aim: { on: "court", stroke: "backhand", shot: "drop", size: "standard" }, fix: "firm_wrist", counts: [[12, "first", 11, 40], [10, "practice", 6, 20]] },
   { id: "sample03", player: "Maya", aim: { on: "court", stroke: "backhand", shot: "straight-drive", size: "standard" }, fix: "turn_shoulders_more",
     counts: [[15, "first", 14, 40], [12, "practice", 8, 20], [8, "practice", 9, 20], [5, "practice", 12, 20], [1, "retest", 25, 40]] },
-  { id: "sample04", player: "Josh", aim: { on: "words", shot: "first serve", target: "In the service box, wide half" }, cue: "Toss it further in front.", drill: "Toss and catch ten times before each set of ten serves.",
+  { id: "sample04", player: "Josh", aim: { on: "words", shot: "first serve", target: "In the outer half of the service box" }, cue: "Toss it further in front.", drill: "Toss and catch ten times before each set of ten serves.",
     counts: [[16, "first", 18, 40], [13, "practice", 9, 20], [6, "practice", 9, 20], [2, "retest", 20, 40]] },
 ];
 

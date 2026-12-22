@@ -10,12 +10,14 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { noteKept } from "../saving";
 
 // ---- what a page remembers ------------------------------------------------------------------------------------
 
 /**
  * A hook for one value kept in localStorage under `key`, read back with `parse` (which must give a safe value for
- * anything, including null). When storage is blocked (a private window) the value lives in memory until reload.
+ * anything, including null). When storage is blocked or full (a private window, a full phone) the value lives in memory
+ * until reload, and the page can say so (../saving).
  */
 export function storedHook<T>(key: string, parse: (raw: string | null) => T): () => [T, (next: T) => void] {
   const changed = `ghost:stored:${key}`;
@@ -44,11 +46,10 @@ export function storedHook<T>(key: string, parse: (raw: string | null) => T): ()
       try {
         window.localStorage.setItem(key, text);
         memory = null;
-        delete document.documentElement.dataset.unsaved;
       } catch {
         memory = text;
-        document.documentElement.dataset.unsaved = key; // so a newer release waits instead of reloading it away
       }
+      noteKept(key, memory === null);
       window.dispatchEvent(new Event(changed));
     }, []);
     return [value, set];

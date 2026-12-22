@@ -163,10 +163,10 @@ const CHECKS = {
     for (const p of pages) {
       const link = ["plan/", "count/", "result/", "join/"].includes(p);
       await again.open(`${s.url}${p}${link ? "#/players" : ""}`);
-      assert.match(await again.run(() => document.title), /^A /, `/${p}`);
-      await until(`/${p} to start`, () => mark(again));
-      const fonts = await again.run(async () => (await document.fonts.load("16px ghost-body")).length);
-      assert.ok(fonts > 0, "the font is there too");
+      const app = (await readFile(path.join(A.dir, p, "index.html"), "utf8")).includes('<script type="module"');
+      if (app) await until(`/${p} to start`, () => mark(again));
+      else assert.match(await again.run(() => document.title), /^A /, `/${p}`); // words only, like the privacy page
+      assert.ok(await again.run(async () => (await Promise.all([...document.fonts].map((f) => f.load()))).length > 0), `/${p} has its fonts`);
     }
     for (const [at, text] of [["#/film", "Film it on what"], ["#/swing", "Compare two swings"]]) {
       await again.open(`${s.url}blank`).catch(() => {}); // a fresh page, so the part is fetched and not remembered
@@ -356,7 +356,7 @@ const CHECKS = {
     for (const [what, at, before] of [
       ["a form", "#/new", null],
       ["a video", "#/swing", () => document.querySelector('input[type="file"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))],
-      ["a full phone", "#/players", () => (document.documentElement.dataset.unsaved = "ghost.coach.plans.v1")],
+      ["a full phone", "#/players", () => (document.documentElement.dataset.unsaved = "")],
     ]) {
       const tab = await ready(phone, s, at);
       await until(what, () => tab.run(() => document.querySelector("h1, h2") !== null));
@@ -384,10 +384,10 @@ const CHECKS = {
       };
     });
     await balls(tab, 1);
-    assert.equal(await tab.run(() => document.documentElement.dataset.unsaved), PLANS);
+    assert.equal(await tab.run(() => "unsaved" in document.documentElement.dataset), true);
     await tab.run(() => void (Storage.prototype.setItem = window.set));
     await balls(tab, 1);
-    assert.equal(await tab.run(() => document.documentElement.dataset.unsaved ?? null), null);
+    assert.equal(await tab.run(() => "unsaved" in document.documentElement.dataset), false);
     assert.equal((await stored(tab, PLANS)).open.marks.length, 2);
   },
 

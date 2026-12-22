@@ -33,7 +33,7 @@ test("everyone re-tested is in the total, up or down, and the rest are owned up 
   assert.deepEqual([total.before, total.after], [44, 50], "70 of 160, then 80 of 160");
   assert.equal(headline(total), "2 of 4 hit the target more often.");
   assert.equal(clearWords(total), "1 rose by more than luck usually gives.");
-  assert.equal(whoWords(total), "Every re-test is counted, up or down: 4 in all. 2 more weren't re-tested.");
+  assert.equal(whoWords(total), "Every full re-test is counted, up or down: 4 in all. 2 more weren't re-tested in full.");
   assert.equal(months(total), "Nov to Dec 2026");
 });
 
@@ -52,6 +52,13 @@ test("the newest re-test counts, as on the player's own result, and the shot tha
   p.counts.push({ at: T0 + 14 * DAY_MS, kind: "retest", hit: 40, of: 40, other: true });
   const { rows, after } = totalOf([p], now);
   assert.deepEqual([rows[0].after.hit, after], [14, 35]);
+});
+
+test("a re-test stopped after a few balls isn't a result", () => {
+  const p = plan([[0, "first", 14], [14, "retest", 4]]);
+  p.counts[1].of = 4;
+  const total = totalOf([p], now);
+  assert.deepEqual([total.rows.length, total.up, total.clear, total.missing], [0, 0, 0, 1]);
 });
 
 test("one or two re-tests don't make a headline", () => {
