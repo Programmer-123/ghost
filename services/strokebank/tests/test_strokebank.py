@@ -1204,3 +1204,58 @@ def test_search_skips_what_was_asked_and_stops_when_told_to_slow_down(tmp_path, 
     monkeypatch.setattr(yt, "fetch_captions", lambda c: fetched.append(c["id"]))
     yt.main(["subs", "--sports", "padel", "squash", "--limit", "2"])
     assert fetched == ["vlob", "a"]
+
+
+# ---------------------------------------------------------------- many questions about one clip
+def test_many_questions_come_from_other_channels_and_the_repeat_turns_them_round(tmp_path, monkeypatch):
+    from strokebank import blind, cuejudge
+    from strokebank import manyasks as ma
+
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    parts = ["elbow", "wrist", "head", "elbow", "hips"]
+    rows = {f"v{i}_0.npz#1.0": {
+        "key": f"v{i}_0.npz#1.0", "video": f"v{i}", "channel": f"c{i // 2}", "skeleton": f"v{i}_0.npz", "sport": "squash",
+        "stroke": "drive", "family": "drive", "body_part": p, "phase": "contact", "on_screen": "coach_demo",
+        "frames": [f"v{i}_0_0.jpg", f"v{i}_0_2.jpg"], "window_s": [0.0, 8.0]} for i, p in enumerate(parts)}
+    rows["v0_0.npz#4.0"] = {**rows["v0_0.npz#1.0"], "key": "v0_0.npz#4.0"}  # a second cue over the same clip
+    rows["v9_0.npz#1.0"] = {**rows["v0_0.npz#1.0"], "key": "v9_0.npz#1.0", "skeleton": "v9_0.npz", "video": "v9",
+                            "on_screen": "several_people"}
+    monkeypatch.setattr(ma, "rows_with_family", lambda asker: rows)
+    for i in range(5):
+        cuejudge._append(tmp_path / blind.PAIRS, {"key": f"v{i}_0.npz#1.0", "ok": i != 1, "fault_looks": f"bent {i}",
+                                                  "fix_looks": f"straight {i}"})
+    clips = {r["skeleton"]: r for r in ma.ready(None)}
+    assert sorted(clips) == [f"v{i}_0.npz" for i in range(5)]  # one person, each clip once
+    first = [q["asked_key"][:2] for q in clips["v0_0.npz"]["asks"]]
+    assert first[0] == "v0" and set(first[1:]) == {"v2", "v4"}  # its own, then other body parts, never its channel
+    assert "v1" not in {q["asked_key"][:2] for r in clips.values() for q in r["asks"]}  # stills cannot show that one
+
+    asked = []
+
+    def ask(blocks, out, system, model, effort):
+        text = blocks[-1]["text"]
+        asked.append(text)
+        assert "squash" not in str(blocks) and "drive" not in str(blocks)
+        n = text.count("Question")
+        a_is_bent = [q.split("\nA: ")[1].startswith("bent") for q in text.split("\n\n")]
+        # the first still always shows the bent one; the second cannot be told
+        return ma.ClipAnswers(people="one", marked=False, answers=[
+            ma.Answer(question=i, seen="x", stills=["A" if a_is_bent[i] else "B", "cant_tell"], sure="high")
+            for i in range(n)]), {"in": 1, "out": 1, "list_price_usd": 0.0}
+
+    monkeypatch.setattr(ma, "ask", ask)
+    monkeypatch.setattr(cuejudge, "_image_block", lambda p: {"type": "image"})
+    monkeypatch.setattr(cuejudge, "best_judgements", lambda: {k: {"frames_show": "fault"} for k in rows})
+    monkeypatch.setattr(ma.cl, "Asker", lambda *a: None)
+    for step in ("run", "again"):
+        assert ma.main([step]) == 0
+    got = {s: [json.loads(x) for x in (tmp_path / ma.OUT[s]).read_text().splitlines()] for s in ("run", "again")}
+    assert all(r["stills_say"] == ["fault", "cant_tell"] and r["still_t"] == [1.0, 5.0] for s in got.values() for r in s)
+    assert len(got["run"]) == len(got["again"]) and set(asked[:5]).isdisjoint(asked[5:])  # A and B changed places
+    assert ma.compare(got["run"], got["again"]).endswith("(kappa 0.00)") and "100%" in ma.compare(got["run"], got["again"])
+    assert {ma.verdict({"stills_say": s}) for s in (["fix", "fault"], ["neither"])} == {"both", "unclear"}
+    n = len(asked)
+    ma.main(["run"])
+    assert len(asked) == n  # nothing is asked twice
+    wrong = ma.other_stills(ma.ready(None))
+    assert all(w["frames"][0][:2] != w["video"] for w in wrong)
