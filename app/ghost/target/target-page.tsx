@@ -371,7 +371,7 @@ function PlayView({
     <AimScreen
       kicker={hasPace(target.shot) && target.pace ? `${title} · ${PACE_TITLE[target.pace]}` : title}
       title={capital(shot.words)}
-      words={ended ? null : `Hit it ${heightWords(target.y_m)}.${target.floor ? ` Land it ${depthWords(target.floor.z_m)}.` : ""}`}
+      words={ended ? null : `Hit it ${heightWords(target.y_m)}.${target.floor ? ` Land it ${depthWords(target.floor)}.` : ""}`}
       doneLabel="Done: back to setting the target"
       onDone={onDone}
       action={

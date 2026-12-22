@@ -154,12 +154,13 @@ export function CourtView({ target, hand, onWall, onFloor, big = false, landOnly
   const W = FLOOR.width_m;
   const across = (up: number, back: number) => line(project(0, up, back), project(W, up, back));
   const service = (side: 0 | 1): [number, number][] => {
-    const [a, b] = side ? [W - FLOOR.box_m, W] : [0, FLOOR.box_m];
-    const [n, m] = [FLOOR.short_line_m, FLOOR.short_line_m + FLOOR.box_m];
+    const inner = FLOOR.box_m + FLOOR.line_m / 2; // every line is drawn along its middle
+    const [a, b] = side ? [W - inner, W] : [0, inner];
+    const [n, m] = [FLOOR.short_line_m, FLOOR.box_end_m - FLOOR.line_m / 2];
     return [project(a, 0, n), project(b, 0, n), project(b, 0, m), project(a, 0, m)];
   };
   const tin = [project(0, WALL.tin_m, 0), project(W, WALL.tin_m, 0), project(W, 0, 0), project(0, 0, 0)] as [number, number][];
-  const words = landOnly && f ? `Land it ${depthWords(f.z_m)}.` : `Hit the wall ${wallWords(target)}.${f ? ` Land it ${landWords(f)}.` : ""}`;
+  const words = landOnly && f ? `Land it ${depthWords(f)}.` : `Hit the wall ${wallWords(target)}.${f ? ` Land it ${landWords(f)}.` : ""}`;
   const name = (pts: [number, number][], text: string) => {
     // Beside the box, on the court's middle side, so it never runs off the picture.
     const mid = (pts[0][0] + pts[1][0]) / 2;

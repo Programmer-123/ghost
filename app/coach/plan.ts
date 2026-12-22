@@ -8,7 +8,7 @@
 
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
-import { shotOf, withShot } from "../ghost/target/shots";
+import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
@@ -157,16 +157,28 @@ export function sortPlans(plans: readonly Plan[], now: number): Plan[] {
 
 // ---- the target ---------------------------------------------------------------------------------------------------
 
-/** The shot's box at this size, in metres from the shot's own side wall and from the front wall. */
+/**
+ * Each shot's box at the standard size, in metres: how wide and how long, and whether it is on the far side. Every box
+ * is against a side wall and starts where the court is already marked: a short one at the front wall, a deep one at the
+ * back line of the service box, which is where coaches put a length target. ASSUMED: a place to start, not measured.
+ */
+const BOXES: Record<ShotId, { deep: boolean; far: boolean; wide: number; long: number }> = {
+  "straight-drive": { deep: true, far: false, wide: 1, long: 1.5 },
+  "cross-court-drive": { deep: true, far: true, wide: 1.6, long: 1.5 },
+  drop: { deep: false, far: false, wide: 1, long: 1.5 },
+  boast: { deep: false, far: true, wide: 1.6, long: 2.5 },
+  lob: { deep: true, far: false, wide: 1.2, long: 1.5 },
+  "volley-drive": { deep: true, far: false, wide: 1, long: 1.5 },
+  "volley-drop": { deep: false, far: false, wide: 1, long: 1.5 },
+};
+export const boxOf = (shot: ShotId) => BOXES[shot];
+
+/** The shot's box at this size, in metres from the shot's own side wall and from the front wall. A bigger one grows
+ *  away from the wall and the line it starts at. */
 export function floorFor({ shot, size }: Pick<CourtAim, "shot" | "size">): Floor {
-  const f = shotOf(shot)?.floor ?? [0.5, 7.2, 0.5, 1];
-  const k = SIZES[size];
-  // A box against a wall grows away from it, so its outer edge stays on the wall.
-  const half = f[2] * k;
-  const left = f[0] - f[2] <= 0.05;
-  const right = f[0] + f[2] >= FLOOR.width_m - 0.05;
-  const x_m = left ? half : right ? FLOOR.width_m - half : f[0];
-  return onFloor({ x_m, z_m: f[1], half_width_m: half, half_length_m: f[3] * k });
+  const { deep, far, wide, long } = BOXES[shot];
+  const [w, l] = [(wide * SIZES[size]) / 2, (long * SIZES[size]) / 2];
+  return onFloor({ x_m: far ? FLOOR.width_m - w : w, z_m: (deep ? FLOOR.box_end_m : 0) + l, half_width_m: w, half_length_m: l });
 }
 
 /** The target as the court picture draws it: only the floor box counts, the wall box is a guide. */

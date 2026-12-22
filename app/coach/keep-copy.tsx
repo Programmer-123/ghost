@@ -77,7 +77,7 @@ export function KeepCopy({ store, onStore }: Props) {
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
+          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
