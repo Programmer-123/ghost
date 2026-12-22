@@ -1,19 +1,21 @@
 "use client";
 
-// What a coach sees before they have a player: the two things the page gives them (a picture to send back, and the
-// before and after), how it works, and a way to look round with made-up players. Every count shown here is made up and
-// says so. The picture is the page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
+// The page for a coach: the two things it gives them (a picture to send back, and the before and after), how it works,
+// and a way to look round with made-up players. Every count shown here is made up and says so. The picture is the
+// page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
+import { TITLE } from "../front/look";
+import { Pages, Send } from "../front/share";
 import { BRAND } from "./brand";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
-import { LINE_WORDS, headline, totalOf, whoWords } from "./record";
+import { LINE_WORDS, clearWords, headline, totalOf, whoWords } from "./record";
 import { Slopes } from "./record-page";
 import { EXAMPLE_REPLY, SAMPLE_RESULT, samplePlans } from "./sample";
 import { VERDICT_WORDS, outcome, shotWords } from "./words";
@@ -36,22 +38,22 @@ const KITS: [string, string][] = [
   ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];
 
-export function Home({ onLookRound, bringBack }: { onLookRound: () => void; bringBack: ReactNode }) {
+export function Home({ onLookRound, bringBack }: { /** Left out once they have players of their own, which made-up ones would replace. */ onLookRound?: () => void; bringBack: ReactNode }) {
   const means = outcome(PROOF)!.means;
   return (
     <div className="flex flex-col">
       <section className="mx-auto grid w-full max-w-[1240px] gap-12 px-(--ghost-gutter) pt-8 pb-14 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-20 lg:py-10">
         <div className="flex flex-col gap-6">
-          <h1 className={cn(DISPLAY, "text-[clamp(46px,13.4vw,60px)] leading-[1.0] text-balance lg:text-[clamp(60px,6vw,88px)]")}>Show your players it&apos;s working.</h1>
-          <p className="max-w-[30em] text-[17px] leading-relaxed text-pretty text-(--soft)">
-            Set one fix, in a lesson or from their video. Two weeks later, count again. You both see if the number moved.
+          <h1 className={TITLE}>Show your players if it&apos;s working.</h1>
+          <p className="max-w-[31em] text-[17px] leading-relaxed text-pretty text-(--soft)">
+            {BRAND} is a page on your phone that counts a player&apos;s shot before and after one fix. Set the fix in a lesson or from their video, count again in two weeks, and you both see if the number moved.
           </p>
           <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
             <LinkButton href="#/new" className="h-14 px-7!">
               Set up a player
             </LinkButton>
             <LinkButton variant="outline" href="#/players" onClick={onLookRound} className="h-14 px-7!">
-              Look round first
+              {onLookRound ? "Look round first" : "Your players"}
             </LinkButton>
           </div>
         </div>
@@ -151,14 +153,14 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
             <Tag tone="mock">MOCK</Tag>
           </figcaption>
           <Slopes total={TOTAL} />
-          <p className="border-t pt-5 text-[15px] leading-relaxed text-(--soft)">{LINE_WORDS} {whoWords(TOTAL)}</p>
+          <p className="border-t pt-5 text-[15px] leading-relaxed text-(--soft)"><span className="text-foreground">{clearWords(TOTAL)}</span> {LINE_WORDS} {whoWords(TOTAL)}</p>
         </figure>
       </section>
 
       <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20">
         <div className="flex flex-col gap-3">
           <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>See who needs you this week.</h2>
-          <p className="text-[15.5px] leading-relaxed text-(--soft)">Who has sent you a video, who is due a re-test, and who has gone quiet.</p>
+          <p className="text-[15.5px] leading-relaxed text-(--soft)">Whose count is in, who is due a re-test, and who has gone quiet.</p>
         </div>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col">
@@ -174,7 +176,7 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
         <div className="flex flex-col gap-3 border-t pt-7">
           <ByHand />
           <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">
-            You and your player tap in every ball yourselves, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
+            {BRAND} can find the hits in a video by their sound. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
           </p>
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player
@@ -185,6 +187,8 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
           {bringBack}
         </div>
       </section>
+      <Send to="coach" title="Know another coach?" />
+      <Pages on="coach" />
     </div>
   );
 }

@@ -65,8 +65,9 @@ function fitted(g: CanvasRenderingContext2D, face: string, text: string, max: nu
 }
 
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
-/** Letters that join up or stack, which can't be spaced out one at a time: Hebrew to Khmer, and the older Arabic forms. */
-const JOINED = /[\u0590-\u17ff\ufb1d-\ufefc]/;
+/** Words whose letters can be spaced out one at a time. Letters that join up, run the other way, or sit on one another
+ *  only read right drawn together. */
+const APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Nd}\p{P}\p{Zs}\p{Sm}\p{Sc}]*$/u;
 /** A black picture, with the two things every one of them draws the same way. `sharp` = pixels to each of its units. */
 export function start(high: number, f: Faces, sharp = 1) {
   const canvas = document.createElement("canvas");
@@ -82,7 +83,8 @@ export function start(high: number, f: Faces, sharp = 1) {
   const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
     g.font = `400 ${size}px ${f.mono}`;
     g.fillStyle = colour;
-    const chars = JOINED.test(text) ? [text] : [...text.toUpperCase()];
+    const said = text.toUpperCase();
+    const chars = APART.test(said) ? [...said] : [said];
     const step = chars.map((c) => g.measureText(c).width + size * space);
     const wide = step.reduce((a, b) => a + b, 0);
     let at = right ? x - wide + size * space : x;

@@ -9,6 +9,7 @@ import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawResult, fileOf, sendFile } from "./picture";
@@ -191,7 +192,7 @@ export function ResultLink({ plan }: { plan: Plan }) {
       <Card plan={plan} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-[15px] text-(--soft)">Do you coach?</p>
-        <LinkButton variant="outline" href="#">
+        <LinkButton variant="outline" href={pageHref("coach")}>
           See how it works
         </LinkButton>
       </div>
