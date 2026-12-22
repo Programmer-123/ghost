@@ -99,15 +99,16 @@ export const BONES: readonly [number, number][] = [
 
 /**
  * A body moved so its hips are at (0, 0), scaled so its torso is 1 long, with up as up and forward to the right, so two
- * swings filmed from different distances or sides can be laid over each other.
+ * swings filmed from different distances or sides can be laid over each other. `tilt` is degrees clockwise the picture is
+ * turned against the one it's laid over (level.ts), taken off here so a tipped phone isn't drawn as a lean.
  */
-export function lineUp(points: readonly Spot[], aspect: number, forward: -1 | 0 | 1): { x: number; y: number; v: number }[] {
+export function lineUp(points: readonly Spot[], aspect: number, forward: -1 | 0 | 1, tilt = 0): { x: number; y: number; v: number }[] {
   const p = points.map((s) => ({ x: s.x * aspect, y: -s.y, v: s.v }));
   const hip = { x: (p[LM.lHip].x + p[LM.rHip].x) / 2, y: (p[LM.lHip].y + p[LM.rHip].y) / 2 };
   const sh = { x: (p[LM.lShoulder].x + p[LM.rShoulder].x) / 2, y: (p[LM.lShoulder].y + p[LM.rShoulder].y) / 2 };
   const torso = Math.hypot(sh.x - hip.x, sh.y - hip.y) || 1;
-  const flip = forward === -1 ? -1 : 1;
-  return p.map((s) => ({ x: ((s.x - hip.x) / torso) * flip, y: (s.y - hip.y) / torso, v: s.v }));
+  const flip = forward === -1 ? -1 : 1, c = Math.cos((tilt * Math.PI) / 180) / torso, n = Math.sin((tilt * Math.PI) / 180) / torso;
+  return p.map((s) => ({ x: ((s.x - hip.x) * c - (s.y - hip.y) * n) * flip, y: (s.x - hip.x) * n + (s.y - hip.y) * c, v: s.v }));
 }
 
 /** One of a clip's numbers as it may be shown. Undefined on a body kept before the page had it. */

@@ -78,7 +78,7 @@ if (what === "clip") {
   table(basename(ac), a);
   table(basename(bc), b);
   console.log("\nChange, before to after:");
-  const filmed = (swings: SwingRead[]) => ({ summary: summarise(swings), view: viewOf(swings, hand as Hand), hand: hand as Hand });
+  const filmed = (swings: SwingRead[]) => ({ swings, summary: summarise(swings), view: viewOf(swings, hand as Hand), hand: hand as Hand });
   for (const c of compare(filmed(a), filmed(b))) {
     const m = METRICS.find((x) => x.id === c.id)!;
     console.log(`  ${m.name.padEnd(36)} ${show(c.id, c.before)} -> ${show(c.id, c.after)}  ${showBy(c.id, c.by)}  ${c.real ? "REAL" : WHY_NOT_CALLED[c.why ?? "small"]}  p=${c.p?.toFixed(3)}`);

@@ -47,8 +47,8 @@ export type MetricInfo = {
   floor: number;
   /**
    * Only on a number read against the picture's own upright, which moves one for one when the phone is tipped: the floor
-   * when how far the phone was tipped between the two videos is known, before that tip is added. `floor` is for when it
-   * isn't. A number without this is an angle between two parts of the body, which a tipped phone doesn't change.
+   * once the tip between the two videos is known and taken off. `floor` is for when it isn't known. A number without
+   * this is an angle between two parts of the body, which a tipped phone doesn't change.
    */
   level?: number;
 };
@@ -56,8 +56,9 @@ export type MetricInfo = {
 export const METRICS: readonly MetricInfo[] = [
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
   // Read against the picture's own upright, so a phone tipped 6° between the two videos moves it by 6° (seen on aryan's
-  // clip). 10 covers a phone leant on a bag. Two trackers read 9 swings in 10 within 3°.
-  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 10, level: 6 },
+  // clip). 10 covers a phone leant on a bag. 7 is 6 for the tracker (two of them read 9 swings in 10 within 3°) and 1
+  // for the worst error level.ts made in telling the tip (0.83°).
+  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 10, level: 7 },
 ];
 /**
  * Held back: the page never reads, shows or compares these, because nobody has yet shown what the tracker gets wrong on

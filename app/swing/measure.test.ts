@@ -3,28 +3,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DRAWN, bodyOf, lineUp, shownOf, viewOf, type Body } from "./body";
 import { MOST_TIPPED, SAME_VIEW, TO_CALL, chanceOf, compare, notAlike, show, showBy, type Filmed } from "./compare";
-import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary } from "./measure";
+import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary, type SwingRead } from "./measure";
 
 /** Two clips' numbers, both filmed from the player's left. */
-const from = (summary: Summary[], turn = 80): Filmed => ({ summary, hand: "right", view: { turn, arm: turn > 0 ? "far" : "near" } });
+const from = (summary: Summary[], turn = 80, swings: SwingRead[] = []): Filmed => ({ summary, swings, hand: "right", view: { turn, arm: turn > 0 ? "far" : "near" } });
 /** What moved between two clips' numbers, filmed alike. */
-const changed = (a: Summary[], b: Summary[], tilt: number | null = null) => compare(from(a), from(b), tilt);
+const changed = (a: Summary[], b: Summary[]) => compare(from(a), from(b));
 /** The page's numbers and the ones held back. */
 const EVERY = [...METRICS, ...LEFT_OUT];
 
 /**
  * A made-up right-hander filmed side on, hitting towards the picture's right, at 60 pictures a second. Sizes are in
- * frame heights on a square frame. `knee` is the front knee's bend; `depth` tips the front shin towards the camera. The
+ * frame heights on a square frame. `knee` is the front knee's bend; `depth` tips the front shin towards the camera;
+ * `lean` is the body's, forward. The
  * hand is up from `ready` ms before the hit to 100 ms before it. `slow` plays the whole thing that many times slower.
  */
-function player({ knee = 40, depth = 0, armOut = 50, jump = 0, t0 = 1000, ready = 600, slow = 1 } = {}): Pose[] {
+function player({ knee = 40, lean = 0, depth = 0, armOut = 50, jump = 0, t0 = 1000, ready = 600, slow = 1 } = {}): Pose[] {
   const poses: Pose[] = [];
   for (let k = 0; k < 120; k += 1) {
     const t = k * (1000 / 60), s = (t - t0) / slow / 1000; // seconds from the hit
     const p: Spot[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 0.99 }));
     const w: Spot3[] = Array.from({ length: 33 }, () => [0, 0, 0]);
     const put = (i: number, x: number, y: number, z = 0) => { p[i] = { x, y, v: 0.99 }; w[i] = [x - 0.5, y - 0.5, z]; };
-    put(LM.lShoulder, 0.5, 0.3, -0.09); put(LM.rShoulder, 0.5, 0.3, 0.09); // their left shoulder nearest the camera
+    const over = 0.5 + 0.25 * Math.tan((lean * Math.PI) / 180);
+    put(LM.lShoulder, over, 0.3, -0.09); put(LM.rShoulder, over, 0.3, 0.09); // their left shoulder nearest the camera
     put(LM.lHip, 0.5, 0.55); put(LM.rHip, 0.5, 0.55);
     // Front (left) leg: thigh forward and down, shin bent back by `knee` from straight.
     const thigh = 0.2, shin = 0.2, a1 = (20 * Math.PI) / 180, a2 = a1 - (knee * Math.PI) / 180;
@@ -278,19 +280,16 @@ test("a number held back is never compared, even in a body saved while it was sh
   assert.deepEqual(changed(old(20), old(60)).map((c) => c.id).sort(), ["knee", "lean"]);
 });
 
-test("the same swings filmed with the phone tipped 6 degrees are not a lean change", () => {
-  const tip = (poses: Pose[], deg: number) => {
-    const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
-    return poses.map((q) => ({ ...q, p: q.p.map((a) => ({ ...a, x: 0.5 + (a.x - 0.5) * c - (a.y - 0.5) * s, y: 0.5 + (a.x - 0.5) * s + (a.y - 0.5) * c })) }));
-  };
-  const knees = [38, 42, 40, 44, 36, 41, 39, 43];
-  for (const deg of [-6, 6]) {
-    const tipped = summarise(knees.map((knee) => readSwing(tip(player({ knee }), deg), 1000, "right", 1)!));
-    const c = changed(summarise(swingsWith(knees)), tipped);
-    assert.ok(Math.abs(Math.abs(c.find((x) => x.id === "lean")!.by) - 6) < 0.5);
-    assert.ok(c.every((x) => !x.real));
-  }
-});
+/** The pictures turned clockwise by `deg`, as level.ts counts it. */
+function tipped(poses: Pose[], deg: number): Pose[] {
+  const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+  return poses.map((q) => ({ ...q, p: q.p.map((a) => ({ ...a, x: 0.5 + (a.x - 0.5) * c - (a.y - 0.5) * s, y: 0.5 + (a.x - 0.5) * s + (a.y - 0.5) * c })) }));
+}
+/** The same player as a left-hander, seen in a mirror. */
+const mirrored = (poses: Pose[]): Pose[] => {
+  const pair = (i: number) => (i < 11 ? i : i % 2 ? i + 1 : i - 1);
+  return poses.map((q) => ({ t: q.t, p: q.p.map((_, i) => ({ ...q.p[pair(i)], x: 1 - q.p[pair(i)].x })), w: q.w!.map((_, i): Spot3 => [-q.w![pair(i)][0], q.w![pair(i)][1], q.w![pair(i)][2]]) }));
+};
 
 /** The same player seen from `deg` degrees further round, as the tracker's 3D points would have it. */
 function turned(poses: Pose[], deg: number): Pose[] {
@@ -325,11 +324,12 @@ test("two videos filmed from different places are never called a change, and say
     assert.equal(notAlike(before, from(after, turn)), "view");
   }
   // One or two swings have a view too, so too few swings is never put down to an old video. No swings have nothing to say.
-  const two = swingsWith([40, 41]), few = { summary: summarise(two), hand: "right" as const, view: viewOf(two, "right") };
+  const two = swingsWith([40, 41]), few = { summary: summarise(two), swings: two, hand: "right" as const, view: viewOf(two, "right") };
   assert.equal(notAlike({ ...few, view: { turn: 80, arm: "far" } }, few), null);
-  assert.equal(notAlike(before, { summary: summarise([]), hand: "right" }), null);
+  assert.equal(notAlike(before, { summary: summarise([]), swings: [], hand: "right" }), null);
+  const unseen: Filmed = { summary: after, swings: [], hand: "right" };
   // Read before the view was kept, or as another hand: nobody can say they were filmed alike.
-  assert.deepEqual([knee({ summary: after, hand: "right" }).real, knee({ summary: after, hand: "right" }).why], [false, "old"]);
+  assert.deepEqual([knee(unseen).real, knee(unseen).why], [false, "old"]);
   assert.deepEqual([knee({ ...from(after), hand: "left" }).real, knee({ ...from(after), hand: "left" }).why], [false, "hand"]);
 });
 
@@ -348,12 +348,40 @@ test("the same swings seen from a little further round are not a change", () => 
   }
 });
 
-test("a known tilt lets a smaller lean change be called, and a big one stops it", () => {
-  const leaning = (deg: number) => [clipOf("lean", [0, 1, 2, 3, 1, 2, 1, 2].map((x) => x + deg)), clipOf("knee", [40, 41, 42, 43, 41, 42, 41, 42].map((x) => x + 3 * deg))];
-  const lean = (by: number, tilt: number | null) => changed(leaning(0), leaning(by), tilt).find((c) => c.id === "lean")!;
-  assert.deepEqual([lean(8, null).real, lean(11, null).real], [false, true]);
-  assert.deepEqual([lean(8, 0).real, lean(8, 1).real, lean(8, -1).real, lean(8, 3).real, lean(8, -3).real], [true, true, true, false, false]);
-  assert.deepEqual([lean(30, MOST_TIPPED + 1).real, lean(30, MOST_TIPPED + 1).why, lean(30, -MOST_TIPPED - 1).why], [false, "tilt", "tilt"]);
-  // The knee is an angle between two parts of the body: a tipped phone doesn't touch it.
-  assert.equal(changed(leaning(0), leaning(11), 40).find((c) => c.id === "knee")!.real, true);
+test("a tipped phone is not a lean change, and a real one shows through it, whichever way they face and either hand", () => {
+  const players: [string, "right" | "left", -1 | 1, (q: Pose[]) => Pose[]][] = [
+    ["right-hander going right", "right", 1, (q) => q], ["right-hander going left", "right", -1, (q) => turned(q, 180)],
+    ["left-hander going left", "left", -1, mirrored], ["left-hander going right", "left", 1, (q) => turned(mirrored(q), 180)],
+  ];
+  for (const [who, hand, way, seen] of players) {
+    const film = (lean: number, tip: number): Filmed => {
+      const swings = [0, 1, 2, 3, 1, 2, 1, 2].map((more, i) => readSwing(tipped(seen(player({ knee: 38 + i, lean: 5 + lean + more })), tip), 1000, hand, 1)!);
+      assert.ok(swings.every((s) => s.forward === way), who);
+      return { swings, summary: summarise(swings), view: viewOf(swings, hand), hand };
+    };
+    const lean = (more: number, tip: number, told: number | null) => compare(film(0, 0), film(more, tip), told).find((c) => c.id === "lean")!;
+    for (const tip of [-11, -6, 6, 11]) {
+      const none = lean(0, tip, tip), raw = lean(0, tip, null), at = `${who}, tipped ${tip}`;
+      assert.ok(Math.abs(none.by) < 0.01 && !none.real, `${at}: ${none.by}`);
+      assert.ok(Math.abs(none.tilt! - tip * way) < 0.01, `${at}: took off ${none.tilt}`);
+      assert.ok(Math.abs(raw.by - tip * way) < 0.01 && raw.tilt === undefined, `${at}: ${raw.by} when nobody could tell`);
+      for (const more of [-9, 9]) {
+        const real = lean(more, tip, tip);
+        assert.ok(real.real && Math.abs(real.by - more) < 0.01, `${at}, leaning ${more} more: ${JSON.stringify(real)}`);
+      }
+    }
+    // The two drawings are laid over each other with the tip taken off too.
+    const drawn = (tip: number) => tipped(seen(player({ lean: 5 })), tip).find((q) => Math.abs(q.t - 1000) < 9)!.p;
+    lineUp(drawn(8), 1, way, 8).forEach((a, i) => {
+      const b = lineUp(drawn(0), 1, way)[i];
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1e-6, `${who}, point ${i}`);
+    });
+    // When it couldn't be told, a phone 6 degrees over still isn't a change, and one tipped too far is never called.
+    assert.deepEqual([lean(0, 6, null).real, lean(0, -6, null).real], [false, false]);
+    assert.deepEqual([lean(9, 14, 14).real, lean(9, 14, 14).why, lean(9, -14, -14).why, lean(9, 14, 14).tilt], [false, "tilt", "tilt", undefined]);
+    // The knee is an angle between two parts of the body: a tipped phone doesn't touch it.
+    const [knee] = compare(film(0, 0), film(0, 11), 11).filter((c) => c.id === "knee");
+    assert.deepEqual([Math.abs(knee.by) < 0.01, knee.tilt], [true, undefined]);
+  }
+  assert.ok(MOST_TIPPED >= 11 && MOST_TIPPED < 14);
 });
