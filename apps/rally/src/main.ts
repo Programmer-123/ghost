@@ -50,7 +50,7 @@ const me = () => players[duel ? duel.turn : 0], handNow = (): Hand => me().hand 
 function setStage(next: Stage) {
   stage = next; document.body.dataset.hand = handNow(); document.body.dataset.plan = next === "home" ? "" : plan.kind; since = performance.now(); hold = null; holdShut = since + 700; steady = 0;
   document.body.dataset.stage = next; document.body.dataset.view = next === "home" || next === "end" || next === "trouble" ? "split" : "full";
-  $("hud").hidden = next !== "play" && next !== "count"; $("parts").hidden = $("hud").hidden || live(); $("sides").hidden = !live() || next === "end"; $("turns").hidden = !live() || next !== "frame"; if (next !== "frame") $("lens").hidden = true; fullness(); $("stop").hidden = next === "home" || next === "trouble" || next === "end";
+  $("hud").hidden = next !== "play" && next !== "count"; $("parts").hidden = $("hud").hidden || live(); $("sides").hidden = !live() || next === "end" || next === "trouble"; $("turns").hidden = !live() || next !== "frame"; if (next !== "frame") $("lens").hidden = true; fullness(); $("stop").hidden = next === "home" || next === "trouble" || next === "end";
   $("panel").hidden = document.body.dataset.view === "full"; if (next !== "count") put("big", "");
   if (next !== "play") say(""); progress(0); court.resize();
 }
@@ -90,6 +90,7 @@ const TROUBLE: Record<Trouble, [string, string]> = {
   none: ["No camera found.", "Plug one in, or open this page on a phone or a laptop with a camera."],
   busy: ["The camera is busy.", "Another app is probably using it. Close video calls and camera apps, then try again."],
   blocked: ["This app's browser can't use the camera.", "Open the link in Safari or Chrome instead. The menu here usually has “Open in browser”."],
+  lost: ["The camera stopped.", "Plug it back in, or if it was a phone, put it back where it was. Then try again."],
   load: ["The body tracker didn't load.", "Check your connection and try again. It is about 11 MB the first time."],
 };
 function trouble(kind: Trouble) {
@@ -105,7 +106,7 @@ async function openCamera() {
   setStage("frame"); say("Turning on the camera", "Say yes when your browser asks.");
   const two = plan.kind === "live", mine = plan, loaded = two ? eyes.loadPair() : eyes.load(); loaded.catch(() => {});
   try {
-    await eyes.open(two); void keepAwake(); if (stage !== "frame" || plan !== mine) return;
+    await eyes.open(two); void keepAwake(); if (stage !== "frame" || plan !== mine) { if (stage === "home") { eyes.close(); release(); } return; }
     if (two) eyes.watchPair((who, t, found) => versus.see(who, t, found), () => versus.turn); else eyes.watch(onPicture);
     void eyes.lenses().then((all) => { $("lens").hidden = stage !== "frame" || all.length < 2; }); await loaded;
   }
@@ -115,6 +116,7 @@ async function keepAwake() { try { lock = await (navigator as unknown as { wakeL
 /** A phone held upright has no room for two people side by side. */
 const upright = () => innerHeight > innerWidth;
 function fullness() { $("full").hidden = !document.fullscreenEnabled || !!document.fullscreenElement || upright() || !(stage === "home" || stage === "frame"); }
+eyes.onLost = () => { if (stage !== "home" && stage !== "trouble") { eyes.close(); go = null; trouble("lost"); } };
 function release() { void lock?.release().catch(() => {}); lock = null; }
 
 // ---------------------------------------------------------------- the camera's news

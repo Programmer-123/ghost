@@ -42,11 +42,13 @@ A three, two, one, and the first ball comes. No menu, no names, no lesson.
 - You take it in turns to hit one ball, as in squash. Whoever stands nearer the front wall on the screen is nearer it on court.
 - **All three parts** send a quick ball and push the other player back. **Two** send a plain one. **One or none** floats, and the other
   person can put it away, as long as they do it with a proper swing. A flick never can.
-- A miss loses the point. So do three loose swings in a row. First to five.
+- A miss loses the point. So do three loose swings in a row. After twenty shots only all three parts are safe, so every rally ends. First to five.
 - The rally speeds up as it goes, and the sound climbs with it. Each player's balls also speed up after three clean swings and slow down after three
   poor ones, so an adult and a child can play each other.
-- Two points behind, you start the next rally on top. Lose badly and you start the next game two or three points up.
+- Two points behind, you start the next rally on top. Lose badly and you start the next game one to three points up.
 - The winning swing is replayed as a row of pictures. At the end each player gets one thing to fix and all their swings over the guide.
+- If somebody walks off, the game waits, says who, and after fifteen seconds gets ready for the next two. If somebody raised the wrong hand, it
+  notices after two missed balls and swaps.
 - Both raise a hand to go again. A laptop held upright, a phone, or a room without space for two takes turns instead.
 
 ## What it can't see
@@ -57,7 +59,8 @@ A three, two, one, and the first ball comes. No menu, no names, no lesson.
 - In real squash the ball has gone before the hand finishes. Here a full finish sends it deep, because the finish is the part of
   "swing through it" that a camera can see.
 - **Nobody has shown that winning here improves a real forehand.** The three parts come from beginners' guides
-  ([Squash Canada](https://squash.ca), squashchamps.com, bosssquash.com). No coach has looked at the game.
+  ([Squash Canada](https://squash.ca), squashchamps.com, bosssquash.com). Getting the racket up early is also the forehand cue most often taught in the
+  project's own cue library (four separate coaches, wording not yet checked by a person). No coach has looked at the game.
 
 ## Run it
 

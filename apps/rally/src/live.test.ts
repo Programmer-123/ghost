@@ -57,5 +57,7 @@ test("the ball stays in the court and gets to where it is hit", () => {
 
 test("a head start and a hand up for whoever is behind", () => {
   const ahead = new Live({ senses: [{ up: () => true, finish: () => 1 }, { up: () => true, finish: () => 1 }], lead: [0, 3] }); for (let t = 0; t < 1000; t += 16) ahead.update(t);
-  assert.deepEqual(ahead.score, [0, 3]); assert.equal(ahead.push, PUSH - 1);
+  assert.deepEqual(ahead.score, [0, 3]); assert.equal(ahead.push, 0, "a head start isn't being ahead");
+  let missing = true; const m = new Live({ senses: [{ up: () => true, finish: () => 1 }, { up: () => true, finish: () => 1 }] }); for (let t = 0; t < 60_000 && m.score[0] < 2; t += 16) { m.update(t); const f = m.incoming; if (f && t >= f.met && f.to === 0) m.swing(0, f.met, t); if (m.score[0] === 1) missing = false; }
+  assert.equal(missing, false); for (let t = 60_000; t < 63_000; t += 16) m.update(t); assert.equal(m.push, -(PUSH - 1), "two behind starts on top");
 });

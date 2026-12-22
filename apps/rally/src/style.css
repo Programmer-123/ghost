@@ -105,7 +105,7 @@ details p + p { margin-top: 10px; }
 b { font-weight: 400; color: var(--fg); }
 .who { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; width: 100%; }
 .who dl { border: 0; padding: 0; }
-.who[style] > .label { color: var(--ink); }
+.who.first > .label { color: var(--you); }
 #panel > .label.over { margin: 8px 0 -4px; border-top: 1px solid var(--line); padding-top: 18px; width: 100%; }
 textarea { font: 400 17px/1.4 ghost-mono, monospace; color: var(--fg); background: #000; border: 1px solid var(--line); border-radius: 0; padding: 10px 12px; min-height: 46px; }
 textarea { width: 100%; resize: none; font-size: 14px; }

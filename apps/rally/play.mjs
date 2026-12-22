@@ -89,8 +89,11 @@ if (game === "sofa") {
   await until("end", 300_000); await pause(2300); await picture("b-end"); const text = await panel();
   const got = await page.evaluate(() => { const s = me.waits.toSorted((a, b) => a - b); return { wait: Math.round(s[s.length >> 1]), swings: s.length, late: Rally.peek().versus.sides.map((x) => Math.round(x.late.offset)) }; }); console.log(JSON.stringify({ size, game, ready, text, ...got }, null, 1));
   assert.match(text, /Player 2 wins, 5/); assert.ok(ready < 20, `${ready} s from the button to the first ball`); assert.ok(Math.abs(got.late[0] - 60) < 40 && Math.abs(got.late[1] - 40) < 40, `learned ${got.late}, and they were 60 and 40`);
-  // Both hands up and it goes again, with the better one left-handed this time.
-  await page.evaluate(() => { me.hands[1] = "left"; }); await raise("right", null); await pause(1200); await picture("c-one-up-for-it"); await raise("right", "left"); await until("count", 8000); await raise(null, null); await until("play"); await match("m.shots >= 2 && f && f.to === 0 && at > f.start + 200"); await picture("d-left-hander");
+  // Any hand says "go again", and it doesn't change which hand they play with.
+  await raise("left", null); await pause(1300); await picture("c-one-up-for-it"); await raise("left", "right"); await until("count", 8000); await raise(null, null); assert.equal(await page.evaluate(() => Rally.peek().versus.sides[0].hand), "right"); await until("play"); await match("m.shots >= 1");
+  // Both walk off: the next two start afresh. One of them is left-handed and raises the wrong hand, and the game works it out.
+  await page.evaluate(() => { me.absent = [true, true]; }); await pause(2600); assert.match(await call(), /Both of you, step back in/); await until("frame", 20_000); await page.evaluate(() => { me.absent = [false, false]; me.hands[1] = "left"; }); await raise("right", "right"); await until("count", 12_000); await raise(null, null);
+  await until("play"); assert.deepEqual(await page.evaluate(() => Rally.peek().versus.match.score), [0, 0]); await when(() => Rally.peek().versus.sides[1].hand === "left", 90_000); await match("m.flight?.who === 1 && at > m.flight.start + 200", 60_000); await picture("d-left-hander");
   await page.getByRole("button", { name: "Stop" }).click(); await pause(900); await picture("e-home"); assert.match(await panel(), /Today: 1 two-player game\. 1 time the same two went again/);
 } else {
   await when(() => Rally.peek().eyes.progress === 1);

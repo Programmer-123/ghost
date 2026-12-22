@@ -9,7 +9,7 @@ import type { Point } from "./swing";
 /** Set by the build: where the tracker's files are and how big they are, for an honest progress bar. */
 declare const RALLY_FILES: { loader: string; wasm: string; model: string; wasmBytes: number; modelBytes: number };
 
-export type Trouble = "denied" | "none" | "busy" | "blocked" | "load";
+export type Trouble = "denied" | "none" | "busy" | "blocked" | "load" | "lost";
 export class CameraError extends Error { constructor(readonly trouble: Trouble, detail = "") { super(detail || trouble); } }
 
 /** Used when the browser doesn't say when a frame was taken: a usual camera delay. The warm-up measures the rest. */
@@ -33,6 +33,8 @@ export class Eyes {
   /** 0 to 1. */
   progress = 0;
   onProgress: (share: number) => void = () => {};
+  /** The camera has gone: unplugged, or a phone standing in for it was picked up. */
+  onLost: () => void = () => {};
   private tracker: PoseLandmarker | null = null;
   private loading: Promise<void> | null = null;
   private files: { wasm: string; model: Uint8Array } | null = null;
@@ -75,7 +77,7 @@ export class Eyes {
   }
   /** The second tracker, wanted only when two people play at once. */
   async loadPair(): Promise<void> {
-    await this.load(); try { this.second ??= await this.make(this.chip); } catch (e) { throw new CameraError("load", String(e)); }
+    await this.load(); try { this.second ??= await this.make(this.chip).catch(async () => { await this.start("CPU"); return this.make("CPU"); }); } catch (e) { throw new CameraError("load", String(e)); }
   }
   get paired() { return !!this.tracker && !!this.second; }
   private async make(delegate: "GPU" | "CPU") {
@@ -95,9 +97,14 @@ export class Eyes {
     if (this.live) return;
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError("blocked");
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(this.lens ? { deviceId: { ideal: this.lens } } : { facingMode: "user" }), width: { ideal: wide ? 1280 : 640 }, height: { ideal: wide ? 720 : 480 }, frameRate: { ideal: 60 } } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(this.lens ? { deviceId: { exact: this.lens } } : { facingMode: "user" }), width: { ideal: wide ? 1280 : 640 }, height: { ideal: wide ? 720 : 480 }, frameRate: { ideal: 60 } } });
+      // Two asks at once (somebody changed their mind while the browser was asking): keep the first.
+      if (this.live) { stream.getTracks().forEach((t) => t.stop()); return; }
+      this.stream = stream; stream.getVideoTracks()[0]?.addEventListener("ended", () => { if (this.stream === stream) this.onLost(); });
     } catch (e) {
       const name = (e as DOMException).name;
+      // The camera they picked has gone, so take whichever there is.
+      if (this.lens && (name === "NotFoundError" || name === "OverconstrainedError")) { this.lens = null; return this.open(wide); }
       throw new CameraError(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" || name === "OverconstrainedError" ? "none" : "busy", String(e));
     }
     this.video.srcObject = this.stream;
@@ -134,15 +141,15 @@ export class Eyes {
     const v = this.video, c = (this.half ??= document.createElement("canvas")), w = v.videoWidth / 2, h = v.videoHeight, k = Math.min(1, 480 / h);
     if (c.width !== Math.round(w * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); } c.getContext("2d")!.drawImage(v, who ? 0 : w, 0, w, h, 0, 0, c.width, c.height); return c;
   }
-  private failed = 0;
+  private failed = [0, 0];
   private look(tracker: PoseLandmarker, from: HTMLVideoElement | HTMLCanvasElement): Point[] | null {
-    const before = performance.now(); let points: Point[] | null = null;
-    try { points = tracker.detectForVideo(from, this.next()).landmarks[0] ?? null; this.failed = 0; }
-    catch { if (++this.failed === 5 && !this.slow) { this.slow = true; void this.start("CPU").catch(() => {}); } }
+    const before = performance.now(), which = Number(tracker === this.second); let points: Point[] | null = null;
+    try { points = tracker.detectForVideo(from, this.next()).landmarks[0] ?? null; this.failed[which] = 0; }
+    catch { if (++this.failed[which] === 5 && !this.slow) { this.slow = true; void this.start("CPU").catch(() => {}); } }
     this.cost += (performance.now() - before - this.cost) * 0.1; return points;
   }
   private each(cb: (t: number) => void, ready: () => boolean) {
-    const run = ++this.running, video = this.video as FrameVideo; let last = 0, seen = -1; this.failed = 0;
+    const run = ++this.running, video = this.video as FrameVideo; let last = 0, seen = -1; this.failed = [0, 0];
     const read = (now: number, meta?: Meta) => {
       if (run !== this.running) return;
       const taken = meta?.captureTime, t = taken && now - taken > 0 && now - taken < 400 ? taken : now - USUAL_DELAY_MS;

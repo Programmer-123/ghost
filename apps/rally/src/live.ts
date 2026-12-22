@@ -40,6 +40,8 @@ export type Live_Event =
 /** One ball there and back, at the start of a rally between two people nobody knows anything about (ms). */
 const TIME = 2150, HOP = 520, WINDOW = 135, TO_WALL = 560;
 export const PUSH = 3, FIRST_TO = 5;
+/** After this many shots only a full swing is safe, so no rally goes on for ever. */
+export const LONG = 20;
 const HELP = 2;
 
 const empty = (): Tally => ({ up: { good: 0, of: 0 }, front: { good: 0, of: 0 }, through: { good: 0, of: 0 } });
@@ -60,13 +62,13 @@ export class Live {
   /** How quick each player's balls come, 1 to begin with. Three clean swings and they speed up, three poor ones and they slow down. */
   pace: [number, number] = [1, 1];
   feel: [Feel, Feel]; readonly near: Who; first: Who;
-  private senses: [Senses, Senses]; private run: [number, number] = [0, 0]; private gentle: [number, number];
+  private senses: [Senses, Senses]; private lead: [number, number]; private run: [number, number] = [0, 0]; private gentle: [number, number];
   /** Loose swings in a row, in this rally. */
   private loose: [number, number] = [0, 0];
   private grade: Grade | null = null; private striker: Who = 0; private hitAt = 0; private took = false; private settled = true;
   private t = 0; private next = 700;
 
-  constructor(o: LiveOptions) { this.senses = o.senses; this.feel = o.feel ?? [{ offset: 0 }, { offset: 0 }]; this.near = o.near ?? 0; this.first = o.first ?? 0; this.gentle = [o.kind ?? 0, o.kind ?? 0]; if (o.lead) this.score = [...o.lead]; }
+  constructor(o: LiveOptions) { this.senses = o.senses; this.feel = o.feel ?? [{ offset: 0 }, { offset: 0 }]; this.near = o.near ?? 0; this.first = o.first ?? 0; this.gentle = [o.kind ?? 0, o.kind ?? 0]; this.lead = o.lead ?? [0, 0]; this.score = [...this.lead]; }
 
   spot(w: Who) { return SPOTS[w === this.near ? 0 : 1]; }
   /** The ball on its way to somebody who hasn't hit it. */
@@ -109,8 +111,8 @@ export class Live {
     if (this.settled && t >= f.met + this.lateBy(f.to) + Math.max(60, this.feel[f.to].offset + 90)) { this.follow(f.to, false); if (this.gentle[f.to] > 0) this.gentle[f.to]--; this.point(other(f.to), "missed", t, out); }
     return out;
   }
-  /** Two or more points behind, you start the rally on top. The better swing still wins, but it stays a game. */
-  private help() { const gap = this.score[0] - this.score[1]; return Math.abs(gap) < 2 ? 0 : gap > 0 ? -HELP : HELP; }
+  /** Two or more points behind (not counting a head start), you start the rally on top. The better swing still wins, but it stays a game. */
+  private help() { const gap = this.score[0] - this.lead[0] - this.score[1] + this.lead[1]; return Math.abs(gap) < 2 ? 0 : gap > 0 ? -HELP : HELP; }
   private feed(t: number, out: Live_Event[]) {
     const to = this.first; this.first = other(this.first); this.settled = true; this.grade = null; this.took = false;
     this.flight = this.send(null, to, { x: 0, y: 2.4, z: 2.7 }, t, t + 1, this.timeTo(to, 0.86), false); out.push({ kind: "feed", to });
@@ -124,7 +126,7 @@ export class Live {
     this.grades[w].push(g); if (this.gentle[w] > 0) this.gentle[w]--;
     for (const p of PARTS) { const good = g[p]; if (good !== null) { this.tally[w][p].of++; if (good) this.tally[w][p].good++; } }
     this.follow(w, g.clean);
-    const right = Number(g.up) + Number(g.front) + Number(g.ended), sign = w ? -1 : 1, loose = right < 2; this.loose[w] = loose ? this.loose[w] + 1 : 0;
+    const right = Number(g.up) + Number(g.front) + Number(g.ended), sign = w ? -1 : 1, loose = right < (this.shots > LONG ? 3 : 2); this.loose[w] = loose ? this.loose[w] + 1 : 0;
     // The longer a rally lasts, the more each swing decides it.
     this.push = within(-PUSH, PUSH, this.push + sign * (g.clean ? 1 : loose ? -1 : 0) * (1 + 0.12 * Math.max(0, this.shots - 8)));
     const winner = (this.took && right >= 2 && g.front) || (g.clean && this.push * sign >= PUSH);
