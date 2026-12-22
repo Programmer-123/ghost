@@ -15,8 +15,9 @@ import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, M
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
+import { countMessage } from "./practice-words";
 import { useLink } from "./use-page";
-import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, countWords, day, retestName } from "./words";
+import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestName } from "./words";
 
 type Props = {
   /** The plan with this phone's own counts in it. */

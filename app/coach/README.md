@@ -25,7 +25,7 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 ## Practice that changes
 
-Between lessons a player's practice counts can move them along five steps (`practice.ts`): an easier target or ball, the coach's target, a new spot each ball, another shot in between, a harder target. The first count and the re-tests are always the coach's target with the same feed, so they always compare. A practice count from any other step is named in the list and left off the chart.
+Between lessons a player's practice counts can move them along five steps (`practice.ts`): an easier target or ball, the coach's target, a new spot each ball, another shot in between, a harder target. The first count and the re-tests are always the coach's target with the same feed, so they always compare. A practice count from any other step is named wherever it shows by itself (the message, the link, the finished count, the list) and left off the chart.
 
 - **The rule.** The first count picks the start: 35% or less starts easier, 70% or more starts one step on. After that a move takes 30 balls or more from at least two days, at 70% or more, or 35% or less. One full count with two or fewer in, or two or fewer out, moves by itself.
 - **Back to the coach** ("Your call"): too hard at the easiest step, everything in at the hardest, four counts with no move, or two moves back.

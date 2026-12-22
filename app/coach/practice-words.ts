@@ -2,11 +2,12 @@
 // called failing. No React, so practice.test.ts can run it.
 
 import { floorSize } from "../ghost/target/words";
-import { SIZE_IDS, floorFor, type Plan, type Size } from "./plan";
-import { AS_SET, practiceNow, type Now, type Step, type Why } from "./practice";
-import { coachName, shotWords, sportOf } from "./words";
+import { SIZE_IDS, filmsToo, floorFor, type Count, type Plan, type Size } from "./plan";
+import { AS_SET, asSet, practiceNow, stepOf, type Now, type Step, type Why } from "./practice";
+import { capital, coachName, shotWords, sportOf, targetWords } from "./words";
 
-type Told = { name: string; how: string };
+/** `did` follows a count, so a number made on this step is never read as one at the coach's target. */
+type Told = { name: string; how: string; did: string };
 
 const resized = (size: Size, by: 1 | -1): Size | undefined => SIZE_IDS[SIZE_IDS.indexOf(size) + by];
 
@@ -25,13 +26,13 @@ export function stepWords(p: Pick<Plan, "aim">, step: Step): Told {
   if (step === 0 || step === 4) {
     const aim = stepAim(p, step);
     const moved = court && aim.on === "court" && p.aim.on === "court" && aim.size !== p.aim.size;
-    if (moved && aim.on === "court") return { name: step === 0 ? "A bigger box" : "A smaller box", how: `The box is ${floorSize(floorFor(aim))} for this one, in the same corner. The same feed every time.` };
-    if (step === 0) return golf ? { name: "A bigger target", how: "Make the target twice the size, and count those as in." } : { name: "An easier ball", how: serve ? "The same target, from closer in." : "The same target, with a slower, simpler feed." };
-    return court ? { name: "A tougher ball", how: "The same target, with a quicker feed." } : { name: "A smaller target", how: "Aim for half the target, and only count those as in." };
+    if (moved && aim.on === "court") return { name: step === 0 ? "A bigger box" : "A smaller box", did: `on a ${step === 0 ? "bigger" : "smaller"} box`, how: `The box is ${floorSize(floorFor(aim))} for this one, in the same corner. The same feed every time.` };
+    if (step === 0) return golf ? { name: "A bigger target", did: "on a bigger target", how: "Make the target twice the size, and count those as in." } : { name: "An easier ball", did: "with an easier ball", how: serve ? "The same target, from closer in." : "The same target, with a slower, simpler feed." };
+    return court ? { name: "A tougher ball", did: "with a tougher ball", how: "The same target, with a quicker feed." } : { name: "A smaller target", did: "on a smaller target", how: "Aim for half the target, and only count those as in." };
   }
-  if (step === 1) return { name: "Your coach's target", how: alone ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
-  if (step === 2) return { name: "Move every ball", how: `The same target. ${golf ? "Step away after every ball, and set up again from a slightly different spot." : "Start each ball from a different spot."}` };
-  return { name: "Mix in another shot", how: `The same target. Hit a different ${golf ? "club" : "shot"} in between every ball, and only count the ${shotWords(p)}.` };
+  if (step === 1) return { name: "Your coach's target", did: "", how: alone ? "Exactly as in your first count." : "Exactly as in your first count: the same feed, from the same spot." };
+  if (step === 2) return { name: "Move every ball", did: "from a new spot each time", how: `The same target. ${golf ? "Step away after every ball, and set up again from a slightly different spot." : "Start each ball from a different spot."}` };
+  return { name: "Mix in another shot", did: "with another shot in between", how: `The same target. Hit a different ${golf ? "club" : "shot"} in between every ball, and only count the ${shotWords(p)}.` };
 }
 
 /** The same, in the coach's own words while they're on the step those were written for. */
@@ -95,6 +96,22 @@ export function stepMessage(p: Plan, url: string): string {
   const now = practiceNow(p);
   const told = now && toldNow(p, now);
   return `${p.player ? `Hi ${p.player}, ` : "Hi, "}here's your next ${shotWords(p)} practice${told ? `. ${now.step === AS_SET ? "" : `${told.name}: `}${told.how}` : "."} ${url}`;
+}
+
+/** How a count was made when it wasn't at the coach's own target: "on a bigger box". Null when it was. Wherever one
+ *  count is shown or sent by itself, this goes with it. */
+export const countedHow = (p: Pick<Plan, "aim">, c: Count): string | null => (asSet(c) ? null : stepWords(p, stepOf(c)).did);
+
+/** The shot and the target one count was made at, for somebody who only has the count. */
+export function countedAt(p: Pick<Plan, "aim">, c: Count): string {
+  const how = countedHow(p, c);
+  return `${capital(shotWords(p))}${how ? `, ${how}` : ""}. ${targetWords(p)}.${how ? ` ${stepWords(p, stepOf(c)).how}` : ""}`;
+}
+
+/** Player to coach: a count. */
+export function countMessage(p: Plan, c: Count, url: string): string {
+  const how = countedHow(p, c);
+  return `${p.player ? `${p.player}: ` : ""}${c.hit} of ${c.of} in${how ? ` ${how}` : ""}, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
 }
 
 /** The list the coach picks from. */

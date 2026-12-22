@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DAY_MS, addCount, decode, dropCount, encode, merge, nameless, needsYou, readPlan, refresh, stateOf, type Count, type Plan } from "./plan";
-import { asksCoach, practiceNow, reworded, setStep, type Step } from "./practice";
-import { coachWhy, nextUp, practiceLine, stepAim, stepWords, whyWords } from "./practice-words";
+import { STEPS, asksCoach, practiceNow, reworded, setStep, type Step } from "./practice";
+import { coachWhy, countMessage, countedAt, countedHow, nextUp, practiceLine, stepAim, stepWords, whyWords } from "./practice-words";
 
 const T0 = 29_000_000 * 60_000;
 const day = (n: number) => T0 + Math.round((n * DAY_MS) / 60_000) * 60_000;
@@ -156,4 +156,35 @@ test("luck alone rarely moves a player who is where they should be", () => {
   const mid = table[2];
   assert.ok(mid[1].up + mid[1].down < 0.15 && mid[2].up + mid[2].down < 0.3);
   assert.ok(table[0][2].down > 0.95 && table[6][2].up > 0.95);
+});
+
+test("a count off the coach's target never goes out without its step", () => {
+  const words = (shot: string): Plan["aim"] => ({ on: "words", shot, target: "Past the line" });
+  const court = (size: "standard" | "big" | "small"): Plan["aim"] => ({ on: "court", stroke: "backhand", shot: "straight-drive", size });
+  for (const aim of [court("standard"), court("big"), court("small"), words("7-iron"), words("Second serve"), words("Forehand cross-court")]) {
+    const p = plan([first(14)], { aim });
+    const asSetText = countMessage(p, did(2, 1, 19), "u");
+    const said = new Set<string>();
+    for (const step of STEPS) {
+      // As the coach gets it: after a trip through the link.
+      const sent = decode(encode(addCount(p, did(2, step, 19)))) as Plan;
+      const c = sent.counts.at(-1)!;
+      const [text, page] = [countMessage(sent, c, "u"), countedAt(sent, c)];
+      if (step === 1) {
+        assert.equal(countedHow(sent, c), null);
+        assert.equal(text, asSetText);
+        continue;
+      }
+      const how = countedHow(sent, c);
+      assert.ok(how, `${step} says how it was counted`);
+      assert.ok(text.includes(`19 of 20 in ${how},`), text);
+      assert.ok(page.includes(how) && page.includes(stepWords(sent, step).how), page);
+      said.add(text);
+    }
+    assert.equal(said.size, 4, "each step reads differently");
+  }
+  const p = plan([first(14)]);
+  assert.equal(countMessage(p, did(2, 0, 19), "u"), "Zo\u00eb: 19 of 20 in on a bigger box, backhand straight drive. u");
+  assert.equal(countMessage(p, did(2, 3, 9), "u"), "Zo\u00eb: 9 of 20 in with another shot in between, backhand straight drive. u");
+  assert.equal(countMessage(p, first(14), "u").includes(" in, backhand straight drive."), true);
 });

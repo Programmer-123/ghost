@@ -157,10 +157,6 @@ export function resultMessage(p: Plan, url: string): string {
 /** On the button that starts a count, or goes back to one left half done. */
 export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
 
-/** Player to coach: a count. */
-export const countMessage = (p: Plan, c: Count, url: string) =>
-  `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
-
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {
   const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it

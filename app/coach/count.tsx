@@ -14,7 +14,7 @@ import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
 import { addCount, ballsFor, countOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
 import { NotKept } from "./not-kept";
 import { AS_SET, practiceNow } from "./practice";
-import { stepAim, toldNow } from "./practice-words";
+import { countedHow, stepAim, toldNow } from "./practice-words";
 import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
 
 type Props = {
@@ -81,6 +81,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
     setEnded(null);
   };
 
+  const how = ended && countedHow(plan, ended.count);
   const tests = retestsOf(plan).length;
   // The re-test's own count is already in the plan once it has ended, and when the other shot is counted after it.
   const name = kind === "retest" ? retestName(plan, ended || other ? tests - 1 : tests) : KIND_WORDS[kind];
@@ -107,6 +108,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
           <div className="flex flex-1 flex-col justify-between gap-8 pt-4">
             <div role="status" className="flex flex-col gap-5">
               <Big count={ended.count} label={`${who(plan)}, just now`} />
+              {how && <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Counted {how}. The first count was at the coach&apos;s own target, so don&apos;t compare the two.</p>}
               <ByHand />
             </div>
             <div className="flex flex-col gap-3">
