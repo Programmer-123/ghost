@@ -617,7 +617,8 @@ const CHECKS = {
     s.signal = "down";
     for (const at of ["/move/", "/pay/", "/order/"]) assert.equal(await tab.run((u) => fetch(u).then(() => "answered", () => "nothing"), at), "nothing", at);
     const names = await tab.run(async () => (await (await caches.open("regroove-site-1")).keys()).map((k) => new URL(k.url).pathname));
-    assert.ok(!names.some((u) => /api|\/pay\/|order|move|\/404/.test(u)), names.join(" "));
+    // Without the hashes in them: one can have "404" in it by chance.
+    assert.ok(!names.some((u) => /api|\/pay\/|order|move|404/.test(u.replace(/[0-9a-f]{16,}/g, ""))), names.join(" "));
   },
 };
 
