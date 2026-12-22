@@ -212,6 +212,32 @@ def families(sport: str, rows: list[dict], ask: Callable) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- 2 group, 3 merge
+def likeness(texts: list[str]):
+    """One sparse unit vector per text, so that a dot product says how alike two texts are (0 to 1)."""
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    def words(t: str) -> list[str]:
+        return [re.sub(r"(ing|ed|es|s)$", "", w) if len(w) > 4 else w for w in re.findall(r"[a-z]+", t.lower())]
+
+    return TfidfVectorizer(tokenizer=words, token_pattern=None, lowercase=False, ngram_range=(1, 2),
+                           sublinear_tf=True, min_df=1).fit_transform(texts)
+
+
+def alike_order(texts: list[str]) -> list[int]:
+    """An order in which texts that say similar things sit next to each other, so a long list can be cut into pieces
+    without parting them."""
+    if len(texts) < 3:
+        return list(range(len(texts)))
+    import numpy as np
+    from scipy.cluster.hierarchy import leaves_list, linkage
+    from scipy.spatial.distance import squareform
+
+    v = likeness([t if re.search("[a-z]", t.lower()) else "nothing" for t in texts])
+    far = np.clip(1 - (v @ v.T).toarray(), 0, None)
+    np.fill_diagonal(far, 0)
+    return leaves_list(linkage(squareform(far, checks=False), "average")).tolist()
+
+
 def chunks(items: list, size: int) -> list[list]:
     """Even pieces no longer than size, so the last one is not a scrap with nothing to match."""
     k = max(1, -(-len(items) // size))
@@ -244,6 +270,8 @@ class Recipe(NamedTuple):
     card_orders: tuple[Callable, ...]
     # (draft, everything on the list, ids of what it joins, the items behind it) -> card
     join: Callable = lambda draft, part, mine, members: card_from(draft, members)
+    # item or card -> the words to go by; if given, long lists are also cut so that like stays with like
+    words: Callable[[dict], str] | None = None
 
 
 CUES = Recipe(
@@ -257,7 +285,8 @@ CUES = Recipe(
     lambda c: f"{c['fix']} | {c['fault']} | {c['scope']} | {c['applies_to']} | {c['conditions']} | "
               f"{', '.join(c['levels'])} | {c['phase']} | {c['body_part']} | {len(c['members'])}",
     (lambda c: (norm(c["body_part"]), c["phase"], c["fix"]), lambda c: (c["phase"], norm(c["fix"])),
-     lambda c: (norm(c["applies_to"]), norm(c["body_part"]), c["fix"]), lambda c: (norm(c["fault"]), c["fix"])))
+     lambda c: (norm(c["applies_to"]), norm(c["body_part"]), c["fix"]), lambda c: (norm(c["fault"]), c["fix"])),
+    words=lambda c: f"{c.get('cue') or c['fix']} {c['fault']} {c['body_part']} {c['applies_to']}")
 
 
 def listed(sport: str, stroke: str, head: str, lines: list[str]) -> str:
@@ -273,6 +302,8 @@ def group(sport: str, stroke: str, cues: list[dict], ask: Callable, how: Recipe 
                 + [how.alone(part[i]) for i in left])
 
     ordered = sorted(cues, key=how.item_order)
+    if how.words and len(ordered) > GROUP_CHUNK:
+        ordered = [ordered[i] for i in alike_order([how.words(c) for c in ordered])]
     return [c for cards in together(ask, cards_of, chunks(ordered, GROUP_CHUNK)) for c in cards]
 
 
@@ -291,13 +322,22 @@ def merge(sport: str, stroke: str, cards: list[dict], ask: Callable, how: Recipe
                 out.append(how.join(d, part, mine, [m for i in mine for m in part[i]["members"]]))
         return out + [part[i] for i in left]
 
-    for r in range(MERGE_ROUNDS):
+    # by likeness first, then the plain orders, with likeness again (cut in other places) in between
+    turns = [how.card_orders[r % len(how.card_orders)] for r in range(MERGE_ROUNDS)]
+    if how.words:
+        turns = [None, turns[0], None, *turns[1:]]
+    for r, by in enumerate(turns):
         if len(cards) < 2:
             break
         before, one_piece = len(cards), len(cards) <= MERGE_CHUNK
-        parts = chunks(sorted(cards, key=how.card_orders[r % len(how.card_orders)]), MERGE_CHUNK)
+        cards = sorted(cards, key=by or how.card_orders[0])
+        if by is None and not one_piece:
+            cards = [cards[i] for i in alike_order([how.words(c) for c in cards])]
+            half = MERGE_CHUNK // 2 * (r > 0)
+            cards = cards[half:] + cards[:half]
+        parts = chunks(cards, MERGE_CHUNK)
         cards = [c for out in together(ask, joined, parts) for c in out]
-        if one_piece or len(cards) > 0.95 * before:
+        if one_piece or (len(cards) > 0.95 * before and r >= (3 if how.words else 0)):
             break
     return cards
 
@@ -306,9 +346,9 @@ def merge(sport: str, stroke: str, cards: list[dict], ask: Callable, how: Recipe
 def support(members: list[dict]) -> dict:
     return {"channels": len({m.get("channel") or m["video"] for m in members}),
             "videos": len({m["video"] for m in members}),
-            "clips": len({m["skeleton"] for m in members}),
+            "clips": len({m["skeleton"] for m in members if m["skeleton"]}),
             "clips_showing_the_fix": len({m["skeleton"] for m in members
-                                          if m["frames_show"] in ("fix", "both_side_by_side")})}
+                                          if m["skeleton"] and m["frames_show"] in ("fix", "both_side_by_side")})}
 
 
 def scope_of(claimed: str, members: list[dict]) -> str:
@@ -343,11 +383,17 @@ def finish(sport: str, stroke: str, c: dict) -> dict:
             "support": support(c["members"]), "status": "candidate"}
 
 
-def cue_rows() -> list[dict]:
+def cue_rows(captions: bool = True) -> list[dict]:
+    """Every usable cue: the ones Claude checked against a clip and, if captions, the ones strokebank.drills read in the
+    full captions of a video (cues_text.jsonl), which have no clip behind them."""
     labels = {key_of(r): r for r in _read_jsonl(WORK / "labels.jsonl")}
-    return [{**j, "video": labels[k]["video"], "channel": labels[k].get("channel", ""),
+    rows = [{**j, "video": labels[k]["video"], "channel": labels[k].get("channel", ""),
              "skeleton": labels[k]["skeleton"]}
             for k, j in sorted(best_judgements().items()) if j["usable"] and k in labels and j["cue"].strip()]
+    if captions:
+        rows += sorted(({**r, "skeleton": ""} for r in _read_jsonl(WORK / "cues_text.jsonl") if r["cue"].strip()),
+                       key=lambda r: r["key"])
+    return rows
 
 
 # ---------------------------------------------------------------- steps

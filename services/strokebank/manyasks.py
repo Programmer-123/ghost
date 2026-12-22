@@ -113,7 +113,7 @@ def bank(rows: dict[str, dict]) -> dict[str, dict]:
 def rows_with_family(asker) -> dict[str, dict]:
     """Every usable clip with stills, and the cue library's name for its stroke."""
     rows = {c["key"]: c for cs in clips().values() for c in cs}
-    cues, out = cl.cue_rows(), {}
+    cues, out = cl.cue_rows(captions=False), {}
     for sport in sorted({r["sport"] for r in rows.values()}):
         fam = cl.families(sport, [c for c in cues if c["sport"] == sport], asker)
         for k, r in rows.items():

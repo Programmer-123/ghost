@@ -1117,11 +1117,13 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
             "id": i, "sport": "squash", "stroke": "drive", "fault": "f", "fix": fix, "scope": "shot_specific",
             "applies_to": "drive", "conditions": "", "phase": "contact", "disagreement": "",
             "support": {"channels": n, "videos": n}} for i, fix, n, _ in cards]}
-        (tmp_path / "cuelibrary.json").write_text(json.dumps(doc))
+        for f in ("cuelibrary.json", "cuelibrary_all.json"):
+            (tmp_path / f).write_text(json.dumps(doc))
         (tmp_path / "cuelibrary_members.json").write_text(json.dumps({i: cues for i, *_, cues in cards}))
         monkeypatch.setattr(cl, "cue_rows", lambda: [
-            {"key": k, "channel": f"ch{k}", "video": k, "applies_to": "drive", "fault": "f",
-             "cue": "near miss" if k == "3" else "x"} for *_, cues in cards for k in cues])
+            {"key": k, "channel": f"ch{k}", "video": k, "applies_to": "drive", "fault": "other", "sport": sport,
+             "cue": "near miss" if k == "3" else f"{fix} racket"}
+            for sport in ("squash", "tennis") for _, fix, _, cues in cards for k in cues])
 
     asked, looks, bodies = [], [], []
 
@@ -1140,8 +1142,9 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
                                      for line in text.splitlines()[1:]])
         if out is rg.Backings:
             return rg.Backings(entries=[rg.Backing(entry=i, same=[
-                int(x.split(":")[0]) for x in part.splitlines()[1:] if "near miss" not in x])
-                for i, part in enumerate(text.split("\n\n")[1:])])
+                int(x.split(":")[0]) for x in part.splitlines()[1:]
+                if f"] {part.splitlines()[0].split(' | ')[4]} racket" in x]) for i, part in enumerate(
+                    text.split("\n\n")[1:])])
         if out is rg.Bodies:  # the two readings agree on the knee only
             bodies.append(text)
             other = rg.Moves(number="lean", way="more" if len(bodies) % 2 else "less")
@@ -1158,14 +1161,14 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
         return rg.Entries(entries=rows)
 
     library([("aa", "early", 5, ["1", "2", "3"]), ("bb", "long", 3, ["4", "5"]), ("cc", "low", 2, ["6"]),
-             ("dd", "vague", 2, ["7"]), ("ee", "alone", 1, ["8"])])
+             ("dd", "vague", 2, ["7"]), ("ee", "early", 1, ["8"])])
     assert rg.make(["squash"], 30, tmp_path / "out", ask) == 0
     assert len(asked) == 2 and "left or right" in asked[1] and "at most 90" in asked[1]
     doc = json.loads((tmp_path / "out" / "squash.json").read_text())
     got = [(c["id"], c["cue"], c["when"], c["coaches"]) for c in doc["cards"]]
     # vague and one-coach cards are out; of two that cannot be told apart the one with fewer coaches goes; coaches are
-    # the channels that teach exactly this, so not the near miss
-    assert got == [("sq-racket-up-1", "early", "near the wall", 2), ("sq-racket-up-2", "long", "mid court", 2)]
+    # the channels that teach exactly this: not the near miss on its own card, but the same cue on another card
+    assert got == [("sq-racket-up-1", "early", "near the wall", 3), ("sq-racket-up-2", "long", "mid court", 2)]
     assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "drill_id", "body",
                                     "coaches", "checked"}
     assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]

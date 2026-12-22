@@ -7,12 +7,14 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
 code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
-looks for two entries that would tell a coach opposite things. Last, two readings that see only the entry, as a coach
-will, say whether they would tell a player that; what one calls wrong or both object to is left out. Then `coaches`
-is counted again: a card also holds near misses, so only channels whose own words ask for the change this entry asks
-for count, and an entry with fewer than two is left out. The coach who picks an entry, and may edit it, is the
-person who approves its words for a player. `body` names the numbers of the page's swing check that should move if the
-player does the cue, and which way, so the page can say whether the body really changed; only what two readings agree on.
+looks for two entries that would tell a coach opposite things. Then two readings that see only the entry, as a coach
+will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks
+an entry, and may edit it, is the person who approves its words for a player.
+
+`coaches` is counted again against the entry's own words, because a card also holds near misses: only channels that ask
+for exactly this change count, the most alike cues from outside the card are looked at too, and an entry with fewer than
+two is left out. `body` names the numbers of the page's swing check that should move if the player does the cue, and
+which way, so the page can say whether the body really changed; only what two readings agree on.
 
 A person can also check the entries (docs/strokebank/regroove_checked.json, kept in git). What they called wrong never
 comes back; what they approved or reworded goes out in exactly those words from then on, marked `checked`.
@@ -47,6 +49,7 @@ MAX = {"fault": 48, "cue": 90, "when": 90}
 SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "cricket": "cr", "boxing": "bo",
          "baseball": "bb", "softball": "so", "padel": "pa"}
 CHUNK = 30
+NEAR = 25  # cues outside an entry's card that are looked at when its coaches are counted
 TRIES = 3
 
 
@@ -248,21 +251,35 @@ def second_look(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
 
 def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
     """Sets `coaches` to the channels that teach exactly this entry, most first."""
+    if not entries:
+        return []
     members = json.loads((cl.WORK / "cuelibrary_members.json").read_text())
-    cues = {r["key"]: r for r in cl.cue_rows()} if entries else {}
+    stroke = {c["id"]: c["stroke"] for c in cl._load("cuelibrary_all.json")["cards"]}
+    of = {k: stroke[i] for i, keys in members.items() if i in stroke for k in keys}
+    cues = [c for c in cl.cue_rows() if c["sport"] == sport]
+    like = cl.likeness([f"{e['cue']} {e['fault']}" for e in entries] + [f"{c['cue']} {c['fault']}" for c in cues])
+    near = like[:len(entries)] @ like[len(entries):].T
 
-    def count(part: list[dict]) -> list[dict]:
-        mine = [[cues[k] for k in members.get(e["from"], []) if k in cues] for e in part]
+    def lines_for(n: int, e: dict) -> list[dict]:
+        mine = set(members.get(e["from"], []))
+        row = near[n].tocoo()
+        order = [cues[i] for _, i in sorted(zip(-row.data, row.col))]
+        more = [c for c in order if c["key"] not in mine and of.get(c["key"]) in (stroke.get(e["from"]), "general")]
+        return [c for c in cues if c["key"] in mine] + more[:NEAR]
+
+    looked = [lines_for(n, e) for n, e in enumerate(entries)]
+
+    def count(part: list[int]) -> list[dict]:
         text = f"Sport: {sport}.\n\n" + "\n\n".join(
             f"entry {i} | {', '.join(e['shots'])} | {e['side']} | {e['fault']} | {e['cue']} | {e['when'] or '-'}\n"
-            + "\n".join(f"  {n}: [{c['applies_to']}] {c['cue']} (fault: {c['fault'] or '-'})" for n, c in enumerate(m))
-            for i, (e, m) in enumerate(zip(part, mine)))
+            + "\n".join(f"  {n}: [{c['applies_to']}] {c['cue']} (fault: {c['fault'] or '-'})"
+                        for n, c in enumerate(looked[i])) for i, e in ((i, entries[i]) for i in part))
         got = {b.entry: set(b.same) for b in ask(BACKING_SYSTEM, text, Backings).entries}
-        return [{**e, "coaches": len({c["channel"] or c["video"] for n, c in enumerate(m) if n in got.get(i, ())})}
-                for i, (e, m) in enumerate(zip(part, mine))]
+        return [{**entries[i], "coaches": len({c["channel"] or c["video"] for n, c in enumerate(looked[i])
+                                               if n in got.get(i, ())})} for i in part]
 
-    done = [e for part in cl.together(ask, count, cl.chunks(entries, 8)) for e in part]
-    return sorted(done, key=lambda e: -e["coaches"])
+    parts = cl.chunks(list(range(len(entries))), 8)
+    return sorted((e for part in cl.together(ask, count, parts) for e in part), key=lambda e: -e["coaches"])
 
 
 def body_numbers(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
