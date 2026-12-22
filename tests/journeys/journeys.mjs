@@ -208,6 +208,42 @@ export const JOURNEYS = {
     await beth.heading("Count 40 again.");
   },
 
+  /** A player with no coach: their own shot, the link that brings it back on a new phone, and a coach who takes them on. */
+  async "own shot"({ phone, small }) {
+    const maya = await phone("player", { at: START, small });
+    await maya.open("play/");
+    await maya.link("Pick my shot").click();
+    await maya.heading("Pick one shot.");
+    await maya.btn("tennis").click();
+    await maya.btn("first serve").click();
+    await maya.look();
+    await maya.btn("Start").click();
+    await maya.btn("Count 40 balls").click();
+    await maya.tap(40, 14);
+    await maya.btn("Done").click();
+    await maya.look();
+    const own = await maya.sendLink("Send it to myself");
+    await maya.page.getByText("Ask a coach what to fix").click();
+    await maya.fill("Your first name", "Maya");
+    const ask = await maya.sendLink("Send it to a coach");
+
+    const [fresh, coach] = await Promise.all([phone("new phone", { at: START + 15 * DAY, small }), phone("coach", { at: START + DAY, small })]);
+    await fresh.open(own);
+    await fresh.heading("Count 40 again.");
+    await fresh.btn("Count 40 balls").click();
+    await fresh.tap(40, 25);
+    await fresh.says("Up by more than luck");
+    await fresh.btn("Done").click();
+    await fresh.says("25 of 40 in");
+    await fresh.look();
+
+    await coach.open(ask);
+    await coach.btn("Yes, add Maya").click();
+    await coach.heading("Maya");
+    await coach.look();
+    assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40"]);
+  },
+
   /** A phone two people share, and one of them taking their name off it. */
   async "a shared phone"({ phone }) {
     const sam = await phone("captain", { at: START });
