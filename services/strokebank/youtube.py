@@ -197,22 +197,51 @@ def has_captions_answer(vid: str) -> bool:
     return (d / f"{vid}.vtt").exists() or (d / f"{vid}.none").exists()
 
 
+def one_track(page: dict) -> str:
+    """The one caption track of a video worth asking for: English written by a person, else YouTube's own for a video
+    spoken in English. '' when the only English is a machine translation: YouTube limits those the most."""
+    written, heard = page.get("subtitles") or {}, page.get("automatic_captions") or {}
+    for lang in ["en", "en-GB", "en-US", *sorted(x for x in written if x.startswith("en-"))]:
+        if written.get(lang):
+            return lang
+    return next((x for x in ("en-orig", "en") if heard.get(x) and "tlang=" not in heard[x][0].get("url", "")), "")
+
+
 def fetch_captions(c: dict) -> bool:
-    """English captions for one video -> subs/<id>.vtt, or an empty <id>.none when YouTube has none. A dropped
-    connection or a request to slow down raises instead, so a bad night cannot mark good videos as captionless."""
+    """English captions for one video -> subs/<id>.vtt, or <id>.none when YouTube has none. A dropped connection or a
+    request to slow down raises instead, so a bad night cannot mark good videos as captionless. Asks for the video's
+    page once and then for one track; asking by language alone fetched the same track twice."""
     d = WORK / "subs"
     d.mkdir(parents=True, exist_ok=True)
-    cmd = _ytdlp() + ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en-orig,en,en-GB,en-US",
-                      "--sub-format", "vtt", "-o", str(d / "%(id)s.%(ext)s"), c["url"]]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    look = _ytdlp() + ["--skip-download", "--ignore-no-formats-error"]
+    res = subprocess.run(look + ["--extractor-args", "youtube:skip=hls,dash,translated_subs", "-J", c["url"]],
+                         capture_output=True, text=True)
+    raise_if_not_the_videos_fault(res.stderr)
+    try:
+        page = json.loads(res.stdout)
+    except json.JSONDecodeError:  # private, removed or for members only
+        page = {}
+    lang = one_track(page)
+    if not lang:
+        only = "only as a machine translation" if (page.get("automatic_captions") or {}).get("en") else ""
+        (d / f"{c['id']}.none").write_text(only)
+        return False
+    saved = d / f"{c['id']}.page.json"
+    # without its address a page that fails is not asked for again at once
+    saved.write_text(json.dumps({k: v for k, v in page.items() if k not in ("webpage_url", "original_url")}))
+    try:
+        res = subprocess.run(look + ["--abort-on-error", "--load-info-json", str(saved), "--write-subs",
+                                     "--write-auto-subs", "--sub-langs", lang, "--sub-format", "vtt",
+                                     "-o", str(d / "%(id)s.%(ext)s")],
+                             capture_output=True, text=True)
+    finally:
+        saved.unlink()
     got = sorted(d.glob(f"{c['id']}*.vtt"))
     if got:
         os.replace(got[0], d / f"{c['id']}.vtt")
-        for extra in got[1:]:
-            extra.unlink(missing_ok=True)
         return True
     raise_if_not_the_videos_fault(res.stderr)
-    (d / f"{c['id']}.none").touch()
+    (d / f"{c['id']}.none").write_text(f"listed but not fetched: {(res.stderr or '').strip()[-200:]}")
     return False
 
 

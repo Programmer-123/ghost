@@ -813,6 +813,38 @@ def test_a_bad_night_does_not_mark_videos_as_captionless(tmp_path, monkeypatch):
     assert waits == [300, 3600, 3600] and {p.name for p in (tmp_path / "subs").iterdir()} == {"a.none", "b.none", "c.none"}
 
 
+def test_one_caption_track_is_asked_for_and_never_a_machine_translation(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    def track(q):
+        return [{"ext": "vtt", "url": f"https://x/{q}"}]
+
+    heard = {"en-orig": track("lang=en"), "en": track("lang=en"), "fr": track("lang=en&tlang=fr")}
+    assert yt.one_track({"subtitles": {"de": track(""), "en-GB": track("")}, "automatic_captions": heard}) == "en-GB"
+    assert yt.one_track({"subtitles": {}, "automatic_captions": heard}) == "en-orig"
+    spanish = {"automatic_captions": {"es-orig": track("lang=es"), "en": track("lang=es&tlang=en")}}
+    assert yt.one_track(spanish) == yt.one_track({}) == ""
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    pages, asked = {"a": {"automatic_captions": heard, "webpage_url": "u"}, "b": spanish}, []
+
+    def run(cmd, **k):
+        asked.append(cmd)
+        out = ""
+        if "-J" in cmd:
+            out = json.dumps(pages[cmd[-1]])
+        else:  # the page is not asked for again if the track fails
+            assert "webpage_url" not in json.loads(open(cmd[cmd.index("--load-info-json") + 1]).read())
+            assert cmd[cmd.index("--sub-langs") + 1] == "en-orig"
+            (tmp_path / "subs" / "a.en-orig.vtt").write_text("WEBVTT")
+        return type("R", (), {"stderr": "", "stdout": out, "returncode": 0})()
+
+    monkeypatch.setattr(yt.subprocess, "run", run)
+    assert yt.fetch_captions({"id": "a", "url": "a"}) and not yt.fetch_captions({"id": "b", "url": "b"})
+    assert len(asked) == 3 and {p.name for p in (tmp_path / "subs").iterdir()} == {"a.vtt", "b.none"}
+    assert "translation" in (tmp_path / "subs" / "b.none").read_text()
+
+
 def test_learner_search_survives_the_plan_limit_and_a_silent_answer(tmp_path, monkeypatch):
     from strokebank import cuejudge
     from strokebank.planclaude import PlanLimit
