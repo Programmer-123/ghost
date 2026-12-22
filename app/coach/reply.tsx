@@ -4,7 +4,7 @@
 // one screen. The frame and the drawing are kept as they are made, so a phone that reloads the page mid-way loses
 // nothing but the video itself.
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { ArrowLeft, Send } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { FixFields } from "./fix-fields";
 import { FIX_IDS, type FixId } from "./fixes";
 import { drawReply, fileOf, sendFile } from "./picture";
 import { LIMITS, clean, encode, practiceOf, retestOf, retestsOf, type Plan } from "./plan";
+import { saidBefore } from "./said";
 import { EXAMPLE_SWING } from "./sample";
 import { DrawOn, FIT, FindFrame, urlOf, type Clip } from "./stage";
 import { dropStill, getStill, isLatest, putStill, type Still } from "./stills";
@@ -56,13 +57,14 @@ function keepTyped(plan: Plan, words: Words | null) {
   }
 }
 
-export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void }) {
+export function Reply({ plan, plans, onPlan }: { plan: Plan; /** Everybody on this phone, for what the coach has said before. */ plans: readonly Plan[]; onPlan: (p: Plan) => void }) {
   const [still, setStill] = useStill(plan.id, "reply");
   const [clip, setClip] = useState<Clip | null>(null); // their video, so another frame doesn't mean opening it again
   const [fix, setFix] = useState(() => typed(plan));
   const [missing, setMissing] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const ids = { cue: useId(), drill: useId() };
+  const said = useMemo(() => saidBefore(plans, plan), [plans, plan]);
   useKeptAs(plan.id, "reply", still);
   if (still === undefined) return null;
 
@@ -128,6 +130,7 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
               ids={ids}
               missing={missing}
               tucked
+              said={said}
             />
             <div className="flex gap-2.5">
               <Button type="button" onClick={save} className="h-14 flex-1 max-[359px]:px-2!">

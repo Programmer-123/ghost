@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { DAY } from "./phone.mjs";
 
 const OLD = JSON.parse(await readFile(new URL("old-links.json", import.meta.url), "utf8"));
@@ -107,6 +108,28 @@ export const JOURNEYS = {
     await friend.open(result);
     for (const words of ["Maya", "14 of 40 in", "29 of 40 in", "Racket up early", "COUNTED BY HAND"]) await friend.says(words);
     assert.equal(await friend.kept(PLANS), null, "a friend's phone kept somebody else's player");
+  },
+
+  /** Answering a second player on the same shot: what the coach said to the first is there to tap, and still theirs to change. */
+  async "own words"({ phone, small }) {
+    const coach = await phone("coach", { at: START, small });
+    await setUp(coach, { name: "Maya", cue: "Racket up early" });
+    await setUp(coach, { name: "Josh", cue: "Get low, Josh" });
+    await setUp(coach, { name: "Priya", remote: true });
+    const { id } = (await coach.kept(PLANS)).plans.find((p) => p.player === "Priya");
+    await coach.open(`#/p/${id}/reply`);
+    await coach.page.locator("input[type=file]").first().setInputFiles(fileURLToPath(new URL("../../public/coach/example-swing.jpg", import.meta.url)));
+    await coach.btn("Draw on this").click();
+    await coach.says("You've said before");
+    assert.equal(await coach.page.getByText("Get low, Josh").count(), 0, "words with Josh's name in them were offered for Priya");
+    await coach.btn("Racket up early").click();
+    await coach.look();
+    await coach.fill(/^What you.ll say to them/, "Racket up earlier still");
+    await coach.btn("Make the reply").click();
+    await coach.heading("Send it back.");
+    await coach.look();
+    const now = await coach.kept(PLANS);
+    assert.deepEqual(now.plans.map((p) => `${p.player}: ${p.cue}`).sort(), ["Josh: Get low, Josh", "Maya: Racket up early", "Priya: Racket up earlier still"]);
   },
 
   /** Links already in people's chats, and players already on their phones, from the version that was live on 22 Dec. */
