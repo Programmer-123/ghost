@@ -7,6 +7,7 @@
 
 import { areApart, became, nowOf, type Book, type Pair } from "./book";
 import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, takeIn, wasRemoved, type Count, type Kind, type Plan, type Store } from "./plan";
+import { unseen } from "./session";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
 export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
@@ -24,7 +25,7 @@ const sameBalls = (a: Count, b: Count) =>
  */
 export function gather(p: Plan, more: readonly Count[]): Plan {
   const all: Count[] = [];
-  for (const c of [...p.counts, ...more]) {
+  for (const c of [...p.counts, ...unseen(p, more)]) {
     const i = all.findIndex((o) => sameBalls(o, c));
     if (i < 0) all.push(c);
     // One that is here already stays as it is, whatever the other says it was. The earlier time is when it was hit.

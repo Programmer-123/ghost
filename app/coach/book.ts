@@ -2,7 +2,7 @@
 // which court, and which two players of one name turned out to be the same person or not. It's kept under a key of its own, so the players' store and every link stay as they were. What is read back
 // is checked, as a link is. No React, so session.test.ts can run it.
 
-import { LIMITS, clean, stamp } from "./plan";
+import { LIMITS, clean, stamp, whole } from "./plan";
 
 export const BOOK_KEY = "ghost.coach.session.v1";
 export const MOST_COURTS = 6;
@@ -10,9 +10,9 @@ export const MOST_COURTS = 6;
 export const LONG_MS = 12 * 3_600_000;
 
 /** Who is here, while it's still being put together. Everyone in the team is ticked until they're in `off`. */
-export type Setup = { team: string; courts: number; /** A player's plan, or `typed` for a name with none yet. */ off: string[]; /** Names typed in, not players yet. */ names: string[]; /** Those of them who play left-handed. The rest are shown as right-handed, so nobody is guessed at quietly. */ left: string[] };
+export type Setup = { team: string; courts: number; /** A player's plan, or `typed` for a name with none yet. */ off: string[]; /** Names typed in, not players yet. */ names: string[]; /** Those of them who play left-handed. The rest are shown as right-handed, so nobody is guessed at quietly. */ left: string[]; /** What is in the box and not added yet, as it was typed. */ text?: string };
 /** A session: each court's players in the order they were dealt, and who asked to go later. */
-export type Session = { team: string; at: number; lanes: string[][]; later: string[]; /** Put away by the captain, before its time was up. */ over?: true };
+export type Session = { team: string; at: number; lanes: string[][]; later: string[]; /** Put away by the captain, before its time was up. */ over?: true; /** The captain has said that a re-test due in a few days is counted now. */ early?: true; /** The shot changed while it was on: a player's plan on the shot before, then the one that took its place on court. */ moved?: Pair[] };
 export type Pair = [string, string];
 export type Book = {
   /** One of each for a team: the session being put together, and the last one started. */
@@ -28,7 +28,7 @@ export const EMPTY_BOOK: Book = { setups: [], sessions: [], same: [], apart: [] 
 /** A typed name's place in `off`. */
 export const typed = (name: string) => `+${name.toLowerCase()}`;
 
-const MOST = { people: 200, pairs: 400 } as const;
+const MOST = { people: 200, pairs: 400, text: 6000 } as const;
 const ID = /^[a-z0-9]{4,16}$/;
 const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -44,7 +44,8 @@ function readSetup(v: unknown): Setup[] {
   if (!isId(o.team)) return [];
   const names = list(o.names).slice(0, MOST.people).map((n) => clean(n, LIMITS.name)).filter(Boolean);
   const off = list(o.off).slice(0, 2 * MOST.people).filter((k): k is string => isId(k) || (typeof k === "string" && k.startsWith("+") && k.length <= LIMITS.name + 1));
-  return [{ team: o.team, courts: courts(o.courts), off: once(off), names: once(names), left: once(list(o.left).slice(0, MOST.people).flatMap((n) => names.find((x) => x === n) ?? [])) }];
+  const text = typeof o.text === "string" ? whole(o.text.slice(0, MOST.text)) : ""; // a line each, so it isn't made into one
+  return [{ team: o.team, courts: courts(o.courts), off: once(off), names: once(names), left: once(list(o.left).slice(0, MOST.people).flatMap((n) => names.find((x) => x === n) ?? [])), ...(text ? { text } : {}) }];
 }
 
 function readSession(v: unknown): Session[] {
@@ -52,7 +53,8 @@ function readSession(v: unknown): Session[] {
   if (!isId(o.team) || typeof o.at !== "number" || !Number.isFinite(o.at) || o.at <= 0) return [];
   const seen = new Set<string>();
   const lanes = list(o.lanes).slice(0, MOST_COURTS).map((l) => ids(l).filter((id) => !seen.has(id) && seen.add(id)));
-  return lanes.length ? [{ team: o.team, at: stamp(o.at), lanes, later: ids(o.later).filter((id) => seen.has(id)), ...(o.over === true ? { over: true as const } : {}) }] : [];
+  const moved = pairs(o.moved);
+  return lanes.length ? [{ team: o.team, at: stamp(o.at), lanes, later: ids(o.later).filter((id) => seen.has(id)), ...(o.over === true ? { over: true as const } : {}), ...(o.early === true ? { early: true as const } : {}), ...(moved.length ? { moved } : {}) }] : [];
 }
 
 export function parseBook(raw: string | null): Book {
@@ -90,7 +92,7 @@ export function became(b: Book, gone: string, now: string): Book {
     setups: b.setups.map((s) => ({ ...s, off: once(s.off.map(to)) })),
     sessions: b.sessions.map((s) => {
       const both = s.lanes.some((l) => l.includes(now));
-      return { ...s, lanes: s.lanes.map((l) => (both ? l.filter((id) => id !== gone) : l.map(to))), later: once(s.later.map(to)) };
+      return { ...s, lanes: s.lanes.map((l) => (both ? l.filter((id) => id !== gone) : l.map(to))), later: once(s.later.map(to)), ...(s.moved ? { moved: s.moved.map(([x, y]): Pair => [to(x), to(y)]) } : {}) };
     }),
     same: [...same, [gone, now] as Pair].slice(-MOST.pairs),
     apart: b.apart.map(([x, y]): Pair => [to(x), to(y)]).filter(([x, y], i, all) => x !== y && all.findIndex((p) => p.includes(x) && p.includes(y)) === i),
