@@ -1,13 +1,15 @@
 // Two clips of the same player, before and after a fix: which body numbers moved by more than their own swings vary,
 // and by more than the tracker gets wrong. A change is only called real when both are true, and never from fewer than
-// six readable swings in each clip (FEWEST). It says the
-// body moved; it never says the change caused a better result, or that the fix caused the change.
+// six readable swings in each clip (FEWEST). It says the body moved; it never says the change caused a better result, or
+// that the fix caused the change.
 
 import type { Body } from "./body";
 import { METRICS, apart, asShown, metric, type MetricId } from "./measure";
 
 export type Change = {
   id: MetricId;
+  /** On a number that can go either way (`MetricInfo.across`), the one of these further from nothing is plus, and the
+   *  other is minus if it's on the other side. `show` gives the size. */
   before: number;
   after: number;
   /** after - before, in the measure's own unit. */
@@ -26,16 +28,11 @@ export type Change = {
 /** Why two whole videos can't be compared, whatever their numbers say. */
 export type NotAlike = "view" | "old" | "hand";
 export const NOT_ALIKE: Record<NotAlike, string> = {
-  view: "The two videos see the player from different angles, and that alone moves these numbers. Film the next one from the same spot as the first.",
+  view: "The two videos see the player from different angles, or their body is turned much further round in one. That alone moves these numbers. Film the next one from the same spot as the first.",
   old: "The page now checks that both videos were filmed from the same spot, and one of these was read before it did. Open that video again, below, to compare it.",
   hand: "One video was read as right-handed and the other as left-handed. Open the first one again to compare the two.",
 };
 export type NotCalled = NotAlike | "tilt" | "few" | "small";
-
-const middle = (xs: readonly number[]) => {
-  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 
 /** A small fixed sequence, so the same two clips always give the same answer. */
 function shuffler(seed: number) {
@@ -43,25 +40,34 @@ function shuffler(seed: number) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-/** Chance of a gap between the two middles at least this big if the swings all came from one player on one day. */
+/** Each reading's place from the smallest up, equal readings sharing one. */
+function placesOf(all: readonly number[]): number[] {
+  return all.map((v) => all.reduce((n, x) => n + (x < v ? 1 : x === v ? 0.5 : 0), 0.5));
+}
+
+/**
+ * Chance that one side's swings read this much higher than the other's if they all came from one player on one day.
+ * Asked of the swings' places in order rather than of the gap between the two middles: with 6 or 7 a side there are few
+ * middles to shuffle into, and a real change was missed for that alone (README). One wild swing can't make a change.
+ */
 export function chanceOf(a: readonly number[], b: readonly number[], tries = 4000): number {
-  const seen = Math.abs(middle(b) - middle(a)), all = [...a, ...b], rand = shuffler(a.length * 7919 + b.length);
+  const places = placesOf([...a, ...b]), even = (a.length * (places.length + 1)) / 2, rand = shuffler(a.length * 7919 + b.length);
+  const gap = (order: readonly number[]) => Math.abs(order.slice(0, a.length).reduce((sum, x) => sum + x, 0) - even);
+  const seen = gap(places), pool = [...places];
   let as = 0;
   for (let k = 0; k < tries; k += 1) {
-    const pool = [...all];
     for (let i = pool.length - 1; i > 0; i -= 1) {
       const j = Math.floor(rand() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    if (Math.abs(middle(pool.slice(a.length)) - middle(pool.slice(0, a.length))) >= seen - 1e-9) as += 1;
+    if (gap(pool) >= seen - 1e-9) as += 1;
   }
   return (as + 1) / (tries + 1);
 }
 
 /** The level at which a gap is called more than chance. */
 export const CHANCE = 0.05;
-/** Fewer readable swings than this in either video and nothing is called. With 5 each, shuffling can't get under the
- *  bar Holm's correction sets, however far apart the two videos are; with 6 it can. */
+/** Fewer readable swings than this in either video and nothing is called: one or two odd swings would settle it. */
 export const FEWEST = 6;
 
 /**
@@ -87,12 +93,6 @@ export function notAlike(before: Filmed, after: Filmed): NotAlike | null {
 }
 const turnedBy = (a: Filmed, b: Filmed) => (a.view && b.view ? apart(a.view.turn, b.view.turn) : 0);
 
-/** A clip's number with the scene's turn taken off each swing. Turning a picture clockwise tips everybody in it to the
- *  right: that is more lean for a swing going right, and less for one going left, whichever hand it was played with. */
-function straightened(id: MetricId, clip: Filmed, tilt: number): number[] {
-  return clip.swings.flatMap((s) => (s.values[id] === undefined ? [] : [s.values[id]! - tilt * s.forward]));
-}
-
 /**
  * What moved between two videos. `tilt` is how far the scene is turned in the after video against the before, degrees,
  * clockwise positive (level.ts), or null when that couldn't be told.
@@ -103,12 +103,16 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
     const [a, b] = [before, after].map((side) => side.summary.find((s) => s.id === m.id)).map((s) => s && asShown(s));
     if (!a || !b || a.middle === null || b.middle === null) continue;
     const tips = m.level !== undefined && tilt !== null, tooTipped = tips && Math.abs(tilt) > MOST_TIPPED;
-    const values = tips && !tooTipped && !unlike ? straightened(m.id, after, tilt) : b.values, now = values === b.values ? b.middle : middle(values);
+    // Turning a picture clockwise leans everybody in it that much more to the right.
+    const off = tips && !tooTipped && !unlike ? tilt : 0, values = b.values.map((v) => v - off), now = b.middle - off;
     const by = now - a.middle, few = Math.min(a.values.length, values.length) < FEWEST, needed = (tips ? m.level! : m.floor) + VIEW_MOVES * turned;
     const never = unlike ?? (tooTipped ? "tilt" : few ? "few" : null);
+    // The test is on the number as it was read, so leaning 8° one way and then 8° the other is 16° and not nothing. Only
+    // then is it put the way round it's shown.
+    const way = m.across && (Math.abs(now) > Math.abs(a.middle) ? now : a.middle) < 0 ? -1 : 1;
     out.push({
-      id: m.id, before: a.middle, after: now, by, p: never ? null : chanceOf(a.values, values), real: !never && Math.abs(by) >= needed,
-      why: never ?? "small", ...(now !== b.middle && { tilt: b.middle - now }),
+      id: m.id, before: way * a.middle, after: way * now, by: way * by, p: never ? null : chanceOf(a.values, values), real: !never && Math.abs(by) >= needed,
+      why: never ?? "small", ...(off && { tilt: way * off }),
     });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
@@ -127,8 +131,8 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
 
 /** A number as a coach reads it. */
 export function show(id: MetricId, v: number): string {
-  const { unit } = metric(id);
-  if (unit === "deg") return `${Math.round(v)}°`;
+  const { unit, across } = metric(id);
+  if (unit === "deg") return `${Math.round(across ? Math.abs(v) : v)}°`;
   if (unit === "ms") return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v / 10) * 10} ms`;
   return `${Math.round(v * 100)}%`;
 }
@@ -136,6 +140,10 @@ export function showBy(id: MetricId, by: number): string {
   const s = show(id, Math.abs(by));
   return `${/^0\D/.test(s) ? "" : by > 0 ? "+" : "−"}${s}`;
 }
+/** True when it went from one side to the other, by numbers a coach can see. */
+export const crossed = (c: Change) => metric(c.id).across !== undefined && c.before * c.after < 0 && Math.min(Math.abs(c.before), Math.abs(c.after)) >= 0.5;
+/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. */
+export const moved = (c: Change) => (crossed(c) ? show(c.id, c.by) : showBy(c.id, c.by));
 /** Why a change isn't called, as the page says it beside the numbers. */
 export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   view: "not compared: filmed from different angles",
@@ -145,9 +153,10 @@ export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   few: `too few swings to call: it takes ${FEWEST} in each video`,
   small: "too small a change to call",
 };
-/** "further from the body", "closer to the body", or "no change" when it's within the tracker's error. */
+/** "leaning over more", "more upright", or "no clear change" when it isn't called. */
 export function wordFor(c: Change): string {
   if (!c.real) return "no clear change";
   const m = metric(c.id);
+  if (crossed(c)) return m.across!;
   return c.by > 0 ? m.more : m.less;
 }

@@ -18,8 +18,8 @@ import { basename } from "node:path";
 import { momentsOf, shotsIn } from "../app/film/hits";
 import { RATE, impactsIn } from "../app/film/impacts";
 import { viewOf } from "../app/swing/body";
-import { WHY_NOT_CALLED, compare, show, showBy } from "../app/swing/compare";
-import { LEFT_OUT, METRICS, hitsByHand, median, readSwing, summarise, type Hand, type Pose, type SwingRead } from "../app/swing/measure";
+import { WHY_NOT_CALLED, compare, moved, show } from "../app/swing/compare";
+import { LEFT_OUT, METRICS, hitsByHand, median, readSwing, readSwings, summarise, type Hand, type Pose, type SwingRead } from "../app/swing/measure";
 
 type Raw = { aspect: number; fps: number; poses: { t: number; p: number[][]; w?: [number, number, number][] }[] };
 const load = (path: string) => {
@@ -53,7 +53,7 @@ if (what === "clip") {
   const [first, clip, hand, ...others] = rest;
   const hits = hitsOf(clip);
   const files = [first, ...others].map(load);
-  const reads = files.map((f) => hits.map((t) => readSwing(f.poses, t, hand as Hand, f.aspect, hits, ALL)).filter((s): s is SwingRead => !!s));
+  const reads = files.map((f) => readSwings(f.poses, hits, hand as Hand, f.aspect, ALL));
   console.log(`${basename(clip)}: ${hits.length} hits heard`);
   [first, ...others].forEach((f, i) => table(basename(f), reads[i]));
   if (reads.length > 1) {
@@ -72,7 +72,7 @@ if (what === "clip") {
   const [aj, ac, bj, bc, hand] = rest;
   const side = (j: string, c: string) => {
     const f = load(j);
-    return f.poses.length ? hitsOf(c).map((t, _, hits) => readSwing(f.poses, t, hand as Hand, f.aspect, hits)).filter((s): s is SwingRead => !!s) : [];
+    return f.poses.length ? readSwings(f.poses, hitsOf(c), hand as Hand, f.aspect) : [];
   };
   const a = side(aj, ac), b = side(bj, bc);
   table(basename(ac), a);
@@ -81,7 +81,7 @@ if (what === "clip") {
   const filmed = (swings: SwingRead[]) => ({ swings, summary: summarise(swings), view: viewOf(swings, hand as Hand), hand: hand as Hand });
   for (const c of compare(filmed(a), filmed(b))) {
     const m = METRICS.find((x) => x.id === c.id)!;
-    console.log(`  ${m.name.padEnd(36)} ${show(c.id, c.before)} -> ${show(c.id, c.after)}  ${showBy(c.id, c.by)}  ${c.real ? "REAL" : WHY_NOT_CALLED[c.why ?? "small"]}  p=${c.p?.toFixed(3)}`);
+    console.log(`  ${m.name.padEnd(36)} ${show(c.id, c.before)} -> ${show(c.id, c.after)}  ${moved(c)}  ${c.real ? "REAL" : WHY_NOT_CALLED[c.why ?? "small"]}  p=${c.p?.toFixed(3)}`);
   }
 } else if (what === "thetis") {
   const dir = rest[0];
@@ -98,7 +98,7 @@ if (what === "clip") {
     if (!swing) { missed += 1; continue; }
     rows.push({ person: Number(/p(\d+)/.exec(f)![1]), swing });
   }
-  console.log(`${rows.length} swings found, ${missed} clips with none. Camera side on to the swing in ${rows.filter((r) => r.swing.forward).length}.`);
+  console.log(`${rows.length} swings found, ${missed} clips with none. The hit goes across the picture in ${rows.filter((r) => r.swing.forward).length}.`);
   for (const m of ALL) {
     const got = rows.filter((r) => r.swing.values[m.id] !== undefined);
     const why = new Map<string, number>();

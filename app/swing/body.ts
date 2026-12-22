@@ -2,7 +2,7 @@
 // the one swing that sits closest to the middle, to draw. No React and no browser calls but the types, so
 // measure.test.ts can run it.
 
-import { METRICS, LM, around, asShown, metric, middleTurn, nearest, readSwing, summarise, type Hand, type MetricId, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
+import { METRICS, LM, around, asShown, metric, middleTurn, nearest, readSwings, summarise, tellWay, type Hand, type MetricId, type Pose, type Spot, type Summary, type SwingRead, type Told } from "./measure";
 
 /** The least a point's `v` may be to be drawn. A part the tracker couldn't see isn't drawn where it guessed. */
 export const DRAWN = 0.3;
@@ -30,6 +30,8 @@ export type Body = {
   summary: Summary[];
   /** Missing on bodies kept before 22 Dec 2026, which `compare` then won't call a change on. */
   view?: View;
+  /** Which way they were hitting, given by the coach because the page couldn't tell. */
+  told?: Told;
   /** The swing drawn: closest to the clip's middle on every number that could be read. */
   shown: {
     t: number;
@@ -67,7 +69,7 @@ export function viewOf(swings: readonly SwingRead[], hand: Hand): View | undefin
 }
 
 export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Hand, aspect: number, fps: number, byHand: boolean, made = Date.now()): Body {
-  const swings = hits.map((t) => readSwing(poses, t, hand, aspect, hits)).filter((s): s is SwingRead => !!s);
+  const swings = readSwings(poses, hits, hand, aspect);
   const summary = summarise(swings);
   let best: SwingRead | null = null, bestGap = Infinity;
   for (const s of swings) {
@@ -88,6 +90,14 @@ export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Ha
     made, hand, aspect, fps, byHand, swings, summary, ...(view && { view }),
     shown: best && at >= 0 ? { t: best.t, points: poses[at].p, forward: best.forward, ...(motion.length > 1 && { motion }) } : null,
   };
+}
+
+/** True when the page couldn't tell which way they were hitting, so the coach is asked. */
+export const asksWay = (b: Body) => b.swings.some((s) => s.either);
+/** The same body with the coach's answer: every number that hangs on it read again from what was kept. */
+export function withWay(b: Body, told: Told): Body {
+  const swings = tellWay(b.swings, told), forward = told === "left" ? -1 : told === "right" ? 1 : 0;
+  return { ...b, told, swings, summary: summarise(swings), shown: b.shown && { ...b.shown, forward } };
 }
 
 /** The lines of a body, as pairs of point numbers. Face and hands left out: they say nothing here and clutter it. */

@@ -13,9 +13,9 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { turnBetween, type Box, type Grey } from "../filming/level";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
-import { BONES, DRAWN, bodyOf, lineUp, numberOf, shownOf, type Body } from "./body";
-import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, notAlike, show, showBy, wordFor, type Change } from "./compare";
-import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand } from "./measure";
+import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, shownOf, withWay, type Body } from "./body";
+import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, wordFor, type Change } from "./compare";
+import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Told } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
 
@@ -147,7 +147,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
         {kept && <Label>{swingsWords(kept.body)}</Label>}
       </div>
       <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} onChange={(e) => void open(e.target.files?.[0])} />
-      {kept && !busy && <Swing kept={kept} side={side} />}
+      {kept && !busy && <Swing kept={kept} side={side} onTold={(told) => onKept({ ...kept, body: withWay(kept.body, told) })} />}
       {busy && (
         <div role="status" className="grid aspect-4/5 place-items-center border px-6 text-center">
           <Label>{stepWords(step)}</Label>
@@ -174,11 +174,13 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
 const swingsWords = (b: Body) => (b.byHand ? "1 swing" : `${b.swings.length} ${b.swings.length === 1 ? "swing" : "swings"}`);
 
 /** The frame the numbers sit closest to, with the body drawn on it, and the clip's numbers. */
-function Swing({ kept, side }: { kept: Kept; side: Side }) {
+function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: Told) => void }) {
   const url = useMemo(() => URL.createObjectURL(kept.frame), [kept.frame]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const { body } = kept;
   const shown = shownOf(body);
+  // What couldn't be read, and why. While the page is still asking which way they were hitting, the question says it.
+  const missing = METRICS.flatMap((m) => numberOf(body, m.id) ?? []).filter((s) => s.middle === null && s.why && !(s.why === "way" && !body.told && asksWay(body)));
   // Too few swings for a clip's number: each swing's own is shown, and nothing is compared.
   const few = body.swings.length < ENOUGH.swings ? body.summary.filter((s) => s.values.length && METRICS.some((m) => m.id === s.id)) : [];
   return (
@@ -196,6 +198,7 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           </svg>
         )}
       </figure>
+      {asksWay(body) && <WhichWay told={body.told} onTold={onTold} />}
       {shown.length ? (
         <dl className="flex flex-col">
           {shown.map((s) => (
@@ -207,6 +210,13 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
               </dd>
             </div>
           ))}
+          {missing.map((s) => (
+            <div key={s.id} className="flex flex-col gap-1 border-b py-2.5 text-[15px]">
+              <dt className="text-(--soft)">{metric(s.id).name}</dt>
+              <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {whyNot(s.id, s.why!)}.</dd>
+            </div>
+          ))}
+          <AsSeen ids={shown.map((s) => s.id)} className="pt-3" />
         </dl>
       ) : few.length ? (
         <div className="flex flex-col gap-3">
@@ -224,10 +234,41 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
             ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
-            : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+            : "Nothing could be read clearly from this video. Film from the side, so the hit goes across the picture, with the whole body in it and in good light."}
         </p>
       )}
     </div>
+  );
+}
+
+const WAYS: readonly [Told, string][] = [["left", "Left"], ["right", "Right"], ["neither", "Towards or away from the camera"]];
+/** Asked when the pictures don't show it plainly. It says which leg is in front, so only the knee hangs on it. */
+function WhichWay({ told, onTold }: { told?: Told; onTold: (told: Told) => void }) {
+  return (
+    <div className="flex flex-col gap-3 border p-4">
+      <p className="text-[15px] leading-relaxed">Which way were they hitting?</p>
+      {/* Left and right side by side, and the long answer on a row of its own. */}
+      <Segments aria-label="Which way they were hitting" className="flex-wrap [&>*]:flex-1 [&>:last-child]:-mt-px [&>:last-child]:ml-0! [&>:last-child]:basis-full">
+        {WAYS.map(([way, words]) => (
+          <Segment key={way} pressed={told === way} onClick={() => onTold(way)}>
+            {words}
+          </Segment>
+        ))}
+      </Segments>
+      <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+        {told ? "Your answer is used for every swing in this video. Tap another to change it." : "Left or right as you see it in this picture. The page couldn't tell, and it needs it to know which leg is in front, for the knee."}
+      </p>
+    </div>
+  );
+}
+
+/** What the numbers are and aren't, beside them. */
+function AsSeen({ ids, className }: { ids: readonly MetricId[]; className?: string }) {
+  if (!ids.length) return null;
+  return (
+    <p className={cn("text-[13.5px] leading-relaxed text-muted-foreground", className)}>
+      As this camera sees {ids.length > 1 ? "them" : "it"}, for comparing two videos filmed from the same spot. {ids.includes("knee") && "The knee is a coarse number, and usually reads a little straighter than it really is."}
+    </p>
   );
 }
 
@@ -298,6 +339,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
               {real.slice(0, 3).map((c) => (
                 <BigChange key={c.id} c={c} />
               ))}
+              <AsSeen ids={real.slice(0, 3).map((c) => c.id)} />
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
@@ -373,7 +415,7 @@ function Row({ c, compared }: { c: Change; compared: boolean }) {
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} {compared ? "→" : "and"} {show(c.id, c.after)}
-        {compared && <span className="text-muted-foreground"> ({showBy(c.id, c.by)})</span>}
+        {compared && <span className="text-muted-foreground"> ({moved(c)})</span>}
       </span>
     </div>
   );
@@ -381,7 +423,10 @@ function Row({ c, compared }: { c: Change; compared: boolean }) {
 
 /** The two bodies at the hit, hips on top of each other and the same size, facing the same way. */
 function LinedUp({ before, after, tilt }: { before: Body; after: Body; tilt: number }) {
-  const bodies = ([["before", before], ["after", after]] as const).flatMap(([side, b]) => (b.shown ? [{ side, pts: lineUp(b.shown.points, b.aspect, b.shown.forward, side === "after" ? tilt : 0) }] : []));
+  // Turned to face right only when both videos show which way that is. They see the player from the same place, so as
+  // filmed they face the same way anyway.
+  const told = [before, after].every((b) => b.shown?.forward);
+  const bodies = ([["before", before], ["after", after]] as const).flatMap(([side, b]) => (b.shown ? [{ side, pts: lineUp(b.shown.points, b.aspect, told ? b.shown.forward : 0, side === "after" ? tilt : 0) }] : []));
   if (!bodies.length) return null;
   const all = bodies.flatMap((b) => b.pts.filter((_, i) => BONES.some(([x, y]) => x === i || y === i)));
   const pad = 0.4;
@@ -400,7 +445,7 @@ function LinedUp({ before, after, tilt }: { before: Body; after: Body; tilt: num
       <figcaption className="flex flex-wrap gap-x-5 gap-y-1 text-[13.5px] text-(--soft)">
         <span><span style={{ color: YOU_COLOUR }}>—</span> before</span>
         <span><span style={{ color: GHOST_COLOUR }}>—</span> after</span>
-        <span>At the hit, hips lined up, same size, facing right. Parts the tracker couldn&apos;t see aren&apos;t drawn.</span>
+        <span>At the hit, hips lined up, same size{told ? ", facing right" : ""}. Parts the tracker couldn&apos;t see aren&apos;t drawn.</span>
       </figcaption>
     </figure>
   );
@@ -412,9 +457,9 @@ function HowItWorks() {
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>A knee is only read where the thigh and the shin both lie across the picture, near enough, and it holds still either side of the hit. It is the bend as this camera sees it, not the true angle: a leg turned a little towards the camera looks straighter than it is. Which leg is in front comes from the way the hit goes across the picture, so filmed from behind or in front there is no knee number. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
         <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
-        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video&apos;s lean before the two are compared. When it can&apos;t be told, a lean must change by {metric("lean").floor}° before it&apos;s called, instead of {metric("lean").level}°.</p>
+        <p>Body lean is how far the shoulders are from straight above the hips in the picture, whichever way. From the side that is mostly leaning into the shot, and from behind mostly bending over the ball: one camera can&apos;t split the two. It is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video before the two are compared. When it can&apos;t be told, the lean must change by {metric("bodyLean").floor}° before it&apos;s called, instead of {metric("bodyLean").level}°.</p>
         <p>Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>

@@ -1,9 +1,9 @@
 // node --import jiti/register --test app/swing/*.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DRAWN, bodyOf, lineUp, shownOf, viewOf, type Body } from "./body";
-import { FEWEST, MOST_TIPPED, SAME_VIEW, chanceOf, compare, notAlike, show, showBy, type Filmed } from "./compare";
-import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary, type SwingRead } from "./measure";
+import { DRAWN, asksWay, bodyOf, lineUp, shownOf, viewOf, withWay, type Body } from "./body";
+import { FEWEST, MOST_TIPPED, SAME_VIEW, chanceOf, compare, moved, notAlike, show, showBy, wordFor, type Filmed } from "./compare";
+import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, wayOf, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary, type SwingRead } from "./measure";
 
 /** Two clips' numbers, both filmed from the player's left. */
 const from = (summary: Summary[], turn = 80, swings: SwingRead[] = []): Filmed => ({ summary, swings, hand: "right", view: { turn, arm: turn > 0 ? "far" : "near" } });
@@ -15,10 +15,10 @@ const EVERY = [...METRICS, ...LEFT_OUT];
 /**
  * A made-up right-hander filmed side on, hitting towards the picture's right, at 60 pictures a second. Sizes are in
  * frame heights on a square frame. `knee` is the front knee's bend; `depth` tips the front shin towards the camera;
- * `lean` is the body's, forward. The
- * hand is up from `ready` ms before the hit to 100 ms before it. `slow` plays the whole thing that many times slower.
+ * `lean` is the body's, forward; `backFoot` is how far across the back foot is. The
+ * hand is up from `ready` ms before the hit to 100 ms before it, and down by 30 ms before it. `slow` plays the whole thing that many times slower.
  */
-function player({ knee = 40, lean = 0, depth = 0, armOut = 50, jump = 0, t0 = 1000, ready = 600, slow = 1 } = {}): Pose[] {
+function player({ knee = 40, lean = 0, depth = 0, armOut = 50, jump = 0, t0 = 1000, ready = 600, slow = 1, backFoot = 0.2 } = {}): Pose[] {
   const poses: Pose[] = [];
   for (let k = 0; k < 120; k += 1) {
     const t = k * (1000 / 60), s = (t - t0) / slow / 1000; // seconds from the hit
@@ -33,12 +33,12 @@ function player({ knee = 40, lean = 0, depth = 0, armOut = 50, jump = 0, t0 = 10
     const kx = 0.5 + thigh * Math.sin(a1), ky = 0.55 + thigh * Math.cos(a1);
     put(LM.lKnee, kx, ky);
     put(LM.lAnkle, kx + shin * Math.sin(a2) * Math.cos(depth), ky + shin * Math.cos(a2), shin * Math.sin(depth) * 3);
-    put(LM.rKnee, 0.45, 0.75); put(LM.rAnkle, 0.4, 0.95);
+    put(LM.rKnee, 0.35, 0.75); put(LM.rAnkle, backFoot, 0.95);
     // Arm: swinging forward through the hit, the elbow `armOut` degrees from the side of the body.
     const swing = 2.5 * s * 3, ang = (armOut * Math.PI) / 180;
     put(LM.rElbow, 0.5 + 0.15 * Math.sin(ang), 0.3 + 0.15 * Math.cos(ang), 0.09);
-    const up = s <= -0.1 && s >= -ready / 1000 - 1e-6;
-    put(LM.rWrist, 0.5 + 0.15 * Math.sin(ang) + 0.12 + Math.max(-0.3, swing * 0.3), up ? 0.25 : 0.3 + 0.15 * Math.cos(ang) + 0.05, 0.09);
+    const up = s < -ready / 1000 - 1e-6 ? 0 : Math.min(1, Math.max(0, (-0.03 - s) / 0.07)), low = 0.3 + 0.15 * Math.cos(ang) + 0.05;
+    put(LM.rWrist, 0.5 + 0.15 * Math.sin(ang) + 0.12 + Math.max(-0.3, swing * 0.3), low + (0.25 - low) * up, 0.09);
     put(LM.lElbow, 0.45, 0.4); put(LM.lWrist, 0.42, 0.45);
     if (jump && Math.abs(t - t0) < 1) p[LM.lKnee] = { ...p[LM.lKnee], x: p[LM.lKnee].x + jump };
     poses.push({ t, p, w });
@@ -59,7 +59,27 @@ test("with no way forward to go on, the front knee isn't guessed", () => {
   const r = readSwing(still, 1000, "right", 1)!;
   assert.equal(r.forward, 0);
   assert.equal(r.values.knee, undefined);
-  assert.equal(r.why.knee, "view");
+  assert.equal(r.why.knee, "way");
+  // It's the page that couldn't tell, so the filming isn't blamed.
+  assert.doesNotMatch(whyNot("knee", "way"), /film|camera/);
+});
+
+/** The same swing off the other foot, as on a backhand: every left leg point is the right one's. */
+const offRightFoot = (poses: Pose[]) => poses.map((q) => {
+  const legs: Record<number, number> = { [LM.lKnee]: LM.rKnee, [LM.rKnee]: LM.lKnee, [LM.lAnkle]: LM.rAnkle, [LM.rAnkle]: LM.lAnkle };
+  return { ...q, p: q.p.map((_, i) => q.p[legs[i] ?? i]), w: q.w!.map((_, i) => q.w![legs[i] ?? i]) };
+});
+
+test("the front knee is the front leg's, forehand or backhand, and isn't read when the feet can't be told apart", () => {
+  const backhand = readSwing(offRightFoot(player({ knee: 35 })), 1000, "right", 1)!;
+  assert.ok(Math.abs(backhand.values.knee! - 35) < 1, String(backhand.values.knee));
+  // The front ankle is at 0.5 and half a torso is 0.125.
+  assert.ok(readSwing(player({ backFoot: 0.36 }), 1000, "right", 1)!.values.knee !== undefined);
+  for (const backFoot of [0.4, 0.5, 0.55]) assert.equal(readSwing(player({ backFoot }), 1000, "right", 1)!.why.knee, "feet", `back foot at ${backFoot}`);
+  // The tracker takes one leg for the other in the picture after the hit.
+  const poses = player(), other = offRightFoot(player());
+  assert.equal(readSwing(poses.map((q, i) => (q.t > 1005 && q.t < 1025 ? other[i] : q)), 1000, "right", 1)!.why.knee, "feet");
+  assert.match(whyNot("knee", "feet"), /^the front leg couldn't be told from the back one/);
 });
 
 test("a shin pointing at the camera isn't read", () => {
@@ -129,7 +149,7 @@ test("a missing picture beside the hit is a reason, not another moment's picture
 test("only the pictures a number needs are looked at, and the leg only when contact in front could be read", () => {
   const touched = (poses: Pose[], which = LEFT_OUT) => {
     const seen: number[] = [];
-    readSwing(poses.map((q) => ({ get p() { seen.push(q.t); return q.p; }, t: q.t, w: q.w })), 1000, "right", 1, [1000], which);
+    readSwing(poses.map((q) => ({ get p() { seen.push(q.t); return q.p; }, t: q.t, w: q.w })), 1000, "right", 1, [1000], which, 1);
     return [...new Set(seen)].sort((a, b) => a - b);
   };
   const down = player();
@@ -192,17 +212,20 @@ test("nothing is called from fewer than three swings, however far apart they are
 test("a body kept with the numbers since left out still opens, and they are neither shown nor compared", () => {
   const kept = (ahead: number, armAway: number, ready: number): Body => ({
     made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings: [], shown: null,
-    summary: [clipOf("ahead", Array(9).fill(ahead)), clipOf("armAway", Array(9).fill(armAway)), clipOf("knee", Array(9).fill(40)), clipOf("lean", Array(9).fill(5)), clipOf("ready", Array(9).fill(ready))],
+    summary: [clipOf("ahead", Array(9).fill(ahead)), clipOf("armAway", Array(9).fill(armAway)), clipOf("knee", Array(9).fill(40)), clipOf("bodyLean", Array(9).fill(5)), clipOf("ready", Array(9).fill(ready))],
   });
   const before = kept(0.1, 20, 1001), after = kept(0.6, 60, 500);
-  assert.deepEqual(shownOf(before).map((s) => s.id), ["knee", "lean"]);
-  assert.deepEqual(shownOf(after).map((s) => s.id), ["knee", "lean"]);
+  assert.deepEqual(shownOf(before).map((s) => s.id), ["knee", "bodyLean"]);
+  assert.deepEqual(shownOf(after).map((s) => s.id), ["knee", "bodyLean"]);
   // The look back's own length was once kept as the time the hand went up. If that number comes back, it isn't one.
   assert.deepEqual([asShown(before.summary[4]).middle, asShown(before.summary[4]).why, asShown(after.summary[4]).middle], [null, "slow", 500]);
   const changes = compare(before, after);
-  assert.deepEqual(changes.map((c) => c.id).sort(), ["knee", "lean"]);
+  assert.deepEqual(changes.map((c) => c.id).sort(), ["bodyLean", "knee"]);
   assert.ok(changes.every((c) => !c.real));
   assert.equal(show("ahead", 0.31), "31%"); // anything still naming one can say it
+  // "Lean into the shot" was another number, read forwards from a guess: it's never set against body lean.
+  const lean = { ...clipOf("bodyLean", Array(9).fill(19)), id: "lean" as MetricId }, was = { ...from([clipOf("knee", Array(9).fill(40)), lean]) };
+  assert.deepEqual(compare(was, from([clipOf("knee", Array(9).fill(40)), clipOf("bodyLean", Array(9).fill(-19))])).map((c) => c.id), ["knee"]);
 });
 
 const swingsWith = (knees: number[]) => knees.map((knee) => readSwing(player({ knee }), 1000, "right", 1)!);
@@ -225,6 +248,11 @@ test("a shift smaller than the tracker's own error is never called, however stea
 test("the chance of a gap is about 1 when the two are the same and small when they are apart", () => {
   assert.ok(chanceOf([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) > 0.9);
   assert.ok(chanceOf([1, 2, 3, 4, 5, 6], [11, 12, 13, 14, 15, 16]) < 0.01);
+  // Seven a side, and one of the second seven back among the first.
+  assert.ok(chanceOf([38, 41, 36, 44, 40, 43, 39], [52, 55, 50, 58, 54, 41, 57]) < 0.025);
+  // One wild swing isn't a change, and neither are ties.
+  assert.ok(chanceOf([38, 41, 36, 44, 40, 43, 39], [39, 42, 37, 43, 40, 38, 95]) > 0.3);
+  assert.equal(chanceOf([2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2]), 1);
 });
 
 test("a clip's body picks the swing nearest its middle, and lines up hips at the origin facing right", () => {
@@ -288,9 +316,91 @@ test("nothing is called with fewer than six readable swings on either side, and 
 });
 
 test("a number held back is never compared, even in a body saved while it was shown", () => {
-  assert.deepEqual(METRICS.map((m) => m.id), ["knee", "lean"]);
+  assert.deepEqual(METRICS.map((m) => m.id), ["knee", "bodyLean"]);
   const old = (v: number) => [...summarise(swingsWith([40, 41, 39, 40])), { ...summarise(swingsWith([40, 41, 39, 40]))[0], id: "armAway" as const, middle: v, values: [v, v, v, v] }];
-  assert.deepEqual(changed(old(20), old(60)).map((c) => c.id).sort(), ["knee", "lean"]);
+  assert.deepEqual(changed(old(20), old(60)).map((c) => c.id).sort(), ["bodyLean", "knee"]);
+});
+
+/** Swings of one player in a row, `ms` apart, as one clip. */
+const inARow = (all: Pose[][], ms = 3000) => ({ poses: all.flatMap((poses, i) => later(poses, i * ms)), hits: all.map((_, i) => 1000 + i * ms) });
+
+test("body lean is how far over they are in the picture, either way, and says so when it changes sides", () => {
+  const lean = (degrees: number[], turn = 80): Filmed => {
+    const swings = degrees.map((d) => readSwing(player({ lean: d }), 1000, "right", 1)!);
+    return { ...from(summarise(swings), turn, swings) };
+  };
+  const about = (d: number) => [0, 1, -1, 2, -2, 0.5, -0.5, 0].map((x) => d + x), told = (a: number, b: number) => compare(lean(about(a)), lean(about(b)), 0).find((c) => c.id === "bodyLean")!;
+  // [before, after, called, in words, the two numbers, how much]
+  for (const [a, b, real, words, shown, by] of [
+    [8, 18, true, "leaning over more", ["8°", "18°"], "+10°"], [-8, -18, true, "leaning over more", ["8°", "18°"], "+10°"],
+    [18, 8, true, "more upright", ["18°", "8°"], "−10°"], [-18, -8, true, "more upright", ["18°", "8°"], "−10°"],
+    [8, -8, true, "leaning the other way", ["8°", "8°"], "16°"], [-8, 8, true, "leaning the other way", ["8°", "8°"], "16°"],
+    [3, -12, true, "leaning the other way", ["3°", "12°"], "15°"], [0, -9, true, "leaning over more", ["0°", "9°"], "+9°"],
+    [3, -3, false, "no clear change", ["3°", "3°"], "6°"], [10, 15, false, "no clear change", ["10°", "15°"], "+5°"],
+  ] as const) {
+    const c = told(a, b);
+    assert.deepEqual([c.real, wordFor(c), [show(c.id, c.before), show(c.id, c.after)], moved(c)], [real, words, [...shown], by], `${a} to ${b}`);
+    assert.ok(Math.abs(c.after - c.before - c.by) < 1e-9);
+  }
+});
+
+test("a clip with forehands and backhands in it has no lean, and says to film one stroke at a time", () => {
+  const read = (leans: number[]) => summarise(leans.map((lean) => readSwing(player({ lean }), 1000, "right", 1)!)).find((s) => s.id === "bodyLean")!;
+  for (const leans of [[19, 18, 20, -11, -12, -10], [19, 18, 20, 17, 21, 19, -11, -12], [-8, 9, -8, 9]]) assert.deepEqual([read(leans).middle, read(leans).why, read(leans).values.length], [null, "mixed", leans.length], String(leans));
+  assert.match(whyNot("bodyLean", "mixed"), /^the body leans one way in some swings and the other way in others\. Film one stroke at a time/);
+  // One odd swing, or an upright player either side of straight, isn't two strokes.
+  for (const leans of [[19, 18, 20, 17, 21, 19, 18, -11], [-4, 3, -2, 4, 1, -1]]) assert.notEqual(read(leans).middle, null, String(leans));
+});
+
+test("from behind nothing is read that needs the way forward, and the lean is still the same swing's", () => {
+  // Bent 20 degrees over the ball, which is what a camera behind them sees.
+  const bent = [38, 40, 42, 39].map((knee) => player({ knee }).map((q) => ({ ...q, w: q.w!.map(([x, y, z]): Spot3 => [x, y, z + (y < 0.05 ? (0.05 - y) * Math.tan(Math.PI / 9) : 0)]) })));
+  for (const [deg, side] of [[-90, 1], [-80, 1], [-100, 1], [90, -1]] as const) {
+    const { poses, hits } = inARow(bent.map((q) => turned(q, deg))), body = bodyOf(poses, hits, "right", 1, 60, false);
+    assert.equal(wayOf(poses, hits, "right", 1), 0, `${deg}`);
+    assert.ok(body.swings.length === 4 && body.swings.every((s) => s.forward === 0 && s.values.knee === undefined && s.why.knee === "way"));
+    assert.ok(asksWay(body));
+    assert.ok(Math.abs(body.summary.find((s) => s.id === "bodyLean")!.middle! - side * 20) < 1.5, `${deg}: ${body.summary.find((s) => s.id === "bodyLean")!.middle}`);
+  }
+  // Going across the picture both ways in one clip: nobody can say which way is forward.
+  const right = player(), left = turned(player(), 180), split = inARow([right, left, right, left]), same = inARow([left, left, left, left]);
+  assert.equal(wayOf(split.poses, split.hits, "right", 1), 0);
+  assert.equal(wayOf(same.poses, same.hits, "right", 1), -1);
+});
+
+test("when the page can't tell which way they were hitting, the coach's answer says which knee is the front one", () => {
+  // Side on, but the hand is going away from the camera as it hits, as on a backhand.
+  const away = (poses: Pose[]) => poses.map((q) => ({ ...q, p: q.p.map((a, i) => (i === LM.rWrist ? { ...a, x: 0.62 } : a)) }));
+  const knees = [36, 38, 40, 42, 44, 40], swings = knees.map((knee) => away(player({ knee })));
+  const read = (clips: Pose[][]) => { const { poses, hits } = inARow(clips); return bodyOf(poses, hits, "right", 1, 60, false, 5); };
+  const knee = (b: Body) => b.summary.find((s) => s.id === "knee")!, lean = (b: Body) => b.summary.find((s) => s.id === "bodyLean")!;
+  const body = read(swings);
+  assert.ok(asksWay(body) && body.told === undefined && knee(body).middle === null && knee(body).why === "way" && lean(body).middle !== null);
+  const right = withWay(body, "right"), left = withWay(body, "left"), neither = withWay(body, "neither");
+  assert.ok(Math.abs(knee(right).middle! - 40) < 1 && knee(right).read === 6, String(knee(right).middle));
+  assert.ok(right.told === "right" && right.shown!.forward === 1 && right.swings.every((s) => s.forward === 1));
+  // The other answer reads the other leg, which is nearly straight here.
+  assert.ok(knee(left).middle! < 30 && left.shown!.forward === -1, String(knee(left).middle));
+  assert.ok(knee(neither).middle === null && knee(neither).why === "view" && neither.shown!.forward === 0);
+  // Nothing else hangs on it, the answer can be changed, and it all comes back from what was kept.
+  for (const b of [right, left, neither]) assert.deepEqual(lean(b), lean(body));
+  assert.deepEqual(withWay(JSON.parse(JSON.stringify(withWay(neither, "left"))) as Body, "right"), JSON.parse(JSON.stringify(right)));
+  assert.ok(asksWay(right));
+  // Against a second video the coach's knee counts like any other.
+  const bent = withWay(read(knees.map((k) => away(player({ knee: k + 20 })))), "right");
+  assert.ok(compare(right, bent).find((c) => c.id === "knee")!.real);
+  assert.ok(!compare(neither, bent).some((c) => c.id === "knee"));
+});
+
+test("a swing that plainly went the other way to the coach's answer has no knee, and a clip the page can read isn't asked about", () => {
+  const plain = player({ knee: 40 }), away = plain.map((q) => ({ ...q, p: q.p.map((a, i) => (i === LM.rWrist ? { ...a, x: 0.62 } : a)) }));
+  const { poses, hits } = inARow([away, away, away, away, plain]), body = bodyOf(poses, hits, "right", 1, 60, false);
+  assert.ok(asksWay(body) && body.swings[4].either!.own === 1 && body.swings[0].either!.own === undefined);
+  const left = withWay(body, "left"), right = withWay(body, "right");
+  assert.ok(left.swings[4].values.knee === undefined && left.swings[4].why.knee === "way" && left.swings[0].values.knee !== undefined);
+  assert.ok(right.swings[4].values.knee !== undefined);
+  const clear = inARow([plain, plain, plain]);
+  assert.ok(!asksWay(bodyOf(clear.poses, clear.hits, "right", 1, 60, false)));
 });
 
 /** The pictures turned clockwise by `deg`, as level.ts counts it. */
@@ -355,7 +465,7 @@ test("the same swings seen from a little further round are not a change", () => 
   const straight = bent(0);
   assert.equal(straight.swings.length, 8);
   for (const deg of [-24, -15, -8, 8, 15, 24]) {
-    const c = compare(straight, bent(deg), 0), lean = c.find((x) => x.id === "lean")!;
+    const c = compare(straight, bent(deg), 0), lean = c.find((x) => x.id === "bodyLean")!;
     assert.ok(Math.abs(lean.by) > 0.3 * Math.abs(deg), `${deg}: ${lean.by}`);
     assert.ok(c.every((x) => !x.real && x.why === "small"), `${deg}: ${JSON.stringify(c)}`);
   }
@@ -372,7 +482,7 @@ test("a tipped phone is not a lean change, and a real one shows through it, whic
       assert.ok(swings.every((s) => s.forward === way), who);
       return { swings, summary: summarise(swings), view: viewOf(swings, hand), hand };
     };
-    const lean = (more: number, tip: number, told: number | null) => compare(film(0, 0), film(more, tip), told).find((c) => c.id === "lean")!;
+    const lean = (more: number, tip: number, told: number | null) => compare(film(0, 0), film(more, tip), told).find((c) => c.id === "bodyLean")!;
     for (const tip of [-11, -6, 6, 11]) {
       const none = lean(0, tip, tip), raw = lean(0, tip, null), at = `${who}, tipped ${tip}`;
       assert.ok(Math.abs(none.by) < 0.01 && !none.real, `${at}: ${none.by}`);
