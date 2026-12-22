@@ -1,0 +1,99 @@
+// One person, twice on a captain's list. A captain types "Sam", then Sam opens the team's link and joins as Sam; or a
+// phone clears the page (Safari does after seven days without a tap) and Sam joins again. Each has a plan of their own,
+// so their counts would sit in two places. A name alone can't say they're one person: one with no counts yet gives up
+// its place, and where both have counts the captain is asked. No React, so twins.test.ts can run it.
+//
+// Joining never loses a count and never keeps one twice, whichever link comes first and however often it's opened.
+
+import { areApart, became, nowOf, type Book, type Pair } from "./book";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, planOf, sameAim, sameName, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
+
+/** The same name, in the same team, on the same shot, both still going. */
+export const twins = (a: Plan, b: Plan) =>
+  a.id !== b.id && Boolean(a.player && a.team) && a.team!.id === b.team?.id && sameName(a.player, b.player) && sameAim(a.aim, b.aim) && !a.ended && !b.ended && !a.sample && !b.sample;
+
+const isTest = (k: Kind) => k !== "practice";
+/** The same balls. Nobody finishes two sets in a minute. And a first count or a re-test with the same score twice in a
+ *  day is one count that came two ways: typed in by the captain, then sent from a phone that had come back to life. */
+const sameBalls = (a: Count, b: Count) =>
+  !a.other === !b.other && (a.at === b.at || (isTest(a.kind) && isTest(b.kind) && a.hit === b.hit && a.of === b.of && daysBetween(a.at, b.at) === 0));
+
+/**
+ * A plan with more counts put in, each once, and each as what it turned out to be. Only the earliest first count is one:
+ * a later one is the re-test if that was due by then, and otherwise practice. Two re-tests in one day are one visit, so
+ * the second is practice and not the check that comes weeks later.
+ */
+export function gather(p: Plan, more: readonly Count[]): Plan {
+  const all: Count[] = [];
+  for (const c of [...p.counts, ...more]) {
+    const i = all.findIndex((o) => sameBalls(o, c));
+    if (i < 0) all.push(c);
+    // The newest numbers for it, and the kind it was settled as before: a link always says what the player's phone said.
+    else all[i] = { ...c, at: Math.min(all[i].at, c.at), kind: all[i].kind === "first" ? c.kind : all[i].kind };
+  }
+  all.sort((a, b) => a.at - b.at);
+  let first: Count | undefined;
+  let tests: Count[] = [];
+  const kindOf = (c: Count): Kind => {
+    if (c.kind === "first" && first) return tests.length < RETESTS && daysBetween(c.at, first.at + (tests.length + 1) * p.gap * 7 * DAY_MS) <= 0 ? "retest" : "practice";
+    if (c.kind === "retest" && tests.some((t) => daysBetween(t.at, c.at) === 0)) return "practice";
+    return c.kind;
+  };
+  const counts = all.map((c) => {
+    if (c.other) return c; // the shot that isn't coached: its earliest first count is the one that's used, whatever comes later
+    const kind = kindOf(c);
+    const out = { ...c, kind };
+    if (kind === "first") first ??= out;
+    if (kind === "retest") tests = [...tests, out];
+    return out;
+  });
+  while (counts.length > LIMITS.counts) {
+    const old = counts.findIndex((c) => c.kind === "practice");
+    counts.splice(Math.max(0, old), 1); // the first count and the re-tests are the last to go
+  }
+  return { ...p, counts };
+}
+
+/** One player's plan with what the other says and it doesn't: the fix, and a left hand, which nobody is by default. */
+const withWordsOf = (keep: Plan, gone: Plan): Plan => ({
+  ...keep,
+  ...(gone.hand === "left" ? { hand: "left" as const } : {}),
+  ...(keep.cue || !gone.cue ? {} : { fix: gone.fix, cue: gone.cue, drill: gone.drill, ...(gone.noVideo ? { noVideo: true } : {}) }),
+});
+
+/** `gone` gives up its place to `keep`: its counts, its words, and the set being tapped in for it. */
+function giveUp(s: Store, b: Book, keep: Plan, gone: Plan): { store: Store; book: Book; plan: Plan } {
+  const plan = gather(withWordsOf(keep, gone), gone.counts);
+  const open = s.open?.id === gone.id ? { ...s.open, id: keep.id } : s.open;
+  return { store: takeIn({ ...s, open, plans: s.plans.filter((p) => p.id !== gone.id) }, plan), book: became(b, gone.id, keep.id), plan };
+}
+
+export type Arrival = { store: Store; book: Book; plan: Plan; /** Counts it brought that weren't here. */ news: number; /** Plans that gave up their place to it. */ gone: string[] };
+
+/** A player's counts, opened on the captain's phone. A player this phone doesn't have comes back whole. */
+export function arrive(s: Store, b: Book, opened: Plan): Arrival {
+  const known = planOf(s, opened.id) ?? planOf(s, nowOf(b, opened.id));
+  let plan = known ? gather(known, opened.counts) : opened;
+  const news = plan.counts.length - (known?.counts.length ?? 0);
+  let [store, book] = [takeIn(s, plan), b];
+  const empty = plan.counts.length ? store.plans.filter((p) => p.counts.length === 0 && twins(p, plan) && !areApart(b, p.id, plan.id)) : [];
+  for (const p of empty) ({ store, book, plan } = giveUp(store, book, plan, p));
+  return { store, book, plan, news, gone: empty.map((p) => p.id) };
+}
+
+/** Two of one name with counts of their own, that nobody has said anything about yet. The longest here comes first. */
+export function questions(s: Store, b: Book, team: string): [Plan, Plan][] {
+  const all = s.plans.filter((p) => p.team?.id === team && p.counts.length > 0).sort((x, y) => x.counts[0].at - y.counts[0].at);
+  return all.flatMap((x, i) => all.slice(i + 1).flatMap((y): [Plan, Plan][] => (twins(x, y) && !areApart(b, x.id, y.id) ? [[x, y]] : [])));
+}
+
+/** The captain says they're one person. The newest plan is kept, since that is the one on the player's phone now. */
+export function joinTwins(s: Store, b: Book, pair: Pair): { store: Store; book: Book; plan: Plan; gone: string } | null {
+  const [x, y] = pair.map((id) => planOf(s, id));
+  if (!x || !y || x === y) return null;
+  const [keep, gone] = x.made >= y.made ? [x, y] : [y, x];
+  return { ...giveUp(s, b, keep, gone), gone: gone.id };
+}
+
+/** "Two Sams." A name that an "s" doesn't fit on is said another way. */
+export const twoWords = (name: string) => (/[sxz]$|[cs]h$|\s|[^\p{L}]$/iu.test(name) ? `Two called ${name}.` : `Two ${name}s.`);
