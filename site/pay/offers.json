@@ -1,0 +1,48 @@
+{
+  "mode": "off",
+  "offers": [
+    {
+      "id": "fix",
+      "for": "player",
+      "name": "Regroove two-week fix",
+      "pence": null,
+      "every": null,
+      "line": "One shot, one fix, and proof of whether it worked.",
+      "includes": [
+        "An hour on court: we film you and count 80 balls",
+        "One fix, one cue and one drill within two days, checked by a coach",
+        "Two weeks to practise, with a short count each week",
+        "The same 80 balls again on day 14, so you see both counts side by side"
+      ],
+      "small": "For adults. Court hire isn't included, and we tell you what it costs before you pay.",
+      "money": "If your count on the fixed shot doesn't go up, you get the full price back.",
+      "next": "We'll email you within a day with a copy of the terms and times for your first hour on court.",
+      "agree": "I'm 18 or over, I agree to the terms, and I'd like you to start before my 14 days to cancel are up.",
+      "terms": "terms",
+      "ask": "Which shot do you want to fix?",
+      "phone": true,
+      "refundDays": 14
+    },
+    {
+      "id": "coach",
+      "for": "coach",
+      "name": "Regroove for coaches",
+      "pence": null,
+      "every": "month",
+      "line": "For coaches and clubs, for as many players as you teach.",
+      "includes": [
+        "Every player's fix, counted before and after",
+        "Links your players open with no app and no sign-up",
+        "Your own results, added up to show new players"
+      ],
+      "small": "Your card is charged each month until you stop. Stopping takes two taps, and you keep the month you've paid for.",
+      "money": "",
+      "next": "Carry on as before. Nothing changes for your players.",
+      "agree": "I'm buying this for my coaching work, and I agree to the coach terms.",
+      "terms": "coach-terms",
+      "ask": "",
+      "phone": false,
+      "refundDays": 0
+    }
+  ]
+}
