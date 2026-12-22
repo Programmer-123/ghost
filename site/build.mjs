@@ -52,7 +52,7 @@ async function newSite() {
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
-  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n");
+  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n");
 
   if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
   for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
