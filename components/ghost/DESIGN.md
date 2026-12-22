@@ -5,7 +5,9 @@ hackathon landing design (charcoal and mint, rounded cards, pill buttons). Token
 helper classes live in `components/ghost/ghost.css`; the shared building blocks (tags,
 summaries, segments, rows, fields) in `components/ghost/blocks.tsx`; the site header and
 footer in `components/layout/site-shell.css`; the swing view's sliders in
-`app/ghost/swing-view.css`; shared class strings in `app/ghost/look.ts`.
+`app/ghost/swing-view.css`; shared class strings in `app/ghost/look.ts`. The coach site
+(getregroove.com) carries the same look in one sheet of its own, `app/coach/coach.css`, with
+its buttons and fields in `components/ghost/controls.tsx`. A change to the look goes in both.
 
 The idea: a swing is a long exposure. The stage is black, and the only decoration is
 light: the player in orange, the ghost in cyan, drawn as fine lines. Everything around
