@@ -635,13 +635,13 @@ def _learner_bank(tmp_path, monkeypatch, videos):
     yt._write_jsonl(tmp_path / ln.CANDS, [{"id": v, "sport": "squash", "title": t, "url": "u", "channel": "c"}
                                           for v, (t, _, _) in videos.items()])
 
-    def captions(c, stop_when_blocked=False):
+    def captions(c):
         n = videos[c["id"]][1]
         (tmp_path / "subs" / f"{c['id']}.vtt").write_text("WEBVTT\n\n" + "\n\n".join(
             f"00:{i // 2:02d}:{30 * (i % 2):02d}.000 --> 00:{i // 2:02d}:{30 * (i % 2) + 4:02d}.000\n"
             f"Keep your elbow up number {i}." for i in range(n)))
 
-    def clip(vid, j, w, fps, model, raw_dir=None, stop_when_blocked=False):
+    def clip(vid, j, w, fps, model, raw_dir=None):
         made.append((vid, j))
         with (tmp_path / "pose" / f"{vid}_{j}.npz").open("wb") as f:
             np.savez(f, world=np.zeros((3, 33, 3)), window=[w.t0, w.t1], moments=w.ks, fps=15.0)
@@ -701,8 +701,38 @@ def test_learner_search_waits_when_youtube_says_slow_down_and_gives_up_politely(
     monkeypatch.setattr(yt, "make_clip", lambda *a, **k: (_ for _ in ()).throw(yt.Blocked("HTTP Error 429")))
     waits: list = []
     assert _collect(sleep=waits.append) == 4
-    assert waits == [1800, 3600, 7200, 14400]
-    assert not (tmp_path / "learner_failed.jsonl").exists()  # a block is not the video's fault
+    assert waits == [3600, 7200, 14400, 28800]
+    drops: list = []
+
+    def flaky(*a, **k):
+        drops.append(1)
+        if len(drops) < 40:
+            raise yt.Offline("Connection reset by peer")
+        return False
+
+    monkeypatch.setattr(yt, "make_clip", flaky)
+    waits.clear()
+    assert _collect(sleep=waits.append) == 0 and waits == [300] * 39
+    failed = yt._read_jsonl(tmp_path / "learner_failed.jsonl")
+    assert len(failed) == 3 and len(drops) == 39 + 6  # the drops are not the videos' fault; two real failures are
+
+
+def test_a_bad_night_does_not_mark_videos_as_captionless(tmp_path, monkeypatch):
+    from strokebank import youtube as yt
+
+    monkeypatch.setattr(yt, "WORK", tmp_path)
+    yt._write_jsonl(tmp_path / "candidates.jsonl", [{"id": v, "url": v} for v in ("a", "b", "c")])
+    said = ["ERROR: Connection reset by peer", "ERROR: Sign in to confirm you\u2019re not a bot. Use --cookies",
+            "", "ERROR: [youtube] b: Private video", "HTTP Error 429: Too Many Requests"]
+
+    def run(cmd, **k):
+        assert "cookies" not in " ".join(cmd)
+        return type("R", (), {"stderr": said.pop(0) if said else "", "stdout": "", "returncode": 1})()
+
+    monkeypatch.setattr(yt.subprocess, "run", run)
+    waits: list = []
+    assert yt.subs(None, sleep=waits.append) == 0
+    assert waits == [300, 3600, 3600] and {p.name for p in (tmp_path / "subs").iterdir()} == {"a.none", "b.none", "c.none"}
 
 
 def test_learner_search_survives_the_plan_limit_and_a_silent_answer(tmp_path, monkeypatch):

@@ -59,6 +59,11 @@ anything built on it can be found and taken out. This replaces every "research o
    half labelled fault and half fix, plus every clip with a learner on screen. A control repeats it with another
    clip's stills. Answers go to judged_blind.jsonl; no existing label is changed.
 
+Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
+a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
+time, with 4 to 10 s between downloads. A request to slow down means waits of 1, 2, 4 and 8 hours and then stopping; no
+cookies, no other address. A dropped connection means waiting five minutes and asking again, never marking the video.
+
 First run, finished 21 Dec: 4,995 videos, 37,190 advice moments, 12,730 clips, 10,000 checked, 7,015 usable, 12,860
 pro strokes. The second run uses 564 searches.
 
