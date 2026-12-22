@@ -99,7 +99,7 @@ export const dropStills = (ids: readonly string[]) => Promise.all(ids.flatMap((i
 const PHOTO = "me:photo";
 let unkept: Blob | null = null;
 
-/** The photo or badge as it was cropped: a small square with nothing see-through in it. */
+/** The photo or badge as it was cropped: a small picture with nothing see-through in it. */
 export const getPhoto = (): Promise<Blob | null> =>
   inTurn(async () => {
     const row = unkept ? undefined : await ask<{ image: ArrayBuffer; type: string } | undefined>("readonly", (s) => s.get(PHOTO)).catch(() => undefined);

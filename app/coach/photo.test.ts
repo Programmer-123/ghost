@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SQUARE, WHOLE, filling, panBy, place } from "./frame";
-import { lookAt } from "./photo";
+import { badgeShape, lookAt } from "./photo";
 
 type Dot = [number, number, number, number];
 const NONE: Dot = [0, 0, 0, 0];
@@ -23,6 +23,10 @@ test("a logo saved on white keeps white round it, and a photo is a photo", () =>
   assert.deepEqual(lookAt(drawn(20, (x, y) => (x > 5 && x < 14 && y > 5 && y < 14 ? [200, 0, 0, 255] : [255, 255, 255, 255])), 20), { seeThrough: false, behind: "white" });
   assert.deepEqual(lookAt(drawn(20, (x, y) => [x * 10, y * 10, 90, 255]), 20), { seeThrough: false, behind: "black" });
   assert.equal(lookAt(drawn(20, (x, y) => (x + y === 0 ? NONE : [90, 90, 90, 255])), 20).seeThrough, false, "one clear pixel in a corner is not a badge");
+});
+
+test("a badge that is a club's name in a line keeps its shape, up to three times as wide as it's high", () => {
+  assert.deepEqual([badgeShape({ w: 400, h: 400 }), badgeShape({ w: 500, h: 200 }), badgeShape({ w: 1200, h: 200 }), badgeShape({ w: 200, h: 400 })], [[1, 1], [2.5, 1], [3, 1], [1, 1]]);
 });
 
 test("a photo fills the square and moves no further than its edge", () => {

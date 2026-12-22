@@ -4,7 +4,7 @@
 // their own starts one step earlier, with how to film the swings their coach will answer. Their counts are kept on
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, Trash2 } from "lucide-react";
 import { Summary, Tag } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
@@ -41,6 +41,8 @@ type Props = {
   onForget?: () => void;
   /** Their plans and counts, for a Home Screen icon to open (../install/carry). */
   icon: string;
+  /** What the link they opened says that this phone hasn't taken on trust. */
+  notice?: ReactNode;
 };
 
 /** How long their counts stay, in small print. */
@@ -52,7 +54,7 @@ function keeping(plan: Plan, inside: boolean, apple: boolean): string {
   return `Your counts stay on this phone${until}${forgets}.${send} ${plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}`;
 }
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon }: Props) {
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon, notice }: Props) {
   const link = useLink();
   const [inside, apple] = [useInside(), useApple()];
   const next = theirNext(plan, now);
@@ -97,6 +99,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             )}
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
+          {notice}
           {plan.sample && <MadeUp />}
           {ring && (
             <section className="flex flex-col gap-4 border-t pt-6">

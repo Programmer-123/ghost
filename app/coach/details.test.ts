@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatUrl, packed, shownBook, shownPhone, typedBook, typedPhone, unpacked } from "./details";
+import { chatUrl, otherWays, packed, shownBook, shownPhone, typedBook, typedPhone, unpacked } from "./details";
 import { EMPTY_STORE, LIMITS, decode, encode, inOtherNames, isYours, keepsFor, nameFrom, nameless, parseRoute, parseStore, planOf, putDetails, putPlan, putTeam, readPlan, refresh, signed, takeIn, teamFrom, theirs, unsigned, yourName, type Plan, type Store } from "./plan";
 import { EASY, easiest, qrOf } from "./qr";
 
@@ -52,7 +52,7 @@ test("a booking page is a web page, and a safe one", () => {
 });
 
 test("a button says where it goes, and a long address can't hide whose it is", () => {
-  assert.equal(shownPhone("447700900123"), "+447700900123");
+  for (const spaced of ["+44 7700 900123", "+44 20 7946 0958", "+44 161 496 0000", "+44 1632 960001", "+1 212 555 0123", "+353 851 234 567", "+34 612 345 678", "+61 412 345 678", "+65 812 345 67"]) assert.equal(shownPhone(typedPhone(spaced).value), spaced);
   assert.equal(shownBook("https://www.yourclub.co.uk/lessons"), "www.yourclub.co.uk/lessons");
   assert.equal(shownBook("https://yourclub.co.uk"), "yourclub.co.uk");
   assert.equal(shownBook(`https://evil.example.com/${"a".repeat(50)}?yourclub.co.uk`), "evil.example.com/\u2026");
@@ -124,9 +124,25 @@ test("a result keeps the coach on it when the player's name comes off", () => {
 test("a player who goes back to an old link keeps the coach's number and new name", () => {
   const mine = plan({ coach: "Sam Carter", by });
   assert.deepEqual([refresh(mine, plan()).coach, refresh(mine, plan()).by], ["Sam Carter", by]);
-  const newer = refresh(mine, plan({ coach: "Sam C", by: { phone: "447700900456" } }));
-  assert.deepEqual([newer.coach, newer.by], ["Sam C", { phone: "447700900456" }]);
   assert.equal(refresh(plan(), plan({ coach: "Sam C" })).coach, "Sam C");
+});
+
+test("a link with somebody else's number on it doesn't take the coach's place", () => {
+  const mine = plan({ coach: "Sam", by: { phone: "447700900123", book: "https://yourclub.co.uk/lessons" } });
+  const stranger = plan({ coach: "Sam", cue: "Turn first.", by: { phone: "447700900999" } });
+  const next = refresh(mine, stranger);
+  assert.deepEqual([next.by, next.cue], [mine.by, "Turn first."], "the coach's words come through, and the number they had stays");
+  assert.deepEqual(otherWays(mine.by, stranger.by), { phone: "447700900999" });
+  // Once the player has said it's right, the same link has nothing more to ask.
+  const taken = { ...next, by: stranger.by };
+  assert.deepEqual([otherWays(taken.by, stranger.by), refresh(taken, stranger).by], [null, stranger.by]);
+  // Every way of slipping one in.
+  const { phone, book } = mine.by!;
+  assert.deepEqual(otherWays({ phone, book }, { phone, book: "https://evil.example.com" }), { book: "https://evil.example.com" });
+  assert.deepEqual(otherWays({ phone }, { book: "https://evil.example.com" }), { book: "https://evil.example.com" });
+  assert.deepEqual(otherWays({ phone, book }, { phone: "447700900999", book: "https://evil.example.com" }), { phone: "447700900999", book: "https://evil.example.com" });
+  // What a coach does with their own: the first one, one more, one less, none.
+  for (const [had, now] of [[undefined, { phone }], [{ phone }, { phone, book }], [{ phone, book }, { phone }], [{ phone }, undefined], [{ phone }, { phone }]]) assert.equal(otherWays(had, now), null);
 });
 
 test("a team's code stays easy to scan with the longest details", () => {

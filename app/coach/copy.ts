@@ -18,7 +18,7 @@ export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[]; /** T
 const MOST_BYTES = 300_000_000;
 const MOST_SIDE = 4096;
 const MOST_POINTS = 5000;
-/** The most letters a coach's photo takes up: a square this page made is a tenth of it. */
+/** The most letters a coach's photo takes up: one this page made is a tenth of it. */
 const MOST_PHOTO = 2_000_000;
 
 async function toText(image: Blob): Promise<string> {

@@ -125,9 +125,10 @@ export function start(high: number, f: Faces, sharp = 1) {
 
 /** Is there more to say about the coach than their name? Then what they send opens with them, and our name goes small. */
 export const hasFace = (plan: Plan, photo: Blob | null) => Boolean(photo || plan.by?.line);
-/** Who it's from: their photo, `side` square, with their name and line beside it, made smaller where they are long. What
+/** Who it's from: their photo, `side` high, with their name and line beside it, made smaller where they are long. What
  *  was written is given back with its place, for a PDF to hold. */
 export async function drawFrom(g: CanvasRenderingContext2D, f: Faces, plan: Plan, photo: Blob | null, x: number, y: number, side: number, wide: number): Promise<Words[]> {
+  let at = x;
   if (photo) {
     const url = URL.createObjectURL(photo);
     try {
@@ -135,12 +136,15 @@ export async function drawFrom(g: CanvasRenderingContext2D, f: Faces, plan: Plan
       image.src = url;
       await image.decode();
       g.imageSmoothingQuality = "high";
-      g.drawImage(image, x, y, side, side);
+      // A badge as wide as three squares still leaves the name more than half of the line.
+      const across = Math.min(side * (image.naturalWidth / image.naturalHeight), wide * 0.45);
+      const high = (across * image.naturalHeight) / image.naturalWidth;
+      g.drawImage(image, x, y + (side - high) / 2, across, high);
+      at += across + side * 0.24;
     } finally {
       URL.revokeObjectURL(url);
     }
   }
-  const at = photo ? x + side * 1.24 : x;
   const said = ([[plan.coach, 0.36, INK], [plan.by?.line ?? "", 0.25, SOFT]] as const).filter(([text]) => text);
   return said.map(([text, share, colour], i) => {
     const font = (size: number) => (g.font = `300 ${size}px ${f.body}`);

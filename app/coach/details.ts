@@ -37,8 +37,26 @@ export function typedPhone(said: string): Typed {
   return { value, trouble: value ? "" : "That isn't a whole number. Check every digit after the country code." };
 }
 
-/** A number as it's shown, so whoever taps the button can see who it goes to. */
-export const shownPhone = (phone: string) => `+${phone}`;
+/** Where a country's code ends (E.164): one digit, two, or three for all the rest. */
+const CODE = /^(?:1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})/;
+/** How a British number is spaced: a mobile, a two-digit area, a three-digit one, and the rest. */
+const BRITISH = [[/^7/, [4, 6]], [/^2/, [2, 4, 4]], [/^(?:[389]|11|1\d1)/, [3, 3, 4]], [/^/, [4, 6]]] as const;
+
+/** A number as it's shown, so whoever taps the button can see who it goes to: spaced, because a wrong digit hides in a
+ *  row of twelve. */
+export function shownPhone(phone: string): string {
+  const code = CODE.exec(phone)?.[0] ?? "";
+  let rest = phone.slice(code.length);
+  const sizes = code === "44" ? BRITISH.find(([starts]) => starts.test(rest))![1] : code === "1" ? [3, 3, 4] : [];
+  const parts = [code];
+  // Threes where there is no way of writing it that everybody knows, with no digit left on its own at the end.
+  for (let i = 0; rest; i += 1) {
+    const size = sizes[i] ?? (rest.length === 4 ? 4 : 3);
+    parts.push(rest.slice(0, size));
+    rest = rest.slice(size);
+  }
+  return `+${parts.join(" ")}`;
+}
 
 /** The coach's own chat, with `text` ready to send in it. */
 export const chatUrl = (phone: string, text = "") => `${HTTPS}wa.me/${phone}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
@@ -75,6 +93,19 @@ export function shownBook(book: string, most = 40): string {
   const all = `${host}${pathname === "/" && !search && !hash ? "" : `${pathname}${search}${hash}`}`;
   if (all.length <= most) return all;
   return `${host.length > most - 2 ? `\u2026${host.slice(3 - most)}` : host}/\u2026`;
+}
+
+// ---- a link that says something else -------------------------------------------------------------------------------
+
+const WAYS = ["phone", "book"] as const;
+/** The number or the page in a newer link that would take the place of the one this phone already has, or null when
+ *  nothing would. Whoever passes a link on can change it, and the count a player sends would go to them, so the player
+ *  is asked first. A coach may add one or take one off: there is nothing to compare it with, or nowhere new to go. */
+export function otherWays(had: Details | undefined, now: Details | undefined): Pick<Details, "phone" | "book"> | null {
+  if (!had || !now) return null;
+  const within = (a: Details, b: Details) => WAYS.every((k) => !a[k] || a[k] === b[k]);
+  if (within(had, now) || within(now, had)) return null;
+  return Object.fromEntries(WAYS.flatMap((k) => (now[k] && now[k] !== had[k] ? [[k, now[k]]] : [])));
 }
 
 // ---- in a link ----------------------------------------------------------------------------------------------------

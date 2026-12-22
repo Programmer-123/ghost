@@ -292,7 +292,7 @@ export const JOURNEYS = {
     const maya = await phone("player", { at: START + DAY, small });
     await maya.open(link);
     await maya.says("www.yourclub.co.uk/lessons");
-    await maya.says("WhatsApp +447700900123");
+    await maya.says("WhatsApp +44 7700 900123");
     assert.doesNotMatch(await maya.text(), /Head coach/, "a link carried a club, which anybody could change");
     const goes = async (name) => (await maya.link(name).getAttribute("href")) ?? "";
     assert.equal(await goes(/^Message Coach Sam/), "https://wa.me/447700900123");
@@ -301,7 +301,7 @@ export const JOURNEYS = {
     await maya.tap(20, 9);
     const chat = new URL(await goes(/^Send it to Coach Sam/));
     assert.equal(chat.origin + chat.pathname, "https://wa.me/447700900123");
-    await maya.says("Opens a WhatsApp chat with +447700900123.");
+    await maya.says("Opens a WhatsApp chat with +44 7700 900123.");
     await maya.look();
 
     await coach.open("#/details");
@@ -315,6 +315,21 @@ export const JOURNEYS = {
     assert.deepEqual([counts(kept, "Maya"), kept.plans[0].coach, kept.was], [["14/40", "9/20"], "Sam Carter", ["Coach Sam"]]);
     await maya.open(await coach.sendLink("Message Maya"));
     await maya.says("Maya, from Sam Carter");
+
+    // A link with another number on it, whoever put it there: the player keeps the one they had until they say so.
+    await coach.open("#/details");
+    await coach.fill("WhatsApp number", "+44 7700 900456");
+    await coach.btn("Save").click();
+    await coach.link("Your details").waitFor();
+    await coach.link(/Maya/).click();
+    await maya.open(await coach.sendLink("Message Maya"));
+    await maya.says("This link has a different number for Sam Carter: +44 7700 900456. Check with Sam Carter first.");
+    await maya.look();
+    assert.equal(await goes(/^Message Sam Carter/), "https://wa.me/447700900123");
+    await maya.btn("Use the new number").click();
+    await maya.says("WhatsApp +44 7700 900456");
+    assert.equal(await maya.btn("Use the new number").count(), 0);
+    assert.equal(await goes(/^Message Sam Carter/), "https://wa.me/447700900456");
 
     await coach.open("#/details");
     await coach.btn("Remove my details").click();

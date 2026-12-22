@@ -10,7 +10,7 @@ import type { PageId } from "../front/pages";
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
-import { bookFrom, packed, phoneFrom, unpacked, type Details } from "./details";
+import { bookFrom, otherWays, packed, phoneFrom, unpacked, type Details } from "./details";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 
@@ -179,10 +179,10 @@ const unanswered = (link: Plan, kept: Plan) => (link.solo === kept.solo ? !link.
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
  *  coach has taken out. The step the coach set last stays, and so do their answer and their details, so going back to
  *  an older link undoes none of them. The first link is the one a player is told to keep, and it was sent before there
- *  was a cue. */
+ *  was a cue. A link with another number on it keeps the coach they had, until the player says to take the new one. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const from = kept.by && !link.by ? { coach: kept.coach, by: kept.by } : {};
+  const from = kept.by && (!link.by || otherWays(kept.by, link.by)) ? { coach: kept.coach, by: kept.by } : {};
   const next = { ...(unanswered(link, kept) ? kept : link), ...from, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }

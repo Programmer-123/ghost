@@ -5,7 +5,7 @@
 
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 
-/** A window's shape, wide by high: the one a swing is framed in, and the one a coach's photo is. */
+/** A window's shape, wide by high: the one a swing is framed in, and the one a coach's face is. */
 export type Shape = readonly [wide: number, high: number];
 export const WINDOW: Shape = [4, 5];
 export const SQUARE: Shape = [1, 1];

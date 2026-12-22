@@ -18,7 +18,7 @@ import { iconCode, liveOf } from "../install/carry";
 import { NoSignal } from "../install/no-signal";
 import { useApple, useInside, useSignal } from "../install/phone";
 import { BRAND } from "./brand";
-import { Reach } from "./by";
+import { OtherWays, Reach } from "./by";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { Mended } from "./mended";
@@ -27,6 +27,7 @@ import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
+import { otherWays } from "./details";
 import { NotKept } from "./not-kept";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-link";
@@ -424,6 +425,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   // The link has the coach's latest words; this phone has the latest counts.
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
+  const ways = otherWays(kept?.by, plan.by);
   const leave = useCallback(() => setCounting(null), []);
   // What the coach has just said is kept as soon as its link is opened, because the player may come back another way.
   const news = kept !== undefined && !sameWords(kept, all);
@@ -483,5 +485,5 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     forget(mine, onMine, all);
     swap(all.solo ? "/gone/shot" : "/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} icon={iconCode(mine, all)} />;
+  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} icon={iconCode(mine, all)} notice={ways && <OtherWays plan={all} ways={ways} onTake={() => onMine(putPlan(here, { ...all, coach: plan.coach, by: plan.by }))} />} />;
 }
