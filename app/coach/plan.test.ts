@@ -202,6 +202,8 @@ test("a box is where its words say, at every size", () => {
       assert.equal(/deep, behind the service box/.test(words) && /starting at the back line of the service box/.test(words), deep, words);
       assert.equal(/short, at the front wall/.test(words) && /starting at the front wall/.test(words), !deep, words);
       assert.equal(/the far side wall/.test(words), far, words);
+      assert.match(words, /A ball on the tape is in\./);
+      assert.equal(/One on the painted line is out\./.test(words), deep, words); // only a deep box has a painted edge
       assert.match(depthWords(floorFor(aim)), deep ? /^deep, behind the service box$/ : /^short, near the front wall$/);
       const [wide, back] = (/is ([\d.]+) m wide and ([\d.]+) m long/.exec(words) ?? []).slice(1).map(Number);
       assert.ok(Math.abs(wide - (d.hi_m - d.lo_m)) < 0.051 && Math.abs(back - (d.far_m - d.near_m)) < 0.051, words);
