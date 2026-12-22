@@ -14,7 +14,7 @@ import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { Field, Part } from "./fix-fields";
 import { sendFile, sharesPdf } from "./picture";
 import { LIMITS, TEST_BALLS, encode, lessonOn, putLesson, type Lesson, type Plan } from "./plan";
-import { LEADS, flat, has, lessonFor, mainChange, measured, names, pickerAt, pictured, shapeOf, tidy, written, type PartId, type Shape, type Sources } from "./report";
+import { LEADS, flat, has, lessonFor, measured, names, pickerAt, pictured, shapeOf, tidy, written, type PartId, type Shape, type Sources } from "./report";
 import { choiceWords, makeReport } from "./report-picture";
 import { sampleLesson, sampleSwings } from "./sample-lesson";
 import { forget, urlOf } from "./stage";
@@ -101,7 +101,7 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
   });
   const [out, setOut] = useState<ReadonlySet<PartId>>(() => new Set());
   const [photos, setPhotos] = useState(true);
-  const [picked, setPicked] = useState<MetricId | "none" | null>(null);
+  const [picked, setPicked] = useState<MetricId | null>(null);
   const ids = { note: useId(), next: useId(), when: useId() };
   const noteBox = useRef<HTMLTextAreaElement>(null);
   const pages = useRef<HTMLElement>(null);
@@ -111,9 +111,8 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
   const lesson = useMemo(() => tidy(settled), [settled]);
   useKeptLesson(plan, typed, settled, onPlan);
 
-  const m = useMemo(() => measured(src.swings), [src]);
-  const real = m?.kind === "both" ? m.real : [];
-  const top = picked === "none" ? null : (real.find((c) => c.id === picked) ?? mainChange(m, plan.cue));
+  const real = useMemo(() => measured(src.swings), [src]);
+  const top = real.find((c) => c.id === picked) ?? null;
   const shape = shapeOf(src, photos);
   const there = has(plan, src, photos);
   const named = !plan.nameOff;
@@ -179,10 +178,10 @@ function Writer({ plan, src, now, at, onPlan }: { plan: Plan; src: Sources; now:
                 {shape?.kind === "both" && shape.lines && (
                   real.length ? (
                     <fieldset className="flex flex-col">
-                      <legend className={cn(SMALL, "pb-1")}>The number under it, one at most</legend>
-                      {[...real.map((c) => ({ id: c.id, words: choiceWords(c) })), { id: "none" as const, words: "No number" }].map((c) => (
-                        <label key={c.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]">
-                          <input type="radio" name={`${ids.note}-number`} checked={c.id === (top?.id ?? "none")} onChange={() => setPicked(c.id)} className="size-4 shrink-0 accent-(--foreground)" />
+                      <legend className={cn(SMALL, "pb-1")}>A number under it, if it matches what you see. The body check is new, so it starts without one.</legend>
+                      {[{ id: null, words: "No number" }, ...real.map((c) => ({ id: c.id, words: choiceWords(c) }))].map((c) => (
+                        <label key={c.words} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]">
+                          <input type="radio" name={`${ids.note}-number`} checked={c.id === (top?.id ?? null)} onChange={() => setPicked(c.id)} className="size-4 shrink-0 accent-(--foreground)" />
                           {c.words}
                         </label>
                       ))}

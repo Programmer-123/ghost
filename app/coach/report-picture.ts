@@ -13,7 +13,7 @@ import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, ty
 import { pdfOf, type PdfPage } from "./pdf";
 import { asSet } from "./practice";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, measured, noteLines, plain, plainly, shapeOf, startBasis, typical, whenWords, type Measured, type Moved, type PartId, type Sources } from "./report";
+import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, noteLines, plain, plainly, shapeOf, startBasis, whenWords, type Moved, type PartId, type Sources } from "./report";
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
@@ -105,23 +105,12 @@ function pair(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, lines: 
   );
 }
 
-/** One swing: on their picture, with where each number starts from beside it. */
-function first(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, side: Side, m: Measured | null): Block {
-  const swing = src.swings[side]!;
-  const rows = m?.kind === "one" ? m.rows : [];
-  const wide = rows.length ? 540 : FULL * 0.72;
-  const high = (wide * WINDOW[1]) / WINDOW[0];
-  const x = M + wide + GAP;
-  const angle = (["knee", "lean"] as const).find((id) => rows.some((r) => r.id === id) && typical(swing.body, id)) ?? null;
-  const mine: Drawn = { swing, colour: YOU_COLOUR };
-  const picture: Block = { high, draw: (pen, y) => drawSwing(pen.g, mine, [mine], plan.hand, angle, photos, M, y, wide) };
-  const numbers = rows.map((r) => {
-    const name = text(g, f, `${metric(r.id).name} at the hit`, BODY, x, FULL - wide - GAP, 3);
-    const { n, unit } = plain(r.id, r.middle);
-    return stack(12, { high: 96, draw: (pen: Pen, y: number) => big(pen, n, unit, x, y + 92, 112, FULL - wide - GAP, YOU_COLOUR) }, name);
-  });
-  const read = rows.length ? Math.min(...rows.map((r) => r.read)) : 0;
-  return under("Your swing at the hit", stack(24, rows.length ? beside(picture, stack(52, ...numbers)) : picture, said(SWING_TAGS), read ? text(g, f, startBasis(read), BODY, M, FULL, 3) : null));
+/** One swing, on their picture: where they are starting from. */
+function first(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, side: Side): Block {
+  const mine: Drawn = { swing: src.swings[side]!, colour: YOU_COLOUR };
+  const wide = FULL * 0.72;
+  const picture: Block = { high: (wide * WINDOW[1]) / WINDOW[0], draw: (pen, y) => drawSwing(pen.g, mine, [mine], plan.hand, null, photos, M, y, wide) };
+  return under("Your swing at the hit", stack(24, picture, said(SWING_TAGS), text(g, f, startBasis(mine.swing.body.swings.length), BODY, M, FULL, 3)));
 }
 
 /** Their picture with the coach's lines on it, as wide as the page and with no empty edges. */
@@ -198,17 +187,13 @@ function count(g: G, f: Faces, plan: Plan): Block | null {
 function chart(plan: Plan): Block | null {
   const counts = plan.counts.filter((c) => !c.other && asSet(c)); // one made easier or harder can't sit on the same line
   if (counts.length < 3) return null;
-  const all = counts.map(rate);
-  let [low, high] = [10 * Math.floor(Math.min(...all) / 10), 10 * Math.ceil(Math.max(...all) / 10)];
-  // Never less than 40 apart, so a small change can't be drawn as a steep one.
-  while (high - low < 40) [low, high] = [Math.max(0, low - 10), Math.min(100, high + (high - low < 30 || low === 0 ? 10 : 0))];
-  const [left, right, top, foot] = [M + 78, W - M - 16, 48, 268];
+  const [left, right, top, foot] = [M + 86, W - M - 16, 24, 304];
   const [from, to] = [counts[0].at, counts[counts.length - 1].at];
   const X = (at: number) => left + 14 + ((at - from) / Math.max(1, to - from)) * (right - left - 14);
-  const Y = (share: number) => foot - ((foot - top) * (share - low)) / (high - low);
+  const Y = (share: number) => foot - ((foot - top) * share) / 100; // none to all, as on the player's page, so a rise looks its size
   const kinds = [["test", counts.some((c) => c.kind !== "practice"), plan.remote ? "Test of 40" : "Counted together"], ["own", counts.some((c) => c.kind === "practice"), "Practice"]] as const;
   return {
-    high: 366,
+    high: 402,
     draw: (pen, y) => {
       const { g } = pen;
       const dot = (x: number, at: number, solid: boolean, r: number) => {
@@ -220,7 +205,7 @@ function chart(plan: Plan): Block | null {
         g.lineWidth = 3;
         g.stroke();
       };
-      for (const v of [low, high]) {
+      for (const v of [0, 50, 100]) {
         g.fillStyle = RULE;
         g.fillRect(left, y + Y(v), right - left, 1.5);
         tag(pen, `${v}%`, M, y + Y(v) + 9, { colour: QUIET, size: 24, space: 0.02 });
@@ -237,9 +222,9 @@ function chart(plan: Plan): Block | null {
       let x = M;
       for (const [kind, there, words] of kinds) {
         if (!there) continue;
-        dot(x + 12, y + 348, kind === "test", kind === "test" ? 12 : 8);
+        dot(x + 12, y + 384, kind === "test", kind === "test" ? 12 : 8);
         x += 36;
-        x += tag(pen, words, x, y + 357, { colour: SOFT }) + 34;
+        x += tag(pen, words, x, y + 393, { colour: SOFT }) + 34;
       }
     },
   };
@@ -372,14 +357,13 @@ async function* drawReport(whole: Plan, lesson: Lesson, src: Sources, shown: Sho
   const plan = shown.named ? asOf(whole, lesson) : { ...asOf(whole, lesson), player: "" };
   const there = has(plan, src, shown.photos);
   const on = (id: PartId) => there[id] && !shown.out.has(id);
-  const m = measured(src.swings);
   const shape = on("swing") ? shapeOf(src, shown.photos) : null;
   const o = on("count") ? outcome(plan) : null;
   const top = stack(64, title(ruler, f, plan, lesson.at), cue(ruler, f, plan));
   const parts: (Block | null)[] = [
     top,
     note(ruler, f, plan, lesson),
-    shape && (shape.kind === "both" ? pair(ruler, f, plan, src, shown.photos, shape.lines, shown.top, Boolean(o && o.means !== "short" && o.means !== "level")) : first(ruler, f, plan, src, shown.photos, shape.side, m)),
+    shape && (shape.kind === "both" ? pair(ruler, f, plan, src, shown.photos, shape.lines, shown.top, Boolean(o && o.means !== "short" && o.means !== "level")) : first(ruler, f, plan, src, shown.photos, shape.side)),
     on("drawing") ? drawing(plan, src.stills.reply!) : null,
     on("count") ? count(ruler, f, plan) : null,
     practise(ruler, f, plan, lesson, shown.named),

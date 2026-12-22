@@ -3,7 +3,7 @@
 // check calls it real, and nothing here says the swing is why the count moved. No React and no browser calls, so
 // report.test.ts can run it.
 
-import { lineUp, shownOf, type Body } from "../swing/body";
+import { lineUp, type Body } from "../swing/body";
 import { compare, wordFor, type Change } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
 import { practiceNow } from "./practice";
@@ -42,35 +42,15 @@ export const pictured = ({ swings, stills }: Sources) => Boolean(swings.before?.
 
 /** A number that really moved, and how many swings each half of it was read on. */
 export type Moved = Change & { read: [before: number, after: number] };
-export type Measured =
-  /** Both videos read: what moved for certain, the biggest first. */
-  | { kind: "both"; real: Moved[] }
-  /** Only one: where they are starting from. */
-  | { kind: "one"; rows: { id: MetricId; middle: number; read: number }[] };
-
-export function measured(swings: Sources["swings"]): Measured | null {
+/** What moved for certain between the two videos, the biggest first. One video alone has nothing to compare with. */
+export function measured(swings: Sources["swings"]): Moved[] {
   const [a, b] = [swings.before?.body, swings.after?.body];
-  if (a && b) {
-    const all = compare(a.summary, b.summary);
-    const read = (body: Body, id: MetricId) => body.summary.find((s) => s.id === id)?.read ?? 0;
-    // One swing against one says nothing about how much their swings vary, so it is never enough to tell a player.
-    return all.length ? { kind: "both", real: all.filter((c) => c.real && c.p !== null).map((c) => ({ ...c, read: [read(a, c.id), read(b, c.id)] })) } : null;
-  }
-  const one = a ?? b;
-  const rows = one ? shownOf(one).map((s) => ({ id: s.id, middle: s.middle!, read: s.read })) : [];
-  return rows.length ? { kind: "one", rows } : null;
+  // Read as the other hand, the front leg and the hitting arm swap over, which looks like a change and isn't one.
+  if (!a || !b || a.hand !== b.hand) return [];
+  const read = (body: Body, id: MetricId) => body.summary.find((s) => s.id === id)?.read ?? 0;
+  // One swing against one says nothing about how much their swings vary, so it is never enough to tell a player.
+  return compare(a.summary, b.summary).filter((c) => c.real && c.p !== null).map((c) => ({ ...c, read: [read(a, c.id), read(b, c.id)] }));
 }
-
-/** Which number a cue is about, going by the words in it. */
-const ABOUT: Partial<Record<MetricId, RegExp>> = {
-  knee: /\b(knees?|bend|bent|lunge|low|lower|down|squat|sit)\b/i,
-  lean: /\b(lean|upright|posture|chest|tall|hips?|weight)\b/i,
-  armAway: /\b(elbow|arm|reach|space|cramped)\b/i,
-  ahead: /\b(front|early|late|contact)\b/i,
-  ready: /\b(early|ready|prepare|racket|racquet|up)\b/i,
-};
-/** The one change to show unless the coach picks another: the one the cue is about, or the biggest. */
-export const mainChange = (m: Measured | null, cue: string): Moved | null => (m?.kind === "both" ? (m.real.find((c) => ABOUT[c.id]?.test(cue)) ?? m.real[0] ?? null) : null);
 
 /** A number in words anyone reads: 0.75 s and not 750 ms, 6° back and not -6°. */
 export function plain(id: MetricId, v: number): { n: string; unit: string } {
@@ -88,8 +68,9 @@ const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
 /** What a change rests on, and what it doesn't say. Read by the player, and by a parent. */
 export const basis = (c: Moved, beside: boolean) =>
   `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. It's only called a change because it's bigger than the difference between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}`;
-/** One camera can't give a joint's true angle, only one to compare with the next video from the same spot. */
-export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}, as this camera sees it. We'll film from the same spot next time to see what has moved.`;
+/** Under one swing. It has no numbers: one camera can't give a joint's true angle, only one to compare with the next
+ *  video from the same spot. */
+export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}. We'll film from the same spot next time to see what has moved.`;
 /** On every page that has lines or numbers from a video. */
 export const SWING_TAGS = "measured from video · new, being tested";
 

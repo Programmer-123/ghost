@@ -39,7 +39,7 @@ const KITS: [string, string][] = [
 export function Home({ onLookRound, bringBack }: { /** Left out once they have players of their own, which made-up ones would replace. */ onLookRound?: () => void; bringBack: ReactNode }) {
   return (
     <div className="flex flex-col">
-      <section className="mx-auto grid w-full max-w-[1240px] gap-12 px-(--ghost-gutter) pt-8 pb-14 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-20 lg:py-10">
+      <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-12 px-(--ghost-gutter) pt-8 pb-14 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-20 lg:py-10">
         <div className="flex flex-col gap-6">
           <h1 className={TITLE}>Show your players if it&apos;s working.</h1>
           <p className="max-w-[31em] text-[17px] leading-relaxed text-pretty text-(--soft)">
@@ -56,7 +56,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </div>
         <figure className="relative w-full max-w-[420px] border lg:w-[min(100%,calc((100svh-130px)*0.62))] lg:max-w-none lg:justify-self-end">
           {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
-          <img src={EXAMPLE_REPLY} width={900} height={1380} alt="A squash player at contact with nearly straight legs. An orange line marks the leg, a cyan arrow points down, and the words under it say: Bend your knees. Get down to it." className="h-auto w-full" />
+          <img src={EXAMPLE_REPLY} width={900} height={1380} alt="A squash player at the moment of the hit, standing tall over a low ball. An orange line follows the front leg, which is nearly straight, a cyan arrow points down, and the words under it say: Bend your knees. Get down to it." className="h-auto w-full" />
           <figcaption className="absolute top-3 left-3 bg-black px-2.5 py-1.5">
             <Tag>EXAMPLE REPLY</Tag>
           </figcaption>
@@ -77,7 +77,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </ol>
       </section>
 
-      <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+      <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
         <div className="flex flex-col items-start gap-6">
           <div className="flex flex-col gap-3">
             <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then send them the lesson.</h2>
@@ -89,12 +89,12 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
             Open the whole example
           </LinkButton>
         </div>
-        {/* A phone has room for one page, so it shows the one with the most on it. */}
+        {/* A phone has room for one page. */}
         <figure className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
-          <img src={EXAMPLE_REPORT.pages[0]} width={900} height={1202} loading="lazy" alt="Page 1 of a made-up player's lesson report. What we worked on: Bend your front knee. Get down to it. Then the coach's own words: went well, watch for, next time." className="hidden h-auto w-full border sm:block" />
+          <img src={EXAMPLE_REPORT.pages[0]} width={900} height={1843} loading="lazy" alt="Page 1 of a made-up player's lesson report, marked MOCK. What we worked on: Bend your front knee. Get down to it. Then the coach's own words: went well, watch for, next time. Under them the swing drawn before, in orange, and after, in cyan." className="h-auto w-full border" />
           {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-          <img src={EXAMPLE_REPORT.pages[1]} width={900} height={1913} loading="lazy" alt="Page 2, marked MOCK. The swing drawn before and after, front knee bend 35 degrees then 58. Under it the count, 14 of 40 then 25 of 40, and a chart of every count between." className="h-auto w-full border" />
+          <img src={EXAMPLE_REPORT.pages[1]} width={900} height={954} loading="lazy" alt="Page 2, marked MOCK. The count, 14 of 40 then 25 of 40, and a chart of every count between." className="hidden h-auto w-full border sm:block" />
         </figure>
       </section>
 
@@ -111,7 +111,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </LinkButton>
       </section>
 
-      <section className="mx-auto grid w-full max-w-[1240px] gap-10 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+      <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-10 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
             <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>One link for a whole team.</h2>
@@ -139,7 +139,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </div>
       </section>
 
-      <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
+      <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
         <div className="flex flex-col gap-3">
           <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Show new players the total.</h2>
           <p className="text-[15.5px] leading-relaxed text-(--soft)">Everyone who counts again goes into one picture to post, up or down. No names on it.</p>
@@ -154,7 +154,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </figure>
       </section>
 
-      <section className="mx-auto grid w-full max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20">
+      <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20">
         <div className="flex flex-col gap-3">
           <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>See who needs you this week.</h2>
           <p className="text-[15.5px] leading-relaxed text-(--soft)">Whose count is in, who is due a re-test, and who has gone quiet.</p>
