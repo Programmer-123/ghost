@@ -58,7 +58,7 @@ export const sampleMatches = (now: number, coach = ""): Match[] => ROWS.map((r) 
 export function samplePlan(now: number, coach = ""): Plan {
   const at = (daysAgo: number) => stamp(now - daysAgo * DAY_MS);
   return {
-    id: "sample06", made: at(FIXED), coach: coach || "Sam", player: SAMPLE_NAME, hand: "right", aim: { on: "words", shot: "backhand", target: "In, past the service line" },
+    id: "sample06", made: at(FIXED), coach: coach || "Sam", player: SAMPLE_NAME, hand: "right", aim: { on: "words", shot: "backhand", target: "Over the net, past the service line" },
     fix: null, cue: "Get your racket back before the ball bounces.", drill: "Have 20 easy balls fed to your backhand. Say \u201cback\u201d out loud when your racket is there.", gap: START_GAP, other: "",
     counts: [{ at: at(FIXED), kind: "first", hit: 15, of: 40 }, { at: at(13), kind: "practice", hit: 9, of: 20 }, { at: at(8), kind: "practice", hit: 12, of: 20 }, { at: at(4), kind: "retest", hit: 26, of: 40 }],
     sample: true,

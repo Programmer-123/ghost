@@ -97,6 +97,9 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
               ))}
             </Group>
           )}
+          <Group title="In a match">
+            <Line href="#/match/new">Tap a tennis match in</Line>
+          </Group>
           <Group title="Practise">
             <Line href="#/my-shot">Pick your own shot</Line>
             <Line href="#/ghosting">Ghosting, called out loud</Line>
@@ -105,6 +108,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
           <Group title="From a video">
             <Line href="#/film">Count a video</Line>
             <Line href="#/shots">Find the backhands</Line>
+            <Line href="#/why">Good ones against misses</Line>
             <Line href="#/swing">Compare two swings</Line>
             <Line href="#/filming">Where to put the phone</Line>
           </Group>

@@ -11,6 +11,9 @@ import { cn } from "@/lib/utils";
 import { AddLink } from "../install/add";
 import { PasteLink } from "../install/paste-link";
 import { useApple, useInside } from "../install/phone";
+import { matchesWords, PART_WORDS } from "../game/cost-words";
+import { gameOf, lately, namesIn, spend, type Game } from "../game/costs";
+import type { Match } from "../game/match";
 import { YOU_COLOUR } from "../ghost/colours";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { CopyDue, KeepCopy } from "./keep-copy";
@@ -70,7 +73,52 @@ function Spark({ counts }: { counts: readonly Count[] }) {
   );
 }
 
-export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
+/** Everybody with a match tapped in, and what costs them the most: the way in to their whole game. */
+function Games({ matches, store }: { matches: readonly Match[]; store: Store }) {
+  const names = namesIn(matches);
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Label>In their matches</Label>
+        <a href="#/match/new" className="ghost-inlineLink">
+          Tap a match in
+        </a>
+      </div>
+      {names.length > 0 && (
+        <div className="flex flex-col">
+          {names.map((name) => (
+            <GameRow key={name} g={gameOf(name, matches, store)} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+function GameRow({ g }: { g: Game }) {
+  const { name } = g, { matches: own, after } = lately(g);
+  const s = spend(own), top = s.parts[0];
+  return (
+    <RowLink href={`#/game/${encodeURIComponent(name)}`}>
+      <span className="flex items-center justify-between gap-4">
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="flex items-baseline gap-2.5">
+            <span className={cn(DISPLAY, "min-w-0 truncate text-[25px] leading-[1.15]")}>{name}</span>
+            {own.some((m) => m.sample) && <Tag tone="mock">MOCK</Tag>}
+          </span>
+          <span className="truncate text-[13.5px] text-(--soft)">{top ? `${PART_WORDS[top.part]} costs most` : "Nobody said how the points were lost"}</span>
+          <span className="pt-0.5 text-[13px] text-muted-foreground">{`${matchesWords(own.length)}${after ? " since the last fix" : ""}`}</span>
+        </span>
+        {top && (
+          <span className={cn(mono.value, "shrink-0 text-right text-[19px] leading-none")}>
+            <span className="text-(--you)">{top.lost}</span> <span className="text-muted-foreground">of {s.lost} lost</span>
+          </span>
+        )}
+      </span>
+    </RowLink>
+  );
+}
+
+export function Players({ store, matches, now, onStore, onClearSamples }: { store: Store; matches: readonly Match[]; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
   const teams = teamsOf(store);
   const [find, setFind] = useState("");
   const plans = sortPlans(store.plans.filter((p) => !p.team), now); // a team's players are listed in it
@@ -109,6 +157,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           </div>
         </header>
         <CopyDue store={store} now={now} />
+        <Games matches={matches} store={store} />
         {inside && apple && <PasteLink label="Paste a count you were sent" />}
         {teams.length > 0 && (
           <div className="flex flex-col">

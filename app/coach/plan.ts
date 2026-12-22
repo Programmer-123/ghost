@@ -372,7 +372,8 @@ export type Route =
   /** A captain's team; `from` = the player whose count has just come in from their link. */
   | { to: "team"; id: string; from?: string }
   /** A new plan; `from` = the player's last plan (the next fix), `edit` = the plan being reworded. */
-  | { to: "new"; from?: string; edit?: string }
+  /** `game` is the part of a player's game the fix is for, from their game's page (app/game/start.ts reads it). */
+  | { to: "new"; from?: string; edit?: string; game?: { name: string; part: string; about: string } }
   /** `news` = how many counts have just come in from their link. */
   | { to: "player"; id: string; news: number }
   /** The before and after, with the buttons that send it; `pick` = choosing one of its two swing pictures. */
@@ -444,6 +445,7 @@ export function parseRoute(hash: string): Route {
   if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
+  if (a === "new" && b === "for" && c && d) return { to: "new", game: { name: clean(unescaped(c), LIMITS.name), part: d, about: e ?? "" } };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };

@@ -1,7 +1,8 @@
 // Made-up players, so a coach can see the page working before they have used it. Every screen they appear on says so
-// (Plan.sample). The five show what the page is for: a video to answer, a re-test to book, a player who has gone quiet,
-// a number that moved, and one that didn't, across three sports. No React, so plan.test.ts can run it.
+// (Plan.sample). The first is the tennis player whose matches are in ../game/sample.ts. The other five show what the page
+// is for: a video to answer, a re-test to book, a player who has gone quiet, a number that moved, and one that didn't. No React, so plan.test.ts can run it.
 
+import { samplePlan } from "../game/sample";
 import { fixOf, type FixId } from "./fixes";
 import { DAY_MS, START_GAP, stamp, type Count, type Kind, type Plan } from "./plan";
 import type { Step } from "./practice";
@@ -20,7 +21,7 @@ const ROWS: Row[] = [
 ];
 
 export function samplePlans(now: number, coach = ""): Plan[] {
-  return ROWS.map((r) => {
+  return [samplePlan(now, coach), ...ROWS.map((r): Plan => {
     const at = (daysAgo: number, i: number) => stamp(now - daysAgo * DAY_MS - i * 60_000);
     const fix = fixOf(r.fix);
     return {
@@ -31,7 +32,7 @@ export function samplePlans(now: number, coach = ""): Plan[] {
       ...(r.remote ? { remote: true } : {}),
       sample: true,
     };
-  });
+  })];
 }
 /** Made-up results for the page that adds them all up: more fall short here than a coach would like, as they do. */
 const PAIRS: [player: string, shot: string, first: number, again: number][] = [

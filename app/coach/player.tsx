@@ -3,7 +3,7 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { ArrowRight, CalendarCheck, FileText, Grid3x3, ListTree, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { Back } from "./menu";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, sportOf, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
@@ -145,6 +145,11 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
           {plan.cue && !plan.ended && (
             <Tool href={`${here}/reply`} icon={<Video />} title="Reply to a video">
               Stop it on a frame, draw on it, send it back
+            </Tool>
+          )}
+          {sportOf(plan) === "tennis" && (
+            <Tool href={`#/game/${encodeURIComponent(who(plan))}`} icon={<ListTree />} title="Their whole game">
+              Tap a match in, and see which part of it costs the most
             </Tool>
           )}
           {o && (

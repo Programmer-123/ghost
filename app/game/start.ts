@@ -2,12 +2,12 @@
 // list knows, and what counts as in. Only a start, all of it theirs to change on the form. No React, so start.test.ts
 // can run it.
 
-import { MOST_SHARE, PARTS, type Cost, type Part } from "./costs";
+import { PARTS, type Cost, type Part } from "./costs";
 import { WHERES, type Where } from "./match";
 
 export type Start = { part: Part; shot: string; target: string; /** What their misses did most, so the cues for that come first. */ miss?: Where };
 
-const IN = "In, past the service line";
+const IN = "Over the net, past the service line";
 const START: Record<Part, { shot: string; target: string }> = {
   serve: { shot: "second serve", target: "In the service box" },
   return: { shot: "return of serve", target: IN },
@@ -15,13 +15,15 @@ const START: Record<Part, { shot: string; target: string }> = {
   backhand: { shot: "backhand", target: IN },
   net: { shot: "volley", target: IN },
   movement: { shot: "split step and recovery", target: "Set again before they hit the next ball" },
-  depth: { shot: "rally ball", target: "Lands past the service line" },
+  depth: { shot: "deep groundstroke", target: "Lands past the service line" },
 };
 
+/** One side of the two has at least this share of the missed returns before it's the one to work on. */
+const SIDE_SHARE = 2 / 3;
 /** Which side their returns go wrong on, when it's most of them. */
 export function sideOf(c: Cost): "forehand" | "backhand" | null {
   const { forehand, backhand } = c.sides, of = forehand + backhand;
-  return of < 4 ? null : backhand >= of * MOST_SHARE ? "backhand" : forehand >= of * MOST_SHARE ? "forehand" : null;
+  return of < 4 ? null : backhand >= of * SIDE_SHARE ? "backhand" : forehand >= of * SIDE_SHARE ? "forehand" : null;
 }
 
 /** The address of the form with this part filled in: `about` is where the misses went, or the side the returns did. */

@@ -28,6 +28,8 @@ export const THE: Record<Part, string> = {
   serve: "double faults", return: "the return", forehand: "the forehand", backhand: "the backhand", net: "the net", movement: "being out of position", depth: "balls left short",
 };
 export const WENT: Record<Where, string> = { net: "in the net", long: "long", wide: "wide" };
+/** The same of one ball: "for a ball that goes long". */
+export const DOES: Record<Where, string> = { net: "goes in the net", long: "goes long", wide: "goes wide" };
 
 export const points = (n: number) => (n === 1 ? "1 point" : `${n} points`);
 export const matchesWords = (n: number) => (n === 1 ? "1 match" : `${n} matches`);

@@ -127,7 +127,7 @@ export function mostly(c: Cost): { where: Where; n: number; of: number } | null 
 // ---- how the points were won --------------------------------------------------------------------------------------
 
 /** Two kinds of point set side by side: how many of each were won. `real` = further apart than luck usually gives. */
-export type Split = { id: "serves" | "second" | "length" | "court" | "breaks"; a: Tally; b: Tally; real: boolean };
+export type Split = { id: "serves" | "second" | "length" | "court"; a: Tally; b: Tally; real: boolean };
 export type Tally = { won: number; of: number };
 
 const tally = (points: readonly Played[]): Tally => ({ won: points.filter((p) => p.won).length, of: points.length });
@@ -205,12 +205,12 @@ export function partFor(p: Pick<Plan, "aim">): Part | null {
   if (p.aim.on === "court") return null; // squash
   const words = p.aim.shot.toLowerCase();
   if (/\b(split step|recovery|recover|recovering|movement|footwork)\b/.test(words)) return "movement";
-  if (/\b(rally ball|depth)\b/.test(words)) return "depth";
   if (/\breturn/.test(words)) return "return";
   if (/\b(serve|serves|serving|service|kick|toss)\b/.test(words)) return "serve";
   if (/\b(volley|volleys|smash|overhead|net)\b/.test(words)) return "net";
   if (/\bbackhand|\bbh\b|two-hander|one-hander/.test(words)) return "backhand";
   if (/\bforehand|\bfh\b/.test(words)) return "forehand";
+  if (/\b(groundstrokes?|rally ball|depth)\b/.test(words)) return "depth";
   return null;
 }
 

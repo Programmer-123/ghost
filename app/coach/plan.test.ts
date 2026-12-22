@@ -273,8 +273,8 @@ test("the first real player clears the made-up ones away", () => {
 test("the made-up players show one of each thing the page is for", () => {
   const now = day(40);
   const states = samplePlans(now).map((p) => stateOf(p, now));
-  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "waiting"]);
-  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, undefined, "up", "level"]);
+  assert.deepEqual(states, ["waiting", "fix", "retest", "quiet", "waiting", "waiting"]);
+  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), ["up", undefined, undefined, undefined, "up", "level"]);
   assert.ok(samplePlans(now).every((p) => p.sample));
 });
 

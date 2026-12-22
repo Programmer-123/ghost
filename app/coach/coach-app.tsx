@@ -38,6 +38,9 @@ import { CardScreen, ResultLink } from "./result";
 import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, coached, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, nameFrom, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, signed, stateOf, takeIn, tapped, teamsOf, unsigned, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
+import { sampleMatches } from "../game/sample";
+import { startFor } from "../game/start";
+import { useMatches } from "../game/store";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -94,6 +97,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const [store, keep] = usePlayers();
   const setStore = useCallback((s: Store) => keep(unsigned(s)), [keep]);
   const [mine, setMine] = useMine();
+  const [matches, setMatches] = useMatches();
   const [inside, apple] = [useInside(), useApple()];
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
@@ -215,7 +219,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
-    if (route.to === "game") return <Suspense><GameScreen key={route.name} name={route.name} store={store} now={now} back={loose} /></Suspense>;
+    if (route.to === "game") return <Suspense><GameScreen key={route.name} name={route.name} store={store} now={now} back={any ? { href: "#/players", label: "Players" } : loose} /></Suspense>;
     if (route.to === "new-match" || route.to === "match" || route.to === "match-link") return <Suspense><MatchApp key={hash} route={route} store={store} back={loose} /></Suspense>;
     if (route.to === "why" && (!route.id || plan)) return <Suspense><WhyScreen key={route.id} plan={plan} back={plan ? { href: `#/p/${plan.id}`, label: who(plan) } : loose} /></Suspense>;
     if (route.to === "gone") return <Gone />;
@@ -256,6 +260,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     }
     if (route.to === "new") {
       const from = planOf(store, route.edit ?? route.from ?? "");
+      const start = route.game && startFor(route.game.part, route.game.about);
       const next = Boolean(from && route.from);
       return (
         <PlanForm
@@ -263,6 +268,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           coach={store.coach}
           from={from}
           next={next}
+          start={start && route.game ? { ...start, player: route.game.name } : undefined}
           like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
@@ -328,7 +334,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     }
     if (!any) return page("coach");
     if (route.to === "record") return <Record store={store} now={now} />;
-    return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
+    return <Players store={store} matches={matches.list} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const page = (id: PageId) => {
     if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<><BringBack store={store} onStore={setStore} />{store.by && <a href="#/details" className="ghost-inlineLink self-start">Your details</a>}</>} />;
@@ -337,8 +343,12 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const clearSamples = () => {
     dropKept(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
+    setMatches({ ...matches, list: matches.list.filter((m) => !m.sample) });
   };
-  const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, by: store.by, was: store.was, plans: samplePlans(Date.now(), store.coach) });
+  const lookRound = () => {
+    setStore({ ...EMPTY_STORE, coach: store.coach, by: store.by, was: store.was, plans: samplePlans(Date.now(), store.coach) });
+    if (matches.list.every((m) => m.sample)) setMatches({ ...matches, list: sampleMatches(Date.now(), store.coach) });
+  };
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
