@@ -15,13 +15,14 @@ USE = {"in": 1, "out": 1, "list_price_usd": 0.0}
 def drill(t=0, **kw) -> dr.DrillRead:
     return dr.DrillRead(**{**dict(
         t=t, name="Shadow swing to a stop", steps="Swing without a ball and freeze at the finish.",
-        short="Swing with no ball and freeze.", alone_or_feed=True, fault="falling over", feel="", stroke="Forehand drive", level_hint="any", equipment="", needs=["none"], home_ok=True, dose="",
-        safety="", clear=True), **kw})
+        short="Swing with no ball and freeze.", alone_or_feed=True, fault="falling over", feel="",
+        stroke="Forehand drive", level_hint="any", equipment="", needs=["none"], home_ok=True, dose="", safety="",
+        clear=True), **kw})
 
 
 def cue(t=0, **kw) -> dr.CueRead:
     return dr.CueRead(**{**dict(
-        t=t, cue="Get the racket up sooner", stroke="forehand drive", scope="stroke_general", applies_to="forehand drive",
+        t=t, cue="Get the racket up sooner", stroke="forehand drive", scope="stroke_general", applies_to="drive",
         conditions="", body_part="racket", phase="preparation", fault="", level_hint="any"), **kw})
 
 
@@ -32,7 +33,8 @@ def bank(tmp_path, monkeypatch):
         monkeypatch.setattr(m, "WORK", tmp_path)
     monkeypatch.setattr(drills, "APPROVALS", tmp_path / "drill_approvals.json")
     monkeypatch.setattr(dr, "best_judgements", lambda: {})
-    cands = [{"id": f"v{i}", "sport": "squash", "title": "Forehand", "channel": f"Coach Club {i % 3}"} for i in range(4)]
+    cands = [{"id": f"v{i}", "sport": "squash", "title": "Forehand", "channel": f"Coach Club {i % 3}"}
+             for i in range(4)]
     cands.append({"id": "kid", "sport": "squash", "title": "Kids squash lesson", "channel": "x"})
     save(tmp_path / "candidates.jsonl", cands)
     save(tmp_path / "moments.jsonl", [{"video": c["id"], "t0": 20.0, "t1": 30.0, "text": talk(c["id"])} for c in cands])
@@ -75,7 +77,8 @@ def test_full_captions_beat_moments_and_a_video_is_read_again_when_they_arrive(b
     assert dr.to_read(["squash"]) == []
 
     (bank / "subs").mkdir()
-    (bank / "subs" / "v1.vtt").write_text(f"WEBVTT\n\n00:00:07.000 --> 00:00:09.000 align:start position:0%\n{talk('full')}")
+    (bank / "subs" / "v1.vtt").write_text(
+        f"WEBVTT\n\n00:00:07.000 --> 00:00:09.000 align:start position:0%\n{talk('full')}")
     assert [(v["id"], v["source"], v["lines"][0][0]) for v in dr.to_read(["squash"])] == [("v1", "subs", 7)]
     dr.read(None, "m", "medium", 1, ["squash"])
     assert "only some moments" not in asked[-1] and dr.best_reads()["v1"]["source"] == "subs"
@@ -84,14 +87,15 @@ def test_full_captions_beat_moments_and_a_video_is_read_again_when_they_arrive(b
         f.write(json.dumps({**old, "video": "v1", "source": "moments"}) + "\n")
     assert dr.best_reads()["v1"]["source"] == "subs"  # the better row stays
     row = dr.best_reads()["v0"]
-    assert row["label"] == dr.LABEL and row["product_use"] == "coaching_model_only_no_media" and not row["commercial_ok"]
+    assert row["label"] == dr.LABEL and not row["commercial_ok"]
+    assert row["product_use"] == "coaching_model_only_no_media"
 
 
 def test_long_videos_go_alone_and_in_parts(bank, monkeypatch):
-    assert [[v["n"] for v in q] for q in dr.questions([{"sport": "squash", "n": n} for n in (2000, 2000, 9000, 100)])] == [
-        [2000, 2000], [9000], [100]]
+    vs = [{"sport": "squash", "n": n} for n in (2000, 2000, 9000, 100)]
+    assert [[v["n"] for v in q] for q in dr.questions(vs)] == [[2000, 2000], [9000], [100]]
     monkeypatch.setattr(dr, "WORDS", 60)
-    save(bank / "moments.jsonl", [{"video": "v0", "t0": t, "t1": t + 9, "text": talk(f"p{t}", 50)} for t in (0, 100, 200)])
+    save(bank / "moments.jsonl", [{"video": "v0", "t0": t, "text": talk(f"p{t}", 50)} for t in (0, 100, 200)])
     asked = answers(monkeypatch, lambda text, out: reads(text, drills=[drill(100 if "[100]" in text else 200)]))
     dr.read(None, "m", "medium", 1, ["squash"])
     assert len(asked) == 3 and [d["t"] for d in dr.best_reads()["v0"]["drills"]].count(100) == 1
@@ -154,15 +158,17 @@ def library(monkeypatch, bank, join=True):
         if out is cl.Families:
             return cl.Families(families=[cl.Family(stroke="forehand drive", names=[0])])
         n = len(text.splitlines()) - 2
-        return drills.DrillDrafts(cards=[drills.DrillDraft(
-            name="Freeze the finish", steps="Swing with no ball and hold the finish.", short="x" * 201, fixes=["losing balance"], feel="",
-            equipment="", safety="invented warning", members=list(range(n)) + [99])] if join else [])
+        card = drills.DrillDraft(
+            name="Freeze the finish", steps="Swing with no ball and hold the finish.", short="x" * 201,
+            fixes=["losing balance"], feel="", equipment="", safety="invented warning", members=[*range(n), 99])
+        return drills.DrillDrafts(cards=[card] if join else [])
 
     return ask
 
 
 def test_the_book_counts_channels_doses_and_needs_in_code(bank, monkeypatch):
-    read_bank(bank, v0={"dose": "10 each side"}, v3={"dose": "10 each side"}, v1={"dose": "5 minutes", "needs": ["court"]},
+    read_bank(bank, v0={"dose": "10 each side"}, v3={"dose": "10 each side"},
+              v1={"dose": "5 minutes", "needs": ["court"]},
               v2={"home_ok": False, "level_hint": "beginner", "alone_or_feed": False})
     assert drills.build(["squash", "tennis"], library(monkeypatch, bank)) == 0
     [card] = json.loads((bank / "drillbook.json").read_text())["cards"]
@@ -172,8 +178,10 @@ def test_the_book_counts_channels_doses_and_needs_in_code(bank, monkeypatch):
     assert card["safety"] == ""  # no coach gave a warning, so there is none
     assert card["short"] == "Swing with no ball and freeze." and card["page_ok"]  # Claude's was over 200 characters
     text = "".join((bank / f).read_text() for f in ("drillbook.json", "drillbook_all.json", "DRILLBOOK.md"))
-    assert not any(x in text for x in ("v0", "Coach Club", "youtube.com")) and card["id"] not in (bank / "DRILLBOOK.md").read_text()
-    assert json.loads((bank / "drillbook_members.json").read_text())[card["id"]] == ["v0@0#0", "v1@20#0", "v2@40#0", "v3@60#0"]
+    assert not any(x in text for x in ("v0", "Coach Club", "youtube.com"))
+    assert card["id"] not in (bank / "DRILLBOOK.md").read_text()
+    behind = json.loads((bank / "drillbook_members.json").read_text())[card["id"]]
+    assert behind == ["v0@0#0", "v1@20#0", "v2@40#0", "v3@60#0"]
 
 
 def test_a_drill_one_channel_teaches_and_an_unclear_one(bank, monkeypatch):
@@ -200,7 +208,8 @@ def test_players_see_only_drills_a_person_approved(bank, monkeypatch):
 
 # ---------------------------------------------------------------- links, audit, cues
 def test_squash_is_read_first_unless_it_is_a_small_sample(bank):
-    cands = [{"id": f"{s}{i}", "sport": s, "title": "t", "channel": "c"} for s in ("golf", "tennis", "squash") for i in (0, 1)]
+    cands = [{"id": f"{s}{i}", "sport": s, "title": "t", "channel": "c"} for s in ("golf", "tennis", "squash")
+             for i in (0, 1)]
     save(bank / "candidates.jsonl", cands)
     save(bank / "moments.jsonl", [{"video": c["id"], "t0": 0, "t1": 9, "text": talk("x")} for c in cands])
     sports = ["squash", "tennis", "golf"]
