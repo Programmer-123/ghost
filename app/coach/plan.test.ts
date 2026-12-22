@@ -265,6 +265,9 @@ test("the address picks the screen", () => {
 
 test("the address of a team, a team's link and the video counter", () => {
   assert.deepEqual(parseRoute("#team=abc-_1"), { to: "join", code: "abc-_1" });
+  assert.deepEqual(parseRoute("#/over"), { to: "over" });
+  assert.deepEqual(parseRoute("#/p/abcd1234/over"), { to: "over", id: "abcd1234" });
+  assert.deepEqual(parseRoute("#/over/for/Mary%20Ann/serve/long"), { to: "over", game: { name: "Mary Ann", part: "serve", about: "long" } });
   assert.deepEqual(parseRoute("#/team/team0001/new/abcd1234"), { to: "team", id: "team0001", from: "abcd1234" });
   assert.deepEqual(parseRoute("#/new-team"), { to: "new-team" });
   assert.deepEqual(parseRoute("#/new-team/team0001"), { to: "new-team", id: "team0001" });
@@ -297,8 +300,8 @@ test("the first real player clears the made-up ones away", () => {
 test("the made-up players show one of each thing the page is for", () => {
   const now = day(40);
   const states = samplePlans(now).map((p) => stateOf(p, now));
-  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "waiting"]);
-  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, undefined, "up", "level"]);
+  assert.deepEqual(states, ["waiting", "fix", "retest", "quiet", "waiting", "waiting"]);
+  assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), ["up", undefined, undefined, undefined, "up", "level"]);
   assert.ok(samplePlans(now).every((p) => p.sample));
 });
 

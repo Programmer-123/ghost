@@ -11,6 +11,9 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { KEPT_HREF, PAGES, pageHref } from "../front/pages";
 import { pickUps, standing } from "../front/pick-up";
+import { whose } from "../game/cost-words";
+import { namesIn } from "../game/costs";
+import { useMatches } from "../game/store";
 import { Label, RowLink } from "./bits";
 import { BRAND } from "./brand";
 import type { Plan, Store } from "./plan";
@@ -67,6 +70,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
     if (box && !box.open) box.showModal();
   }, []);
   const plans = pickUps(mine, seen);
+  const names = namesIn(useMatches()[0].list);
   return (
     <dialog ref={show} aria-labelledby={title} onClose={onClose} className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-auto overscroll-contain border-0 bg-black p-0 text-foreground">
       <div className="mx-auto flex min-h-full w-full max-w-[1240px] flex-col gap-8 px-(--ghost-gutter) pt-[env(safe-area-inset-top)] pb-[max(28px,env(safe-area-inset-bottom))]">
@@ -85,6 +89,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
               <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
               <Line href="#/new">Set up a player</Line>
               <Line href="#/new-team">Set up a team</Line>
+              <Line href="#/details">Your details</Line>
             </Group>
           )}
           {plans.length > 0 && (
@@ -96,6 +101,10 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
               ))}
             </Group>
           )}
+          <Group title="In a match">
+            <Line href="#/match/new">Tap a tennis match in</Line>
+            {names.slice(0, 5).map((name) => <Line key={name} href={`#/game/${encodeURIComponent(name)}`}>{`${whose(name)} game`}</Line>)}
+          </Group>
           <Group title="Practise">
             <Line href="#/my-shot">Pick your own shot</Line>
             <Line href="#/ghosting">Ghosting, called out loud</Line>
@@ -104,6 +113,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
           <Group title="From a video">
             <Line href="#/film">Count a video</Line>
             <Line href="#/shots">Find the backhands</Line>
+            <Line href="#/over">Lay a good one over a miss</Line>
             <Line href="#/swing">Compare two swings</Line>
             <Line href="#/filming">Where to put the phone</Line>
           </Group>

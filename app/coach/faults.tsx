@@ -17,7 +17,7 @@ const FEW = 5;
 const LONG = 9;
 
 /** The cards for a shot: null until they are read. A list that won't load leaves the ones that are always here. */
-export function useCards(aim: Plan["aim"]): readonly Card[] | null {
+export function useCards(aim: Plan["aim"], miss?: string): readonly Card[] | null {
   const library = libraryOf(aim);
   const [read, setRead] = useState<{ library: string; cards: Awaited<ReturnType<typeof cardsOf>> } | null>(null);
   useEffect(() => {
@@ -30,7 +30,7 @@ export function useCards(aim: Plan["aim"]): readonly Card[] | null {
   }, [library]);
   const key = JSON.stringify(aim);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `aim` is made afresh on every draw; `key` says when it changes
-  return useMemo(() => (!library ? [] : read?.library === library ? pick(read.cards, aim) : null), [library, read, key]);
+  return useMemo(() => (!library ? [] : read?.library === library ? pick(read.cards, aim, miss) : null), [library, read, key, miss]);
 }
 
 type Props = {
@@ -40,9 +40,11 @@ type Props = {
   onPick: (c: Card) => void;
   /** Folded away to start with. */
   tucked: boolean;
+  /** What the balls being fixed do, in words: "goes long". */
+  does?: string;
 };
 
-export function Faults({ cards, chosen, onPick, tucked }: Props) {
+export function Faults({ cards, chosen, onPick, tucked, does }: Props) {
   const [open, setOpen] = useState(!tucked && !chosen);
   const [all, setAll] = useState(false);
   const [find, setFind] = useState("");
@@ -96,6 +98,7 @@ export function Faults({ cards, chosen, onPick, tucked }: Props) {
             <span className="flex min-w-0 flex-col gap-1">
               {c.fault}
               {c.shot && <Label>{c.shot}</Label>}
+              {does && c.forMiss && <Label className="text-(--you)!">For a ball that {does}</Label>}
             </span>
             <span aria-hidden className={cn("size-2 shrink-0 border", c.id === chosen?.id ? "border-(--ghost) bg-(--ghost)" : "border-(--line-strong)")} />
           </button>

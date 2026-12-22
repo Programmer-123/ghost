@@ -10,6 +10,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { TITLE } from "../front/look";
+import { SAMPLE_NAME } from "../game/sample";
 import { Pages, Send } from "../front/share";
 import { BRAND } from "./brand";
 import { ByHand, DISPLAY, LinkButton, MadeUp } from "./bits";
@@ -75,6 +76,26 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
             </li>
           ))}
         </ol>
+      </section>
+
+      <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-(--ghost-gutter) pb-16 lg:pb-24">
+        <div className="flex max-w-[640px] flex-col gap-3">
+          <Tag className="self-start">NEW · TENNIS</Tag>
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Find out what&apos;s losing them points.</h2>
+          <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+            You, or a parent at the side of the court, tap how each point ended. After the match you see which part of their game cost the most. Pick one fix, and the next match shows whether it costs them less.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <LinkButton href="#/match/new" className="h-14 px-7!">
+            Tap a match in
+          </LinkButton>
+          {onLookRound && (
+            <LinkButton variant="outline" href={`#/game/${SAMPLE_NAME}`} onClick={onLookRound} className="h-14 px-7!">
+              See a made-up player&apos;s game
+            </LinkButton>
+          )}
+        </div>
       </section>
 
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">

@@ -10,6 +10,8 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { DOES, whose as ownedBy } from "../game/cost-words";
+import type { Start } from "../game/start";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { Back } from "./menu";
@@ -18,21 +20,26 @@ import { saidBefore } from "./said";
 import { Hands, ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital, sportOf, who } from "./words";
 
+const lowerFirst = (s: string) => `${s[0].toLowerCase()}${s.slice(1)}`;
 type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
 
-function draftOf(p: Plan | undefined, coach: string, next: boolean, like: Plan | undefined): Draft {
+/** A player's fix set from the page about their whole game, with the shot it's for already filled in. */
+export type FormStart = Start & { player: string };
+
+function draftOf(p: Plan | undefined, coach: string, next: boolean, like: Plan | undefined, start: FormStart | undefined): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
     ...(!p && like ? { sport: sportOf(like) } : {}),
+    ...(start ? { player: start.player, sport: "tennis" as const, ownShot: start.shot, ownTarget: start.target } : {}),
     fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? like?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
-type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; /** The last player they set up: a new one starts in the same sport, with the same weeks between counts. */ like?: Plan; /** Everybody on this phone, for what the coach has said before. */ plans: readonly Plan[]; onSave: (p: Plan) => void };
+type Props = { coach: string; start?: FormStart; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; /** The last player they set up: a new one starts in the same sport, with the same weeks between counts. */ like?: Plan; /** Everybody on this phone, for what the coach has said before. */ plans: readonly Plan[]; onSave: (p: Plan) => void };
 
-export function PlanForm({ coach, from, next = false, like, plans, onSave }: Props) {
-  const [d, setD] = useState(() => draftOf(from, coach, next, like));
+export function PlanForm({ coach, start, from, next = false, like, plans, onSave }: Props) {
+  const [d, setD] = useState(() => draftOf(from, coach, next, like, start));
   const [unfolded] = useState(Boolean(d.other)); // as it starts: emptying the field mustn't shut it under their thumb
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { player: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId(), other: useId() };
@@ -93,6 +100,7 @@ export function PlanForm({ coach, from, next = false, like, plans, onSave }: Pro
       <Input id={ids.coach} value={d.coach} maxLength={LIMITS.coach} autoComplete="name" autoCapitalize="words" className={FIELD} onChange={(e) => set({ coach: e.target.value })} />
     </Field>
   );
+  const back = from ? `#/p/${from.id}` : start ? `#/game/${encodeURIComponent(start.player)}` : "#/players";
   const whoIt = !next && (
     <Part title="Who">
       <Field id={ids.player} label="First name">
@@ -103,47 +111,63 @@ export function PlanForm({ coach, from, next = false, like, plans, onSave }: Pro
       {!(locked && aim.on === "court") && <Hands hand={d.hand} onHand={(hand) => set({ hand })} />}
     </Part>
   );
-  const theFix = (
-    <Part title="The one fix">
-      <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo && !counted} said={said} />
+  const theShot = !locked && (
+    <Part title="Shot and target">
+      <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={next ? (hand) => set({ hand }) : undefined} ids={ids} missing={missing} />
     </Part>
   );
+  const counting = (
+    <Part title={carried || counted ? "How they count" : "Their first count"}>
+      <Segments aria-label={carried || counted ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
+        <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
+          With you
+        </Segment>
+        <Segment pressed={Boolean(d.remote)} onClick={() => set({ remote: true })}>
+          {from && !next && from.noVideo ? "On their own" : "On video"}
+        </Segment>
+      </Segments>
+      <p className="text-[14px] leading-relaxed text-(--soft)">
+        {carried || counted ? `${carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ` : ""}${d.remote ? `They count the next ${TEST_BALLS} on their own${noVideo ? "" : ", and can film for you"}.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
+      </p>
+    </Part>
+  );
+  const theFix = (
+    <Part title="The one fix">
+      <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo && !counted} said={said} miss={start?.miss && d.ownShot === start.shot ? { is: start.miss, does: DOES[start.miss] } : undefined} />
+    </Part>
+  );
+  // From the page about their whole game the shot is known, and the fix is what they came for, so it goes first there too.
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2">
       <div className="flex flex-col gap-3">
-        <Back href={from ? `#/p/${from.id}` : "#/players"}>{from ? who(from) : "Players"}</Back>
-        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : answering && from ? `${from.player}'s fix.` : from ? "Change the words." : "Set up a player."}</h1>
+        <Back href={back}>{from ? who(from) : start ? `${ownedBy(start.player)} game` : "Players"}</Back>
+        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{start ? "What do you want to fix?" : next && from ? `${from.player}'s next fix.` : answering && from ? `${from.player}'s fix.` : from ? "Change the words." : "Set up a player."}</h1>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-9">
-          {answering ? theFix : whoIt}
-
-          {!locked && (
-            <Part title="Shot and target">
-              <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={next ? (hand) => set({ hand }) : undefined} ids={ids} missing={missing} />
-            </Part>
-          )}
+          {start || answering ? theFix : whoIt}
+          {!start && theShot}
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
+          {start && (
+            <details className="border-y" open={missing === ids.player || missing === ids.shot || missing === ids.target}>
+              <Summary className="w-full!">
+                <span className="flex min-w-0 flex-col gap-1 py-3.5">
+                  {name || "Who"}, {d.hand}-handed, {aim.shot || "the shot"}
+                  <span className="font-sans text-[14px] leading-relaxed tracking-normal text-(--soft) normal-case">What counts as in: {aim.on === "words" && aim.target ? lowerFirst(aim.target) : "their box on the court"}.</span>
+                </span>
+              </Summary>
+              <div className="flex flex-col gap-9 pt-3 pb-7">
+                {whoIt}
+                {theShot}
+              </div>
+            </details>
+          )}
           {answering && whoIt}
-
-          <Part title={carried || counted ? "How they count" : "Their first count"}>
-            <Segments aria-label={carried || counted ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
-              <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
-                With you
-              </Segment>
-              <Segment pressed={Boolean(d.remote)} onClick={() => set({ remote: true })}>
-                {from && !next && from.noVideo ? "On their own" : "On video"}
-              </Segment>
-            </Segments>
-            <p className="text-[14px] leading-relaxed text-(--soft)">
-              {carried || counted ? `${carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ` : ""}${d.remote ? `They count the next ${TEST_BALLS} on their own${noVideo ? "" : ", and can film for you"}.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
-            </p>
-          </Part>
-
-          {!answering && theFix}
+          {counting}
+          {!start && !answering && theFix}
 
           {!coach && yourName}
 
@@ -197,7 +221,7 @@ export function PlanForm({ coach, from, next = false, like, plans, onSave }: Pro
         <Button type="submit" className="h-14 min-w-0 flex-1 text-[12px]! sm:max-w-sm">
           <span className="truncate">{name ? `Save ${capital(name)}` : "Save"}</span>
         </Button>
-        <LinkButton variant="outline" href={from ? `#/p/${from.id}` : "#/players"} className="h-14 shrink-0">
+        <LinkButton variant="outline" href={back} className="h-14 shrink-0">
           Cancel
         </LinkButton>
       </div>

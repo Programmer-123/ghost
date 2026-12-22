@@ -9,8 +9,8 @@ import type { Plan } from "./plan";
 import { sportOf } from "./words";
 
 /** One thing to see, and one thing to say. `when` = where it applies, or where other coaches would say something else. */
-export type Card = { id: string; fault: string; cue: string; when: string; /** Its own drill, if it has one. */ drill: string; /** Balls to hit at this shot, for a card with no drill of its own. */ feed: string; /** One of the nine that links leave out. */ fix: FixId | null; /** Which shot it is for, where the list has more than one. */ shot?: string };
-type Kept = { id: string; fault: string; cue: string; when: string; drill: string; shots: string[]; words: string[]; side: "forehand" | "backhand" | "either" };
+export type Card = { id: string; fault: string; cue: string; when: string; /** Its own drill, if it has one. */ drill: string; /** Balls to hit at this shot, for a card with no drill of its own. */ feed: string; /** One of the nine that links leave out. */ fix: FixId | null; /** Which shot it is for, where the list has more than one. */ shot?: string; /** It says what to do about the miss that was asked for. */ forMiss?: true };
+type Kept = { id: string; fault: string; cue: string; when: string; drill: string; shots: string[]; words: string[]; side: "forehand" | "backhand" | "either"; /** What the ball does when this goes wrong, as coaches say it: "long", "net", "double". Left out when they don't. */ miss?: string[] };
 
 const LIBRARY: Record<string, () => Promise<{ default: unknown }>> = {
   squash: () => import("./cues/squash.json"),
@@ -89,8 +89,15 @@ const flat = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")
 const fit = (name: string, typed: string, own: 0 | 1) => (flat(name).trim() && typed.includes(flat(name)) ? flat(name).length + (typed.endsWith(flat(name)) ? 6 : 0) + own : 0);
 const fits = (c: Kept, typed: string) => Math.max(0, ...c.shots.map((s) => fit(s, typed, 1)), ...c.words.map((w) => fit(w, typed, 0)));
 
-/** The cards for a shot, best first. Empty when there are none for it. */
-export function pick(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
+/** The cards for a shot, best first. Empty when there are none for it. With `miss`, the ones a coach gives for a ball that
+ *  does that come before the rest. */
+export function pick(cards: readonly Kept[], aim: Plan["aim"], miss?: string): Card[] {
+  const list = picked(cards, aim);
+  if (!miss) return list;
+  const says = new Set(cards.filter((c) => c.miss?.includes(miss)).map((c) => c.id));
+  return [...list.filter((c) => says.has(c.id)).map((c) => ({ ...c, forMiss: true as const })), ...list.filter((c) => !says.has(c.id))];
+}
+function picked(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
   const card = (c: Kept, feed: string): Card => ({ id: c.id, fault: c.fault, cue: c.cue, when: c.when, drill: c.drill, feed: c.drill ? "" : feed, fix: null });
   if (aim.on === "court") {
     const own = cards.filter((c) => (c.shots.includes(aim.shot) || c.shots.includes("any")) && (c.side === "either" || c.side === aim.stroke)).map((c) => card(c, COURT_FEED[aim.shot]));

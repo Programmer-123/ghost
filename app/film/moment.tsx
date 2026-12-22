@@ -20,7 +20,7 @@ const STEPS = [
 ] as const;
 const clockOf = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 
-export function FindMoment({ file, name, seconds, at, onAt }: { file: File; name: string; seconds: number; at: number; onAt: (t: number) => void }) {
+export function FindMoment({ file, name, seconds, at, little = 0.03, tall = "max-h-[38svh]", onAt }: { file: File; name: string; seconds: number; at: number; /** How far the small steps go, s. */ little?: number; tall?: string; onAt: (t: number) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [long, setLong] = useState(seconds);
   const [playing, setPlaying] = useState(false);
@@ -81,7 +81,7 @@ export function FindMoment({ file, name, seconds, at, onAt }: { file: File; name
         onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => awake && !e.currentTarget.paused && onAt(e.currentTarget.currentTime)}
         onClick={toggle}
-        className="block max-h-[38svh] w-full border bg-black object-contain"
+        className={cn("block w-full border bg-black object-contain", tall)}
       />
       <div className="flex items-center gap-3">
         <input
@@ -100,13 +100,13 @@ export function FindMoment({ file, name, seconds, at, onAt }: { file: File; name
       </div>
       <div className="flex justify-between">
         {STEPS.slice(0, 2).map(([words, by, text]) => (
-          <Step key={words} words={words} text={text} back onClick={() => move(at + by)} />
+          <Step key={words} words={words} text={text} back onClick={() => move(at + (Math.abs(by) === 1 ? by : Math.sign(by) * little))} />
         ))}
         <Button type="button" variant="outline" aria-label={playing ? "Pause" : "Play"} onClick={toggle} className="h-11 min-w-16 flex-1 p-0!">
           {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </Button>
         {STEPS.slice(2).map(([words, by, text]) => (
-          <Step key={words} words={words} text={text} onClick={() => move(at + by)} />
+          <Step key={words} words={words} text={text} onClick={() => move(at + (Math.abs(by) === 1 ? by : Math.sign(by) * little))} />
         ))}
       </div>
     </div>
