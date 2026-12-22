@@ -11,6 +11,7 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { aboutOf, filmingPath, spotOf } from "../filming/spots";
 import { WherePlan, Words } from "../filming/where";
+import { Sending, useUnsent } from "../keep/send";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
@@ -23,6 +24,8 @@ import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestNam
 type Props = {
   /** The plan with this phone's own counts in it. */
   plan: Plan;
+  /** The plan as it came. */
+  link: Plan;
   /** How many of its counts came in the link. */
   sent: number;
   /** Balls already tapped in a set of each kind that was left half done. */
@@ -37,13 +40,15 @@ type Props = {
   onForget?: () => void;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
+export function PlayerLink({ plan, link: came, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
   const link = useLink();
+  const unsent = useUnsent(plan, came);
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
   const latest = plan.remote ? lastOf(plan) : practiceOf(plan).at(-1);
   const due = nextRetest(plan);
-  const waiting = plan.counts.length - sent;
+  const itself = !captain && unsent !== null; // their counts go to their coach by themselves
+  const waiting = itself ? unsent : plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
@@ -79,7 +84,10 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
-          {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
+          {latest && itself && (
+            <Sending plan={plan} link={came} coach={coach} message={countMessage(plan, latest, link("counts", encode(plan)))} after={filmsToo(plan) && latest.kind !== "practice" ? `Then send ${coach} your video in your usual chat.` : undefined} />
+          )}
+          {latest && !itself && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
               {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
               {captain ? (
@@ -121,7 +129,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.{itself && ` When you finish, it goes to ${coach}.`}</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -132,7 +140,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             </section>
           )}
           <div className="flex flex-col gap-1">
-            <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them, and an iPhone forgets a page you haven&apos;t opened for a week. So send each one when it&apos;s done. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{itself ? `Each count you finish goes to ${coach} by itself, locked so that nobody else can read it, us included. It stays on this phone too, but an iPhone forgets a page you haven't opened for a week.` : "Your counts stay on this phone until you send them, and an iPhone forgets a page you haven't opened for a week. So send each one when it's done."} {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
             {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
           </div>
         </div>

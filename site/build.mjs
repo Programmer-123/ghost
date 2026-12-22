@@ -51,19 +51,21 @@ async function newSite() {
   const contact = contactFrom(process.env);
   const keep = address.saving === true ? "on" : "off";
   if (keep === "on" && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
+  const post = address.posting === true ? "on" : "off";
+  if (post === "on" && !(keep === "on" && server.includes('"KEEP_POSTS"'))) throw new Error("site/address.json lets players' counts go to their coach by themselves, which needs coaches to be able to save their players, and KEEP_POSTS in wrangler.jsonc");
   if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep, COACH_POST: post } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
-  const js = await script("receive.ts", { OLD_SITE: OLD, "process.env.COACH_KEEP": keep });
+  const js = await script("receive.ts", { OLD_SITE: OLD, "process.env.COACH_KEEP": keep, "process.env.COACH_POST": post });
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { contact, keep: keep === "on" })) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { contact, keep: keep === "on", post: post === "on" })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
@@ -93,7 +95,7 @@ async function oldSite() {
   const site = path.join(ROOT, "out/old");
   await rm(site, { recursive: true, force: true });
   await mkdir(path.join(site, "fonts"), { recursive: true });
-  const js = await script("send.ts", { NEW_SITE: NEW, "process.env.COACH_KEEP": "off" });
+  const js = await script("send.ts", { NEW_SITE: NEW, "process.env.COACH_KEEP": "off", "process.env.COACH_POST": "off" });
   const file = name("send", js, "js");
   await Promise.all([
     writeFile(path.join(site, css), styles),

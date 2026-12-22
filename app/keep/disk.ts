@@ -3,12 +3,15 @@
 
 import { jpegOf, readDrawn } from "../coach/copy";
 import { SLOTS, dropStill, getStill, putStill, stillName, type Slot } from "../coach/stills";
+import { parseStore } from "../coach/plan";
 import { readTouched, sign, untouch, wrote } from "../coach/touched";
 import { usePlayers } from "../coach/use-page";
 import { readBody } from "../swing/read-kept";
 import { SIDES, bodyName, dropBody, getBody, putBody, type Side } from "../swing/store";
+import { setAddress } from "./address";
 import { SENT } from "./client";
 import type { Disk, Saved } from "./engine";
+import { takeLetters } from "./letters";
 import { pack, unpack } from "./lock";
 import { openRow, readRow, writeRow } from "./row";
 
@@ -30,6 +33,12 @@ const partsOf = (name: string) => name.split(":") as [kind: string, id: string, 
 let quiet = false;
 export const isQuiet = () => quiet;
 
+const put = (raw: string) => {
+  quiet = true;
+  usePlayers.put(raw);
+  quiet = false;
+};
+
 export const disk: Disk = {
   load: async () => held ?? (await open().then(readRow).catch(() => undefined)) ?? null,
   async save(saved) {
@@ -42,11 +51,7 @@ export const disk: Disk = {
     }
   },
   raw: usePlayers.raw,
-  put(raw) {
-    quiet = true;
-    usePlayers.put(raw);
-    quiet = false;
-  },
+  put,
   wrote,
   sign,
   touched: readTouched,
@@ -83,4 +88,12 @@ export const disk: Disk = {
     else await dropBody(id, part as Side, true);
     window.dispatchEvent(new CustomEvent(SENT, { detail: name }));
   },
+  take(letters) {
+    const was = parseStore(usePlayers.raw());
+    const { store, keep } = takeLetters(was, letters);
+    const changed = store !== was;
+    if (changed) put(JSON.stringify(store));
+    return { changed, keep };
+  },
+  address: setAddress,
 };

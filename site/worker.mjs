@@ -1,4 +1,4 @@
-// What Cloudflare runs: the front door for every page, and the three kinds of object the coaches' saved players live in.
+// What Cloudflare runs: the front door for every page, and the kinds of object the coaches' saved players live in.
 // Everything they do is in keep/, which has no Cloudflare in it and is tested without it.
 
 import { DurableObject } from "cloudflare:workers";
@@ -7,11 +7,12 @@ import { Book } from "./keep/book.mjs";
 import { Door } from "./keep/door.mjs";
 import { Gate } from "./keep/gate.mjs";
 import { storeOf } from "./keep/keep.mjs";
+import { Post } from "./keep/post.mjs";
 
 export default door;
 
 export class KeepBook extends DurableObject {
-  #book = new Book(this.ctx.storage, { close: (name, book) => storeOf(this.env).door(name).erase(book) });
+  #book = new Book(this.ctx.storage, { close: (name, book) => storeOf(this.env).door(name).erase(book), shut: (address, book) => storeOf(this.env).post?.(address).ask("erase", book) });
   ask(...question) {
     return this.#book.ask(...question);
   }
@@ -43,5 +44,15 @@ export class KeepGate extends DurableObject {
   }
   alarm() {
     return this.#gate.alarm();
+  }
+}
+
+export class KeepPost extends DurableObject {
+  #post = new Post(this.ctx.storage);
+  ask(...question) {
+    return this.#post.ask(...question);
+  }
+  alarm() {
+    return this.#post.alarm();
   }
 }

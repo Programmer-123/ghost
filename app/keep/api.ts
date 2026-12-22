@@ -19,14 +19,18 @@ const WHY: Record<number, Why> = { 404: "gone", 409: "clash", 413: "size", 429: 
 const SAID: readonly unknown[] = ["gate", "soon", "last", "doors"] satisfies Why[];
 const LONGEST_MS = 30_000;
 
-export function api(fetch: Fetch, token: string) {
+/** A letter in the coach's letterbox. `n` goes up with each that arrives. */
+export type Letter = { n: number; body: string; at: number };
+
+/** `token` says whose box it is. A player's phone has none. */
+export function api(fetch: Fetch, token: string | null) {
   const ask = async (method: string, path: string, body?: unknown, last = false): Promise<Response> => {
     const raw = body instanceof Uint8Array;
     let got: Response;
     try {
       got = await fetch(`/api/keep/${path}`, {
         method,
-        headers: { authorization: `Bearer ${token}` },
+        headers: token === null ? {} : { authorization: `Bearer ${token}` },
         body: body === undefined ? undefined : raw ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body),
         cache: "no-store",
         credentials: "omit",
@@ -48,7 +52,7 @@ export function api(fetch: Fetch, token: string) {
     write: (was: number | null, book: string, pictures: string[], last = false) => json<{ version: number; missing: string[] }>("PUT", "book", { was, book, pictures }, last),
     erase: () => ask("DELETE", "book"),
     /** Everything is saved in a new box now, whose token is `to`, and this one goes. */
-    move: (to: string) => ask("POST", "move", { to }),
+    move: (to: string, /** What opens the letterbox, locked for the new box. */ post?: string) => ask("POST", "move", { to, post }),
     picture: async (id: string) => new Uint8Array(await (await ask("GET", `pictures/${id}`)).arrayBuffer()),
     putPicture: (id: string, sealed: Uint8Array<ArrayBuffer>) => ask("PUT", `pictures/${id}`, sealed),
     days: async () => (await json<{ days: number[] }>("GET", "days")).days,
@@ -60,6 +64,14 @@ export function api(fetch: Fetch, token: string) {
     dropDoor: (name: string) => ask("DELETE", `doors/${name}`),
     /** What is behind a way in. The token is the door's own. */
     take: async () => (await json<{ body: string }>("GET", "door")).body,
+
+    /** The coach's letterbox: this one, unless another device has made theirs already. */
+    makePost: (key: string, body: string) => json<{ address: string; key: string; body: string }>("PUT", "post", { key, body }),
+    letters: (address: string, after: number) => json<{ letters: Letter[]; more: boolean }>("GET", `post/${address}/letters?after=${after}`),
+    clear: (address: string, letters: number[]) => ask("DELETE", `post/${address}/letters`, { letters }),
+    /** For a player's phone: what to lock a letter with, and putting it in. */
+    postKey: async (address: string) => (await json<{ key: string }>("GET", `post/${address}`)).key,
+    drop: (address: string, slot: string, body: string, last = false) => json<{ away: boolean }>("PUT", `post/${address}/${slot}`, { body }, last),
   };
 }
 export type Api = ReturnType<typeof api>;

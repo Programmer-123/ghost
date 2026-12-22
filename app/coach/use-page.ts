@@ -6,8 +6,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { notKept, onSaving } from "../ghost/saving";
 import { storedHook } from "../ghost/target/on-court";
-import { KEEPING } from "../keep/on";
-import { PLANS_KEY, parseStore } from "./plan";
+import { useAddress } from "../keep/address";
+import { KEEPING, POSTING } from "../keep/on";
+import { PLANS_KEY, addressed, parseStore } from "./plan";
 import { wroteHere } from "./touched";
 
 const onHash = (on: () => void) => {
@@ -47,7 +48,9 @@ export const useMine = storedHook("ghost.coach.mine.v1", parseStore);
 /** What this browser is refusing to keep, or "" when all is well. */
 export const useNotKept = () => useSyncExternalStore(onSaving, notKept, () => "");
 
-/** The address of this page with something after "#", for a link to send. */
+/** The address of this page with something after "#", for a link to send. One that asks for counts says where they go, when
+ *  this coach's come in by themselves. */
 export function useLink() {
-  return useCallback((what: "plan" | "counts" | "result" | "team", code: string) => `${window.location.origin}${window.location.pathname}#${what}=${code}`, []);
+  const post = useAddress();
+  return useCallback((what: "plan" | "counts" | "result" | "team", code: string) => `${window.location.origin}${window.location.pathname}#${what}=${POSTING && (what === "plan" || what === "team") ? addressed(code, post) : code}`, [post]);
 }

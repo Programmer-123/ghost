@@ -4,6 +4,7 @@
 import { readLocal, stable } from "./book";
 import { disk, isQuiet } from "./disk";
 import { engine, type Engine } from "./engine";
+import { POSTING } from "./on";
 import { CHANGED, SIGNED_IN } from "../coach/touched";
 import { usePlayers } from "../coach/use-page";
 
@@ -11,12 +12,14 @@ import { usePlayers } from "../coach/use-page";
 const SETTLE_MS = 1500;
 const EVERY_MS = 120_000;
 const RETRY_MS = 5000;
+/** A team counting together, on their captain's screen: their counts land as they finish. */
+const LIVE_MS = 20_000;
 
 const alone = <T,>(work: () => Promise<T>): Promise<T> => (navigator.locks ? (navigator.locks.request("ghost.coach.keep", work) as Promise<T>) : work());
 const said = () => stable(readLocal(disk.raw()));
 
 export function start(): Engine {
-  const e = engine({ disk, fetch: (path, init) => fetch(path, init), alone });
+  const e = engine({ disk, fetch: (path, init) => fetch(path, init), alone, posting: POSTING });
   const shown = () => document.visibilityState === "visible";
 
   let timer = 0;
@@ -60,6 +63,7 @@ export function start(): Engine {
   document.addEventListener("visibilitychange", () => void (shown() ? go() : e.sync({ last: true })));
   window.addEventListener("pagehide", () => void e.sync({ last: true }));
   window.setInterval(() => shown() && void go(), EVERY_MS);
+  if (POSTING) window.setInterval(() => shown() && window.location.hash.startsWith("#/team/") && void go(), LIVE_MS);
   void go();
   return e;
 }

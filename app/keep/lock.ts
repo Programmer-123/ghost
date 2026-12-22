@@ -34,12 +34,12 @@ async function from(secret: Bytes) {
 }
 
 /** What a signed-in device works with. */
-export type Keys = { /** Finds the box, and shows it may be opened. */ token: string; book: CryptoKey; picture: CryptoKey; names: CryptoKey };
+export type Keys = { /** Finds the box, and shows it may be opened. */ token: string; book: CryptoKey; picture: CryptoKey; names: CryptoKey; /** For the key that opens their letterbox. */ post: CryptoKey };
 export const newMaster = () => random(32);
 export async function keysOf(master: Bytes): Promise<Keys> {
   const k = await from(master);
-  const [token, book, picture, names] = await Promise.all([k.token("box"), k.lock("book"), k.lock("picture"), k.names("picture names")]);
-  return { token, book, picture, names };
+  const [token, book, picture, names, post] = await Promise.all([k.token("box"), k.lock("book"), k.lock("picture"), k.names("picture names"), k.lock("post")]);
+  return { token, book, picture, names, post };
 }
 /** Only the token: which coach this is. */
 export const tokenOf = async (master: Bytes) => (await from(master)).token("box");

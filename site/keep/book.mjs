@@ -27,7 +27,7 @@ export const KEPT_DAYS = 730;
 /** "Opened" is only written down this often, so looking doesn't cost a write each time. */
 const SEEN_DAYS = 7;
 /** What a device can ask of its box. */
-const ASKS = new Set(["has", "read", "write", "picture", "putPicture", "days", "day", "forget", "addDoor", "doors", "dropDoor", "erase"]);
+const ASKS = new Set(["has", "read", "write", "picture", "putPicture", "days", "day", "forget", "addDoor", "doors", "dropDoor", "post", "setPost", "erase"]);
 
 const TABLES = [
   // name = this box's own, which its doors know it by; pictures = the ones the newest version points to, and lacks = how
@@ -37,18 +37,23 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS picture (id TEXT PRIMARY KEY, body BLOB NOT NULL, bytes INTEGER NOT NULL, loose INTEGER)", // loose = when it stopped being pointed to
   "CREATE TABLE IF NOT EXISTS door (name TEXT PRIMARY KEY, kind TEXT NOT NULL, made INTEGER NOT NULL, until INTEGER)",
 ];
+/** The coach's letterbox (post.mjs): where it is, what a letter is locked with, and what opens one, locked itself. A box
+ *  from before there were any gets this when it first needs it. */
+const POST = "CREATE TABLE IF NOT EXISTS post (one INTEGER PRIMARY KEY CHECK (one = 1), address TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL)";
 
 export class Book {
   #storage;
   #now;
   #close;
+  #shut;
   #minute = { at: 0, calls: 0 };
 
-  /** `close` erases a door, wherever it is kept, given its name and this box's. */
-  constructor(storage, { now = Date.now, close = async () => {} } = {}) {
+  /** `close` erases a door, wherever it is kept, given its name and this box's, and `shut` a letterbox. */
+  constructor(storage, { now = Date.now, close = async () => {}, shut = async () => {} } = {}) {
     this.#storage = storage;
     this.#now = now;
     this.#close = close;
+    this.#shut = shut;
   }
 
   #all = (query, ...values) => this.#storage.sql.exec(query, ...values).toArray();
@@ -185,10 +190,26 @@ export class Book {
     return "ok";
   }
 
-  /** Everything gone, and every way in closed. */
+  /** The coach's letterbox, or null when they have none. */
+  async post() {
+    if (!this.#made()) return null;
+    this.#all(POST);
+    return this.#row("SELECT address, key, body FROM post") ?? null;
+  }
+  /** Writes down their letterbox, and answers with it. The first device to make one is the one whose it is. */
+  async setPost({ address, key, body }) {
+    if (!this.#made()) return null;
+    this.#all(POST);
+    this.#all("INSERT OR IGNORE INTO post (one, address, key, body) VALUES (1, ?, ?, ?)", address, key, body);
+    return this.post();
+  }
+
+  /** Everything gone, every way in closed, and the letterbox with them. */
   async erase() {
     const mine = this.#made() ? this.#row("SELECT name FROM book").name : null;
     if (mine) for (const { name } of this.#all("SELECT name FROM door")) await this.#close(name, mine);
+    const post = await this.post();
+    if (post) await this.#shut(post.address, mine);
     await this.#storage.deleteAlarm();
     await this.#storage.deleteAll();
   }

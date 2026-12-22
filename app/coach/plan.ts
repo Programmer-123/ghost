@@ -90,6 +90,11 @@ export type Plan = {
   out?: CountId[];
   /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
   nameOff?: boolean;
+  /** On the player's side: where their counts go by themselves, their coach's letterbox (../keep/letter.ts). A coach's own
+   *  copy never has it. It is put in the links they send. */
+  post?: string;
+  /** On the coach's side: how many counts have come in by themselves since they last opened this player. */
+  news?: number;
 };
 /** One lesson, in the coach's words: what they said (a line for each thing), what to practise until the next one, and
  *  when that is, as the phone's own date picker gives it ("2027-01-06T18:00"). */
@@ -318,7 +323,12 @@ export function encode(p: Plan): string {
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
+  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how || p.post ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how || p.post ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how || p.post ? [how ? [min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""] : 0] : []), ...(p.post ? [p.post] : [])]));
+}
+/** A coach's link with their letterbox's address in it, or with nobody's. */
+export function addressed(code: string, post: string | null): string {
+  const p = decode(code);
+  return p && !p.sample ? encode({ ...p, post: post ?? undefined }) : code;
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
@@ -331,7 +341,7 @@ export function decode(code: string): Plan | null {
     return null;
   }
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
-  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how] = v as unknown[];
+  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how, post] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
   const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), other: o === 1 });
@@ -346,7 +356,7 @@ export function decode(code: string): Plan | null {
     }),
     out: (Array.isArray(out) ? out : []).map((c: unknown) => (Array.isArray(c) ? which(c[0], c[1], c[2]) : null)),
     sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
-    practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null,
+    practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null, post,
   });
 }
 
@@ -470,7 +480,7 @@ export function peopleOf(plans: readonly Plan[]): number {
 }
 
 /** A team as its link sets it, made from one of its players. Their fix may be theirs alone, so it stays behind. */
-export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined });
+export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, news: undefined, fix: null, cue: "", drill: "", ended: undefined });
 
 /** What the team is asked for now, on a player's plan that has no fix of its own. */
 export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(p.aim, t.aim) ? p : { ...p, fix: t.fix, cue: t.cue, drill: t.drill, noVideo: t.noVideo });
@@ -485,7 +495,9 @@ export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
 
 /** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
  *  on the one before it. A second shot their coach gave them alone ends nothing. */
-export function takeIn(s: Store, p: Plan): Store {
+export function takeIn(s: Store, came: Plan): Store {
+  const p = { ...came };
+  delete p.post; // it may be another coach's
   const set = s.teams?.find((t) => t.id === p.team?.id);
   const next = putPlan(s, set ? asTeam(p, set) : p);
   const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
@@ -579,6 +591,7 @@ function readLesson(v: unknown): Lesson[] {
 }
 
 const ID = /^[a-z0-9]{4,16}$/;
+const ADDRESS = /^[\w-]{22}$/;
 function readTeam(v: unknown): TeamName | null {
   const t = (v ?? {}) as Record<string, unknown>;
   const name = clean(t.name, LIMITS.team);
@@ -615,6 +628,8 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.nameOff === true ? { nameOff: true } : {}),
     ...(team ? { team } : {}),
     ...(practice ? { practice } : {}),
+    ...(typeof o.post === "string" && ADDRESS.test(o.post) ? { post: o.post } : {}),
+    ...(num(o.news) > 0 ? { news: Math.min(LIMITS.counts, Math.ceil(num(o.news))) } : {}),
   };
   const out = (Array.isArray(o.out) ? o.out.slice(-LIMITS.out) : []).flatMap(readCountId);
   const lessons = (Array.isArray(o.lessons) ? o.lessons.slice(-LIMITS.lessons) : []).flatMap(readLesson);

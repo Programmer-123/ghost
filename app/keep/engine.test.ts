@@ -8,6 +8,7 @@ import { keep } from "../../site/keep/keep.mjs";
 
 import { engine, type Disk, type Saved } from "./engine";
 import { FIELDS } from "./fields";
+import { takeLetters } from "./letters";
 import { random, readSecret, toText } from "./lock";
 
 const NOW = stamp(1_797_000_000_000);
@@ -16,10 +17,11 @@ const people = samplePlans(NOW, "Sam").map((p, i) => ({ ...p, sample: undefined,
 const [maya, theo, priya] = people;
 const count = (min: number, hit = 9): Count => ({ at: NOW + min * 60_000, kind: "practice", hit, of: 20 });
 
-/** The server, and what is wrong with it now. `sent` is every request that reached it. */
-function world() {
+/** The server, and what is wrong with it now. `sent` is every request that reached it. `posting` = players' counts come
+ *  in by themselves. */
+function world({ posting = false } = {}) {
   const fake = fakeStore(NOW);
-  const w = { ...fake, sent: [] as { method: string; path: string; body: string; token: string }[], down: false, /** Answers are lost after the server has done as it was asked. */ deaf: false };
+  const w = { ...fake, posting, sent: [] as { method: string; path: string; body: string; token: string }[], down: false, /** Answers are lost after the server has done as it was asked. */ deaf: false };
   const fetch = async (path: string, init: RequestInit): Promise<Response> => {
     if (w.down) throw new TypeError("Failed to fetch");
     w.sent.push({ method: init.method!, path, token: new Headers(init.headers).get("authorization") ?? "", body: typeof init.body === "string" ? init.body : init.body ? Buffer.from(init.body as Uint8Array).toString("latin1") : "" });
@@ -54,10 +56,18 @@ function device(w: ReturnType<typeof world>, store: Partial<Store> = {}) {
       if (changed) touched[k] = tick += 1;
     },
     dropPicture: async (k) => void pics.delete(k),
+    take(letters) {
+      const was = parseStore(raw);
+      const { store, keep } = takeLetters(was, letters);
+      if (store !== was) raw = JSON.stringify(store);
+      return { changed: store !== was, keep };
+    },
+    address: (a) => void (d.address = a),
   };
-  const e = engine({ disk, fetch: w.fetch, now: () => w.clock.now });
+  const e = engine({ disk, fetch: w.fetch, posting: w.posting, now: () => w.clock.now });
   const d = {
     e, pics, disk,
+    address: null as string | null,
     get store() {
       return parseStore(raw);
     },

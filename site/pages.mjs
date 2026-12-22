@@ -56,7 +56,8 @@ export function html(markdown) {
 }
 
 /** Lines that start with [email] are only for a site with an address to write to, [name] for one that says who runs it,
- *  and [keep] for one where a coach can save their players. [no keep] is for the others. */
+ *  [keep] for one where a coach can save their players, and [post] for one where counts go to them by themselves. [no keep]
+ *  is for the others. */
 export const only = (words, is) =>
   words.split("\n").flatMap((l) => {
     const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
@@ -95,12 +96,12 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css, { contact = seller ?? { name: "", email: "" }, keep = false } = {}) {
+export async function legalPages(dir, seller, css, { contact = seller ?? { name: "", email: "" }, keep = false, post = false } = {}) {
   const read = (file) => readFile(new URL(file, dir), "utf8");
   const saved = keep ? await read("saved.md") : ""; // what is said about saving, the same wherever it's said
   return Promise.all(legalFor(seller, keep).map(async ({ at, file, link }) => {
     const all = (await read(file)).replace(/^\[saved\]$/m, () => saved.trim());
-    const words = html(fill(only(all, { email: contact.email, name: contact.name, keep }), seller ?? contact));
+    const words = html(fill(only(all, { email: contact.email, name: contact.name, keep, post }), seller ?? contact));
     return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller, keep)}</footer>` }) };
   }));
 }

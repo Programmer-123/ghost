@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Book } from "./book.mjs";
 import { Door } from "./door.mjs";
 import { Gate } from "./gate.mjs";
+import { Post } from "./post.mjs";
 
 const plain = (v) => (v instanceof Uint8Array ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v);
 
@@ -64,9 +65,10 @@ export function fakeStore(start = Date.UTC(2026, 11, 22, 12)) {
     return made.get(key).it;
   };
   const store = {
-    book: (name) => at("book", name, (s) => new Book(s, { now, close: (door, book) => store.door(door).erase(book) })),
+    book: (name) => at("book", name, (s) => new Book(s, { now, close: (door, book) => store.door(door).erase(book), shut: (address, book) => store.post(address).ask("erase", book) })),
     door: (name) => at("door", name, (s) => new Door(s, { now })),
     gate: () => at("gate", "all", (s) => new Gate(s, { now })),
+    post: (address) => at("post", address, (s) => new Post(s, { now })),
   };
   return { store, clock, storage: (kind, name) => made.get(`${kind}:${name}`)?.storage };
 }

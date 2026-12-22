@@ -2,7 +2,7 @@
 
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
@@ -10,16 +10,25 @@ import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
+import { useAddress } from "../keep/address";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
+  // What came in by itself since they last looked, which is now.
+  const [came, setCame] = useState(plan.news ?? 0);
+  if (plan.news && plan.news !== came) setCame(plan.news);
+  useEffect(() => {
+    if (plan.news) onPlan({ ...plan, news: undefined });
+  }, [plan, onPlan]);
+  const fresh = news || came;
   const link = useLink();
   const state = stateOf(plan, now);
   const o = outcome(plan);
   const result = o && (state === "waiting" || state === "done"); // the result is what the top of the page is about
   const here = `#/p/${plan.id}`;
+  const itself = useAddress() !== null; // their counts come here by themselves
   const url = link("plan", encode(plan));
   const begin = (kind: Kind, words: string) => {
     const n = tapped(store, plan.id, kind);
@@ -31,9 +40,9 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
         <a href={plan.team ? `#/team/${plan.team.id}` : "#/players"} className="ghost-inlineLink self-start">
           <ArrowLeft aria-hidden className="size-4" /> {plan.team ? plan.team.name : "Players"}
         </a>
-        {news > 0 && (
+        {fresh > 0 && (
           <p role="status">
-            <Tag tone="you">{news === 1 ? "1 NEW COUNT" : `${news} NEW COUNTS`}</Tag>
+            <Tag tone="you">{fresh === 1 ? "1 NEW COUNT" : `${fresh} NEW COUNTS`}</Tag>
           </p>
         )}
         <h1 className={cn(DISPLAY, "text-[clamp(48px,14vw,84px)] leading-[0.95] wrap-anywhere")}>{who(plan)}</h1>
@@ -59,7 +68,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             )}
             {state === "start" && plan.remote && (
               <>
-                <Next title={`Send ${who(plan)} the link.`}>{plan.noVideo ? `It counts their first ${TEST_BALLS}, and they send you the number.` : `It shows them how to film, and counts their first ${TEST_BALLS}. Both come back to you.`}</Next>
+                <Next title={`Send ${who(plan)} the link.`}>{itself ? `It ${plan.noVideo ? "" : "shows them how to film, and "}counts their first ${TEST_BALLS}. The count comes here by itself${plan.noVideo ? "." : ", and their video to your chat."}` : plan.noVideo ? `It counts their first ${TEST_BALLS}, and they send you the number.` : `It shows them how to film, and counts their first ${TEST_BALLS}. Both come back to you.`}</Next>
                 <SendBox text={nudge(plan, now, url)} label={`Send it to ${who(plan)}`} />
                 {filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Send it to their parent, and wait for a yes before anyone films.</p>}
               </>

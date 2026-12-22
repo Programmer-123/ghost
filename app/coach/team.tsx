@@ -1,7 +1,7 @@
 "use client";
 
-// One team, for its captain: the link and the code that bring everyone in, and who has counted so far. Nothing syncs,
-// because there is no server: a player's count is here once the captain has opened the link that player sent.
+// One team, for its captain: the link and the code that bring everyone in, and who has counted so far. A player's count is
+// here once the captain has opened the link that player sent, or by itself when the captain is signed in (../keep).
 
 import { useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
@@ -17,6 +17,7 @@ import { PlayerRow } from "./players";
 import { qrOf, qrPath } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
+import { useAddress } from "../keep/address";
 import { useLink } from "./use-page";
 import { usePicture } from "./use-stills";
 import { capital, coachName, shotWords, targetWords, teamMessage } from "./words";
@@ -45,6 +46,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
+  const itself = useAddress() !== null; // their counts come here by themselves
   const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} twin={hasTwin(members, p)} />;
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
@@ -62,7 +64,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
         <section aria-label="Bring them in" className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-2">
             <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">One link for all of them.</h2>
-            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Each player puts in their name, films or taps their balls, and sends you their count. Any phone, no app, no login.</p>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Each player puts in their name, films or taps their balls, and {itself ? "their count comes to you" : "sends you their count"}. Any phone, no app, no login.</p>
           </div>
           <SendBox text={teamMessage(team, members, now, url)} label="Send it to the team" />
           {squares && (
@@ -86,7 +88,11 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: their count travels inside the link. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">
+            {itself
+              ? "Each count lands here by itself when a player finishes it. If somebody sends you a link instead, open it once on this phone."
+              : "Open the link each player sends back, once, on this phone. That's what puts them on this list: their count travels inside the link. In the team's chat, anyone else who taps it only sees the count."}
+          </p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
         </section>
       </div>

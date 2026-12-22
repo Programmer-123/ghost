@@ -27,7 +27,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, theirs, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
@@ -37,7 +37,8 @@ import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { useKeeping } from "../keep/client";
 import { AccountLink } from "../keep/links";
-import { KEEPING } from "../keep/on";
+import { KEEPING, POSTING } from "../keep/on";
+import { SendIt, forgetPosted, goes } from "../keep/send";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
 
@@ -303,6 +304,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 /** A player taken off this phone: every plan of theirs, and the balls marked in videos, which carry nobody's name. */
 function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
   onMine(dropPlayer(mine, p));
+  if (POSTING) forgetPosted(theirs(mine, p).map((o) => o.id));
   try {
     window.localStorage.removeItem(FILM_KEY);
   } catch {
@@ -374,6 +376,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const [counting, setCounting] = useState<{ kind: Kind; other: boolean; made?: Made } | null>(null);
   const [filming, setFilming] = useState<Kind | null>(null);
   const link = useLink();
+  const itself = !list && goes(plan); // their counts go to their coach by themselves
   const kept = planOf(mine, plan.id);
   // The link has the coach's latest words; this phone has the latest counts.
   const all = kept ? refresh(kept, plan) : plan;
@@ -412,10 +415,10 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
       }
       return last ? (
         <>
-          {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
-          {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
+          {list ? <OntoTheList plan={p} /> : itself ? <SendIt plan={p} coach={coachName(plan)} onLeave={leave} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
+          {plan.team && !list && !itself && <WhereToSend coach={coachName(plan)} />}
           {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
-          {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+          {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">{itself ? `Then send ${coachName(plan)} your video in your usual chat.` : "Then send your video in the same chat."}</p>}
         </>
       ) : null;
     };
@@ -425,5 +428,5 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} link={plan} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }

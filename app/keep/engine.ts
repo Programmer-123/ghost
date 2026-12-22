@@ -6,8 +6,9 @@
 
 import type { Touched } from "../coach/touched";
 import { Trouble, api, type Api, type DoorKind, type Fetch, type Way, type Why } from "./api";
+import { addressOf, newBox as newPost, openLetter } from "./letter";
 import { BOOK_VERSION, EMPTY_BOOK, broughtBack, planOfPic, readBoxed, readLocal, sameBook, samePics, together, writeLocal, type Book, type Pics } from "./book";
-import { doorOf, keysOf, lockJson, lockMaster, nameOfPicture, newMaster, open, openJson, openMaster, random, seal, secretText, tokenOf, type Keys } from "./lock";
+import { doorOf, fromText, keysOf, lockJson, lockMaster, nameOfPicture, newMaster, open, openJson, openMaster, random, seal, secretText, toText, tokenOf, type Keys } from "./lock";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 /** What this device remembers of the coach's box. */
@@ -33,7 +34,10 @@ export type Saved = {
   spare?: string;
   /** The key of the box this one takes over from, until that box is gone. */
   old?: Bytes;
+  /** The coach's letterbox, for what their players send: where it is, the key it gives out, and the one that opens it. */
+  post?: Post;
 };
+type Post = { address: string; key: string; opens: Bytes };
 
 export type Disk = {
   load(): Promise<Saved | null>;
@@ -52,6 +56,10 @@ export type Disk = {
   /** `changed` when the other devices don't have it. */
   putPicture(key: string, payload: Bytes, changed?: boolean): Promise<void>;
   dropPicture(key: string): Promise<void>;
+  /** What came in letters, put in the coach's list (letters.ts). `keep` = this one had better wait. */
+  take(letters: string[]): { changed: boolean; keep: boolean[] };
+  /** Where the links this browser makes send their counts. */
+  address(address: string | null): void;
 };
 
 export type Status = {
@@ -82,12 +90,14 @@ const whyOf = (e: unknown): EngineTrouble => (e instanceof Trouble || e instance
 /** The most the server takes, less what locking adds (site/keep/book.mjs). */
 const PICTURE_MOST = 1_949_900;
 const LINK_MINUTES = 10;
+/** How long a letter waits for a player none of the coach's devices has saved. */
+const UNKNOWN_MS = 14 * 86_400_000;
 /** How long to leave it before sending pictures again when there was no room for them. */
 const FULL_MS = 3_600_000;
 
-export type Options = { disk: Disk; fetch: Fetch; now?: () => number; /** One round at a time, whatever tab it's in. */ alone?: <T>(work: () => Promise<T>) => Promise<T> };
+export type Options = { disk: Disk; fetch: Fetch; /** Players' counts come in by themselves. */ posting?: boolean; now?: () => number; /** One round at a time, whatever tab it's in. */ alone?: <T>(work: () => Promise<T>) => Promise<T> };
 
-export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }: Options) {
+export function engine({ disk, fetch, posting = false, now = Date.now, alone = (work) => work() }: Options) {
   let status: Status = { ...SIGNED_OUT, signed: null };
   const watchers = new Set<() => void>();
   const tell = (next: Partial<Status>) => {
@@ -113,6 +123,8 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
   }
 
   let changed = false; // since the round began, so it should be quick about the pictures
+  /** The last letter this page has looked at and left where it was, since the players last changed. */
+  let left = 0;
   /** One round. `last` = the page is closing: save what is owed and don't start on anything else. */
   async function round(last: boolean): Promise<void> {
     let s = await disk.load();
@@ -176,6 +188,7 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       if (raw === null || !sameBook(next, mine)) disk.put(writeLocal(raw, next));
       disk.sign(true);
 
+      if (!s.base || !sameBook(next, s.base)) left = 0; // a letter may be for somebody who has just been added
       if (!s.making && sameBook(next, theirs) && samePics(next.pics, theirs.pics)) {
         s = { ...s, version, base: next, have, owes: undefined };
       } else {
@@ -208,13 +221,60 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     }
     tell({ owed: changed, at: s.at, trouble: null });
     if (last) return;
+    if (posting) s = await letters(s, keys, ask);
     const all = await pictures(s, next, missing, keys, ask);
     if (all?.old) {
-      // Everything is in the new box, so the old one can go, and whoever has only its key is shut out.
-      await api(fetch, await tokenOf(all.old)).move(keys.token);
+      // Everything is in the new box, so the old one can go, and whoever has only its key is shut out. The letterbox comes
+      // along, locked again, or the links the coach has sent would lead nowhere.
+      await api(fetch, await tokenOf(all.old)).move(keys.token, all.post && (await lockPost(keys, all.post.opens)));
       await disk.save({ ...all, old: undefined });
       tell({ shutting: false });
     }
+  }
+
+  const lockPost = async (keys: Keys, opens: Bytes) => toText(await seal(keys.post, "post", opens));
+  /**
+   * What the coach's players have sent, taken into the list. Everything here has just been saved, so a letter with nothing
+   * new in it is safely in there, and is cleared. One with something new is saved by the next round, which then finds
+   * nothing new in it. So a letter only ever goes once what was in it is on the server, whatever fails in between.
+   * Whatever goes wrong here, the saving itself has worked, and the next round looks again.
+   */
+  async function letters(s: Saved, keys: Keys, ask: Api): Promise<Saved> {
+    try {
+      if (!s.post) {
+        if (s.old) return s; // the old box's comes along with everything else
+        const mine = await newPost();
+        const { address, key, body } = await ask.makePost(mine.key, await lockPost(keys, mine.opens));
+        if ((await addressOf(key)) !== address) return s;
+        s = { ...s, post: { address, key, opens: await open(keys.post, "post", fromText(body)) } };
+        await disk.save(s);
+        left = 0;
+      }
+      const post = s.post!;
+      disk.address(post.address);
+      if (s.old) return s; // it isn't the new box's yet
+      for (let more = true; more; ) {
+        const got = await ask.letters(post.address, left);
+        more = got.more;
+        if (!got.letters.length) break;
+        const words = await Promise.all(got.letters.map((l) => openLetter(post, l.body).catch(() => "")));
+        if (changed) break; // so what is here may not be saved, and another round follows
+        const took = disk.take(words);
+        if (took.changed) {
+          changed = true;
+          break;
+        }
+        const done = got.letters.filter((l, i) => !took.keep[i] || now() - l.at > UNKNOWN_MS).map((l) => l.n);
+        if (done.length) await ask.clear(post.address, done);
+        left = got.letters.at(-1)!.n;
+      }
+    } catch (e) {
+      if (whyOf(e) === "gone" && s.post) {
+        s = { ...s, post: undefined }; // the next round makes another, or finds the one another device made
+        await disk.save(s);
+      }
+    }
+    return s;
   }
 
   /** Pictures that came and couldn't be opened or shown, so they aren't fetched again each round. */
@@ -375,7 +435,7 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       await alone(async () => {
         const s = await disk.load();
         if (!s) throw new Stop("gone");
-        await begun({ ...box, old: s.master });
+        await begun({ ...box, old: s.master, post: s.post });
       });
       await sync();
     },
@@ -461,6 +521,7 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     await alone(async () => {
       await disk.save(null);
       disk.sign(false);
+      disk.address(null);
       disk.untouch(disk.touched());
     });
     tell({ ...SIGNED_OUT, busy: status.busy });

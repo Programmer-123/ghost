@@ -35,7 +35,7 @@ export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { pl
         <span className="flex items-baseline gap-2.5">
           <span className={cn(DISPLAY, "min-w-0 truncate text-[25px] leading-[1.15]")}>{who(plan)}</span>
           {plan.sample && <Tag tone="mock">MOCK</Tag>}
-          {fresh && <Tag tone="you">JUST IN</Tag>}
+          {(fresh || plan.news) && <Tag tone="you">JUST IN</Tag>}
         </span>
         <span className="truncate text-[13.5px] text-(--soft)">{twin ? `Joined ${joinedAt(plan)}. Not the only ${who(plan)}.` : shotWords(plan)}</span>
         <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
@@ -86,12 +86,16 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const made = plans.some((p) => p.sample);
   const total = totalOf(store.plans, now);
   const players = peopleOf(store.plans);
+  const news = store.plans.filter((p) => p.news).length; // counts that came in by themselves
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex flex-col gap-9">
         <header className="flex flex-wrap items-end justify-between gap-5">
           <div className="flex flex-col gap-2">
-            <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
+            <Label>
+              {players === 1 ? "1 player" : `${players} players`}
+              {news > 0 && `, ${news} just counted`}
+            </Label>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{store.plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
           </div>
           <div className="flex gap-2.5 max-sm:w-full">
@@ -110,6 +114,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
               const members = membersOf(store, t.id);
               const people = peopleOf(members);
               const need = members.filter((p) => needsYou(stateOf(p, now))).length;
+              const came = members.filter((p) => p.news).length;
               return (
                 <RowLink key={t.id} href={`#/team/${t.id}`}>
                   <span className="flex min-w-0 flex-col gap-1.5">
@@ -117,7 +122,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(t)}</span>
                     <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
                       <Tag tone={need ? "plain" : "muted"}>Team</Tag>
-                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
+                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}${came ? `, ${came} just counted` : ""}`}
                     </span>
                   </span>
                 </RowLink>
