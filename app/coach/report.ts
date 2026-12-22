@@ -6,7 +6,7 @@
 import { lineUp, type Body } from "../swing/body";
 import { compare, wordFor, type Change } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
-import { practiceNow } from "./practice";
+import { AS_SET, practiceNow, type Step } from "./practice";
 import { practiceLine, stepAim } from "./practice-words";
 import { LIMITS, PRACTICE_BALLS, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, theirNext, type Lesson, type Plan, type Side } from "./plan";
 import type { Still, Slot } from "./stills";
@@ -136,9 +136,10 @@ export function askCount(p: Plan, l: Lesson): { button: string; line: string } |
 }
 /** What they aim at until next time. Practice that changes with their counts can have an easier or a harder target. */
 export function aimFor(p: Plan, l: Lesson): Plan["aim"] {
-  const now = theirNext(p, l.at) === "practice" ? practiceNow(p) : null;
-  return now ? stepAim(p, now.step) : p.aim;
+  return stepAim(p, stepFor(p, l));
 }
+/** The step that practice is on, or the coach's own target. */
+export const stepFor = (p: Plan, l: Lesson): Step => (theirNext(p, l.at) === "practice" ? practiceNow(p)?.step : null) ?? AS_SET;
 /** "3 practice counts in between.", or nothing. */
 export function betweenWords(p: Plan): string {
   const n = between(p).length;

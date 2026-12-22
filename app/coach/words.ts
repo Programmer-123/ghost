@@ -6,6 +6,7 @@ import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
+import type { Step } from "./practice";
 import { alone, mannerOf } from "./sport";
 import { spotOf } from "./spots";
 import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
@@ -35,8 +36,9 @@ export function tapeWords(p: Pick<Plan, "aim">): string | null {
   return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or flat markers. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
 }
 
-/** What whoever is tapping is asked for each ball. */
-export const askWords = (p: Pick<Plan, "aim">) => (p.aim.on === "court" ? "First bounce in the box?" : (spotOf(p)?.ask ?? "Did it hit the target?"));
+/** What whoever is tapping is asked for each ball. On an easier or a harder target a ready-made shot's own question
+ *  would be the wrong one. */
+export const askWords = (p: Pick<Plan, "aim">, step?: Step) => (p.aim.on === "court" ? "First bounce in the box?" : ((step !== 0 && step !== 4 && spotOf(p)?.ask) || "Did it hit the target?"));
 
 /** Counted again the way it was the first time. Nobody feeds a putt or a serve, so there it's the place that stays. */
 export const sameAgain = (p: Pick<Plan, "aim">) => `Same shot, same target, ${alone(p) ? "same spot" : "same feed"}`;

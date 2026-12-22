@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, TEST_BALLS, asTeam, clean, joined, joinedBefore, onThisPhone, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
+import { spotOf } from "./spots";
 import { coachName, shotWords } from "./words";
 
 /** The name typed is somebody else's on this phone. */
@@ -32,7 +33,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
   const [another, setAnother] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removed, setRemoved] = useState("");
-  const court = team.aim.on === "court";
+  const sided = team.aim.on === "court" || Boolean(spotOf(team)?.sided);
   // Known for a name that has been here. A new one says which: guessed wrong, the box is on the wrong side of the court.
   const hand = picked ?? all.find((p) => sameName(p.player, name))?.hand ?? null;
   const coach = coachName(team);
@@ -47,7 +48,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
       setMissing(TAKEN);
       return document.getElementById(id)?.focus();
     }
-    if (court && !hand) {
+    if (sided && !hand) {
       setMissing(HANDLESS);
       return document.getElementById(`${id}-hand`)?.querySelector("button")?.focus();
     }
@@ -127,7 +128,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
               />
               {needWords(missing && missing !== HANDLESS ? id : null, id, missing === TAKEN ? `${clean(name, LIMITS.name)} is already on this phone. Carry on as them above, or add a letter.` : `So ${coach} knows whose count it is.`)}
             </Field>
-            {court && (
+            {sided && (
               <div id={`${id}-hand`} className="flex flex-col gap-2">
                 <Segments aria-label="Which hand you play with" className="[&>*]:flex-1">
                   {(["right", "left"] as const).map((h) => (

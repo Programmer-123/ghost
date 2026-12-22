@@ -123,7 +123,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
             {plan.cue && !other && <p className="ghost-voice text-[clamp(22px,6vw,32px)] leading-[1.15] text-(--ghost)">{plan.cue}</p>}
             {step && step.step !== AS_SET && <p className="text-[15.5px] leading-relaxed text-(--soft)">{toldNow(plan, step).how}</p>}
             <div className="flex min-h-0 flex-1 flex-col items-stretch justify-center">
-              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">This one is only to compare with: it shows what changes without the fix. Hit it the usual way, and agree what counts as in before you start.</p> : <Aim plan={step ? { ...plan, aim: stepAim(plan, step.step) } : plan} big />}
+              {other ? <p className="text-[16px] leading-relaxed text-(--soft)">This one is only to compare with: it shows what changes without the fix. Hit it the usual way, and agree what counts as in before you start.</p> : <Aim plan={step ? { ...plan, aim: stepAim(plan, step.step) } : plan} step={step?.step} big />}
             </div>
             <p className="flex justify-center">
               <Tag tone="muted">{wake === "on" ? "SCREEN STAYS ON" : "SCREEN MAY SLEEP"}</Tag>
@@ -149,7 +149,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
                 <TallyBar
                   round={marks ? { at: 0, target: "", goal: 40, marks, done: false } : undefined}
                   goal={goal}
-                  question={other ? "Did it go in?" : askWords(plan)}
+                  question={other ? "Did it go in?" : askWords(plan, step?.step)}
                   how="Tap after each one"
                   onMark={tap}
                   onUndo={undoLast}

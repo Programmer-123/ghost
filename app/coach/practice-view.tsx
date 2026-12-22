@@ -31,7 +31,7 @@ export function NextPractice({ plan, now }: { plan: Plan; now: Now }) {
         <p className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance text-(--ghost)">{name}</p>
         <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{whyWords(plan, now)}</p>
       </div>
-      <Aim plan={{ ...plan, aim }} />
+      <Aim plan={{ ...plan, aim }} step={now.step} />
       <Rows rows={rows} />
       <p className="text-[14px] leading-relaxed text-(--soft)">Do it on two different days this week. If something hurts, stop and tell your coach.</p>
     </section>

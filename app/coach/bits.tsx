@@ -13,8 +13,10 @@ import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
 import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
-import { asSet, stepOf } from "./practice";
+import { asSet, stepOf, type Step } from "./practice";
 import { stepWords } from "./practice-words";
+import { SceneView } from "./scene-view";
+import { spotOf } from "./spots";
 import { useCanShare } from "./use-page";
 import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
@@ -208,8 +210,10 @@ export function Cue({ plan, className }: { plan: Plan; className?: string }) {
   return plan.cue ? <p className={cn("ghost-voice text-[clamp(30px,8vw,48px)] leading-[1.08] text-balance", className)}>{plan.cue}</p> : null;
 }
 
-/** Where to aim: the court with its box, or the coach's own words for another sport. */
-export function Aim({ plan, big = false, className }: { plan: Pick<Plan, "aim" | "hand">; big?: boolean; className?: string }) {
+/** Where to aim: the court with its box, the drawing of a ready-made shot, or the coach's own words. */
+export function Aim({ plan, step = 1, big = false, className }: { plan: Pick<Plan, "aim" | "hand">; /** The practice step, where it moves a ready-made shot's target. */ step?: Step; big?: boolean; className?: string }) {
+  const spot = spotOf(plan);
+  if (spot) return <SceneView spot={spot} step={step} flip={Boolean(spot.sided) && plan.hand === "left"} big={big} className={cn("block h-auto w-full", className)} />;
   if (plan.aim.on === "words") {
     return (
       <div className={cn("ghost-hud relative flex w-full flex-col justify-center gap-3 p-6", className)}>
@@ -224,10 +228,12 @@ export function Aim({ plan, big = false, className }: { plan: Pick<Plan, "aim" |
 /** The shot, the target and the drill, under the cue. */
 export function PlanWords({ plan }: { plan: Plan }) {
   const tape = tapeWords(plan);
+  const how = spotOf(plan)?.play;
   const rows: [string, ReactNode][] = [
     ["Shot", capital(shotWords(plan))],
-    // In another sport the target is written out big above this.
+    // A target in the coach's own words is written out big above this.
     ...(tape ? ([["Target", <>{targetWords(plan)}. <span className="block pt-1 text-(--soft)">{tape}</span></>]] as [string, ReactNode][]) : []),
+    ...(how ? ([["How", how]] as [string, ReactNode][]) : []),
     ...(plan.drill ? ([["Drill", plan.drill]] as [string, ReactNode][]) : []),
   ];
   return (

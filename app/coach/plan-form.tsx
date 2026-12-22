@@ -2,8 +2,8 @@
 
 // Setting a player up: who, which shot, where it has to land, and the one thing to work on. A coach does this between
 // two balls, so only what changes from player to player is on show; the rest has an answer already, said in a line,
-// and folds away. Squash shots come with a box on the court and a list of fixes to start from; every other sport is in
-// the coach's own words. The same form sets a player's next fix, and rewords one that is already being practised (its
+// and folds away. Squash, tennis and golf come with shots, a drawing of each target and a list of fixes to start from;
+// anything else is in the coach's own words. The same form sets a player's next fix, and rewords one that is already being practised (its
 // shot and target are then fixed, because the counts so far were taken at them).
 
 import { useId, useState, type FormEvent } from "react";
@@ -14,7 +14,8 @@ import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { Back } from "./menu";
 import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
-import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
+import { ShotFields, aimOf, shotDraftOf, shotGap, startIn, type ShotDraft } from "./shot-fields";
+import { placeWords, takesWord } from "./sport";
 import { FILM_SWINGS, capital, sportOf, who } from "./words";
 
 type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
@@ -23,7 +24,7 @@ function draftOf(p: Plan | undefined, coach: string, next: boolean, like: Plan |
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    ...(!p && like ? { sport: sportOf(like) } : {}),
+    ...(!p && like ? startIn(sportOf(like)) : {}),
     fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? like?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
@@ -108,7 +109,7 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
 
           {!locked && (
             <Part title="Shot and target">
-              <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={(hand) => set({ hand })} ids={ids} missing={missing} />
+              <ShotFields d={d} onShot={set} onSport={(sport) => set({ ...startIn(sport), fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={(hand) => set({ hand })} ids={ids} missing={missing} />
             </Part>
           )}
         </div>
@@ -124,7 +125,7 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
+              {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, ${placeWords({ aim })}.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} ${takesWord({ aim })} and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, ${placeWords({ aim })}. Fewer can't tell progress from luck.`}
             </p>
           </Part>
 

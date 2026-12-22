@@ -11,7 +11,8 @@ import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { Back } from "./menu";
 import { GAPS, LIMITS, START_GAP, clean, clock, newId, type Plan, type Team } from "./plan";
-import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
+import { ShotFields, aimOf, shotDraftOf, shotGap, startIn, type ShotDraft } from "./shot-fields";
+import { sportOf } from "./sport";
 
 /** What the players are asked for besides their count, and what each choice means for the captain. */
 const ASKS = {
@@ -23,8 +24,8 @@ type Ask = keyof typeof ASKS;
 
 type Draft = { ask: Ask } & ShotDraft & Pick<Plan, "fix" | "cue" | "drill" | "gap" | "coach"> & { name: string };
 
-export function TeamForm({ coach, from, onSave }: { coach: string; /** The team being changed. */ from?: Team; onSave: (t: Team) => void }) {
-  const [d, setD] = useState<Draft>(() => ({ ask: from?.cue ? "fix" : from && !from.noVideo ? "video" : "count", ...shotDraftOf(from), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach }));
+export function TeamForm({ coach, from, like, onSave }: { coach: string; /** The team being changed. */ from?: Team; /** The last player they set up: a new team starts in the same sport. */ like?: Plan; onSave: (t: Team) => void }) {
+  const [d, setD] = useState<Draft>(() => ({ ask: from?.cue ? "fix" : from && !from.noVideo ? "video" : "count", ...shotDraftOf(from), ...(!from && like ? startIn(sportOf(like)) : {}), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach }));
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { name: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId() };
   const set = (patch: Partial<Draft>) => {
@@ -61,7 +62,7 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
             </Field>
           </Part>
           <Part title="The shot everyone counts">
-            <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand="right" ids={ids} missing={missing} />
+            <ShotFields d={d} onShot={set} onSport={(sport) => set({ ...startIn(sport), fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand="right" ids={ids} missing={missing} />
           </Part>
         </div>
         <div className="flex min-w-0 flex-col gap-9">

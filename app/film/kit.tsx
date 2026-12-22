@@ -10,7 +10,9 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { DISPLAY, Label } from "../coach/bits";
-import { boxOf, courtSide, floorFor, type CourtAim, type Hand } from "../coach/plan";
+import { boxOf, courtSide, floorFor, type CourtAim, type Hand, type Plan } from "../coach/plan";
+import { TENNIS } from "../coach/courts";
+import { spotOf } from "../coach/spots";
 import { SPORTS, type Sport } from "../coach/words";
 import { FLOOR } from "../ghost/target/target";
 
@@ -55,6 +57,17 @@ const YOU: Record<Sport, [number, number]> = { squash: [150, 196], tennis: [128,
 
 /** The squash shot being counted, so the plan shows its own box and side. */
 export type Court = { aim: CourtAim; hand: Hand };
+/** A ready-made tennis shot, so the plan shows where it lands and where it's hit from. Other sports' are drawn the same
+ *  for every shot: which way to look is all that matters there. */
+export type Ready = Pick<Plan, "aim" | "hand">;
+const readyOn = (ready?: Ready) => {
+  const spot = ready && spotOf(ready);
+  if (!spot || spot.sport !== "tennis") return null;
+  const turn = spot.sided && ready.hand === "left" ? -1 : 1;
+  const by = 214 / TENNIS.long;
+  const put = ([x, z]: readonly [number, number, number?]): [number, number] => [120 + turn * x * by, 240 - z * by];
+  return { target: spot.scene.target.map((ring) => ring.map(put)), you: spot.scene.you ? put(spot.scene.you) : null };
+};
 const WALLS = { left: 43, front: 20, wide: 154, long: 234 };
 /** A place on the squash court's floor, in metres from the shot's own side wall and the front wall, on the drawing. */
 const onCourt = (x_m: number, z_m: number, left: boolean): [number, number] => {
@@ -63,7 +76,7 @@ const onCourt = (x_m: number, z_m: number, left: boolean): [number, number] => {
 };
 const isLeft = (court?: Court) => court !== undefined && courtSide(court.hand, court.aim.stroke) === "left";
 
-export function Ground({ sport, court }: { sport: Sport; court?: Court }) {
+export function Ground({ sport, court, ready }: { sport: Sport; court?: Court; ready?: Ready }) {
   const line = { stroke: "var(--line-strong)", fill: "none" };
   const aim = { stroke: "var(--ghost)", fill: "none" };
   if (sport === "squash") {
@@ -82,7 +95,7 @@ export function Ground({ sport, court }: { sport: Sport; court?: Court }) {
         <rect x={70.6} y={26} width={98.8} height={214} {...line} />
         <path d="M83 26V240M157 26V240M83 75.4H157M83 190.6H157M120 75.4V190.6" {...line} />
         <path d="M60 133H180" stroke="var(--soft)" strokeWidth={2} />
-        <rect x={120} y={28} width={37} height={36} {...aim} />
+        {readyOn(ready)?.target.map((ring, i) => <polygon key={i} points={ring.join(" ")} {...aim} />) ?? <rect x={120} y={28} width={37} height={36} {...aim} />}
       </>
     );
   }
@@ -112,7 +125,12 @@ function Box({ court }: { court: Court }) {
 
 /** Where the player stands and the phones go. On a squash court that follows the shot: the other side swaps them over,
  *  a drop is played from further up, and the phone on the floor keeps out of a cross-court's box. */
-function placed(sport: Sport, court?: Court): { you: [number, number]; spots: readonly Spot[] } {
+function placed(sport: Sport, court?: Court, ready?: Ready): { you: [number, number]; spots: readonly Spot[] } {
+  const you = readyOn(ready)?.you;
+  if (you) {
+    const [back, side, far] = SPOTS.tennis;
+    return { you, spots: [back, { ...side, at: [side.at[0], Math.min(you[1], 240)] }, far] };
+  }
   if (sport !== "squash" || !court) return { you: YOU[sport], spots: SPOTS[sport] };
   const { deep, far } = boxOf(court.aim.shot);
   const y = deep || far ? YOU.squash[1] : 122;
@@ -123,11 +141,11 @@ function placed(sport: Sport, court?: Court): { you: [number, number]; spots: re
 }
 
 /** The court from above, with the phones on it. */
-export function KitPlan({ sport, phones, court, className }: { sport: Sport; phones: number; court?: Court; className?: string }) {
-  const { you: [x, y], spots } = placed(sport, court);
+export function KitPlan({ sport, phones, court, ready, className }: { sport: Sport; phones: number; court?: Court; ready?: Ready; className?: string }) {
+  const { you: [x, y], spots } = placed(sport, court, ready);
   return (
     <svg viewBox="0 0 240 288" role="img" aria-label={`From above: you, the target, and ${phones === 1 ? "one phone behind you" : `${Math.min(phones, 3)} phones round you`}.`} className={cn("mx-auto block h-auto w-full max-w-[300px]", className)}>
-      <Ground sport={sport} court={court} />
+      <Ground sport={sport} court={court} ready={ready} />
       {spots.map((s, i) => {
         const on = i < phones;
         return (
@@ -184,7 +202,7 @@ function Watch() {
           on your iPhone and your watch. It&apos;s somebody else&apos;s app, and recording on the watch is free.
         </li>
         <li>On the watch, swipe to Watch Only Mode, then turn on Wrist Motion and Heart Rate. Heart Rate is what keeps it recording.</li>
-        <li>On court, tap Start Recording on the watch. Stop it when you finish, and keep your phone near until it has come across.</li>
+        <li>Before you start, tap Start Recording on the watch. Stop it when you finish, and keep your phone near until it has come across.</li>
         <li>On the phone, export that recording as &ldquo;CSV in Zip File&rdquo; and save it to Files. You&apos;ll choose it here, after your videos.</li>
       </ol>
     </section>
@@ -215,7 +233,7 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
   );
 }
 
-export function KitScreen({ sport, court, onSport, kit, onKit }: { sport: Sport; court?: Court; /** Given when no shot has been set, so the sport has to be asked. */ onSport?: (s: Sport) => void; kit: Kit; onKit: (k: Kit) => void }) {
+export function KitScreen({ sport, court, ready, onSport, kit, onKit }: { sport: Sport; court?: Court; ready?: Ready; /** Given when no shot has been set, so the sport has to be asked. */ onSport?: (s: Sport) => void; kit: Kit; onKit: (k: Kit) => void }) {
   const spots = SPOTS[sport].slice(0, kit.phones);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
@@ -255,7 +273,7 @@ export function KitScreen({ sport, court, onSport, kit, onKit }: { sport: Sport;
       </div>
       <div className="flex min-w-0 flex-col gap-8">
         <figure className="flex flex-col gap-5">
-          <KitPlan sport={sport} phones={kit.phones} court={court} />
+          <KitPlan sport={sport} phones={kit.phones} court={court} ready={ready} />
           <figcaption>
             <ol className="flex flex-col">
               {spots.map((s, i) => (

@@ -18,7 +18,7 @@ import { YOU_COLOUR } from "../ghost/colours";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
 import { Angles, clipName, type Seen, type Zooms } from "./angles";
 import { REACH } from "./hits";
-import { KIT_KEY, KitScreen, parseKit, type Court } from "./kit";
+import { KIT_KEY, KitScreen, parseKit, type Court, type Ready } from "./kit";
 import { onClip, paired, type Take } from "./line-up";
 import { listen, type Listened } from "./listen";
 import { FindMoment } from "./moment";
@@ -59,7 +59,7 @@ function lengthOf(file: File): Promise<number> {
 
 type Props = {
   /** The shot being counted, and its sport. Without one, the sport is asked. */
-  shot?: { words: string; sport: Sport; /** Its box, when it's a squash shot. */ court?: Court };
+  shot?: { words: string; sport: Sport; /** Its box, when it's a squash shot. */ court?: Court; /** The rest of it, for a ready-made shot. */ ready?: Ready };
   /** What makes a ball In, as a question. */
   question?: string;
   /** Balls this count asked for, and the most one can hold. */
@@ -169,7 +169,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
         {shot && <Label className="truncate">{shot.words}</Label>}
       </div>
       <div className="flex-1 pb-10">
-        {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
+        {step === "kit" && <KitScreen sport={sport} court={shot?.court} ready={shot?.ready} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
         {step === "clips" && <Clips items={items} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} worn={worn.length > 0} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
         {step === "result" && <ResultScreen film={film} goal={goal ?? null} most={most} onUse={onUse} onBack={() => setStep("balls")} />}
       </div>

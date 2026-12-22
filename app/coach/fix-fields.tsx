@@ -9,6 +9,7 @@ import { Label } from "./bits";
 import { isFeed, type Card } from "./cues";
 import { Faults, useCards } from "./faults";
 import { LIMITS, type Plan } from "./plan";
+import { spotOf } from "./spots";
 
 export const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
 const AREA = "ghost-field h-auto! resize-none px-3.5! py-3! text-[16px]! leading-snug! aria-invalid:border-destructive!";
@@ -67,7 +68,8 @@ export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optio
     onFix({ fix: c.fix, cue: c.cue, drill: c.drill || (typed ? fix.drill : c.feed) });
   };
   // Another shot: words picked for the last one, and not touched since, go with it.
-  const stale = Boolean(last && cards?.length && !cards.some((c) => c.id === last.id) && fix.cue === last.cue);
+  const other = cards?.length ? !cards.some((c) => c.id === last?.id) : spotOf({ aim })?.cards.length === 0;
+  const stale = Boolean(last && other && fix.cue === last.cue);
   useEffect(() => {
     if (stale && last) onFix({ fix: null, cue: "", ...(isFeed(fix.drill) || fix.drill === last.drill ? { drill: "" } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the shot changes under it

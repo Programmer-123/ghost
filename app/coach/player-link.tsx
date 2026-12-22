@@ -16,6 +16,7 @@ import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, last
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
+import { takesWord } from "./sport";
 import { useLink } from "./use-page";
 import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestName } from "./words";
 
@@ -92,7 +93,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
-          {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
+          {test && filmsToo(plan) && <HowToFilm plan={plan} again={next === "retest"} />}
           {step ? (
             <>
               <NextPractice plan={plan} now={step} />
@@ -120,7 +121,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -198,10 +199,10 @@ export const WhereToSend = ({ coach, again = false }: { coach: string; /** They 
 );
 
 /** What the coach needs from the video. */
-function HowToFilm({ again }: { again: boolean }) {
+function HowToFilm({ plan, again }: { plan: Plan; again: boolean }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-[21px] leading-tight">{again ? `Film ${FILM_SWINGS} again first, from the same spot.` : `First, film ${FILM_SWINGS} swings.`}</h2>
+      <h2 className="text-[21px] leading-tight">{again ? `Film ${FILM_SWINGS} again first, from the same spot.` : `First, film ${FILM_SWINGS} ${takesWord(plan)}.`}</h2>
       <dl className="flex flex-col">
         {FILM_WORDS.slice(0, again ? 2 : 3).map(([k, v]) => (
           <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">

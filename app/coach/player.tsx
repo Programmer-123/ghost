@@ -12,7 +12,7 @@ import { Back } from "./menu";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, sameAgain, shotWords, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
@@ -85,7 +85,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {state === "look" && <Next title={`Pick what ${who(plan)} does next.`}>Their counts have gone as far as they can on their own.</Next>}
             {state === "retest" && (
               <>
-                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.</Next>
+                <Next title="Time to count again.">{lineFor(plan, now)}. {sameAgain(plan)}, {TEST_BALLS} balls.</Next>
                 {plan.remote ? (
                   <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
                 ) : (
@@ -157,13 +157,13 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
           </Tool>
           {plan.remote && (state === "start" || state === "retest") && (
             <Tool href={`${here}/count/${state === "start" ? "first" : "retest"}`} icon={<Grid3x3 />} title={begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}>
-              If you&apos;re on court together
+              If you&apos;re together
             </Tool>
           )}
           {(state === "practising" || state === "look" || state === "quiet" || state === "waiting") && (
             <>
               <Tool href={`${here}/count/practice`} icon={<Grid3x3 />} title={begin("practice", `Count ${PRACTICE_BALLS} with them`)}>
-                A practice count, if you&apos;re on court together
+                A practice count, if you&apos;re together
               </Tool>
               <Tool href={`${here}/count/retest`} icon={<CalendarCheck />} title={`${retestName(plan)} early`}>
                 {TEST_BALLS} balls now, before it&apos;s due

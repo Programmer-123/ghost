@@ -162,6 +162,8 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       };
       return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} onForget={(p) => forget(mine, setMine, p)} /> : <BadLink />;
     }
+    // A coach mostly works in one sport, so the next player or team starts in the last one's.
+    const newest = store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0];
     if (route.to === "new-team") {
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
@@ -170,7 +172,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         if (route.id) go(`/team/${t.id}`);
         else swap(`/team/${t.id}`);
       };
-      return <TeamForm key={hash} coach={store.coach} from={teams.find((t) => t.id === route.id)} onSave={save} />;
+      return <TeamForm key={hash} coach={store.coach} from={teams.find((t) => t.id === route.id)} like={newest} onSave={save} />;
     }
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
@@ -190,7 +192,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           coach={store.coach}
           from={from}
           next={next}
-          like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
+          like={newest}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
@@ -371,7 +373,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     };
     return (
       <Suspense>
-        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan), ...(plan.aim.on === "court" ? { court: { aim: plan.aim, hand: plan.hand } } : {}) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
+        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan), ...(plan.aim.on === "court" ? { court: { aim: plan.aim, hand: plan.hand } } : { ready: plan }) }} question={askWords(plan, filming === "practice" ? practiceNow(all)?.step : undefined)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
       </Suspense>
     );
   }

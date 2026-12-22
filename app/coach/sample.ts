@@ -5,18 +5,23 @@
 import { fixOf, type FixId } from "./fixes";
 import { DAY_MS, START_GAP, stamp, type Count, type Kind, type Plan } from "./plan";
 import type { Step } from "./practice";
+import { SPOTS } from "./spots";
 
 type Row = { id: string; player: string; aim: Plan["aim"]; fix?: FixId; cue?: string; drill?: string; remote?: true; counts: [daysAgo: number, kind: Kind, hit: number, of: number, step?: Step][]; /** Their practice changes with their counts. */ practice?: true };
 
+const ready = (id: string): Plan["aim"] => {
+  const { sport, shot, target } = SPOTS.find((s) => s.id === id)!;
+  return { on: "words", shot, target, sport, spot: id };
+};
 const ROWS: Row[] = [
   { id: "sample05", player: "Alex", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, remote: true, counts: [[1, "first", 13, 40]] },
-  { id: "sample01", player: "Tom", aim: { on: "words", shot: "7-iron", target: "Finishes on the green" }, cue: "Finish with your weight on your front foot.", drill: "Hold the finish until the ball lands, every ball.",
+  { id: "sample01", player: "Tom", aim: ready("go-7-iron"), cue: "Finish with your weight on your front foot.", drill: "Hold the finish until the ball lands, every ball.",
     counts: [[14, "first", 9, 40], [11, "practice", 14, 20, 0], [7, "practice", 15, 20, 0], [3, "practice", 8, 20, 1]], practice: true },
   { id: "sample02", player: "Priya", aim: { on: "court", stroke: "backhand", shot: "drop", size: "standard" }, fix: "firm_wrist", counts: [[12, "first", 11, 40], [10, "practice", 6, 20]] },
   { id: "sample03", player: "Maya", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, cue: "Bend your front knee. Get down to it.", drill: "Drop-feed. Front knee bent before you swing, every ball.",
     counts: [[15, "first", 14, 40], [12, "practice", 8, 20], [8, "practice", 9, 20], [5, "practice", 12, 20], [1, "retest", 25, 40]] },
-  { id: "sample04", player: "Josh", aim: { on: "words", shot: "first serve", target: "In the outer half of the service box" }, cue: "Toss it further in front.", drill: "Toss and catch ten times before each set of ten serves.",
-    counts: [[16, "first", 18, 40], [13, "practice", 9, 20], [6, "practice", 9, 20], [2, "retest", 20, 40]] },
+  { id: "sample04", player: "Josh", aim: ready("te-serve-1-wide-deuce"), cue: "Toss it further in front.", drill: "Toss and catch ten times before each set of ten serves.",
+    counts: [[16, "first", 12, 40], [13, "practice", 6, 20], [6, "practice", 7, 20], [2, "retest", 15, 40]] },
 ];
 
 export function samplePlans(now: number, coach = ""): Plan[] {

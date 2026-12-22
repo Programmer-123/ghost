@@ -11,11 +11,14 @@ import { BRAND, BRAND_FILE } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, type Faces } from "./picture";
 import { pdfOf, type PdfPage } from "./pdf";
-import { asSet } from "./practice";
+import { asSet, type Step } from "./practice";
+import { stepWords } from "./practice-words";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, noteLines, plain, plainly, shapeOf, startBasis, whenWords, type Moved, type PartId, type Sources } from "./report";
+import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, noteLines, plain, plainly, shapeOf, startBasis, stepFor, whenWords, type Moved, type PartId, type Sources } from "./report";
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
+import { WIDE, drawing as sceneDrawing, type Point, type Said } from "./scene";
+import { sceneOf, spotOf } from "./spots";
 import type { Still } from "./stills";
 import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
@@ -290,16 +293,73 @@ function court(plan: Plan, aim: CourtAim, x: number, wide: number): Block {
   };
 }
 
+/** A ready-made shot's drawing, as the page draws it. */
+function ready(plan: Plan, step: Step, x: number, wide: number): Block | null {
+  const spot = spotOf(plan);
+  if (!spot) return null;
+  const d = sceneDrawing(sceneOf(spot, step), Boolean(spot.sided) && plan.hand === "left");
+  const k = wide / WIDE;
+  return {
+    high: d.high * k + 14,
+    draw: (pen, y) => {
+      const { g } = pen;
+      const at = ([px, py]: Point): [number, number] => [x + px * k, y + py * k];
+      const path = (pts: readonly Point[], close: boolean) => {
+        g.beginPath();
+        pts.forEach((p, i) => (i ? g.lineTo(...at(p)) : g.moveTo(...at(p))));
+        if (close) g.closePath();
+      };
+      const said = (s: Said, colour: string) => {
+        const long = tagWide(g, pen.f, s.text, 21);
+        const [px, py] = at([s.x, s.y]);
+        tag(pen, s.text, px - (s.anchor === "end" ? long : s.anchor === "middle" ? long / 2 : 0), py, { size: 21, colour });
+      };
+      g.save();
+      g.lineWidth = 1.75;
+      for (const s of d.strokes) {
+        path(s.pts, s.closed);
+        g.strokeStyle = s.tone === "ink" ? SOFT : `rgb(237 239 245 / ${s.tone === "faint" ? 0.2 : 0.4})`;
+        g.setLineDash(s.tone === "dash" ? [4, 8] : []);
+        g.stroke();
+      }
+      g.setLineDash([]);
+      g.lineWidth = 3;
+      for (const t of d.target) {
+        path(t, true);
+        g.fillStyle = "rgb(91 231 240 / 0.28)";
+        g.fill();
+        g.strokeStyle = GHOST_COLOUR;
+        g.stroke();
+      }
+      if (d.you) {
+        g.beginPath();
+        g.arc(...at(d.you.spot), 6, 0, Math.PI * 2);
+        g.strokeStyle = SOFT;
+        g.lineWidth = 2;
+        g.stroke();
+        said(d.you, SOFT);
+      }
+      for (const n of d.names) said(n, QUIET);
+      said(d.word, GHOST_COLOUR);
+      g.restore();
+    },
+  };
+}
+
 function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Block {
   const aim = aimFor(plan, lesson);
   const what = askCount(plan, lesson);
   const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 3));
   const wide = 520;
   const x = M + wide + GAP;
-  const target = (room: number, at: number) => tags(g, f, ["Land it here"], GHOST_COLOUR, at, room);
-  const where = aim.on === "court"
-    ? stack(26, beside(court(plan, aim, M, wide), stack(14, target(FULL - wide - GAP, x), text(g, f, `${capital(targetWords({ ...plan, aim }))}.`, { size: 38, high: 52 }, x, FULL - wide - GAP, 6))), text(g, f, tapeWords({ ...plan, aim }) ?? "", BODY, M, FULL, 5))
-    : stack(14, target(FULL, M), text(g, f, aim.target, { size: 52, high: 66, weight: 200, colour: GHOST_COLOUR }, M, FULL, 3));
+  const target = (room: number, at: number) => tags(g, f, [aim.on === "court" ? "Land it here" : "Your target"], GHOST_COLOUR, at, room);
+  const step = stepFor(plan, lesson);
+  const drawn = aim.on === "court" ? court(plan, aim, M, wide) : ready(plan, step, M, wide);
+  // An easier or a harder target has just been put in words above the drawing, so here it only gets its name.
+  const moved = aim.on === "words" && (step === 0 || step === 4);
+  const where = drawn
+    ? stack(26, beside(drawn, stack(14, target(FULL - wide - GAP, x), text(g, f, `${moved ? stepWords(plan, step).name : capital(targetWords({ ...plan, aim }))}.`, { size: 38, high: 52 }, x, FULL - wide - GAP, 6))), moved ? null : text(g, f, tapeWords({ ...plan, aim }) ?? "", BODY, M, FULL, 5))
+    : stack(14, target(FULL, M), text(g, f, targetWords({ ...plan, aim }), { size: 52, high: 66, weight: 200, colour: GHOST_COLOUR }, M, FULL, 3));
   const button: Block | null = link && what ? {
     high: 166,
     draw: (pen, y) => {
