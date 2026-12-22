@@ -89,9 +89,10 @@ const knockAt = (worn: readonly OnWrist[], take: number, t: number) => {
   return null;
 };
 
-type Look = { takes: readonly Take[]; clips: readonly Clip[]; finding: Finding; marks: readonly Marked[]; added: readonly Added[]; worn: readonly OnWrist[] };
-/** Every shot, in order. With a watch on, the shots are the ones the wrist felt: whoever else is on court is left out. */
-export function shotsOf({ takes, clips, finding, marks, added, worn }: Look): Shot[] {
+type Look = { takes: readonly Take[]; clips: readonly Clip[]; finding: Finding; marks: readonly Marked[]; added: readonly Added[]; worn: readonly OnWrist[]; own?: readonly number[] };
+/** Every shot, in order. With a watch on, the shots are the ones the wrist felt: whoever else is on court is left out.
+ *  In a take the player marked while watching it, the shots are the ones they answered, and what was heard isn't asked about. */
+export function shotsOf({ takes, clips, finding, marks, added, worn, own = [] }: Look): Shot[] {
   const heard = clips.map((c) => c.heard ?? { impacts: [], rise: new Float32Array(0), start: 0, seconds: c.seconds });
   return takes.flatMap((take, i) => {
     const place = (clip: number) => take.clips.find((p) => p.clip === clip);
@@ -100,9 +101,10 @@ export function shotsOf({ takes, clips, finding, marks, added, worn }: Look): Sh
     const wrist = worn.filter((w) => w.take === i);
     const felt = wrist.flatMap(({ watch, at }) => watch.knocks.filter((k) => k.pull >= SWUNG_G).map((k) => ((k.at - watch.from) / 1000) * at.rate + at.shift));
     const found = wrist.length ? felt.flatMap((t) => { const near = moments.filter((m) => Math.abs(m.t - t) <= KNOCK_S).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0]; return near ? [near.t] : []; }) : shotsIn(moments, finding).map((m) => m.t);
-    const own = onIt(added);
-    const times = [...found.filter((t) => own.every((o) => Math.abs(o - t) > NEAR_S)).map((t) => ({ t, byHand: false })), ...own.map((t) => ({ t, byHand: true }))].sort((a, b) => a.t - b.t);
+    const byThem = onIt(added);
     const answers = marks.flatMap((m) => { const p = place(m.clip); return p ? [{ t: onTake(p, m.t), mark: m.mark }] : []; });
+    const asked = isOwn(take, own) ? found.filter((t) => answers.some((a) => a.mark !== "not" && Math.abs(a.t - t) <= NEAR_S)) : found;
+    const times = [...asked.filter((t) => byThem.every((o) => Math.abs(o - t) > NEAR_S)).map((t) => ({ t, byHand: false })), ...byThem.map((t) => ({ t, byHand: true }))].sort((a, b) => a.t - b.t);
     return times.map(({ t, byHand }) => {
       const knock = knockAt(worn, i, t);
       return { take: i, t, byHand, mark: answers.filter((a) => Math.abs(a.t - t) <= NEAR_S).at(-1)?.mark ?? null, turn: knock?.turn ?? null, pull: knock?.pull ?? null };
@@ -126,32 +128,61 @@ export function addOne(added: readonly Added[], takes: readonly Take[], one: Add
   const here = at(one);
   return [...added.filter((x) => { const there = at(x); return !there || !here || there.take !== here.take || Math.abs(there.t - here.t) > NEAR_S; }), one];
 }
-/** What the player has said about their clips. */
-export type Said = { marks: Marked[]; added: Added[]; byHand: ByHand[] };
-export const NOTHING: Said = { marks: [], added: [], byHand: [] };
+/** What the player has said about their clips. `own` = the clips they marked themselves while the video played. */
+export type Said = { marks: Marked[]; added: Added[]; byHand: ByHand[]; own: number[] };
+export const NOTHING: Said = { marks: [], added: [], byHand: [], own: [] };
+
+export const isOwn = (take: Take, own: readonly number[]) => take.clips.some((p) => own.includes(p.clip));
+/** Whoever marks a ball while watching taps once it has landed, so the hit is put this long before the tap, s: the ball's
+ *  flight, and the thumb, which is later still in a video that is played faster. */
+const FLIGHT_S = 1.1;
+const THUMB_S = 0.4;
+export const hitBeforeTap = (tap: number, speed: number) => Math.max(0, tap - FLIGHT_S - THUMB_S * speed);
+/** A tap this close to a ball already marked is that ball watched again, s. No two shots of one player are this close. */
+const AGAIN_S = 0.75;
+/** The ball already marked that a tap now would be about. */
+export const passing = (shots: readonly Shot[], take: number, t: number): Shot | undefined =>
+  shots.filter((s) => s.take === take && (s.mark === "in" || s.mark === "out") && Math.abs(s.t - t) < AGAIN_S).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+
+/** A ball marked while the video plays. Watched again, it changes its answer and isn't counted twice. */
+export function markPlaying(said: Said, takes: readonly Take[], shots: readonly Shot[], { clip, t }: Added, mark: "in" | "out"): Said {
+  const take = takes.findIndex((x) => x.clips.some((p) => p.clip === clip));
+  const at = onTake(takes[take].clips.find((p) => p.clip === clip)!, t);
+  const own = [...new Set([...said.own, ...takes[take].clips.map((p) => p.clip)])];
+  const again = passing(shots, take, at);
+  if (again) return { ...said, own, marks: answer(said.marks, takes, again, mark) };
+  return { ...said, own, added: addOne(said.added, takes, { clip, t }), marks: answer(said.marks, takes, { take, t: at }, mark) };
+}
+/** One taken back. With none left, the clip goes back to the hits that were heard. */
+export function takeBack(said: Said, takes: readonly Take[], shots: readonly Shot[], shot: Shot): Said {
+  const { clips } = takes[shot.take];
+  const added = said.added.filter((a) => { const p = clips.find((x) => x.clip === a.clip); return !p || Math.abs(onTake(p, a.t) - shot.t) > NEAR_S; });
+  const last = !shots.some((s) => s.t !== shot.t && s.take === shot.take && (s.mark === "in" || s.mark === "out"));
+  return { ...said, added, marks: answer(said.marks, takes, shot, null), own: last ? said.own.filter((c) => !clips.some((p) => p.clip === c)) : said.own };
+}
 
 /** A clip taken away: answers kept on its clock move to another phone that saw the same ball, and the rest are renumbered. */
-export function without({ marks, added, byHand }: Said, takes: readonly Take[], clip: number): Said {
+export function without({ marks, added, byHand, own }: Said, takes: readonly Take[], clip: number): Said {
   const take = takes.find((t) => t.clips.some((p) => p.clip === clip));
   const [gone, next] = [take?.clips.find((p) => p.clip === clip), take?.clips.find((p) => p.clip !== clip)];
   const down = (c: number) => (c > clip ? c - 1 : c);
   const moved = <T extends Added>(list: readonly T[]) =>
     list.flatMap((x) => (x.clip !== clip ? [{ ...x, clip: down(x.clip) }] : gone && next ? [{ ...x, clip: down(next.clip), t: onClip(next, onTake(gone, x.t)) }].filter((y) => y.t >= 0) : []));
-  return { marks: moved(marks), added: moved(added), byHand: byHand.filter((h) => h.clip !== clip && h.with !== clip).map((h) => ({ ...h, clip: down(h.clip), with: down(h.with) })) };
+  return { marks: moved(marks), added: moved(added), byHand: byHand.filter((h) => h.clip !== clip && h.with !== clip).map((h) => ({ ...h, clip: down(h.clip), with: down(h.with) })), own: own.filter((c) => c !== clip).map(down) };
 }
 
 /** Answers remembered in this browser by the clip's size in bytes, so choosing the same clips again brings them back. */
-export type Kept = { size: number; marks: [number, Mark][]; added: number[] }[];
+export type Kept = { size: number; marks: [number, Mark][]; added: number[]; /** Marked while it played. */ own?: true }[];
 const KEPT_CLIPS = 24;
-export function keep(kept: Kept, sizes: readonly number[], { marks, added }: Said): Kept {
+export function keep(kept: Kept, sizes: readonly number[], { marks, added, own }: Said): Kept {
   const cs = (t: number) => Math.round(t * 1000) / 1000;
-  const now = sizes.map((size, i) => ({ size, marks: marks.flatMap((m): [number, Mark][] => (m.clip === i ? [[cs(m.t), m.mark]] : [])), added: added.flatMap((a) => (a.clip === i ? [cs(a.t)] : [])) }));
-  return [...kept.filter((k) => !sizes.includes(k.size)), ...now.filter((k) => k.marks.length || k.added.length)].slice(-KEPT_CLIPS);
+  const now = sizes.map((size, i) => ({ size, marks: marks.flatMap((m): [number, Mark][] => (m.clip === i ? [[cs(m.t), m.mark]] : [])), added: added.flatMap((a) => (a.clip === i ? [cs(a.t)] : [])), ...(own.includes(i) ? { own: true as const } : {}) }));
+  return [...kept.filter((k) => !sizes.includes(k.size)), ...now.filter((k) => k.marks.length || k.added.length || k.own)].slice(-KEPT_CLIPS);
 }
 /** What was said about a clip before, now that it is clip number `clip`. */
-export function recall(kept: Kept, size: number, clip: number): Pick<Said, "marks" | "added"> {
+export function recall(kept: Kept, size: number, clip: number): Omit<Said, "byHand"> {
   const k = kept.find((x) => x.size === size);
-  return { marks: (k?.marks ?? []).map(([t, mark]) => ({ clip, t, mark })), added: (k?.added ?? []).map((t) => ({ clip, t })) };
+  return { marks: (k?.marks ?? []).map(([t, mark]) => ({ clip, t, mark })), added: (k?.added ?? []).map((t) => ({ clip, t })), own: k?.own ? [clip] : [] };
 }
 export function parseKept(raw: string | null): Kept {
   try {
@@ -159,7 +190,7 @@ export function parseKept(raw: string | null): Kept {
     const t = (x: unknown) => typeof x === "number" && Number.isFinite(x);
     return (Array.isArray(v) ? v : []).flatMap((k) =>
       t(k?.size) && Array.isArray(k.marks) && Array.isArray(k.added)
-        ? [{ size: k.size, marks: k.marks.filter((m: unknown) => Array.isArray(m) && t(m[0]) && ["in", "out", "not"].includes(m[1])), added: k.added.filter(t) }]
+        ? [{ size: k.size, marks: k.marks.filter((m: unknown) => Array.isArray(m) && t(m[0]) && ["in", "out", "not"].includes(m[1])), added: k.added.filter(t), ...(k.own === true ? { own: true as const } : {}) }]
         : [],
     );
   } catch {
