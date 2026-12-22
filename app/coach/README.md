@@ -50,6 +50,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, bringing one back, and saying when a new one is due |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
 | `record.ts`, `record-page.tsx`, `record-picture.ts` | Every re-test added up, as a page and a picture to post |
+| `not-kept.tsx` | The line that says this browser isn't saving (blocked, private or full), with the way to save a copy. `../ghost/saving.ts` holds what was refused. |
 
 ## Running it
 

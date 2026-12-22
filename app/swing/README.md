@@ -6,17 +6,21 @@ Two videos of a player, before and after a fix, measured on the coach's own phon
 2. **What changed at the hit:** at most three numbers, big, and only the ones that moved by more than the player's own swings vary. Everything else is behind "Every number, both videos", with the reason any number couldn't be read.
 3. **The count beside it**, for a player with a first count and a re-test: "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other."
 
+If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than three readable swings in either video.
+
 It opens from the coach page's home ("Compare two swings", `#/swing`) and from each player ("Body check", `#/p/<id>/swing`). It is fetched only when opened, and so is the tracker.
 
 ## What it measures, and what it never does
 
 | Number | How | Read when |
 |---|---|---|
-| Contact in front of the front foot | Playing wrist ahead of the front ankle, as a share of leg length | The camera is side on to the swing (the hand moves across the picture) |
-| Elbow away from the body | Angle between upper arm and the side of the body | Both lie across the camera |
+| Hitting hand ahead of the front foot (**held back**) | Playing wrist ahead of the front ankle, as a share of leg length | The camera is side on to the swing (the hand moves across the picture) |
+| Elbow away from the body (**held back**) | Angle between upper arm and the side of the body | Both lie across the camera |
 | Front knee bend | 180° minus hip-knee-ankle | Thigh and shin both lie across the camera |
-| Lean towards the ball | Hips-to-shoulders line from upright, forward positive | Side on to the swing |
-| Racket hand up before the hit | How long before contact the playing wrist was at shoulder height or above (within a quarter of a torso) | The clip isn't slowed down (a forward swing over 1.5 s is taken as slow motion) |
+| Lean into the shot | Hips-to-shoulders line from the picture's upright, forward positive. A tipped phone moves it one for one, so its floor is 10° | Side on to the swing |
+| Racket hand up before the hit (**held back**) | How long before contact the playing wrist was at shoulder height or above (within a quarter of a torso) | The clip isn't slowed down (a forward swing over 1.5 s is taken as slow motion) |
+
+**Held back** numbers (`HELD` in `measure.ts`) are read but never shown or compared. The first two have floors nobody has tested against the tracker's error on real footage. The third gives a wrong time on a slowed-down clip: the rule that spots one needs 1.5 s of look-back and the page reads 1 s. The first also took its leg length partly from the next hit's pictures.
 
 Never: the racket's face, the grip, the wrist's angle, how fast anything moved, or anything in centimetres. The hitting elbow's bend is in the code but not shown: it didn't repeat (below).
 
@@ -47,5 +51,5 @@ node --import jiti/register scripts/swing-check.mts thetis <folder of poses.json
 - **Made-up bodies (tests):** a knee bent across the picture reads within 1° at 20°, 40° and 60°; a shin pointing at the camera isn't read; a tracker jump leaves the swing out; the same player twice is no change, a 15° shift is; a 5° shift with no spread at all is never called.
 - **aryan's side-on forehands (11 Dec, clip 5382, 640x360 at 60 a second, 15 hits by sound).** Heavy, each picture alone: lean 6° ± 1° on 13 of 14 swings, front knee 40° ± 4° on 10, hand up 720 ms ± 120 ms on 12. The arm numbers and contact in front could hardly be read: at that size the hitting arm is a blur at the hit. The same swing read by the full and heavy trackers: lean within 1° (9 in 10 within 3°), knee 5° (9 in 10 within 9°), hand up 30 ms. Splitting the clip in two (first half against second, odd hits against even) called no change after Holm's correction; before it, the odd/even split called a 9° knee change, which is why the correction is there.
 - **The same video read twice in the browser** gave different numbers while each picture was tracked from the one before (MediaPipe VIDEO mode), and that mode also drew a blurred arm the tracker couldn't see. Reading each picture alone fixed both. Same clip, both sides, nothing called.
-- **THETIS** (public tennis set, research use only, nothing from it is in the product): 55 people, three practice forehands each, 640x480 at 19 a second, filmed from the front. Each picture alone, heavy: 114 swings found. How much of a number's spread is the person rather than the moment (1 is all person): lean 0.92 (2° within a person), front knee 0.77 (3°), elbow from body 0.67 (7°, 5 people), hand up 0.64, contact in front 0.53. Hitting elbow bend 0.32 with 18° within a person on the few it could read: left out.
+- **THETIS** (public tennis set, research use only, nothing from it is in the product): 55 people, three practice forehands each, 640x480 at 19 a second, filmed from the front. Each picture alone, heavy: 114 swings found. How much of a number's spread is the person rather than the moment (1 is all person): lean 0.92 (2° within a person), front knee 0.77 (3°), elbow from body 0.67 (7°, 5 people), hand up 0.64, contact in front 0.39 over 6 people (0.53 was reported first, with the wrong leg length). Hitting elbow bend 0.32 with 18° within a person on the few it could read: left out.
 - **Not checked:** any real phone (how long it takes there), any squash player but aryan, a higher-resolution clip, a lab measurement to compare with, and whether a coach finds the numbers useful.

@@ -2,6 +2,7 @@
 // the messages the coach and the player send each other. No numbers here but the counts themselves and the dates.
 // No React, so plan.test.ts can run it.
 
+import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
@@ -56,7 +57,7 @@ export const FILM_SWINGS = 10;
 /** How to film them, so a coach can see what they need to. */
 export const FILM_WORDS: readonly [string, string][] = [
   ["Where", "Behind you or side on, far enough back to see all of you, feet included."],
-  ["How", "Prop the phone up. Use slow motion if it has it."],
+  ["How", `Prop the phone up. Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
   ["Again", "Remember the spot. You'll film from there next time too."],
 ];
 
