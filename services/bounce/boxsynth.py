@@ -5,15 +5,16 @@ Everything here is synthetic and MOCK. Every size, share and rate below is ASSUM
 The court (court_image): front wall with its tin and service line, both side walls, a wooden floor with planks and
 painted lines, old ball marks, and the coach's box marked by tape at its 4 corners (L-shaped marks TAPE_LEG_M long and
 TAPE_W_M wide along both edges, light on the floor; the corner of the box is the tape's outer corner). The tape is put
-down off the plan by up to the world's tape_err_m (the wall corners stay at the nick): the box is where the tape is.
+down off the plan by up to the world's tape_err_m (the wall corners stay at the nick, and the near corners touch the
+service box's back line, off it by line_tape_sd_m): the box is where the tape is.
 Pixel convention: integer pixel coordinates are pixel centres, as bounce's camera projects (bounce's own synth.py is
 half a pixel off, its limit 12; this world is not).
 
 A set (make_set): one phone placement (the recommended Setup, moved by the world's tripod and aim errors, with a lens
 field of view drawn round its ASSUMED value), one taped box, 40 balls. Each ball (make_ball) is one of:
 - drive: off the front wall 0.15 to 2 m from the forehand wall, 0.9 to 2.3 m up, aimed at a floor point drawn round
-  the box (the world's landing mean and sd), reached in 0.45 to 0.8 s without drag, then flown WITH drag (physics/
-  ball.py's constants), so the found bounce is never the aimed one;
+  the box (the world's landing mean, from the forehand wall and from the box's middle, and sd), reached in 0.45 to
+  0.8 s without drag, then flown WITH drag (physics/ball.py's constants), so the found bounce is never the aimed one;
 - side_first: a drive aimed into the forehand side wall, so it meets the side wall before the floor;
 - tin: off the tin (0.15 to 0.45 m up), slow, first bounce 0.8 to 3 m from the front wall;
 - out: off the front wall above the out line, long, first bounce deep or off the back wall first.
@@ -73,7 +74,7 @@ class World:
     tin_p: float
     out_p: float
     side_first_p: float
-    land_mean: tuple[float, float]  # from the forehand wall, from the front wall
+    land_mean: tuple[float, float]  # the aim: from the forehand wall, and from the box's middle towards the back
     land_sd: tuple[float, float]
     delay_s: tuple[float, float]
     speed_mps: tuple[float, float]
@@ -89,16 +90,19 @@ class World:
     marks: int
     tape_err_m: float
     phone_tape_sd_m: float  # the coach's tape measure of the lens's place (box.yaml phone), per axis
+    line_tape_sd_m: float  # the near side's tape against the service box's back line, front to back
 
 
-TIDY = World("tidy", tin_p=0.025, out_p=0.015, side_first_p=0.10, land_mean=(0.45, 7.25), land_sd=(0.30, 0.75),
+# PR #195 moved the box 0.69 m deeper before any bar run; the MOCK player aims at the box, so the aim's front-back
+# mean is now from the box's middle (it was 7.25 and 7.1 m from the front wall: 0.05 and -0.10 from the old box's).
+TIDY = World("tidy", tin_p=0.025, out_p=0.015, side_first_p=0.10, land_mean=(0.45, 0.05), land_sd=(0.30, 0.75),
              delay_s=(0.15, 0.40), speed_mps=(2.0, 3.0), linger_p=0.0, noise_sd=(1.0, 2.5), flicker=(0.0, 0.03),
              expo=(0.3, 0.8), click_sd_px=1.5, edge_clicks=3, aim_err_deg=1.5, pos_err_m=0.05, hfov_sd_deg=1.0,
-             marks=8, tape_err_m=0.01, phone_tape_sd_m=0.03)
-MESSY = World("messy", tin_p=0.075, out_p=0.05, side_first_p=0.25, land_mean=(0.55, 7.1), land_sd=(0.45, 1.10),
+             marks=8, tape_err_m=0.01, phone_tape_sd_m=0.03, line_tape_sd_m=0.003)
+MESSY = World("messy", tin_p=0.075, out_p=0.05, side_first_p=0.25, land_mean=(0.55, -0.10), land_sd=(0.45, 1.10),
               delay_s=(0.20, 0.80), speed_mps=(1.4, 2.6), linger_p=0.15, noise_sd=(2.0, 4.0), flicker=(0.02, 0.06),
               expo=(0.5, 1.0), click_sd_px=2.5, edge_clicks=3, aim_err_deg=3.0, pos_err_m=0.15, hfov_sd_deg=2.0,
-              marks=20, tape_err_m=0.03, phone_tape_sd_m=0.06)
+              marks=20, tape_err_m=0.03, phone_tape_sd_m=0.06, line_tape_sd_m=0.01)
 WORLDS = {"tidy": TIDY, "messy": MESSY}
 
 
@@ -128,10 +132,11 @@ class Setup:
                 f"front wall, {self.height_m:g} m up, {turn}, tilted {-self.pitch_deg:g} deg down")
 
 
-# The recommended placement (boxplace.py's search and rule, fixed before the MOCK bar run): 1080p 240 fps Slo-mo on
-# the 1x lens; the lens 3.2 m from the forehand side wall (the court's middle), 2.6 m from the front wall, 1.7 m up,
-# facing the back wall and turned 30 deg towards the forehand side wall, tilted 18 deg down: aimed at the box.
-RECOMMENDED = Setup(3.2, 2.6, 1.7, 150.0, -18.0, 70.0, 1920, 1080, 240.0, "1x")
+# The recommended placement (boxplace.py's search and rule on PR #195's box, fixed before the MOCK bar run): 1080p
+# 240 fps Slo-mo on the 1x lens; the lens 3.2 m from the forehand side wall (the court's middle), 3.2 m from the front
+# wall, 1.7 m up, facing the back wall and turned 27 deg towards the forehand side wall, tilted 17 deg down: aimed at
+# the standard box's centre. (On the old 6.2 to 8.2 m box it was 2.6 m from the front wall, turned 30, tilted 18.)
+RECOMMENDED = Setup(3.2, 3.2, 1.7, 153.0, -17.0, 70.0, 1920, 1080, 240.0, "1x")
 
 
 def camera_for(s: Setup, hand: str = "right") -> Camera:
@@ -238,7 +243,8 @@ def make_flight(rng: np.random.Generator, world: World, plan: PlanBox, after_s: 
                 ax = rng.uniform(-0.7, -0.05)
             else:
                 ax = float(np.clip(rng.normal(world.land_mean[0], world.land_sd[0]), 0.03, 3.2))
-            az = float(np.clip(rng.normal(world.land_mean[1], world.land_sd[1]), 4.5, 9.4))
+            mid = 0.5 * (plan.near_m + plan.far_m)
+            az = float(np.clip(rng.normal(mid + world.land_mean[1], world.land_sd[1]), 4.5, 9.4))
             aim_pt = np.array([xc(ax), R_BALL, az])
             T = rng.uniform(0.45, 0.80)
         v0 = _launch(rng, wall, aim_pt, T)
@@ -368,7 +374,8 @@ def tape_corners(rng: np.random.Generator, world: World, plan: PlanBox) -> dict[
     out = {}
     for k, X in plan.corners_court().items():
         dx = 0.0 if k.startswith("wall") else rng.normal(0.0, world.tape_err_m)
-        out[k] = np.array([X[0] + dx, X[2] + rng.normal(0.0, world.tape_err_m)])
+        on_line = k.endswith("near") and plan.near_on_line
+        out[k] = np.array([X[0] + dx, X[2] + rng.normal(0.0, world.line_tape_sd_m if on_line else world.tape_err_m)])
     return out
 
 
@@ -411,6 +418,13 @@ def make_set(seed: int, world: World, setup: Setup, n_balls: int = 40, hand: str
     zs = [z for z in np.linspace(4.0, 9.6, 15) if bool(cam.in_frame(np.array([[a[0], 0.0, z]]), 30.0)[0])]
     pick = [zs[int(round(i))] for i in np.linspace(0, len(zs) - 1, world.edge_clicks)] if len(zs) >= 2 else []
     edge = [cam.project(np.array([[a[0], 0.0, z]]))[0] + rng.normal(0, world.click_sd_px, 2) for z in pick]
+    line_px = []
+    if plan.near_on_line:  # the painted line's back edge, side wall to the service box's inner line
+        a, b = plan.near_line_court()
+        xs = [x for x in np.linspace(a[0], b[0], 15)[1:-1]
+              if bool(cam.in_frame(np.array([[x, 0.0, a[2]]]), 30.0)[0])]
+        pk = [xs[int(round(i))] for i in np.linspace(0, len(xs) - 1, world.edge_clicks)] if len(xs) >= 2 else []
+        line_px = [cam.project(np.array([[x, 0.0, a[2]]]))[0] + rng.normal(0, world.click_sd_px, 2) for x in pk]
     meas = np.random.default_rng([seed, 23]).normal(0.0, world.phone_tape_sd_m, 3)
     phone = {"from_forehand_wall_m": round(placed.from_forehand_wall_m + meas[0], 2),
              "from_front_wall_m": round(placed.from_front_wall_m + meas[1], 2),
@@ -418,7 +432,7 @@ def make_set(seed: int, world: World, setup: Setup, n_balls: int = 40, hand: str
     box = BoxFile(plan, corners_px, (setup.width, setup.height), edge, lens=setup.lens, feed="drop",
                   phone=phone, clip=f"mock-{world.name}-{seed}", frame=0,
                   provenance={"source": "MOCK synthetic box world (bounce.boxsynth)", "clicked_by": "MOCK"},
-                  mock=True)
+                  mock=True, near_line_px=line_px)
     clicks = make_clicks(cam, rng)
     balls: list[Ball] = []
     t = 3.0
