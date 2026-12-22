@@ -3,7 +3,8 @@
 `lines3` holds, for each named measurement, the number expected with the fault and the number when right. The evidence
 in a clip is how far its reading sits from the usual, towards the fault. Where the usual body sits between the two
 numbers is known before any clip is seen, so it is kept in a column of its own (`near`), and the no-movement method
-is told it too. Everything here changes sign when the question is turned round.
+is told it too. Everything here changes sign when the question is turned round, but for one small thing: `extreme` is
+how high the measurement gets for one question and how low it gets for the other.
 """
 
 from __future__ import annotations

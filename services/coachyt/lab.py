@@ -30,12 +30,14 @@ from pathlib import Path
 import numpy as np
 
 from coachyt import features, files, folds, measures, run, score, signals, simple, vocab
+from coachyt.pack import FPS
 
 LOCK = 4  # one channel in this many
 ANSWERS = {"fault": 2, "body": len(vocab.BODY_GROUPS), "phase": len(run.PHASES)}
 METHODS: dict[str, tuple] = {}
 CLEAR = {"fault": 1, "fix": 0}
 UNCHECKED = {"fault": 0.72, "fix": 0.92}  # how often the caption's label proved right where the stills could tell
+STILLS = (1.25, 3.75, 6.25, 8.75)  # seconds into the clip at which the four stills were taken
 
 
 def locked(row: dict) -> bool:
@@ -62,8 +64,23 @@ def load_methods() -> None:
         __import__(f"coachyt.{p.stem}")
 
 
+class Rows:
+    """A table of arrays with one line per row."""
+
+    def __len__(self) -> int:
+        return len(self.group)
+
+    def take(self, at: np.ndarray):
+        return type(self)(**{f.name: None if (v := getattr(self, f.name)) is None else v[at]
+                             for f in dataclasses.fields(self)})
+
+    @property
+    def place(self) -> np.ndarray:
+        return self.sport * len(run.FAMILIES) + self.family
+
+
 @dataclasses.dataclass
-class Side:
+class Side(Rows):
     """Some rows with everything a method may look at. `fault` is what the body shows, 1 fault, 0 fix, -1 neither or
     not known: the stills answer where that was clear, otherwise the caption's label. `w` is a weight."""
     x: np.ndarray  # (rows, 150, 21, 3) half floats, 15 frames a second, torso lengths, facing forward
@@ -91,34 +108,43 @@ class Side:
     view: np.ndarray  # how far the player stands side on: 0 facing the camera or away, 1 side on, NaN not known
     seen: np.ndarray  # (rows, 21) how sure the pose model was of each joint, 0 to 1, NaN not known
     stills: np.ndarray  # (rows, 4, 2) for up to four stills: seconds into the clip, and 1 fault, 0 fix, NaN can't tell
+    near: np.ndarray  # (rows, 4, columns) signals.over_time around each still
     w: np.ndarray
-
-    def __len__(self) -> int:
-        return len(self.x)
-
-    def take(self, at: np.ndarray) -> "Side":
-        return Side(**{f.name: None if (v := getattr(self, f.name)) is None else v[at]
-                       for f in dataclasses.fields(self)})
 
     def unlabelled(self) -> "Side":
         return dataclasses.replace(self, fault=None, clear=None, marked=np.zeros(len(self), bool),
                                    stills=np.full_like(self.stills, np.nan))
 
-    @property
-    def place(self) -> np.ndarray:
-        return self.sport * len(run.FAMILIES) + self.family
+
+@dataclasses.dataclass
+class Asked(Rows):
+    """Every question that was put to the four stills of a clip with one person, the ones nobody could answer too.
+    From those a method can learn when a question can be answered at all."""
+    near: np.ndarray  # as in Side
+    say: np.ndarray  # (rows, 4) 1 fault, 0 fix, -1 can't tell
+    view: np.ndarray
+    sport: np.ndarray
+    family: np.ndarray
+    body: np.ndarray
+    phase: np.ndarray
+    lines3: np.ndarray
+    group: np.ndarray
+    own: np.ndarray
 
 
 @dataclasses.dataclass
 class Spare:
-    """Movement without labels: unlabelled clips and professional strokes, from channels the test does not hold."""
+    """What else there is to learn from, from channels the test does not hold: movement without labels (unlabelled
+    clips and professional strokes), and every question put to the stills."""
     x: np.ndarray
     mask: np.ndarray
     group: np.ndarray
+    asked: Asked | None = None
 
     def without(self, groups: set[str]) -> "Spare":
-        keep = ~np.isin(self.group, sorted(groups))
-        return Spare(self.x[keep], self.mask[keep], self.group[keep])
+        keep, gone = ~np.isin(self.group, sorted(groups)), sorted(groups)
+        return Spare(self.x[keep], self.mask[keep], self.group[keep], None if self.asked is None else
+                     self.asked.take(np.flatnonzero(~np.isin(self.asked.group, gone))))
 
 
 def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
@@ -147,7 +173,8 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
     shown, w = np.asarray(d["fault"]).copy(), np.asarray(d["w"]).copy()
     at = {r["key"]: i for i, r in enumerate(rows)}
     own, other, stills = {}, [], np.full((len(rows), 4, 2), np.nan, np.float32)
-    for r in files.read_jsonl(work / "many.jsonl"):
+    many = files.read_jsonl(work / "many.jsonl")
+    for r in many:
         if r["key"] in at and r["own"]:
             own[r["key"]] = r
             stills[at[r["key"]]] = _stills(r)
@@ -170,11 +197,13 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
                 lines3=lines("lines3.jsonl", "lines"), ask=np.array([r["key"] for r in rows]),
                 group=np.array([r["group"] for r in rows]), video=d["video"],
                 screen=np.array([str(r["on_screen"]) for r in rows]), fault=shown, clear=clear, marked=marked, w=w,
-                own=np.ones(len(rows), bool), stills=stills, view=look["view"], seen=look["seen"])
+                own=np.ones(len(rows), bool), stills=stills, near=near_stills(got["time"]), view=look["view"],
+                seen=look["seen"])
+    asked = _asked(side, [r for r in many if r["key"] in at], at, work)
     if other:
         side = _with_others(side, other, at, *({r["key"]: r["lines"] for r in files.read_jsonl(work / f)}
                                                for f in ("lines2.jsonl", "lines3.jsonl")))
-    return side, Spare(extra["x"], extra["mask"], extra["group"]), np.array(
+    return side, Spare(extra["x"], extra["mask"], extra["group"], asked), np.array(
         [*(locked(r) for r in rows), *(locked(rows[at[r["key"]]]) for r in other)], bool)
 
 
@@ -219,6 +248,31 @@ def _look(rows: list[dict], work: Path, mask: np.ndarray) -> dict[str, np.ndarra
                 view[i], sure[i] = np.abs(np.sin(facing[k][mask[i]].astype(float))).mean(), seen[k] / 15
     mean = np.stack([a[m].astype(np.float32).mean(0) if m.any() else np.full(21, np.nan) for a, m in zip(sure, mask)])
     return {"view": view, "seen": mean.astype(np.float32), "sure": sure}
+
+
+def near_stills(time: np.ndarray, half: int = 3) -> np.ndarray:
+    """(rows, 4, columns): every measurement around the moment of each still, NaN where it was not seen."""
+    out = np.full((len(time), len(STILLS), time.shape[2]), np.nan, np.float32)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for k, t in enumerate(STILLS):
+            f = int(t * FPS)
+            out[:, k] = np.nanmean(time[:, f - half:f + half + 1].astype(np.float32), 1)
+    return out
+
+
+def _asked(s: Side, many: list[dict], at: dict[str, int], work: Path) -> Asked:
+    """The whole table of questions and answers. `s` holds the clips' own rows, in the order of `at`."""
+    lines = {r["key"]: r["lines"] for r in files.read_jsonl(work / "lines3.jsonl")}
+    many = [r for r in many if lines.get(r["asked"]) and vocab.body_group(r["body_part"]) and r["phase"] in run.PHASES
+            and s.screen[at[r["key"]]] in folds.SINGLE]
+    i, asks = np.array([at[r["key"]] for r in many], int), np.empty(len(many), object)
+    asks[:] = [lines[r["asked"]] for r in many]
+    say = np.array([[CLEAR.get(v, -1) for v in (r["say"] + [""] * 4)[:4]] for r in many], int).reshape(-1, 4)
+    return Asked(near=s.near[i], say=say, view=s.view[i], sport=s.sport[i], family=s.family[i], lines3=asks,
+                 body=np.array([vocab.BODY_GROUPS.index(vocab.body_group(r["body_part"])) for r in many], int),
+                 phase=np.array([run.PHASES.index(r["phase"]) for r in many], int), group=s.group[i],
+                 own=np.array([r["own"] for r in many], bool))
 
 
 def whole(say: list[str]) -> int:

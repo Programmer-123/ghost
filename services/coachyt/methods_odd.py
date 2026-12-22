@@ -2,7 +2,8 @@
 
 Every question compares two pictures: the fault and the fix. If "elbow low" is the fault and the clip says 0.7, then
 with "elbow high" as the fault the same clip has to say 0.3. A model without a constant term, fed only readings that
-change sign with the question, obeys that exactly. It cannot lean on "coaches mostly show the right way", so its
+change sign with the question, obeys that (all but the `extreme` reading, which is the highest value for one question
+and the lowest for the other, so there it is close and not exact). It cannot lean on "coaches mostly show the right way", so its
 score is evidence from the body and nothing else.
 """
 
