@@ -40,7 +40,7 @@ async function script(file, define) {
     define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
   });
   const text = made.outputFiles[0].text;
-  if (text.includes("process.env")) throw new Error(`site/move/${file} asks for a build setting it isn't given, and would stop in a browser`);
+  if (text.includes("process.env")) throw new Error(`site/${file} asks for a build setting it isn't given, and would stop in a browser`);
   return text;
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
@@ -58,7 +58,7 @@ async function newSite() {
   const keep = process.env.SAVING ?? (address.saving === true ? "on" : "off"); // SAVING is for site/pay/check.mjs
   if (address.saving === true && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
   if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep, COACH_PAY: offers.mode === "live" ? "on" : "off" } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 

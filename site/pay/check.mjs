@@ -315,7 +315,9 @@ await check("the terms and the privacy notice say how to cancel here", async ({ 
   await look(small.page, "16-paid-small");
 }
 
-await buildWith(priced("live"), { SAVING: "on" });
+// Signing in needs a passkey, and only Chromium can be given a pretend one.
+if (!process.env.WEBKIT) await buildWith(priced("live"), { SAVING: "on" });
+const signedIn = process.env.WEBKIT ? async () => {} : check;
 
 /** A coach with a player, who saves them with us. Gives back their spare key, a link. */
 async function saves(page) {
@@ -336,7 +338,7 @@ async function saves(page) {
 }
 const accountOf = (shop) => [...shop.fake.subs.values()].map((s) => s.metadata.account);
 
-await check("a signed-in coach's payment is on every phone they sign in on, and can't be made twice", async ({ page, context, shop }) => {
+await signedIn("a signed-in coach's payment is on every phone they sign in on, and can't be made twice", async ({ page, context, shop }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const spare = await saves(page);
   await buy(page, "Pay £19 a month");
@@ -361,7 +363,7 @@ await check("a signed-in coach's payment is on every phone they sign in on, and 
   assert.deepEqual(other.problems, []);
 });
 
-await check("a coach who paid first, and signed in later, puts the payment on their account", async ({ page, context, shop }) => {
+await signedIn("a coach who paid first, and signed in later, puts the payment on their account", async ({ page, context, shop }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await buy(page, "Pay £19 a month");
   assert.equal(await page.getByRole("button", { name: "Add it to my account" }).count(), 0);
@@ -374,6 +376,33 @@ await check("a coach who paid first, and signed in later, puts the payment on th
   await page.reload();
   await page.getByText("This is on your account").waitFor();
   assert.equal(await page.getByRole("button", { name: "Add it to my account" }).count(), 0);
+});
+
+await signedIn("deleting everything saved stops the payment first, and deletes nothing if Stripe doesn't answer", async ({ page, context, shop }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await saves(page);
+  await buy(page, "Pay £19 a month");
+  const [sub] = shop.fake.subs.values();
+  const deleteAll = async () => {
+    await page.goto(`${SITE}/#/account`);
+    await page.reload();
+    await page.locator("summary").last().click();
+    await page.getByText("If you pay monthly, that stops too").waitFor();
+    await press(page, "Delete everything saved");
+    await press(page, "Tap again to delete it all");
+  };
+  shop.fake.down = 4;
+  await deleteAll();
+  await page.locator("[role=alert]").first().waitFor();
+  assert.equal(sub.cancel_at_period_end, false);
+  await page.goto(`${SITE}/order/`);
+  await page.getByText("This is on your account").waitFor(); // still signed in, and still paying
+  await deleteAll();
+  await page.getByText("On every phone you use.").waitFor();
+  assert.equal(sub.cancel_at_period_end, true);
+  await page.goto(`${SITE}/order/`);
+  await heading(page, "Stopped");
+  assert.equal(await page.getByText("on your account").count(), 0);
 });
 
 await buildWith(priced("test"));

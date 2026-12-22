@@ -27,6 +27,8 @@ import { PasskeyTrouble, askPasskey, canPasskey, makePasskey } from "./passkey";
 import { TROUBLE_WORDS, clockTime, savedWords } from "./words";
 
 type Bytes = Uint8Array<ArrayBuffer>;
+/** Coaches pay on this site (`mode` in site/pay/offers.json). */
+const PAYING = process.env.COACH_PAY === "on";
 
 const real = (s: Store) => s.plans.filter((p) => !p.sample).length;
 const people = (n: number) => (n === 1 ? "1 player" : `${n} players`);
@@ -479,7 +481,7 @@ function Leaving() {
           </Button>
         </div>
         <div className="flex flex-col gap-2">
-          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. The players on this one stay here.</p>
+          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. The players on this one stay here.{PAYING && " If you pay monthly, that stops too, at the end of the month you've paid for."}</p>
           <Button variant="outline" disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === "all" ? void all() : setSure("all"))} className="self-start max-sm:w-full">
             <Trash2 aria-hidden /> {doing === "all" ? "Deleting" : sure === "all" ? "Tap again to delete it all" : "Delete everything saved"}
           </Button>
