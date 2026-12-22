@@ -11,6 +11,7 @@ Last changed: 22 December 2026
 
 [no keep] - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are never sent to us.
 [keep] - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are only sent to us if you're a coach who saves their players, and then they are locked first.
+[post] - **If your coach saves their players with us, the counts you finish go to them through us.** They are locked on your phone first, so only your coach can read them. Your page says so before you start.
 - **Videos never leave your phone.** The page plays a clip from your phone and copies the one frame you pick. The body check also reads the swings in a clip, with a body tracker that runs on your phone, and keeps only the numbers and one frame there. Nothing is uploaded.
 - **Your browser keeps a copy of these pages.** That's how they open with no signal. It's the same copy for everyone, with nothing about you in it.
 - **Our web host sees what every web host sees.** Cloudflare delivers these pages, so it handles your internet address and browser type for a short time, to send the page and stop attacks.

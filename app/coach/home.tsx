@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { TITLE } from "../front/look";
 import { Pages, Send } from "../front/share";
-import { KEEPING } from "../keep/on";
+import { KEEPING, POSTING } from "../keep/on";
 import { BRAND } from "./brand";
 import { ByHand, DISPLAY, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, sortPlans } from "./plan";
@@ -174,7 +174,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         <div className="flex flex-col gap-3 border-t pt-7">
           <ByHand />
           <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">
-            {BRAND} can find the hits in a video by their sound. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. {KEEPING ? "You don't need an account. If you want your players on your other phones too, they're locked before they're saved, so only you can read them." : "There is no account and nothing is uploaded."}
+            {BRAND} can find the hits in a video by their sound. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. {POSTING ? "You don't need an account. Sign in, and your players are on your other phones too, and their counts come to you by themselves. It's all locked before it's sent, so only you can read it." : KEEPING ? "You don't need an account. If you want your players on your other phones too, they're locked before they're saved, so only you can read them." : "There is no account and nothing is uploaded."}
           </p>
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player

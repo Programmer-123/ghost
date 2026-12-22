@@ -5,6 +5,7 @@
 
 import { Tag } from "@/components/ghost/blocks";
 import { cn } from "@/lib/utils";
+import { POSTING } from "../keep/on";
 import { DISPLAY, LinkButton } from "../coach/bits";
 import { TEST_BALLS } from "../coach/plan";
 import { LINE_WORDS, clearWords, headline, totalOf, whoWords } from "../coach/record";
@@ -19,7 +20,7 @@ const TOTAL = totalOf(samplePlans(NOW), NOW);
 const STEPS: [string, string][] = [
   ["Pick the shot", "What everyone counts, and what's in. One fix for the whole team, if you want one."],
   ["Send the link", `In the group chat, or as a code on the noticeboard. They put in a name and count ${TEST_BALLS}, tapped or filmed.`],
-  ["Count again", "They send you their counts, and you count again in two weeks. The page adds them up."],
+  ["Count again", `${POSTING ? "Sign in, and their counts come to you by themselves. You all" : "They send you their counts, and you"} count again in two weeks. The page adds them up.`],
 ];
 
 export function Teams() {
@@ -62,7 +63,7 @@ export function Teams() {
       <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-6 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <h2 className={HEADING}>Nothing to sign up for.</h2>
         <div className="flex flex-col gap-6">
-          <p className={WORDS}>Any phone, no app, no login. A player&apos;s video stays on their own phone. Their count goes only where they send it: to you, or to the whole chat.</p>
+          <p className={WORDS}>Any phone, no app, no login. A player&apos;s video stays on their own phone. Their count goes only {POSTING ? "to you, or where they send it themselves" : "where they send it: to you, or to the whole chat"}.</p>
           <LinkButton href="#/new-team" variant="outline" className="h-14 self-start px-7! max-sm:w-full">
             Set up a team
           </LinkButton>

@@ -323,7 +323,7 @@ export function encode(p: Plan): string {
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how || p.post ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how || p.post ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how || p.post ? [how ? [min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""] : 0] : []), ...(p.post ? [p.post] : [])]));
+  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how || p.post ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how || p.post ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how || p.post ? [how ? [min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""] : 0] : []), ...(p.post ? [0, p.post] : [])])); // the place before `post` is the coach's own details (#258)
 }
 /** A coach's link with their letterbox's address in it, or with nobody's. */
 export function addressed(code: string, post: string | null): string {
@@ -341,7 +341,7 @@ export function decode(code: string): Plan | null {
     return null;
   }
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
-  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how, post] = v as unknown[];
+  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how, , post] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
   const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), other: o === 1 });

@@ -37,7 +37,7 @@ import { TeamForm } from "./team-form";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { useKeeping } from "../keep/client";
-import { KEEPING, POSTING } from "../keep/on";
+import { KEEPING } from "../keep/on";
 import { SendIt, forgetPosted, goes } from "../keep/send";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
@@ -298,7 +298,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 /** A player taken off this phone: every plan of theirs, and the balls marked in videos, which carry nobody's name. */
 function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
   onMine(dropPlayer(mine, p));
-  if (POSTING) forgetPosted(theirs(mine, p).map((o) => o.id));
+  forgetPosted(theirs(mine, p).map((o) => o.id));
   try {
     window.localStorage.removeItem(FILM_KEY);
   } catch {

@@ -24,6 +24,7 @@ import type { Way } from "./api";
 import { keeper, useKeep } from "./client";
 import type { Engine, EngineTrouble } from "./engine";
 import { random, readSecret } from "./lock";
+import { POSTING } from "./on";
 import { PasskeyTrouble, askPasskey, canPasskey, makePasskey } from "./passkey";
 import { TROUBLE_WORDS, clockTime, isSaved, savedWords, tappedWords } from "./words";
 
@@ -275,6 +276,7 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time, 
         rows={[
           ["Passkey", "Your face, your fingerprint, or the code you unlock with. No email, and no password to remember."],
           ["Locked", "Everything is locked on this device before it's sent. We can't read a name, a count or a picture, and nor can anyone who breaks in."],
+          ...(POSTING ? ([["Counts", "When a player finishes one on their own phone, it comes to you by itself. No link to open."]] as [string, string][]) : []),
           ["Videos", "Never sent. They stay on the phone you open them on."],
           ["Lost phone", "Your Apple or Google account brings the passkey back on your next phone. A spare key works without either."],
         ]}

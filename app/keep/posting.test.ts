@@ -21,7 +21,7 @@ test("a coach's link says where the counts go, and an older page can still read 
   const asked = JSON.parse(Buffer.from(code, "base64url").toString()) as unknown[];
   const before = JSON.parse(Buffer.from(encode(maya), "base64url").toString()) as unknown[];
   assert.deepEqual(asked.slice(0, before.length), before, "everything an older page reads is where it was");
-  assert.ok(code.length - encode(maya).length <= 44);
+  assert.ok(code.length - encode(maya).length <= 48);
   // One with a team, a practice step and a count taken out holds all four.
   const all: Plan = { ...link, team: { id: "team0001", name: "First team" }, practice: { at: NOW, step: 2 }, out: [{ at: NOW, kind: "practice" }] };
   assert.deepEqual(decode(encode(all)), decode(encode({ ...all, news: 3 })));

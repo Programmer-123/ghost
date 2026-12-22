@@ -5,6 +5,7 @@ Last changed: 22 December 2026
 
 [no keep] Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
 [keep] What you type or film stays on the phone you use, until you send it to somebody yourself. A coach can also choose to save their players with us. Those are locked first, so we can't read them.
+[post] Then the counts their players finish go to them through us, locked in the same way.
 
 ## Names, counts and notes
 
@@ -31,6 +32,7 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
 - A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
+[post] - A link from a coach who saves their players with us also holds the address their players' counts go to. It's a row of letters that says nothing about the coach.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
 

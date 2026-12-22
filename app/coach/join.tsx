@@ -13,7 +13,9 @@ import { cn } from "@/lib/utils";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, TEST_BALLS, asTeam, clean, joined, joinedBefore, onThisPhone, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
-import { coachName, shotWords } from "./words";
+import { POSTING } from "../keep/on";
+import { goes } from "../keep/send";
+import { capital, coachName, shotWords } from "./words";
 
 /** The name typed is somebody else's on this phone. */
 const TAKEN = "taken";
@@ -164,7 +166,7 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
           {[
             ["Phone", "One is enough, leant on a bag or in a friend's hand. Two or three show you every side at once. Or don't film, and just tap."],
             ["Watch", "Not needed. An Apple Watch adds what your wrist did on each ball."],
-            ["Private", `Nothing is uploaded. ${coach[0].toUpperCase()}${coach.slice(1)} sees your count when you send it, and not before.`],
+            ["Private", POSTING && goes(team) ? `A video never leaves your phone. When you finish a count it goes to ${coach}, locked so that nobody else can read it.` : `Nothing is uploaded. ${capital(coach)} sees your count when you send it, and not before.`],
           ].map(([k, v]) => (
             <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
               <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>

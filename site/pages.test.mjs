@@ -51,3 +51,13 @@ test("the privacy page says what is stored when coaches can save their players, 
   }
   assert.match(footer(null, true), />Privacy</);
 });
+
+test("and says how a player's count gets to their coach, only where it goes by itself", async () => {
+  const seller = { name: "Test Seller", address: "1 Example Street, London", email: "hello@example.com", ico: "" };
+  const [on, off] = await Promise.all([true, false].map((post) => legalPages(words, seller, "site.css", { contact: seller, keep: true, post })));
+  const page = (pages, at) => pages.find((p) => p.at === at).page;
+  assert.match(page(on, "privacy"), /<h2>When a player of theirs finishes a count<\/h2>[^]*or 90 days if it never does[^]*<h2>What we promise a coach/);
+  assert.match(page(on, "privacy"), /<strong>If your coach saves their players with us, the counts you finish go to them through us\./);
+  for (const { page } of off) assert.doesNotMatch(page, /through us|90 days/);
+  for (const { page } of [...on, ...off]) assert.doesNotMatch(page, /\[(no )?\w+\] |\[saved\]|\{\w+\}/);
+});

@@ -2,7 +2,8 @@
 
 // A player's count going to their coach by itself (posting.ts), on the two screens where it happens: the one a count ends
 // on, and the player's own page, which carries on until it has gone. The message they could always send is there whenever
-// it can't.
+// it can't. What the page takes from here is nothing at all when this is switched off (`COACH_POST`), so that none of the
+// rest is in the page then.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Send } from "lucide-react";
@@ -23,11 +24,11 @@ const now = () => parsePosted(usePosted.raw());
 const change = (to: (was: Posted) => Posted) => usePosted.put(JSON.stringify(to(now())));
 const ask: Fetch = (path, init) => fetch(path, init);
 
-type Going = { is: "sending"; since: number } | { is: "sent"; away: boolean } | { is: "stuck"; why: Why };
+type How = { is: "sending"; since: number } | { is: "sent"; away: boolean } | { is: "stuck"; why: Why };
 /** How each plan's last letter is getting on, for as long as the page is open. */
-const going = new Map<string, Going>();
+const going = new Map<string, How>();
 const watchers = new Set<() => void>();
-const say = (id: string, how: Going) => {
+const say = (id: string, how: How) => {
   going.set(id, how);
   watchers.forEach((w) => w());
 };
@@ -62,16 +63,17 @@ const useCount = (p: Plan, link: Plan): number | null => {
   return goes(p) ? unsent(p, link, posted).length : null;
 };
 /** How many of this phone's counts its coach hasn't been sent, or null when they don't go by themselves. */
-export const useUnsent: typeof useCount = POSTING ? useCount : () => null;
+export const useUnsent: typeof useCount = process.env.COACH_POST === "on" ? useCount : () => null;
 
 /** They've taken themselves off this phone, so nothing of theirs goes from it. */
-export const forgetPosted = (ids: readonly string[]) => change((was) => withoutPosted(was, ids));
+export const forgetPosted: (ids: readonly string[]) => void = process.env.COACH_POST === "on" ? (ids) => change((was) => withoutPosted(was, ids)) : () => {};
 
 const LOCKED = (coach: string) => `Locked on this phone first, so only ${coach} can read it.`;
 
+const Nothing = () => null;
 /** Under a count that has just ended. Until the player goes on from here they can still undo the last ball, so that's when
  *  it goes: a tap on this, closing the screen, or putting the phone away. */
-export function SendIt({ plan, coach, onLeave }: { plan: Plan; coach: string; onLeave: () => void }) {
+function Finished({ plan, coach, onLeave }: { plan: Plan; coach: string; onLeave: () => void }) {
   const ready = useRef<Letter | undefined>(undefined);
   const counts = JSON.stringify(plan.counts);
   const latest = useRef(plan);
@@ -106,14 +108,15 @@ export function SendIt({ plan, coach, onLeave }: { plan: Plan; coach: string; on
       <Button onClick={send} className="h-14">
         <Send aria-hidden /> Send it to {coach}
       </Button>
-      <p className="text-[14px] leading-relaxed text-(--soft)">{LOCKED(coach)}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">Closing this screen sends it too. {LOCKED(coach)}</p>
     </>
   );
 }
+export const SendIt: typeof Finished | typeof Nothing = process.env.COACH_POST === "on" ? Finished : Nothing;
 
 const AGAIN_MS = 30_000;
 /** On the player's page: how their last count is getting on, and the message for when it can't go. */
-export function Sending({ plan, link, coach, message, after }: { plan: Plan; /** The plan as it came. */ link: Plan; coach: string; message: string; /** What they do next. */ after?: string }) {
+function OnItsWay({ plan, link, coach, message, after }: { plan: Plan; /** The plan as it came. */ link: Plan; coach: string; message: string; /** What they do next. */ after?: string }) {
   const [posted] = usePosted();
   const how = useSyncExternalStore(watch, () => going.get(plan.id), () => undefined);
   const left = unsent(plan, link, posted);
@@ -173,3 +176,4 @@ export function Sending({ plan, link, coach, message, after }: { plan: Plan; /**
     </section>
   );
 }
+export const Sending: typeof OnItsWay | typeof Nothing = process.env.COACH_POST === "on" ? OnItsWay : Nothing;

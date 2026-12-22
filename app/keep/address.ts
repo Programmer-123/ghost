@@ -2,14 +2,12 @@
 // counts straight to it. There while the browser is signed in (engine.ts writes it), and gone when it isn't.
 
 import { useSyncExternalStore } from "react";
-import { POSTING } from "./on";
 
 const KEY = "ghost.coach.post.v1";
 const CHANGED = "ghost:keep:address";
 let held: string | null = null; // when the browser won't store it
 
 function read(): string | null {
-  if (!POSTING) return null;
   try {
     return localStorage.getItem(KEY) ?? held;
   } catch {
@@ -35,5 +33,6 @@ const subscribe = (on: () => void) => {
     window.removeEventListener(CHANGED, on);
   };
 };
+const useStored = (): string | null => useSyncExternalStore(subscribe, read, () => null);
 /** The address, or null when players' counts don't come to this browser's coach by themselves. */
-export const useAddress = () => useSyncExternalStore(subscribe, read, () => null);
+export const useAddress: typeof useStored = process.env.COACH_POST === "on" ? useStored : () => null;

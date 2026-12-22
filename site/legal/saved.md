@@ -11,6 +11,16 @@ A coach can choose to save their players with us, so they are on every phone and
 
 To stop one place starting thousands of these, we keep a scrambled form of the internet address that starts a new one, and delete it after a day.
 
+[post] ## When a player of theirs finishes a count
+
+[post] It goes to the coach through us, so nobody has to send a link. The player's page says so before they start.
+
+[post] - **What is sent:** the player's first name, the plan their coach set, and every count their phone has for it, with its date and time. Never a video or a picture.
+[post] - **We can't read it.** The player's phone locks it so that only the coach's own devices can open it. We can see when it came, how big it is and which coach's letterbox it's in, but not whose letterbox that is.
+[post] - **Where:** Cloudflare stores it for us, in the European Union.
+[post] - **How long:** until it has reached the coach, or 90 days if it never does. Cloudflare can bring it back, still locked, for up to 30 days more.
+[post] - **Who decides:** the coach, as with everything else they keep about a player.
+
 ## What we promise a coach about their players
 
 Data protection law asks for this in writing when somebody stores information for somebody else.

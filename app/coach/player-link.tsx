@@ -11,6 +11,7 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { aboutOf, filmingPath, spotOf } from "../filming/spots";
 import { WherePlan, Words } from "../filming/where";
+import { POSTING } from "../keep/on";
 import { Sending, useUnsent } from "../keep/send";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
@@ -55,13 +56,13 @@ export function PlayerLink({ plan, link: came, sent, tapped, now, onStart, onFil
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
-      ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you send it.`]
+      ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you ${itself ? "finish" : "send it"}.`]
       : next === "retest"
         ? [`Count ${TEST_BALLS} again.`, "Same shot, same target. See if it moved."]
         : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
-      : waiting > 0
+      : waiting > 0 && !itself // the count says how it's getting on, further down
         ? [`Send it to ${coach}.`, "Your count first, then your video. They'll send you back one thing to work on."]
         : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];
   return (
@@ -140,7 +141,7 @@ export function PlayerLink({ plan, link: came, sent, tapped, now, onStart, onFil
             </section>
           )}
           <div className="flex flex-col gap-1">
-            <p className="text-[13px] leading-relaxed text-muted-foreground">{itself ? `Each count you finish goes to ${coach} by itself, locked so that nobody else can read it, us included. It stays on this phone too, but an iPhone forgets a page you haven't opened for a week.` : "Your counts stay on this phone until you send them, and an iPhone forgets a page you haven't opened for a week. So send each one when it's done."} {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{POSTING && itself ? `Each count you finish goes to ${coach} by itself, locked so that nobody else can read it, us included. It stays on this phone too, but an iPhone forgets a page you haven't opened for a week.` : "Your counts stay on this phone until you send them, and an iPhone forgets a page you haven't opened for a week. So send each one when it's done."} {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
             {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
           </div>
         </div>

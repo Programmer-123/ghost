@@ -18,6 +18,8 @@ You set one fix for a player. You or they count balls in and out by hand, before
 
 [keep] If you do, keep more than one way in: a passkey, and a spare key somewhere safe. We can't open your players or let you back in if you lose them all, because we never have the key. The [privacy page](../privacy/) says what we store, where, for how long, and what we promise you about it. Those promises are part of these terms.
 
+[post] If you save your players with us, a count they finish on their own phone comes to you by itself. It waits with us, locked so that only you can read it, until you next open Regroove, for 90 days at most. Tell your players it does.
+
 ## Trying it for free
 
 The first two weeks are free. We don't ask for a card, and nothing starts by itself when the two weeks end.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCount, dropPlan, parseStore, planOf, putPlan, stamp, type Count, type Plan, type Store } from "../coach/plan";
+import { addCount, dropCount, dropPlan, joined, parseStore, planOf, putPlan, putTeam, stamp, type Count, type Plan, type Store, type Team } from "../coach/plan";
 import { samplePlans } from "../coach/sample";
 import type { Touched } from "../coach/touched";
 import { fakeStore } from "../../site/keep/fake.mjs";
@@ -10,6 +10,7 @@ import { engine, type Disk, type Saved } from "./engine";
 import { FIELDS } from "./fields";
 import { takeLetters } from "./letters";
 import { random, readSecret, toText } from "./lock";
+import { sendLetter, setDue, writeLetter, type Posted } from "./posting";
 
 const NOW = stamp(1_797_000_000_000);
 const DAY = 86_400_000;
@@ -669,5 +670,260 @@ test("three devices, bad signal, and everything happening at once: all three end
       assert.deepEqual(d.store, a.store, `round ${round}`);
       assert.deepEqual([...d.pics].sort(), [...a.pics].sort(), `pictures, round ${round}`);
     }
+  }
+});
+
+// ---- a player's counts coming in by themselves
+
+/** A player's phone, with the plan their coach sent, and its counts since. */
+function player(w: ReturnType<typeof world>, plan: Plan) {
+  let posted: Posted = {};
+  const d = {
+    plan,
+    async counts(...cs: Count[]) {
+      d.plan = cs.reduce(addCount, d.plan);
+      posted = setDue(posted, plan.id, cs);
+      return sendLetter(w.fetch, await writeLetter(w.fetch, posted, d.plan));
+    },
+  };
+  return d;
+}
+const letterbox = (w: ReturnType<typeof world>, address: string) => w.storage("post", address)!.db.prepare("SELECT COUNT(*) AS n FROM letter").get()!.n;
+const countsOf = (d: ReturnType<typeof device>, id: string) => planOf(d.store, id)?.counts.length;
+async function posting() {
+  const got = await signedIn(world({ posting: true }));
+  await got.phone.e.sync(); // signing in answers as soon as the players are there, and this comes after
+  await got.laptop.e.sync();
+  const address = got.phone.address!;
+  assert.match(address, /^[\w-]{22}$/);
+  return { ...got, address, theirs: player(got.w, { ...maya, post: address }) };
+}
+
+test("a player's count reaches every device of the coach's by itself, once", async () => {
+  const { w, phone, laptop, address, theirs } = await posting();
+  assert.equal(laptop.address, address, "both devices send players to the same letterbox");
+  assert.deepEqual(await theirs.counts(count(1)), { away: false });
+  await laptop.e.sync();
+  assert.equal(countsOf(laptop, maya.id), maya.counts.length + 1);
+  assert.deepEqual([laptop.e.status().owed, laptop.e.status().trouble, letterbox(w, address)], [false, null, 0]);
+  await phone.e.sync();
+  assert.deepEqual([countsOf(phone, maya.id), planOf(phone.store, maya.id)!.news], [maya.counts.length + 1, 1]);
+  await theirs.counts(count(2));
+  await Promise.all([phone.e.sync(), laptop.e.sync()]);
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([countsOf(phone, maya.id), planOf(phone.store, maya.id)!.news, letterbox(w, address)], [maya.counts.length + 2, 2, 0]);
+  assert.deepEqual(phone.store, laptop.store);
+  assert.ok(!JSON.stringify(phone.store).includes(address), "the address goes in links, not in the list");
+});
+
+test("a letter stays until what was in it is saved, wherever it is cut off", async () => {
+  for (let stop = 0; stop < 7; stop += 1) {
+    const { w, phone, address, theirs, secret } = await posting();
+    await phone.e.sync();
+    await theirs.counts(count(1));
+    let left = stop;
+    const fetch: typeof w.fetch = async (path, init) => {
+      if ((left -= 1) < 0) throw new TypeError("Failed to fetch");
+      const got = await w.fetch(path, init);
+      if (!left) throw new TypeError("Failed to fetch");
+      return got;
+    };
+    await engine({ disk: phone.disk, fetch, posting: true, now: () => w.clock.now }).sync();
+    phone.clear(true); // and that phone is never seen again
+    const other = device(w);
+    await other.e.join(await other.e.look(secret));
+    await other.e.sync();
+    assert.deepEqual([countsOf(other, maya.id), letterbox(w, address), other.e.status().trouble], [maya.counts.length + 1, 0, null], `cut off after ${stop}`);
+  }
+});
+
+test("nothing a player sends can be read on the way, or says whose it is", async () => {
+  const { w, theirs } = await posting();
+  w.sent.length = 0;
+  await theirs.counts(count(1));
+  assert.ok(w.sent.length >= 2);
+  for (const s of w.sent) {
+    assert.equal(s.token, "");
+    for (const word of ["Maya", "Sam", maya.id]) assert.ok(!`${s.path} ${s.body}`.includes(word), word);
+  }
+});
+
+test("a player only another of the coach's devices knows waits for it", async () => {
+  const { w, phone, laptop, address } = await posting();
+  laptop.set((s) => putPlan(s, priya)); // and sent the link, before this was saved
+  await player(w, { ...priya, post: address }).counts(count(1));
+  await phone.e.sync();
+  assert.deepEqual([countsOf(phone, priya.id), letterbox(w, address)], [undefined, 1]);
+  await laptop.e.sync();
+  await phone.e.sync();
+  assert.deepEqual([countsOf(phone, priya.id), letterbox(w, address)], [priya.counts.length + 1, 0]);
+});
+
+test("nobody the coach hasn't got is let in, and their letters don't pile up", async () => {
+  const { w, phone, address } = await posting();
+  await player(w, { ...priya, id: "stranger", post: address }).counts(count(1));
+  await phone.e.sync();
+  assert.deepEqual([phone.names, letterbox(w, address)], [["Maya", "Theo"], 1]);
+  w.clock.now += 15 * DAY;
+  await phone.e.sync(); // it has looked at this one, and nobody new has been added since
+  await engine({ disk: phone.disk, fetch: w.fetch, posting: true, now: () => w.clock.now }).sync(); // the page opened afresh
+  assert.deepEqual([phone.names, letterbox(w, address)], [["Maya", "Theo"], 0]);
+});
+
+test("a player the coach removed, and a count they took out, stay gone", async () => {
+  const { w, phone, laptop, address, theirs } = await posting();
+  await theirs.counts(count(1));
+  await phone.e.sync();
+  phone.set((s) => putPlan(s, dropCount(planOf(s, maya.id)!, count(1))));
+  await phone.e.sync();
+  await theirs.counts(count(2)); // that phone still has the first, and a letter holds them all
+  await laptop.e.sync();
+  assert.deepEqual(planOf(laptop.store, maya.id)!.counts.slice(-1), [count(2)]);
+  assert.equal(countsOf(laptop, maya.id), maya.counts.length + 1);
+  laptop.set((s) => dropPlan(s, maya.id));
+  await laptop.e.sync();
+  await theirs.counts(count(3));
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([phone.names, laptop.names, letterbox(w, address)], [["Theo"], ["Theo"], 0]);
+});
+
+test("somebody who joins by a team's link is on the coach's list as soon as they've counted", async () => {
+  const { w, phone, laptop, address } = await posting();
+  const team: Team = { ...maya, id: "team0001", player: "", counts: [], team: { id: "team0001", name: "First team" } };
+  phone.set((s) => putTeam(s, team));
+  await phone.e.sync();
+  await player(w, joined({ ...team, post: address }, "Zoë", "left")).counts({ ...count(1), kind: "first" });
+  await laptop.e.sync();
+  await phone.e.sync();
+  assert.deepEqual([laptop.names, phone.names], [["Maya", "Theo", "Zoë"], ["Maya", "Theo", "Zoë"]]);
+});
+
+test("the coach's own saving carries on while somebody stuffs their letterbox", async () => {
+  const { w, phone, laptop, address } = await posting();
+  const letters = w.storage("post", address)!.db.prepare("INSERT INTO letter (slot, body, at) VALUES (?, ?, ?)");
+  for (let i = 0; i < 400; i += 1) letters.run(`junk${i}`, "B".repeat(200), NOW);
+  phone.set((s) => putPlan(s, priya));
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([laptop.names, phone.e.status().trouble, laptop.e.status().trouble], [["Maya", "Priya", "Theo"], null, null]);
+  assert.equal(letterbox(w, address), 0, "what doesn't open is cleared away");
+  for (let i = 0; i < 150; i += 1) await w.fetch(`/api/keep/post/${address}`, { method: "GET", headers: {} }); // too many in a minute
+  phone.set((s) => dropPlan(s, priya.id));
+  await phone.e.sync();
+  await laptop.e.sync();
+  assert.deepEqual([laptop.names, laptop.e.status().trouble], [["Maya", "Theo"], null]);
+});
+
+test("after shutting the others out, the links the coach has sent still work, and a lost phone can't look", async () => {
+  let whole = false; // as far as doing it all in one go
+  for (let stop = 1; !whole; stop += 1) {
+    const { w, phone, laptop, address, theirs, secret } = await posting();
+    await theirs.counts(count(1));
+    let left = stop;
+    const fetch: typeof w.fetch = async (path, init) => {
+      if ((left -= 1) < 0) throw new TypeError("Failed to fetch");
+      const got = await w.fetch(path, init);
+      if (!left) throw new TypeError("Failed to fetch");
+      return got;
+    };
+    await engine({ disk: phone.disk, fetch, posting: true, now: () => w.clock.now }).shutOut("passkey", secret).catch(() => {});
+    whole = left > 0;
+    await phone.e.sync();
+    if (toText(phone.saved()!.master) === toText(laptop.saved()!.master)) await phone.e.shutOut("passkey", secret); // cut off before it began, so they tap it again
+    assert.deepEqual([phone.e.status().trouble, phone.e.status().shutting], [null, false], `cut off after ${stop}`);
+    await theirs.counts(count(2));
+    await laptop.e.sync();
+    assert.equal(laptop.e.status().trouble, "gone");
+    assert.equal(letterbox(w, address), 1);
+    await phone.e.sync();
+    assert.deepEqual([phone.address, countsOf(phone, maya.id), letterbox(w, address)], [address, maya.counts.length + 2, 0], `cut off after ${stop}`);
+    const tablet = device(w);
+    await tablet.e.join(await tablet.e.look(secret));
+    await tablet.e.sync();
+    assert.equal(tablet.address, address);
+    await theirs.counts(count(3));
+    await tablet.e.sync();
+    assert.equal(countsOf(tablet, maya.id), maya.counts.length + 3, `cut off after ${stop}`);
+    if (whole) assert.ok(stop > 8, `${stop}`);
+  }
+});
+
+test("when the coach deletes everything, the letterbox goes, and a player's phone is told so", async () => {
+  const { w, phone, address, theirs } = await posting();
+  await theirs.counts(count(1));
+  await phone.e.erase();
+  assert.equal(phone.address, null, "no new link sends counts there");
+  assert.ok(w.storage("post", address)!.empty);
+  await assert.rejects(theirs.counts(count(2)), { why: "gone" });
+  assert.ok(w.storage("post", address)!.empty, "and asking doesn't make one");
+});
+
+test("signing out leaves the letterbox for the coach's other devices", async () => {
+  const { phone, laptop, theirs } = await posting();
+  await phone.e.leave(async () => {});
+  assert.equal(phone.address, null);
+  await theirs.counts(count(1));
+  await laptop.e.sync();
+  assert.equal(countsOf(laptop, maya.id), maya.counts.length + 1);
+});
+
+test("a site without letterboxes, or one where they fail, saves as before", async () => {
+  const w = world({ posting: true });
+  const real = w.fetch;
+  for (const answer of [() => new Response("{}", { status: 404 }), () => new Response("<html>", { status: 200 }), () => new Response("{}", { status: 503 })]) {
+    w.fetch = async (path, init) => (path.startsWith("/api/keep/post") ? answer() : real(path, init));
+    const { phone, laptop } = await signedIn(w);
+    phone.set((s) => putPlan(s, priya));
+    await phone.e.sync();
+    await laptop.e.sync();
+    assert.deepEqual([laptop.names, phone.e.status().trouble, phone.e.status().owed, phone.address], [["Maya", "Priya", "Theo"], null, false, null]);
+  }
+});
+
+test("a server that hands out another key gets no counts, and one that swaps the coach's is not believed", async () => {
+  const { w, phone, address, theirs } = await posting();
+  const { newBox } = await import("./letter");
+  const { key } = await newBox();
+  const real = w.fetch;
+  w.fetch = async (path, init) => (path === `/api/keep/post/${address}` ? Response.json({ key }) : real(path, init));
+  await assert.rejects(theirs.counts(count(1)), { why: "gone" });
+  assert.equal(letterbox(w, address), 0);
+  const fresh = world({ posting: true });
+  const sound = fresh.fetch;
+  fresh.fetch = async (path, init) => (path === "/api/keep/post" ? Response.json({ ...(await (await sound(path, init)).json()), key }) : sound(path, init));
+  const other = device(fresh, both);
+  await other.e.start("passkey", random(32));
+  assert.deepEqual([other.address, other.e.status().trouble, phone.address], [null, null, address]);
+});
+
+test("players and coach at once, bad signal everywhere: every count arrives, once, on every device", async () => {
+  let seed = 7;
+  const r = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 12; round += 1) {
+    const { w, phone, laptop, secret, address } = await posting();
+    const tablet = device(w);
+    await tablet.e.join(await tablet.e.look(secret));
+    const all = [phone, laptop, tablet];
+    const phones = [player(w, { ...maya, post: address }), player(w, { ...theo, post: address })];
+    let made = 0;
+    for (let step = 0; step < 40; step += 1) {
+      w.down = r(4) === 0;
+      w.deaf = r(6) === 0;
+      const what = r(6);
+      if (what < 3) await phones[r(2)].counts(count((made += 1))).catch(() => {});
+      else if (what === 3) all[r(3)].set((s) => ({ ...s, plans: s.plans.map((p) => (p.id === maya.id ? { ...p, cue: `Cue ${step}` } : p)) }));
+      else if (what === 4) all[r(3)].set((s) => putPlan(s, addCount(planOf(s, r(2) ? maya.id : theo.id)!, count((made += 1), 3))));
+      if (r(2)) await all[r(3)].e.sync();
+      if (r(5) === 0) await Promise.all(all.map((x) => x.e.sync()));
+      await w.clock.pass(61_000);
+    }
+    w.down = w.deaf = false;
+    for (const p of phones) await p.counts(); // the page tries again by itself until it has gone
+    for (let i = 0; i < 3; i += 1) for (const d of all) await d.e.sync();
+    assert.equal(phone.store.plans.reduce((n, p) => n + p.counts.length, 0), maya.counts.length + theo.counts.length + made, `round ${round}`);
+    for (const d of all) assert.deepEqual(d.store, phone.store, `round ${round}`);
+    assert.equal(letterbox(w, address), 0, `round ${round}`);
   }
 });
