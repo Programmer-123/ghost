@@ -6,7 +6,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
 import { Summary } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";

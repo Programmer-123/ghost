@@ -5,10 +5,9 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { Segment, Segments } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, TEST_BALLS, clean, joined, joinedBefore, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
@@ -106,7 +105,7 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
             ["Private", `Nothing is uploaded. ${coach[0].toUpperCase()}${coach.slice(1)} sees your count when you send it, and not before.`],
           ].map(([k, v]) => (
             <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
-              <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+              <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
               <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
             </div>
           ))}

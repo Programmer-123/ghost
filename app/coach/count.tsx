@@ -6,7 +6,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Undo2, X } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";

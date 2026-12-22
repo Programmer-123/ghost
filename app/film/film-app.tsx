@@ -7,13 +7,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Trash2, Video, Watch as WatchIcon, X } from "lucide-react";
 import { Segment, Summary, Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
 import { BRAND } from "../coach/brand";
 import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
-import { look } from "../ghost/look";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
 import { Angles, clipName, type Seen, type Zooms } from "./angles";
 import { REACH } from "./hits";
@@ -249,7 +249,7 @@ function Clips({ items, takes, shots, share, kitWatch, watch, worn, listening, o
             <section key={t.clips[0].clip} className="flex flex-col gap-3">
               <h2 className="flex flex-wrap items-baseline justify-between gap-3 text-[18px] leading-tight">
                 {t.clips.length === 1 ? "One clip" : `${t.clips.length} clips of the same balls`}
-                <span className={cn(look.value, "text-[14px]")} style={{ color: found ? YOU_COLOUR : undefined }}>
+                <span className={cn(mono.value, "text-[14px]")} style={{ color: found ? YOU_COLOUR : undefined }}>
                   {balls(found)} found
                 </span>
               </h2>
@@ -334,7 +334,7 @@ function Row({ n, item, share, onDrop, children }: { n: number; item: Item; shar
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2.5">
           <span className="shrink-0 text-[15.5px]">{clipName(n)}</span>
-          <span className={cn(look.value, "min-w-0 truncate text-[12px] text-muted-foreground")}>
+          <span className={cn(mono.value, "min-w-0 truncate text-[12px] text-muted-foreground")}>
             {item.clip.seconds > 0 && `${long(item.clip.seconds)} · `}
             {item.file.name}
           </span>
@@ -508,7 +508,7 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
               Ball {n + 1} <span className="text-(--soft)">of {shots.length}</span>
             </span>
             {letters && (
-              <span className={cn(look.value, "text-[14px]")}>
+              <span className={cn(mono.value, "text-[14px]")}>
                 <span style={{ color: YOU_COLOUR }}>{ins} in</span> <span className="text-(--soft)">· {letters.length - ins} out</span>
               </span>
             )}
@@ -533,9 +533,9 @@ function Balls({ film, question, said, onSay, reach, onReach, byWatch, onClose, 
               <p className="flex items-baseline justify-between gap-3 text-[15px] leading-snug">
                 {question}
                 {shot.turn !== null ? (
-                  <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {Math.round(shot.turn).toLocaleString("en-GB")}°/s</span>
+                  <span className={cn(mono.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {Math.round(shot.turn).toLocaleString("en-GB")}°/s</span>
                 ) : shot.pull !== null ? (
-                  <span className={cn(look.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {shot.pull.toFixed(1)} g</span>
+                  <span className={cn(mono.value, "shrink-0 text-[13px] text-(--soft)")}>Wrist {shot.pull.toFixed(1)} g</span>
                 ) : null}
               </p>
               <div className="grid grid-cols-2 gap-2.5">

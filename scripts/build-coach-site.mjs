@@ -55,11 +55,11 @@ async function scripts(tag) {
   return { main: all.find((f) => f.name === `coach-${tag}.js`).text, all };
 }
 
-/** The app's stylesheets, with only the utility classes these files use. */
+/** The site's own stylesheet, with only the utility classes these files use. */
 async function styles() {
-  const css = (await Promise.all(["app/globals.css", "components/ghost/ghost.css", "components/layout/site-shell.css", "app/ghost/swing-view.css"].map((f) => read(f)))).join("\n");
+  const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/ghost/target", "*.tsx"], ["app/ghost", "look.ts"], ["components/ui", "{button,input}.tsx"], ["components/ghost", "blocks.tsx"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {

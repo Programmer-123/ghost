@@ -5,9 +5,9 @@
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, ballsFor, encode, filmsToo, firstOf, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
@@ -112,7 +112,7 @@ function HowToFilm({ again }: { again: boolean }) {
       <dl className="flex flex-col">
         {FILM_WORDS.slice(0, again ? 2 : 3).map(([k, v]) => (
           <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
-            <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+            <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
             <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
           </div>
         ))}
