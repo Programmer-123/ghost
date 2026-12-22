@@ -44,7 +44,8 @@ def trees_clip(train: Side, test: Side, spare: Spare, seed: int) -> dict[str, np
     """The plain measurements into trees, for every question, without being told how the fault shows."""
     a, b = (np.c_[told(s, ("place", "part")), s.feats] for s in (train, test))
     out = {"fault": fit_simple("trees", a, train.fault, train.w, train.group, b, 2, seed)}
-    a, b = (np.c_[told(s, ("place",)), s.feats] for s in (train, test))
+    mine = train.take(np.flatnonzero(train.own))
+    a, b = (np.c_[told(s, ("place",)), s.feats] for s in (mine, test))
     for q in ("body", "phase"):
-        out[q] = fit_simple("trees", a, getattr(train, q), train.w, train.group, b, ANSWERS[q], seed)
+        out[q] = fit_simple("trees", a, getattr(mine, q), mine.w, mine.group, b, ANSWERS[q], seed)
     return out
