@@ -24,7 +24,7 @@ export function namesIn(text: string): string[] {
   for (const line of text.split(/[\n\r\u2028\u2029]+/)) {
     const said = /^\s*\[[^\]]{5,40}\]\s*~?\s*([^:]{1,60}):/.exec(line); // "[22/12/2026, 18:01] Sam: I'm in"
     for (const part of said ? [said[1]] : line.split(/[,;\t]+/)) {
-      const name = clean(clean(part, 200).replace(/^(?:\d{1,3}\s*[.):]\s*|[-*•–·]+\s*)/u, ""), LIMITS.name).replace(/[\ud800-\udbff]$/, "").trim();
+      const name = clean(clean(part, 200).replace(/^(?:\d{1,3}\s*[.):]\s*|[-*•–·]+\s*)/u, ""), LIMITS.name).trim();
       if (/[\p{L}\p{N}]/u.test(name) && !out.some((o) => sameName(o, name))) out.push(name);
     }
   }
@@ -179,9 +179,6 @@ export function typedCount(hit: string, of: string): { hit: number; of: number }
   if (h > n) return { wrong: `More went in than the ${n} that were hit.`, field: "hit" };
   return { hit: h, of: n };
 }
-
-/** Their count came another way, so the set being tapped in for them is over. */
-export const putDown = (s: Store, id: string): Store => (s.open?.id === id ? { ...s, open: null } : s);
 
 // ---- what it came to ----------------------------------------------------------------------------------------------
 

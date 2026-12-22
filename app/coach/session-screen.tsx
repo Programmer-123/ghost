@@ -16,10 +16,10 @@ import { MOST_COURTS, putSession, type Book, type Session } from "./book";
 import { Code } from "./code";
 import { CountScreen } from "./count";
 import { FIELD, Field, needWords } from "./fix-fields";
-import { addCount, ballsFor, clock, encode, firstOf, planOf, putPlan, takeIn, tapped, type Count, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
+import { addCount, ballsFor, clock, dropOpen, encode, firstOf, planOf, putPlan, takeIn, tapped, type Count, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
 import { qrOf } from "./qr";
 import { screenCode } from "./screen-code";
-import { bringIn, countIn, courtsOf, goLater, isHere, isLive, kindNow, leave, namesIn, nextUp, peopleOf, placeWords, putDown, redeal, sessionOf, tallyOf, typedCount, type Court } from "./session";
+import { bringIn, countIn, courtsOf, goLater, isHere, isLive, kindNow, leave, namesIn, nextUp, peopleOf, placeWords, redeal, sessionOf, tallyOf, typedCount, type Court } from "./session";
 import { SessionEnd } from "./session-end";
 import { SessionSetup } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
@@ -55,14 +55,14 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
   // After the page has gone to its top, as every new screen does.
   useEffect(() => {
     if (!theirs || theirs === 1) return;
-    const frame = requestAnimationFrame(() => document.getElementById(`court-${theirs}`)?.scrollIntoView({ block: "start" }));
+    const frame = requestAnimationFrame(() => document.getElementById(`court-${theirs}`)?.scrollIntoView({ block: "start", behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [theirs, just]);
 
   const keep = (next: Session, st = store) => onSave(st, putSession(book, next));
   const put = (plan: Plan, hit: number, of: number) => {
     const count: Count = { at: clock(), kind: kindNow(plan, Date.now()), hit, of };
-    const next = takeIn(putDown(store, plan.id), addCount(plan, count));
+    const next = takeIn(dropOpen(store, plan.id), addCount(plan, count));
     const up = nextUp(courtsOf(next, session).filter((c) => c.all.some((p) => p.id === plan.id)), plan.id);
     onSave(next, book);
     setSaid(`${who(plan)}: ${hit} of ${of} in.${up ? ` ${who(up.turn.hits)} is next.` : ""}`);

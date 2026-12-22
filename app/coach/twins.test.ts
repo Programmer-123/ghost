@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, decode, encode, firstOf, joined, peopleIn, planOf, putPlan, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { DAY_MS, EMPTY_STORE, LIMITS, decode, encode, firstOf, joined, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { arrive, gather, joinTwins, questions, twins, twoWords } from "./twins";
 
 const T0 = 29_000_000 * 60_000;
@@ -34,6 +34,9 @@ test("a name the captain typed gives up its place to that player's own count, an
   // The balls the captain was tapping for the name go with it.
   const tapping = { ...putPlan(base, sam("typed001", 0)), open: { id: "typed001", kind: "first" as const, marks: "iio" } };
   assert.equal(arrive(tapping, EMPTY_BOOK, link(sam("phone001", 0, count(0, "first", 14)))).store.open?.id, "phone001");
+  const held = { ...tapping, open: { id: "jo000001", kind: "first" as const, marks: "i" }, held: [{ id: "typed001", kind: "practice" as const, marks: "oo" }] };
+  const { store } = arrive(held, EMPTY_BOOK, link(sam("phone001", 0, count(0, "first", 14))));
+  assert.deepEqual([tapped(store, "phone001", "practice"), tapped(store, "typed001", "practice"), tapped(store, "jo000001", "first")], [2, 0, 1], "and one put down for somebody else's");
 });
 
 test("a link with no count in it takes nobody's place, and a different person never does", () => {

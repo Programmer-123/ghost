@@ -9,30 +9,25 @@ import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
+import type { Book } from "./book";
 import { BRAND_FILE } from "./brand";
+import { teamReminder } from "./calendar";
+import { Code } from "./code";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
 import { encode, hasTwin, membersOf, peopleIn, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
-import { qrOf, qrPath } from "./qr";
+import { qrOf } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
+import { Remember } from "./remember";
+import { dueDay, isLive, sessionOf, tallyOf } from "./session";
+import { TwinAsk } from "./twin-ask";
 import { useLink } from "./use-page";
 import { usePicture } from "./use-stills";
 import { capital, coachName, shotWords, targetWords, teamMessage } from "./words";
 
-/** A code to scan, black on white with the white border a camera needs. */
-function Code({ squares, label }: { squares: boolean[][]; label: string }) {
-  const n = squares.length + 8;
-  return (
-    <svg viewBox={`-4 -4 ${n} ${n}`} role="img" aria-label={label} shapeRendering="crispEdges" className="block h-auto w-full max-w-[280px]">
-      <rect x={-4} y={-4} width={n} height={n} fill="#fff" />
-      <path d={qrPath(squares)} fill="#000" />
-    </svg>
-  );
-}
-
-export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; store: Store; now: number; /** The player whose count has just come in. */ from?: string; onDrop: () => void }) {
+export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { team: Team; store: Store; book: Book; now: number; /** The player whose count has just come in. */ from?: string; onDrop: () => void; onSave: (s: Store, b: Book) => void }) {
   const [sure, setSure] = useState(false);
   const url = useLink()("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
@@ -43,6 +38,9 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
+  const session = sessionOf(book, team.id);
+  const live = isLive(session, now) ? tallyOf(store, session) : null;
+  const due = dueDay(on, now);
   const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} twin={hasTwin(members, p)} />;
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
@@ -56,13 +54,21 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
         </p>
       </header>
 
+      <section aria-label="A session" className="flex flex-col gap-3 border-y py-5 sm:flex-row sm:items-center sm:gap-6">
+        <LinkButton variant={live ? "default" : "outline"} href={`#/team/${team.id}/session`} className="h-14 sm:px-7!">
+          {live ? `Carry on, ${live.done.length} of ${live.here} in` : "Run a session"}
+        </LinkButton>
+        <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{live ? "Your session is still going." : "Everyone here counts now. It says who hits, who taps and who's next."}</p>
+      </section>
+      <TwinAsk team={team} store={store} book={book} onSave={onSave} />
+
       <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2 lg:gap-x-20">
         <section aria-label="Bring them in" className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-2">
             <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">One link for all of them.</h2>
             <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Each player puts in their name, films or taps their balls, and sends you their count. Any phone, no app, no login.</p>
           </div>
-          <SendBox text={teamMessage(team, members, now, url)} label="Send it to the team" />
+          <SendBox text={teamMessage(team, members, now, url)} label="Send it to the team" quiet={Boolean(live)} />
           {squares && (
             <div className="flex flex-col gap-4 border-t pt-6">
               <h2 className="text-[21px] leading-tight">Or let them scan it.</h2>
@@ -86,6 +92,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
           )}
           <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {counted > 0 && <span><ByHand /></span>}
+          {due !== null && <Remember reminder={teamReminder(team, due, url)} said="Count everyone again on" className="border-t pt-5" />}
         </section>
       </div>
 

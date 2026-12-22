@@ -89,7 +89,7 @@ export function playerReminder(p: Plan, url: string): Reminder | null {
 export const teamReminder = (t: Team, on: number, url: string): Reminder => ({
   uid: `${t.id}-${dayOf(on)}@${BRAND_FILE}`, on, url,
   title: `${t.team.name}: count ${TEST_BALLS} again`,
-  notes: [`Everyone counts ${TEST_BALLS} of the same shot at the same target, and you see if the team moved.`, "Open this on the phone that has the team on it, then tap Run a session:"],
+  notes: [`Everyone counts ${TEST_BALLS} of the same shot at the same target, and you see if the team moved.`, "On the phone that has the team on it, open this, tap Open your list, then Run a session:"],
 });
 
 /** An iPhone, or an iPad, which says it is a Mac. */

@@ -7,6 +7,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { forgetTeam, nowOf, putSession, type Book } from "./book";
 import { BRAND } from "./brand";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
@@ -14,20 +15,28 @@ import { Mended } from "./mended";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
+import { ScanBack } from "./code";
+import { playerReminder } from "./calendar";
 import { BringBack } from "./keep-copy";
+import { movePictures } from "./move-pictures";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
+import { Remember } from "./remember";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
+import { countIn, isLive, sessionOf, turnUp } from "./session";
+import { SessionScreen } from "./session-screen";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
+import { arrive } from "./twins";
+import { useBook, useFresh } from "./use-book";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
 
@@ -54,6 +63,8 @@ export function CoachApp() {
   const now = useNow();
   const [store, setStore] = usePlayers();
   const [mine, setMine] = useMine();
+  const [book, setBook] = useBook();
+  useFresh();
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
   const route = useMemo(() => parseRoute(hash ?? ""), [hash]);
@@ -70,12 +81,21 @@ export function CoachApp() {
   const add = useCallback(() => {
     if (route.to !== "counts" || !opened || read.current === route.code) return;
     read.current = route.code;
-    const known = planOf(store, opened.id);
-    const next = known ? merge(known, opened) : opened;
-    setStore(takeIn(store, next));
-    if (next.team) return swap(`/team/${next.team.id}/new/${next.id}`);
-    swap(`/p/${next.id}/new/${known ? gained(known, next) : next.counts.length}`);
-  }, [route, opened, store, setStore]);
+    const got = arrive(store, book, opened);
+    const { plan: next } = got;
+    for (const gone of got.gone) void movePictures(gone, next.id);
+    setStore(got.store);
+    if (!next.team) {
+      setBook(got.book);
+      return swap(`/p/${next.id}/new/${got.news}`);
+    }
+    // While the team is counting, whoever sends a count is part of it, and the captain goes back to the courts.
+    const team = next.team.id;
+    const session = sessionOf(got.book, team);
+    const here = isLive(session, now) && countIn(next, session) ? session : null;
+    setBook(here ? putSession(got.book, turnUp(got.store, here, next.id)) : got.book);
+    swap(here ? `/team/${team}/session/at/${next.id}` : `/team/${team}/new/${next.id}`);
+  }, [route, opened, store, setStore, book, setBook, now]);
   // Opened on the coach's own phone, that happens by itself. Anyone else in the chat it was sent to only sees the count.
   const kept = Boolean(opened && keepsFor(store, opened));
   useEffect(() => {
@@ -89,7 +109,11 @@ export function CoachApp() {
   const any = store.plans.length + teams.length > 0;
   const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
-  const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
+  const plan = "id" in route && route.id ? (planOf(store, route.id) ?? planOf(store, nowOf(book, route.id))) : undefined;
+  const saveBoth = (s: Store, b: Book) => {
+    setStore(s);
+    setBook(b);
+  };
 
   const screen = () => {
     if (hash === null) return null;
@@ -111,7 +135,13 @@ export function CoachApp() {
         setMine(putPlan(mine, p));
         go(`plan=${encode({ ...p, counts: [] })}`); // this phone has the counts, and nothing says the coach has them yet
       };
-      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} /> : <BadLink />;
+      if (!isTeam(opened)) return <BadLink />;
+      const runs = teams.some((t) => t.id === opened.id);
+      const run = () => {
+        if (!runs) setStore(putTeam({ ...store, plans: store.plans.filter((p) => !p.sample) }, opened));
+        go(`/team/${opened.id}`);
+      };
+      return <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} runs={runs} onRun={run} />;
     }
     if (route.to === "new-team") {
       const save = (t: Team) => {
@@ -122,14 +152,16 @@ export function CoachApp() {
       };
       return <TeamForm key={hash} coach={store.coach} from={teams.find((t) => t.id === route.id)} onSave={save} />;
     }
-    const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
+    const team = route.to === "team" || route.to === "session" ? teams.find((t) => t.id === route.id) : undefined;
+    if (team && route.to === "session") return <SessionScreen route={route} team={team} store={store} book={book} now={now} onSave={saveBoth} />;
     if (team) {
       const drop = () => {
         void dropStills(membersOf(store, team.id).map((p) => p.id));
         setStore(dropTeam(store, team.id));
+        setBook(forgetTeam(book, team.id));
         go("/players");
       };
-      return <TeamScreen key={team.id} team={team} store={store} now={now} from={route.to === "team" ? route.from : undefined} onDrop={drop} />;
+      return <TeamScreen key={team.id} team={team} store={store} now={now} from={route.to === "team" ? route.from : undefined} onDrop={drop} book={book} onSave={saveBoth} />;
     }
     if (route.to === "new") {
       const from = planOf(store, route.edit ?? route.from ?? "");
@@ -286,6 +318,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
+      const due = kind === "practice" ? null : playerReminder(p, link("plan", encode(p)));
       if (plan.other && kind !== "practice" && !other) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
@@ -297,6 +330,8 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
         <>
           <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />
           {plan.team && <WhereToSend coach={coachName(plan)} />}
+          <ScanBack plan={p} url={link("counts", encode(p))} />
+          {due && <Remember reminder={due} said={`Count ${TEST_BALLS} again on`} className="border-t pt-5" />}
           {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;

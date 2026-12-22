@@ -6,7 +6,7 @@
 // Joining never loses a count and never keeps one twice, whichever link comes first and however often it's opened.
 
 import { areApart, became, nowOf, type Book, type Pair } from "./book";
-import { DAY_MS, LIMITS, RETESTS, daysBetween, hasTwin, planOf, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
 export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
@@ -27,8 +27,8 @@ export function gather(p: Plan, more: readonly Count[]): Plan {
   for (const c of [...p.counts, ...more]) {
     const i = all.findIndex((o) => sameBalls(o, c));
     if (i < 0) all.push(c);
-    // The newest numbers for it, and the kind it was settled as before: a link always says what the player's phone said.
-    else all[i] = { ...c, at: Math.min(all[i].at, c.at), kind: all[i].kind === "first" ? c.kind : all[i].kind };
+    // One that is here already stays as it is, whatever the other says it was. The earlier time is when it was hit.
+    else all[i] = { ...all[i], at: Math.min(all[i].at, c.at) };
   }
   all.sort((a, b) => a.at - b.at);
   let first: Count | undefined;
@@ -60,11 +60,13 @@ const withWordsOf = (keep: Plan, gone: Plan): Plan => ({
   ...(keep.cue || !gone.cue ? {} : { fix: gone.fix, cue: gone.cue, drill: gone.drill, ...(gone.noVideo ? { noVideo: true } : {}) }),
 });
 
-/** `gone` gives up its place to `keep`: its counts, its words, and the set being tapped in for it. */
+/** `gone` gives up its place to `keep`: its counts, its words, and any set left half done for it. */
 function giveUp(s: Store, b: Book, keep: Plan, gone: Plan): { store: Store; book: Book; plan: Plan } {
   const plan = gather(withWordsOf(keep, gone), gone.counts);
-  const open = s.open?.id === gone.id ? { ...s.open, id: keep.id } : s.open;
-  return { store: takeIn({ ...s, open, plans: s.plans.filter((p) => p.id !== gone.id) }, plan), book: became(b, gone.id, keep.id), plan };
+  const sets = [s.open, ...(s.held ?? [])].flatMap((o) => (o?.id === gone.id ? [{ ...o, id: keep.id }] : []));
+  // Of two sets of one count, the one with more balls in it is the one to carry on with.
+  const store = sets.reduce((st, o) => (marksIn(st, o).length < o.marks.length ? keepOpen(st, o) : st), dropPlan(s, gone.id));
+  return { store: takeIn(store, plan), book: became(b, gone.id, keep.id), plan };
 }
 
 export type Arrival = { store: Store; book: Book; plan: Plan; /** Counts it brought that weren't here. */ news: number; /** Plans that gave up their place to it. */ gone: string[] };

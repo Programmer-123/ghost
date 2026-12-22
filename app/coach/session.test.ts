@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, LONG_MS, became, forgetTeam, nowOf, parseBook, putSession, putSetup, typed, type Book, type Session } from "./book";
 import { DAY_MS, EMPTY_STORE, LIMITS, addCount, clock, firstOf, joined, planOf, putPlan, putTeam, stamp, takeIn, theirNext, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { addNames, begin, countIn, courtsOf, deal, dueDay, firstNames, goLater, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, putDown, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
+import { addNames, begin, countIn, courtsOf, deal, dueDay, firstNames, goLater, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
 
 const NOW = clock();
 const team: Team = { id: "team0001", team: { id: "team0001", name: "Imperial squash" }, made: NOW, coach: "Alex", player: "", hand: "right", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true };
@@ -137,13 +137,6 @@ test("a session has the counts from its own day, and no others", () => {
   assert.equal(countIn(early("first"), noon)?.hit, 7, "counted while the captain was still typing names");
   assert.equal(countIn(early("practice"), noon), undefined);
   assert.deepEqual([isLive(session, NOW), isLive(session, NOW + LONG_MS + 60_000), isLive(undefined, NOW)], [true, false, false]);
-});
-
-test("a count typed in ends the set being tapped in for them, and nobody else's", () => {
-  const { store } = run(2, 1);
-  const half = { ...store, open: { id: named(store, "Ana").id, kind: "first" as const, marks: "iooi" } };
-  assert.equal(putDown(half, named(store, "Ana").id).open, null);
-  assert.equal(putDown(half, named(store, "Ben").id).open, half.open);
 });
 
 test("two numbers typed in are checked", () => {

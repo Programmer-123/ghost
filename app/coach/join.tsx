@@ -16,7 +16,7 @@ import { coachName, shotWords } from "./words";
 /** The name typed is somebody else's on this phone. */
 const TAKEN = "taken";
 
-export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; onJoin: (p: Plan) => void }) {
+export function JoinScreen({ team, mine, onJoin, runs, onRun }: { team: Team; mine: Store; onJoin: (p: Plan) => void; /** This phone has the captain's list for it. */ runs: boolean; onRun: () => void }) {
   const id = useId();
   const before = joinedBefore(mine, team);
   // Somebody here last time, when the team was on another shot.
@@ -52,10 +52,15 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
             How many of your next {TEST_BALLS} go in? Count your {shotWords(team)} now, and again in {team.gap === 1 ? "a week" : `${team.gap} weeks`}, and see if it moved.
           </p>
         </div>
+        {runs && (
+          <Button type="button" onClick={onRun} className="h-14 w-full sm:max-w-sm">
+            Open your list
+          </Button>
+        )}
         {before.length > 0 && (
           <div className="flex flex-col gap-2.5">
             {before.slice(0, 5).map((p) => (
-              <Button key={p.id} type="button" onClick={() => back(p)} className="h-14 w-full sm:max-w-sm">
+              <Button key={p.id} type="button" variant={runs ? "outline" : "default"} onClick={() => back(p)} className="h-14 w-full sm:max-w-sm">
                 Carry on as {p.player}
               </Button>
             ))}
@@ -94,7 +99,7 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
                 ))}
               </Segments>
             )}
-            <Button type="submit" className="h-14 w-full">
+            <Button type="submit" variant={runs ? "outline" : "default"} className="h-14 w-full">
               Start
             </Button>
           </form>
@@ -111,6 +116,11 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
             </div>
           ))}
         </dl>
+        {!runs && (
+          <Button type="button" variant="ghost" onClick={onRun} className="self-start px-0!">
+            Running this team? Keep its list here
+          </Button>
+        )}
       </div>
       <div className="flex min-w-0 flex-col gap-6">
         <Cue plan={team} />

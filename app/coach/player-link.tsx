@@ -10,7 +10,10 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { playerReminder } from "./calendar";
+import { ScanBack } from "./code";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { Remember } from "./remember";
 import { useLink } from "./use-page";
 import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, countWords, day, retestName } from "./words";
 
@@ -36,6 +39,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
+  const reminder = plan.remote && next === "practice" ? playerReminder(plan, link("plan", encode(plan))) : null;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
@@ -73,6 +77,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
               {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>Send it to {coach}.</h2>}
               <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
               {plan.team && <WhereToSend coach={coach} again />}
+              <ScanBack plan={plan} url={link("counts", encode(plan))} />
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
@@ -94,6 +99,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
               </h2>
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
+              {reminder && <Remember reminder={reminder} said={`Count ${TEST_BALLS} again on`} className="border-t pt-5" />}
             </section>
           )}
           {plan.counts.length > 0 && (
