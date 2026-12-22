@@ -75,6 +75,29 @@ test("at random, every position gets its share and the next one can't be known",
   assert.deepEqual(callsFor({ ...START, order: "set", spots: ["fl", "br", "fr"] as SpotId[], calls: 5 }), ["fl", "br", "fr", "fl", "br"]);
 });
 
+test("like a rally: mostly the back, and a short set is never all one corner", () => {
+  const d = all.find((x) => x.order === "rally")!;
+  const roll = dice(5);
+  const n: Record<string, number> = { f: 0, m: 0, b: 0 };
+  for (let i = 0; i < 2000; i += 1) {
+    const calls = callsFor(d, roll);
+    assert.equal(calls.length, d.calls);
+    for (const c of calls) n[c[0]] += 1;
+    for (const s of d.spots) assert.ok(calls.filter((c) => c === s).length <= 3, calls.join());
+  }
+  const share = (k: string) => n[k] / (2000 * d.calls);
+  assert.ok(share("b") > 0.45 && share("b") < 0.65 && share("f") > 0.05 && share("f") < 0.2, JSON.stringify(n));
+  assert.equal(fit({ ...all.at(-1)!, order: "rally" }).order, "called", "tennis has no count of where a rally goes");
+});
+
+test("at random the beat moves, so it can't be learned, and a set takes no longer for it", () => {
+  const { heard } = play(begin(START, dice(4)).run, (x) => x.phase === "rest");
+  const at = heard.filter((h) => h.tone === "tick").map((h) => h.at);
+  const gaps = new Set(at.slice(1).map((t, i) => (t - at[i]).toFixed(1)));
+  assert.ok(gaps.size > 2, [...gaps].join());
+  assert.ok(Math.abs(heard.find((h) => h.words?.startsWith("Rest."))!.at - (READY_MS / 1000 + workOf(START))) <= 0.1);
+});
+
 test("a whole session: the calls come on time, each set rests, and it ends", () => {
   for (const d of all) {
     const { r, heard } = play(begin(d, dice(1)).run, (x) => x.phase === "done");
@@ -85,7 +108,7 @@ test("a whole session: the calls come on time, each set rests, and it ends", () 
     for (let i = 1; i < calls.length; i += 1) {
       const gap = calls[i].at - calls[i - 1].at;
       const want = i % d.calls ? d.pace : d.pace + d.rest;
-      assert.ok(Math.abs(gap - want) <= 0.15, `${d.name}: ${gap} not ${want}`);
+      assert.ok(Math.abs(gap - want) <= (d.order === "set" ? 0.15 : 0.6), `${d.name}: ${gap} not ${want}`);
     }
     assert.ok(Math.abs(calls[0].at - READY_MS / 1000) <= 0.1);
     assert.equal(calls.filter((c) => c.words!.endsWith("Last one.")).length, d.sets);
