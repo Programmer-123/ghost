@@ -117,13 +117,12 @@ Use only ids from the lists. Answer every card once."""
 
 # ---------------------------------------------------------------- the packs
 def packs() -> dict[str, list[dict]]:
-    """Ghost's version 2 packs by sport, read as plain files. strike keeps its packs apart (its test_engine_isolation
-    fails if other code imports them or names their folder), so this takes every pack file that says version 2."""
+    """Ghost's version 2 packs by sport, read as plain files: strike's test_engine_isolation lists this module as a
+    reader, and fails if it imports anything from there."""
     out: dict[str, list[dict]] = defaultdict(list)
-    for p in sorted((REPO / "services" / "strike").glob("*/*.json")):
+    for p in sorted((REPO / "services" / "strike" / "packs_v2").glob("*.json")):
         d = json.loads(p.read_text())
-        if d.get("version") == 2:
-            out[d["sport"]].append(d)
+        out[d["sport"]].append(d)
     return dict(out)
 
 

@@ -23,6 +23,8 @@ ALLOWED_STRIKE = set(NAMES) | {"strike.kernel.pack", "strike.kernel.lint"}
 # report-only packages allowed to read the core and the v2 packs; their own isolation tests keep measure, the
 # coach, the pipeline and the trial code away from them
 READERS = (SERVICES / "cricketpack", SERVICES / "packdemo")
+# Reads the pack files as plain data for a planning report: imports nothing from here, feeds nothing to a player.
+PLAIN_READERS = (SERVICES / "strokebank" / "cuemap.py",)
 FORBIDDEN = {"coach", "model", "measure", "pipeline", "trial", "fixpolicy", "shotq", "serve", "fusion", "sync",
              "acoustic", "wrist", "anthropic", "requests", "socket", "subprocess", "strike.packs", "strike.checks",
              "strike.demo", "strike.io", "strike.validate", "strike.sports"}
@@ -51,7 +53,7 @@ def test_nothing_outside_the_core_imports_it() -> None:
                     or any(r in p.parents for r in READERS):
                 continue
             text = p.read_text(encoding="utf-8", errors="ignore")
-            if any(_uses_core(m) for m in _imports(text)) or "packs_v2" in text:
+            if any(_uses_core(m) for m in _imports(text)) or ("packs_v2" in text and p not in PLAIN_READERS):
                 users.append(str(p.relative_to(REPO)))
     assert users == []
 
