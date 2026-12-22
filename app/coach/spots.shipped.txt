@@ -1,0 +1,45 @@
+te-serve-1-wide-deuce | first serve wide from deuce | Lands in the outer third of the service box, by the sideline
+te-serve-1-body-deuce | first serve into the body from deuce | Lands in the middle third of the service box, between the cones
+te-serve-1-t-deuce | first serve down the T from deuce | Lands in the inner third of the service box, by the middle line
+te-serve-1-wide-ad | first serve wide from ad | Lands in the outer third of the service box, by the sideline
+te-serve-1-body-ad | first serve into the body from ad | Lands in the middle third of the service box, between the cones
+te-serve-1-t-ad | first serve down the T from ad | Lands in the inner third of the service box, by the middle line
+te-serve-2-wide-deuce | second serve wide from deuce | Lands in the outer third of the service box, by the sideline
+te-serve-2-body-deuce | second serve into the body from deuce | Lands in the middle third of the service box, between the cones
+te-serve-2-t-deuce | second serve down the T from deuce | Lands in the inner third of the service box, by the middle line
+te-serve-2-wide-ad | second serve wide from ad | Lands in the outer third of the service box, by the sideline
+te-serve-2-body-ad | second serve into the body from ad | Lands in the middle third of the service box, between the cones
+te-serve-2-t-ad | second serve down the T from ad | Lands in the inner third of the service box, by the middle line
+te-forehand-cross | forehand cross-court | Lands past the service line, in the half of the court across from you
+te-backhand-cross | backhand cross-court | Lands past the service line, in the half of the court across from you
+te-volley | volley | Lands past the service line, inside the singles lines
+te-return | return of serve | Lands past the service line, inside the singles lines
+go-putt-short | 6-foot putt | Drops in the hole
+go-putt-long | long putt | Stops within a putter length of the hole, or drops in
+go-chip | chip | Stops within two club lengths of the hole, or drops in
+go-pitch-40 | 40-yard pitch | Stops within five paces of the flag
+go-7-iron | 7-iron | Finishes between the two markers you picked, about 25 yards apart
+go-driver | driver | Finishes between the two markers you picked, about 30 yards apart
+pa-serve | serve | Bounces in the service box, in the half nearest the side wall
+pa-lob | lob | Bounces past the service line, before it touches the back glass
+pa-volley | volley | Bounces past the service line, before it touches a wall
+pa-bandeja | bandeja | Bounces in a back corner: past the service line, two metres or less from the side wall
+pa-back-glass | shot off the back glass | Goes over the net and bounces past the far service line
+ba-low-serve | low serve | Lands in the service box, a racket's length or less past the short line
+ba-high-serve | high serve | Lands in the box across from you, between the two lines at the back
+ba-clear | clear | Lands two racket lengths or less from the back line
+ba-drop | drop shot | Goes over the net and lands in front of the short service line
+ba-smash | smash | Lands two racket lengths or less from the sideline straight ahead of you
+ba-net-shot | net shot | Lands a racket's length or less from the net
+cr-seam | seam bowling | Pitches in the box: a good length, from leg stump to just outside off
+cr-spin | spin bowling | Pitches in the box: a full length, from leg stump to just outside off
+cr-straight-drive | straight drive | Goes along the ground between two cones, either side of the far stumps
+cr-cover-drive | cover drive | Goes along the ground between two cones in the covers
+cr-pull | pull shot | Hits the ground, then goes between two cones on the leg side
+tt-short-serve | short serve | Bounces twice or more on the other side of the table
+tt-long-serve | long serve | Lands a sheet of paper's length or less from the far end of the table
+tt-forehand-cross | forehand cross-court | Lands in the back half of their side, in the box across from you
+tt-backhand-cross | backhand cross-court | Lands in the back half of their side, in the box across from you
+pb-serve | serve | Lands in the back half of the service box across from you
+pb-third-shot-drop | third-shot drop | Goes over the net and lands in the kitchen
+pb-dink | cross-court dink | Lands in the kitchen, in the half across from you

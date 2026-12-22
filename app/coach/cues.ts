@@ -6,7 +6,8 @@
 import type { Shot } from "../ghost/target/shots";
 import { FIXES, type FixId } from "./fixes";
 import type { Plan } from "./plan";
-import { sportOf } from "./words";
+import { namedIn, sportOf } from "./sport";
+import { spotOf } from "./spots";
 
 /** One thing to see, and one thing to say. `when` = where it applies, or where other coaches would say something else. */
 export type Card = { id: string; fault: string; cue: string; when: string; /** Its own drill, if it has one. */ drill: string; /** Balls to hit at this shot, for a card with no drill of its own. */ feed: string; /** One of the nine that links leave out. */ fix: FixId | null; /** Which shot it is for, where the list has more than one. */ shot?: string };
@@ -19,12 +20,6 @@ const LIBRARY: Record<string, () => Promise<{ default: unknown }>> = {
   badminton: () => import("./cues/badminton.json"),
   cricket: () => import("./cues/cricket.json"),
 };
-/** Shots only one sport has, for a coach who types the shot and not the sport. Tennis and golf are told in words.ts. */
-const TELLS: readonly [RegExp, string][] = [
-  [/\b(badminton|shuttle|shuttlecock|net (shot|kill|brush)|(backhand|forehand|punch) clear|jump smash)\b/, "badminton"],
-  [/\b(cricket|bowling|batting|forward defence|cover drive|off drive|on drive|(pull|sweep|hook|cut|flick) shot|leg spin|off spin|googly|yorker)\b/, "cricket"],
-];
-
 /** The nine squash fixes as a coach would see them, rather than as what to do about them. */
 const SEEN: Record<FixId, string> = {
   turn_shoulders_more: "Shoulders not turning enough",
@@ -83,6 +78,8 @@ const FEEDS = new Set([...Object.values(COURT_FEED), ...Object.values(WORD_FEED)
 /** Whether a drill is one of these, rather than the coach's own words. */
 export const isFeed = (drill: string) => FEEDS.has(drill);
 
+const feedFor = (sport: string | null, shot: string) => WORD_FEED[sport ?? ""]?.find(([shots]) => shots.test(shot))?.[1] ?? "";
+
 const flat = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 /** How well a name fits what the coach typed: its length if it is in there. Better at the end, since a "second serve
  *  return" is a return, and better still when it is the shot's own name and not another word for it. */
@@ -96,6 +93,14 @@ export function pick(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
     const own = cards.filter((c) => (c.shots.includes(aim.shot) || c.shots.includes("any")) && (c.side === "either" || c.side === aim.stroke)).map((c) => card(c, COURT_FEED[aim.shot]));
     // A drive's nine are about the drive. For any other shot the ones made for it come first.
     return [...FIRST, ...(aim.shot === "straight-drive" || aim.shot === "cross-court-drive" ? [...NINE, ...own] : [...own, ...NINE])];
+  }
+  const spot = spotOf({ aim });
+  if (spot) {
+    // A ready-made shot names the cards that fit it, so nothing is guessed from its words.
+    const own = (c: Kept) => spot.cards.findIndex((s) => c.shots.includes(s));
+    const list = cards.filter((c) => own(c) >= 0 && !spot.not?.includes(c.id)).sort((a, b) => own(a) - own(b));
+    const mixed = new Set(list.map(own)).size > 1;
+    return list.map((c) => ({ ...card(c, feedFor(spot.sport, spot.shot)), ...(mixed ? { shot: spot.cards[own(c)] === "any" ? "any shot" : spot.cards[own(c)] } : {}) }));
   }
   const typed = flat(aim.shot);
   const other = typed.includes(" backhand ") ? "forehand" : typed.includes(" forehand ") ? "backhand" : null;
@@ -112,17 +117,15 @@ export function pick(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
   const list = able.filter((a) => a.c.shots.some((s) => meant.has(s) || s === "any")).sort((a, b) => Number(a.c.shots.includes("any")) - Number(b.c.shots.includes("any")) || b.fits - a.fits).map((a) => a.c);
   const name = (c: Kept) => c.shots.find((s) => meant.has(s));
   const mixed = new Set(list.map(name)).size > 1;
-  const feeds = WORD_FEED[libraryOf(aim) ?? ""] ?? [];
-  const feed = (shot: string) => feeds.find(([shots]) => shots.test(shot))?.[1] ?? "";
-  return list.map((c) => ({ ...card(c, feed(name(c) ?? typed)), ...(mixed ? { shot: name(c) ?? "any shot" } : {}) }));
+  return list.map((c) => ({ ...card(c, feedFor(libraryOf(aim), name(c) ?? typed)), ...(mixed ? { shot: name(c) ?? "any shot" } : {}) }));
 }
 
 /** Which file has a shot's cards. */
 export function libraryOf(aim: Plan["aim"]): string | null {
   if (aim.on === "court") return "squash";
-  const typed = flat(aim.shot);
-  const named = Object.keys(LIBRARY).find((s) => s !== "squash" && typed.includes(` ${s} `)) ?? TELLS.find(([shots]) => shots.test(typed))?.[1];
-  const sport = named ?? sportOf({ aim });
+  if (spotOf({ aim })?.cards.length === 0) return null;
+  // The sport they picked, or else what their words give away. "Other" is a pick too: a volleyball serve isn't tennis.
+  const sport = aim.sport && aim.sport !== "other" ? aim.sport : (namedIn(aim.shot) ?? sportOf({ aim }));
   return sport in LIBRARY && sport !== "squash" ? sport : null;
 }
 

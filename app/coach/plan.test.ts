@@ -9,12 +9,13 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, ballsFor, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { countMessage } from "./practice-words";
 import { samplePlans } from "./sample";
+import { SPOTS } from "./spots";
 import { isLatest, type Still } from "./stills";
-import { capital, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
+import { aboutMore, capital, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
 const day = (n: number) => T0 + n * DAY_MS;
@@ -388,6 +389,53 @@ test("a captain's second phone knows the team from its players", () => {
   assert.equal(teamsOf(putTeam(store, team)).length, 1);
 });
 
+test("the sport and the ready-made shot travel at the end of the link, where an older page passes over them", () => {
+  const s = SPOTS.find((x) => x.id === "te-serve-1-wide-deuce")!;
+  const serve = plan({ fix: null, cue: "Reach up.", aim: { on: "words", shot: s.shot, target: s.target, sport: "tennis", spot: s.id } });
+  const parts = (p: Plan) => JSON.parse(Buffer.from(encode(p), "base64url").toString()) as unknown[];
+  const code = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  assert.deepEqual(decode(encode(serve)), serve);
+  assert.deepEqual(parts(serve)[17], ["tennis", "te-serve-1-wide-deuce"]);
+  assert.deepEqual(parts(serve)[6], [s.shot, s.target], "what an older page shows is the shot and the target in words");
+  assert.deepEqual(parts(serve).slice(13, 17), [0, [], 0, 0], "and the places before it read as nothing there");
+  // The same with a team, a count taken out and a step of practice in front of it.
+  const full: Plan = { ...serve, team: { id: "team0001", name: "Thirds" }, counts: [count(0, "first", 14)], out: [{ at: day(1), kind: "practice" }], practice: { at: day(2), step: 2 } };
+  assert.deepEqual(decode(encode(full)), full);
+  // A sport in the coach's own words, and links from before either was kept.
+  const own = plan({ fix: null, aim: { on: "words", shot: "kick serve", target: "In", sport: "tennis" } });
+  assert.deepEqual(parts(own)[17], ["tennis"]);
+  assert.deepEqual(decode(encode(own)), own);
+  assert.equal(parts(golf).length, 13);
+  assert.deepEqual(decode(encode(golf)), golf);
+  // Whatever anyone puts there, the words still open, and a drawing never sits beside words it wasn't drawn for.
+  for (const bad of [7, "x", null, [], ["squash", "te-serve-1-wide-deuce"], ["chess"], [{}, []], [null, "te-serve-1-wide-deuce"]]) assert.deepEqual(decode(code([...parts(serve).slice(0, 17), bad]))?.aim, { on: "words", shot: s.shot, target: s.target });
+  for (const bad of ["te-volley", "nope", 4, "x".repeat(5000)]) assert.deepEqual(decode(code([...parts(serve).slice(0, 17), ["tennis", bad]]))?.aim, { on: "words", shot: s.shot, target: s.target, sport: "tennis" });
+  assert.deepEqual(readPlan({ ...serve, aim: { ...serve.aim, target: "Anywhere" } })?.aim, { on: "words", shot: s.shot, target: "Anywhere", sport: "tennis" });
+  assert.equal(decode(code(parts(plan()).concat([0, [], 0, 0, ["tennis"]])))?.aim.on, "court", "a squash shot stays on its court");
+});
+
+test("a shot is the same shot whether or not the plan says which sport it is", () => {
+  const s = SPOTS.find((x) => x.id === "go-7-iron")!;
+  const before = plan({ fix: null, aim: { on: "words", shot: s.shot, target: s.target }, counts: [count(0, "first", 14), count(14, "retest", 20)] });
+  assert.equal(carryOver(before, { on: "words", shot: s.shot, target: s.target, sport: "golf", spot: s.id }).length, 1);
+});
+
+test("a count is as long as its shot allows, and long enough to call", () => {
+  const s = SPOTS.find((x) => x.id === "cr-seam")!;
+  const bowl = plan({ fix: null, aim: { on: "words", shot: s.shot, target: s.target, sport: "cricket", spot: s.id } });
+  assert.deepEqual([ballsFor("first", bowl), ballsFor("retest", bowl), ballsFor("practice", bowl)], [30, 30, 18]);
+  assert.deepEqual([ballsFor("first", plan()), ballsFor("retest", golf), ballsFor("practice", golf)], [40, 40, 20]);
+  const at = (hit: number, kind: Kind) => count(0, kind, hit, 30);
+  assert.equal(verdict(at(9, "first"), at(15, "retest")), "level");
+  assert.equal(verdict(at(9, "first"), at(18, "retest")), "up");
+  assert.equal(verdict(at(18, "first"), at(9, "retest")), "down");
+  assert.deepEqual([aboutMore(40), aboutMore(30)], [10, 9]);
+  const counted = { ...bowl, counts: [at(9, "first"), { ...at(15, "retest"), at: day(14) }] };
+  assert.equal(nextWords(counted, "level"), "Give it longer. Out of 30, it takes about 9 more in to rule out luck.");
+  assert.match(nextWords(counted, "short"), /a full 30/);
+  assert.match(lineFor(bowl, day(0)), /first 30 together/);
+});
+
 test("a link from before teams, and one that lies about its team, still open", () => {
   const old = JSON.parse(Buffer.from(encode(plan()), "base64url").toString()) as unknown[];
   assert.equal(old.length, 13); // what every link sent so far has in it
@@ -480,9 +528,9 @@ test("a player can take themselves off a phone, and nobody else goes with them",
 
 test("a set left half done says so on its button", () => {
   const store: Store = { ...EMPTY_STORE, open: { id: "abcd1234", kind: "first", marks: "ioiioi" } };
-  assert.equal(countWords("first", tapped(store, "abcd1234", "first")), "Carry on, 6 of 40");
-  assert.equal(countWords("practice", tapped(store, "abcd1234", "practice")), "Count 20 balls");
-  assert.equal(countWords("first", tapped(store, "efgh5678", "first")), "Count 40 balls");
+  assert.equal(countWords("first", tapped(store, "abcd1234", "first"), plan()), "Carry on, 6 of 40");
+  assert.equal(countWords("practice", tapped(store, "abcd1234", "practice"), plan()), "Count 20 balls");
+  assert.equal(countWords("first", tapped(store, "efgh5678", "first"), plan()), "Count 40 balls");
   assert.equal(tapped({ ...store, open: { ...store.open!, other: true } }, "abcd1234", "first"), 0);
 });
 
@@ -546,6 +594,6 @@ test("the message to a team says what it needs next, and never one player's numb
 
 test("the sport is guessed from a shot in the coach's own words", () => {
   const of = (shot: string) => sportOf({ aim: { on: "words", shot, target: "In" } });
-  assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(of), ["golf", "golf", "tennis", "tennis", "other", "other"]);
+  assert.deepEqual(["7-iron", "Pitch from 40 yards", "first serve", "backhand cross-court", "padel lob", "juggling"].map(of), ["golf", "golf", "tennis", "tennis", "padel", "other"]);
   assert.equal(sportOf(plan()), "squash");
 });

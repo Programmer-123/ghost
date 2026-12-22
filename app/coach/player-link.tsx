@@ -140,7 +140,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
         <div className="sticky bottom-0 z-10 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <div className="flex gap-2.5 sm:max-w-md">
             <Button onClick={() => onStart(next)} className={STICKY}>
-              {countWords(next, tapped(next))}
+              {countWords(next, tapped(next), plan)}
             </Button>
             <Button variant="outline" onClick={() => onFilm(next)} className={STICKY}>
               Count from video

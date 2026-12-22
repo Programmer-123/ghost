@@ -12,6 +12,8 @@ import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target }
 import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 import { STEPS, asksCoach, type Practice, type Step } from "./practice";
+import { WORD_SPORTS, type WordSport } from "./sport";
+import { spotOf, type Numbers } from "./spots";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
@@ -50,7 +52,9 @@ export type Size = keyof typeof SIZES;
 export const SIZE_IDS = ["small", "standard", "big"] as const satisfies readonly Size[];
 /** A squash shot, and the size of the box on the floor its first bounce has to land in. */
 export type CourtAim = { on: "court"; stroke: Stroke; shot: ShotId; size: Size };
-export type WordsAim = { on: "words"; shot: string; target: string };
+/** Any other sport's, in words that stand on their own. `sport` is the one the coach picked; plans from before it was
+ *  kept don't have one. `spot` is the ready-made shot it came from, which has a drawing (spots.ts). */
+export type WordsAim = { on: "words"; shot: string; target: string; sport?: WordSport; spot?: string };
 
 export type Plan = {
   id: string;
@@ -286,6 +290,10 @@ const KIND_CODE: Record<Kind, string> = { first: "f", practice: "p", retest: "r"
 const MINUTE = 60_000;
 const min = (at: number) => Math.round(at / MINUTE); // minutes keep a link short
 const VERSION = 1;
+/** Where a link has its sport, and the ready-made shot, after everything else: an older page passes over it and shows
+ *  the aim's own words. Nothing before it moves. */
+const SPORT_AT = 17;
+const OUT_AT = 14;
 
 /**
  * A whole plan as text for a link, as short as it can be: the times are minutes from when the plan was made, and a cue
@@ -300,7 +308,12 @@ export function encode(p: Plan): string {
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
+  const v: unknown[] = [VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])];
+  if (a.on === "words" && a.sport) {
+    while (v.length < SPORT_AT) v.push(v.length === OUT_AT ? [] : 0);
+    v.push(a.spot ? [a.sport, a.spot] : [a.sport]);
+  }
+  return b64(JSON.stringify(v));
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
@@ -315,12 +328,13 @@ export function decode(code: string): Plan | null {
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
   const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
+  const [sport, spot] = Array.isArray(v[SPORT_AT]) ? (v[SPORT_AT] as unknown[]) : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
   const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), other: o === 1 });
   const bit = (n: number) => typeof flags === "number" && (flags & n) !== 0;
   return readPlan({
     id, made: num(made) * MINUTE, coach, player, hand: bit(1) ? "left" : "right",
-    aim: a.length === 2 ? { on: "words", shot: a[0], target: a[1] } : { on: "court", stroke: a[0] === 1 ? "backhand" : "forehand", shot: a[1], size: SIZE_IDS[num(a[2])] },
+    aim: a.length === 2 ? { on: "words", shot: a[0], target: a[1], sport, spot } : { on: "court", stroke: a[0] === 1 ? "backhand" : "forehand", shot: a[1], size: SIZE_IDS[num(a[2])] },
     fix, cue: cue === 0 ? listed?.cue : cue, drill: drill === 0 ? listed?.drill : drill, gap, other,
     counts: (Array.isArray(counts) ? counts : []).map((c: unknown) => {
       const [at, k, hit, of, o, step] = Array.isArray(c) ? (c as unknown[]) : [];
@@ -538,7 +552,11 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
   const a = (v ?? {}) as Record<string, unknown>;
   if (a.on === "words") {
     const [shot, target] = [clean(a.shot, LIMITS.shot), clean(a.target, LIMITS.aim)];
-    return shot && target ? { on: "words", shot, target } : null;
+    if (!shot || !target) return null;
+    const sport = WORD_SPORTS.find((s) => s === a.sport);
+    const aim: WordsAim = { on: "words", shot, target, ...(sport ? { sport } : {}) };
+    const spot = spotOf({ aim: { ...aim, spot: clean(a.spot, LIMITS.shot) } });
+    return spot ? { ...aim, spot: spot.id } : aim;
   }
   const shot = SHOT_IDS.find((s) => s === a.shot);
   return shot ? { on: "court", stroke: a.stroke === "backhand" ? "backhand" : "forehand", shot, size: SIZE_IDS.find((z) => z === a.size) ?? "standard" } : null;
@@ -662,7 +680,10 @@ export const plansOf = (s: Store, p: Plan) =>
 export const theirs = (s: Store, p: Plan) =>
   s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
 export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
-export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
+/** How many balls each part takes. The same for nearly every shot: spots.ts has the ones that can't be, and why. */
+const NUMBERS: Numbers = { test: TEST_BALLS, practice: PRACTICE_BALLS, warm: 10, like: 30 };
+export const numbersOf = (p: Pick<Plan, "aim">): Numbers => spotOf(p)?.numbers ?? NUMBERS;
+export const ballsFor = (k: Kind, p: Pick<Plan, "aim">) => numbersOf(p)[k === "practice" ? "practice" : "test"];
 
 // ---- sets left half done ------------------------------------------------------------------------------------------
 

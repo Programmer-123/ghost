@@ -9,25 +9,8 @@ import { SHOTS } from "../ghost/target/shots";
 import { Aim } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, SIZE_IDS, clean, type Hand, type Plan, type Size, type Stroke } from "./plan";
+import { spotsFor } from "./spots";
 import { SPORTS, sportOf, tapeWords, type Sport } from "./words";
-
-/** Starting points in the sports with no court picture: a shot, and what counts as in. All theirs to reword. */
-const EXAMPLES: Record<Exclude<Sport, "squash">, { shot: string; target: string }[]> = {
-  tennis: [
-    { shot: "first serve", target: "In the outer half of the service box" },
-    { shot: "backhand cross-court", target: "In the far half of the court, past the service line" },
-    { shot: "second serve return", target: "Over the net and past the service line" },
-  ],
-  golf: [
-    { shot: "7-iron", target: "Finishes on the green" },
-    { shot: "driver", target: "Between the two markers" },
-    { shot: "pitch from 40 yards", target: "Within 10 yards of the flag" },
-  ],
-  other: [
-    { shot: "badminton low serve", target: "In, and within a foot of the short line" },
-    { shot: "padel lob", target: "Bounces past the service line, before the back glass" },
-  ],
-};
 
 export type ShotDraft = { sport: Sport; stroke: Stroke; shot: (typeof SHOTS)[number]["id"]; size: Size; ownShot: string; ownTarget: string };
 
@@ -110,7 +93,7 @@ export function ShotFields({ d, onShot, onSport, hand, onHand, ids, missing }: P
       ) : (
         <>
           <div role="group" aria-label="Shots to start from" className="flex flex-wrap gap-2">
-            {EXAMPLES[d.sport].map((x) => (
+            {spotsFor(d.sport).map((x) => (
               <Segment key={x.shot} pressed={d.ownShot === x.shot && d.ownTarget === x.target} onClick={() => onShot({ ownShot: x.shot, ownTarget: x.target })} className="px-3.5!">
                 {x.shot}
               </Segment>
