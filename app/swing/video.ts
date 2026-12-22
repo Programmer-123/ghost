@@ -12,10 +12,14 @@ const OPEN_MS = 20_000, SEEK_MS = 10_000;
  * copying too soon gives the picture before: seen in Chromium, where it moved a knee by 2 degrees.
  */
 const LATE_MS = 4000;
-/** Once a new picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
+/** Once a picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
 const BETTER_MS = 250;
 /** A browser that has never said which picture it shows, after this many, isn't waited on that long again. */
 const NEVER_SAID = 3, SETTLE_MS = 40;
+/** The longest one picture is believed to last, s: 10 a second. */
+const LONGEST_S = 0.1;
+/** Times one video is opened again when it fails or hangs. More than once, because a phone can be locked more than once. */
+const REOPENS = 3;
 
 export type Film = {
   video: HTMLVideoElement;
@@ -34,21 +38,25 @@ export async function inSight(stop?: AbortSignal): Promise<void> {
   }
 }
 
-/** One event, or an error when the video fails or it takes too long. The time only counts while the page is in sight. */
-function heard(video: HTMLVideoElement, type: string, ms: number, start: () => void): Promise<void> {
+/** `p`, or ClipError "stopped" once it has taken longer than `ms`. The time only counts while the page is in sight. */
+function inTime(p: Promise<void>, ms: number, what: string): Promise<void> {
   return new Promise((ok, fail) => {
     let left = ms;
-    const end = (what: () => void) => {
-      clearInterval(clock);
-      video.removeEventListener(type, yes);
-      video.removeEventListener("error", no);
-      what();
-    };
-    const yes = () => end(ok), no = () => end(() => fail(new Error(`${type}: ${video.error?.message || "the video failed"}`)));
     const clock = setInterval(() => {
       if (!document.hidden) left -= 250;
-      if (left <= 0) end(() => fail(new Error(`${type}: took too long`)));
+      if (left > 0) return;
+      clearInterval(clock);
+      fail(new ClipError("stopped", `${what}: took too long`));
     }, 250);
+    p.finally(() => clearInterval(clock)).then(ok, fail);
+  });
+}
+
+/** One event, or an error when the video fails first. */
+function heard(video: HTMLVideoElement, type: string, start: () => void): Promise<void> {
+  return new Promise((ok, fail) => {
+    const end = () => { video.removeEventListener(type, yes); video.removeEventListener("error", no); };
+    const yes = () => { end(); ok(); }, no = () => { end(); fail(new Error(`${type}: ${video.error?.message || "the video failed"}`)); };
     video.addEventListener(type, yes);
     video.addEventListener("error", no);
     start();
@@ -60,7 +68,7 @@ export const covers = (from: number, at: number, each: number) => at - from > -e
 
 export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   // A file the phone can't hand over (still in iCloud, or moved since) is a different trouble from one it can't play.
-  await orStop(file.slice(0, 16).arrayBuffer().catch((e: unknown) => { throw new ClipError("file", e); }), stop);
+  const readable = file.slice(0, 16).arrayBuffer().catch((e: unknown) => { throw new ClipError("file", e); });
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.muted = true;
@@ -83,43 +91,61 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   let showing: number | null = null;
   const begin = async () => {
     showing = null;
-    await heard(video, "loadedmetadata", OPEN_MS, () => { video.src = url; video.load(); });
+    const opened = heard(video, "loadedmetadata", () => { video.src = url; video.load(); });
+    // An iPhone draws nothing from a video, and copies nothing, until it has been played once, and may not load its
+    // pictures before that either. So it's asked to play at once. A phone that says no (Low Power Mode) may still show
+    // its pictures, and if they come out black the coach is told that.
+    const played = video.play().catch(() => {});
+    await inTime(opened, OPEN_MS, "opening");
     // A browser that knows the sound but not the picture (HEVC on many computers) opens it with no size.
     if (!video.videoWidth || !video.videoHeight || !(video.duration > 0)) throw new Error("no picture");
-    // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
-    await Promise.race([video.play().catch(() => {}), wait(3000)]);
+    await inTime(played, OPEN_MS, "playing");
     video.pause();
   };
   try {
-    await orStop(begin().catch((e: unknown) => { throw new ClipError("video", e); }), stop);
+    const opened = begin().catch(async (e: unknown) => {
+      await readable;
+      throw e instanceof ClipError ? e : new ClipError("video", e);
+    });
+    await orStop(Promise.all([readable, opened]), stop);
   } catch (e) {
     close();
     throw e;
   }
-  let quiet = 0, came = () => {};
+  let said = 0, quiet = 0, reopened = 0, came = () => {};
+  /** Where the last jump went, and how long its neighbour lasted, s. A phone films fewer pictures a second in dim light. */
+  let asked = NaN, lasts = 0;
   const says = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
-  const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; came(); listen(); });
+  const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; said += 1; came(); listen(); });
   if (says) listen();
   const seek = async (s: number, each: number) => {
-    const was = showing;
-    await heard(video, "seeked", SEEK_MS, () => { video.currentTime = s; });
-    // Nothing is said when the picture hasn't changed, and nothing is needed: the right one is showing already.
-    const right = () => showing !== null && covers(showing, s, each);
+    const was = showing, before = said;
+    await inTime(heard(video, "seeked", () => { video.currentTime = s; }), SEEK_MS, "jumping");
+    // Chromium and Safari's engine both say which picture is showing after every jump, the same one or not (seen on each
+    // of 231 jumps), so once one of them has spoken there's little left to wait for.
+    const right = () => showing !== null && covers(showing, s, Math.max(each, lasts));
     for (let left = says && quiet < NEVER_SAID ? LATE_MS : SETTLE_MS; !right() && left > 0; ) {
-      const from = performance.now(), before = showing;
+      if (said > before) left = Math.min(left, BETTER_MS);
+      const from = performance.now();
       await Promise.race([new Promise<void>((ok) => { came = ok; }), wait(left)]);
-      left = showing === before ? left - (performance.now() - from) : BETTER_MS;
+      left -= performance.now() - from;
     }
-    quiet = right() || showing !== was ? 0 : quiet + 1;
+    quiet = right() || said > before ? 0 : quiet + 1;
+    // Two jumps no more than one picture apart that landed on two pictures landed on neighbours.
+    if (was !== null && showing !== null && showing !== was && Math.abs(s - asked) < each * 1.1) lasts = Math.min(Math.abs(showing - was), LONGEST_S);
+    asked = s;
   };
   return {
     video, close,
     goTo: async (ms, each) => {
       try {
         await seek(ms / 1000, each / 1000);
-      } catch {
-        // Opened afresh and asked once more. A phone that has been locked can leave a jump that never lands, and Safari's
-        // engine gives up on some videos part-way through one. It did open, so it's never said that it can't be played.
+      } catch (e) {
+        if (reopened >= REOPENS) throw new ClipError("stuck", e);
+        reopened += 1;
+        // Opened afresh and asked once more, keeping everything read so far. A phone that has been locked can leave a jump
+        // that never lands, and Safari's engine gives up on some videos part-way through one. It did open, so it's never
+        // said that it can't be played.
         await begin().then(() => seek(ms / 1000, each / 1000)).catch((e: unknown) => { throw new ClipError("stuck", e); });
       }
     },

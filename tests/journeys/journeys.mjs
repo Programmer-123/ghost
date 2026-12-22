@@ -343,13 +343,20 @@ export const JOURNEYS = {
     await p.look();
   },
 
-  /** A player checks a video before sending it, and hears the one thing to change. */
-  async "film check"({ phone, clips, small }) {
+  /** A player checks a video before sending it, and hears the one thing to change. Chrome's stops part way instead: the
+   *  body check already waits there for its tracker, which has no graphics card on GitHub and takes every core. */
+  async "film check"({ phone, clips, engine, small }) {
     const { body } = await clips;
     const p = await phone("player", { small });
     await p.open("#/filming/squash/right/backhand");
     await p.says(/^On the floor by the right side wall/);
     await p.page.locator("input[type=file]").setInputFiles(body);
+    if (engine === "chromium") {
+      await p.page.getByText(/^Looking at swing 1 of 1$/i).waitFor({ timeout: 90_000 });
+      await p.btn("Stop").click();
+      await p.btn("Check my video").waitFor();
+      return p.look();
+    }
     const found = p.page.getByRole("region", { name: "What it found" });
     await found.or(p.page.getByText("NOT READ")).first().waitFor({ timeout: 150_000 });
     assert.equal(await found.count(), 1, "the video wasn't read");

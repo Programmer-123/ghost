@@ -76,9 +76,8 @@ export async function clips(root, engine) {
   };
   const [film, body] = await Promise.all([
     make("three-balls", [1.5, 5.4, 9.5], 12, ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]),
-    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip. A WebM file doesn't say
-    // how many it has a second, so the reader asks for 30, and in one with fewer Chromium waits for pictures that never come.
-    make("one-swing", [1.5], 3, ["-loop", "1", "-framerate", engine === "chromium" ? "30" : "10", "-i", path.join(root, "public/coach/example-swing.jpg")]),
+    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip.
+    make("one-swing", [1.5], 3, ["-loop", "1", "-framerate", "10", "-i", path.join(root, "public/coach/example-swing.jpg")]),
   ]);
   return { film, body };
 }
