@@ -114,6 +114,7 @@ test("messages name who they can, and end with the link", () => {
   assert.equal(matchSent(run(start({ games: 4 }), "t".repeat(32)), url), `Alex v Jo, 22 Dec. Jo won 4-0 4-0. See where the points went: ${url}`);
   assert.equal(matchSent(run(start({ games: 0 }, "us", "李娜", ""), "uut"), url), `李娜's match, 22 Dec. 李娜 won 2 of 3 points. See where the points went: ${url}`);
   assert.equal(matchSent(run(start(), "u"), url), `Alex v Jo, 22 Dec. See where the points went: ${url}`);
+  assert.match(matchSent({ ...run(start(), "uuuu"), done: true }, url), /\. Stopped at 1-0\. /);
   assert.deepEqual([matchName(m), matchName({ player: "", against: "Jo" }), matchName({ player: "", against: "" })], ["Alex v Jo", "The match against Jo", "The match"]);
   assert.equal(formatWords({ games: 4, noAd: true, decider: true }), "Short sets, to 4, sudden death at deuce, a tie-break to 10 for a third set");
   assert.equal(formatWords({ games: 0, noAd: true }), "Just points");

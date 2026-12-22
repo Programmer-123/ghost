@@ -4,7 +4,7 @@
 
 import { sameName, yourName, type Store } from "../coach/plan";
 import { capital, day } from "../coach/words";
-import { called, other, play, scoreOf, setsLine, type End, type Format, type Match, type Played, type Point, type Score, type Side, type Stroke, type Where, type Why } from "./match";
+import { called, play, scoreOf, setsLine, type End, type Format, type Match, type Played, type Point, type Score, type Side, type Stroke, type Where, type Why } from "./match";
 import type { Ask, More } from "./match-tap";
 
 /** The two of them, as they go in the middle of a sentence. */
@@ -37,7 +37,7 @@ export type Ending = { won: boolean; end: Extract<End, "serve" | "winner" | "mis
 export function endings(names: Names, by: Side): [won: Ending | null, lost: Ending | null][] {
   const us = capital(names.us), them = capital(names.them);
   return [
-    by === "us" ? [{ won: true, end: "serve", who: `${us}'s serve`, did: "won it", note: "An ace, or no return" }, null] : [null, { won: false, end: "serve", who: us, did: "missed the return", note: "Or it was an ace" }],
+    by === "us" ? [{ won: true, end: "serve", who: `${us}'s serve`, did: "won it", note: "Ace, or missed return" }, null] : [null, { won: false, end: "serve", who: us, did: "missed the return", note: "Or it was an ace" }],
     [{ won: true, end: "winner", who: us, did: "hit a winner" }, { won: false, end: "winner", who: them, did: "hit a winner" }],
     [{ won: true, end: "miss", who: them, did: "missed" }, { won: false, end: "miss", who: us, did: "missed" }],
   ];
@@ -157,7 +157,7 @@ export const askToTap = (m: Match, url: string) => `Will you tap ${m.player ? `$
 /** Back to the coach who asked, or to anybody. */
 export function matchSent(m: Match, url: string): string {
   const s = scoreOf(m), names = namesIn(m);
-  const how = s.over ? `${capital(names[s.over])} won ${s.over === "us" ? setsLine(m) : turned(setsLine(m))}` : m.format.games ? (setsLine(m) ? `${setsLine(m)} so far` : "") : `${capital(names.us)} won ${s.points[0]} of ${m.points.length} points`;
+  const how = s.over ? `${capital(names[s.over])} won ${s.over === "us" ? setsLine(m) : turned(setsLine(m))}` : m.format.games ? (setsLine(m) ? (m.done ? `Stopped at ${setsLine(m)}` : `${setsLine(m)} so far`) : "") : `${capital(names.us)} won ${s.points[0]} of ${m.points.length} points`;
   return `${matchName(m)}, ${day(m.at)}.${how ? ` ${how}.` : ""} See where the points went: ${url}`;
 }
 /** A score with the winner's games first, as anybody would say it. */
