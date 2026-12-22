@@ -12,12 +12,12 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, setsToAdd, theirNext, wantsSecond, type Kind, type Plan } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, wantsSecond, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
 import { useLink } from "./use-page";
-import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestName } from "./words";
+import { FILM_SWINGS, FILM_WORDS, PAID_WORDS, capital, coachName, countWords, day, plannedFor, retestName, settleWords } from "./words";
 
 type Props = {
   /** The plan with this phone's own counts in it. */
@@ -47,7 +47,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const coach = coachName(plan);
   const only = justCounts(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
-  const tooClose = `Your re-test was too close to call. ${setsToAdd(plan, now) === 2 ? "Two more sets, on two days," : "Another set"} would probably settle it.`;
+  const tooClose = `Your re-test was too close to call. ${settleWords(plan, now, true)} ${PAID_WORDS}`;
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = add
     ? [`Count another ${TEST_BALLS}.`, next === "first" ? "Your second set, before you start on anything. The two together are your first count." : tooClose]
@@ -55,7 +55,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
     ? next === "first"
       ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you send it.`]
       : next === "retest"
-        ? [`Count ${TEST_BALLS} again.`, "Same shot, same target. See if it moved."]
+        ? [`Count ${TEST_BALLS} again.`, `Same shot, same target. See if it moved.${plannedFor(plan)}`]
         : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
@@ -126,7 +126,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              {add && plan.cue && <p className="text-[16px] leading-relaxed text-pretty">{tooClose}</p>}
+              {plan.cue && next === "retest" && (add || plannedFor(plan)) && <p className="text-[16px] leading-relaxed text-pretty">{add ? tooClose : plannedFor(plan)}</p>}
               <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && !add && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>

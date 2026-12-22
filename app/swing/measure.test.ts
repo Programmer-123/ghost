@@ -43,6 +43,14 @@ test("a knee bent across the picture reads as its bend", () => {
   }
 });
 
+test("with no way forward to go on, the front knee isn't guessed", () => {
+  const still = player().map((q) => ({ ...q, p: q.p.map((a, i) => (i === LM.rWrist ? { ...a, x: 0.7 } : a)) }));
+  const r = readSwing(still, 1000, "right", 1)!;
+  assert.equal(r.forward, 0);
+  assert.equal(r.values.knee, undefined);
+  assert.equal(r.why.knee, "view");
+});
+
 test("a shin pointing at the camera isn't read", () => {
   const r = readSwing(player({ depth: 1 }), 1000, "right", 1)!;
   assert.equal(r.values.knee, undefined);
@@ -104,8 +112,13 @@ test("numbers read the way a coach says them", () => {
   assert.equal(show("ahead", 0.31), "31%");
 });
 
-test("nothing is called with fewer than three readable swings on either side", () => {
+test("nothing is called with fewer than six readable swings on either side, and six are enough", () => {
   const one = summarise(swingsWith([30])), two = summarise(swingsWith([60, 61])), many = summarise(swingsWith([60, 61, 59, 60, 62]));
+  for (let n = 3; n <= 6; n += 1) {
+    const around = (v: number) => summarise(swingsWith([0, 1, -1, 2, -2, 0.5].slice(0, n).map((d) => v + d)));
+    const knee = compare(around(20), around(60)).find((c) => c.id === "knee")!;
+    assert.deepEqual([knee.real, knee.few], [n === 6, n < 6], `${n} swings each`);
+  }
   for (const [a, b] of [[one, one.map((s) => (s.id === "knee" ? { ...s, middle: 70, values: [70] } : s))], [many, two], [two, many]] as const) assert.ok(compare(a, b).every((c) => !c.real));
 });
 

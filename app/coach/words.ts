@@ -8,7 +8,7 @@ import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
 import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, adding, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, setsToAdd, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict, type Whole } from "./plan";
-import { SET, canAdd, moreSets, wouldShow } from "./settle";
+import { EXTRAS, SET, canAdd, moreSets, wouldShow } from "./settle";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -108,7 +108,7 @@ export function whenMade(c: Count & { sets?: readonly Count[] }): string {
   return `${from.split(" ")[1] === to.split(" ")[1] ? from.split(" ")[0] : from} to ${to}`;
 }
 
-export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", look: "Your call", quiet: "Gone quiet", more: "One more set", second: "One set in", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
+export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", look: "Your call", quiet: "Gone quiet", more: "Next set to come", second: "One set in", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
 
 /** One line under a player's name: what happened last and what is next. */
 export function lineFor(p: Plan, now: number): string {
@@ -119,7 +119,7 @@ export function lineFor(p: Plan, now: number): string {
   if (s === "fix") return `Their first count came ${last ? ago(last.at, now) : "in"}`;
   if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
   if (s === "second") return p.remote ? "Waiting for their second set, on another day" : `Count the second ${TEST_BALLS} ${adding(p, now) ? "together" : "on another day"}`;
-  if (s === "more") return `Too close to call. ${setsToAdd(p, now) === 1 ? `Another ${TEST_BALLS}` : `Two more ${TEST_BALLS}s`} would probably settle it`;
+  if (s === "more") return `Too close to call. ${p.remote ? "Waiting for their next set" : `The next set ${adding(p, now) ? "can be counted now" : "is for another day"}`}`;
   if (s === "look") return "Their practice needs you to pick what's next";
   if (s === "quiet") return `Last count ${last ? ago(last.at, now) : "never"}`;
   if (s === "practising") return `Last count ${last ? ago(last.at, now) : ""}, re-test ${due === null ? "" : until(due, now)}`;
@@ -134,15 +134,33 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
-/** What would settle a re-test that's too close to call, or why it can't be settled now. `you` = said to the player. */
+/** How many balls a re-test can come to, said before it is counted: a set added because the last one was close is only
+ *  fair when it was always going to be. */
+export const PLANNED_WORDS = `If it's too close to call, the plan is up to two more sets of ${SET}, on other days.`;
+/** The same for one plan, or "" when its first count is a size that sets can't be added to. */
+export function plannedFor(p: Plan): string {
+  const first = firstOf(p);
+  return first && canAdd(first) ? ` ${PLANNED_WORDS}` : "";
+}
+/** Beside every offer of an added set: what the stricter levels in settle.ts are for. */
+export const PAID_WORDS = "That's in the plan. The total then has to clear a higher bar, to pay for the extra look.";
+/** The gap between two counts, in every 40 balls: "9 more", "about 5 fewer". */
+function gapWords(before: Count, after: Count): string {
+  const gap = SET * (after.hit / after.of - before.hit / before.of);
+  const n = Math.round(Math.abs(gap));
+  return `${Math.abs(Math.abs(gap) - n) < 0.01 ? "" : "about "}${n} ${gap > 0 ? "more" : "fewer"}`;
+}
+/** What would settle a re-test that's too close to call, with the gap that takes for granted, or why it can't be settled
+ *  now. `you` = said to the player. */
 export function settleWords(p: Plan, now: number, you = false): string {
   const [first, again] = [firstOf(p), retestOf(p)];
   if (!first || !again) return "";
   const n = setsToAdd(p, now);
-  if (n) return `If ${you ? "you" : "they"} keep hitting like this, ${n === 1 ? `another ${SET} on a different day` : `two more ${SET}s, on two more days,`} would probably settle it.`;
+  if (n) return `If ${you ? "you" : "they"} keep hitting the target ${gapWords(first, again)} times in every ${SET} than at first, ${n === 1 ? `another ${SET} on a different day` : `two more sets of ${SET}, on two more days,`} would probably settle it.`;
   if (you) return "";
   const next = first.of <= SET && !p.team && !p.noVideo ? ` Next time, count two sets of ${SET} before you start, on two days.` : "";
-  if (!canAdd(first) || again.of % SET) return `Count all ${SET} each time. Then another set can be added when it's this close.`;
+  if (again.sets.length > EXTRAS) return `Every set in the plan is in, so leave it as too close to call.${next}`;
+  if (!canAdd(first) || again.of % SET) return `Count all ${SET} each time, so that sets can be added as planned.`;
   if (moreSets(first, again)) return `It's too long ago to add another set to.${next}`;
   if (!wouldShow(first, again)) return `More balls now probably won't settle it, because the two are so alike.${next}`;
   return first.of <= SET ? `More balls now probably won't settle it, because the first count was only ${first.of}.${next}` : "More balls now probably won't settle it. If something has changed, it's by a little.";
@@ -151,7 +169,8 @@ export function settleWords(p: Plan, now: number, you = false): string {
 export function nextWords(p: Plan, means: Verdict, now: number): string {
   if (means === "up") return "Send them the report, then pick the next shot.";
   if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
-  if (means === "level" && (setsToAdd(p, now) || !justCounts(p))) return settleWords(p, now);
+  if (means === "level" && setsToAdd(p, now)) return `${settleWords(p, now)} ${PAID_WORDS}`;
+  if (means === "level" && !justCounts(p)) return settleWords(p, now);
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
   return "Check it was the same feed and target. If it was, change the fix.";
 }
@@ -183,8 +202,8 @@ export function nudge(p: Plan, now: number, url: string): string {
   if (s === "second" && first) return `${hi(p)}your first set is in, ${of(first)}. Before we start on anything, ${p.remote ? `count another ${TEST_BALLS} on a different day and send me the number. ${url}` : `we'll count another ${TEST_BALLS} on a different day. When are you next free?`}`;
   const again = retestOf(p);
   if (s === "more" && first && again) {
-    const ask = p.remote ? `Count another ${TEST_BALLS} on a different day and send me the number. ${url}` : `Another ${TEST_BALLS} on a different day would help. When are you next free?`;
-    return `${hi(p)}your ${shotWords(p)} went from ${of(first)} to ${of(again)}, which is too close to call. ${ask}`;
+    const ask = p.remote ? `Send me the number. ${url}` : "When are you next free?";
+    return `${hi(p)}your ${shotWords(p)} went from ${of(first)} to ${of(again)}, which is too close to call. As planned, next is another ${TEST_BALLS} on a different day. ${ask}`;
   }
   if (s === "retest" && first && p.remote) {
     return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${TEST_BALLS} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;

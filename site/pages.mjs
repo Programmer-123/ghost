@@ -84,7 +84,7 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 export async function legalPages(dir, seller, css) {
   return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
     const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller ?? {}));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller)}</footer>` }) };
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller)}</footer>` }) };
   }));
 }
 

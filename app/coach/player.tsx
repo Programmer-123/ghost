@@ -2,17 +2,18 @@
 
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
-import { useState } from "react";
-import { ArrowLeft, FileText, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { Back } from "./menu";
 import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { AnotherSet } from "./sets";
 import { useLink } from "./use-page";
-import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, plannedFor, retestName, shotWords, who } from "./words";
 
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
@@ -20,6 +21,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   const state = stateOf(plan, now);
   const o = outcome(plan);
   const add = adding(plan, now);
+  const result = o && (state === "waiting" || state === "done" || state === "more"); // the result is what the top of the page is about
   const here = `#/p/${plan.id}`;
   const url = link("plan", encode(plan));
   const begin = (kind: Kind, words: string, more = false) => {
@@ -30,9 +32,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href={plan.team ? `#/team/${plan.team.id}` : "#/players"} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {plan.team ? plan.team.name : "Players"}
-        </a>
+        <Back href={plan.team ? `#/team/${plan.team.id}` : "#/players"}>{plan.team ? plan.team.name : "Players"}</Back>
         {news > 0 && (
           <p role="status">
             <Tag tone="you">{news === 1 ? "1 NEW COUNT" : `${news} NEW COUNTS`}</Tag>
@@ -88,7 +88,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {state === "look" && <Next title={`Pick what ${who(plan)} does next.`}>Their counts have gone as far as they can on their own.</Next>}
             {state === "retest" && (
               <>
-                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.</Next>
+                <Next title="Time to count again.">{lineFor(plan, now)}. Same shot, same target, same feed, {TEST_BALLS} balls.{plannedFor(plan)}</Next>
                 {plan.remote ? (
                   <SendBox text={nudge(plan, now, url)} label={`Ask ${who(plan)}`} />
                 ) : (
@@ -116,7 +116,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
                 )}
               </>
             )}
-            {o && (state === "waiting" || state === "done" || state === "more") && (
+            {result && (
               <>
                 <BeforeAfter plan={plan} />
                 <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means, now)} ${lineFor(plan, now)}.` : nextWords(plan, o.means, now)}</Next>
@@ -153,53 +153,74 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
         </section>
       </div>
 
-      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1">
-        {plan.cue && !plan.ended && (
-          <LinkButton variant="ghost" href={`${here}/reply`} className="px-0!">
-            <Video aria-hidden /> Reply to a video
+      <section className="flex flex-col gap-3">
+        <Label>{`More for ${who(plan)}`}</Label>
+        <ul className="grid gap-x-20 border-b lg:grid-cols-2 lg:border-b-0">
+          {!result && (
+            <Tool href={`${here}/report`} icon={<FileText />} title="Lesson report">
+              Your cue, their count and what to practise, as a PDF
+            </Tool>
+          )}
+          {plan.cue && !plan.ended && (
+            <Tool href={`${here}/reply`} icon={<Video />} title="Reply to a video">
+              Stop it on a frame, draw on it, send it back
+            </Tool>
+          )}
+          {o && (
+            <Tool href={`${here}/result`} icon={<Share2 />} title="A picture to post">
+              Before and after, with their name or without
+            </Tool>
+          )}
+          <Tool href={`${here}/swing`} icon={<PersonStanding />} title="Body check">
+            Compare a swing from before with one from after. Being tested
+          </Tool>
+          {plan.remote && (state === "start" || state === "retest") && (
+            <Tool href={`${here}/count/${state === "start" ? "first" : "retest"}`} icon={<Grid3x3 />} title={begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}>
+              If you&apos;re on court together
+            </Tool>
+          )}
+          {plan.remote && add && (
+            <Tool href={`${here}/count/${add}/more`} icon={<Grid3x3 />} title={begin(add, `${countWords(add, 0, true)} with them`, true)}>
+              If you&apos;re on court together
+            </Tool>
+          )}
+          {(state === "practising" || state === "look" || state === "quiet" || state === "waiting" || state === "more") && (
+            <>
+              <Tool href={`${here}/count/practice`} icon={<Grid3x3 />} title={begin("practice", `Count ${PRACTICE_BALLS} with them`)}>
+                A practice count, if you&apos;re on court together
+              </Tool>
+              <Tool href={`${here}/count/retest`} icon={<CalendarCheck />} title={`${retestName(plan)} early`}>
+                {TEST_BALLS} balls now, before it&apos;s due
+              </Tool>
+            </>
+          )}
+        </ul>
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-1 pt-2">
+          <LinkButton variant="ghost" href={`${here}/edit`} className="px-0!">
+            <Pencil aria-hidden /> Change the words
           </LinkButton>
-        )}
-        {plan.remote && (state === "start" || state === "retest") && (
-          <LinkButton variant="ghost" href={`${here}/count/${state === "start" ? "first" : "retest"}`} className="px-0!">
-            {begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}
-          </LinkButton>
-        )}
-        {plan.remote && add && (
-          <LinkButton variant="ghost" href={`${here}/count/${add}/more`} className="px-0!">
-            {begin(add, `${countWords(add, 0, true)} with them`, true)}
-          </LinkButton>
-        )}
-        {(state === "practising" || state === "look" || state === "quiet" || state === "waiting" || state === "more") && (
-          <>
-            <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
-              {begin("practice", `Count ${PRACTICE_BALLS} with them`)}
-            </LinkButton>
-            <LinkButton variant="ghost" href={`${here}/count/retest`} className="px-0!">
-              {retestName(plan)} early
-            </LinkButton>
-          </>
-        )}
-        {!(o && (state === "waiting" || state === "done" || state === "more")) && (
-          <LinkButton variant="ghost" href={`${here}/report`} className="px-0!">
-            <FileText aria-hidden /> Lesson report
-          </LinkButton>
-        )}
-        {o && (
-          <LinkButton variant="ghost" href={`${here}/result`} className="px-0!">
-            <Share2 aria-hidden /> A picture to post
-          </LinkButton>
-        )}
-        <LinkButton variant="ghost" href={`${here}/swing`} className="px-0!">
-          <PersonStanding aria-hidden /> Body check
-        </LinkButton>
-        <LinkButton variant="ghost" href={`${here}/edit`} className="px-0!">
-          <Pencil aria-hidden /> Change the words
-        </LinkButton>
-        <Button variant="ghost" className="px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onDrop() : setSure(true))}>
-          <Trash2 aria-hidden /> {sure ? "Tap again to remove" : `Remove ${who(plan)}`}
-        </Button>
-      </footer>
+          <Button variant="ghost" className="px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onDrop() : setSure(true))}>
+            <Trash2 aria-hidden /> {sure ? "Tap again to remove" : `Remove ${who(plan)}`}
+          </Button>
+        </div>
+      </section>
     </div>
+  );
+}
+
+/** Something else a coach can do with this player, and what comes of it. */
+function Tool({ href, icon, title, children }: { href: string; icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <li className="border-t">
+      <a href={href} className="group flex min-h-[72px] items-center gap-4 py-3.5 transition-colors hover:bg-(--accent) [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:stroke-[1.25] [&_svg]:text-muted-foreground [&_svg]:transition-colors hover:[&_svg]:text-foreground">
+        <span aria-hidden className="flex w-6 justify-center">{icon}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-[17px] leading-tight">{title}</span>
+          <span className="text-[14px] leading-snug text-pretty text-(--soft)">{children}</span>
+        </span>
+        <ArrowRight aria-hidden />
+      </a>
+    </li>
   );
 }
 
@@ -226,7 +247,7 @@ function Lessons({ id, lessons }: { id: string; lessons: readonly Lesson[] }) {
   );
 }
 
-function Next({ title, children }: { title: string; children: React.ReactNode }) {
+function Next({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">{title}</h2>

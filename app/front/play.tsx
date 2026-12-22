@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink, SendBox } from "../coach/bits";
-import type { Store } from "../coach/plan";
+import type { Plan, Store } from "../coach/plan";
 import { PickUp } from "./front";
 import { HEADING, LEAD, TITLE, WORDS, WRAP } from "./look";
 import { pageHref, pageUrl } from "./pages";
@@ -20,12 +20,12 @@ const HOW: [string, string][] = [
   ["Look", "Your count, and one that went in beside one that didn't."],
 ];
 
-export function Play({ mine }: { mine: Store }) {
+export function Play({ mine, seen }: { mine: Store; seen: Plan | null }) {
   const base = useBase();
   return (
     <div className="flex flex-col">
-      <PickUp mine={mine} />
-      <section className={cn(WRAP, "grid gap-10 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
+      <PickUp mine={mine} seen={seen} />
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-6 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-10")}>
         <div className="flex min-w-0 flex-col gap-6">
           <h1 className={TITLE}>Make your practice count.</h1>
           <p className={LEAD}>Most practice feels useful. Film one shot, mark what went in, and you have a number to beat next time.</p>
@@ -48,7 +48,7 @@ export function Play({ mine }: { mine: Store }) {
         </div>
       </section>
 
-      <section className={cn(WRAP, "grid gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <div className="flex flex-col gap-3">
           <h2 className={HEADING}>Better with your coach.</h2>
           <p className={WORDS}>They watch your video, send you one thing to work on, and see your counts come in. Then you count again together. Send them this.</p>
@@ -56,7 +56,7 @@ export function Play({ mine }: { mine: Store }) {
         <SendBox text={`Could we try this? You set me one fix, I count the shot while I practise, and we count it again in two weeks. No app, no login. ${pageUrl("coach", base)}`} label="Send it to my coach" />
       </section>
 
-      <section className={cn(WRAP, "grid gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <div className="flex flex-col gap-3">
           <Tag className="self-start">NEW · BEING TESTED</Tag>
           <h2 className={HEADING}>See what changed in your swing.</h2>
