@@ -346,7 +346,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
               Use an example swing
             </Button>
           )}
-          <p className="max-w-[26em] text-[14px] leading-relaxed text-balance text-(--soft)">Sent on WhatsApp? Save it to your photos first. It stays on this phone: nothing is uploaded.</p>
+          <p className="max-w-[26em] text-[14px] leading-relaxed text-balance text-(--soft)">Sent on WhatsApp? Save it to your photos first. The video stays on this phone and is never uploaded.</p>
         </div>
       </div>
     );

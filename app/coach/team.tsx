@@ -86,7 +86,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: their count travels inside the link. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
         </section>
       </div>

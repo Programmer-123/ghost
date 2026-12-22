@@ -36,7 +36,9 @@ async function script(file, define) {
     entryPoints: [path.join(ROOT, "site/move", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
     define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
   });
-  return made.outputFiles[0].text;
+  const text = made.outputFiles[0].text;
+  if (text.includes("process.env")) throw new Error(`site/move/${file} asks for a build setting it isn't given, and would stop in a browser`);
+  return text;
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
@@ -45,11 +47,12 @@ async function newSite() {
   const seller = sellerFrom(process.env);
   const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
   if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: server.includes('"durable_objects"') ? "on" : "off" } });
+  const keep = server.includes('"durable_objects"') ? "on" : "off"; // signing in needs somewhere to save to (site/keep)
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
-  const js = await script("receive.ts", { OLD_SITE: OLD });
+  const js = await script("receive.ts", { OLD_SITE: OLD, "process.env.COACH_KEEP": keep });
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
@@ -77,7 +80,7 @@ async function oldSite() {
   const site = path.join(ROOT, "out/old");
   await rm(site, { recursive: true, force: true });
   await mkdir(path.join(site, "fonts"), { recursive: true });
-  const js = await script("send.ts", { NEW_SITE: NEW });
+  const js = await script("send.ts", { NEW_SITE: NEW, "process.env.COACH_KEEP": "off" });
   const file = name("send", js, "js");
   await Promise.all([
     writeFile(path.join(site, css), styles),
