@@ -37,7 +37,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `plan.ts` | What a plan is, the links, the verdict, who needs the coach today |
 | `words.ts` | Every sentence and message |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
-| `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side |
+| `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
 | `join.tsx` | What a player sees from the team's link |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
@@ -58,7 +58,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 
 `npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. That is the page coaches and players get, and `coach.css` is its whole stylesheet. `/coach` in the web app draws the same screens with the app's `ghost.css`, so change the look in both, and check it in `out/coach/`. Buttons and fields come from `components/ghost/controls.tsx`. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does. The film counter is a file of its own that the page fetches when it's opened, so the first visit stays small.
 
-`node scripts/coach-art.mjs` makes the picture a link shows in a chat, the tab icon and the Home Screen icon. Run it again if the name changes.
+`node scripts/coach-art.mjs` makes the pictures links show in a chat, one for each address in `app/front/pages.ts`, the tab icon and the Home Screen icon. Run it again if the name or their words change.
 
 Tests, from the repo root:
 
