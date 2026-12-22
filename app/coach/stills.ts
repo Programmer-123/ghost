@@ -2,6 +2,7 @@
 // are kept in this browser's own database and nowhere else, and go when the player is removed. Where a browser has no
 // database for the page (some private windows) they last until it is closed.
 
+import { noteKept } from "../ghost/saving";
 import type { Mark, Size, View } from "./frame";
 import type { Side } from "./plan";
 
@@ -62,7 +63,7 @@ export const getStill = (id: string, slot: Slot): Promise<Still | null> =>
     return { ...row, image };
   });
 
-/** False when this browser wouldn't keep it, so it only lasts until the page is closed. */
+/** False when this browser isn't keeping pictures, so this one only lasts until the page is closed. */
 export const putStill = (id: string, slot: Slot, still: Still): Promise<boolean> =>
   inTurn(async () => {
     const k = key(id, slot);
@@ -72,17 +73,16 @@ export const putStill = (id: string, slot: Slot, still: Still): Promise<boolean>
       const row: Row = { ...still, image };
       await ask("readwrite", (s) => s.put(row, k));
       spare.delete(k);
-      return true;
     } catch {
       spare.set(k, still);
-      return false;
     }
+    return noteKept("pictures", spare.size === 0);
   });
 
 export const dropStill = (id: string, slot: Slot): Promise<void> =>
   inTurn(async () => {
     const k = key(id, slot);
-    spare.delete(k);
+    if (spare.delete(k)) noteKept("pictures", spare.size === 0);
     await ask("readwrite", (s) => s.delete(k)).catch(() => {});
   });
 

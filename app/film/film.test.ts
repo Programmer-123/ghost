@@ -7,6 +7,7 @@ import { momentsOf, shotsIn } from "./hits";
 import { RISE_HZ, impactsIn, type Heard } from "./impacts";
 import { fft, lineUp, onClip, onTake, sortTakes } from "./line-up";
 import { joined } from "./listen";
+import { piece, readMovie } from "./mp4";
 import { dice, hearing, practice, truth, type Noise, type Phone } from "./make-sound";
 
 const ear = (p: readonly Noise[], phone: Phone, seed: number) => impactsIn(hearing(p, phone, dice(seed)));
@@ -93,4 +94,66 @@ test("a clip read in stretches is the same as one read whole", () => {
   const whole = impactsIn(x.slice());
   assert.deepEqual(parts.impacts.filter((i) => i.sharp > 12).map((i) => i.t.toFixed(3)), whole.impacts.filter((i) => i.sharp > 12).map((i) => i.t.toFixed(3)));
   assert.equal(parts.rise.length, 100 * RISE_HZ);
+});
+
+/** A made-up .MOV with one sound track of `samples` (left and right the same but for their sign) kept as plain numbers, in runs of 700. */
+function movie(entry: { type: string; version: 1 | 2; bytes: 2 | 3; little: boolean }, samples: readonly number[]): Blob {
+  const u16 = (n: number) => [(n >> 8) & 255, n & 255];
+  const u32 = (n: number) => [...u16(n >>> 16), ...u16(n & 0xffff)];
+  const f64 = (n: number) => [...new Uint8Array(new BigUint64Array([new DataView(new Float64Array([n]).buffer).getBigUint64(0, false)]).buffer)];
+  const zeros = (n: number) => Array<number>(n).fill(0);
+  const box = (type: string, ...parts: number[][]) => {
+    const body = parts.flat();
+    return [...u32(body.length + 8), ...[...type].map((c) => c.charCodeAt(0)), ...body];
+  };
+  const number = (x: number) => {
+    const n = Math.round(x * 2 ** (entry.bytes * 8 - 1));
+    const out = Array.from({ length: entry.bytes }, (_, i) => (n >> (8 * i)) & 255);
+    return entry.little ? out : out.reverse();
+  };
+  const data = samples.flatMap((x) => [...number(x), ...number(x / 2)]);
+  const run = 700;
+  const runs = Math.ceil(samples.length / run);
+  const wide = entry.bytes * 2;
+  const front = box("ftyp", zeros(8));
+  const from = front.length + 8;
+  const sixteen = [...zeros(6), ...u16(1), ...u16(entry.version), ...zeros(6), ...u16(entry.version === 2 ? 3 : 2), ...u16(16), ...zeros(4), ...u32(entry.version === 2 ? 65536 : 48000 * 65536)];
+  const rest = entry.version === 2 ? [...u32(72), ...f64(48000), ...u32(2), ...u32(0x7f000000), ...u32(entry.bytes * 8), ...u32(entry.little ? 12 : 14), ...u32(wide), ...u32(1)] : [...u32(1), ...u32(entry.bytes), ...u32(wide), ...u32(entry.bytes)];
+  const enda = entry.type === "in24" ? box("wave", box("enda", u16(entry.little ? 1 : 0))) : [];
+  const stbl = box(
+    "stbl",
+    box("stsd", u32(0), u32(1), box(entry.type, sixteen, rest, enda)),
+    box("stts", u32(0), u32(1), u32(samples.length), u32(1)),
+    box("stsc", u32(0), u32(samples.length % run ? 2 : 1), u32(1), u32(run), u32(1), ...(samples.length % run ? [u32(runs), u32(samples.length % run), u32(1)] : [])),
+    box("stsz", u32(0), u32(wide), u32(samples.length)),
+    box("stco", u32(0), u32(runs), ...Array.from({ length: runs }, (_, i) => u32(from + i * run * wide))),
+  );
+  const trak = box("trak", box("mdia", box("mdhd", zeros(12), u32(48000), zeros(8)), box("hdlr", zeros(8), [..."soun"].map((c) => c.charCodeAt(0)), zeros(12)), box("minf", stbl)));
+  return new Blob([Uint8Array.from([...front, ...box("mdat", data), ...box("moov", box("mvhd", zeros(12), u32(600), zeros(80)), trak)])]);
+}
+
+test("sound an app kept uncompressed is read a piece at a time, whichever way its numbers are written", async () => {
+  const samples = Array.from({ length: 5000 }, (_, i) => Math.sin(i / 9) * 0.8);
+  for (const entry of [
+    { type: "lpcm", version: 2, bytes: 2, little: true }, // what our own capture app writes
+    { type: "lpcm", version: 2, bytes: 3, little: false },
+    { type: "sowt", version: 1, bytes: 2, little: true },
+    { type: "twos", version: 1, bytes: 2, little: false },
+    { type: "in24", version: 1, bytes: 3, little: true },
+  ] as const) {
+    const file = movie(entry, samples);
+    const m = await readMovie(file);
+    const s = m?.sound;
+    assert.ok(s, entry.type);
+    assert.deepEqual([s.rate, s.channels, s.count, s.kept.as, m.odd], [48000, 2, 4, "plain", false]);
+    const wav = new DataView((await piece(file, s, 1, 3)).buffer);
+    assert.equal(wav.byteLength, 44 + 2 * 2048);
+    assert.deepEqual([wav.getUint32(24, true), wav.getUint16(22, true), wav.getUint32(40, true)], [48000, 1, 4096]);
+    for (let i = 0; i < 2048; i += 1) assert.ok(Math.abs(wav.getInt16(44 + 2 * i, true) / 32768 - samples[1024 + i] * 0.75) < 1e-4, `${entry.type} ${i}`);
+  }
+});
+
+test("a sound track in a form this can't take apart is not called silent", async () => {
+  const m = await readMovie(movie({ type: "alac", version: 1, bytes: 2, little: true }, Array(2000).fill(0.1)));
+  assert.deepEqual([m?.sound, m?.odd], [null, true]);
 });
