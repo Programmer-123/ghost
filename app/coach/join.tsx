@@ -11,8 +11,11 @@ import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
-import { LIMITS, TEST_BALLS, clean, joined, joinedBefore, type Hand, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, TEST_BALLS, clean, joined, joinedBefore, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
 import { coachName, shotWords } from "./words";
+
+/** The name typed is somebody else's on this phone. */
+const TAKEN = "taken";
 
 export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; onJoin: (p: Plan) => void }) {
   const id = useId();
@@ -30,6 +33,10 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
     const player = clean(name, LIMITS.name);
     if (!player) {
       setMissing(id);
+      return document.getElementById(id)?.focus();
+    }
+    if (before.some((p) => sameName(p.player, player))) {
+      setMissing(TAKEN);
       return document.getElementById(id)?.focus();
     }
     onJoin(joined(team, player, hand));
@@ -76,7 +83,7 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
                 }}
                 {...(missing ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {})}
               />
-              {needWords(missing, id, `So ${coach} knows whose count it is.`)}
+              {needWords(missing && id, id, missing === TAKEN ? `${clean(name, LIMITS.name)} is already on this phone. Carry on as them above, or add a letter.` : `So ${coach} knows whose count it is.`)}
             </Field>
             {court && (
               <Segments aria-label="Which hand you play with" className="[&>*]:flex-1">

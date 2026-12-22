@@ -2,7 +2,7 @@
 // it says how many weren't, because a total that leaves people out says nothing. It says the counts moved, never that
 // the lessons moved them. No React, so record.test.ts can run it.
 
-import { firstOf, nextRetest, rate, retestOf, type Count, type Plan, type Verdict } from "./plan";
+import { DAY_MS, firstOf, movedTo, rate, retestOf, type Count, type Plan, type Verdict } from "./plan";
 import { SAMPLE_RECORD } from "./sample";
 import { outcome } from "./words";
 
@@ -16,7 +16,8 @@ export type Total = {
   /** Balls in out of every hundred, over everyone together, at the first counts and at the newest re-tests. */
   before: number;
   after: number;
-  /** Counted once and never again, though their re-test day has gone by or their coach moved them on. */
+  /** Counted once and never again, though their re-test day has gone by or their coach moved them on. A player whose
+   *  team changed shot before that day never had the chance, so they aren't in it. */
   missing: number;
   /** Made-up players. */
   mock: boolean;
@@ -35,7 +36,13 @@ export function totalOf(all: readonly Plan[], now: number): Total {
     const o = outcome(plan);
     return o ? [{ plan, ...o }] : [];
   }).sort((a, b) => b.after.at - a.after.at);
-  const missed = (p: Plan) => firstOf(p) && !retestOf(p) && (p.ended || (nextRetest(p) ?? Infinity) < now);
+  const missed = (p: Plan) => {
+    const first = firstOf(p);
+    if (!first || retestOf(p)) return false;
+    const due = first.at + p.gap * 7 * DAY_MS;
+    if (!p.ended) return due < now;
+    return (movedTo(plans, p)?.made ?? Infinity) >= due;
+  };
   return {
     rows,
     up: rows.filter((r) => r.after.hit * r.before.of > r.before.hit * r.after.of).length,

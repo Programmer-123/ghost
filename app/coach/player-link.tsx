@@ -74,7 +74,7 @@ export function PlayerLink({ plan, sent, now, onStart, onFilm }: Props) {
                 {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && <span className="text-(--soft)">{plan.remote ? ` ${retestName(plan)} around ${day(due)}.` : ` ${retestName(plan)} with ${coach} around ${day(due)}.`}</span>}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after. Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -94,7 +94,7 @@ export function PlayerLink({ plan, sent, now, onStart, onFilm }: Props) {
               Count {ballsFor(next)} balls
             </Button>
             <Button variant="outline" onClick={() => onFilm(next)} className="h-14 min-w-0 flex-1 text-[12px]!">
-              Film it instead
+              Count from video
             </Button>
           </div>
         </div>

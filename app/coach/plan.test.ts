@@ -8,7 +8,7 @@ import { SHOT_IDS } from "../ghost/target/target";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
-  dropTeam, filmsToo, isTeam, joined, joinedBefore, membersOf, planOf, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
+  dropTeam, filmsToo, isTeam, joined, joinedBefore, membersOf, planOf, takeIn, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
 import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, targetWords, teamMessage } from "./words";
@@ -236,6 +236,23 @@ test("the team's link brings a player back to their own plan, until the shot cha
   assert.deepEqual(joinedBefore(mine, team).map((p) => p.player), ["Sam", "Zoë"]);
   assert.deepEqual(joinedBefore(mine, { ...team, aim: golf.aim }), []);
   assert.deepEqual(joinedBefore(mine, { ...team, id: "team0002" }), []);
+  const next = { ...joined(team, "zoë", "left"), made: day(9), cue: "Finish high." }; // her coach's next fix, on the same shot
+  assert.deepEqual(joinedBefore(putPlan(mine, next), team).map((p) => p.id), [next.id, mine.plans.find((p) => p.player === "Sam")!.id]);
+});
+
+test("when a team changes shot, a player's last plan ends once they start the new one, and nobody else's does", () => {
+  const at = (player: string, t: Team, on: number) => addCount({ ...joined(t, player, "right"), cue: "Finish high.", made: day(on) }, count(on, "first", 14));
+  const [zoe, sam] = [at("Zoë", team, 0), at("Sam", team, 0)];
+  const store = [zoe, sam].reduce(takeIn, putTeam(EMPTY_STORE, team));
+  const alone = { ...at("Zoë", team, 3), aim: golf.aim }; // a second shot her coach gave only her
+  assert.ok(takeIn(store, alone).plans.every((p) => !p.ended));
+  const moved = { ...team, aim: golf.aim, made: day(5) } as Team;
+  const after = takeIn(putTeam(store, moved), at("zoë ", moved, 6));
+  assert.deepEqual(after.plans.filter((p) => p.ended).map((p) => p.id), [zoe.id]);
+  assert.equal(after.plans.length, 3);
+  assert.match(teamMessage(moved, after.plans, day(15), "x"), /the first count is in/); // Sam's re-test is on the old shot, which this link no longer opens
+  const late = merge(planOf(after, zoe.id)!, addCount(zoe, count(15, "retest", 30))); // re-tested the old one after all
+  assert.equal(retestOf(planOf(takeIn(after, late), zoe.id)!)?.hit, 30);
 });
 
 test("a captain's second phone knows the team from its players", () => {

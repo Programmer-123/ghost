@@ -315,10 +315,29 @@ export const isTeam = (p: Plan | null): p is Team => Boolean(p?.team && p.team.i
 /** Somebody joining a team: the captain's plan with their own name and hand on it, filmed and counted on their own. */
 export const joined = (t: Team, player: string, hand: Hand): Plan => ({ ...t, id: newId(), made: clock(), player, hand, remote: true, counts: [] });
 
-/** The plans on this phone that came from this team's link and are still about the shot it sets, newest first. */
-export const joinedBefore = (s: Store, t: Team) => s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim)).sort((a, b) => b.made - a.made);
+/** A name as it is compared: two ways of typing it are one player. */
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const newestFirst = (plans: readonly Plan[]) => [...plans].sort((a, b) => b.made - a.made);
+
+/** Everyone on this phone who came in by this team's link and is still on the shot it sets, the last to join first. A
+ *  player whose coach has given them a next fix has a plan for each, and it is the newest they carry on with. */
+export const joinedBefore = (s: Store, t: Team) =>
+  newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter((p, i, all) => all.findIndex((o) => sameName(o.player, p.player)) === i);
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
+
+/** The plan a player in a team moved on to when the shot changed, if they have: the next they started, on another shot. */
+export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
+  p.team && newestFirst(plans.filter((o) => o.team?.id === p.team!.id && o.made > p.made && sameName(o.player, p.player) && !sameAim(o.aim, p.aim))).at(-1);
+
+/** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
+ *  on the one before it. A second shot their coach gave them alone ends nothing. */
+export function takeIn(s: Store, p: Plan): Store {
+  const next = putPlan(s, p);
+  const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
+  if (!team || !sameAim(p.aim, team.aim)) return next;
+  return { ...next, plans: next.plans.map((o) => (!o.ended && movedTo([p], o) ? { ...o, ended: true } : o)) };
+}
 
 /** Every team on this phone. One whose players came in without it, on a captain's second phone, is made from theirs. */
 export function teamsOf(s: Store): Team[] {

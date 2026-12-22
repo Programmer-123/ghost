@@ -1,6 +1,6 @@
 # Film counter
 
-Film a practice on whatever you have, then go through it ball by ball and tap In or Out. It opens at `#/film` on the coach page, and from **Film it instead** wherever a player counts.
+Film a practice on whatever you have, then go through it ball by ball and tap In or Out. It opens at `#/film` on the coach page, and from **Count from video** wherever a player counts.
 
 | What they have | What they get |
 |---|---|
