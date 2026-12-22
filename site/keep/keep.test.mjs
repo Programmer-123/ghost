@@ -1,0 +1,268 @@
+// node --test site/keep/keep.test.mjs (Node 22.5 or newer, for its SQLite)
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DAY, KEPT_DAYS, LIMITS, OLD_DAYS } from "./book.mjs";
+import { fakeStore } from "./fake.mjs";
+import { NEW } from "./gate.mjs";
+import { keep, nameOf, storeOf } from "./keep.mjs";
+
+const token = (c) => c.repeat(43);
+const picture = (c) => c.repeat(22);
+const MINUTE = 60_000;
+
+/** One device: `ask(method, path, body)` answers with the status and what came back. */
+function device(store, who, { ip = "1.1.1.1", headers = {} } = {}) {
+  return async (method, path, body) => {
+    const binary = body instanceof Uint8Array;
+    const got = await keep(
+      new Request(`https://getregroove.com/keep/${path}`, {
+        method,
+        headers: { "cf-connecting-ip": ip, ...(who ? { authorization: `Bearer ${who}` } : {}), ...headers },
+        body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
+      }),
+      () => store,
+    );
+    assert.equal(got.headers.get("cache-control"), "no-store");
+    const type = got.headers.get("content-type");
+    return { status: got.status, ...(type === "application/json" ? await got.json() : { bytes: new Uint8Array(await got.arrayBuffer()) }) };
+  };
+}
+const fresh = async (opts) => {
+  const fake = fakeStore();
+  const coach = device(fake.store, token("a"), opts);
+  assert.deepEqual(await coach("PUT", "book", { was: null, book: "one", pictures: [] }), { status: 200, version: 1, missing: [] });
+  return { ...fake, coach };
+};
+
+test("a site that isn't set up to keep anything says so", async () => {
+  const ask = device(null, token("a"));
+  assert.deepEqual(await ask("GET", "book"), { status: 404, error: "off" });
+  assert.equal(storeOf({}), null);
+});
+
+test("what one device saves, another with the same key reads, and nobody else", async () => {
+  const { store, coach } = await fresh();
+  assert.deepEqual(await device(store, token("a"))("GET", "book"), { status: 200, version: 1, book: "one", missing: [] });
+  assert.deepEqual(await coach("GET", "book?since=1"), { status: 200, version: 1, missing: [] });
+  assert.equal((await device(store, token("b"))("GET", "book")).status, 404);
+  assert.equal((await device(store, null)("GET", "book")).status, 401);
+  assert.equal((await device(store, "short")("GET", "book")).status, 401);
+});
+
+test("only our own page can ask", async () => {
+  const { store } = await fresh();
+  assert.equal((await device(store, token("a"), { headers: { "sec-fetch-site": "cross-site" } })("GET", "book")).status, 403);
+  assert.equal((await device(store, token("a"), { headers: { "sec-fetch-site": "same-origin" } })("GET", "book")).status, 200);
+});
+
+test("a save made from an older version is refused, and nothing is lost", async () => {
+  const { coach } = await fresh();
+  assert.equal((await coach("PUT", "book", { was: 1, book: "two", pictures: [] })).version, 2);
+  assert.deepEqual(await coach("PUT", "book", { was: 1, book: "late", pictures: [] }), { status: 409, error: "clash", version: 2 });
+  assert.deepEqual(await coach("PUT", "book", { was: null, book: "new", pictures: [] }), { status: 409, error: "clash", version: 2 });
+  assert.equal((await coach("GET", "book")).book, "two");
+});
+
+test("of two saves at the same moment, one wins", async () => {
+  const { coach } = await fresh();
+  const both = await Promise.all(["x", "y"].map((book) => coach("PUT", "book", { was: 1, book, pictures: [] })));
+  assert.deepEqual(both.map((b) => b.status).sort(), [200, 409]);
+});
+
+test("a save to a box that was cleared doesn't bring it back", async () => {
+  const { coach, storage } = await fresh();
+  assert.equal((await coach("DELETE", "book")).status, 200);
+  assert.deepEqual(await coach("PUT", "book", { was: 1, book: "two", pictures: [] }), { status: 404, error: "gone" });
+  assert.ok(storage("book", await nameOf(token("a"))).empty);
+});
+
+test("looking for a box, a day or a door that isn't there writes nothing down", async () => {
+  const { store, storage } = fakeStore();
+  const ask = device(store, token("z"));
+  for (const [method, path, body] of [["GET", "book"], ["GET", "days"], ["DELETE", "days"], ["GET", "days/3"], ["GET", "doors"], ["GET", "door"], ["DELETE", `doors/${"0".repeat(64)}`], ["GET", `pictures/${picture("p")}`], ["PUT", `pictures/${picture("p")}`, new Uint8Array(3)]]) {
+    assert.equal((await ask(method, path, body)).status, 404, `${method} ${path}`);
+  }
+  const name = await nameOf(token("z"));
+  assert.ok(storage("book", name).empty);
+  assert.ok(storage("door", name).empty);
+});
+
+test("pictures: told what's missing, kept once, and read back the same", async () => {
+  const { store, coach } = await fresh();
+  const [p, q] = [picture("p"), picture("q")];
+  assert.deepEqual((await coach("PUT", "book", { was: 1, book: "two", pictures: [p, q] })).missing, [p, q]);
+  const bytes = new Uint8Array([0, 1, 2, 255]);
+  assert.equal((await coach("PUT", `pictures/${p}`, bytes)).status, 200);
+  assert.deepEqual((await coach("GET", "book?since=2")).missing, [q]);
+  assert.equal((await coach("PUT", `pictures/${p}`, new Uint8Array([9]))).status, 200); // already there, and not replaced
+  assert.deepEqual((await device(store, token("a"))("GET", `pictures/${p}`)).bytes, bytes);
+  assert.equal((await device(store, token("b"))("GET", `pictures/${p}`)).status, 404);
+  assert.equal((await coach("PUT", `pictures/${q}`, bytes)).status, 200);
+  assert.deepEqual((await coach("GET", "book?since=2")).missing, []);
+});
+
+test("a picture nothing points to any more goes after two weeks, and not if it comes back", async () => {
+  const { coach, clock } = await fresh();
+  const [p, q] = [picture("p"), picture("q")];
+  await coach("PUT", "book", { was: 1, book: "two", pictures: [p, q] });
+  for (const id of [p, q]) await coach("PUT", `pictures/${id}`, new Uint8Array([1]));
+  await coach("PUT", "book", { was: 2, book: "three", pictures: [] });
+  await clock.pass(2 * DAY);
+  assert.deepEqual((await coach("PUT", "book", { was: 3, book: "four", pictures: [q] })).missing, []);
+  await clock.pass((OLD_DAYS - 1) * DAY);
+  assert.equal((await coach("GET", `pictures/${p}`)).status, 404);
+  assert.equal((await coach("GET", `pictures/${q}`)).status, 200);
+});
+
+test("each day's last version is kept for two weeks", async () => {
+  const { coach, clock } = await fresh();
+  await coach("PUT", "book", { was: 1, book: "monday", pictures: [] });
+  await clock.pass(DAY);
+  await coach("PUT", "book", { was: 2, book: "tuesday-a", pictures: [] });
+  await coach("PUT", "book", { was: 3, book: "tuesday-b", pictures: [] });
+  await clock.pass(3 * DAY);
+  await coach("PUT", "book", { was: 4, book: "friday", pictures: [] });
+  const { days } = await coach("GET", "days");
+  assert.equal(days.length, 2);
+  assert.equal((await coach("GET", `days/${days[0]}`)).book, "tuesday-b");
+  assert.equal((await coach("GET", `days/${days[1]}`)).book, "monday");
+  await clock.pass(OLD_DAYS * DAY);
+  assert.deepEqual((await coach("GET", "days")).days, []); // with nobody saving: the alarm did it
+  assert.equal((await coach("GET", "book")).book, "friday");
+});
+
+test("earlier versions can be cleared at once, with the pictures only they had", async () => {
+  const { coach, clock } = await fresh();
+  const [p, q] = [picture("p"), picture("q")];
+  await coach("PUT", "book", { was: 1, book: "two", pictures: [p, q] });
+  for (const id of [p, q]) await coach("PUT", `pictures/${id}`, new Uint8Array([1]));
+  await clock.pass(DAY);
+  await coach("PUT", "book", { was: 2, book: "three", pictures: [q] });
+  assert.equal((await coach("DELETE", "days")).status, 200);
+  assert.deepEqual((await coach("GET", "days")).days, []);
+  assert.equal((await coach("GET", `pictures/${p}`)).status, 404);
+  assert.equal((await coach("GET", `pictures/${q}`)).status, 200);
+  assert.equal((await coach("GET", "book")).book, "three");
+});
+
+test("a box nobody opens for two years clears itself and its doors; opening it is enough to keep it", async () => {
+  const { store, coach, clock, storage } = await fresh();
+  const secret = token("s");
+  await coach("PUT", `doors/${await nameOf(secret)}`, { body: "locked", kind: "passkey" });
+  await clock.pass((KEPT_DAYS - 10) * DAY);
+  assert.equal((await coach("GET", "book")).status, 200);
+  await clock.pass((KEPT_DAYS - 10) * DAY);
+  assert.equal((await coach("GET", "book")).status, 200);
+  await clock.pass((KEPT_DAYS + 10) * DAY);
+  assert.ok(storage("book", await nameOf(token("a"))).empty);
+  assert.equal((await device(store, secret)("GET", "door")).status, 404);
+});
+
+test("a way in opens with its own secret, any number of times, until it is closed", async () => {
+  const { store, coach } = await fresh();
+  const secret = token("s");
+  const name = await nameOf(secret);
+  assert.equal((await coach("PUT", `doors/${name}`, { body: "locked", kind: "passkey" })).status, 200);
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await device(store, secret)("GET", "door"), { status: 200, body: "locked" });
+  assert.deepEqual((await coach("GET", "doors")).doors.map((d) => [d.name, d.kind]), [[name, "passkey"]]);
+  assert.equal((await device(store, token("t"))("GET", "door")).status, 404);
+  assert.equal((await coach("DELETE", `doors/${name}`)).status, 200);
+  assert.equal((await device(store, secret)("GET", "door")).status, 404);
+  assert.deepEqual((await coach("GET", "doors")).doors, []);
+});
+
+test("a ten-minute link opens once, and not after ten minutes", async () => {
+  const { store, coach, clock, storage } = await fresh();
+  const [once, late] = [token("s"), token("t")];
+  for (const s of [once, late]) assert.equal((await coach("PUT", `doors/${await nameOf(s)}`, { body: "locked", kind: "device", minutes: 10 })).status, 200);
+  assert.deepEqual((await coach("GET", "doors")).doors, []); // not a way in that lasts
+  assert.equal((await device(store, once)("GET", "door")).status, 200);
+  assert.equal((await device(store, once)("GET", "door")).status, 404);
+  await clock.pass(11 * MINUTE);
+  assert.equal((await device(store, late)("GET", "door")).status, 404);
+  assert.ok(storage("door", await nameOf(late)).empty);
+});
+
+test("nobody can take over or close somebody else's way in", async () => {
+  const { store, coach } = await fresh();
+  const other = device(store, token("b"));
+  await other("PUT", "book", { was: null, book: "theirs", pictures: [] });
+  const secret = token("s");
+  const name = await nameOf(secret);
+  await coach("PUT", `doors/${name}`, { body: "mine", kind: "spare" });
+  assert.equal((await other("PUT", `doors/${name}`, { body: "theirs", kind: "spare" })).status, 409);
+  await other("DELETE", `doors/${name}`);
+  await other("DELETE", "book");
+  assert.equal((await device(store, secret)("GET", "door")).body, "mine");
+});
+
+test("clearing the box closes every way in", async () => {
+  const { store, coach } = await fresh();
+  const secrets = [token("s"), token("t")];
+  await coach("PUT", `doors/${await nameOf(secrets[0])}`, { body: "locked", kind: "passkey" });
+  await coach("PUT", `doors/${await nameOf(secrets[1])}`, { body: "locked", kind: "device", minutes: 10 });
+  await coach("DELETE", "book");
+  for (const s of secrets) assert.equal((await device(store, s)("GET", "door")).status, 404);
+});
+
+test("what doesn't look right is refused", async () => {
+  const { coach } = await fresh();
+  const name = "0".repeat(64);
+  const bad = [
+    ["PUT", "book", { was: 1, book: "not base64!", pictures: [] }],
+    ["PUT", "book", { was: 1, book: "", pictures: [] }],
+    ["PUT", "book", { was: 0, book: "x", pictures: [] }],
+    ["PUT", "book", { was: 1, book: "x", pictures: ["../.."] }],
+    ["PUT", "book", { was: 1, book: "x", pictures: Array(LIMITS.pictures + 1).fill(picture("p")) }],
+    ["PUT", `pictures/${picture("p")}`, new Uint8Array(0)],
+    ["PUT", `doors/${name}`, { body: "x", kind: "back" }],
+    ["PUT", `doors/${name}`, { body: "x", kind: "device" }],
+    ["PUT", `doors/${name}`, { body: "x", kind: "spare", minutes: 5 }],
+    ["PUT", `doors/${name}`, { body: "x", kind: "device", minutes: 6000 }],
+    ["PUT", `doors/${name}`, { body: "x".repeat(201), kind: "spare" }],
+  ];
+  for (const [method, path, body] of bad) assert.equal((await coach(method, path, body)).status, 400, `${path} ${JSON.stringify(body).slice(0, 60)}`);
+  assert.equal((await coach("PUT", "book", { was: 1, book: "x".repeat(LIMITS.book + 1), pictures: [] })).status, 413);
+  assert.equal((await coach("PUT", `pictures/${picture("p")}`, new Uint8Array(LIMITS.picture + 1))).status, 413);
+  for (const [method, path] of [["GET", "nothing"], ["GET", "book/more"], ["GET", "pictures"], ["GET", "a/b/c"], ["POST", "book", {}], ["PUT", `doors/${name.slice(1)}`, {}]]) assert.equal((await coach(method, path)).status, 404, path);
+  assert.equal((await coach("GET", "book")).book, "one");
+});
+
+test("a coach's pictures and ways in have a most", async () => {
+  const { coach } = await fresh();
+  const big = new Uint8Array(LIMITS.picture);
+  const ids = Array.from({ length: LIMITS.bytes / LIMITS.picture + 1 }, (_, i) => String(i).padStart(22, "0"));
+  for (const id of ids.slice(0, -1)) assert.equal((await coach("PUT", `pictures/${id}`, big)).status, 200);
+  assert.deepEqual(await coach("PUT", `pictures/${ids.at(-1)}`, big), { status: 507, error: "full" });
+  for (let i = 0; i <= LIMITS.doors; i += 1) assert.equal((await coach("PUT", `doors/${String(i).padStart(64, "0")}`, { body: "x", kind: "spare" })).status, i < LIMITS.doors ? 200 : 409);
+});
+
+test("one place can't make boxes without end, and nor can everybody together", async () => {
+  const { store, clock } = fakeStore();
+  const make = async (n, ip) => (await device(store, String(n).padStart(43, "0"), { ip })("PUT", "book", { was: null, book: "x", pictures: [] })).status;
+  for (let i = 0; i < NEW.perHour; i += 1) assert.equal(await make(i, "1.1.1.1"), 200);
+  assert.equal(await make(100, "1.1.1.1"), 429);
+  assert.equal(await make(100, "2.2.2.2"), 200);
+  await clock.pass(61 * MINUTE);
+  assert.equal(await make(101, "1.1.1.1"), 200);
+  for (let i = NEW.perHour + 2; i < NEW.perDay; i += 1) assert.equal(await make(1000 + i, `9.9.9.${i}`), 200);
+  assert.equal(await make(9999, "3.3.3.3"), 429);
+  await clock.pass(DAY);
+  assert.equal(await make(9999, "3.3.3.3"), 200);
+});
+
+test("a page gone wrong is told to wait, for a minute", async () => {
+  const { coach, clock } = await fresh();
+  for (let i = 1; i < LIMITS.perMinute; i += 1) assert.equal((await coach("GET", "book?since=1")).status, 200);
+  assert.deepEqual(await coach("GET", "book?since=1"), { status: 429, error: "busy" });
+  await clock.pass(MINUTE);
+  assert.equal((await coach("GET", "book?since=1")).status, 200);
+});
+
+test("when the store itself fails, the device hears to try later, and nothing about why", async () => {
+  const broken = { book: () => ({ ask: async () => { throw new Error("SQLITE_FULL at /secret"); } }) };
+  assert.deepEqual(await device(broken, token("a"))("GET", "book"), { status: 503, error: "later" });
+  const got = await keep(new Request("https://getregroove.com/keep/book"), () => { throw new Error("no such place"); });
+  assert.deepEqual([got.status, await got.json()], [503, { error: "later" }]);
+});
