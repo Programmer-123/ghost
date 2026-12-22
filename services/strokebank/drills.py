@@ -52,6 +52,7 @@ from strokebank.youtube import LABEL, PROVENANCE, WORK
 SCHEMA = "drill-card-v1"
 CARD_LABEL = ("DRILLS FROM YOUTUBE COACHES, READ AND GROUPED BY CLAUDE, NOT CHECKED BY A PERSON: a candidate, not to "
               "be shown to a player")
+SPLIT_CHUNK = 40  # drills in one question when joined cards are checked
 MAX_CHOICE = 300  # drills shown per stroke when linking
 MOVES = ("split step", "getting to the ball", "lunge", "recovery", "ghosting")
 APPROVALS = REPO / "docs" / "strokebank" / "drill_approvals.json"
@@ -101,20 +102,30 @@ class Movings(BaseModel):
     items: list[Moving]
 
 
-RULES = """Drills belong together when they are the same exercise for the same purpose: a player would set up the
+WORDING = """Word each card from what its members say, in the version most of them give. Add no step, reason, kit or number nobody
+said. Leave out no safety warning. Plain words, no names of people or channels.
+For easier, harder and target name the members whose note is the same and fits the drill as the card words it. A note
+about another shot or another part of a member's routine does not fit: leave it out. The short version says the target
+when it fits in the space."""
+RULES = f"""Drills belong together when they are the same exercise for the same purpose: a player would set up the
 same way and do the same thing. Coaches give one drill many names, so go by what the player does, and look hard for
 matches across the whole list. Another distance, count or piece of kit that does the same job is still the same drill.
 They do not belong together when they are different exercises, even for the same fault, when the same exercise is used
 to teach different things, or when they are for different shots.
-Word each card from what its members say, in the version most of them give. Add no step, reason, kit or number nobody
-said. Leave out no safety warning. Plain words, no names of people or channels.
-For easier, harder and target name the members whose note is the same and fits the drill as the card words it. A note
-about another shot or another part of a member's routine does not fit: leave it out. The short version says the target
-when it fits in the space.
+{WORDING}
 Answer only with cards that join two or more. Leave out whatever matches nothing: it keeps its own card."""
 GROUP_SYSTEM = "You build a library of practice drills that many coaches teach for one stroke in one sport.\n" + RULES
 MERGE_SYSTEM = ("You finish a library of practice drills. You get draft cards for one stroke in one sport, made from "
                 "separate parts of one list, so the same drill often appears on several cards.\n" + RULES)
+SPLIT_SYSTEM = f"""You check a library of practice drills. Each card says how many coaches teach its drill, so
+everything on a card must be the same exercise. You get the drills behind cards that were put together quickly: many of
+these cards also hold drills that only serve the same purpose. Sort the drills of each card again.
+Same: the player sets up the same way and does the same thing for the same purpose. Another distance, count, target,
+feed or piece of kit that does the same job makes no difference.
+Not the same: another exercise for the same purpose, or the same exercise used to teach something else.
+Answer with one card for each set of two or more drills that are the same. An old card can give one set, several or
+none. Never join drills from different old cards. Leave out a drill that is like no other: it gets its own card.
+{WORDING}"""
 LINK_SYSTEM = """You match coaching fixes with practice drills for the same stroke. For each fix choose the drills that
 make a player practise exactly that change: doing the drill well should need the fix, or make the fault hard to do.
 Being about the same stroke or body part is not enough, and a drill that trains the opposite is wrong. Most fixes have
@@ -170,6 +181,32 @@ DRILLS = cl.Recipe(
     (lambda c: (cl.norm(c["name"]), c["steps"]), lambda c: (cl.norm(c["equipment"]), cl.norm(c["name"])),
      lambda c: (cl.norm("; ".join(c["fixes"])), c["steps"]), lambda c: cl.norm(c["steps"])), join,
     lambda c: f"{c['name']} {c['steps']} {c['fault'] if 'fault' in c else ' '.join(c['fixes'])}")
+
+
+def split(sport: str, stroke: str, cards: list[dict], ask: Callable) -> list[dict]:
+    """Looks at every joined card once more and takes off what is not the same exercise. Joining works on long lists and
+    is too generous: in a blind check on 22 Dec only 65% of the pairs on one card were the same exercise."""
+    parts: list[list[dict]] = [[]]
+    for c in sorted((c for c in cards if len(c["members"]) > 1), key=lambda c: (cl.norm(c["name"]), c["steps"])):
+        if parts[-1] and sum(len(x["members"]) for x in [*parts[-1], c]) > SPLIT_CHUNK:
+            parts.append([])
+        parts[-1].append(c)
+
+    def one(part: list[dict]) -> list[dict]:
+        old, ds = zip(*((n, d) for n, c in enumerate(part) for d in c["members"]))
+        text = cl.listed(sport, stroke, DRILLS.item_head.replace("id |", "id | old card |"),
+                         [f"{n} | {DRILLS.item(d)}" for n, d in zip(old, ds)])
+        drafts, out, used = ask(SPLIT_SYSTEM, text, DrillDrafts).cards, [], set()
+        for draft, ids in zip(drafts, cl.each_once([d.members for d in drafts], len(ds))[0]):
+            home = Counter(old[i] for i in ids).most_common(1)
+            mine = [i for i in ids if old[i] == home[0][0]]
+            if len(mine) > 1:
+                out.append(join(draft, ds, mine, [ds[i] for i in mine]))
+                used.update(mine)
+        return out + [own_card(d) for i, d in enumerate(ds) if i not in used]
+
+    return [c for c in cards if len(c["members"]) < 2] + [
+        c for cs in cl.together(ask, one, [p for p in parts if p]) for c in cs]
 
 
 def drill_id(sport: str, stroke: str, c: dict) -> str:
@@ -274,8 +311,8 @@ def build(sports: list[str], ask: Callable) -> int:
         for r in mine:
             by[fam[cl.norm(r["stroke"]) or "general"]].append(r)
         strokes = sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
-        made = cl.together(ask, lambda s: cl.join_identical(sport, s[0], cl.merge(
-            sport, s[0], cl.group(sport, s[0], s[1], ask, DRILLS), ask, DRILLS), drill_id), strokes)
+        made = cl.together(ask, lambda s: cl.join_identical(sport, s[0], split(sport, s[0], cl.merge(
+            sport, s[0], cl.group(sport, s[0], s[1], ask, DRILLS), ask, DRILLS), ask), drill_id), strokes)
         done = [[finish(sport, stroke, c) for c in cs] for (stroke, _), cs in zip(strokes, made)]
         footwork([f for fs in done for f in fs], ask)
         with saving:  # a sport goes in whole or not at all, so the plan's limit loses no finished sport

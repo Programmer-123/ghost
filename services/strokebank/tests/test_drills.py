@@ -275,7 +275,8 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
         n = text.count("--- item ")
         if out is drillcheck.Sames:
             return out(items=[{"item": i, "answer": "related"} for i in range(n)])
-        return out(items=[{"item": i, "answer": "taught" if out is drillcheck.TaughtAnswers else "A"} for i in range(n)])
+        answer = "taught" if out is drillcheck.TaughtAnswers else "A"
+        return out(items=[{"item": i, "answer": answer} for i in range(n)])
 
     assert drills.choices(ask) == []  # a forehand-drive drill is not offered for a boast, nor for a plain drive
     cards[0]["stroke"] = "straight forehand drive"
@@ -322,7 +323,7 @@ def test_the_audit_compares_drills_of_one_card_with_drills_of_two(bank, monkeypa
                    ) if out is drills.DrillDrafts else got
 
     drills.build(["squash"], ask)
-    assert len(drills.load_drills(for_player=False)) == 2
+    assert len(drills.load_drills(for_player=False)) == 3
 
     def judge(system, text, out):
         return out(items=[{"item": i, "answer": "taught" if out is drillcheck.TaughtAnswers else "related"}
@@ -330,10 +331,31 @@ def test_the_audit_compares_drills_of_one_card_with_drills_of_two(bank, monkeypa
 
     drillcheck.audit(9, judge, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
-    assert res["joined"] == {"on one card": {"related": 1}, "on two cards": {"related": 2},
-                             "on two cards, most alike": {"related": 2}}
+    assert res["joined"] == {"on one card": {"related": 1}, "on two cards": {"related": 3},
+                             "on two cards, most alike": {"related": 3}}
     [wrong] = res["joined but not the same"]
     assert wrong["pair"].count("Shadow swing to a stop") == 2
+
+
+def test_a_joined_card_is_split_into_what_is_really_the_same(monkeypatch):
+    rows = [{**drill(name=f"Drill {i}").model_dump(), "key": f"v{i}@0#0", "video": f"v{i}", "channel": f"c{i}"}
+            for i in range(6)]
+    first, second, alone = ({**drills.own_card(m[0]), "members": m} for m in (rows[:3], rows[3:5], rows[5:]))
+    asked = []
+
+    def ask(system, text, out):
+        asked.append(text)
+        say = dict(steps="s", short="s", fixes=[], feel="", equipment="", safety="", easier=[], harder=[], target=[])
+        return out(cards=[drills.DrillDraft(name="A", members=[0, 1, 3], **say),  # 3 comes from the other card
+                          drills.DrillDraft(name="B", members=[2, 4], **say)])  # no two drills of one card
+
+    got = drills.split("squash", "drive", [alone, first, second], ask)
+    assert sorted((c["name"], [m["key"][:2] for m in c["members"]]) for c in got) == [
+        ("A", ["v0", "v1"]), ("Drill 2", ["v2"]), ("Drill 3", ["v3"]), ("Drill 4", ["v4"]), ("Drill 5", ["v5"])]
+    assert len(asked) == 1 and "3 | 1 | Drill 3" in asked[0] and "Drill 5" not in asked[0]
+    monkeypatch.setattr(drills, "SPLIT_CHUNK", 3)
+    drills.split("squash", "drive", [first, second], lambda s, t, out: (asked.append(t), out(cards=[]))[1])
+    assert len(asked) == 3  # a card is never cut in two
 
 
 def test_movement_drills_are_marked_and_reach_advice_on_moving(bank, monkeypatch):
