@@ -13,7 +13,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { turnBetween, type Box, type Grey } from "../filming/level";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
-import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, shownOf, withWay, type Body } from "./body";
+import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, readBefore, shownOf, withWay, type Body } from "./body";
 import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, wordFor, type Change } from "./compare";
 import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Summary, type Told } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
@@ -45,8 +45,9 @@ type Props = {
   children?: ReactNode;
 };
 
-/** The two counts as words, and whether they moved by more than luck usually gives (`verdict` in plan.ts). */
-export type Counts = { before: string; after: string; moved: boolean };
+/** The two counts as words, whether they moved by more than luck usually gives (`verdict` in plan.ts), and when the second
+ *  was counted, ms since 1970. */
+export type Counts = { before: string; after: string; moved: boolean; at: number };
 
 export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
@@ -264,7 +265,7 @@ function WhichWay({ told, onTold }: { told?: Told; onTold: (told: Told) => void 
       {/* Left and right side by side, and the long answer on a row of its own. */}
       <Segments aria-label="Which way they were hitting" className="flex-wrap [&>*]:flex-1 [&>:last-child]:-mt-px [&>:last-child]:ml-0! [&>:last-child]:basis-full">
         {WAYS.map(([way, words]) => (
-          <Segment key={way} pressed={told === way} onClick={() => onTold(way)}>
+          <Segment key={way} pressed={told === way} onClick={() => onTold(way)} className="py-2 text-center whitespace-normal!">
             {words}
           </Segment>
         ))}
@@ -338,6 +339,8 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
   const swings = Math.min(before.swings.length, after.swings.length);
+  // The video stays when another re-test is counted, so the count beside it can be from a later visit.
+  const newer = counts !== null && readBefore(after, counts.at);
   const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.why === "few"));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
@@ -367,7 +370,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
                 <span style={{ color: YOU_COLOUR }}>{counts.before}</span> → <span style={{ color: GHOST_COLOUR }}>{counts.after}</span>
               </p>
               <p className="text-[14px] leading-relaxed text-(--soft)">
-                {!real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
+                {newer ? "This count is newer than the after video, so the two don't belong together. Open their newest video below to compare." : !real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
               </p>
             </div>
           )}
@@ -471,7 +474,7 @@ function HowItWorks() {
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A knee is only read where the thigh and the shin both lie across the picture, near enough, and it holds still either side of the hit. It is the bend as this camera sees it, not the true angle: a leg turned a little towards the camera looks straighter than it is. Which leg is in front comes from the way the hit goes across the picture, so filmed from behind or in front there is no knee number. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>A knee is only read where the thigh and the shin both lie across the picture, near enough, and it holds still either side of the hit. It is the bend as this camera sees it, not the true angle: a leg turned a little towards the camera looks straighter than it is. Which leg is in front comes from the way the hit goes across the picture. When the pictures don&apos;t show it plainly the page asks you, and when the hit goes towards or away from the camera there is no knee number. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
         <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
         <p>Body lean is how far the shoulders are from straight above the hips in the picture, whichever way. From the side that is mostly leaning into the shot, and from behind mostly bending over the ball: one camera can&apos;t split the two. It is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video before the two are compared. When it can&apos;t be told, the lean must change by {metric("bodyLean").floor}° before it&apos;s called, instead of {metric("bodyLean").level}°.</p>
         <p>Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>

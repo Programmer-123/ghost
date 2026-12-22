@@ -100,6 +100,10 @@ export function withWay(b: Body, told: Told): Body {
   return { ...b, told, swings, summary: summarise(swings), shown: b.shown && { ...b.shown, forward } };
 }
 
+const dayOf = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+/** True when this video was read on an earlier day than `at`, a count's time: the two aren't from one visit. */
+export const readBefore = (b: Body, at: number) => dayOf(b.made) < dayOf(at);
+
 /** The lines of a body, as pairs of point numbers. Face and hands left out: they say nothing here and clutter it. */
 export const BONES: readonly [number, number][] = [
   [LM.lShoulder, LM.rShoulder], [LM.lHip, LM.rHip], [LM.lShoulder, LM.lHip], [LM.rShoulder, LM.rHip],

@@ -1,7 +1,7 @@
 // node --import jiti/register --test app/swing/*.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DRAWN, asksWay, bodyOf, lineUp, shownOf, viewOf, withWay, type Body } from "./body";
+import { DRAWN, asksWay, bodyOf, lineUp, readBefore, shownOf, viewOf, withWay, type Body } from "./body";
 import { FEWEST, MOST_TIPPED, SAME_VIEW, chanceOf, compare, moved, notAlike, show, showBy, wordFor, type Filmed } from "./compare";
 import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, wayOf, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary, type SwingRead } from "./measure";
 
@@ -289,6 +289,11 @@ test("the drawn swing carries its own pictures round the hit, uneven gaps and al
   // Rounded, so a kept body stays small.
   assert.ok(JSON.stringify(m).length < 90_000, String(JSON.stringify(m).length));
   assert.ok(m.every((q) => q.points.length === 33 && q.points.every((s) => Number(s.x.toFixed(4)) === s.x && Number(s.v.toFixed(2)) === s.v)));
+});
+
+test("a video read on an earlier day than the count beside it is told from one read the same day", () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime(), read = { made: at(8, 9) } as Body;
+  assert.deepEqual([at(8, 8), at(8, 20), at(7, 20), at(9, 1), at(22, 9)].map((t) => readBefore(read, t)), [false, false, false, true, true]);
 });
 
 test("a body kept before the motion was added still lines up and compares", () => {
