@@ -229,3 +229,10 @@ test("the angle is drawn on the leg the number was read from, whichever way they
   assert.ok(kneeAt(1) > 0 && kneeAt(-1) < 0);
   assert.ok(kneeAt(0) < 0, "with no way to tell, the leg opposite the hand");
 });
+
+test("the elbow is drawn from the side of the body to the upper arm of the arm they hit with", () => {
+  const f = figureOf(body({ elbowOut: around(45) }))!;
+  for (const [hand, shoulder, hip, elbow] of [["right", LM.rShoulder, LM.rHip, LM.rElbow], ["left", LM.lShoulder, LM.lHip, LM.lElbow]] as const) {
+    assert.deepEqual(angleOf("elbowOut", f, hand), { at: f.pts[shoulder], from: f.pts[hip], to: f.pts[elbow] });
+  }
+});
