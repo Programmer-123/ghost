@@ -11,17 +11,17 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
+import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital } from "./words";
 
-type Draft = Omit<Plan, "id" | "made" | "counts" | "aim"> & ShotDraft;
+type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
 
 function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", remote: p?.remote ?? false,
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
@@ -38,6 +38,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
   const locked = Boolean(from && !next && from.counts.length > 0);
   const noVideo = Boolean(d.remote && from && !next && from.noVideo);
   const aim = aimOf(d);
+  const carried = from && next ? carryOver(from, aim)[0] : undefined;
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -47,6 +48,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
     const reword = from && !next;
+    const practice = d.changes ? ((reword && from.practice) || { at: clock(), step: null }) : null;
     onSave({
       id: reword ? from.id : newId(),
       made: reword ? from.made : clock(),
@@ -64,6 +66,11 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
       ...(noVideo ? { noVideo: true } : {}),
+      ...(practice ? { practice } : {}),
+      // New words are all that changed: a finished fix stays finished, and a count taken out stays out.
+      ...(reword && from.ended ? { ended: true } : {}),
+      ...(reword && from.nameOff ? { nameOff: true } : {}),
+      ...(reword && from.out ? { out: from.out } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
@@ -93,8 +100,8 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
-          <Part title="Their first count">
-            <Segments aria-label="How the first count is done" className="[&>*]:flex-1">
+          <Part title={carried ? "How they count" : "Their first count"}>
+            <Segments aria-label={carried ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
               <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
                 With you
               </Segment>
@@ -103,12 +110,24 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
+              {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
             </p>
           </Part>
 
           <Part title="The one fix">
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
+            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
+          </Part>
+
+          <Part title="Practice in between">
+            <Segments aria-label="What decides their practice" className="[&>*]:flex-1">
+              <Segment pressed={d.changes} onClick={() => set({ changes: true })}>
+                Changes with counts
+              </Segment>
+              <Segment pressed={!d.changes} onClick={() => set({ changes: false })}>
+                Always the same
+              </Segment>
+            </Segments>
+            <p className="text-[14px] leading-relaxed text-(--soft)">{d.changes ? "It starts from their first count, then gets easier, harder or more varied. You can pick a step or hold one on their page." : `${PRACTICE_BALLS} balls at your target, twice a week.`}</p>
           </Part>
 
           <Part title="Count again in">
@@ -141,10 +160,10 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       </div>
 
       <div className="sticky bottom-0 z-10 -mx-(--ghost-gutter) mt-auto flex gap-2.5 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-        <Button type="submit" className="h-14 flex-1 text-[12px]! sm:max-w-sm">
-          {name ? `Save ${capital(name)}` : "Save"}
+        <Button type="submit" className="h-14 min-w-0 flex-1 text-[12px]! sm:max-w-sm">
+          <span className="truncate">{name ? `Save ${capital(name)}` : "Save"}</span>
         </Button>
-        <LinkButton variant="outline" href={from ? `#/p/${from.id}` : "#/players"} className="h-14">
+        <LinkButton variant="outline" href={from ? `#/p/${from.id}` : "#/players"} className="h-14 shrink-0">
           Cancel
         </LinkButton>
       </div>
