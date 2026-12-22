@@ -15,3 +15,11 @@
 4. *Before and after:* the product's rule (`app/swing/compare.ts`: floor 10 degrees, shuffle test, Holm, 6 or more a side) calls a change in under 5% of same-match halves where nothing changed, and is right about first against second serves in most players where the whole set shows a difference.
 
 A bar missed is reported as missed. A link is not a cause: nothing here shows that changing the number makes a serve faster.
+
+## Changes made to the reading, before any link with speed was looked at (22 Dec 2026, 20:50)
+
+- The first reading guessed the hitting arm serve by serve and was wrong for many players. It is now set by player (all right-handed but Shapovalov and Haddad Maia).
+- The first reading often took the raised arm at the toss for the hit. The clips are cut so the hit comes near 82% of the way through, so the hit is now the hitting hand's highest point between 70% and 93%.
+- A serve is refused when that point is at the edge of the window, the hand is not above the head there, the trophy is under 150 or over 740 ms before it, a knee bends 130 degrees or more, the trunk leans 60 or more, or the hand's speed is 20 m/s or more. 5,168 of the 5,499 serves we could fetch are left (94%).
+- 467 of the 5,966 serves could not be fetched (the folder lists at most 5,500 files).
+- P-values treat each player as one unit (errors clustered by player).
