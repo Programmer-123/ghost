@@ -241,6 +241,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           from={from}
           next={next}
           like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
+          plans={store.plans}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
@@ -268,7 +269,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
             hand={plan.hand}
             title={`${who(plan)}'s swing.`}
             back={{ href: `#/p/${plan.id}`, label: who(plan) }}
-            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)) } : null}
+            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)), at: last.at } : null}
           >
             <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. {FOUND}</p>
           </SwingCheck>
