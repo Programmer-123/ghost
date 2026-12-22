@@ -13,6 +13,8 @@ import { PasteLink } from "../install/paste-link";
 import { useApple, useInside } from "../install/phone";
 import { YOU_COLOUR } from "../ghost/colours";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
+import { SaveThem } from "../keep/links";
+import { KEEPING } from "../keep/on";
 import { CopyDue, KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Count, type Plan, type State, type Store } from "./plan";
 import { asSet } from "./practice";
@@ -70,7 +72,7 @@ function Spark({ counts }: { counts: readonly Count[] }) {
   );
 }
 
-export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
+export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store | ((was: Store) => Store)) => void; onClearSamples: () => void }) {
   const teams = teamsOf(store);
   const [find, setFind] = useState("");
   const plans = sortPlans(store.plans.filter((p) => !p.team), now); // a team's players are listed in it
@@ -95,6 +97,9 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           <div className="flex flex-col gap-2">
             <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{store.plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
+            <a href="#/details" className="ghost-inlineLink self-start">
+              Your details
+            </a>
           </div>
           <div className="flex gap-2.5 max-sm:w-full">
             <LinkButton href="#/new" className="h-14 px-6! max-sm:flex-1 max-sm:px-3!">
@@ -185,6 +190,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </Button>
           </div>
         )}
+        {KEEPING && !made && store.plans.length + teams.length > 0 && <SaveThem />}
         {!made && store.plans.length + teams.length > 0 && <KeepCopy store={store} onStore={onStore} />}
       </div>
     </div>

@@ -23,7 +23,7 @@ A phone with no signal can't hear about the switch until it has one. Nothing can
 
 **A release is kept whole or not at all.** Each file is checked against its fingerprint. A signal that dies halfway leaves the last whole release, not a mix of two. If a new release can't be kept, for example because the phone is full, the page is shown straight from the site.
 
-**A page left open changes by itself, but only when nothing is lost.** It waits while there's a count, a form, a video or a chosen file on the screen, or something the browser refused to save. Anything else that would be lost says so with `data-only-here`, as a live practice and its result do. It changes when someone comes back to the page or moves to another screen, once for each release.
+**A page left open changes by itself, but only when nothing is lost.** It waits while there's a count, a form, a video or a chosen file on the screen, or something the browser refused to save. Anything else that would be lost says so with `data-only-here`, as a live practice, its result and a coach's new spare key do. It changes when someone comes back to the page or moves to another screen, once for each release.
 
 **A saved thing the browser refused is marked.** `noteKept` (`app/ghost/saving.ts`) puts `data-unsaved` on `<html>` while there is one, because the page then holds the only copy. Anything new that saves should call it.
 

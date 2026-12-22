@@ -5,7 +5,7 @@
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
-// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository.
+// SELLER_ADDRESS, SELLER_EMAIL and, once there is one, SELLER_ICO), never from the repository. SELLER_EMAIL can come first, and then SELLER_NAME.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { headersFor } from "./headers.mjs";
 import { offline } from "./offline/make.mjs";
-import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
+import { contactFrom, footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const address = JSON.parse(await readFile(path.join(ROOT, "site/address.json"), "utf8"));
@@ -37,26 +37,33 @@ async function script(file, define) {
     entryPoints: [path.join(ROOT, "site/move", file)], bundle: true, minify: true, write: false, format: "iife", target: ["es2020", "safari15"],
     define: Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)])), legalComments: "none", logLevel: "warning",
   });
-  return made.outputFiles[0].text;
+  const text = made.outputFiles[0].text;
+  if (text.includes("process.env")) throw new Error(`site/move/${file} asks for a build setting it isn't given, and would stop in a browser`);
+  return text;
 }
 const mover = (title, up, js) => shell({ title, up, css, script: js, index: false, body: '<span class="mark">REGROOVE</span>\n<main class="move" id="page" aria-live="polite"><noscript><p>Ghost is now Regroove. Turn on JavaScript to bring what you saved.</p></noscript></main>' });
 
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
-  if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
+  const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
+  if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
+  const contact = contactFrom(process.env);
+  const keep = address.saving === true ? "on" : "off";
+  if (keep === "on" && !server.includes('"durable_objects"')) throw new Error("site/address.json lets coaches save their players, and wrangler.jsonc has nowhere to save them");
+  if (keep === "on" && !(contact.name && contact.email)) throw new Error("coaches can save their players here, so the privacy page has to say who to ask: set SELLER_EMAIL and SELLER_NAME");
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: keep } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 
-  const js = await script("receive.ts", { OLD_SITE: OLD });
+  const js = await script("receive.ts", { OLD_SITE: OLD, "process.env.COACH_KEEP": keep });
   const file = name("receive", js, "js");
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/#/about">Go to the front page</a></div></main>' }));
 
-  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
+  for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css, { contact, keep: keep === "on" })) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
@@ -66,7 +73,7 @@ async function newSite() {
     if (path.basename(file) !== "index.html") continue;
     const was = await readFile(path.join(site, file), "utf8");
     if (!was.includes("<!--foot-->")) continue;
-    await writeFile(path.join(site, file), was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace("<!--foot-->", footer(seller)));
+    await writeFile(path.join(site, file), was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace("<!--foot-->", footer(seller, keep === "on")));
     filled.push(file);
   }
   if (!filled.includes("index.html") || filled.length < 2) throw new Error("scripts/build-coach-site.mjs changed, so the links under each page have nowhere to go");
@@ -78,7 +85,7 @@ async function newSite() {
   const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
   const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
   await writeFile(path.join(site, "_headers"), headersFor(pages, files));
-  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
+  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't all set");
 }
 
 async function oldSite() {
@@ -86,7 +93,7 @@ async function oldSite() {
   const site = path.join(ROOT, "out/old");
   await rm(site, { recursive: true, force: true });
   await mkdir(path.join(site, "fonts"), { recursive: true });
-  const js = await script("send.ts", { NEW_SITE: NEW });
+  const js = await script("send.ts", { NEW_SITE: NEW, "process.env.COACH_KEEP": "off" });
   const file = name("send", js, "js");
   await Promise.all([
     writeFile(path.join(site, css), styles),

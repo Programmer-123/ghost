@@ -12,15 +12,21 @@ export const LEGAL = [
 
 /** Until there is a seller: where names, videos and links go, at the address the full privacy notice will take over. */
 export const KEPT = [{ at: "privacy", file: "kept.md", link: "What stays on your phone" }];
-export const legalFor = (seller) => (seller ? LEGAL : KEPT);
+export const legalFor = (seller, keep = false) => (seller ? LEGAL : keep ? KEPT.map((k) => ({ ...k, link: "Privacy" })) : KEPT);
 
-/** Name, address and email, or null when any is missing. A half-filled set is a mistake, so it stops the build. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const setting = (env, k) => (env[k] ?? "").trim().replace(/\s+/g, " ");
+/** Who to write to, before there is a seller: an email, and the name of whoever runs the site once that is given too. */
+export const contactFrom = (env) => ({ name: setting(env, "SELLER_NAME"), email: setting(env, "SELLER_EMAIL") });
+
+/** Name, address and email, or null until all three are there. They come in the order email, name, address. One given
+ *  without those before it is a mistake, so it stops the build. */
 export function sellerFrom(env) {
-  const [name, address, email, ico] = ["SELLER_NAME", "SELLER_ADDRESS", "SELLER_EMAIL", "SELLER_ICO"].map((k) => (env[k] ?? "").trim().replace(/\s+/g, " "));
-  const given = [name, address, email].filter(Boolean).length;
-  if (given === 0) return null;
-  if (given < 3) throw new Error("set all of SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL, or none of them");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
+  const { name, email } = contactFrom(env);
+  const [address, ico] = ["SELLER_ADDRESS", "SELLER_ICO"].map((k) => setting(env, k));
+  if (email && !EMAIL.test(email)) throw new Error("SELLER_EMAIL doesn't look like an email address");
+  if ((name && !email) || (address && !name)) throw new Error("set SELLER_EMAIL first, then SELLER_NAME, then SELLER_ADDRESS");
+  if (!address) return null;
   return { name, address, email, ico: ico ? ` We're registered with the Information Commissioner's Office, number ${ico}.` : "" };
 }
 
@@ -49,6 +55,14 @@ export function html(markdown) {
   }).join("\n");
 }
 
+/** Lines that start with [email] are only for a site with an address to write to, [name] for one that says who runs it,
+ *  and [keep] for one where a coach can save their players. [no keep] is for the others. */
+export const only = (words, is) =>
+  words.split("\n").flatMap((l) => {
+    const [, not, what, rest] = /^\[(no )?(\w+)\] (.*)$/.exec(l) ?? [];
+    return !what ? [l] : !(what in is) ? [l] : Boolean(is[what]) === !not ? [rest] : [];
+  }).join("\n");
+
 /** The words with the seller's details in. A placeholder nothing fills stops the build. */
 export function fill(words, seller) {
   return words.replace(/\{(\w+)\}/g, (_, k) => {
@@ -57,7 +71,7 @@ export function fill(words, seller) {
   });
 }
 
-export const links = (up, seller) => legalFor(seller).map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
+export const links = (up, seller, keep) => legalFor(seller, keep).map(({ at, link }) => `<a href="${up}${at}/">${link}</a>`).join("");
 
 /** One plain page. `up` is the way back to the front page, which is also where the styles and fonts are. */
 export function shell({ title, up, css, body, script = "", index = true }) {
@@ -81,11 +95,14 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 `;
 }
 
-export async function legalPages(dir, seller, css) {
-  return Promise.all(legalFor(seller).map(async ({ at, file, link }) => {
-    const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller ?? {}));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller)}</footer>` }) };
+export async function legalPages(dir, seller, css, { contact = seller ?? { name: "", email: "" }, keep = false } = {}) {
+  const read = (file) => readFile(new URL(file, dir), "utf8");
+  const saved = keep ? await read("saved.md") : ""; // what is said about saving, the same wherever it's said
+  return Promise.all(legalFor(seller, keep).map(async ({ at, file, link }) => {
+    const all = (await read(file)).replace(/^\[saved\]$/m, () => saved.trim());
+    const words = html(fill(only(all, { email: contact.email, name: contact.name, keep }), seller ?? contact));
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../", seller, keep)}</footer>` }) };
   }));
 }
 
-export const footer = (seller) => `<footer class="foot">${seller ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links("", seller)}</footer>`;
+export const footer = (seller, keep = false) => `<footer class="foot">${seller ? `<span>Regroove is run by ${escape(seller.name)}.</span>` : ""}${links("", seller, keep)}</footer>`;

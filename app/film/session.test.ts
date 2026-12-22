@@ -8,7 +8,8 @@ import { momentsOf, shotsIn } from "./hits";
 import { impactsIn } from "./impacts";
 import { lineUpWatch, onClip, onTake } from "./line-up";
 import { dice, hearing, practice, wristFile, type Noise, type Phone } from "./make-sound";
-import { ENOUGH, NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
+import type { Sport } from "../coach/words";
+import { ENOUGH, NOTHING, addOne, answer, anglesAt, findingFor, guess, hitBeforeTap, keep, lettersOf, luck, markPlaying, ownOf, parseKept, recall, shotsOf, takeBack, takesOf, tooFast, without, wornFor, wristOf, type Clip, type Marked, type Said, type Shot } from "./session";
 import { asHeard, openWatch, readWatch } from "./watch";
 import { unzip } from "./zip";
 
@@ -30,6 +31,113 @@ test("a hit added twice in one place is one ball, whichever phone it was found o
   const added = [{ clip: 0, t: 12 }, { clip: 0, t: 12.05 }, { clip: 1, t: 7.02 }, { clip: 0, t: 14 }].reduce<ReturnType<typeof addOne>>((all, one) => addOne(all, takes, one), []);
   const shots = shotsOf({ takes, clips, finding: findingFor("squash"), marks: answer([], takes, { take: 0, t: 12.02 }, "in"), added, worn: [] });
   assert.deepEqual(shots.map((s) => [s.t, s.mark]), [[12.02, "in"], [14, null]]);
+});
+
+/** Somebody marking a practice while it plays: when each ball was hit and landed, and where the video is at each tap. */
+function marking(clips: readonly Clip[], sport: Sport = "squash") {
+  const takes = takesOf(clips);
+  const look = (s: Said) => shotsOf({ takes, clips, finding: findingFor(sport), marks: s.marks, added: s.added, tapped: s.tapped, worn: [] });
+  const me = { said: NOTHING as Said, clock: 0, before: null as { at: number; when: number; ball: number } | null };
+  return {
+    takes, look, me,
+    letters: () => lettersOf(look(me.said), 400),
+    tap(clip: number, at: number, mark: "in" | "out", { speed = 1, over = false, after = 3 }: { speed?: number; over?: boolean; /** By the clock, since the last tap. */ after?: number } = {}) {
+      me.clock += after;
+      const { said, ball } = markPlaying(me.said, takes, look(me.said), sport, { clip, at, speed, over, before: me.before && { at: me.before.at, ago: me.clock - me.before.when, ball: me.before.ball } }, mark);
+      me.said = said;
+      if (ball !== me.before?.ball || over) me.before = { at, when: me.clock, ball };
+    },
+  };
+}
+const quiet: Clip = { heard: null, seconds: 400 };
+
+test("marked as it plays: what was heard isn't asked about, a ball watched again isn't counted twice, and it's all kept", () => {
+  const heard = ear(practice(dice(64), 8), { from: 0, seconds: 40 }, 65);
+  const { takes, look, me, tap, letters } = marking([{ heard, seconds: 40 }, { heard: null, seconds: 60 }]);
+  const all = look(NOTHING);
+  assert.equal(all.length, 8);
+  // One was answered before the player gave up on the sound: that answer stays, and the other seven go.
+  me.said = { ...NOTHING, marks: [...answer([], takes, all[0], "in"), ...answer([], takes, all[1], "not")] };
+  tap(0, 30, "out");
+  assert.equal(letters(), "io");
+  assert.deepEqual(ownOf(me.said), [0], "only the clip they're watching");
+  tap(0, 30.6, "in", { over: true }); // went back to check, and tapped a little later this time
+  assert.deepEqual(look(me.said).map((s) => [s.tapped, s.mark]), [[false, "in"], [true, "in"]]);
+  tap(0, 32.2, "out"); // the next ball
+  assert.equal(letters(), "iio");
+  // The other clip has no sound at all, and is marked the same way.
+  me.before = null;
+  tap(1, 5, "in");
+  tap(1, 9, "out");
+  assert.equal(letters(), "iioio");
+  const kept = parseKept(JSON.stringify(keep([], [100, 200], me.said)));
+  const back = [recall(kept, 100, 0), recall(kept, 200, 1)];
+  const again: Said = { ...NOTHING, marks: back.flatMap((b) => b.marks), added: back.flatMap((b) => b.added), tapped: back.flatMap((b) => b.tapped) };
+  assert.equal(lettersOf(look(again), 40), "iioio");
+  assert.deepEqual(ownOf(without(me.said, takes, 0)), [0], "the second clip is the first one now");
+  // Taken back one at a time, the last tap gives the clip back to what was heard.
+  for (let last = look(me.said).filter((s) => s.tapped && s.take === 0).at(-1); last; last = look(me.said).filter((s) => s.tapped && s.take === 0).at(-1)) me.said = takeBack(me.said, takes, last);
+  assert.deepEqual([ownOf(me.said), look(me.said).filter((s) => s.take === 0).length], [[1], 8]);
+  assert.ok(hitBeforeTap(10, 2) < hitBeforeTap(10, 1) && hitBeforeTap(0.5, 1) === 0);
+});
+
+test("balls marked at the stops aren't counted again when the same clip is marked as it plays, however long they fly", () => {
+  /** A ball every so often, s, with its wall and its bounce. */
+  const every = (gap: number, n: number, seed: number) => { const r = dice(seed); return practice(r, n).map((x, i, all) => ({ ...x, t: x.t - all[i - (i % 3)].t + 3 + gap * Math.floor(i / 3) })); };
+  const heard = ear(every(3, 11, 66), { from: 0, seconds: 40 }, 67);
+  for (const speed of [1, 1.5, 2]) for (const flight of [0.7, 1.1, 2, 2.5]) for (const from of [0, 5]) {
+    const m = marking([{ heard, seconds: 40 }]);
+    const all = m.look(NOTHING);
+    assert.equal(all.length, 11);
+    m.me.said = { ...NOTHING, marks: all.slice(0, 5).flatMap((s) => answer([], m.takes, s, "in")) };
+    // From the start, or from after the last one they'd marked, which they may well see land.
+    all.slice(from ? 4 : 0).forEach((s) => m.tap(0, s.t + flight + 0.4 * speed, "in", { speed }));
+    assert.equal(m.letters().length, 11, `${speed}x, ${flight} s in the air, from ball ${from}`);
+  }
+  // A golf ball is in the air for longer than that, and the next is a long way behind it.
+  const range = marking([{ heard: ear(every(14, 5, 68), { from: 0, seconds: 75 }, 69), seconds: 75 }], "golf");
+  const drives = range.look(NOTHING);
+  assert.equal(drives.length, 5);
+  range.me.said = { ...NOTHING, marks: drives.slice(0, 3).flatMap((s) => answer([], range.takes, s, "in")) };
+  drives.forEach((s) => range.tap(0, s.t + 6, "out"));
+  assert.equal(range.letters(), "ooooo");
+});
+
+test("a changed mind is the same ball at any speed, and the next ball is another one", () => {
+  for (const speed of [1, 1.5, 2]) {
+    const m = marking([quiet]);
+    m.tap(0, 10, "in", { speed });
+    m.tap(0, 10 + 0.6 * speed, "out", { speed, after: 0.6 });
+    assert.equal(m.letters(), "o", `${speed}x, corrected`);
+    m.tap(0, 10 + 2, "out", { speed, after: 2 / speed - 0.6 }); // hit 2 s after it
+    assert.equal(m.letters(), "oo", `${speed}x, the next ball`);
+    m.tap(0, 12 + 0.2 * speed, "out", { speed, after: 0.2 }); // the thumb bounced
+    assert.equal(m.letters(), "oo");
+    m.tap(0, 30, "in", { speed, after: 0.1, over: true }); // dragged on, and tapped straight away
+    assert.equal(m.letters(), "ooi");
+  }
+});
+
+test("pretend players who go back over some of it still get the right count", () => {
+  const roll = dice(70);
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - roll())) * Math.cos(2 * Math.PI * roll());
+  for (const speed of [1, 1.5, 2]) {
+    let wrong = 0;
+    for (let film = 0; film < 60; film += 1) {
+      const m = marking([quiet]);
+      const balls = Array.from({ length: 40 }, (_, i) => ({ lands: 5 + 4 * i + 0.6 * roll(), mark: roll() < 0.6 ? ("in" as const) : ("out" as const) }));
+      const at = (b: (typeof balls)[number]) => b.lands + Math.max(0.15, 0.4 + 0.12 * gauss()) * speed;
+      balls.forEach((b, i) => {
+        m.tap(0, at(b), b.mark, { speed });
+        if (i && roll() < 0.1) for (const x of balls.slice(Math.max(0, i - 2), i + 1)) m.tap(0, at(x), x.mark, { speed, over: true });
+      });
+      if (m.letters() !== balls.map((b) => b.mark[0]).join("")) wrong += 1;
+    }
+    assert.ok(wrong <= 1, `${wrong} of 60 films wrong at ${speed}x`);
+  }
+  // A ball every 2 s at double speed is too much for the thumb, and the page says so.
+  const balls = [0, 2, 4, 6, 8].map((t) => ({ ...shot("in"), t, tapped: true }));
+  assert.deepEqual([1, 1.5, 2].map((s) => tooFast(balls, s)), [false, false, true]);
 });
 
 test("filmed from behind, a wall much louder than the strings doesn't take their place, and a soft bounce before the hit doesn't either", () => {
@@ -128,7 +236,7 @@ test("with a watch on, only the wearer's shots are left", () => {
   assert.ok(shots.every((s) => s.turn !== null && hitsOf(mine).some((t) => Math.abs(t - s.t) < 0.06)));
 });
 
-const shot = (mark: Shot["mark"], turn: number | null = null): Shot => ({ take: 0, t: 0, mark, byHand: false, turn, pull: null });
+const shot = (mark: Shot["mark"], turn: number | null = null): Shot => ({ take: 0, t: 0, mark, byHand: false, tapped: false, turn, pull: null });
 
 test("the count leaves out the ones that weren't theirs, and stops at the goal", () => {
   assert.equal(lettersOf([shot("in"), shot("not"), shot("out"), shot(null), shot("in")], 40), "ioi");
@@ -222,8 +330,8 @@ test("the same clips chosen again bring their answers back", () => {
   const said = { ...NOTHING, marks: [{ clip: 1, t: 3.25, mark: "in" as const }, { clip: 0, t: 1, mark: "not" as const }], added: [{ clip: 1, t: 9 }] };
   const kept = parseKept(JSON.stringify(keep([], [100, 200, 300], said)));
   assert.equal(kept.length, 2);
-  assert.deepEqual(recall(kept, 200, 5), { marks: [{ clip: 5, t: 3.25, mark: "in" }], added: [{ clip: 5, t: 9 }] });
-  assert.deepEqual(recall(kept, 999, 0), { marks: [], added: [] });
+  assert.deepEqual(recall(kept, 200, 5), { marks: [{ clip: 5, t: 3.25, mark: "in" }], added: [{ clip: 5, t: 9 }], tapped: [] });
+  assert.deepEqual(recall(kept, 999, 0), { marks: [], added: [], tapped: [] });
   assert.deepEqual(parseKept('[{"size":1,"marks":[[1,"maybe"]],"added":["x"]},7]'), [{ size: 1, marks: [], added: [] }]);
   assert.deepEqual(parseKept("{"), []);
 });

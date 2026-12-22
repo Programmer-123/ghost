@@ -15,7 +15,7 @@ import { fileOf, sendFile } from "./picture";
 import { Back } from "./menu";
 import { encode, hasTwin, membersOf, peopleIn, sameAim, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
-import { qrOf, qrPath } from "./qr";
+import { easiest, qrPath } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
 import { useLink } from "./use-page";
@@ -23,7 +23,7 @@ import { usePicture } from "./use-stills";
 import { capital, coachName, shotWords, targetWords, teamMessage } from "./words";
 
 /** A code to scan, black on white with the white border a camera needs. */
-function Code({ squares, label }: { squares: boolean[][]; label: string }) {
+export function Code({ squares, label }: { squares: boolean[][]; label: string }) {
   const n = squares.length + 8;
   return (
     <svg viewBox={`-4 -4 ${n} ${n}`} role="img" aria-label={label} shapeRendering="crispEdges" className="block h-auto w-full max-w-[280px]">
@@ -35,14 +35,20 @@ function Code({ squares, label }: { squares: boolean[][]; label: string }) {
 
 export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; store: Store; now: number; /** The player whose count has just come in. */ from?: string; onDrop: () => void }) {
   const [sure, setSure] = useState(false);
-  const url = useLink()("team", encode(team));
+  const link = useLink();
+  const url = link("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
   // How it's going is said about the shot they're on now. The ones before it are on the page of every re-test.
   const onIt = members.filter((p) => sameAim(p.aim, team.aim));
   const counted = peopleIn(onIt);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
   const total = totalOf(onIt, now);
-  const squares = useMemo(() => qrOf(url), [url]);
+  // A long booking page can make a code too fine to scan, so it goes without one first. The link that's sent has it all.
+  const squares = useMemo(() => {
+    const { by } = team;
+    const less = [by, { phone: by?.phone }, undefined];
+    return easiest(less.map((d) => link("team", encode({ ...team, by: d }))));
+  }, [team, link]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
@@ -85,7 +91,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: their count travels inside the link. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
         </section>
       </div>

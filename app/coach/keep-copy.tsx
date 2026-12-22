@@ -1,24 +1,27 @@
 "use client";
 
-// Saving a copy of the coach's players as a file, and bringing one back. There is no server to keep them on, so this
-// is how they reach another phone, or come back to one that has cleared the page.
+// Saving a copy of the coach's players as a file, and bringing one back. It needs no account, so it is how the players of
+// somebody who hasn't signed in (../keep) reach another phone, or come back to one that has cleared the page.
 
 import { useRef, useState } from "react";
 import { ArrowDown, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
-import { getBody, putBody, type Side } from "../swing/store";
+import { useKeep } from "../keep/client";
+import { KEEPING } from "../keep/on";
+import { SIDES, getBody, putBody } from "../swing/store";
+import { LinkButton } from "./bits";
 import { BRAND_FILE } from "./brand";
-import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { bring, copyDue, readCopy, sameOwner, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { useApple, useInside } from "../install/phone";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
-import { SLOTS, getStill, putStill } from "./stills";
+import { SLOTS, getPhoto, getStill, putPhoto, putStill } from "./stills";
 import { go } from "./use-page";
 import { day } from "./words";
 
-type Props = { store: Store; onStore: (s: Store) => void };
+/** Both screens wait for a file or a share sheet, so what they store is worked out from what is there by then. */
+type Props = { store: Store; onStore: (s: (was: Store) => Store) => void };
 
-const SIDES: readonly Side[] = ["before", "after"];
 const SECTION = "keep-a-copy";
 
 const people = (n: number) => (n === 1 ? "1 player" : `${n} players`);
@@ -39,7 +42,7 @@ async function makeCopy(store: Store): Promise<File> {
     }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept, checks)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept, checks, await getPhoto())], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
@@ -52,11 +55,16 @@ export function BringBack({ store, onStore }: Props) {
     const some = copy && copy.store.plans.length + (copy.store.teams?.length ?? 0) > 0;
     setTrouble(!some);
     if (!some) return;
+    const own = sameOwner(store, copy.store); // while the page still says whose it was
+    // The players first: a picture that belongs to nobody here is one that can go.
+    onStore((was) => {
+      // In an empty browser the file is the whole of it, so it counts as the last copy.
+      const empty = was.plans.every((p) => p.sample) && !was.teams?.length;
+      return { ...bring(was, copy.store), ...(empty ? { copied: Date.now() } : {}) };
+    });
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
     for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
-    // In an empty browser the file is the whole of it, so it counts as the last copy.
-    const empty = store.plans.every((p) => p.sample) && !store.teams?.length;
-    onStore({ ...bring(store, copy.store), ...(empty ? { copied: Date.now() } : {}) });
+    if (copy.photo && own && !(await getPhoto())) await putPhoto(copy.photo);
     go("/players");
   };
   return (
@@ -76,8 +84,9 @@ export function BringBack({ store, onStore }: Props) {
 
 /** A line above the players when a week's work is in this browser and nowhere else. */
 export function CopyDue({ store, now }: { store: Store; now: number }) {
+  const signed = useKeep().signed;
   const due = copyDue(store, now);
-  if (!due) return null;
+  if (!due || signed) return null;
   const down = () => {
     const section = document.getElementById(SECTION);
     section?.scrollIntoView({ block: "center" });
@@ -88,9 +97,15 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
       <p className="text-[15px] leading-relaxed text-(--soft)">
         {due.since === 0 ? "New players" : due.since === 1 ? "1 count" : `${due.since} counts`} since {store.copied ? `your last copy, ${day(store.copied)}` : "you started, and no copy yet"}. They&apos;re in this browser only.
       </p>
-      <Button type="button" variant="outline" onClick={down}>
-        <ArrowDown aria-hidden /> Save a copy
-      </Button>
+      {KEEPING ? (
+        <LinkButton variant="outline" href="#/account">
+          Save them
+        </LinkButton>
+      ) : (
+        <Button type="button" variant="outline" onClick={down}>
+          <ArrowDown aria-hidden /> Save a copy
+        </Button>
+      )}
     </div>
   );
 }
@@ -100,6 +115,7 @@ export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: bo
   const [inside, apple] = [useInside(), useApple()];
   const [made, setMade] = useState<{ of: Store["plans"]; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
+  const signed = useKeep().signed;
   const file = made?.of === store.plans ? made.file : null; // a player changed since then needs a new one
   const make = async () => {
     setBusy(true);
@@ -108,7 +124,7 @@ export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: bo
   };
   const save = async (f: File) => {
     await sendFile(f);
-    onStore({ ...store, copied: Date.now() });
+    onStore((was) => ({ ...was, copied: Date.now() }));
   };
   const button = file ? (
     // Its own tap, because a phone only opens its share sheet straight from one.
@@ -135,7 +151,10 @@ export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: bo
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          {inside ? `Your players are kept on this phone only${apple ? ", and deleting the icon deletes them" : ""}.` : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
+          {signed
+            ? "Your players are saved as you go. A copy is a file of your own as well, that opens without signing in."
+            : `${inside ? `Your players are kept on this phone only${apple ? ", and deleting the icon deletes them" : ""}.` : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop.`}{" "}
+          A copy holds their names, counts, swing pictures and body checks, and your own details and photo, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">

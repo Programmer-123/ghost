@@ -8,11 +8,15 @@ These are the terms for using the Regroove coach page in your coaching work. "We
 
 You set one fix for a player. You or they count balls in and out by hand, before and after. Regroove keeps the counts, makes the links you send, and shows the two counts side by side.
 
-There is no account. Your players are saved in your own browser and in the links you send. We don't have a copy.
+[no keep] There is no account. Your players are saved in your own browser and in the links you send. We don't have a copy.
+[keep] You don't need an account. Your players are saved in your own browser and in the links you send. If you choose to save them with us as well, they are on every device you sign in on, and locked so that we can't read them.
 
 ## Keep your own copy
 
-A cleared browser or a lost phone loses your players, and an iPhone clears a page you haven't tapped for a week. Use **Keep a copy** on the players screen each week. We can't get a list back for you, because we never have it.
+[no keep] A cleared browser or a lost phone loses your players, and an iPhone clears a page you haven't tapped for a week. Use **Keep a copy** on the players screen each week. We can't get a list back for you, because we never have it.
+[keep] If you don't save your players with us, a cleared browser or a lost phone loses your players, and an iPhone clears a page you haven't tapped for a week. Use **Keep a copy** on the players screen each week. We can't get a list back for you.
+
+[keep] If you do, keep more than one way in: a passkey, and a spare key somewhere safe. We can't open your players or let you back in if you lose them all, because we never have the key. The [privacy page](../privacy/) says what we store, where, for how long, and what we promise you about it. Those promises are part of these terms.
 
 ## Trying it for free
 
