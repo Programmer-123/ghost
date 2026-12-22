@@ -63,18 +63,29 @@ export async function phone(browser, engine, base, { who, small = false, saved =
       await me.look();
     },
 
-    /** The screen as it stands: it has a heading, nothing sticks out sideways, no words are cut off in a button, and no
-     *  number came out as nonsense. */
+    /** The screen as it stands: it has a heading, nothing sticks out sideways, no words are cut off in a button, no
+     *  number came out as nonsense, and there is a way out of it without the browser's own back button. */
     async look() {
       await page.locator("h1, h2").first().waitFor({ state: "attached" });
       const seen = await page.evaluate(() => ({
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         cut: [...document.querySelectorAll("button, a")].filter((b) => b.checkVisibility() && getComputedStyle(b).overflow !== "visible" && b.scrollWidth > b.clientWidth + 1).map((b) => b.innerText.slice(0, 40)).filter(Boolean),
         words: document.body.innerText,
+        out: (() => {
+          const there = (el) => {
+            const at = el?.getBoundingClientRect();
+            return Boolean(at?.width && at.top >= 0 && at.bottom <= innerHeight && at.left >= 0 && at.right <= innerWidth);
+          };
+          const over = document.querySelector("[role=dialog], dialog[open]");
+          if (over) return [...over.querySelectorAll("button")].some((b) => /^Close/.test(b.getAttribute("aria-label") ?? "") || (b.textContent === "Stop" && b.getBoundingClientRect().bottom <= innerHeight)); // a drill that's running is left by its Stop
+          const page = document.querySelector("a.mark"); // the terms and the rest, which are plain pages
+          return page ? there(page) : there(document.querySelector("header .site-brand")) && there(document.querySelector("header button[aria-label=Menu]"));
+        })(),
         at: location.href.slice(0, 90),
       }));
       assert.ok(seen.wide <= 1, `${who}: the page is ${seen.wide} points wider than the phone at ${seen.at}`);
       assert.deepEqual(seen.cut, [], `${who}: words cut off in a button at ${seen.at}`);
+      assert.ok(seen.out, `${who}: no way back to the front page and the menu at ${seen.at}`);
       const odd = /\b(undefined|NaN|null|Infinity)\b|\[object/.exec(seen.words);
       assert.ok(!odd, `${who}: the page says "${odd?.[0]}" at ${seen.at}`);
     },
