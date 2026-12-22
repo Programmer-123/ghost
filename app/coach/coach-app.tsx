@@ -24,7 +24,6 @@ import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { ScanBack } from "./code";
 import { playerReminder } from "./calendar";
 import { BringBack } from "./keep-copy";
-import { movePictures } from "./move-pictures";
 import { NotKept } from "./not-kept";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-link";
@@ -46,6 +45,7 @@ import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
 import { arrive, takenOff } from "./twins";
 import { useBook, useFresh } from "./use-book";
+import { noteJoined } from "./use-joined";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
 
@@ -123,7 +123,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     read.current = route.code;
     const got = arrive(store, book, opened);
     const { plan: next } = got;
-    for (const gone of got.gone) void movePictures(gone, next.id);
+    if (next.team && got.steps.length) noteJoined(next.team.id, false, got.steps);
     setStore(got.store);
     if (!next.team) {
       setBook(got.book);

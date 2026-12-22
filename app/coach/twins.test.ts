@@ -2,9 +2,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY_BOOK, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, decode, dropPlan, encode, firstOf, joined, keepsFor, parseStore, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { arrive, gather, joinTwins, questions, takenOff, twins, twoWords } from "./twins";
+import { EMPTY_BOOK, areApart, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
+import { DAY_MS, EMPTY_STORE, LIMITS, addCount, decode, dropCount, dropPlan, encode, firstOf, joined, keepOpen, keepsFor, parseStore, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, setsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { redeal, turnUp } from "./session";
+import { arrive, gather, halfDone, joinTwins, questions, split, takenOff, twins, twoWords } from "./twins";
 
 const T0 = 29_000_000 * 60_000;
 const day = (n: number, minute = 0) => T0 + n * DAY_MS + minute * 60_000;
@@ -24,6 +25,10 @@ const yes = (b: Both): Both => {
 };
 /** As the browser has it once it's been saved and read again. */
 const saved = (b: Both): Both => ({ store: parseStore(JSON.stringify(b.store)), book: parseBook(JSON.stringify(b.book)) });
+/** The same players, in whatever order. */
+const everyone = (b: Both) => [...saved(b).store.plans].sort((x, y) => x.id.localeCompare(y.id));
+const onCourt = (...lanes: string[][]): Book => putSession(EMPTY_BOOK, { team: team.id, at: day(0), lanes, later: [] });
+const lanesOf = (b: Both) => b.book.sessions[0].lanes;
 
 test("a name the captain typed gives up its place to that player's own count, and nobody is asked", () => {
   const seat = putSession(EMPTY_BOOK, { team: team.id, at: day(0), lanes: [["typed001", "beth0001"], ["cody0001"]], later: ["typed001"] });
@@ -33,12 +38,35 @@ test("a name the captain typed gives up its place to that player's own count, an
   assert.deepEqual(questions(b.store, b.book, team.id), []);
   assert.deepEqual(b.book.sessions[0].lanes, [["phone001", "beth0001"], ["cody0001"]], "and keeps the place on court");
   assert.deepEqual(b.book.sessions[0].later, ["phone001"]);
-  // The balls the captain was tapping for the name go with it.
-  const tapping = { ...putPlan(base, sam("typed001", 0)), open: { id: "typed001", kind: "first" as const, marks: "iio" } };
-  assert.equal(arrive(tapping, EMPTY_BOOK, link(sam("phone001", 0, count(0, "first", 14)))).store.open?.id, "phone001");
-  const held = { ...tapping, open: { id: "jo000001", kind: "first" as const, marks: "i" }, held: [{ id: "typed001", kind: "practice" as const, marks: "oo" }] };
-  const { store } = arrive(held, EMPTY_BOOK, link(sam("phone001", 0, count(0, "first", 14))));
-  assert.deepEqual([tapped(store, "phone001", "practice"), tapped(store, "typed001", "practice"), tapped(store, "jo000001", "first")], [2, 0, 1], "and one put down for somebody else's");
+});
+
+test("a name the captain is tapping balls for keeps its place, and the captain is asked", () => {
+  const phone = sam("phone001", 1, count(1, "first", 30));
+  const jo = { ...sam("jo000001", 0), player: "Jo" };
+  const typed = { ...sam("typed001", 0), hand: "left" as const };
+  const seat = onCourt(["typed001", "jo000001"]);
+  const tapping = keepOpen(putPlan(putPlan(base, typed), jo), { id: "typed001", kind: "first", marks: "iiiiiiiiioooooo" });
+  const putDown = keepOpen(tapping, { id: "jo000001", kind: "first", marks: "i" }); // and one put down for somebody else's
+  for (const store of [tapping, putDown]) {
+    const b = arrive(store, seat, link(phone));
+    assert.deepEqual([b.gone, b.store.plans.length], [[], 3]);
+    assert.equal(tapped(b.store, "typed001", "first"), 15);
+    assert.deepEqual(questions(b.store, b.book, team.id).map((q) => q.map((p) => p.id)), [["typed001", "phone001"]]);
+    assert.equal(halfDone(b.store, "typed001"), "iiiiiiiiioooooo", "which is what the question says about it");
+    // One person: the balls go with them, and so does the place on court. The player's own hand is kept.
+    const one = yes(b);
+    assert.deepEqual([planOf(one.store, "typed001"), tapped(one.store, "phone001", "first"), lanesOf(one)], [undefined, 15, [["phone001", "jo000001"]]]);
+    assert.equal(planOf(one.store, "phone001")!.hand, "right");
+    // Two people: both stay, and the first carries on where they were.
+    const no = { ...b, book: keepApart(b.book, "typed001", "phone001") };
+    assert.deepEqual(questions(no.store, no.book, team.id), []);
+    const again = open(no, phone);
+    assert.deepEqual([again.store.plans.length, tapped(again.store, "typed001", "first"), lanesOf(again)], [3, 15, [["typed001", "jo000001"]]]);
+  }
+  assert.equal(tapped(putDown, "jo000001", "first"), 1);
+  // Whichever was made last, it's the one with a count that is kept: that one is on a phone.
+  const late = joinTwins(putPlan(keepOpen(putPlan(base, sam("typed001", 5)), { id: "typed001", kind: "first", marks: "io" }), phone), EMPTY_BOOK, ["typed001", "phone001"])!;
+  assert.deepEqual([late.plan.id, tapped(late.store, "phone001", "first")], ["phone001", 2]);
 });
 
 test("a link with no count in it takes nobody's place, and a different person never does", () => {
@@ -132,6 +160,75 @@ test("two counts made in one minute are two, unless they're the same score", () 
   // One minute, one score: one count, opened as often as anyone likes.
   const once = sam("phone001", 0, count(0, "first", 14), count(3, "practice", 8));
   assert.equal(open(open(start(once), once), once).store.plans[0].counts.length, 2);
+});
+
+test("a name that gave up its place can be put back, on its court, and isn't asked about again", () => {
+  const typed = { ...sam("typed001", 0), hand: "left" as const };
+  const phone = sam("phone001", 0, count(0, "first", 30));
+  const before = saved({ store: putPlan(putPlan(base, typed), { ...sam("jo000001", 0), player: "Jo" }), book: { ...onCourt(["jo000001"], ["cody0001", "typed001"]), setups: [{ team: team.id, courts: 2, off: ["typed001"], names: [], left: [] }] } });
+  const came = arrive(before.store, before.book, link(phone));
+  assert.deepEqual([came.gone, lanesOf(came)], [["typed001"], [["jo000001"], ["cody0001", "phone001"]]]);
+  const b = split(came.store, came.book, came.steps)!;
+  assert.deepEqual(everyone(b), everyone({ ...before, store: putPlan(before.store, phone) }));
+  assert.deepEqual(lanesOf(b).map((l) => l.filter((id) => id !== "phone001")), lanesOf(before));
+  assert.deepEqual(lanesOf(b).flat().filter((id) => id === "phone001").length, 1, "whoever has counted tonight has a place too");
+  assert.deepEqual(b.book.setups, before.book.setups);
+  assert.equal(nowOf(b.book, "typed001"), "typed001");
+  const again = open(b, phone);
+  assert.deepEqual([again.store.plans.length, questions(again.store, again.book, team.id)], [3, []]);
+  assert.equal(split(b.store, b.book, came.steps), null, "and only once");
+});
+
+test("two that were joined can be taken apart, with their counts, courts and half-done sets as they were", () => {
+  const old = { ...sam("list0001", 0, count(0, "first", 14), count(3, "practice", 8)), hand: "left" as const, cue: "Only for Sam" };
+  const now = { ...sam("phone001", 14, count(14, "first", 25)), cue: "" };
+  const beth = { ...sam("beth0001", 0), player: "Beth" };
+  const sets = [{ id: "list0001", kind: "practice" as const, marks: "iioo" }, { id: "beth0001", kind: "first" as const, marks: "o" }, { id: "phone001", kind: "practice" as const, marks: "i" }];
+  const store = sets.reduceRight(keepOpen, [old, now, beth].reduce(putPlan, putTeam(EMPTY_STORE, { ...team, cue: "", noVideo: undefined })));
+  const other = keepApart({ ...onCourt(["list0001", "beth0001"], ["phone001"]), same: [["prev0001", "list0001"]] }, "list0001", "samz0001");
+  const before = saved({ store, book: other });
+  const one = joinTwins(before.store, before.book, ["list0001", "phone001"])!;
+  assert.deepEqual([one.plan.hand, one.plan.cue, one.plan.counts.length, tapped(one.store, "phone001", "practice")], ["left", "Only for Sam", 3, 4]);
+  const b = saved(split(saved(one).store, saved(one).book, [one.step])!);
+  assert.deepEqual(everyone(b), everyone(before));
+  assert.deepEqual(setsOf(b.store).map((o) => JSON.stringify(o)).sort(), sets.map((o) => JSON.stringify(o)).sort());
+  assert.deepEqual(b.book, { ...before.book, apart: [...before.book.apart, ["phone001", "list0001"]] });
+});
+
+test("what came in after they were joined is still there when they're taken apart", () => {
+  const [one, two] = [sam("list0001", 0, count(0, "first", 14)), sam("phone001", 0, count(0, "first", 14, 5))]; // one count, by the look of them
+  const beth = { ...sam("beth0001", 0), player: "Beth" };
+  const before = saved({ store: [one, two, beth].reduce(putPlan, base), book: onCourt(["list0001", "beth0001"], ["phone001"]) });
+  const joinedUp = joinTwins(before.store, before.book, ["list0001", "phone001"])!;
+  assert.equal(joinedUp.plan.counts.length, 1);
+  const keep = joinedUp.plan.id;
+  const steps = [joinedUp.step];
+  // Beth's count, another for the Sam that was kept, a new player who turns up, and one court fewer.
+  let b = open(joinedUp, { ...beth, counts: [count(0, "first", 33)] });
+  b = { ...b, store: putPlan(b.store, addCount(planOf(b.store, keep)!, count(0, "practice", 9, 50))) };
+  b = open(b, { ...sam("dee00001", 0, count(0, "first", 3)), player: "Dee" });
+  b = { ...b, book: putSession(b.book, redeal(b.store, turnUp(b.store, b.book.sessions[0], "dee00001"), 1)) };
+  const after = split(saved(b).store, saved(b).book, steps)!;
+  const hits = (id: string) => planOf(after.store, id)!.counts.map((c) => c.hit);
+  const went = keep === "list0001" ? "phone001" : "list0001";
+  assert.deepEqual([hits(keep), hits(went), hits("beth0001"), hits("dee00001")], [[14, 9], [14], [33], [3]]);
+  assert.deepEqual([...lanesOf(after)[0]].sort(), ["beth0001", "dee00001", "list0001", "phone001"]);
+  assert.ok(areApart(after.book, "list0001", "phone001"));
+  assert.deepEqual(questions(after.store, after.book, team.id), []);
+});
+
+test("once what was joined has been changed, there's nothing to undo", () => {
+  const typed = keepOpen(putPlan(base, sam("typed001", 0)), { id: "typed001", kind: "first", marks: "iio" });
+  const came = open({ store: typed, book: EMPTY_BOOK }, sam("phone001", 0, count(0, "first", 30)));
+  const one = joinTwins(came.store, came.book, ["typed001", "phone001"])!;
+  const undo = (s: Store) => split(s, one.book, [one.step]);
+  const plan = planOf(one.store, "phone001")!;
+  assert.ok(undo(one.store));
+  assert.ok(undo(keepOpen(one.store, { id: "phone001", kind: "practice", marks: "i" })), "a new set of theirs is theirs");
+  assert.equal(undo(keepOpen(one.store, { id: "phone001", kind: "first", marks: "iioo" })), null, "a ball more on the one that came along");
+  assert.equal(undo(putPlan(one.store, dropCount(plan, plan.counts[0]))), null, "a count taken out");
+  assert.equal(undo(putPlan(one.store, { ...plan, cue: "Finish tall." })), null, "a new fix");
+  assert.equal(undo(dropPlan(one.store, "phone001")), null, "the player removed");
 });
 
 test("three of one name are asked about in pairs, and an answer is never asked for twice", () => {

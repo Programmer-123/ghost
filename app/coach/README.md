@@ -16,7 +16,7 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 The last screen says how many counted, what the team got in together and who's still to go, with a message for the team's chat that never holds a player's own score. Two weeks later the same screens count re-tests, because the kind of count comes from `stateOf` like everywhere else, and from three re-tests the end says whether the team moved.
 
-**One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If the typed one has no counts it gives up its place without a word. If both have counts, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice.
+**One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If nobody has tapped a ball for the typed one, it gives up its place by itself, and the captain is told. If both have counts, or one is halfway through a set on the captain's phone, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice. Either way there's an **Undo** for as long as the page is open, until what was joined is changed: it takes the two apart again and leaves in whatever has come since.
 
 **Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back. A captain's holds the whole list (`list-link.ts`): an iPhone clears a page nobody has tapped for a week and the re-test is after two, so on the day it offers to bring back whoever that phone has forgotten, with their counts. It has every name and count in it, so it only ever goes in the captain's own calendar, and the page says so next to the button. Whoever the phone still has is left as they are. A list past about 150 players doesn't fit, and then the page asks for a copy instead.
 
@@ -92,11 +92,11 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `session.ts` | Who's here, who hits and taps, whose turn is next, what it came to. No React |
 | `book.ts`, `use-book.ts` | What the phone keeps of a session, checked when it's read |
 | `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx` | Who's here, the courts, and what it came to |
-| `twins.ts`, `twin-ask.tsx` | One person on the list twice |
+| `twins.ts`, `twin-ask.tsx`, `use-joined.ts` | One person on the list twice |
 | `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar |
 | `list-link.ts`, `list-back.tsx` | A captain's whole list in that reminder's link, and bringing it back on the day |
 | `code.tsx`, `screen-code.ts` | A code on a screen, and when it's too fine to show |
-| `move-pictures.ts` | Swing pictures, moved along when two entries become one |
+| `move-pictures.ts` | Swing pictures, moved along when two entries become one, and back if that's undone |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
 | `shot-fields.tsx` | Which shot and what counts as In, for a player or a team |
 | `qr.ts`, `poster.ts` | The code to scan, and the picture for a noticeboard |

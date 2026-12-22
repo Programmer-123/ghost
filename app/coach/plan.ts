@@ -653,8 +653,8 @@ export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_B
 /** Which set: whose, which count, and whether it's the shot that isn't coached. */
 type Which = Omit<Open, "marks">;
 const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other;
-const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
-function withSets(s: Store, sets: Open[]): Store {
+export const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
+export function withSets(s: Store, sets: Open[]): Store {
   const [open = null, ...held] = sets.filter((o, i) => sets.findIndex((q) => isSet(o, q)) === i).slice(0, LIMITS.sets);
   const next: Store = { ...s, open, held };
   if (!held.length) delete next.held;
