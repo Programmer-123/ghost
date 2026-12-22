@@ -16,6 +16,10 @@ const SAME_S = 0.04;
 const LEAD_S = 0.4;
 /** ...and may be this much quieter than it, dB. */
 const LEAD_DB = 14;
+/** A sound this soon before the loudest one is nearly always its own hit, so it may be quieter still. Filmed from behind,
+ *  21 drives on 11 December had the wall 0.08 to 0.11 s after the strings and 7 to 17 dB louder. */
+const SOON_S = 0.14;
+const SOON_DB = 20;
 
 /** Every sharp sound in a take, once each, however many phones heard it. */
 export function momentsOf(take: Take, heard: readonly Heard[]): Moment[] {
@@ -46,6 +50,16 @@ export type Finding = {
  */
 export const REACH = { least: 6, usual: 10, most: 34, step: 4 } as const;
 
+/** The hit behind a loud sound: the loudest of the sounds that lead up to it and aren't too quiet to have caused it. */
+function hitBefore(moments: readonly Moment[], m: Moment): Moment | undefined {
+  let best: Moment | undefined;
+  for (const x of moments) {
+    const lead = m.t - x.t;
+    if (lead > 0.05 && lead <= LEAD_S && x.loud >= m.loud - (lead <= SOON_S ? SOON_DB : LEAD_DB) && !(best && best.loud >= x.loud)) best = x;
+  }
+  return best;
+}
+
 /** The moment of each shot, in order. */
 export function shotsIn(moments: readonly Moment[], { apart, reach }: Finding): Moment[] {
   const taken: Moment[] = [];
@@ -55,7 +69,7 @@ export function shotsIn(moments: readonly Moment[], { apart, reach }: Finding): 
   const level = taken[Math.floor(taken.length / 4)].loud;
   const out: Moment[] = [];
   for (const m of taken.filter((x) => x.loud >= level - reach).sort((a, b) => a.t - b.t)) {
-    const hit = moments.find((x) => x.t >= m.t - LEAD_S && x.t < m.t - 0.05 && x.loud >= m.loud - LEAD_DB) ?? m;
+    const hit = hitBefore(moments, m) ?? m;
     if (!out.length || hit.t - out[out.length - 1].t >= apart / 2) out.push(hit);
   }
   return out;
