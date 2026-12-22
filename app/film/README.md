@@ -37,6 +37,7 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 | `kit.tsx` | What to do with one phone, several, or a watch |
 | `angles.tsx`, `moment.tsx` | The clips side by side, and matching two by eye |
 | `result.tsx` | The count, an In beside an Out, and what the watch felt |
+| `choose.tsx`, `chosen.ts` | For the body check: a small picture of each hit found, to leave out the wrong ones and add the missed ones before anything is measured |
 | `session.ts` | The state of one practice, and the answers kept if the page closes |
 | `missed.ts` | What was heard, in words, when to ask if there were more, and how hard each clip was listened to, kept beside its answers |
 | `make-sound.ts` | Made-up practices, for the tests |

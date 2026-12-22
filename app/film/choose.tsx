@@ -98,7 +98,7 @@ export function ChooseHits({ file, hits, most, least, onUse, onCancel }: Props) 
             Cancel
           </Button>
         </div>
-        <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">{why}</p>
+        {(list.length > 0 || !shut) && <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
         {shut && (
           <p role="alert" className="max-w-[40em] text-[15px] leading-relaxed text-pretty">
             This browser can&apos;t show this video, so there are no pictures to go by. Try it on the phone that filmed it.
@@ -306,7 +306,7 @@ function Add({ file, seconds, start, any, said, onAdd, onClose }: { file: File; 
 /** The long side of a picture, in points: about what two in a row on a phone take up. */
 const LONG_PT = 320;
 /** How long to wait for a video to open, and for one jump in it. A long clip on an old phone is slow. */
-const OPEN_MS = 20_000, JUMP_MS = 10_000;
+const OPEN_MS = 10_000, JUMP_MS = 10_000;
 /** ...and for the new picture to be up once the jump is done, where the browser doesn't say. */
 const SHOWN_MS = 400;
 /** Times a clip is opened. A phone short of room can drop a video part way through, and often takes it back. */
@@ -371,8 +371,8 @@ function useStills(file: File, moments: readonly number[], resting: boolean) {
     if (resting || (all.length && !todo.length)) return; // with none to show it's still opened, to know that it can be
     let stopped = false;
     let free = () => {};
-    /** Opens the clip and works through what's left to do. Ends early when the browser drops the video. */
-    const work = async () => {
+    /** Opens the clip and works through what's left to do. False when the browser wouldn't open it, or dropped it. */
+    const work = async (last: boolean): Promise<boolean> => {
       const v = offstage(file);
       free = () => {
         v.pause();
@@ -381,10 +381,13 @@ function useStills(file: File, moments: readonly number[], resting: boolean) {
         v.load();
       };
       await orFail(v, "loadedmetadata", OPEN_MS);
-      if (stopped) return;
-      if (!v.videoWidth) return setClip("shut");
+      if (stopped) return true;
+      if (!v.videoWidth) {
+        if (last) setClip("shut");
+        return false;
+      }
       setClip({ shape: v.videoWidth / v.videoHeight, seconds: Number.isFinite(v.duration) ? v.duration : 0 });
-      if (!todo.length) return;
+      if (!todo.length) return true;
       if (!(await wake(v)) && !stopped) {
         await new Promise<void>((go) => setTap(() => () => void wake(v).then(() => go())));
         setTap(null);
@@ -393,21 +396,24 @@ function useStills(file: File, moments: readonly number[], resting: boolean) {
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(v.videoWidth * small);
       canvas.height = Math.round(v.videoHeight * small);
-      while (todo.length && !stopped) {
+      while (todo.length) {
         const ms = todo[0];
-        const still = await stillAt(v, canvas, ms / 1000);
-        if (stopped || v.error) return;
+        const still = stopped ? null : await stillAt(v, canvas, ms / 1000);
+        if (stopped) return true;
+        if (v.error) return false;
         done.current.add(ms);
         todo.shift();
         setStills((s) => new Map(s).set(ms, still));
       }
+      return true;
     };
     void (async () => {
-      for (let n = 0; n < TRIES && !stopped && (n === 0 || todo.length); n += 1) {
-        await work();
+      for (let n = 1; n <= TRIES && !stopped; n += 1) {
+        const finished = await work(n === TRIES);
         free();
+        if (finished) return;
       }
-      if (!stopped) setStills((s) => new Map([...s, ...todo.map((ms) => [ms, null] as const)])); // looked for again the next time round
+      if (!stopped) setStills((s) => new Map([...s, ...todo.map((ms) => [ms, null] as const)])); // these are tried again after the next thing opened
     })();
     return () => {
       stopped = true;
