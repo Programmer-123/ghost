@@ -53,10 +53,11 @@ export function gather(p: Plan, more: readonly Count[]): Plan {
   return { ...p, counts };
 }
 
-/** One player's plan with what the other says and it doesn't: the fix, and a left hand, which nobody is by default. */
+/** One player's plan with what the other says and it doesn't: the fix, and a left hand, which nobody is by default. Not
+ *  the hand of a name that was only typed in: the player picked their own when they joined. */
 const withWordsOf = (keep: Plan, gone: Plan): Plan => ({
   ...keep,
-  ...(gone.hand === "left" ? { hand: "left" as const } : {}),
+  ...(gone.hand === "left" && gone.counts.length ? { hand: "left" as const } : {}),
   ...(keep.cue || !gone.cue ? {} : { fix: gone.fix, cue: gone.cue, drill: gone.drill, ...(gone.noVideo ? { noVideo: true } : {}) }),
 });
 

@@ -121,6 +121,11 @@ test("three of one name are asked about in pairs, and an answer is never asked f
   assert.deepEqual(questions(b.store, b.book, team.id), [], "the one who isn't Sam A isn't the Sam he turned out to be either");
 });
 
+test("a player's own hand is kept over the one a captain gave a typed name", () => {
+  const b = arrive(putPlan(base, { ...sam("typed001", 0), hand: "left" }), EMPTY_BOOK, sam("phone001", 0, count(0, "first", 14)));
+  assert.deepEqual([b.gone, b.plan.hand, b.store.plans.length], [["typed001"], "right", 1]);
+});
+
 test("what a captain said to one of them alone, and a left hand, stay with the player", () => {
   const b = yes(open(start({ ...sam("list0001", 0, count(0, "first", 14)), hand: "left", cue: "Only for Sam", drill: "His" }), { ...sam("phone001", 14, count(14, "first", 25)), cue: "" }));
   assert.deepEqual([b.store.plans[0].hand, b.store.plans[0].cue], ["left", "Finish high."], "the team's fix is already on it");
