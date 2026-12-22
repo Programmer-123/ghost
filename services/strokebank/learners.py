@@ -73,7 +73,8 @@ REVIEW_TITLE = re.compile(r"\b(review\w*|critiqu\w*|react\w*|submissions?|viewer
 # The people in these videos are strangers, so children are left out on purpose.
 CHILD_TITLE = re.compile(
     r"\b(kids?|child(ren)?|juniors?|youth|toddlers?|teen(s|agers?)?|school(boy|girl)?s?|little league|"
-    r"mini tennis|(red|orange|green) ball|u-?1?\d|under[- ]?1?\d|1?\d[- ]?(years?|yrs?)[- ]?old|1?\d ?(yo|y/o))\b",
+    r"mini tennis|(red|orange|green) ball|u-?1?\d|under[- ]?1?\d|1?\d[- ]?(years?|yrs?)[- ]?old|1?\d ?(yo|y/o)|"
+    r"age[sd]? ?1?\d)\b",
     re.I)
 
 

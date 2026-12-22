@@ -40,6 +40,7 @@ def test_a_talk_goes_to_the_sport_it_is_about():
     assert ot.sport_of("My holiday", "we went to a tennis club once and it was nice") == ""
     assert ot.sport_of("Tennis elbow stretches", "stretch your elbow and wrist " * 9) == ""  # nobody plays anything
     assert ot.sport_of("Boxing match report", "the boxer won the boxing match boxing " * 5) == ""  # no body words
+    assert ot.sport_of("Hockey shooting drill", LESSON) == ot.sport_of("Table tennis forehand", LESSON) == ""
 
 
 def test_captions_become_timed_lines():
@@ -62,17 +63,20 @@ def test_the_timed_collection_is_read_line_by_line(tmp_path):
 
 def test_gather_keeps_each_teaching_video_once_with_its_source(work):
     (work / "subs" / "ours.vtt").write_text("WEBVTT")
+    (work / "candidates.jsonl").write_text(json.dumps({"id": "ours", "channel": "Coach B"}) + "\n")
     pack(work, "timed_0", [row("a", lines=[[3, LESSON * 3]], licence="not stated", **{"from": "timed"}),
                            row("ours", **{"from": "timed"}),
                            row("match", title="Squash final highlights", **{"from": "timed"}),
-                           row("kids", title="Squash lesson for kids", **{"from": "timed"})])
-    pack(work, "commons_0", [row("a", **{"from": "commons"}), row("b", **{"from": "commons"})])
+                           row("kids", title="Squash lesson (ages 4-11)", **{"from": "timed"})])
+    pack(work, "commons_0", [row("a", **{"from": "commons"}),
+                             row("b", channel="COACHB", channel_id="c2", **{"from": "commons"})])
     pack(work, "pile_0", [row("c", channel="", **{"from": "pile"}),
                           row("d", channel="", channel_id="nobody", **{"from": "pile"})])
     assert ot.gather() == 0
     rows = {r["id"]: r for r in map(json.loads, (work / ot.OUT).open())}
     assert set(rows) == {"a", "b", "c"}  # d: nobody knows its channel, so its cues could not be counted
     assert rows["a"]["lines"][0][0] == 3 and rows["c"]["channel"] == "Coach A"
+    assert rows["b"]["channel"] == "Coach B"  # our spelling, or one coach would count as two
     for r in rows.values():  # the same limits as every other YouTube row
         assert r["commercial_ok"] is False and r["product_use"] == "coaching_model_only_no_media" and r["url"]
 

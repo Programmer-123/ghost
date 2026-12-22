@@ -71,10 +71,17 @@ STROKE = re.compile(r"\b(?:swing(?:s|ing)?|hips?|elbows?|wrists?|shoulders?|knee
 TITLE = re.compile(r"\b(tennis(?! elbow)|golf\w*|squash|badminton|cricket\w*|box(?:ing|er|ers)|muay thai|kickboxing|"
                    r"baseball|softball|p[aá]del|forehand|backhand|pitching|hitting|batting|bowling|putting|jab|"
                    r"uppercut)\b", re.I)
+# games with the same words as ours
+OTHER_SPORT = re.compile(r"\b(?:hockey|lacrosse|pickleball|table tennis|ping pong|disc golf|frisbee|soccer|football|"
+                         r"basketball|volleyball|bowling (?:ball|alley|pins?)|ten ?pin|polo|hurling|wii|minecraft)\b",
+                         re.I)
 
 
 def sport_of(title: str, text: str) -> str:
     """The sport this talk is about, '' if it is not about playing one of ours."""
+    title = title or ""
+    if OTHER_SPORT.search(title):
+        return ""
     n = Counter({s: len(r.findall(text)) for s, r in IN.items()})
     named = [s for s, r in NAMES.items() if r.search(title)]
     n[max(RACKET_SPORTS, key=lambda s: (s in named, n[s]))] += len(RACKET.findall(text))
@@ -174,16 +181,24 @@ def scan(sources: list[str], part: int, of: int) -> int:
     return 1 if bad else 0
 
 
+def letters(name: str) -> str:
+    return re.sub(r"[\W_]", "", name.lower())
+
+
 def gather() -> int:
     """One row per video worth reading: captions with times win over captions without. `pile` has no channel names, and
-    a cue counts by its channels, so its videos go in only when another collection knows the channel's name."""
+    a cue counts by its channels, so its videos go in only when another collection knows the channel's name. A channel we
+    already have keeps our spelling, so one coach is not counted as two."""
     have, rows, names, unnamed = {p.stem for p in (WORK / "subs").glob("*.vtt")}, {}, {}, 0
+    ours = {letters(c.get("channel") or ""): c.get("channel") or ""
+            for f in ("learner_candidates.jsonl", "candidates.jsonl") for c in _read_jsonl(WORK / f)}
     for source in FILES:  # timed first, pile last
         for p in sorted((WORK / "open").glob(f"{source}_*.jsonl.gz")):
             with gzip.open(p, "rt") as f:
                 for r in map(json.loads, f):
                     r["channel"] = r["channel"] or names.get(r["channel_id"], "")
-                    r["sport"] = sport_of(r["title"], " ".join(x for _, x in r["lines"]))
+                    r["channel"] = ours.get(letters(r["channel"])) or r["channel"]
+                    r["sport"] = sport_of(r["title"] or "", " ".join(x for _, x in r["lines"]))
                     if r["channel"] and r["channel_id"]:
                         names.setdefault(r["channel_id"], r["channel"])
                     if (not r["sport"] or r["id"] in have or r["id"] in rows or not TEACHES.search(r["title"])
@@ -193,8 +208,9 @@ def gather() -> int:
                         rows[r["id"]] = {**r, "url": f"https://www.youtube.com/watch?v={r['id']}", "label": LABEL,
                                          "commercial_ok": False, **PROVENANCE}
                     unnamed += not r["channel"]
-    with (WORK / OUT).open("w") as f:
-        f.writelines(json.dumps(r) + "\n" for r in rows.values())
+    tmp = WORK / f"{OUT}.tmp"
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in rows.values()))
+    os.replace(tmp, WORK / OUT)  # a reading run may be looking at it
     print(f"{unnamed} left out because nobody knows their channel's name")
     return stats()
 
