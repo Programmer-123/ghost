@@ -201,6 +201,7 @@ export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand
     const [hip, knee] = [pts[s.frontHip], pts[s.frontKnee]];
     return sure({ at: knee, from: { x: 2 * knee.x - hip.x, y: 2 * knee.y - hip.y, v: hip.v }, to: pts[s.frontAnkle] });
   }
+  if (id === "elbowOut") return sure({ at: pts[s.shoulder], from: pts[s.hip], to: pts[s.elbow] });
   if (id === "bodyLean") {
     // From straight up, which leans in the picture when the phone did.
     const hips = mid(LM.lHip, LM.rHip), up = (tilt * Math.PI) / 180;
