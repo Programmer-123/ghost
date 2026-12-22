@@ -105,8 +105,8 @@ export function pick(cards: readonly Kept[], aim: Plan["aim"]): Card[] {
     // A ready-made shot names the cards that fit it, so nothing is guessed from its words.
     const own = (c: Kept) => spot.cards.findIndex((s) => c.shots.includes(s));
     const list = cards.filter((c) => own(c) >= 0 && !spot.not?.includes(c.id)).sort((a, b) => own(a) - own(b));
-    const mixed = new Set(list.map(own)).size > 1;
-    return list.map((c) => ({ ...card(c, feedFor(spot.sport, spot.shot)), ...(mixed ? { shot: spot.cards[own(c)] === "any" ? "any shot" : spot.cards[own(c)] } : {}) }));
+    // Most of the list is this very shot's, so only a card from beside it says which shot it's for.
+    return list.map((c) => ({ ...card(c, feedFor(spot.sport, spot.shot)), ...(own(c) > 0 ? { shot: spot.cards[own(c)] === "any" ? "any shot" : spot.cards[own(c)] } : {}) }));
   }
   const typed = flat(aim.shot);
   const other = typed.includes(" backhand ") ? "forehand" : typed.includes(" forehand ") ? "backhand" : null;

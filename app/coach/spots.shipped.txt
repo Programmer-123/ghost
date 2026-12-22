@@ -14,9 +14,9 @@ te-forehand-cross | forehand cross-court | Lands past the service line, in the h
 te-backhand-cross | backhand cross-court | Lands past the service line, in the half of the court across from you
 te-volley | volley | Lands past the service line, inside the singles lines
 te-return | return of serve | Lands past the service line, inside the singles lines
-go-putt-short | 6-foot putt | Drops in the hole
-go-putt-long | long putt | Stops within a putter length of the hole, or drops in
-go-chip | chip | Stops within two club lengths of the hole, or drops in
-go-pitch-40 | 40-yard pitch | Stops within five paces of the flag
 go-7-iron | 7-iron | Finishes between the two markers you picked, about 25 yards apart
 go-driver | driver | Finishes between the two markers you picked, about 30 yards apart
+go-pitch-40 | 40-yard pitch | Stops within five paces of the flag
+go-chip | chip | Stops within two club lengths of the hole, or drops in
+go-putt-short | 6-foot putt | Drops in the hole
+go-putt-long | long putt | Stops within a putter length of the hole, or drops in

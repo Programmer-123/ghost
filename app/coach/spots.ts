@@ -91,8 +91,8 @@ function serve(ball: "first" | "second", side: Side, to: To): Spot {
     shot: `${ball} serve ${to === "wide" ? "wide" : to === "body" ? "into the body" : "down the T"} from ${side}`,
     target: to === "wide" ? "Lands in the outer third of the service box, by the sideline" : to === "body" ? "Lands in the middle third of the service box, between the cones" : "Lands in the inner third of the service box, by the middle line",
     ask: to === "wide" ? "In the outer third?" : to === "body" ? "In the middle third?" : "In the third by the middle?",
-    lay: "Put two cones on the service line, one two racket lengths in from the singles sideline and one two racket lengths in from the middle line. That splits the box into thirds. A ball on a line is in.",
-    play: `Serve on your own from a basket, always from the ${side} side, ${side === "deuce" ? "right" : "left"} of the middle. ${ball === "first" ? "Hit it as you would a first serve in a match." : "Hit the second serve you'd trust at 30-40."} If one clips the net and lands in, play it again. Count your own.`,
+    lay: "Measure with your racket. Put one cone on the service line two racket lengths from the singles sideline, and another two racket lengths from the middle line. That splits the box into thirds. A ball on a line is in.",
+    play: `Serve on your own from a basket, always from the ${side} side, ${side === "deuce" ? "right" : "left"} of the middle. ${ball === "first" ? "Hit it as you would a first serve in a match." : "Hit the second serve you'd trust at 30-40."} If one clips the net and lands in, play it again. You can see to count your own.`,
     easier: to === "body"
       ? { ...bigger("Anywhere in the service box counts."), scene: { ...coned(), target: [part(T.single, 0)] } }
       : { ...bigger(`Use one cone, halfway along the service line. The whole ${to === "wide" ? "outer" : "inner"} half of the box counts.`), scene: { ...coned([T.single / 2, T_LINE]), target: [to === "wide" ? part(T.single, T.single / 2) : part(T.single / 2, 0)] } },
@@ -148,6 +148,44 @@ export const SPOTS: readonly Spot[] = [
 
   // ---- golf -----------------------------------------------------------------------------------------------------------
   {
+    id: "go-7-iron", sport: "golf", shot: "7-iron", target: "Finishes between the two markers you picked, about 25 yards apart", ask: "Between your two markers?",
+    lay: "At the range, pick two flags, posts or trees about as far apart as a green is wide. Use the same two every time. A ball you top along the ground is out.",
+    play: "Hit on your own from a basket, the same club every time, and count each one as it finishes. Only the line counts, not how far it went.",
+    easier: { ...bigger("Pick two markers twice as far apart."), scene: range(45.72, 130, "50 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(10.97, 130, "12 YARDS") },
+    cards: ["iron", ...FULL_SWING], not: ["go-level-swing-drill-1"],
+    scene: range(22.86, 130, "25 YARDS"),
+  },
+  {
+    id: "go-driver", sport: "golf", shot: "driver", target: "Finishes between the two markers you picked, about 30 yards apart", ask: "Between your two markers?",
+    lay: "At the range, pick two flags, posts or trees about as far apart as a fairway is wide. Use the same two every time. A ball you top along the ground is out.",
+    play: "Hit on your own from a basket, and count each one as it finishes. Only the line counts, not how far it went.",
+    easier: { ...bigger("Pick two markers a bit further apart, about 45 yards."), scene: range(41.15, 180, "45 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(13.72, 180, "15 YARDS") },
+    cards: ["driver", ...FULL_SWING], not: ["go-shoulder-tilt-1"],
+    scene: range(27.43, 180, "30 YARDS"),
+  },
+  {
+    id: "go-pitch-40", sport: "golf", shot: "40-yard pitch", target: "Stops within five paces of the flag", ask: "Within five paces of the flag?",
+    lay: "Pace out 40 yards from a flag, a bag or a towel. Count your paces from it to check a close one.",
+    play: "Pitch ten at a time on your own, then walk up and count them.",
+    easier: bigger("Within ten paces of the flag counts.", round(0, 36.6, 9.1)), harder: smaller("Only within three paces of the flag counts.", round(0, 36.6, 2.7)),
+    cards: ["pitch", "wedge", "short pitch", "low pitch", "high pitch", "any"],
+    scene: {
+      ...green(36.6, 5.2, { back: 24, up: 19 }, { x: [-8.5, 8.5], z: [-3, 46], up: 3.4 }, { x: 1.5, z: 36, rx: 10.5, rz: 9.5 }), target: [round(0, 36.6, 4.6)], word: "STOP",
+      names: [{ at: [1, 17], text: "40 YARDS" }], you: [0, 0],
+    },
+  },
+  {
+    id: "go-chip", sport: "golf", shot: "chip", target: "Stops within two club lengths of the hole, or drops in", ask: "Within two clubs of the hole?",
+    lay: "Drop your balls just off the green, about twelve paces from the hole. Lay your driver down twice to check a close one. Touching it is in.",
+    play: "Chip ten at a time on your own, then walk up and count them.",
+    easier: bigger("Within three club lengths of the hole counts.", round(0, 11, 3.42)), harder: smaller("Only within one club length of the hole counts.", round(0, 11, 1.14)),
+    cards: ["chip", "chip and run", "any"],
+    scene: {
+      ...green(11, 2.3, { back: 8, up: 7 }, { x: [-4.3, 4.3], z: [-1.2, 15], up: 1.7 }, { x: 0.8, z: 9.4, rx: 5.2, rz: 7 }), target: [round(0, 11, 2.28)], word: "STOP",
+      names: [{ at: [0.4, 4.6], text: "12 PACES" }], you: [0, 0],
+    },
+  },
+  {
     id: "go-putt-short", sport: "golf", shot: "6-foot putt", target: "Drops in the hole", ask: "Did it drop?",
     lay: "Lay your putter down twice from the hole and push a tee in there, off to one side. Putt every ball from level with it.",
     play: "Find a putt that's nearly flat. Putt four at a time on your own, and count each one.",
@@ -170,44 +208,6 @@ export const SPOTS: readonly Spot[] = [
     scene: {
       ...lag(9), word: "STOP", names: [{ at: [0.25, 4.2], text: "10 PACES" }],
     },
-  },
-  {
-    id: "go-chip", sport: "golf", shot: "chip", target: "Stops within two club lengths of the hole, or drops in", ask: "Within two clubs of the hole?",
-    lay: "Drop your balls just off the green, about twelve paces from the hole. Lay your driver down twice to check a close one. Touching it is in.",
-    play: "Chip ten at a time on your own, then walk up and count them.",
-    easier: bigger("Within three club lengths of the hole counts.", round(0, 11, 3.42)), harder: smaller("Only within one club length of the hole counts.", round(0, 11, 1.14)),
-    cards: ["chip", "chip and run", "any"],
-    scene: {
-      ...green(11, 2.3, { back: 8, up: 7 }, { x: [-4.3, 4.3], z: [-1.2, 15], up: 1.7 }, { x: 0.8, z: 9.4, rx: 5.2, rz: 7 }), target: [round(0, 11, 2.28)], word: "STOP",
-      names: [{ at: [0.4, 4.6], text: "12 PACES" }], you: [0, 0],
-    },
-  },
-  {
-    id: "go-pitch-40", sport: "golf", shot: "40-yard pitch", target: "Stops within five paces of the flag", ask: "Within five paces of the flag?",
-    lay: "Pace out 40 yards from a flag, a bag or a towel. Count your paces from it to check a close one.",
-    play: "Pitch ten at a time on your own, then walk up and count them.",
-    easier: bigger("Within ten paces of the flag counts.", round(0, 36.6, 9.1)), harder: smaller("Only within three paces of the flag counts.", round(0, 36.6, 2.7)),
-    cards: ["pitch", "wedge", "short pitch", "low pitch", "high pitch", "any"],
-    scene: {
-      ...green(36.6, 5.2, { back: 24, up: 19 }, { x: [-8.5, 8.5], z: [-3, 46], up: 3.4 }, { x: 1.5, z: 36, rx: 10.5, rz: 9.5 }), target: [round(0, 36.6, 4.6)], word: "STOP",
-      names: [{ at: [1, 17], text: "40 YARDS" }], you: [0, 0],
-    },
-  },
-  {
-    id: "go-7-iron", sport: "golf", shot: "7-iron", target: "Finishes between the two markers you picked, about 25 yards apart", ask: "Between your two markers?",
-    lay: "At the range, pick two flags, posts or trees about as far apart as a green is wide. Use the same two every time. A ball you top along the ground is out.",
-    play: "Hit on your own from a basket, the same club every time, and count each one as it finishes. Only the line counts, not how far it went.",
-    easier: { ...bigger("Pick two markers twice as far apart."), scene: range(45.72, 130, "50 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(10.97, 130, "12 YARDS") },
-    cards: ["iron", ...FULL_SWING], not: ["go-level-swing-drill-1"],
-    scene: range(22.86, 130, "25 YARDS"),
-  },
-  {
-    id: "go-driver", sport: "golf", shot: "driver", target: "Finishes between the two markers you picked, about 30 yards apart", ask: "Between your two markers?",
-    lay: "At the range, pick two flags, posts or trees about as far apart as a fairway is wide. Use the same two every time. A ball you top along the ground is out.",
-    play: "Hit on your own from a basket, and count each one as it finishes. Only the line counts, not how far it went.",
-    easier: { ...bigger("Pick two markers a bit further apart, about 45 yards."), scene: range(41.15, 180, "45 YARDS") }, harder: { ...smaller("Pick two markers half as far apart."), scene: range(13.72, 180, "15 YARDS") },
-    cards: ["driver", ...FULL_SWING], not: ["go-shoulder-tilt-1"],
-    scene: range(27.43, 180, "30 YARDS"),
   },
 ];
 

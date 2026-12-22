@@ -349,7 +349,7 @@ function ready(plan: Plan, step: Step, x: number, wide: number): Block | null {
 function practise(g: G, f: Faces, plan: Plan, lesson: Lesson, link: boolean): Block {
   const aim = aimFor(plan, lesson);
   const what = askCount(plan, lesson);
-  const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 3));
+  const words = stack(24, text(g, f, lesson.next, { size: 46, high: 62 }, M, FULL, 8), what && text(g, f, what.line, { ...BODY, size: 36, high: 50 }, M, FULL, 6));
   const wide = 520;
   const x = M + wide + GAP;
   const target = (room: number, at: number) => tags(g, f, [aim.on === "court" ? "Land it here" : "Your target"], GHOST_COLOUR, at, room);
