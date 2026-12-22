@@ -191,6 +191,13 @@ function Watch() {
   );
 }
 
+/** How far to trust the listening, in the sports where it misses more. The counts behind these are in the README. */
+const HEARD: Record<Sport, string> = {
+  squash: "",
+  tennis: ` ${BRAND} misses more hits in tennis than in squash. You can add any it doesn't hear.`,
+  golf: ` ${BRAND} hears most drives, but only about half of putts, so tap your putts instead of filming them. You can add any hit it misses.`,
+  other: " Finding hits by sound has only been tried on squash, tennis and golf. If it misses some, you can add them.",
+};
 function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
   const rows: [boolean, string][] = [
     [true, "Your hits found by their sound, ready to mark In or Out"],
@@ -210,7 +217,7 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{HEARD[sport]}</p>
     </section>
   );
 }

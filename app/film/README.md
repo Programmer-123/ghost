@@ -37,7 +37,6 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 | `kit.tsx` | What to do with one phone, several, or a watch |
 | `angles.tsx`, `moment.tsx` | The clips side by side, and matching two by eye |
 | `result.tsx` | The count, an In beside an Out, and what the watch felt |
-| `alike.ts` | Which stops sound like the ones the player skipped. Not on the page yet |
 | `session.ts` | The state of one practice, and the answers kept if the page closes |
 | `missed.ts` | What was heard, in words, when to ask if there were more, and how hard each clip was listened to, kept beside its answers |
 | `make-sound.ts` | Made-up practices, for the tests |
@@ -49,13 +48,13 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 - Made-up equal hits, 100 at a time, saved as AAC at 64 to 192 kbit/s in four rooms from silent to normal. As few as 42 in 100 got a stop, because saving smears a little sound in front of a hit and its loudness was read from the smear. Now 4,798 of 4,800 do. The moment itself can still be placed up to 6 ms early.
 - The whole page in Chromium, phone and laptop size, with made-up clips and a made-up watch recording.
 - The same in WebKit, the engine Safari is built on (WebKitGTK 2.52 on Linux), with made-up clips in the formats an iPhone records: H.264 and HEVC video with AAC sound in a .MOV. A 1.4 GB, 240 fps file was read in under 3 seconds.
-- The whole page in Chrome on a Mac, with real clips: an iPhone and an iPad on one court lined up by 51 sounds and played within about 8 ms of each other, a watch recording cut the balls down to the wearer's own, and 4 of 4 Sensor Logger zips opened and matched the right clip. The clips from GhostCapture couldn't be heard then. That is what the uncompressed reader is for, and it has been tried on clips made with ffmpeg in nine forms, not yet on GhostCapture's own.
+- The whole page in Chrome on a Mac, with real clips: an iPhone and an iPad on one court lined up by 51 sounds and played within about 8 ms of each other, a watch recording cut the balls down to the wearer's own, and 4 of 4 Sensor Logger zips opened and matched the right clip. GhostCapture's own clips, which keep uncompressed sound, are read too: five of them, up to 1.38 GB, found their hits in 0.6 to 1.5 s, and both real phone and iPad pairs lined up.
 - Not tried yet: an iPhone in a player's hand, or Safari itself.
 - Other people's videos, for the numbers below. An iPhone in a tennis or golf player's hand has not been tried.
 
 ### Squash, tennis and golf in other people's videos
 
-159 short clips from public YouTube videos, most about 10 seconds long, each hit marked from the picture and the sound. They were used for numeric tests only: no clip, picture or sound from them is in this repo or on the site. Half were used for choosing the numbers. The other half was kept closed, then scored once. Bars for passing were written down first.
+159 short clips from other people's public videos, most about 10 seconds long, each hit marked from the picture and the sound. They were used for numeric tests only: no clip, picture or sound from them is in this repo or on the site. Half were used for choosing the numbers. The other half was kept closed, then scored once. Bars for passing were written down first.
 
 A hit counts as found when a stop is on it, or on its wall or bounce less than half a second later. An extra stop is anything else, such as a voice, a bounce or another player's hit.
 
@@ -78,15 +77,6 @@ A hit counts as found when a stop is on it, or on its wall or bounce less than h
 - **Hits found rose 6 points over the closed half, from 57 to 63 of 98.** The bar was 10 points, so that bar was missed.
 - In these short clips 22 of 67 squash hits and 20 of 50 tennis hits are still missed. In the choosing half, 18 of the 35 squash hits make no sharp sound in the recording at all. A phone filmed on purpose did better: see the 47 of 47 above.
 - Clips joined end to end into longer practices, and mixed with a busy range or another hall, were tried too. These are mixes, not real practices. With another golfer nearly as loud as the player, fewer drives were found in one half and more in the other.
-
-### Learning from the taps
-
-`alike.ts` can offer to skip stops that sound like the ones marked "Not my shot". It needs three of those and three marked In or Out, and it offers nothing unless those taps can be told apart by sound. It never skips by itself. Nothing on the page uses it yet.
-
-- Played back on the 9 minute clip's sounds, saved before the loudness fix, and turned up one step: 97 stops, and one offer after 10 taps rightly skipped 39 of the 50 that weren't drives. It skipped no drive. At the usual setting it made no offer.
-- On the two clips from behind, turned right up, it skipped 13 stops, and none of the 21 drives. Its settings were chosen on these same three clips.
-- Squash only. In golf and tennis clips joined together it offered too many real shots.
-- Whether it could tell two players apart has not been tested, so nothing says it can.
 
 ## Checks
 
