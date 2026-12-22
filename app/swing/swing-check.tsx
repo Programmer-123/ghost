@@ -15,7 +15,7 @@ import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
 import { compare, show, showBy, wordFor, type Change } from "./compare";
 import { useWakeLock } from "../ghost/target/on-court";
-import { DOWNLOAD_MB, isReady } from "./files";
+import { GetTracker } from "./get-tracker";
 import { METRICS, NEVER, WHY, metric, type Hand, type Pose } from "./measure";
 import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
 import { TROUBLE } from "./trouble";
@@ -102,7 +102,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
 
       {both && <Changes before={both.before.body} after={both.after.body} counts={counts ?? null} />}
 
-      <DownloadNote reads={reads} />
+      <GetTracker reads={reads} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
         {(["before", "after"] as const).map((side) => (
           <ClipSide key={`${id}:${side}:${cleared}`} side={side} hand={hand} kept={kept[side]} onKept={(k) => set(side, k)} />
@@ -117,25 +117,6 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
 
       <HowItWorks />
     </div>
-  );
-}
-
-/** Said before a download this big, until the phone has it. `reads` is how many clips have been read on this visit. */
-function DownloadNote({ reads }: { reads: number }) {
-  const [ready, setReady] = useState(true);
-  useEffect(() => {
-    let live = true;
-    void isReady().then((now) => live && setReady(now));
-    return () => {
-      live = false;
-    };
-  }, [reads]);
-  if (ready) return null;
-  return (
-    <p className="text-[15px] leading-relaxed text-(--soft)">
-      {/* A clip has been read and the tracker still isn't here: a private window, or a phone with no room. */}
-      {reads ? `This browser isn't keeping the body tracker, so it downloads about ${DOWNLOAD_MB} MB again each time.` : `The first time, this downloads about ${DOWNLOAD_MB} MB.`} Use Wi-Fi if you can.
-    </p>
   );
 }
 

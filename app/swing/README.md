@@ -36,6 +36,8 @@ The three rules (`measure.ts`):
 
 The tracker is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in two halves, because Cloudflare serves no file over 25 MiB. The first body check downloads about 45 MB (model and tracker code), once. The page's security policy now allows WebAssembly and fetching its own files; it still blocks everything else, including the tracker's own usage report to Google (seen blocked in the browser test).
 
+`get-tracker.tsx` is the panel for that download, over the two videos: how big it is, how far it has got, pause and carry on, and whether this phone has it. A coach can fetch it at home and check a swing on court with no signal, because the site itself opens without one (`site/offline`).
+
 What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
 
 ## What was checked
