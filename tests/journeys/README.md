@@ -24,6 +24,7 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 | old links | Every kind of link, every saved player and a half-done count from 22 Dec 2026 still open, with the same numbers |
 | a copy | A saved copy from 22 Dec 2026 comes back on a new phone |
 | team | One link, two players on their own phones, both counts on the captain's list once, the re-test after 15 days |
+| the coach's details | A number and a booking page reach the player and a club never does, a count goes to the coach's own chat, a new name still gets old links, and all of it comes off |
 | a shared phone | Two people on one phone, and one name taken off it completely |
 | film | Three balls found by their sound in a video, marked, and kept as a count |
 | body check | The swing is found, its picture isn't black, and the body was read |

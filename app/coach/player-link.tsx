@@ -12,7 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { Line, Reach, canReach } from "./by";
+import { Reach, canReach } from "./by";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, stateOf, theirNext, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
@@ -66,13 +66,10 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
       <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <Label>
-                {plan.player ? `${plan.player}, from ` : "From "}
-                {coach}
-              </Label>
-              <Line plan={plan} />
-            </div>
+            <Label>
+              {plan.player ? `${plan.player}, from ` : "From "}
+              {coach}
+            </Label>
             {plan.cue ? (
               <>
                 <h1 className="sr-only">Your one thing to work on</h1>

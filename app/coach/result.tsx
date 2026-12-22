@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
-import { FirstDetails, Line } from "./by";
+import { FirstDetails } from "./by";
 import { drawResult, fileOf, sendFile } from "./picture";
 import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
@@ -33,12 +33,7 @@ function Card({ plan }: { plan: Plan }) {
   return (
     <article className="ghost-hud relative flex flex-col gap-8 p-6 sm:p-10">
       <header className="flex flex-col gap-2.5">
-        {(plan.coach || plan.by?.line) && (
-          <div className="flex flex-col gap-1.5">
-            {plan.coach && <Label>{plan.player ? `From ${plan.coach}` : `Coached by ${plan.coach}`}</Label>}
-            <Line plan={plan} />
-          </div>
-        )}
+        {plan.coach && <Label>{plan.player ? `From ${plan.coach}` : `Coached by ${plan.coach}`}</Label>}
         <h1 className={cn(DISPLAY, "text-balance wrap-anywhere", longest(plan.player) < 10 && plan.player ? "text-[clamp(48px,14vw,84px)]" : "text-[clamp(36px,10.5vw,64px)]", "leading-[0.98]")}>{plan.player || capital(shotWords(plan))}</h1>
         {plan.player && <p className="text-[16px] text-(--soft)">{capital(shotWords(plan))}</p>}
       </header>
@@ -77,7 +72,8 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
   // The second check is a new swing as well as a new number, so the first re-test's picture steps aside.
   const after = kept && !isLatest(kept, retests) ? null : kept;
   const link = useLink();
-  // A result can be posted anywhere, so the coach's number and booking page stay off it.
+  // A result can be posted anywhere, so the coach's number and booking page stay off it. Their line and photo go on the
+  // picture alone.
   const shown = useMemo(() => ({ ...(named ? plan : nameless(plan)), by: plan.by?.line ? { line: plan.by.line } : undefined }), [plan, named]);
   const photo = usePhoto(Boolean(plan.by));
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);

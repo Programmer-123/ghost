@@ -1,27 +1,24 @@
 "use client";
 
-// Who it's from, wherever a player sees their coach: the line under the name, and the two ways to reach them. What is
-// in them came from the coach's own page (details-page.tsx), or in a link, and was checked when it was read.
+// The two ways for a player to reach their coach. On a player's phone they came in a link, which anyone could have
+// changed, so each says exactly where it goes and nothing says the page has checked it.
 
 import { ArrowRight } from "lucide-react";
 import { LinkButton } from "./bits";
-import { chatUrl, hostOf } from "./details";
+import { chatUrl, shownBook, shownPhone } from "./details";
 import type { Plan } from "./plan";
 import { coachName } from "./words";
-
-/** The coach's line, under their name. */
-export const Line = ({ plan }: { plan: Pick<Plan, "by"> }) => (plan.by?.line ? <p className="text-[15px] leading-snug text-(--soft) wrap-anywhere">{plan.by.line}</p> : null);
 
 /** Is there a way to reach them? */
 export const canReach = (p: Pick<Plan, "by">) => Boolean(p.by?.phone || p.by?.book);
 
-/** A button for each way to reach the coach, with where it goes written on it: a link can come from anyone. `book` = only
- *  the booking page, where the coach is already being written to. */
+/** A button for each way to reach the coach, with where it goes written on it. `book` = only the booking page, where the
+ *  coach is already being written to. */
 export function Reach({ plan, only }: { plan: Pick<Plan, "coach" | "by">; only?: "book" }) {
   const { phone, book } = plan.by ?? {};
   const ways = [
-    ...(phone && !only ? [{ words: `Message ${coachName(plan)}`, where: "WhatsApp", href: chatUrl(phone) }] : []),
-    ...(book ? [{ words: "Book a lesson", where: hostOf(book), href: book }] : []),
+    ...(phone && !only ? [{ words: `Message ${coachName(plan)}`, where: `WhatsApp ${shownPhone(phone)}`, href: chatUrl(phone) }] : []),
+    ...(book ? [{ words: "Book a lesson", where: shownBook(book), href: book }] : []),
   ];
   if (!ways.length) return null;
   return (

@@ -1,7 +1,8 @@
 // What players see of their coach besides the name: one line, a WhatsApp number and a booking page. The coach types
-// them once. They go in the links and reports the coach sends, and they are checked again when a link is opened, because
-// a link can come from anyone. No React, no browser calls and nothing imported, so details.test.ts can run it and
-// plan.ts can use it.
+// them once. All three go on the reports and pictures the coach makes. Only the number and the page go in a link, and
+// they are checked again when it is opened: anyone can change what a link says, so it never carries a club or a face,
+// and what it does carry is shown for what it is. No React, no browser calls and nothing imported, so details.test.ts
+// can run it and plan.ts can use it.
 
 export type Details = {
   /** One line under the name: "Head coach, Wimbledon Squash". */
@@ -36,6 +37,9 @@ export function typedPhone(said: string): Typed {
   return { value, trouble: value ? "" : "That isn't a whole number. Check every digit after the country code." };
 }
 
+/** A number as it's shown, so whoever taps the button can see who it goes to. */
+export const shownPhone = (phone: string) => `+${phone}`;
+
 /** The coach's own chat, with `text` ready to send in it. */
 export const chatUrl = (phone: string, text = "") => `${HTTPS}wa.me/${phone}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 
@@ -64,21 +68,23 @@ export function typedBook(said: string): Typed {
   return { value, trouble: value ? "" : at.length > MOST_ADDRESS ? "That address is too long. Look for a shorter one to share." : "That isn't a web page's address. It looks like yourclub.co.uk/lessons." };
 }
 
-/** Whose page it is, for beside the button. The end of a host says who runs it, so a long one loses its start. */
-export function hostOf(book: string, most = 40): string {
-  const host = new URL(book).host.replace(/^www\./, "");
-  return host.length > most ? `\u2026${host.slice(1 - most)}` : host;
+/** The address as it's shown on its button: all of it when it's short, or whose page it is. The end of a host says who
+ *  runs it, so a long one loses its start. */
+export function shownBook(book: string, most = 40): string {
+  const { host, pathname, search, hash } = new URL(book);
+  const all = `${host}${pathname === "/" && !search && !hash ? "" : `${pathname}${search}${hash}`}`;
+  if (all.length <= most) return all;
+  return `${host.length > most - 2 ? `\u2026${host.slice(3 - most)}` : host}/\u2026`;
 }
 
 // ---- in a link ----------------------------------------------------------------------------------------------------
 
-/** As short as they go: the line, the number as a number and the address without its https, with 0 for one that isn't
- *  there and nothing after the last that is. Null when there are none. */
+/** As short as they go: the number as a number, or 0, then the address without its https when there is one. Null when
+ *  there is neither. The line stays behind: it names a club, and a link can be changed to name another. */
 export function packed(d: Details | undefined): (string | number)[] | null {
-  const all = [d?.line || 0, Number(d?.phone ?? 0), d?.book?.slice(HTTPS.length) || 0];
-  while (all.length && !all[all.length - 1]) all.pop();
-  return all.length ? all : null;
+  if (!d?.phone && !d?.book) return null;
+  return [Number(d.phone ?? 0), ...(d.book ? [d.book.slice(HTTPS.length)] : [])];
 }
 /** The same back again, not checked yet: readPlan does that. */
-export const unpacked = (v: unknown): Record<keyof Details, unknown> | null =>
-  Array.isArray(v) ? { line: v[0], phone: typeof v[1] === "number" ? String(v[1]) : "", book: typeof v[2] === "string" ? `${HTTPS}${v[2]}` : "" } : null;
+export const unpacked = (v: unknown): Record<"phone" | "book", unknown> | null =>
+  Array.isArray(v) ? { phone: typeof v[0] === "number" ? String(v[0]) : "", book: typeof v[1] === "string" ? `${HTTPS}${v[1]}` : "" } : null;

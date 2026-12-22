@@ -1,8 +1,8 @@
 "use client";
 
 // What a coach says about themselves, once, for everything they send: the name players know them by, a line under it, a
-// photo or the club's badge, and how to reach them. The words go in the links and reports; the photo is kept on this
-// phone and only goes on reports and pictures, because a link has no room for one.
+// photo or the club's badge, and how to reach them. All of it goes on reports and pictures. A link has the name, the
+// number and the booking page and no more, because anyone could change it to show another club or another face.
 
 import { useCallback, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Camera, Trash2 } from "lucide-react";
@@ -10,7 +10,7 @@ import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton } from "./bits";
-import { Line, Reach, canReach } from "./by";
+import { Reach, canReach } from "./by";
 import { typedBook, typedPhone, type Details } from "./details";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { SQUARE, filling, panBy } from "./frame";
@@ -150,8 +150,8 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
           <p className={SMALL}>Your number and booking page go to every player you send a link or a report to, and to anyone they pass it on to.</p>
         </div>
 
-        <section aria-label="What a player sees" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-6 lg:self-start">
-          <Label>What a player sees</Label>
+        <section aria-label="What a player sees on a report" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-6 lg:self-start">
+          <Label>What a player sees on a report</Label>
           <div className="ghost-hud relative flex flex-col gap-6 p-5 sm:p-7">
             <div className="flex min-w-0 items-center gap-4">
               {face && (
@@ -160,12 +160,12 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
               )}
               <div className="flex min-w-0 flex-col gap-1">
                 <p className={cn("leading-tight wrap-anywhere", name.length > 20 ? "text-[17px] sm:text-[22px]" : "text-[22px]")}>{name || "Your coach"}</p>
-                <Line plan={{ by }} />
+                {line && <p className="text-[15px] leading-snug text-(--soft) wrap-anywhere">{line}</p>}
               </div>
             </div>
             {canReach({ by }) ? <Reach plan={{ coach: name, by }} /> : <p className={SMALL}>Add a number or a booking page, and they get a button for it.</p>}
           </div>
-          {canReach({ by }) && <p className={SMALL}>The buttons work here too. Try them before you save.</p>}
+          <p className={SMALL}>Your line and photo go on reports and pictures. A link has only your name and the buttons.{canReach({ by }) && " Try them here before you save."}</p>
         </section>
       </div>
 

@@ -42,10 +42,10 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const counted = peopleIn(onIt);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
   const total = totalOf(onIt, now);
-  // A long booking page or line can make a code too fine to scan, so it goes without them first. The link sent has it all.
+  // A long booking page can make a code too fine to scan, so it goes without one first. The link that's sent has it all.
   const squares = useMemo(() => {
     const { by } = team;
-    const less = [by, { ...by, book: undefined }, { phone: by?.phone }, undefined];
+    const less = [by, { phone: by?.phone }, undefined];
     return easiest(less.map((d) => link("team", encode({ ...team, by: d }))));
   }, [team, link]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);

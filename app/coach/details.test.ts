@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatUrl, hostOf, packed, typedBook, typedPhone, unpacked } from "./details";
+import { chatUrl, packed, shownBook, shownPhone, typedBook, typedPhone, unpacked } from "./details";
 import { EMPTY_STORE, LIMITS, decode, encode, inOtherNames, isYours, keepsFor, nameFrom, nameless, parseRoute, parseStore, planOf, putDetails, putPlan, putTeam, readPlan, refresh, signed, takeIn, teamFrom, theirs, unsigned, yourName, type Plan, type Store } from "./plan";
 import { EASY, easiest, qrOf } from "./qr";
 
@@ -15,6 +15,8 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
 });
 const by = { line: "Head coach, Wimbledon Squash", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
 const store = (over: Partial<Store> = {}): Store => ({ ...EMPTY_STORE, coach: "Sam", plans: [plan()], ...over });
+/** What of it a link carries. */
+const ways = { phone: by.phone, book: by.book };
 /** As it comes back from the browser. */
 const kept = (s: Store) => parseStore(JSON.stringify(unsigned(s)));
 
@@ -49,10 +51,15 @@ test("a booking page is a web page, and a safe one", () => {
   assert.match(typedBook(`https://example.com/${"a".repeat(300)}`).trouble, /too long/);
 });
 
-test("the button says whose page it opens, and a long name can't hide it", () => {
-  assert.equal(hostOf("https://www.yourclub.co.uk/lessons"), "yourclub.co.uk");
-  const long = hostOf(`https://yourclub.co.uk.${"a".repeat(50)}.evil.example.com/`);
-  assert.ok(long.startsWith("\u2026") && long.endsWith(".evil.example.com") && long.length <= 40);
+test("a button says where it goes, and a long address can't hide whose it is", () => {
+  assert.equal(shownPhone("447700900123"), "+447700900123");
+  assert.equal(shownBook("https://www.yourclub.co.uk/lessons"), "www.yourclub.co.uk/lessons");
+  assert.equal(shownBook("https://yourclub.co.uk"), "yourclub.co.uk");
+  assert.equal(shownBook(`https://evil.example.com/${"a".repeat(50)}?yourclub.co.uk`), "evil.example.com/\u2026");
+  const long = shownBook(`https://yourclub.co.uk.${"a".repeat(50)}.evil.example.com/`);
+  assert.ok(long.startsWith("\u2026") && long.endsWith(".evil.example.com/\u2026") && long.length <= 40);
+  // Letters that only look like the club's are shown as what they are.
+  assert.equal(shownBook(typedBook("https://y\u043eurclub.co.uk").value).slice(0, 4), "xn--");
 });
 
 test("a message opens the coach's own chat with every letter in it", () => {
@@ -82,23 +89,30 @@ test("a coach with no details sends the links they always did, letter for letter
   }
 });
 
-test("details are the last thing in a link, and only as much as there is", () => {
+test("the number and the booking page are the last thing in a link, and only as much as there is", () => {
   const parts = (p: Plan) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encode(p).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))) as unknown[];
   for (const k of Object.keys(OLD) as (keyof typeof OLD)[]) {
     const [without, withThem] = [parts(plan(more[k])), parts(plan({ ...more[k], by }))];
     assert.deepEqual(withThem.slice(0, without.length), without, k);
     assert.equal(withThem.length, 17, k);
-    assert.deepEqual(withThem[16], [by.line, 447700900123, "yourclub.co.uk/lessons"]);
-    assert.deepEqual(decode(encode(plan({ ...more[k], by }))), plan({ ...more[k], by }), k);
+    assert.deepEqual(withThem[16], [447700900123, "yourclub.co.uk/lessons"]);
+    assert.deepEqual(decode(encode(plan({ ...more[k], by }))), plan({ ...more[k], by: ways }), k);
   }
-  assert.deepEqual([packed(undefined), packed({}), packed({ line: "A" }), packed({ phone: by.phone }), packed({ book: by.book })], [null, null, ["A"], [0, 447700900123], [0, 0, "yourclub.co.uk/lessons"]]);
-  for (const some of [{ line: "A" }, { phone: by.phone }, { book: by.book }, { line: "A", book: by.book }]) assert.deepEqual(decode(encode(plan({ by: some })))?.by, some);
+  assert.deepEqual([packed(undefined), packed({}), packed({ phone: by.phone }), packed({ book: by.book })], [null, null, [447700900123], [0, "yourclub.co.uk/lessons"]]);
+  for (const some of [{ phone: by.phone }, { book: by.book }]) assert.deepEqual(decode(encode(plan({ by: some })))?.by, some);
+});
+
+test("a club never goes in a link, and one put there by hand is not read", () => {
+  assert.equal(packed({ line: by.line }), null);
+  assert.equal(encode(plan({ by: { line: by.line } })), OLD.bare, "nor does anything else change");
+  assert.equal(encode(plan({ by })), encode(plan({ by: ways })));
+  assert.deepEqual(unpacked([447700900123, "yourclub.co.uk", "Head coach, Another Club"]), { phone: "447700900123", book: "https://yourclub.co.uk" });
 });
 
 test("nothing in a link is taken at its word", () => {
   const read = (d: unknown) => readPlan({ ...plan(), by: unpacked(d) })?.by;
-  for (const bad of [undefined, null, 0, "x", {}, [], [0], [null, null, null], [{}, {}, {}], [0, 1.5], [0, -447700900123], [0, 1e30], [0, "447700900123"], [0, 0, "evil"], [0, 0, "a@evil.example.com"], [0, 0, 7]]) assert.equal(read(bad), undefined, JSON.stringify(bad));
-  assert.deepEqual(read(["  A\u0000 \u202eb ".padEnd(200, "c"), 0, 0])?.line?.length, LIMITS.line);
+  for (const bad of [undefined, null, 0, "x", {}, [], [0], [null, null, null], [{}, {}], [1.5], [-447700900123], [1e30], ["447700900123"], [0, "evil"], [0, "a@evil.example.com"], [0, 7]]) assert.equal(read(bad), undefined, JSON.stringify(bad));
+  assert.equal(parseStore(JSON.stringify({ coach: "Sam", plans: [], by: { line: `  A\u0000 \u202eb${"c".repeat(200)}` } })).by?.line?.length, LIMITS.line, "nor in what was kept");
   for (const book of ["javascript:alert(1)", "data:text/html,x", "http://yourclub.co.uk", " https://yourclub.co.uk@evil.example.com"]) assert.equal(readPlan({ ...plan(), by: { book } })?.by, undefined, book);
   assert.equal(readPlan({ ...plan(), by: { phone: "+447700900123" } })?.by, undefined);
 });
@@ -118,10 +132,10 @@ test("a player who goes back to an old link keeps the coach's number and new nam
 test("a team's code stays easy to scan with the longest details", () => {
   const team = teamFrom({ ...plan(), team: { id: "team0001", name: "Wimbledon first team" } });
   const asked = { ...team, cue: "Finish tall, with your belt to the target.", drill: "Hit ten slow ones first, then ten at full speed. Hold the finish each time, and count to two before you look up." };
-  const long = { line: "é".repeat(LIMITS.line), phone: "447700900123", book: `https://yourclub.co.uk/${"a".repeat(170)}` };
+  const long = { phone: "447700900123", book: `https://yourclub.co.uk/${"a".repeat(170)}` };
   const link = (d: Plan["by"]) => `https://example.com/coach/#team=${encode({ ...asked, by: d })}`;
   assert.ok(qrOf(link(long))!.length > EASY, "or there is nothing to leave out");
-  const all = [long, { ...long, book: undefined }, undefined].map(link);
+  const all = [long, { phone: long.phone }, undefined].map(link);
   assert.deepEqual(easiest(all), qrOf(all[1]));
   assert.ok(easiest(all)!.length <= EASY);
   assert.deepEqual(easiest([link(by), link(undefined)]), qrOf(link(by)), "short ones go in");

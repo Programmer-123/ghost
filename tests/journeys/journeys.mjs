@@ -168,8 +168,8 @@ export const JOURNEYS = {
     await fresh.says("José");
   },
 
-  /** What the coach says about themselves: on the player's page and the report, straight to their chat, and still theirs
-   *  after they change their name. */
+  /** What the coach says about themselves: a way to reach them on the player's page, a count straight to their chat, and
+   *  still theirs after they change their name. */
   async "the coach's details"({ phone, small }) {
     const coach = await phone("coach", { at: START, small });
     await setUp(coach);
@@ -196,8 +196,9 @@ export const JOURNEYS = {
 
     const maya = await phone("player", { at: START + DAY, small });
     await maya.open(link);
-    await maya.says("Head coach, Wimbledon Squash");
-    await maya.says("yourclub.co.uk");
+    await maya.says("www.yourclub.co.uk/lessons");
+    await maya.says("WhatsApp +447700900123");
+    assert.doesNotMatch(await maya.text(), /Wimbledon/, "a link carried a club, which anybody could change");
     const goes = async (name) => (await maya.link(name).getAttribute("href")) ?? "";
     assert.equal(await goes(/^Message Coach Sam/), "https://wa.me/447700900123");
     assert.equal(await goes(/^Book a lesson/), "https://www.yourclub.co.uk/lessons");
@@ -205,6 +206,7 @@ export const JOURNEYS = {
     await maya.tap(20, 9);
     const chat = new URL(await goes(/^Send it to Coach Sam/));
     assert.equal(chat.origin + chat.pathname, "https://wa.me/447700900123");
+    await maya.says("Opens a WhatsApp chat with +447700900123.");
     await maya.look();
 
     await coach.open("#/details");

@@ -8,7 +8,7 @@ import { LOW_M, MID, project } from "../ghost/target/court-view";
 import { FLOOR, WALL, drawnFloor } from "../ghost/target/target";
 import { metric } from "../swing/measure";
 import { BRAND, BRAND_FILE } from "./brand";
-import { chatUrl, hostOf } from "./details";
+import { chatUrl, shownBook, shownPhone } from "./details";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawFrom, drawStill, faces, fileOf, hasFace, start, type Faces } from "./picture";
 import { pdfOf, type PdfPage } from "./pdf";
@@ -350,8 +350,8 @@ function dates(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
 function reach(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
   const { phone, book } = plan.by ?? {};
   const ways = [
-    ...(phone ? [{ words: `Message ${coachName(plan)}`, where: "WhatsApp", url: chatUrl(phone) }] : []),
-    ...(book ? [{ words: lesson.when ? "Book another lesson" : "Book your next lesson", where: hostOf(book), url: book }] : []),
+    ...(phone ? [{ words: `Message ${coachName(plan)}`, where: `WhatsApp ${shownPhone(phone)}`, url: chatUrl(phone) }] : []),
+    ...(book ? [{ words: lesson.when ? "Book another lesson" : "Book your next lesson", where: shownBook(book), url: book }] : []),
   ];
   if (!ways.length) return null;
   // Side by side where the words still fit at a size to read, and one under the other where a name is long.
