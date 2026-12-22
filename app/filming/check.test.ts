@@ -8,12 +8,12 @@ import { spotOf } from "./spots";
 const HITS = [2000, 5000, 8000, 11000, 14000, 17000];
 const ASPECT = 16 / 9;
 
-type Made = { tall?: number; down?: number; along?: number; behind?: boolean; slow?: number; hits?: number[] };
+type Made = { tall?: number; down?: number; along?: number; behind?: boolean; hits?: number[] };
 /** A made-up right-hander at each hit, filmed at 30 a second: `tall` of the picture's height from head to feet, their
  *  head `down` it, `along` it, hitting across the picture or, from behind, away from it. */
-function clip({ tall = 0.5, down = 0.25, along = 0.5, behind = false, slow = 1, hits = HITS }: Made = {}): Seen {
+function clip({ tall = 0.5, down = 0.25, along = 0.5, behind = false, hits = HITS }: Made = {}): Seen {
   const poses: Pose[] = hits.flatMap((hit) => Array.from({ length: 34 }, (_, k) => {
-    const s = (k - 30) / 30 / slow; // seconds from the hit
+    const s = (k - 30) / 30; // seconds from the hit
     const p: Spot[] = Array.from({ length: 33 }, () => ({ x: along, y: down + tall * 0.1, v: 0.99 }));
     const put = (i: number, x: number, y: number) => { p[i] = { x: along + (x * tall) / ASPECT, y: down + y * tall, v: 0.99 }; };
     const wide = behind ? 0.12 : 0.02;
@@ -28,10 +28,10 @@ function clip({ tall = 0.5, down = 0.25, along = 0.5, behind = false, slow = 1, 
     else put(LM.rWrist, swing + 0.2, 0.4);
     return { t: hit + ((k - 30) * 1000) / 30, p };
   }));
-  return { poses, lost: [], hits, heard: hits.length, held: null, aspect: ASPECT, light: 120 };
+  return { poses, pictures: poses.map(() => ({ body: true })), hits, heard: hits.length, held: null, aspect: ASPECT, light: 120 };
 }
 /** The same clip with its first `share` of pictures lost. */
-const losing = (share: number, seen: Seen): Seen => ({ ...seen, poses: seen.poses.filter((_, i) => i % 20 >= share * 20), lost: seen.poses.filter((_, i) => i % 20 < share * 20).map((p) => p.t) });
+const losing = (share: number, seen: Seen): Seen => ({ ...seen, poses: seen.poses.filter((_, i) => i % 20 >= share * 20), pictures: seen.poses.map((_, i) => ({ body: i % 20 >= share * 20 })) });
 const says = (seen: Seen) => faultOf(factsOf(seen, "right"));
 
 test("a clip filmed as asked is good", () => {
@@ -46,7 +46,6 @@ test("each thing that spoils a clip is named", () => {
     ["nobody", losing(0.6, clip())],
     ["crowd", { ...clip(), held: "two" }],
     ["jumped", { ...clip(), held: "jump" }],
-    ["slow", clip({ slow: 8 })],
     ["head", clip({ tall: 0.8, down: -0.05 })],
     ["feet", clip({ tall: 0.9, down: 0.2 })],
     ["hand", clip({ along: 0.95 })],
@@ -64,6 +63,18 @@ test("things that did no harm aren't complained about", () => {
 
 test("four swings looked at out of ten heard is not too few", () => {
   assert.equal(says({ ...clip({ hits: HITS.slice(0, 4) }), heard: 10 }), null);
+});
+
+test("a good video says which number it can't give", () => {
+  const said = (knee: boolean, lean: boolean) => verdictOf(factsOf(clip(), "right"), "Stand it there.", [{ name: "Front knee bend", read: knee }, { name: "Lean into the shot", read: lean }]);
+  assert.equal(said(true, true).reason, "This video can be read.");
+  assert.equal(said(false, true).reason, "This video can be read, all but your front knee bend.");
+  assert.deepEqual([said(false, false).fault, said(false, false).fix], ["blank", "Stand it there."]);
+});
+
+test("a tracker that jumps about because the player is tiny is told to go nearer", () => {
+  assert.equal(says({ ...clip({ tall: 0.25 }), held: "jump" }), "far");
+  assert.equal(says({ ...clip({ tall: 0.25 }), held: "two" }), "crowd");
 });
 
 test("one swing on its own doesn't say how a clip was filmed", () => {

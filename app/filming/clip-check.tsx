@@ -10,7 +10,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, type Body } from "../swing/body";
-import { ENOUGH, METRICS, SEEN_ARM, WHY, type Hand } from "../swing/measure";
+import { ENOUGH, METRICS, SEEN_ARM, WHY, metric, type Hand } from "../swing/measure";
 import { ClipError, readClip, type Clip, type Step } from "../swing/tracker";
 import { TROUBLE } from "../swing/trouble";
 import { LOOKED_AT, factsOf, verdictOf, type Verdict } from "./check";
@@ -28,15 +28,18 @@ export async function checkClip(file: File, hand: Hand, side: string, onStep: (s
     onPicture: (picture) => void lights.push(lightOf(picture)),
     draw: (c) => measure(c).shown?.t ?? c.hits[0],
   });
-  const lost = clip.pictures.filter((p) => !p.body).map((p) => p.t);
   const light = lights.length ? lights.reduce((a, b) => a + b, 0) / lights.length : undefined;
   const held = !clip.heldBack ? null : clip.leftOut.some((o) => o.why === "two") ? "two" : "jump";
-  const facts = factsOf({ poses: clip.poses, lost, hits: clip.hits, heard: clip.heard, held, aspect: clip.aspect, light }, hand);
-  return { verdict: verdictOf(facts, side), body: measure(clip), frame: clip.frame! };
+  const facts = factsOf({ poses: clip.poses, pictures: clip.pictures, hits: clip.hits, heard: clip.heard, held, aspect: clip.aspect, light }, hand);
+  const body = measure(clip), numbers = body.summary.map((s) => ({ name: metric(s.id).name, read: s.read >= s.of / 2 }));
+  return { verdict: verdictOf(facts, side, numbers), body, frame: clip.frame! };
 }
 
 /** Why a video couldn't even be opened, or had no hits in it. */
 export const troubleOf = (e: unknown): string => TROUBLE[e instanceof ClipError ? e.why : "tracker"];
+
+/** The body check's words, but for one: the player can see they're in the picture, so the doubt is put on the tracker. */
+const NOT_READ = { ...WHY, unseen: "the tracker wasn't sure where it was at the hit" };
 
 const mb = (bytes: number) => Math.round(bytes / 1e6);
 export function stepWords(s: Step | null): string {
@@ -73,7 +76,7 @@ export function Result({ verdict, body, frame }: Checked) {
                     {m.name}
                     <span className={cn(mono.value, "shrink-0 text-(--soft)")}>{s.read} of {s.of} swings</span>
                   </dt>
-                  {s.read < s.of / 2 && <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not read: {WHY[s.why ?? "unseen"]}.</dd>}
+                  {s.read < s.of / 2 && <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not read: {NOT_READ[s.why ?? "unseen"]}.</dd>}
                 </div>
               );
             })}

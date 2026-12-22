@@ -31,20 +31,21 @@ aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) an
 
 | Seen in the clip | What it says |
 |---|---|
-| Head to feet under 0.17 of the longer side, with pictures lost | Too small: how much nearer. |
+| Head to feet under 0.17 of the longer side, with pictures lost or the tracker jumping about | Too small: how much nearer. |
 | Average brightness under 40 of 255, with pictures lost | Too dark. At 6% of the light the clip averaged 46 and lost 3 pictures in 100, at 3% it averaged 34 and lost 43. |
 | Under half the pictures have a body | Couldn't find you: nearer. |
-| Somebody else in 1 swing in 5, or the hips jumping across the picture in 1 in 3 | Only you in the picture. |
-| The hand's top speed under 2.5 shoulder-to-hip lengths a second (every real clip passed 4.6) | Looks slowed down. |
-| Head, feet or hitting hand outside the picture at half the hits | Which one, and how to move the phone. The rest is still used. |
+| The body check's own reader held the clip back: somebody else in it, or the body jumping about (`app/swing/alone.ts`) | Only you in the picture. |
+| Head, feet or hitting hand outside the picture at half the hits, two at least | Which one, and how to move the phone. The rest is still used. |
 | Filmed from behind or in front | Lean can't be read: where to stand it for this shot. |
 | Fewer than 6 hits heard | Film about ten. |
 
-It looks at four swings spread through the clip, every picture round each. Run on 102 copies of the test clips (untouched, and spoiled as above), that gave the same answer as looking at every swing on 100. Of the other two, one had a second person that only the four-swing read noticed, and one had a second person that neither did. Reading only the pictures the body check needs is quicker still, but too few to tell the hand's speed: it called clips filmed from behind slowed down.
+It looks at four swings spread through the clip, every picture round each. Run on 102 copies of the test clips (untouched, and spoiled as above), that gave the same answer as looking at every swing on 101. The last was filmed too far away: every one of the four had the tracker jumping about, so it says that instead, and still asks for the phone nearer.
 
 None of the untouched clips, and none of the copies that did no harm (dim, slightly blurred, hazy, hand-held), was wrongly stopped. The only complaint about them was "filmed from behind", on the ones that were.
 
-**Known misses:** somebody standing half behind the player is often not seen as a second person. A clip can pass and still have a number that can't be read, so the page says which one and why.
+There is no rule for slow motion. Its hits usually can't be heard, and then the page says so and asks for normal speed. A rule on how fast the hand moved was tried and dropped: it called a real clip slowed down, because a bounce had been heard as a hit, and a lean or a knee reads the same in slow motion anyway.
+
+**Known misses:** somebody standing half behind the player is often not seen as a second person (2 of the 10 copies with one passed as something else). A clip can pass and still have a number that can't be read, so the page says which one and why.
 
 The steps come from an iPhone's 1x lens (about 39° up and down in a sideways video): at 5 m it sees 3.5 m, so somebody 1.8 m tall fills half of it.
 

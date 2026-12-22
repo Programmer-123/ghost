@@ -10,7 +10,7 @@
 import { LM, forwardOf, median, nearest, torsoOf, type Hand, type Pose, type Spot } from "../swing/measure";
 import { AFTER_MS, BEFORE_MS } from "../swing/pictures";
 
-/** Swings looked at, spread through the clip, with every picture round each hit. On 100 of 102 copies of the test clips
+/** Swings looked at, spread through the clip, with every picture round each hit. On 101 of 102 copies of the test clips
  *  that gave the same answer as looking at every swing (README), in a third of the time. */
 export const LOOKED_AT = 4;
 /** Swings to ask for. With fewer in each video, ordinary swing-to-swing change hides all but a very big one. */
@@ -18,10 +18,10 @@ const ENOUGH_HITS = 6;
 
 /** What was looked at in a clip. */
 export type Seen = {
-  /** Every picture with a body in it, in time order. */
+  /** The bodies found, in time order, without those of any swing the reader left out. */
   poses: readonly Pose[];
-  /** Times of pictures that were looked at and had nobody in them, ms. */
-  lost: readonly number[];
+  /** Every picture looked at, and whether there was a body in it. */
+  pictures: readonly { body: boolean }[];
   /** Moments of the hits that were looked at, ms. A clip with none never gets this far (app/swing/trouble.ts says why). */
   hits: readonly number[];
   /** How many hits were heard in the whole clip. */
@@ -48,8 +48,6 @@ export type Facts = {
   handOut: boolean;
   /** Where the phone stood, from what it saw at the hits. Null when fewer than two of them agree. */
   view: View | null;
-  /** The hitting hand's fastest, in shoulder-to-hip lengths a second: the middle swing. */
-  pace: number | null;
   light: number | null;
 };
 
@@ -59,8 +57,6 @@ export const SMALL = 0.17;
 export const GOOD_SIZE = 0.3;
 /** Share of the pictures a body has to be found in before losing some is no longer put down to a blurred moment. */
 const MOST = 0.9;
-/** The slowest clip tried moved at 4.6. Played four times slower, none gets near this. */
-export const SLOWEST_PACE = 2.5;
 /** Average brightness where the tracker began to lose the player: 46 lost 3 pictures in 100, 34 lost 43. */
 export const DARK = 40;
 const HALF = 0.5;
@@ -78,7 +74,7 @@ function around(poses: readonly Pose[], t: number, hits: readonly number[]): Pos
 }
 
 export function factsOf(seen: Seen, hand: Hand): Facts {
-  const { hits, aspect } = seen, looked = seen.poses.length + seen.lost.length;
+  const { hits, aspect, pictures } = seen;
   const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
   const flat = (p: Pose) => p.p.map((s) => ({ x: s.x * aspect, y: -s.y }));
   // Each swing's own pictures, and its picture at the hit when there is one.
@@ -96,43 +92,33 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
   const tall = at.map(({ p }) => (Math.max(...FEET.map((f) => p.p[f].y)) - p.p[LM.nose].y) / 0.92 / Math.max(1, aspect));
   const views = at.map(({ ps, i, p }): View => (forwardOf(ps, i, wrist, aspect, torsoOf(flat(p))) ? "side" : p.p[LM.lShoulder].x < p.p[LM.rShoulder].x ? "behind" : "front"));
   const count = (v: View) => views.filter((x) => x === v).length;
-  const paces = swings.flatMap((ps) => {
-    let best = 0;
-    for (let i = 0; i + 2 < ps.length; i += 1) {
-      const a = ps[i], b = ps[i + 2], torso = torsoOf(flat(ps[i + 1]));
-      if (b.t - a.t > 150 || Math.min(a.p[wrist].v, b.p[wrist].v) < 0.3 || !(torso > 0.02)) continue;
-      best = Math.max(best, Math.hypot((b.p[wrist].x - a.p[wrist].x) * aspect, b.p[wrist].y - a.p[wrist].y) / torso / ((b.t - a.t) / 1000));
-    }
-    return best ? [best] : [];
-  });
   const view = (["side", "behind", "front"] as const).reduce((a, b) => (count(b) > count(a) ? b : a));
   return {
     heard: seen.heard,
-    found: looked ? seen.poses.length / looked : 0,
+    found: pictures.length ? pictures.filter((p) => p.body).length / pictures.length : 0,
     size: tall.length ? median(tall) : null,
     held: seen.held,
     feetOut: mostly((p) => outside(p.p[LM.lAnkle]) || outside(p.p[LM.rAnkle])),
     headOut: mostly((p) => outside(p.p[LM.nose])),
     handOut: mostly((p) => outside(p.p[wrist])),
     view: count(view) >= AGREE ? view : null,
-    pace: paces.length ? median(paces) : null,
     light: seen.light ?? null,
   };
 }
 
 /** What can be wrong, worst first. */
-export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "slow", "head", "feet", "hand", "not-side", "few"] as const;
+export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "head", "feet", "hand", "not-side", "few"] as const;
 export type FaultId = (typeof FAULTS)[number];
 /** Nothing in a clip with one of these should be believed. With any other, some of it still can be. */
-const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped", "slow"]);
+const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped"]);
 
 const WRONG: Record<FaultId, (f: Facts) => boolean> = {
   dark: (f) => f.found < MOST && f.light !== null && f.light < DARK,
-  far: (f) => f.found < MOST && f.size !== null && f.size < SMALL,
+  // The tracker also jumps about when the player is this small, and then nearer is the fix.
+  far: (f) => (f.found < MOST || f.held === "jump") && f.size !== null && f.size < SMALL,
   nobody: (f) => f.found < HALF,
   crowd: (f) => f.held === "two",
   jumped: (f) => f.held === "jump",
-  slow: (f) => f.pace !== null && f.pace < SLOWEST_PACE,
   head: (f) => f.headOut,
   feet: (f) => f.feetOut,
   hand: (f) => f.handOut,
@@ -143,7 +129,8 @@ const WRONG: Record<FaultId, (f: Facts) => boolean> = {
 export const faultOf = (f: Facts): FaultId | null => FAULTS.find((id) => WRONG[id](f)) ?? null;
 
 export type Verdict = {
-  fault: FaultId | null;
+  /** "blank" when nothing was wrong with the filming, but none of the numbers could be read. */
+  fault: FaultId | "blank" | null;
   /** Nothing in the clip should be believed. */
   stops: boolean;
   /** One sentence: what is wrong with the clip. */
@@ -158,8 +145,8 @@ const SAID: Record<FaultId, (f: Facts, side: string) => [reason: string, fix: st
   far: (f) => ["You're too small in the picture.", `Put the phone ${nearer(f.size ?? 0)}, on 1x and not 0.5x.`],
   nobody: () => ["Your body couldn't be found in most of it.", "Put the phone nearer, until you fill about half the height of the picture."],
   crowd: () => ["Somebody else is in the picture, so it can't be sure who it's measuring.", "Film it again with only you in the picture."],
-  jumped: () => ["It kept jumping between you and something else in the picture.", "Film it again with only you in the picture, and wipe the lens first."],
-  slow: () => ["It looks slowed down, so the timing isn't real.", "Film at normal speed. On an iPhone that's Video, not Slo-mo."],
+  // With every swing left out there is no size to go by, and being too small is as likely as something else in the picture.
+  jumped: (f) => ["It kept jumping between you and something else in the picture.", f.size === null ? "Put the phone nearer, with only you in the picture." : "Film it again with only you in the picture, and wipe the lens first."],
   head: () => ["Your head is out of the picture at the hit.", "Tip the phone back a little, or move it back a step."],
   feet: () => ["Your feet are out of the picture at the hit, so your front knee can't be read.", "Move the phone back until there's floor showing below your feet."],
   hand: () => ["Your hitting hand is out of the picture at the hit.", "Point the phone so you're in the middle, with room either side."],
@@ -169,9 +156,14 @@ const SAID: Record<FaultId, (f: Facts, side: string) => [reason: string, fix: st
 
 /** The fix for a clip not filmed side on. spots.ts has better words where the sport and shot are known. */
 export const SIDE_ON = "Put the phone side on, level with you.";
-export function verdictOf(f: Facts, side = SIDE_ON): Verdict {
+/** `numbers`: what the body check measures, and whether it could be read in at least half the swings. */
+export function verdictOf(f: Facts, side = SIDE_ON, numbers: readonly { name: string; read: boolean }[] = []): Verdict {
   const fault = faultOf(f);
-  if (!fault) return { fault, stops: false, reason: "This video can be read.", fix: "" };
+  if (!fault) {
+    const lost = numbers.filter((n) => !n.read).map((n) => n.name.toLowerCase());
+    if (lost.length && lost.length === numbers.length) return { fault: "blank", stops: false, reason: "You can be seen, but none of the numbers could be read.", fix: side };
+    return { fault, stops: false, reason: lost.length ? `This video can be read, all but your ${lost.join(" and ")}.` : "This video can be read.", fix: "" };
+  }
   const [reason, fix] = SAID[fault](f, side);
   return { fault, stops: STOPS.has(fault), reason, fix };
 }
