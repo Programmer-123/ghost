@@ -80,8 +80,8 @@ ${body}${script ? `\n<script src="${script}"></script>` : ""}
 export async function legalPages(dir, seller, css) {
   return Promise.all(LEGAL.map(async ({ at, file, link }) => {
     const words = html(fill(await readFile(new URL(file, dir), "utf8"), seller));
-    return { at, page: shell({ title: `${link} | Ghost`, up: "../", css, body: `<a class="mark" href="../" aria-label="Ghost, front page">GHOST</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../")}</footer>` }) };
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n<footer class="foot">${links("../")}</footer>` }) };
   }));
 }
 
-export const footer = (seller) => `<footer class="foot"><span>Ghost is run by ${escape(seller.name)}.</span>${links("")}</footer>`;
+export const footer = (seller) => `<footer class="foot"><span>Regroove is run by ${escape(seller.name)}.</span>${links("")}</footer>`;

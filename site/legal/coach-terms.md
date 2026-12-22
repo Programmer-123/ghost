@@ -2,11 +2,11 @@
 
 Last changed: 21 December 2026
 
-These are the terms for using the Ghost coach page in your coaching work. "We" means {name}, trading as Ghost, {address}, {email}. "You" means a coach or a club using Ghost as part of a business, not as a private customer.
+These are the terms for using the Regroove coach page in your coaching work. "We" means {name}, trading as Regroove, {address}, {email}. "You" means a coach or a club using Regroove as part of a business, not as a private customer.
 
-## What Ghost does
+## What Regroove does
 
-You set one fix for a player. You or they count balls in and out by hand, before and after. Ghost keeps the counts, makes the links you send, and shows the two counts side by side.
+You set one fix for a player. You or they count balls in and out by hand, before and after. Regroove keeps the counts, makes the links you send, and shows the two counts side by side.
 
 There is no account. Your players are saved in your own browser and in the links you send. We don't have a copy.
 
@@ -20,11 +20,11 @@ The first two weeks are free. We don't ask for a card, and nothing starts by its
 
 ## Paying
 
-If you carry on, the price and what it covers are on the payment page. You pay for each month in advance. You can stop at any time by emailing {email}, and Ghost stops charging you at the end of the month you've paid for. We don't refund part of a month, unless Ghost stopped working or we closed it. We'll tell you at least 30 days before a price changes.
+If you carry on, the price and what it covers are on the payment page. You pay for each month in advance. You can stop at any time by emailing {email}, and Regroove stops charging you at the end of the month you've paid for. We don't refund part of a month, unless Regroove stopped working or we closed it. We'll tell you at least 30 days before a price changes.
 
 ## Your players
 
-You decide what goes into Ghost about your players. Under data protection law that makes you the one responsible for it, the "controller". So please:
+You decide what goes into Regroove about your players. Under data protection law that makes you the one responsible for it, the "controller". So please:
 
 - Use a first name or a nickname, and leave out health information.
 - Tell each player what you film, why, and how long you keep it.
@@ -39,7 +39,7 @@ Every count is made by hand, by you or your player. Please don't tell anyone tha
 
 ## Keeping it running
 
-We take reasonable care to keep Ghost working, but it will sometimes be down. We'll give you at least 30 days' notice on the page before we close it, so you can save your players.
+We take reasonable care to keep Regroove working, but it will sometimes be down. We'll give you at least 30 days' notice on the page before we close it, so you can save your players.
 
 ## If something goes wrong
 
@@ -47,7 +47,7 @@ Nothing here limits what we owe for death or injury caused by our carelessness, 
 
 ## What belongs to whom
 
-Your cues, drawings, clips and player lists are yours. Ghost itself, meaning the page, its design and its code, isn't. You can use it for your own coaching. You can't copy it, sell it or pass it off as your own.
+Your cues, drawings, clips and player lists are yours. Regroove itself, meaning the page, its design and its code, isn't. You can use it for your own coaching. You can't copy it, sell it or pass it off as your own.
 
 ## Changes and law
 

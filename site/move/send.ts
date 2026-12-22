@@ -59,7 +59,7 @@ function bring() {
     try {
       window.localStorage.setItem(MOVED_KEY, String(Date.now()));
     } catch {}
-    show("That's everything.", `${coach ? "Your players are" : "Your counts are"} at ${HOST} now. You can close this page.`, el("a", { href: NEW_SITE + hash(), className: "button" }, "Open Ghost"));
+    show("That's everything.", `${coach ? "Your players are" : "Your counts are"} at ${HOST} now. You can close this page.`, el("a", { href: NEW_SITE + hash(), className: "button" }, "Open Regroove"));
   };
   const hear = async (e: MessageEvent<Answer>) => {
     if (e.origin !== NEW_ORIGIN || e.source !== opened) return;
@@ -75,10 +75,10 @@ function bring() {
 
 function stuck() {
   const again = button("Try again", bring);
-  if (!coach) return show("That didn't work.", "Your browser may have blocked the new page. Try again, or carry on and Ghost will bring the counts in this link.", again, without());
+  if (!coach) return show("That didn't work.", "Your browser may have blocked the new page. Try again, or carry on and Regroove will bring the counts in this link.", again, without());
   const save = button("Save a copy instead", async () => {
     const url = URL.createObjectURL(new Blob([await copy()], { type: "text/plain" }));
-    el("a", { href: url, download: "ghost-players.txt" }).click();
+    el("a", { href: url, download: "regroove-players.txt" }).click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
   show("That didn't work.", `Nothing is lost. Your browser may have blocked the new page. Try again, or save a copy here and open it with "Bring back a copy" at ${HOST}.`, again, save, without());
@@ -86,7 +86,7 @@ function stuck() {
 
 function start() {
   if (get(MOVED_KEY) || !anySaved(saved)) return window.location.replace(NEW_SITE + hash());
-  show("Ghost has moved.", `It's at ${HOST} now. ${what} still saved here. Tap once to bring ${players === 1 ? "that player" : coach && !players ? "it" : "them"} with you.`, button(coach && !players ? "Bring my team" : coach ? "Bring my players" : "Bring my counts", bring), without());
+  show("Ghost is now Regroove.", `It's at ${HOST} now. ${what} still saved here. Tap once to bring ${players === 1 ? "that player" : coach && !players ? "it" : "them"} with you.`, button(coach && !players ? "Bring my team" : coach ? "Bring my players" : "Bring my counts", bring), without());
 }
 window.addEventListener("hashchange", () => window.location.reload()); // another old link, opened in this same tab
 start();

@@ -2,11 +2,11 @@
 
 Last changed: 21 December 2026
 
-These are the terms when you pay for a Ghost two-week fix. "We" means {name}, trading as Ghost.
+These are the terms when you pay for a Regroove two-week fix. "We" means {name}, trading as Regroove.
 
 ## Who you're buying from
 
-{name}, trading as Ghost. Address for letters and legal documents: {address}. Email: {email}.
+{name}, trading as Regroove. Address for letters and legal documents: {address}. Email: {email}.
 
 ## What you get
 
@@ -38,7 +38,7 @@ The law gives you 14 days to change your mind, and we can only start inside thos
 
 ## What we can't promise
 
-A count can go up or down by luck. That is why you also hit a shot we don't coach, so you can compare the two. A higher count doesn't prove that the fix caused it. Ghost isn't medical advice, and it doesn't claim to prevent or treat an injury.
+A count can go up or down by luck. That is why you also hit a shot we don't coach, so you can compare the two. A higher count doesn't prove that the fix caused it. Regroove isn't medical advice, and it doesn't claim to prevent or treat an injury.
 
 ## Moving a session
 
@@ -66,9 +66,9 @@ The law of England and Wales. If you live in Scotland or Northern Ireland, you c
 
 You don't have to use this form. An email in your own words is enough.
 
-> To {name}, trading as Ghost, {address}, {email}.
+> To {name}, trading as Regroove, {address}, {email}.
 >
-> I give notice that I cancel my contract for this service: the Ghost two-week fix.
+> I give notice that I cancel my contract for this service: the Regroove two-week fix.
 >
 > Ordered on:
 >
