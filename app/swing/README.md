@@ -39,6 +39,7 @@ The three rules (`measure.ts`):
 | `video.ts` | Finding one picture in a video, and making sure it is the one asked for |
 | `pictures.ts` | Which pictures have to be read |
 | `contact.ts` | Which sound was the racket, and the moment to measure the body at |
+| `seen.ts` | The moment of a hit from the hand alone, when there is no sound to go by. Nothing calls it yet |
 | `alone.ts` | Whether somebody else was in the picture, and which swings go because of it |
 | `trouble.ts` | Every way it can fail, and what the coach is told |
 | `store.ts` | The body checks kept on this phone |
@@ -114,6 +115,26 @@ Lean from behind is the sideways tilt, not the lean into the shot, so it shouldn
 - Strings never heard at all, only the wall: refused every time from behind, but accepted about 1 time in 3 side on (tried by deleting the strings' sound; it never happened in the footage).
 - Another court, an opponent, a feeder and two quick hits are covered only by made-up tests. There is no footage of them. Two hits under 1.5 s apart are one hit to `hits.ts` before they get here.
 - A soft shot may be refused as no swing, and so is every hit in a slowed-down video, whose sound is 170 to 200 ms out anyway. Those need the coach's mark.
+
+## The hit from the hand alone
+
+`seen.ts`, for a loud hall, a soft shot or a video with no sound. Something else says roughly where the hit is (up to 150 ms off, or 250 if told so), and it settles the moment or refuses with a reason. The end of the hand's burst (`contact.ts`) says there was a swing; the moment is where the hand turns from coming down to going up beside it, because up and down look the same from behind and from the side. **Nothing calls it yet.**
+
+Measured on the same 71 forehands, sound not used, against the moment seen by eye. 30 pictures a second first, and 60 where that gave no clear answer. Rules set on 2557-a and 5380 only; the share is over 13 rough moments a hit, from 150 ms early to 150 late:
+
+| Clip | Settled | More than 50 ms out | Out by: middle / 9 in 10 / worst |
+|---|---|---|---|
+| Behind, 2557-a (set the rules) | 100% of 10 hits | 0 | 6 / 13 / 17 ms |
+| Side, 5380 (set the rules) | 96% of 21 | 0 | 9 / 31 / 41 |
+| Behind, 2557-b (check) | 99% of 11 | 0 | 8 / 15 / 17 |
+| Side, 5381 (check) | 89% of 15 | 0 | 20 / 31 / 39 |
+| Side, 5382 (check) | 97% of 14 | 0 | 10 / 32 / 48 |
+
+- **At 30 a second alone** 5381 falls to 46% (refused, not wrong). The second look was added after seeing that, so its gain there isn't an untouched check; the rules themselves weren't changed.
+- **The numbers:** the front knee moves by 0° / 2° / 5° (middle, 9 in 10, worst; 28 swings) and the lean by 0° / 1° / 3° (50), under their 10° floors. A few swings gain or lose a number, which moved 5381's middle knee by 7°.
+- **It can't see the ball.** Scooping the ball up off the floor and a loose swing between points can be settled like a hit, and so can the follow-through when it is asked about more than 250 ms after a hit. The caller has to show these to the coach.
+- **Only drives, one player.** A hand that comes through level, or rises through the ball, is `unclear`: on 165 practice tennis forehands (THETIS, 19 a second, from the front) it settled 1. A volley, a serve and a real drop have never been tried.
+- **Slow hands, made up by stretching the same swings in time:** 1.5 times slower, 65% settled and 2% of those over 50 ms out, worst 113. Twice as slow, 37% settled and 10% over, worst 203. A soft shot found this way can be listed, but shouldn't be measured.
 
 ## What was checked
 

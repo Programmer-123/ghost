@@ -90,18 +90,20 @@ export function soundsRound(all: readonly Sound[], heard: number): Sound[] {
 /** The times looked at for one sound, ms, in order. */
 export const lookAt = (t: number): number[] => Array.from({ length: Math.round((LOOK.before + LOOK.after) / LOOK.every) + 1 }, (_, i) => t - LOOK.before + i * LOOK.every);
 
+/** How far the playing hand has gone by a moment, in torso lengths: across the picture, and against the hips. */
+export type Travel = { across: (t: number) => number; body: (t: number) => number; first: number; last: number };
+
 /**
- * Where the hand's burst ends in a short run of pictures: the moment with the most movement before it and the least
- * after. Each point is first taken as the middle one of itself and its neighbours, across and
- * up, so one picture where the tracker jumped to something else doesn't count as movement.
+ * The hand's way through a run of pictures, null when there are too few bodies to say. Each point is first taken as
+ * the middle one of itself and its neighbours, across and up, so one picture where the tracker jumped to something
+ * else doesn't count as movement.
  */
-export function burstEnd(poses: readonly Pose[], hand: Hand, aspect: number): { t: number; speed: number } | null {
+export function travelOf(poses: readonly Pose[], hand: Hand, aspect: number): Travel | null {
   if (poses.length < LEAST) return null;
   const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
   const flat = poses.map(({ p }) => p.map((s) => ({ x: s.x * aspect, y: -s.y })));
   const torso = median(flat.map(torsoOf));
   if (!(torso > 0.02)) return null;
-  /** How far the hand has gone by each picture, in torso lengths: across the picture, and against the hips. */
   const travelled = (hips: boolean) => {
     const raw = flat.map((p) => (hips ? { x: p[wrist].x - (p[LM.lHip].x + p[LM.rHip].x) / 2, y: p[wrist].y - (p[LM.lHip].y + p[LM.rHip].y) / 2 } : p[wrist]));
     const at = raw.map((q, i) => (i && i < raw.length - 1 ? { x: median([raw[i - 1].x, q.x, raw[i + 1].x]), y: median([raw[i - 1].y, q.y, raw[i + 1].y]) } : q));
@@ -117,16 +119,26 @@ export function burstEnd(poses: readonly Pose[], hand: Hand, aspect: number): { 
       return sum[i - 1] + (sum[i] - sum[i - 1]) * Math.max(0, Math.min(1, share));
     };
   };
-  const across = travelled(false), first = poses[0].t, last = poses[poses.length - 1].t;
-  let best: number | null = null, most = -Infinity;
+  return { across: travelled(false), body: travelled(true), first: poses[0].t, last: poses[poses.length - 1].t };
+}
+
+/** Every moment the hand's burst could end at, 5 ms apart: how much faster it was before than after, and its speed before. */
+export function dropsOf({ across, body, first, last }: Travel): { t: number; drop: number; speed: number }[] {
+  const out: { t: number; drop: number; speed: number }[] = [];
   for (let t = first + STRETCH_MS * 0.75; t <= last - 40; t += 5) {
     const back = Math.min(STRETCH_MS, t - first), on = Math.min(STRETCH_MS, last - t);
     const drop = (across(t) - across(t - back)) / back - (AFTER_SHARE * (across(t + on) - across(t))) / on;
-    if (drop > most) [most, best] = [drop, t];
+    out.push({ t, drop, speed: ((body(t) - body(t - back)) / back) * 1000 });
   }
-  if (best === null) return null;
-  const body = travelled(true), back = Math.min(STRETCH_MS, best - first);
-  return { t: best, speed: ((body(best) - body(best - back)) / back) * 1000 };
+  return out;
+}
+
+/** Where the hand's burst ends in a short run of pictures: the moment with the most movement before it and the least after. */
+export function burstEnd(poses: readonly Pose[], hand: Hand, aspect: number): { t: number; speed: number } | null {
+  const way = travelOf(poses, hand, aspect);
+  let best: { t: number; drop: number; speed: number } | null = null;
+  for (const d of way ? dropsOf(way) : []) if (!best || d.drop > best.drop) best = d;
+  return best && { t: best.t, speed: best.speed };
 }
 
 /** Milliseconds sound takes to cross a metre, at 20 degrees. */
