@@ -49,22 +49,24 @@ export type MetricInfo = {
 
 export const METRICS: readonly MetricInfo[] = [
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
-  { id: "lean", name: "Lean towards the ball", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
-  { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: 60 },
+  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
 ];
 /**
- * Tried, and never read or shown, because nobody has shown what the tracker gets wrong on them. Bodies kept before
- * 22 Dec 2026 may still hold the first two; they open, and nothing shows or compares those numbers. One comes back only
- * with a floor measured on aryan's own footage: two tracker sizes reading the same swings, as README says. No floor
- * here means no change could ever be called on one by mistake.
+ * Held back: the page never reads, shows or compares these, because nobody has yet shown what the tracker gets wrong on
+ * them. Bodies kept before 22 Dec 2026 may still hold the first three; they open, and those numbers stay hidden. One
+ * comes back only with a floor measured on aryan's own footage: two tracker sizes reading the same swings, as README
+ * says. No floor here means no change could ever be called on one by mistake.
  *  - ahead: on none of aryan's 14 side-on swings could both trackers read it at the hit. At the 10 pictures of his
  *    forward swings where both could, 2 were 0.13 and 0.32 of a leg apart. The floor used was 0.08.
  *  - armAway: his racket arm is on the far side from that camera, so neither tracker saw its elbow at the hit.
+ *  - ready: both trackers read it on only 4 of the 14 swings. They were within one picture, 33 ms, but 4 is too few, and
+ *    the page looks back 1 s, which is where 3 of the 10 times the bigger tracker read were.
  *  - elbow, the hitting elbow's bend: read on 12 THETIS swings in 114, and one person's varied by 18 degrees.
  */
 export const LEFT_OUT: readonly MetricInfo[] = [
-  { id: "ahead", name: "Contact in front of the front foot", unit: "leg", more: "further in front", less: "further back", floor: Infinity },
+  { id: "ahead", name: "Hitting hand ahead of the front foot", unit: "leg", more: "further in front", less: "further back", floor: Infinity },
   { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: Infinity },
+  { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: Infinity },
   { id: "elbow", name: "Hitting elbow bend", unit: "deg", more: "more bent", less: "straighter", floor: Infinity },
 ];
 export const metric = (id: MetricId) => (METRICS.find((m) => m.id === id) ?? LEFT_OUT.find((m) => m.id === id))!;

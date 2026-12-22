@@ -39,10 +39,13 @@ type Props = {
   title: string;
   back: { href: string; label: string };
   /** The count before and after, when the player has both, to set beside the swing. */
-  counts?: { before: string; after: string } | null;
+  counts?: Counts | null;
   /** Shown under the title. */
   children?: ReactNode;
 };
+
+/** The two counts as words, and whether they moved by more than luck usually gives (`verdict` in plan.ts). */
+export type Counts = { before: string; after: string; moved: boolean };
 
 export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
@@ -68,7 +71,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
         </a>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
         <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
-          <TestingTag /> Checked on one player and a research set so far, not yet on many phones.
+          <TestingTag /> Checked on one player and a research set so far, not yet on a real phone.
         </p>
         {children}
         {!known && (
@@ -222,7 +225,7 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
 
 // ---- the two together -----------------------------------------------------------------------------------------------
 
-function Changes({ before, after, counts }: { before: Body; after: Body; counts: { before: string; after: string } | null }) {
+function Changes({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
   const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
@@ -261,11 +264,11 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
                 <span style={{ color: YOU_COLOUR }}>{counts.before}</span> → <span style={{ color: GHOST_COLOUR }}>{counts.after}</span>
               </p>
               <p className="text-[14px] leading-relaxed text-(--soft)">
-                {real.length ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The count is from your taps; the swing numbers are from the videos."}
+                {!real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
               </p>
             </div>
           )}
-          {swings < TO_CALL && <p className="text-[14px] leading-relaxed text-(--soft)">It takes {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
+          {swings < TO_CALL && !real.length && <p className="text-[14px] leading-relaxed text-(--soft)">It takes about {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
         </div>
       </div>
       <details className="border-t">
@@ -353,8 +356,8 @@ function HowItWorks() {
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. When the racket hand went up is only given when the pictures show it going up. Each video&apos;s number is the middle of its swings, and a change is only called with about {TO_CALL} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
-        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Three numbers were tried and left out: contact in front of the front foot, and how far the elbow is from the body, until we know how much the tracker gets wrong on them, and the hitting elbow&apos;s bend, because the same player&apos;s swings varied too much to trust it.</p>
+        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called with about {TO_CALL} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
     </details>
