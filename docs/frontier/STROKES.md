@@ -90,3 +90,70 @@ can't show that changing it helps, and the two groups may differ in much else (a
 - **Lean** is tested as filmed and through the made-up phone; the **knee** from both sides; the **elbow** from straight
   behind the court and from wherever puts the chest at the 50° the page asks for.
 - The false-change test uses the lean's smaller floor (7°, tilt known), the harder case.
+
+---
+
+# Results (written after sections 1 to 5; bars unchanged)
+
+**In short.** The body lean is the only number that holds up on tennis strokes, and its weak spot is when the hit was. The
+knee and the elbow aren't readable often enough to follow a change. Nothing passes every gate, so nothing new is shipped
+from here.
+
+## 6. Verdicts (even-numbered THETIS people: 480 swings; 22 real hits with a ball)
+
+| Gate | Body lean | Front knee | Elbow from the body |
+|---|---|---|---|
+| 1. Read, real clips | Forehand 14 of 15: pass. Backhands 7 of 7, too few: not proven | Too few filmed side on: not proven | 4 of 5 from behind, all forehands: not proven |
+| 1. Read, made-up phone | 91% to 100% | 41%, 41%, 55% (forehand, one-handed, two-handed backhand) | 45%, 32%, 54% from the best spot |
+| 2. Trackers | Pass on all: 9 in 10 within 1.4° (full) and 4.8° (RTMPose), middle 1.3° or less. Real hits: 1.3° and 2.4° | Can't be tried from in front | 4 real hits: not proven |
+| 3. The person shows (ICC) | 0.82, 0.90, 0.64: pass | 0.82, 0.77, **0.24** | **0.48**, 0.91, 0.56 |
+| 4. False changes | 0.4% of splits at most: pass | None called, but hardly any split had six readable a side | 0.2% of splits at most, same caution |
+| 5. 15° change caught, 12 a side | 87% to 99%, read at full size: pass. 10°: 80% to 95%. 5°: hardly ever | **2% to 17%**, because six readable swings a side are rare | **1% to 10%**, same reason |
+| 6. Right leg | Doesn't apply | Not proven | Doesn't apply |
+| 7. Contact | **Fails**: from the sound's moment to the eye's it moves 2.4° in the middle and 9.3° at 9 in 10. 15 of 20 stay under 5° | Not tried | 2 hits: not proven |
+
+- **Contact is the lean's problem.** On these clips the sound came 50 to 175 ms after the ball met the racket on 19 of the 22,
+  and by a different amount each time. Clips re-saved for the web may have sound and picture out of step, so a phone's own
+  video may be better. Until contact is timed from the picture, or a phone's video is shown to be in step, a lean change on
+  tennis under about 10° shouldn't be trusted.
+- **Why the knee isn't read:** mostly the feet are level across the picture (open stance), so front and back can't be told
+  apart. Bending the knee more makes that worse: a 15° deeper bend lost a quarter to four in ten of the readings.
+- **Why the elbow isn't read:** the upper arm points at or away from the camera. From straight behind the baseline the
+  page's own rule (chest 25° to 75° round) holds on 27% of forehands and about none of the backhands. **On a backhand the elbow
+  can't be read from where a coach would stand.** The page then says it is "only read from behind, on their racket arm's
+  side", which is true and will puzzle somebody standing behind the player.
+- **A tracker fault to know about:** on 1 of 22 real hits the tracker had a player who faced the camera turned round, and on
+  another it lost the body altogether (that swing was refused).
+
+**Different strokes.** No number tells flat from slice or open stance (nine tests, all people, the least p 0.058 before
+allowing for nine). The body check can't say which kind of stroke it saw.
+
+## 7. Experts against beginners (all 55 people)
+
+| Stroke, number | Experts | Beginners | Hedges' g (95%) | Holm |
+|---|---|---|---|---|
+| One-handed backhand, front knee bend | 16° | 25° | -1.29 (-2.14 to -0.71) | 0.002 |
+| One-handed backhand, elbow from the body | 54° | 31° | 1.28 (0.77 to 1.98) | 0.002 |
+| Forehand, elbow from the body | 40° | 30° | 0.66 (0.11 to 1.34) | 0.12 |
+| Two-handed backhand, front knee bend | 26° | 31° | -0.73 (-1.45 to -0.14) | 0.13 |
+
+The other five are nearer nothing. The first two separate by the bar set beforehand, in the odd and the even people alone, and
+still do with the moment one picture earlier or later. In words: **on a one-handed backhand the experts met the ball's
+place with a straighter front leg and the arm further from the body.** Limits: there was no ball, the numbers come from the
+tracker's own 3D guess seen by a made-up phone, half the elbow swings couldn't be read, and it doesn't show that changing
+either would help anybody. THETIS is research only, so no target or limit in the product may come from this.
+
+## 8. What was not done as planned
+
+- Gate 1 used 22 real hits, not the hundreds first pictured: of 48 clips drawn, 11 showed the player's own forehand or backhand
+  with a contact that could be judged. 11 more came from the filming thread's labels. Clips where contact can be seen are the easier ones.
+- THETIS's moment wasn't checked by eye against the hand's fastest picture. With no ball there is nothing to see. The one
+  picture either way in section 7 stands in for it.
+- 12 a side is simulated by drawing a person's own swings more than once.
+- Nothing here was filmed by a coach on a phone. That is the test that matters.
+
+## 9. What follows
+
+1. Time contact from the picture (`feat/swing-contact`), then run gate 7 again on the same 22 hits.
+2. Tennis on the page: lead with the lean. Show the knee and elbow when readable, as now, and expect them often missing.
+3. Say on the elbow's refusal, for a backhand, that it can't be read on that side from behind. A wording change only.
