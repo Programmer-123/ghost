@@ -16,7 +16,7 @@ import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
-import { PlayerLink, BadLink, Gone, WhereToSend } from "./player-link";
+import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
@@ -101,7 +101,7 @@ export function CoachApp() {
   const screen = () => {
     if (hash === null) return null;
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
-    if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
+    if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
@@ -277,7 +277,7 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
 
 /** A player's side of a plan link: their own copy, with the counts they have made on this phone. On their own, that is
  *  the first count and the re-test too, with the shot that isn't coached after each. */
-function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number }) {
+function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number; /** The team's list, when this phone is its captain's too. */ list: Store | null }) {
   const [counting, setCounting] = useState<{ kind: Kind; other: boolean; made?: Made } | null>(null);
   const [filming, setFilming] = useState<Kind | null>(null);
   const link = useLink();
@@ -313,8 +313,8 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
       }
       return last ? (
         <>
-          <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />
-          {plan.team && <WhereToSend coach={coachName(plan)} />}
+          {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
+          {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
           {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;
@@ -325,5 +325,5 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }
