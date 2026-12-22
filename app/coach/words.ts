@@ -5,7 +5,7 @@
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, filmsToo, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, filmsToo, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -99,12 +99,14 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   up: "Up by more than luck usually gives.",
   level: "Not a clear change yet. A gap this size is often just luck.",
   down: "Lower than the first count, by more than luck usually gives.",
+  short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
 /** What the coach might do about it. */
 export const NEXT_WORDS: Record<Verdict, string> = {
   up: "Send them the report, then pick the next shot.",
-  level: "Give it longer, or change the fix.",
-  down: "Change the fix. This one isn't helping yet.",
+  level: `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`,
+  down: "Check it was the same feed and target. If it was, change the fix.",
+  short: `Count a full ${TEST_BALLS} to find out.`,
 };
 
 /** The first count beside the newest re-test, with what it means. */

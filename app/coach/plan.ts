@@ -107,9 +107,13 @@ export function nextRetest(p: Plan): number | null {
   return f && n < RETESTS && !p.ended ? f.at + (n + 1) * p.gap * 7 * DAY_MS : null;
 }
 
-export type Verdict = "up" | "down" | "level";
+/** A count can be finished early, and stopping while it looks good makes luck look like progress: with no real change,
+ *  stopping at the best moment after 10 balls gives a false "up" 6 times in 100, after 30 about 3, at 40 fewer than 2. */
+export const FEWEST = 30;
+export type Verdict = "up" | "down" | "level" | "short";
 /** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page. */
 export function verdict(before: Count, after: Count): Verdict {
+  if (Math.min(before.of, after.of) < FEWEST) return "short";
   if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
   return after.hit / after.of > before.hit / before.of ? "up" : "down";
 }
