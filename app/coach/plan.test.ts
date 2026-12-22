@@ -4,14 +4,15 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHOT_IDS } from "../ghost/target/target";
+import { FLOOR, SHOT_IDS, drawnFloor } from "../ghost/target/target";
+import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore,
   planOf, putPlan, readPlan, retestOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan,
 } from "./plan";
 import { samplePlans } from "./sample";
-import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, targetWords } from "./words";
+import { capital, countMessage, lineFor, nudge, outcome, planMessage, resultMessage, retestName, shotWords, tapeWords, targetWords } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
 const day = (n: number) => T0 + n * DAY_MS;
@@ -175,6 +176,31 @@ test("the made-up players show one of each thing the page is for", () => {
   assert.ok(samplePlans(now).every((p) => p.sample));
 });
 
+test("a box is where its words say, at every size", () => {
+  // World Squash's court: 9.75 m long, the short line's near edge 4.26 m from the back wall, a 1.6 m box, 50 mm lines.
+  const line = 9.75 - 4.26 + 1.6 + 0.05;
+  assert.ok(Math.abs(FLOOR.box_end_m - line) < 0.001);
+  const long = new Set(["straight-drive", "cross-court-drive", "volley-drive", "lob"]);
+  for (const shot of SHOT_IDS) {
+    for (const size of SIZE_IDS) {
+      const aim = { on: "court", stroke: "forehand", shot, size } as const;
+      const d = drawnFloor(floorFor(aim));
+      const words = `${targetWords({ aim })}. ${tapeWords({ aim })}`;
+      const deep = long.has(shot);
+      const far = shot === "cross-court-drive" || shot === "boast";
+      assert.ok(Math.abs(d.near_m - (deep ? line : 0)) < 0.011, `${shot} ${size} starts at ${d.near_m}`);
+      assert.ok(d.far_m < (deep ? 9.75 - 0.4 : 5.44), `${shot} ${size} ends at ${d.far_m}`);
+      assert.ok(Math.abs(far ? d.hi_m - 6.4 : d.lo_m) < 0.011, `${shot} ${size} is off its side wall`);
+      assert.equal(/deep, behind the service box/.test(words) && /starting at the back line of the service box/.test(words), deep, words);
+      assert.equal(/short, at the front wall/.test(words) && /starting at the front wall/.test(words), !deep, words);
+      assert.equal(/the far side wall/.test(words), far, words);
+      assert.match(depthWords(floorFor(aim)), deep ? /^deep, behind the service box$/ : /^short, near the front wall$/);
+      const [wide, back] = (/is ([\d.]+) m wide and ([\d.]+) m long/.exec(words) ?? []).slice(1).map(Number);
+      assert.ok(Math.abs(wide - (d.hi_m - d.lo_m)) < 0.051 && Math.abs(back - (d.far_m - d.near_m)) < 0.051, words);
+    }
+  }
+});
+
 test("every box is on the court, and bigger is bigger", () => {
   for (const shot of SHOT_IDS) {
     const [small, standard, big] = SIZE_IDS.map((size) => floorFor({ shot, size }));
@@ -187,7 +213,7 @@ test("every box is on the court, and bigger is bigger", () => {
 
 test("the words say what the plan says, in any sport", () => {
   assert.equal(shotWords(plan()), "backhand drop");
-  assert.match(targetWords(plan()), /short, near the front wall, by the side wall/);
+  assert.match(targetWords(plan()), /short, at the front wall, by the side wall/);
   assert.equal(targetWords(golf), "Within 10 yards of the flag");
   const due = { ...golf, counts: [count(0, "first", 9)] };
   assert.equal(nudge(due, day(14), "u"), "Hi Zoë, your first 7-iron count was 9 of 40. It's time to count again and see if it moved. When are you next free?");
