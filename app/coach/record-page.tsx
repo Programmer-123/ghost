@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
 import { ByHand, DISPLAY, Label, MadeUp } from "./bits";
+import { BRAND_FILE } from "./brand";
 import { fileOf, sendFile } from "./picture";
 import { rate, type Store } from "./plan";
 import { ENOUGH, LINE_WORDS, clearWords, headline, months, range, totalOf, whoWords, type Total } from "./record";
@@ -51,7 +52,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
   const total = useMemo(() => totalOf(store.plans, now), [store.plans, now]);
   const [on, setOn] = useState<number | null>(null);
   const enough = total.rows.length >= ENOUGH;
-  const make = useCallback(async () => (enough ? fileOf(await drawRecord(total, store.coach), "ghost-results", false) : null), [total, store.coach, enough]);
+  const make = useCallback(async () => (enough ? fileOf(await drawRecord(total, store.coach), `${BRAND_FILE}-results`, false) : null), [total, store.coach, enough]);
   const file = usePicture(make);
   const more = ENOUGH - total.rows.length;
   return (

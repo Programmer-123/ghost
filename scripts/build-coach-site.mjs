@@ -25,7 +25,9 @@ const FONTS = [
   ["ghost-mono", "dm-mono-latin-500.woff2", "500", "normal"],
   ["ghost-serif", "instrument-serif-latin-400-italic.woff2", "400", "italic"],
 ];
-const TITLE = "Ghost for coaches";
+// Read, not imported: older Node 22s can't import a .ts file.
+const BRAND = /BRAND = "([^"]+)"/.exec(await readFile(path.join(ROOT, "app/coach/brand.ts"), "utf8"))[1];
+const TITLE = `${BRAND} for coaches`;
 const ABOUT = "One fix, counted before and after.";
 const SEARCH = "A page for sports coaches in black with fine lines. A coach sets one shot, one target and one cue for a player and counts 40 balls In or Out by hand; the player practises from a link; the coach can open a video from the player, draw on a frame and send it back with the cue; two weeks later they count again and see the before and after. Has made-up squash, tennis and golf players to look round.";
 const PREVIEW = "Preview copy. Links you send and pictures you save won't work until this page has its own address.";
@@ -72,7 +74,7 @@ async function styles() {
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 function page({ head, tail }) {
   const url = process.env.COACH_SITE_URL?.replace(/\/*$/, "/");
-  const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
+  const meta = [["og:title", TITLE], ["og:description", ABOUT], ["og:site_name", BRAND], ["og:type", "website"], ...(url ? [["og:url", url], ["og:image", `${url}preview.png`]] : [])];
   const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'";
   return `<!DOCTYPE html>
 <html lang="en">
@@ -88,7 +90,7 @@ ${url ? '<meta name="twitter:card" content="summary_large_image">\n' : ""}${head
 </head>
 <body>
 ${single ? `<p style="margin:0;padding:12px 20px;border-bottom:1px solid #2a2e38;color:#8a92a3;font:400 13px/1.5 ghost-body,sans-serif">${escape(PREVIEW)}</p>\n` : ""}<div id="page"></div>
-<noscript><p>Ghost needs JavaScript to count your balls.</p></noscript>
+<noscript><p>${BRAND} needs JavaScript to count your balls.</p></noscript>
 ${tail}
 </body>
 </html>
@@ -111,8 +113,8 @@ if (single) {
   await Promise.all([
     ...js.all.map((f) => writeFile(path.join(SITE, f.name), f.text)),
     writeFile(path.join(SITE, `coach-${tag}.css`), css),
-    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
-    cp(path.join(ROOT, "app/favicon.ico"), path.join(SITE, "favicon.ico")),
+    writeFile(path.join(SITE, "index.html"), page({ head: `<link rel="icon" href="favicon.ico">\n<link rel="apple-touch-icon" href="touch-icon.png">\n<link rel="preload" href="fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="coach-${tag}.css">`, tail: `<script type="module" src="coach-${tag}.js"></script>` })),
+    ...["favicon.ico", "touch-icon.png"].map((f) => cp(path.join(ROOT, "public/coach", f), path.join(SITE, f))),
     ...PICTURES.map((p) => cp(path.join(ROOT, "public", p), path.join(SITE, p))),
     cp(path.join(ROOT, "public/coach/preview.png"), path.join(SITE, "preview.png")).catch(() => {}),
     ...(await readdir(path.join(ROOT, "public/ghost/fonts"))).filter((f) => f.endsWith(".txt") || FONTS.some(([, file]) => file === f)).map((f) => cp(font(f), path.join(SITE, "fonts", f))),

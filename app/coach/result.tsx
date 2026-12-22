@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
+import { BRAND_FILE } from "./brand";
 import { drawResult, fileOf, sendFile } from "./picture";
 import { encode, nameless, otherOf, practiceOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
@@ -65,7 +66,7 @@ export function CardScreen({ plan, pick }: { plan: Plan; /** Choosing one of the
   const link = useLink();
   const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);
-  const make = useCallback(async () => fileOf(await drawResult(shown, swings), "ghost-result", Boolean(swings)), [shown, swings]);
+  const make = useCallback(async () => fileOf(await drawResult(shown, swings), `${BRAND_FILE}-result`, Boolean(swings)), [shown, swings]);
   const file = usePicture(make);
   const here = `/p/${plan.id}/result`;
   const sides = { before: { still: before, set: setBefore, name: "First count" }, after: { still: after, set: setAfter, name: retestName(plan, retestsOf(plan).length - 1) } };

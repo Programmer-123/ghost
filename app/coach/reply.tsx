@@ -9,6 +9,7 @@ import { ArrowLeft, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, MadeUp, SendBox } from "./bits";
+import { BRAND_FILE } from "./brand";
 import { FixFields } from "./fix-fields";
 import { drawReply, fileOf, sendFile } from "./picture";
 import { LIMITS, clean, encode, practiceOf, retestOf, type Plan } from "./plan";
@@ -119,7 +120,7 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
 
 function SendReply({ plan, still }: { plan: Plan; still: Still }) {
   const link = useLink();
-  const make = useCallback(async () => fileOf(await drawReply(plan, still), "ghost-reply", true), [plan, still]);
+  const make = useCallback(async () => fileOf(await drawReply(plan, still), `${BRAND_FILE}-reply`, true), [plan, still]);
   const file = usePicture(make);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
