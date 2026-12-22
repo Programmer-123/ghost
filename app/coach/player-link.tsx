@@ -4,21 +4,24 @@
 // their own starts one step earlier, with how to film the swings their coach will answer. Their counts are kept on
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ArrowRight, Trash2 } from "lucide-react";
-import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ghost/controls";
+import { Summary, Tag } from "@/components/ghost/blocks";
+import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { aboutOf, filmingPath, spotOf } from "../filming/spots";
 import { WherePlan, Words } from "../filming/where";
 import { BRAND } from "./brand";
-import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { AddLink } from "../install/add";
+import { useApple, useInside } from "../install/phone";
+import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { FIELD, Field } from "./fix-fields";
+import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
 import { useLink } from "./use-page";
-import { FILM_SWINGS, FILM_WORDS, capital, coachName, countWords, day, retestName } from "./words";
+import { FILM_SWINGS, FILM_WORDS, VERDICT_WORDS, askMessage, capital, coachName, countWords, day, outcome, ownMessage, retestName, shotWords } from "./words";
 
 type Props = {
   /** The plan with this phone's own counts in it. */
@@ -35,10 +38,22 @@ type Props = {
   captain?: boolean;
   /** Takes them off this phone. Missing until it has kept something of theirs. */
   onForget?: () => void;
+  /** Their plans and counts, for a Home Screen icon to open (../install/carry). */
+  icon: string;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
+/** How long their counts stay, in small print. */
+function keeping(plan: Plan, inside: boolean, apple: boolean): string {
+  const until = plan.solo ? "" : " until you send them";
+  const send = plan.solo ? "" : " So send each one when it's done.";
+  if (inside) return `Your counts stay on this phone${until}${apple ? ", and deleting the icon deletes them" : ""}.${send}`;
+  const forgets = plan.solo ? "" : ", and an iPhone forgets a page you haven't opened for a week"; // a player with no coach is told that above, with a way round it
+  return `Your counts stay on this phone${until}${forgets}.${send} ${plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}`;
+}
+
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon }: Props) {
   const link = useLink();
+  const [inside, apple] = [useInside(), useApple()];
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
   const latest = plan.remote ? lastOf(plan) : practiceOf(plan).at(-1);
@@ -50,10 +65,12 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   // With no cue to put at the top: what to do now, and what it's for.
   const [title, why] = only
     ? next === "first"
-      ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you send it.`]
+      ? [`Count ${TEST_BALLS}.`, plan.solo ? "How many go in? That's the number to beat." : `How many go in? ${capital(coach)} gets the number when you send it.`]
       : next === "retest"
         ? [`Count ${TEST_BALLS} again.`, "Same shot, same target. See if it moved."]
-        : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
+        : plan.solo && outcome(plan)?.means === "up"
+          ? ["It moved.", due === null ? "Pick your next shot whenever you like." : `Count ${TEST_BALLS} again around ${day(due)}, to see if it stuck.`]
+          : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
       : waiting > 0
@@ -65,8 +82,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-4">
             <Label>
-              {plan.player ? `${plan.player}, from ` : "From "}
-              {coach}
+              {plan.solo ? `Your ${shotWords(plan)}` : `${plan.player ? `${plan.player}, from ` : "From "}${coach}`}
             </Label>
             {plan.cue ? (
               <>
@@ -79,7 +95,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
-          {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
+          {plan.solo && <Moved plan={plan} />}
+          {!plan.solo && latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
               {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
               {captain ? (
@@ -108,6 +125,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               <PlanWords plan={plan} />
             </>
           )}
+          {plan.solo && latest && <AskCoach plan={plan} />}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           {next && (
@@ -131,9 +149,17 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               <ByHand />
             </section>
           )}
+          {plan.solo && waiting > 0 && !inside && (
+            <section className="flex flex-col gap-4">
+              <h2 className="text-[21px] leading-tight">Don&apos;t lose it.</h2>
+              <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">An iPhone forgets a page you haven&apos;t opened for a week. Send yourself this link: it has your counts in it.</p>
+              <SendBox text={ownMessage(plan, link("plan", encode(plan)))} label="Send it to myself" />
+            </section>
+          )}
           <div className="flex flex-col gap-1">
-            <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them, and an iPhone forgets a page you haven&apos;t opened for a week. So send each one when it&apos;s done. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
-            {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{keeping(plan, inside, apple)}</p>
+            <AddLink icon={icon} />
+            {onForget && <Forget coach={plan.solo ? null : coach} unsent={waiting} onForget={onForget} />}
           </div>
         </div>
       </div>
@@ -153,11 +179,47 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   );
 }
 
+/** A player on their own has nobody to send them the result, so it's here. */
+function Moved({ plan }: { plan: Plan }) {
+  const o = outcome(plan);
+  if (!o) return null;
+  return (
+    <section aria-label="Before and after" className="flex flex-col gap-5 border-t pt-6">
+      <BeforeAfter plan={plan} />
+      <p className="text-[16.5px] leading-relaxed text-pretty">{VERDICT_WORDS[o.means]}</p>
+      <LinkButton variant="outline" href={`#result=${encode(plan)}`} className="self-start">
+        See it on one card
+      </LinkButton>
+    </section>
+  );
+}
+
+/** From a player's own count to a coach's list: the link opens the count, and the coach can take them on from there. */
+function AskCoach({ plan }: { plan: Plan }) {
+  const link = useLink();
+  const id = useId();
+  const [name, setName] = useState(plan.player);
+  const player = clean(name, LIMITS.name);
+  const last = lastOf(plan);
+  if (!last) return null;
+  return (
+    <details className="border-t">
+      <Summary>Ask a coach what to fix</Summary>
+      <div className="flex flex-col gap-4 pt-1 pb-4">
+        <Field id={id} label="Your first name">
+          <Input id={id} value={name} maxLength={LIMITS.name} autoComplete="given-name" autoCapitalize="words" className={FIELD} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {player && <SendBox text={askMessage({ ...plan, player }, last, link("counts", encode({ ...plan, player })))} label="Send it to a coach" />}
+      </div>
+    </details>
+  );
+}
+
 /** One of the two buttons at the foot of the screen. On a small phone its words take two lines and stay inside it. */
 const STICKY = "h-14 min-w-0 flex-1 px-2! text-[12px]! leading-snug whitespace-normal! text-balance";
 
 /** Their name and counts off this phone, on a second tap. */
-function Forget({ coach, unsent, onForget }: { coach: string; unsent: number; onForget: () => void }) {
+function Forget({ coach, unsent, onForget }: { /** Null for a player on their own. */ coach: string | null; unsent: number; onForget: () => void }) {
   const [sure, setSure] = useState(false);
   return (
     <>
@@ -165,7 +227,7 @@ function Forget({ coach, unsent, onForget }: { coach: string; unsent: number; on
         <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove me from this phone"}
       </Button>
       <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
-        {sure && (unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
+        {sure && (coach === null ? "Your counts go from here. A link you've sent, to yourself or a coach, still has them." : unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
       </p>
     </>
   );

@@ -58,6 +58,7 @@ const NO_NUMBER: Record<NotAlike, string> = {
   view: "The two videos weren't filmed from the same spot, and that alone moves the numbers.",
   old: "One video was read by an older version of this page. Open it again in their body check to compare the two.",
   hand: "One video was read as right-handed and the other as left-handed.",
+  way: "They were hitting to the left in one video and to the right in the other.",
 };
 /** Why there is no number to offer for the two videos. */
 export function whyNone({ swings }: Pick<Sources, "swings">): string {

@@ -3,6 +3,7 @@
 //
 //   node scripts/coach-art.mjs                            # needs a Playwright browser
 //   CHROMIUM=/path/to/chromium node scripts/coach-art.mjs # or any Chromium
+//   node scripts/coach-art.mjs --icons                    # the icons alone
 //
 // Run it again after changing those words or the name in app/coach/brand.ts, and commit what it writes to public/coach/. The icon has
 // no letter in it, so a new name leaves it alone: it is a player's line from their first count up to their re-test, as
@@ -32,7 +33,8 @@ h1{position:absolute;left:64px;bottom:52px;margin:0;font-weight:200;font-size:12
 em{font-style:normal;color:#ff8a3d} b{font-weight:200;color:#8a92a3} svg{position:absolute;inset:0}</style>
 <svg width="1200" height="630" fill="none" stroke="#ff8a3d" stroke-width="2.5"><path d="M860 500 1108 142"/><circle cx="860" cy="500" r="11" fill="#000"/><circle cx="1108" cy="142" r="17" fill="#ff8a3d"/></svg>
 <div class="g">${BRAND}</div><h1>${words(art)}</h1>`;
-const icon = (size) => `<!DOCTYPE html><style>body{margin:0;background:#000}svg{display:block}</style><svg width="${size}" height="${size}" viewBox="0 0 32 32"><rect width="32" height="32" fill="#000"/><g fill="#ff8a3d" stroke="#ff8a3d"><path d="M7.5 22.5 24.5 9.5" stroke-width="3" fill="none"/><circle cx="7.5" cy="22.5" r="3" stroke="none"/><circle cx="24.5" cy="9.5" r="4.6" stroke="none"/></g></svg>`;
+/** `round` = drawn smaller, because Android may cut the picture to a circle of four fifths its width. */
+const icon = (size, round = false) => `<!DOCTYPE html><style>body{margin:0;background:#000}svg{display:block}</style><svg width="${size}" height="${size}" viewBox="0 0 32 32"><rect width="32" height="32" fill="#000"/><g fill="#ff8a3d" stroke="#ff8a3d"${round ? ' transform="translate(16 16) scale(.78) translate(-16 -16)"' : ""}><path d="M7.5 22.5 24.5 9.5" stroke-width="3" fill="none"/><circle cx="7.5" cy="22.5" r="3" stroke="none"/><circle cx="24.5" cy="9.5" r="4.6" stroke="none"/></g></svg>`;
 
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 async function shot(html, width, height) {
@@ -61,11 +63,13 @@ function ico(pictures) {
   });
   return Buffer.concat([head, ...pictures.map((p) => p.png)]);
 }
-const cards = [...Object.values(PAGES), ...Object.values(LINKS)];
+const cards = process.argv.includes("--icons") ? [] : [...Object.values(PAGES), ...Object.values(LINKS)];
 for (const { picture, art } of cards) await writeFile(path.join(OUT, picture), await shot(preview(art), 1200, 630));
 await writeFile(path.join(OUT, "touch-icon.png"), await shot(icon(180), 180, 180));
+for (const size of [192, 512]) await writeFile(path.join(OUT, `icon-${size}.png`), await shot(icon(size), size, size));
+await writeFile(path.join(OUT, "icon-round.png"), await shot(icon(512, true), 512, 512));
 const small = [];
 for (const size of [16, 32, 48]) small.push({ size, png: await shot(icon(size), size, size) });
 await writeFile(path.join(OUT, "favicon.ico"), ico(small));
 await browser.close();
-console.log(`wrote ${cards.map((c) => c.picture).join(", ")}, touch-icon.png and favicon.ico in public/coach/, for ${BRAND}`);
+console.log(`wrote ${[...cards.map((c) => c.picture), "icon-192.png", "icon-512.png", "icon-round.png", "touch-icon.png"].join(", ")} and favicon.ico in public/coach/, for ${BRAND}`);

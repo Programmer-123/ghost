@@ -245,6 +245,7 @@ test("the address of a team, a team's link and the video counter", () => {
   assert.deepEqual(parseRoute("#/new-team"), { to: "new-team" });
   assert.deepEqual(parseRoute("#/new-team/team0001"), { to: "new-team", id: "team0001" });
   assert.deepEqual(parseRoute("#/film"), { to: "film" });
+  assert.deepEqual(parseRoute("#/shots"), { to: "shots" });
 });
 
 test("the pages for someone new, beside the team screen that has nearly the same address", () => {
