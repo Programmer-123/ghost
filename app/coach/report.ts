@@ -86,7 +86,7 @@ export function starter(p: Plan): string {
 
 export const lessonDay = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 /** The file's name, which is the first thing the player sees of it in a chat. */
-export const fileName = (p: Plan, at: number) => `${p.player ? `${p.player} - lesson` : "Lesson"} ${lessonDay(at)}`.replace(/[\\/:*?"<>|]+/g, " ");
+export const fileName = (p: Plan, at: number) => `${p.player ? `${p.player} - lesson` : "Lesson"} ${lessonDay(at)}`.replace(/[\\/:*?"<>|\s]+/g, " ");
 
 // ---- the drawing --------------------------------------------------------------------------------------------------
 
