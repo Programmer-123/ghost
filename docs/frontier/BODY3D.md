@@ -150,6 +150,12 @@ InstantHMR put the same two views at 14.7 and 19.9, so the bigger model isn't cl
 **What to use.** The trunk's lean from the tracker's own 3D points (`lean3d` in `app/swing/measure.ts`, PR #260), nothing to download. InstantHMR
 stays a bench tool.
 
+**What it misses.** It says how far over the trunk is and not which way, so a body already 20 degrees over that tips sideways
+hardly changes it. With aryan's 3D trunks bent by a made 10 degrees and the page's full rule, from the front quarter: bent
+further the way he already leans, 3D calls it in 80 to 100% of pairs and the picture in none; tipped sideways across the
+picture, the picture calls it in 97 to 100% and 3D in 8% at most. Compared together, both kinds are called in 84 to 100%.
+So it goes beside the picture's lean and doesn't replace it.
+
 **What still can't be read from one phone,** by any reader here: a true knee or elbow angle, the elbow's distance from
 the body, how far the shoulders are turned against the hips, or whether a lean is into the shot or just bent over.
 
