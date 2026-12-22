@@ -17,7 +17,7 @@ import { Pages, useBase } from "./share";
 const HOW: [string, string][] = [
   ["Pick", "One shot, one target, and one thing to work on if you have one."],
   ["Count", `${TEST_BALLS} balls, In or Out. Tap as you go, or film it: ${BRAND} finds the hits by their sound, and you mark them after.`],
-  ["Again", `Two weeks later, the same ${TEST_BALLS}. See if it moved, or if it's probably luck.`],
+  ["Again", `Two weeks later, the same ${TEST_BALLS}. See if it moved, or if it could just be luck.`],
 ];
 
 export function Play({ mine }: { mine: Store }) {
