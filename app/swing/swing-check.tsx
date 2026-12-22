@@ -13,8 +13,8 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
-import { compare, show, showBy, wordFor, type Change } from "./compare";
-import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
+import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
+import { ENOUGH, METRICS, NEVER, WHY, metric, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
 
@@ -110,6 +110,7 @@ const TROUBLE: Record<ClipError["why"], string> = {
   tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
   video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
   black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Load the page again and retry, or try it in another browser.",
+  stopped: "Reading stopped part way through, so nothing was measured. The video itself may be fine. Load the page again and retry.",
   "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
 };
 
@@ -153,7 +154,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since."} Up to {12} hits are measured, so a clip of about ten swings is right.
+          {side === "before" ? "Their video from before the fix." : "Their video since."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
         </p>
       )}
       {trouble && (
@@ -204,7 +205,11 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           ))}
         </dl>
       ) : (
-        <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {body.swings.length < ENOUGH.swings
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+        </p>
       )}
     </div>
   );
@@ -212,12 +217,24 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
 
 // ---- the two together -----------------------------------------------------------------------------------------------
 
-function Changes({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
+function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
+  // The front leg and the hitting arm depend on the hand, so the same clip read both ways looks like a change.
+  if (props.before.hand !== props.after.hand)
+    return (
+      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
+        <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
+      </section>
+    );
+  return <Compared {...props} />;
+}
+
+function Compared({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
   const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
-  const single = before.byHand || after.byHand || before.swings.length < 3 || after.swings.length < 3;
+  const swings = Math.min(before.swings.length, after.swings.length);
+  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.few));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
@@ -235,7 +252,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {!changes.length ? "Nothing could be read in both videos." : single ? "Too few swings to say what changed." : "Nothing changed by enough to be sure of."}
+              {few ? "Too few swings to say what changed." : !changes.length ? "Nothing could be read in both videos." : "Nothing changed by enough to be sure of."}
             </p>
           )}
           {counts && (
@@ -249,7 +266,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
               </p>
             </div>
           )}
-          {single && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least three swings before a change is called, because one swing can differ from the next by that much.</p>}
+          {few && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
         </div>
       </div>
       <details className="border-t">
@@ -297,7 +314,7 @@ function Row({ c }: { c: Change }) {
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "too small a change to call"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : c.few ? "too few swings to call" : "too small a change to call"}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>

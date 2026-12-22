@@ -33,7 +33,7 @@ const READ_RATE = 30;
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; hit: number; of: number };
 export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[] };
 export class ClipError extends Error {
-  constructor(readonly why: "tracker" | "video" | "black" | "no-hits", detail = "") {
+  constructor(readonly why: "tracker" | "video" | "black" | "stopped" | "no-hits", detail = "") {
     super(detail || why);
   }
 }
@@ -128,10 +128,22 @@ function isBlack(from: HTMLCanvasElement): boolean {
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
 
+/** Longer than any jump takes on a slow phone. */
+const SEEK_MS = 20_000;
+
 function seek(video: HTMLVideoElement, s: number): Promise<void> {
-  return new Promise((ok) => {
-    const done = () => { video.removeEventListener("seeked", done); ok(); };
-    video.addEventListener("seeked", done);
+  return new Promise((ok, fail) => {
+    const end = () => {
+      clearTimeout(late);
+      video.removeEventListener("seeked", there);
+      video.removeEventListener("error", stuck);
+    };
+    const there = () => { end(); ok(); };
+    const stuck = () => { end(); fail(new ClipError("stopped")); };
+    // A browser can give up on a video part way through a jump without a word, and the page would wait for ever.
+    const late = setTimeout(stuck, SEEK_MS);
+    video.addEventListener("seeked", there);
+    video.addEventListener("error", stuck);
     video.currentTime = s;
   });
 }
@@ -190,7 +202,14 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
         if (black >= Math.min(BLACK, frames.length)) throw new ClipError("black");
         if (black > 0) continue;
       }
-      const got = landmarker.detect(canvas);
+      const got = (() => {
+        try {
+          return landmarker.detect(canvas);
+        } catch (e) {
+          tracker = null; // the next go starts a fresh one
+          throw new ClipError("stopped", String(e));
+        }
+      })();
       const p = got.landmarks[0], w = got.worldLandmarks[0];
       if (p) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
     }
