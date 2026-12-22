@@ -12,7 +12,8 @@ to a version from before.
 | `book.mjs` | One coach's box: the newest version, one from each of the last 14 days, the pictures, and the list of ways in. |
 | `door.mjs` | One way in: the box's key, locked with a secret the server never gets. |
 | `gate.mjs` | Stops anybody making boxes without end. |
-| `../worker.mjs` | Puts the three inside Cloudflare Durable Objects. The only file that needs Cloudflare. |
+| `post.mjs` | One coach's letterbox, where their players' counts wait for them. |
+| `../worker.mjs` | Puts the four inside Cloudflare Durable Objects. The only file that needs Cloudflare. |
 | `fake.mjs` | The same store on a laptop, for the tests here and in `app/keep/`. |
 
 ## What the server can and can't see
@@ -25,6 +26,11 @@ to a version from before.
 - An address asking for a **new** box is scrambled with something random (one home's IPv6 addresses count as one), kept for
   a day to stop one place making thousands, and then deleted, the random part with it.
 
+- **A letterbox**, when `KEEP_POSTS` is there: it can see how many letters are waiting, how big each is, and when it came. Not
+  who sent it, or what is in it. A letter is one player's phone, by a random name that phone made up for that one coach.
+- `KEEP_POSTS` is a switch of its own: without it, `/api/keep/post` answers 404 `off` and the rest works as before.
+  `posting` in `site/address.json` is what puts it on the page.
+
 ## What goes, and when
 
 | What | When |
@@ -32,8 +38,9 @@ to a version from before.
 | A player the coach removes | From the newest version at the next save; from the earlier ones after 14 days, or at once with `DELETE /api/keep/days` |
 | A picture nothing points to | 14 days later, at once the same way, or sooner when the box is full |
 | A ten-minute link | When it is opened, or after ten minutes |
+| A player's letter | When the coach's device has saved what was in it, or after 90 days |
 | The box of a coach who has shut their other devices out | When everything is in their new one (`POST /api/keep/move`) |
-| The whole box and every way in | At once with `DELETE /api/keep/book`, or when nobody has opened it for two years |
+| The whole box, its letterbox and every way in | At once with `DELETE /api/keep/book`, or when nobody has opened it for two years |
 
 An earlier day is what there was that night, whenever it was saved, so a coach back after a long break still has one.
 
@@ -57,6 +64,17 @@ are `{ error }`.
 | `PUT /api/keep/doors/<name>` `{ body, kind, minutes?, token? }` | `kind` is `passkey`, `spare` or `device`; only `device` has minutes, and opens once. With the door's own `token` it can be pointed here from another box. 409 `doors` at twenty |
 | `DELETE /api/keep/doors/<name>` | Closes it. 409 `last` for the only one that lasts |
 | `GET /api/keep/door` | `{ body }`. The token is the door's own, not the box's |
+
+| `PUT /api/keep/post` `{ key, body }` | `{ address, key, body }`. Makes the coach's letterbox, or answers with the one another of their devices made |
+| `GET /api/keep/post/<address>/letters?after=7` | `{ letters: [{ n, body, at }], more }`, forty at a time |
+| `DELETE /api/keep/post/<address>/letters` `{ letters: [7] }` | Clears those |
+
+Two need no token, only an address, which is in the links a coach sends:
+
+| Ask | Answer |
+|---|---|
+| `GET /api/keep/post/<address>` | `{ key }`, to lock a letter with. 404 `gone` |
+| `PUT /api/keep/post/<address>/<slot>` `{ body }` | `{ away }`: true when the coach hasn't looked for a week. One letter for each slot. 507 `full` at 400 |
 
 429 `busy` or `gate`, and 503 `later`: nothing was lost, try again.
 

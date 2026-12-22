@@ -1,7 +1,8 @@
 # Keeping a coach's players on every device
 
 A coach signs in once on each phone or laptop. Their players, counts and swing pictures, and what they say about
-themselves (name, line, number, booking page, photo), are then the same on all of them, and safe if a browser clears itself or a phone is lost. Everything is locked on the device first, so the server
+themselves (name, line, number, booking page, photo), are then the same on all of them, and safe if a browser
+clears itself or a phone is lost. Everything is locked on the device first, so the server
 ([`site/keep`](../../site/keep/README.md)) holds something it can't read.
 
 It is **off** until `saving` is `true` in `site/address.json` and `wrangler.jsonc` has somewhere to save to. Off, none of
@@ -24,6 +25,30 @@ in**, and the screen says so before they start.
 
 Nothing is called saved until the server has a way in as well as the players. A spare key made first is shown until the
 coach says they've kept it, on another day too.
+
+## Counts that arrive by themselves
+
+A player's count can reach their coach without a message. It has a switch of its own, `posting` in `site/address.json`,
+and it needs `saving` on and a `KEEP_POSTS` binding in `wrangler.jsonc`. Off, none of the player's side is in the page.
+
+- A signed-in coach has a **letterbox**. The links they send from then on hold its address, 22 letters at the end that an
+  older page doesn't read. Links they sent before keep working as they did, by message.
+- **The player** is told where the count goes before they start. It goes when they leave the finished count, by the button,
+  by closing it or by putting the phone away, so a last ball can still be undone. With no signal it waits, and goes when
+  there is some and the page is open. Whenever it can't go, the message they could always send is there instead.
+- **On the coach's side** it lands on that player, on every device. The list says "Just in" until they open them.
+- Somebody new gets on the list only through one of the coach's team links. A removed player stays removed.
+- When the coach hasn't looked for a week, the player's phone says so and offers the message as well.
+
+**The locks.** The letterbox has a pair of keys (P-256). Its address is the fingerprint of the public one, so the server
+can't hand a player's phone some other key. Each letter is locked with a key made for it alone. The private one is on the
+server as well, locked with one that comes from the coach's master, so each of their devices can open the letters.
+
+**Nothing gets lost on the way.** A letter holds every count that phone has for the coach, and takes the place of the last
+one. The coach's device clears it only once what was in it has been saved, and taking the same letter in twice adds nothing.
+
+**Not protected against:** somebody who has the link sending made-up counts, as they always could by message. The coach can
+take any count out, and it stays out.
 
 ## The locks (`lock.ts`)
 
@@ -76,6 +101,10 @@ change, back online, back in view, every two minutes while open, and when the pa
 | `passkey.ts` | Making and asking for a passkey |
 | `client.ts`, `start.ts` | The rest of the page's way to it, and when a round runs |
 | `account.tsx`, `links.tsx`, `words.ts` | The screens, the link in the header, the sentences |
+| `letter.ts` | A letterbox's keys, and locking a letter |
+| `address.ts` | The address this browser puts in the links it sends |
+| `posting.ts`, `send.tsx` | The player's side: what is still to go, and the two screens where it goes |
+| `letters.ts` | The coach's side: what a letter may change |
 
 `../coach/touched.ts` is the one part other files know: the picture stores tell it what changed.
 
@@ -85,8 +114,9 @@ change, back online, back in view, every two minutes while open, and when the pa
 JITI_JSX=1 JITI_ALIAS='{"@/":"'$PWD'/"}' node --import jiti/register --test app/keep/*.test.ts
 ```
 ```
-COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs
+COACH_KEEP=on COACH_POST=on npm run build:coach && COACH_POST=on node site/keep/journey.mjs
 ```
 
-The second plays a coach with a phone, a laptop and a third device in a real browser, with a passkey made in software.
-**Not tried yet:** a real iPhone, Android phone or passkey, and Safari.
+The second plays a coach with a phone, a laptop and a third device, and players with phones of their own, in a real
+browser with a passkey made in software, and a shorter run in Safari's engine when it is on the machine. **Not tried yet:**
+a real iPhone, Android phone or passkey.
